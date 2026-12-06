@@ -46,6 +46,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import few_cluster_adaptive_learners as study
 from tests.studies import few_cluster_adaptive_properties as properties
 
@@ -188,14 +189,14 @@ Z_99: Final[float] = float(stats.norm.ppf(0.995))
 def _cp_lower(hits: np.ndarray, trials: int) -> np.ndarray:
     hits = np.asarray(hits)
     safe = np.clip(hits, 1, None)
-    low = stats.beta.ppf(0.005, safe, trials - safe + 1)
+    low = beta_quantile(0.005, safe, trials - safe + 1)
     return np.where(hits > 0, low, 0.0)
 
 
 def _cp_upper(hits: np.ndarray, trials: int) -> np.ndarray:
     hits = np.asarray(hits)
     safe = np.clip(hits, None, trials - 1)
-    high = stats.beta.ppf(0.995, safe + 1, trials - safe)
+    high = beta_quantile(0.995, safe + 1, trials - safe)
     return np.where(hits < trials, high, 1.0)
 
 

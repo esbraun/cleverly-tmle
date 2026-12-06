@@ -4,8 +4,15 @@ from __future__ import annotations
 
 from ._learner_assessment import LearnerAssessment, LearnerCheck
 from ._planned_refits import PlannedRefits, PlannedRefitTest, planned_refits
+from ._reassignment import FrozenReassignment, PropensitySelection, ReassignmentLaw
 from ._refute_checkpoint import RefutationCheckpoint, RefutationProgress
 from ._sampled_refute import RefutationSample
+from ._weight_calibration import (
+    InverseWeightCalibration,
+    InverseWeightTest,
+    WeightGroup,
+    inverse_weight_calibration,
+)
 from .drtmle import (
     IDENTITY_TOLERANCE,
     MARGIN_ACTIVE,
@@ -71,9 +78,12 @@ __all__ = [
     "EmpiricalRefitRecord",
     "EquivalenceBands",
     "EstimandSummary",
+    "FrozenReassignment",
     "GaussianAdjustmentOutcome",
     "GaussianIndependentOutcome",
     "GaussianNoise",
+    "InverseWeightCalibration",
+    "InverseWeightTest",
     "LearnerAssessment",
     "LearnerCheck",
     "LogisticHazardOutcome",
@@ -82,6 +92,8 @@ __all__ = [
     "NuisanceModelReport",
     "PlannedRefitTest",
     "PlannedRefits",
+    "PropensitySelection",
+    "ReassignmentLaw",
     "RefutationCheckpoint",
     "RefutationProgress",
     "RefutationResult",
@@ -95,7 +107,9 @@ __all__ = [
     "ScoreCheck",
     "ScoreCheckRow",
     "StudyResult",
+    "WeightGroup",
     "correction_check",
+    "inverse_weight_calibration",
     "nuisance_diagnostics",
     "planned_refits",
     "refute",

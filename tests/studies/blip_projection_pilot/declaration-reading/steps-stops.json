@@ -1,0 +1,22 @@
+{
+ "sources": [
+  "extpilot-rows.csv.gz (p_cf, k_cf, s_cf)",
+  "qcf16k-extpilot-rows.csv.gz",
+  "vcf16k-extpilot-rows.csv.gz",
+  "nsl-cloud/extpilot-rows.csv.gz"
+ ],
+ "stops": {
+  "rows": 37,
+  "of": 37,
+  "paired_replicates": 2000,
+  "c_hat": 0.5045691500395911,
+  "c_hat_lower": 0.48525477298014563,
+  "max_c_j": 0.584125007564344,
+  "pooled_stop": false,
+  "row_stop": false,
+  "partial": false,
+  "family_pass": {
+   "calibration_and_joint": 0.03038110437241834
+  }
+ }
+}

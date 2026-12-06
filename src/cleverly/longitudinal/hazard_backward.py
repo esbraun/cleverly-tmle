@@ -859,6 +859,7 @@ def fit_continuation(
                     predict_designs=predict,
                     fit_mask=fitted.T.reshape(-1),
                     groups=groups,
+                    units=np.tile(np.arange(n, dtype=np.int64), n_later),
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
                 )

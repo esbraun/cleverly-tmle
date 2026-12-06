@@ -14,9 +14,9 @@ be checked against the line that allocates it.  Write ``n`` units, ``J`` causes,
 times, ``G`` the times of the event-support grid the walk runs on (at most ``M``), ``c`` the
 units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluates:
 
-* ``nuisance``: the data, the fitted models' per-unit factors, and the largest Cox fit's
-  ``(n_train, d, d)`` arrays (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment
-  model's selection.
+* ``nuisance``: the data, the fitted models' per-unit factors, and per concurrent job
+  (:func:`nuisance_bytes`) the largest Cox fit's ``(n_train, d)`` arrays and blocks
+  (:func:`~cleverly.survival.cox._loglik_parts`) beside the treatment model's selection.
 * ``initial``: one block's initial jumps on the full grid with their survival, then its
   censoring weights, as the pass that checks the initial fit builds them.
 * ``walk``: the kept blocks, a rebuilt block or a block's trial step (its direction, candidate,
@@ -30,7 +30,8 @@ units of a block, ``P = 2 J Q`` targets and ``E`` the trial steps a pass evaluat
   only through the plug-ins.  With ``n_jobs`` threads each holds one block's working arrays,
   and finished blocks' off-grid rows and targeted jumps wait for their turn; the buffer is
   added on the calling thread once a batch of blocks has finished.
-* ``band``: the multiplier buffer of :func:`~cleverly.inference.simultaneous_bands`.
+* ``band``: the multiplier buffer of :func:`~cleverly.inference.simultaneous_bands`, beside the
+  record's copy of the readers the censored PIT and the risk table take (:func:`record_readers`).
 * ``bootstrap``, with ``n_bootstrap``: the fit's result (every estimate's influence curve, the
   record and the data) and the replicate draws, beside one replicate fit per worker process,
   each at the peak this model predicts for a fit of ``n`` units on the full grid, trained on
@@ -44,6 +45,7 @@ The prediction does not cover a user learner's own allocations.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -51,6 +53,7 @@ from ..exceptions import MethodConfigurationError
 from ..inference.multiplier import _BLOCK_BYTES
 from ..utils.memory import available_memory
 from ._targeting import predictable_rows
+from .cox import _BLOCK_BYTES as _COX_BLOCK_BYTES
 
 #: Bytes of one float64.
 F8: Final = 8
@@ -62,14 +65,40 @@ FIXED: Final = 1 << 20
 #: Random times of the off-grid diagnostic, ``engine.OFF_GRID_TIMES``; the engine imports this
 #: module, so a test pins the two equal.
 OFF_GRID: Final = 100
-#: Bytes per training row and squared Cox design column of the Breslow fit's arrays
-#: (``cox._loglik_parts``: the ``(n, d, d)`` outer products, their reversed cumulative sum and
-#: its padded copy; the rows taken at the event times replace the sum).
-COX_FIT: Final = 3 * F8
+#: Bytes per training row and Cox design column of a hazard fit's arrays of that shape:
+#: ``CoxHazard.fit``'s design (built by the interaction hstack, or standardized from the input)
+#: and the temporary of its column standard deviations; later the standardized design beside
+#: the event times' mean covariates ``Zbar`` (``cox._loglik_parts``, at most one row per
+#: training row) and the blocks below.  The larger of the two phases is two arrays plus the
+#: blocks.
+COX_FIT: Final = 2 * F8
+#: Bytes per training row and covariate column of the copies a hazard selection holds: the
+#: fold's training rows and a member's inner-fold rows (``engine``, ``cox.select_hazard``).
+COX_ROWS: Final = 2 * F8
+#: Blocks of design rows ``cox._loglik_parts`` and the blocked partial likelihood hold at once:
+#: a block's product and its running sum (the gathered rows are freed by the product), or a
+#: block's design and its standardized copy.
+COX_BLOCKS: Final = 2
 #: Bytes per training row and covariate of the default treatment model's selection (the
 #: scaler's copies and the solver's).
 TREATMENT_FIT: Final = 6 * F8
 
+
+#: The trial steps a streamed node's pass evaluates (``_chunked.LADDER``).
+LADDER_RUNGS: Final = 4
+
+#: Grid-sized arrays one block of a blocked reduction holds at once
+#: (``_longitudinal_stream.retained``): the jumps, one working copy (NumPy reuses the
+#: temporaries of the clip, complement and mask in place) and the factors, with the mask.
+REDUCE_COPIES: Final = 3
+#: The cells of one block of the continuation's grid hazards: the linear path's ``(c_blk, U,
+#: B)`` arrays, or the generic path's stacked features (X139 B1).
+CONTINUATION_CELLS: Final = 2**20
+#: Arrays of :data:`CONTINUATION_CELLS` floats one continuation block holds at once: on the
+#: linear path the logit, its expit and clip, the share left, the masked value and the old and
+#: new running sum; on the generic path the stacked features, their gathered windows, the
+#: scaler's copy and the predictions.
+CONTINUATION_COPIES: Final = 8
 
 #: The resident set over the array bytes the model counts, which the kept blocks are sized to
 #: leave room for.  The C library's allocator keeps freed block-sized arrays in its heap once
@@ -79,7 +108,31 @@ ALLOCATOR_MARGIN: Final = 1.15
 
 
 #: The keyword arguments of :func:`bootstrap_held`, as :func:`peak_bytes` takes them.
-BOOTSTRAP_HELD: Final = ("n", "estimates", "rows", "covariates", "n_bootstrap")
+BOOTSTRAP_HELD: Final = ("n", "causes", "estimates", "rows", "covariates", "n_bootstrap")
+
+
+def record_readers(n: int, causes: int, rows: int) -> int:
+    """The bytes of one copy of the readers the censored PIT and the time-t risk table take.
+
+    The initial pass allocates them (``engine._Initial``) and the record copies them, so a fit
+    holds one copy from the initial pass on and a second from the record on.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    causes : int
+        Causes ``J``.
+    rows : int
+        Weight rows ``Q``, which bound the target times ``K``.
+
+    Returns
+    -------
+    int
+        The ``(J, n, K)`` risks at the target times and the ``(n,)`` survival just before and
+        through each row's own time and the censoring survival through it, ``8 n (J Q + 3)``.
+    """
+    return F8 * int(n) * (int(causes) * int(rows) + 3)
 
 
 def estimate_count(causes: int, horizons: int, restricted: int) -> int:
@@ -104,13 +157,17 @@ def estimate_count(causes: int, horizons: int, restricted: int) -> int:
     return 4 * J * K + R * (3 * J + 3)
 
 
-def bootstrap_held(*, n: int, estimates: int, rows: int, covariates: int, n_bootstrap: int) -> int:
+def bootstrap_held(
+    *, n: int, causes: int, estimates: int, rows: int, covariates: int, n_bootstrap: int
+) -> int:
     """The bytes the fit's result and the replicate draws hold while the replicates run.
 
     Parameters
     ----------
     n : int
         Units.
+    causes : int
+        Causes ``J``.
     estimates : int
         The fit's estimates (:func:`estimate_count`).
     rows : int
@@ -123,12 +180,12 @@ def bootstrap_held(*, n: int, estimates: int, rows: int, covariates: int, n_boot
     Returns
     -------
     int
-        Each estimate's ``(n,)`` influence curve, the record's ``(2, n, K)`` retention and its
-        per-unit vectors, the stored copy of the data, and an estimate and a standard error per
-        replicate and estimate.
+        Each estimate's ``(n,)`` influence curve, the record's ``(2, n, K)`` retention, its
+        per-unit vectors and its readers (:func:`record_readers`), the stored copy of the data,
+        and an estimate and a standard error per replicate and estimate.
     """
     n, E, Q, p, B = int(n), int(estimates), int(rows), int(covariates), int(n_bootstrap)
-    return F8 * n * (E + 2 * Q + 6 + p + 3) + 2 * F8 * B * E
+    return F8 * n * (E + 2 * Q + 6 + p + 3) + record_readers(n, causes, Q) + 2 * F8 * B * E
 
 
 class ContinuousSurvivalMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
@@ -234,15 +291,18 @@ def _trial(c: int, J: int, M: int, G: int, *, factual: bool, restricted: bool) -
     """One trial step on a block beside its state and direction, at its peak."""
     cM, cG = c * M, c * G
     # The score temporaries of evaluate_rows: one arm's weighted jumps, the summed ratio, the
-    # ratio cumulated before each time, the survival before each time, two causes' increments
-    # and one cause's cumulated sum beside the next, and on a reduced grid with a restricted
-    # mean one cumulated sum read at every full-grid time.
-    score = 8 * J * cG + 48 * cG + (16 * cM if restricted else 0)
+    # ratio cumulated before each time and the survival before each time, then a cause's
+    # increment and cumulated sum; with several causes the next cause's increment and sum are
+    # formed beside the last's, so two of each are alive at once.  On a reduced grid with a
+    # restricted mean one cumulated sum is also read at every full-grid time.
+    score = 8 * J * cG + (48 if J > 1 else 40) * cG + (16 * cM if restricted else 0)
     return max(
         _direction(c, J, M, G, factual=factual, restricted=restricted),
         # The direction beside the overflow bound's survival before each time, one cause's
         # increments and their reverse sums, and its quotients and factor at the runs of dropped
-        # times (Walker.reach), at most one per walk-grid time.
+        # times (Walker.reach), at most one per walk-grid time.  On deep rows the reverse sums
+        # are freed before the recurrence, whose weighted increments, factor and gathered jumps
+        # then take their place, so the deep path holds no more.
         16 * J * cG + 48 * cG,
         # The direction beside the increment, the tilted candidate and its denominators, then
         # the candidate's curves and their score temporaries.
@@ -306,7 +366,9 @@ def _variation(n: int, J: int, M: int, Q: int) -> tuple[int, int]:
         # The weight, the ratio and the survival beside one arm's moment: the clever
         # covariates (J, J Q, b, M) with the first moment, the scaled covariates and one
         # product (J Q, b, M each), and the arm's weights and their square roots.  Forming the
-        # covariates, one cause's conditional risks and their reverse sums (3 Q) hold less.
+        # covariates, one cause's conditional risks and their reverse sums (3 Q) hold less, and
+        # so does the deep rows' recurrence in conditional_risk, which runs after those sums
+        # are freed.
         48 * bM + F8 * bM * (J * J * Q + 3 * J * Q + 2),
     )
     return kept, working
@@ -318,6 +380,93 @@ def _final(c: int, J: int, G: int, width: int) -> int:
     # The score temporaries, the block's parts and plug-ins, and the padded copy that carries
     # them into the sums.
     return 11 * J * cG + 48 * cG + 3 * F8 * c * width
+
+
+def nuisance_bytes(
+    *,
+    train_size: int,
+    covariates: int,
+    design_width: int,
+    jobs: int,
+    units: int | None = None,
+    causes: int = 1,
+) -> int:
+    """The bytes the nuisance phase holds at once: ``jobs`` concurrent fits of the largest kind.
+
+    A job is one hazard selection (its row copies, the largest Cox model's design arrays and
+    its blocks) or one treatment-model selection; with ``jobs`` threads up to ``jobs`` of them
+    run at once, each at most the larger kind.  After the fits, each fitted hazard reads its
+    prediction units' per-row scales (``_chunked.HazardSource.add``): a copy of their covariates
+    with the arm set, its design and the standardized design, one arm at a time.  Every hazard's
+    scales, the propensities and the fold labels stay.
+
+    Parameters
+    ----------
+    train_size : int
+        The most units a nuisance model is fitted on.
+    covariates : int
+        Baseline covariates ``p``.
+    design_width : int
+        The widest Cox design, ``0`` with none.
+    jobs : int
+        The fits that run at once.
+    units : int or None
+        Units ``n``; ``None`` takes ``train_size``.  The prediction units of a fold are at most
+        this many.
+    causes : int
+        Causes ``J``.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    n, p, d = int(train_size), int(covariates), int(design_width)
+    m = n if units is None else int(units)
+    cox = 0
+    if d:
+        cox = (
+            COX_ROWS * n * (p + 1)
+            + COX_FIT * n * d
+            + COX_BLOCKS * min(_COX_BLOCK_BYTES, F8 * n * d)
+            # The per-row vectors of the fit: times, events and entries, their risk-set orders
+            # and positions, the risks and their sums, H and its compensated parts, the root
+            # weights, the event indicators the selection builds and its fold labels.
+            + 24 * F8 * n
+        )
+    treatment = TREATMENT_FIT * n * (p + 1) + F8 * n * (p + 1) * 4
+    # A fitted hazard's scales on its prediction units: the arm-set covariates, the design and
+    # its standardized copy, beside the scales every hazard keeps for both arms.
+    scales = F8 * m * ((p + 1) + 2 * d) if d else 0
+    kept = F8 * m * (2 * (int(causes) + 1) + 4)
+    return max(max(1, int(jobs)) * max(cox, treatment), scales) + kept
+
+
+def fitted_hazards_bytes(*, folds: int, causes: int, times: int, train_size: int) -> int:
+    """The bytes the fitted hazard models keep from the nuisance phase to the end of the fit.
+
+    Each fold keeps its chosen model of each cause and of the censoring. A Cox model keeps its
+    baseline hazard's event times and jumps, and the walk's source keeps that baseline on the
+    grid (``HazardSource.add``). A training row is an event of at most one model, so a fold's
+    models hold at most ``train_size`` event times between them.
+
+    Parameters
+    ----------
+    folds : int
+        The prediction folds, each with its own models.
+    causes : int
+        Causes ``J``; the censoring adds one model.
+    times : int
+        The grid's times ``M``.
+    train_size : int
+        The most units a nuisance model is fitted on.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    return F8 * int(folds) * ((int(causes) + 1) * int(times) + 2 * int(train_size))
 
 
 def peak_bytes(
@@ -396,10 +545,11 @@ def peak_bytes(
         pass adds the targeted jumps on the full grid to the predictable variation, one buffer
         of units at a time, in block order on the calling thread.
     n_jobs : int
-        The walk's threads.  Each holds one block's working arrays at once in the walk and the
-        final pass (the initial phase's check runs on one thread), and the off-grid
-        rows (and under ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished
-        blocks wait to be added in row order.
+        The threads of the nuisance jobs and the walk.  Each nuisance job holds one fit's
+        arrays; in the walk and the final pass each thread holds one block's working arrays
+        (the initial phase's check runs on one thread), and the off-grid rows (and under
+        ``switched`` the targeted jumps) of up to ``2 n_jobs - 1`` finished blocks wait to be
+        added in row order.
     n_bootstrap : int
         Bootstrap replicates; ``0`` adds no ``bootstrap`` phase.
     bootstrap_workers : int
@@ -429,12 +579,14 @@ def peak_bytes(
     width = 2 * J * OFF_GRID
     # The data, the per-unit vectors and the record arrays, live through every phase: the
     # design and its inputs, the folds, the propensities, the retention readers, each model's
-    # scales (and cell indices), the target weights and the metric.
+    # scales (and cell indices), the target weights and the metric, and the readers the
+    # record takes.
     fixed = (
         FIXED
         + F8 * n * (p + 4) * 3
         + F8 * n * 8
         + 16 * n * Q
+        + record_readers(n, J, Q)
         + 16 * (J + 1) * n * (2 if stratified_learner else 1)
         + F8 * Q * M
         + F8 * P * P * 4
@@ -443,12 +595,19 @@ def peak_bytes(
         # A stratified learner's cell tables: both arms, every source and fold, a block's
         # units at most.
         + (16 * (J + 1) * int(folds) * c * M if stratified_learner else 0)
+        # Every fold's fitted hazards, from the nuisance phase on.
+        + fitted_hazards_bytes(folds=int(folds), causes=J, times=M, train_size=int(train_size))
     )
     influence = F8 * n * P  # one (n, P) float array
-    nuisance = (
-        COX_FIT * int(train_size) * int(design_width) ** 2
-        + TREATMENT_FIT * int(train_size) * (p + 1)
-        + F8 * int(train_size) * (p + 1) * 4
+    nuisance = nuisance_bytes(
+        train_size=int(train_size),
+        covariates=p,
+        design_width=int(design_width),
+        # One job per fold and model (each cause, the censoring, the treatment), on the
+        # walk's threads.
+        jobs=min(max(1, int(n_jobs)), int(folds) * (J + 2)),
+        units=n,
+        causes=J,
     )
     cM = c * M
     initial = (
@@ -508,7 +667,8 @@ def peak_bytes(
         "initial": initial,
         "walk": walk,
         "off_grid": final_phase(switched),
-        "band": 5 * influence + band,
+        # The record's copy of the readers is made after the final pass, before the estimates.
+        "band": 5 * influence + band + record_readers(n, J, Q),
     }
 
     def bootstrap_phase(switched: bool) -> int:
@@ -532,7 +692,7 @@ def peak_bytes(
             n_jobs=1,
         ).bytes
         held = bootstrap_held(
-            n=n, estimates=estimates, rows=Q, covariates=p, n_bootstrap=n_bootstrap
+            n=n, causes=J, estimates=estimates, rows=Q, covariates=p, n_bootstrap=n_bootstrap
         )
         return held + max(1, int(bootstrap_workers)) * replicate
 
@@ -633,9 +793,66 @@ def check_memory(estimate: PeakEstimate, max_memory_bytes: int | None) -> None:
     raise error
 
 
-def longitudinal_peak_bytes(
+@dataclass(frozen=True)
+class LongitudinalMemory:
+    """The predicted peaks of a continuous-time longitudinal fit (X139 B6).
+
+    Parameters
+    ----------
+    streamed : int
+        The peak with no block kept between a node's passes: the least the fit can run in.
+    whole : int
+        The peak when every node is walked whole (every block kept).
+    kept_block : int
+        What one kept block of the largest node adds to ``streamed``.
+    blocks : int
+        Blocks of the largest node.
+    """
+
+    streamed: int
+    whole: int
+    kept_block: int
+    blocks: int
+
+    def resident(self, max_memory_bytes: int | None) -> tuple[int | None, int]:
+        """The blocks to keep (``None``: walk every node whole) and the predicted peak.
+
+        Under an explicit budget, or :data:`~._chunked.RESIDENT_SHARE` of the memory available
+        now, divided by :data:`ALLOCATOR_MARGIN`: the whole walk when it fits, otherwise as many
+        kept blocks as fit beside the streamed peak.  Where the platform reports no memory every
+        node is walked whole.  The choice changes how often a block is rebuilt, never a result.
+
+        Parameters
+        ----------
+        max_memory_bytes : int or None
+            The fit's budget.
+
+        Returns
+        -------
+        tuple
+            The kept blocks and the prediction that goes with them.
+        """
+        from ._chunked import RESIDENT_SHARE
+
+        if max_memory_bytes is None:
+            available = available_memory()
+            if available is None:
+                return None, self.whole
+            budget = RESIDENT_SHARE * available
+        else:
+            budget = float(max_memory_bytes)
+        budget /= ALLOCATOR_MARGIN
+        if self.whole <= budget:
+            return None, self.whole
+        free = max(budget - self.streamed, 0.0)
+        # Every block kept still streams (no dense walk): the whole walk did not fit.
+        count = min(int(free // max(self.kept_block, 1)), self.blocks)
+        return count, self.streamed + count * self.kept_block
+
+
+def longitudinal_memory(
     *,
-    rows: int,
+    node_rows: Sequence[int],
     times: int,
     causes: int,
     visit_times: int,
@@ -644,18 +861,32 @@ def longitudinal_peak_bytes(
     units: int,
     covariates: int,
     block_cells: int,
-) -> int:
-    """The predicted peak of a continuous-time longitudinal fit, from its largest node.
+    jobs: int = 1,
+    segment_rows: int = 0,
+    visits: int = 0,
+    design_width: int = 0,
+    generic_continuation: bool = False,
+    stratified: bool = False,
+) -> LongitudinalMemory:
+    """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
-    The node walk keeps the node's fixed inputs, its exit cells and the continuation's bin
-    hazards, a candidate of each, the direction of each, and one block of temporaries; every
-    unit's plug-in and influence rows and the hazard predictions of the node's rows sit beside
-    them (X6 part (e), plan 3.5.8).
+    The fit is the largest of its phases.  The nuisance phase holds the segment design, the
+    treatment design and its baseline interactions, and one hazard or treatment fit at a time
+    (:func:`nuisance_bytes`; the loop is serial).  A node's walk holds every node's per-row
+    inputs (``_NodeSource``: the slot design, its observed copy for the factual visit jumps,
+    the kept Cox scales, and with a stratified learner a curve per stratum and hazard, at most
+    one per row), the continuation fit's stacked design, and either the whole node (its masks,
+    slot weight and four states: the fit, a direction, the tilt's increment and the candidate, with
+    each thread's block evaluation) or, per thread, one block being built or walked (the
+    builder's temporaries, or the same four states of the block and its evaluation) with the
+    ladder's parts.  The observed-history censoring products reduce every visit's grid row in
+    blocks (``_longitudinal_stream.retained``).  Every unit's plug-in and influence rows of each
+    regime sit beside them (X6 part (e), plan 3.5.8; X139 B6).
 
     Parameters
     ----------
-    rows : int
-        The rows of the largest node.
+    node_rows : sequence of int
+        The rows of each node.
     times : int
         The grid size ``M``.
     causes : int
@@ -667,29 +898,98 @@ def longitudinal_peak_bytes(
     bins : int
         Bins ``B``, one per target time.
     units : int
-        Units ``n``.
+        Units ``n`` times the regimes.
     covariates : int
-        Design columns.
+        Design columns ``d``.
     block_cells : int
-        The cells of one block's temporaries.
+        The cells of one block (``_longitudinal_targeting.NODE_CELLS``).
+    jobs : int
+        Threads.
+    segment_rows : int
+        Segment rows the nuisance models are fitted on.
+    visits : int
+        Visit rows.
+    design_width : int
+        The widest Cox design of the hazard libraries, ``0`` with none.
+    generic_continuation : bool
+        Whether the continuation learner is a user's, evaluated on its stacked features.
+    stratified : bool
+        Whether a hazard library holds a stratified Nelson-Aalen learner.
 
     Returns
     -------
-    int
-        Bytes.
+    LongitudinalMemory
+        The streamed and whole peaks and what a kept block adds.
     """
-    cM = rows * times
-    exits = (causes + 1) * cM
-    continuation = causes * rows * visit_times * bins
-    fixed = F8 * 2 * cM + (causes + 1) * cM + F8 * rows * (2 * targets + covariates)
-    # The state, a candidate and a direction of each family, plus the hazard predictions
-    # (cause, visit, censoring, at the slot and the factual design).
-    states = F8 * 3 * (exits + continuation) + F8 * 2 * (causes + 2) * cM
-    # A block's per-target temporaries: about six arrays of its cells.
-    working = F8 * 6 * block_cells
-    # Every unit's plug-ins and influence rows of each regime.
-    unit_rows = F8 * 4 * units * targets
-    return int(fixed + states + working + unit_rows)
+    from ._longitudinal_targeting import node_bounds
+
+    J, M, U, B, d = int(causes), int(times), int(visit_times), int(bins), int(covariates)
+    P, E, threads = int(targets), J + 1, max(1, int(jobs))
+    rows = [int(r) for r in node_rows]
+    c = max(rows, default=0)
+    width = P * max(M * E, U * B * J)
+    bounds = node_bounds(c, P, E, M, (J, U, B)) if c else []
+    block = max((hi - lo for lo, hi in bounds), default=0)
+    cells = block * width  # one block's (target, ...) cells, at most ``block_cells``
+    # Per row of a node: two copies of the design, the factor, entry, stop, codes, flags and
+    # the kept scales of every hazard; with a stratified learner, each hazard keeps a curve per
+    # stratum the node's rows fall in, at most one per row (the strata are not known before the
+    # fits, so the bound is the rows).
+    light = sum(F8 * r * (2 * d + 2 * P + 16 + (J + 2)) for r in rows)
+    if stratified:
+        light += sum((J + 2) * F8 * r * M for r in rows)
+    unit_rows = F8 * 4 * int(units) * P
+    standing = light + unit_rows + FIXED
+    nuisance = (
+        nuisance_bytes(
+            train_size=int(segment_rows),
+            covariates=d,
+            design_width=int(design_width),
+            jobs=1,
+            units=int(segment_rows),
+            causes=J,
+        )
+        + F8 * (int(segment_rows) * d + 3 * int(visits) * d)
+        + unit_rows
+    )
+    following = max(rows[1:], default=0)
+    continuation_fit = F8 * 3 * 2 * following * B * (d + 1 + B)
+    # A block's state: the exits and the continuation; its fixed inputs: the masks and weight.
+    state_row = F8 * (E * M + J * U * B)
+    fixed_row = (1 + E) * M + F8 * M
+    block_state = block * state_row
+    block_fixed = block * fixed_row
+    cont_block = (
+        F8
+        * CONTINUATION_COPIES
+        * min(block * U * B * ((d + 1 + B) if generic_continuation else 1), CONTINUATION_CELLS)
+    )
+    builder = F8 * 14 * block * M + F8 * block * J * U * B + cont_block
+    # A block's evaluation holds about two and a half of its (target, ...) grids at once: the
+    # values and visit values of every target, the continuation's curves and the score's
+    # working arrays (traced at n 300; X139 B6).
+    evaluation = F8 * 5 * cells // 2
+    walker = 4 * block_state + block_fixed + evaluation
+    per_thread = max(builder, walker)
+    rungs = F8 * 2 * (LADDER_RUNGS + 1) * c * P + F8 * c * (B * J + 2 * P)
+    streamed_walk = standing + threads * per_thread + rungs
+    whole_walk = (
+        standing
+        + c * fixed_row
+        + 4 * c * state_row
+        + threads * evaluation
+        + F8 * c * (B * J + 4 * P)
+    )
+    # The observed-history censoring products (``_prefix``) reduce every visit's grid row by
+    # blocks of at most ``REDUCE_CELLS`` cells, each holding about three grid-sized copies.
+    from ._longitudinal_stream import reduce_rows
+
+    V = max(int(visits), sum(rows))
+    prefix = standing + F8 * (V * (d + 6) + REDUCE_COPIES * reduce_rows(V, M) * M)
+    streamed = max(nuisance, standing + continuation_fit, prefix, streamed_walk)
+    whole = max(nuisance, standing + continuation_fit, prefix, whole_walk)
+    kept_block = block_state + block_fixed
+    return LongitudinalMemory(int(streamed), int(whole), int(kept_block), len(bounds))
 
 
 def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> None:
@@ -698,7 +998,7 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     Parameters
     ----------
     predicted : int
-        :func:`longitudinal_peak_bytes`.
+        The least peak the fit can run in (:attr:`LongitudinalMemory.streamed`).
     max_memory_bytes : int or None
         The budget; ``None`` reads the memory available now and checks nothing where the
         platform does not report it.
@@ -715,7 +1015,8 @@ def check_longitudinal_memory(predicted: int, max_memory_bytes: int | None) -> N
     source = f"max_memory_bytes={budget}" if explicit else "the memory available now"
     error = ContinuousSurvivalMemoryError(
         f"The continuous-time longitudinal fit is predicted to hold at least "
-        f"{_gib(predicted)} at once, in its largest node's walk, and the budget is "
+        f"{_gib(predicted)} at once, with its nodes walked a block of rows at a time, and the "
+        f"budget is "
         f"{_gib(budget)}, {source}. Nothing was fitted.",
         alternative=(
             "Pass max_memory_bytes= to ContinuousLongitudinalTMLE to set the budget yourself, "
@@ -824,14 +1125,18 @@ def design_width(library: Any, covariates: int) -> int:
 __all__ = [
     "BOOTSTRAP_HELD",
     "ContinuousSurvivalMemoryError",
+    "LongitudinalMemory",
     "PeakEstimate",
     "bootstrap_held",
     "check_longitudinal_memory",
     "check_memory",
     "design_width",
     "estimate_count",
-    "longitudinal_peak_bytes",
+    "fitted_hazards_bytes",
+    "longitudinal_memory",
+    "nuisance_bytes",
     "peak_bytes",
+    "record_readers",
     "resident_count",
     "slot_bytes",
     "train_size",

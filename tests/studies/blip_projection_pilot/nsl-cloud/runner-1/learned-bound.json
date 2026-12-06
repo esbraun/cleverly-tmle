@@ -1,0 +1,34 @@
+{
+ "fits": 2,
+ "booster": "catboost",
+ "learned_folds": 5,
+ "seconds_per_fit": 48.9398609365,
+ "nuisance_rmse": {
+  "rmse_g1_n1": 0.015335342604580561,
+  "rmse_g2_n1": 0.03070542205652746,
+  "rmse_retention_n1": 0.022206811042015894,
+  "rmse_outcome_n1_a0": 0.05007007084439816,
+  "rmse_g2_n2": 0.03070542205652746,
+  "rmse_outcome_n2_a1": 0.04882203114017458,
+  "rmse_outcome_n2_a0": 0.05469429605433215,
+  "rmse_stage_b_n2_b": 0.06340051783180733,
+  "rmse_stage_b_n2_m": 0.020949630210345446
+ },
+ "positivity_floor": 0.019666465581093605,
+ "mean_se": {
+  "blip_projection[A1:1.0:intercept]": 0.044622836865277515,
+  "blip_projection[A1:1.0:W2]": 0.06595167742547182,
+  "blip_projection[A2:1.0:intercept]": 0.037222032386921386,
+  "blip_projection[A2:1.0:L2]": 0.040970571910007234,
+  "blip_projection[A2:1.0:A1]": 0.04097979433958818
+ },
+ "bound_sd": {
+  "blip_projection[A1:1.0:intercept]": 46.726493097040205,
+  "blip_projection[A1:1.0:W2]": 43.450794757479336,
+  "blip_projection[A2:1.0:intercept]": 71.64945457596221,
+  "blip_projection[A2:1.0:L2]": 76.72380235609732,
+  "blip_projection[A2:1.0:A1]": 70.42059529323271
+ },
+ "margin_sd": 0.1,
+ "holds": false
+}

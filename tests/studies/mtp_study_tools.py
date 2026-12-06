@@ -51,9 +51,10 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 from scipy import optimize
-from scipy.stats import beta, chi2, norm
+from scipy.stats import chi2, norm
 
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.quantiles import beta_quantile
 
 #: The two-sided 99% critical value of the SE-ratio interval.
 Z = float(norm.ppf(0.995))
@@ -588,9 +589,11 @@ def confirmation_z(legs: int, level: float = CONFIRMATION_LEVEL) -> float:
 
 def clopper_pearson(covered: int, draws: int, level: float) -> tuple[float, float]:
     """The exact two-sided interval of a coverage at level ``1 - level``."""
-    low = 0.0 if covered == 0 else float(beta.ppf(level / 2.0, covered, draws - covered + 1))
+    low = 0.0 if covered == 0 else float(beta_quantile(level / 2.0, covered, draws - covered + 1))
     high = (
-        1.0 if covered == draws else float(beta.ppf(1 - level / 2.0, covered + 1, draws - covered))
+        1.0
+        if covered == draws
+        else float(beta_quantile(1 - level / 2.0, covered + 1, draws - covered))
     )
     return low, high
 

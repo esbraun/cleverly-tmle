@@ -52,3 +52,12 @@ few-cluster-adaptive-learners,adaptive_learners,coverage floor,implied by: shown
 tests.studies.mediation_static_properties,root_n_and_efficiency,coverage resolves,"fixed at size: the n = 500 rate rung's Clopper-Pearson interval at R = 1,000 is narrower than the gap between the coverage floor and nominal"
 learned-rule-ovb-limits,interval_calibration,refusal rate below bound,unperturbed input: tests.unit.test_learned_rule_ovb_limits_design:refusal_witness_rows
 learner-assessment-point,learner_drift_tuning,within-pipeline slope of the tool's Delta(1/2) on the study code's,unperturbed input: tests.unit.test_learner_assessment_point_design:drift_slope_witness_rows
+learner-assessment-dose,dose_coverage,C1 on Q-drop__intercept,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
+learner-assessment-dose,dose_coverage,C2 on Q-drop__restricted,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
+learner-assessment-dose,dose_balance,C4 on Q-ratio-mis__narrow,unperturbed input: tests.unit.test_learner_assessment_dose_design:control_witness_rows
+learner-assessment-families,families_history,K2 on P-hdrop__K2,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K3 on P-gdrop-CS__K3,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K4 on P-gdrop-CS__K4,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-families,families_history,K6 on P-gdrop-L1__K6,unperturbed input: tests.unit.test_learner_assessment_families_design:control_witness_rows
+learner-assessment-longitudinal,longitudinal_history,K1 on P-gdrop__K1,unperturbed input: tests.unit.test_learner_assessment_longitudinal_design:control_witness_rows
+learner-assessment-longitudinal,longitudinal_history,K2 on P-gdrop__K2,unperturbed input: tests.unit.test_learner_assessment_longitudinal_design:control_witness_rows

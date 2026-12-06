@@ -1,4 +1,4 @@
-"""Cross-fitted nuisances of a mediation fit, under the fold rule of plan X5 2.3.
+r"""Cross-fitted nuisances of a mediation fit, under the fold rule of plan X5 2.3.
 
 Five nuisances are fitted on each training fold ``T_j``: the propensity ``g(a | W)``, the
 confounder mechanism ``q(1 | a, W)``, the mediated propensity ``h(a | M, W)``, the mediated
@@ -10,6 +10,14 @@ initial models on ``T_j``, on ``(A, W)``, and so never reads a validation row of
 :mod:`cleverly.estimators._mediation_targeting` applies the same rule to the pseudo-regression
 ``v``.  Building the pseudo-outcome from each row's own out-of-fold models instead would let
 ``u_j`` read ``V_j`` through the other folds' models (mutation M10).
+
+An incremental fit (plan X5 2.3, IPSI) adds four pseudo-regressions under the same rule, in
+:func:`fit_incremental_pseudo`: fold ``j`` regresses its own models' pseudo-outcomes on its own
+training rows, :math:`\hat u_j(M, A, W) = \sum_z \hat b_j(A, z, M, W) \hat q_j(z \mid A, W)`
+on ``(A, W)`` for :math:`\bar u_j`, :math:`\hat b_j(A, 1, M, W) - \hat b_j(A, 0, M, W)` on
+``(A, W)`` for :math:`\Delta v_j`, :math:`\hat b_j(a, 1, M, W) - \hat b_j(a, 0, M, W)` on ``W``
+for :math:`\Delta s_j(a)`, and :math:`\hat u_j(M, 1, W) - \hat u_j(M, 0, W)` on ``W`` for
+:math:`q_{2,j}`, each predicted on every row.
 """
 
 from __future__ import annotations
@@ -25,7 +33,14 @@ from ..data.mediation_data import MediationData
 from ..learners._fitting import fit_learner, predict_mean, predict_probabilities
 from ..learners.crossfit import Folds, make_folds
 
-__all__ = ["Learners", "MediationNuisance", "NuisanceView", "fit_nuisances"]
+__all__ = [
+    "IncrementalPseudo",
+    "Learners",
+    "MediationNuisance",
+    "NuisanceView",
+    "fit_incremental_pseudo",
+    "fit_nuisances",
+]
 
 
 @dataclass(frozen=True)
@@ -181,7 +196,17 @@ def draw_folds(data: MediationData, n_folds: int, cross_fit: bool, seed: int | N
 def _fit(
     learner: Any, design: FloatArray, target: FloatArray, weights: FloatArray, rows: IntArray
 ) -> Any:
-    return fit_learner(learner, design[rows], target[rows], weights[rows], warn_unweighted=False)
+    # ``units`` names each training record's row, so a learner check's share wrapper keeps
+    # one global set of rows across every role and fold (X130 Part D plan, sec. 2.4); every
+    # other learner drops it.
+    return fit_learner(
+        learner,
+        design[rows],
+        target[rows],
+        weights[rows],
+        units=np.asarray(rows, dtype=np.int64),
+        warn_unweighted=False,
+    )
 
 
 def _classes(target: FloatArray, task_classification: bool) -> FloatArray:
@@ -358,4 +383,114 @@ def fit_nuisances(
         du=tuple(du),
         oof_du=out_of_fold(folds, du),
         learners=learners,
+    )
+
+
+@dataclass(frozen=True)
+class IncrementalPseudo:
+    r"""The incremental pseudo-regressions of every fold, and each row's out-of-fold value.
+
+    Parameters
+    ----------
+    ubar : tuple of ndarray
+        Each fold's ``(n, 2)`` :math:`\bar u_j(a, W) = E[\hat u_j(M, a, W) \mid A = a, W]`,
+        on ``[0, 1]``.
+    dv : tuple of ndarray
+        Each fold's ``(n, 2)`` :math:`\Delta v_j(a, W)`; zeros without a confounder.
+    ds : tuple of ndarray
+        Each fold's ``(n, 2)`` :math:`\Delta s_j(a, W)`, given ``W`` alone; zeros without a
+        confounder.
+    q2 : tuple of ndarray
+        Each fold's ``(n,)`` :math:`q_{2,j}(W) = E[\hat u_j(M, 1, W) - \hat u_j(M, 0, W) \mid W]`.
+    oof : dict
+        Each row's value of ``ubar``, ``dv``, ``ds`` and ``q2`` from its own fold.
+    """
+
+    ubar: tuple[FloatArray, ...]
+    dv: tuple[FloatArray, ...]
+    ds: tuple[FloatArray, ...]
+    q2: tuple[FloatArray, ...]
+    oof: dict[str, FloatArray]
+
+
+def plug_in_u(view: NuisanceView) -> FloatArray:
+    r"""``(n, 2)`` :math:`u(M, a, W) = \sum_z b(a, z, M, W) q(z \mid a, W)` of a view."""
+    if view.b.shape[2] == 1:
+        return np.asarray(view.b[:, :, 0])
+    return np.asarray(view.b[:, :, 1] * view.q + view.b[:, :, 0] * (1.0 - view.q))
+
+
+def fit_incremental_pseudo(data: MediationData, nuisance: MediationNuisance) -> IncrementalPseudo:
+    """Fit every fold's incremental pseudo-regressions by the fold rule of the module docstring.
+
+    Parameters
+    ----------
+    data : MediationData
+        The data, with a binary treatment.
+    nuisance : MediationNuisance
+        The fitted nuisances.
+
+    Returns
+    -------
+    IncrementalPseudo
+        The pseudo-regressions of every fold and each row's out-of-fold value.
+    """
+    n = data.n
+    weights = np.asarray(data.weights, dtype=float)
+    covariates = np.asarray(data.covariates, dtype=float)
+    treatment = np.asarray(data.treatment, dtype=float)
+    index = treatment.astype(int)
+    rows = np.arange(n)
+    learner = nuisance.learners.pseudo
+    observed = arm_design(data, treatment, covariates)
+    arms = _arms(data, n)
+    has_z = data.confounder is not None
+    out: dict[str, list[FloatArray]] = {"ubar": [], "dv": [], "ds": [], "q2": []}
+
+    def fitted(design: FloatArray, target: FloatArray, train: IntArray) -> Any:
+        return _fit(learner, design, target, weights, train)
+
+    def at_arms(model: Any, low: float) -> FloatArray:
+        return np.column_stack(
+            [
+                np.clip(
+                    predict_mean(model, arm_design(data, a, covariates), "regression"), low, 1.0
+                )
+                for a in arms
+            ]
+        )
+
+    for fold in range(nuisance.folds.n_folds):
+        train = nuisance.train_rows(fold)
+        view = nuisance.views[fold]
+        u = plug_in_u(view)
+        out["ubar"].append(at_arms(fitted(observed, u[rows, index], train), 0.0))
+        q2_model = fitted(covariates, u[:, 1] - u[:, 0], train)
+        out["q2"].append(np.clip(predict_mean(q2_model, covariates, "regression"), -1.0, 1.0))
+        if has_z:
+            diff = view.b[:, :, 1] - view.b[:, :, 0]
+            out["dv"].append(at_arms(fitted(observed, diff[rows, index], train), -1.0))
+            out["ds"].append(
+                np.column_stack(
+                    [
+                        np.clip(
+                            predict_mean(
+                                fitted(covariates, diff[:, a], train), covariates, "regression"
+                            ),
+                            -1.0,
+                            1.0,
+                        )
+                        for a in range(len(arms))
+                    ]
+                )
+            )
+        else:
+            out["dv"].append(np.zeros((n, len(arms))))
+            out["ds"].append(np.zeros((n, len(arms))))
+    return IncrementalPseudo(
+        ubar=tuple(out["ubar"]),
+        dv=tuple(out["dv"]),
+        ds=tuple(out["ds"]),
+        q2=tuple(out["q2"]),
+        oof={name: out_of_fold(nuisance.folds, arrays) for name, arrays in out.items()},
     )

@@ -426,9 +426,15 @@ class TestTheStudySites:
             law.truth(1) @ np.array([[1.0, 1.0], [0.0, 2.0]]),
             atol=EXACT,
         )
+        rows = {row.operation: row for row in curve.diagnostics.capabilities}
+        # Every held-out row refuses; ``learners`` reads the producing fit (X130 Part D).
+        assert rows["learners"].available
+        for operation, row in rows.items():
+            if operation != "learners":
+                assert row.refusal == CDE_CURVE_TOOLS_REFUSAL, operation
         with pytest.raises(CapabilityError) as caught:
-            curve.diagnostics  # noqa: B018 - the property access is the call
-        assert caught.value.refusal == CDE_CURVE_TOOLS_REFUSAL
+            curve.diagnostics.calibration()
+        assert caught.value.refusal.condition.endswith(CDE_CURVE_TOOLS_REFUSAL.condition)
 
     def test_a_bare_conditional_contrast_on_an_intermediate_design_still_refuses(self) -> None:
         study = CausalStudy(law.frame(), design=design())

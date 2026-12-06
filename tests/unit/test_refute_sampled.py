@@ -888,9 +888,15 @@ SAMPLE_REFUSALS: dict[str, str] = {
     # one, and the PSU-balanced folds of a cross-fitted fit need two in every stratum (X2).
     "replicate_fay_crossfit": "PSU-balanced cross-fitting needs at least two positive-weight",
     "replicate_brr_repeats": "PSU-balanced cross-fitting needs at least two positive-weight",
+    # The same for the two-fold PSU-balanced SDR fit under BRR with its design strata (X2 PR 2).
+    "replicate_sdr_brr": "PSU-balanced cross-fitting needs at least two positive-weight",
     # Half the PSUs carry fewer design degrees of freedom than the full design's 16, and the
     # refit route refuses below REPLICATE_DF_FLOOR (15).
     "replicate_brr_refit": "replicate_variance='refit' is refused for an in-sample TMLE",
+    # Half the units, and the noise covariate the default dictionary takes in, leave a direct
+    # representer's cell fewer rows than columns on an inner fold at every penalty.
+    "riesz:direct-mar": "has no minimum-distance solution at any penalty of the grid",
+    "riesz:direct-contrast": "has no minimum-distance solution at any penalty of the grid",
 }
 
 

@@ -2246,6 +2246,7 @@ IMPLEMENTATIONS: dict[str, str] = {
     "lmtp": "R `lmtp`",
     "lmtp-weighted": "R `lmtp` with observation weights",
     "npcausal": "R `npcausal`",
+    "medoutcon": "R `medoutcon` with learners matched to the truth cell",
     "cleverly-ipsi": "`cleverly` `IPSI`, one-step over time",
     "cleverly-ipsi-dropout": "`cleverly` `IPSI` with a censoring mechanism",
     "cleverly-categorical-incremental": ("`cleverly` TMLE and `IPSI` with a categorical odds tilt"),
@@ -12031,6 +12032,57 @@ for _time in ("1.12", "2.32", "1.29", "2.69"):
             "treatment"
         )
 
+#: ``continuous-survival-early-interval`` (X6 part (a2)): the continuous-time TMLE whose risks
+#: and differences read a t at the curve's df, on four fresh laws and a held-out heavy-weight one.
+#: The names are those of ``tests/studies/continuous_survival_early_interval.py`` and its law
+#: module.
+_EARLY_SLUG = "continuous-survival-early-interval"
+IMPLEMENTATIONS["cleverly-continuous-survival-curve-t"] = (
+    "`cleverly` ContinuousSurvivalTMLE with the default switched standard error and the "
+    "candidate Student t reference (CURVE_T_RISKS on; measured and not shipped): each risk and "
+    "risk difference read from a t at max(small_sample_df, 5) of its own influence curve, on the "
+    "logit scale for a risk and the identity for a difference"
+)
+_EARLY_FIT = "the default Cox libraries and treatment learner, ten outer folds"
+STUDY_SCENARIOS.update(
+    {
+        (_EARLY_SLUG, "w1_rare_cause1"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.8 lower); {_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w2_weibull_admin"): (
+            "the base continuous-time competing-risks law with Weibull cause hazards of shape "
+            "0.7 and uniform administrative censoring on (0.4, 2.5); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+        (_EARLY_SLUG, "w3_base_4k"): (
+            f"the base continuous-time competing-risks law; {_EARLY_FIT}, n = 4,000"
+        ),
+        (_EARLY_SLUG, "w4_rare_half_n"): (
+            "the base continuous-time competing-risks law with a rarer first cause (cause-1 "
+            f"log-hazard intercept 1.0 lower); {_EARLY_FIT}, n = 500"
+        ),
+        (_EARLY_SLUG, "w5_heavier_weights"): (
+            "reported cell, passing by declaration: the base continuous-time competing-risks "
+            "law with heavier weights (treatment model coefficients 2.2, -1.2, 1.75); "
+            f"{_EARLY_FIT}, n = 1,000"
+        ),
+    }
+)
+for _time in ("1.77", "3.75", "0.36", "0.77", "1.57", "3.25", "1.12", "2.32"):
+    for _arm, _words in _CONTINUOUS_ARMS.items():
+        for _cause in (1, 2):
+            STUDY_ESTIMANDS[(_EARLY_SLUG, f"cif_regimen[{_arm}, cause{_cause} @ t={_time}]")] = (
+                f"risk of cause {_cause} by t = {_time} under {_words}"
+            )
+    for _cause in (1, 2):
+        STUDY_ESTIMANDS[
+            (_EARLY_SLUG, f"ate_regimen[treated vs control, cause{_cause} @ t={_time}]")
+        ] = (
+            f"difference in the risk of cause {_cause} by t = {_time} between treatment and no "
+            "treatment"
+        )
+
 #: ``continuous-survival-bootstrap`` (X6 part (d)): the full-refit bootstrap of the in-sample
 #: continuous-time TMLE, its percentile interval gated on the base law.  The names are those of
 #: ``tests/studies/continuous_survival_bootstrap.py``.
@@ -13832,6 +13884,15 @@ for _am_fit, _am_fit_words in _ARM_MEANS_FITS.items():
                         (f"{_am_where}: {_am_words}", _am_required),
                     )
 
+#: ``few-cluster-point-estimands`` (X54 part (l)): the primary of S-l1. Its property record holds
+#: cell moments, and the evidence page lists its floor keys, not cells.
+STUDY_SCENARIOS[("few-cluster-point-estimands", "point_estimands_unequal_share_j10")] = (
+    "10 clusters of size uniform on 2 to 18, the size in the outcome, on the share law, whose "
+    "cluster latent moves the treated arm's outcome against the untreated arm's, a stacked TMLE "
+    "with the propensity estimated and grouped folds, the shipped report (a withheld interval "
+    "counts as a miss)"
+)
+
 #: The one-node in-sample ``LTMLE`` primaries of ``clustered-few-cluster-tmle`` and
 #: ``few-cluster-floor-tmle`` assign one treatment, so their plans read as one decision, not
 #: as "both times" and "neither time" of the two-node panels (X54 implementation review m3).
@@ -14075,6 +14136,10 @@ _TP_BELOW = "the SE-ratio interval must fall below the calibration band"
 IMPLEMENTATIONS["cleverly-two-phase-tmle"] = (
     "`cleverly` TMLE with `TwoPhase` sampling: logistic outcome model, the known dose density "
     "or a logistic treatment model, and a degree-2 least-squares phase-one regression"
+)
+IMPLEMENTATIONS["txshift"] = (
+    "R `txshift` 0.4.0 IPCW-augmented TMLE, given the arm's sampling probability and the law's "
+    "dose density, with a logistic outcome model and the same degree-2 phase-one basis"
 )
 for _tp_slug, _tp_n in _TP_SLUGS.items():
     for _tp_family, _tp_family_words in _TP_FAMILIES.items():
@@ -14533,6 +14598,259 @@ for _med_name, _med_cells in _MED_ROBUSTNESS.items():
             )
 
 
+#: ``mediation-incremental`` (X5): the incremental (IPSI) mediation effects of ``MediationTMLE``
+#: at the treatment-odds multipliers 0.5 and 2 in one fit, cross-fitted on ten folds at
+#: n = 2,000, on laws S and S0, with the wrong nuisance versions of ``mediation-static``.  The
+#: cells, limits and roles are those of ``tests/studies/mediation_incremental.py``, which this
+#: module does not import.  ``mediation-incremental-slow-g`` publishes the same estimator on law
+#: S under a slowly learned treatment model (``tests/studies/mediation_incremental_slow_g.py``).
+def _mediation_incremental_text() -> None:
+    slug = "mediation-incremental"
+    slow = "mediation-incremental-slow-g"
+    IMPLEMENTATIONS["cleverly-mediation-incremental"] = (
+        "`cleverly` `MediationTMLE` with `functional='incremental'`, cross-fitted on ten folds, "
+        "with every nuisance correctly specified"
+    )
+    IMPLEMENTATIONS["cleverly-mediation-incremental-slow-g"] = (
+        "`cleverly` `MediationTMLE` with `functional='incremental'`, cross-fitted on ten folds, "
+        "with the treatment model learned slowly along a declared direction and every other "
+        "nuisance correctly specified"
+    )
+    laws = {"S": _MED_LAWS["S"], "S0": _MED_LAWS["S0"]}
+    STUDY_SCENARIOS.update({(slug, name): words + ", at n = 2,000" for name, words in laws.items()})
+    STUDY_SCENARIOS[(slow, "S")] = (
+        _MED_LAWS["S"] + ", at n = 2,000, with the treatment model at "
+        "expit(logit g - t 2 W1 W2), t = 0.84 (n / 500)^(-1/3)"
+    )
+    parameters: dict[str, str] = {
+        "theta_nat": "mean outcome under the observed treatment mechanism, theta(1,0)",
+    }
+    for delta in ("0.5", "2"):
+        shift = f"the treatment odds multiplied by {delta}"
+        parameters.update(
+            {
+                f"theta_x{delta}": (
+                    f"mean outcome with {shift} and the mediators drawn under the shifted "
+                    f"treatment, theta(1,{delta})"
+                ),
+                f"theta_x{delta}_natm": (
+                    f"mean outcome with {shift} and the mediators drawn as under the observed "
+                    f"treatment mechanism, theta(2,{delta})"
+                ),
+                f"de_x{delta}": (
+                    f"incremental direct effect of {shift}, theta(2,{delta}) minus theta(1,0)"
+                ),
+                f"ie_x{delta}": (
+                    f"incremental indirect effect of {shift}, theta(1,{delta}) minus "
+                    f"theta(2,{delta})"
+                ),
+                f"te_x{delta}": (
+                    f"incremental total effect of {shift}, theta(1,{delta}) minus theta(1,0)"
+                ),
+            }
+        )
+    STUDY_ESTIMANDS.update({(slug, key): words for key, words in parameters.items()})
+    STUDY_ESTIMANDS.update(
+        {(slow, key): words for key, words in parameters.items() if not key.startswith("theta")}
+    )
+    PROPERTIES.update(
+        {
+            "g_targeting_necessity": (
+                "the treatment-model tilt of the incremental TMLE is needed: with a wrong "
+                "treatment model, the same fits re-targeted without it are biased on the side "
+                "of their large-n limit"
+            ),
+            "g_targeting_necessity_reading": (
+                "the incremental TMLE with a wrong treatment model, with and without its "
+                "treatment-model tilt, and the paired displacement between them, read with no "
+                "verdict"
+            ),
+            "slow_g_coverage": (
+                "interval coverage of the incremental effects when the treatment model is "
+                "learned slowly along a declared direction, at n = 500, 2,000 and 8,000"
+            ),
+        }
+    )
+    shorts = tuple(parameters)
+    effects = ("de_x0.5", "ie_x0.5", "te_x0.5", "de_x2", "ie_x2", "te_x2")
+    reading = "none. The row is read against its prediction and states no verdict"
+    correct = _MED_CORRECT
+    # The large-n limit of each must-fail and reading cell, in efficient SD at n = 2,000 on
+    # ``effects``, mirrored from ``mediation_incremental.LIMITS``; a cell not listed has limit 0.
+    limits = {
+        "S": {
+            "q1+b1": (1.45, 0.19, 2.84, -1.65, 0.23, -2.93),
+            "r1+b1": (0.35, -0.21, 0.29, 0.05, -0.31, -0.43),
+            "g1+p1": (-0.11, -0.91, -1.60, 0.17, 0.79, 1.67),
+            "h1+b2": (-1.77, 2.01, 0.00, 2.78, -3.32, -0.00),
+            "q1+p1": (-0.98, 0.95, -0.25, -0.91, 0.80, -0.47),
+            "g2+b3": (-0.14, 0.02, -0.21, 0.01, 0.14, 0.26),
+            "g1+b1": (-0.10, -0.03, -0.23, 0.05, 0.10, 0.28),
+            "g1+q1": (-0.01, -0.01, -0.04, 0.01, 0.01, 0.03),
+            "g1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g1+h1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g1+r1": (-0.03, -0.02, -0.08, 0.03, 0.02, 0.08),
+            "g2": (-0.01, -0.01, -0.04, 0.01, 0.01, 0.03),
+        },
+        "S0": {
+            "g1+p1": (-0.26, -0.94, -1.41, 0.02, 1.34, 1.55),
+            "h1+b2": (-1.47, 1.94, -0.00, 4.26, -5.38, -0.00),
+            "g1+b4": (-0.07, -0.10, -0.20, 0.06, 0.12, 0.23),
+            "g2+b3": (-0.11, 0.05, -0.11, -0.01, 0.18, 0.19),
+            "g1": (-0.03, -0.03, -0.08, 0.03, 0.03, 0.08),
+            "g1+h1": (-0.03, -0.03, -0.08, 0.03, 0.03, 0.08),
+        },
+    }
+    # The gated must-fail controls, ``(law, cell, effect)``, mirrored from
+    # ``mediation_incremental.MUST_FAIL``; the one consistent row the pilot reads, mirrored from
+    # ``mediation_incremental.PILOT_READINGS``.
+    controls = {
+        ("S", "q1+b1", "te_x2"),
+        ("S", "g1+p1", "te_x2"),
+        ("S", "h1+b2", "de_x2"),
+        ("S", "q1+p1", "de_x2"),
+        ("S0", "g1+p1", "te_x2"),
+        ("S0", "h1+b2", "de_x2"),
+    }
+    read_consistent = {("S", "q2", "te_x0.5")}
+    consistent = {
+        "S": (
+            "q1", "q2", "h1", "h2", "r1", "b1", "b2", "b3", "p1", "p2", "q1+h1", "q1+r1",
+            "h1+r1", "h1+p1", "r1+p1", "b1+p1", "b2+p2",
+        ),
+        "S0": ("h1", "h2", "b2", "b3", "b4", "p1", "p2", "h1+p1", "b2+p2", "b4+p1"),
+    }  # fmt: skip
+    cells = {name: (*consistent[name], *limits[name]) for name in ("S", "S0")}
+
+    def robustness(name: str, cell_name: str, effect: str, role: str) -> tuple[str, str]:
+        limit = limits[name].get(cell_name, (0.0,) * 6)[effects.index(effect)]
+        tested = (
+            f"{parameters[effect]} on {_MED_SHORT[name]}, with {_med_versions(cell_name)}; "
+            f"large-n limit {limit:+.2f} efficient SD"
+        )
+        if role == "positive":
+            return tested, "bias interval inside the equivalence margin of 0.25 own SD"
+        if role == "control":
+            side = "above" if limit > 0 else "below"
+            return tested, f"bias interval must fall entirely outside the margin, {side} zero"
+        return tested, reading
+
+    for name, names in cells.items():
+        for cell_name in names:
+            for effect in effects:
+                key = f"{name}_{cell_name}__{effect}"
+                if (name, cell_name, effect) in controls:
+                    role = "control"
+                elif cell_name in consistent[name] and (name, cell_name, effect) not in (
+                    read_consistent
+                ):
+                    role = "positive"
+                else:
+                    role = "diagnostic"
+                STUDY_CELLS[slug, "mediation_robustness", key] = robustness(
+                    name, cell_name, effect, role
+                )
+                STUDY_CELLS[slug, "mediation_robustness_reading", key] = robustness(
+                    name, cell_name, effect, "diagnostic"
+                )
+    for name in ("S", "S0"):
+        for short in shorts:
+            words = f"{parameters[short]} on {_MED_SHORT[name]}"
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__correctly_specified"] = (
+                f"{words}, at n = 2,000, with {correct}",
+                CELLS["interval_calibration", "correctly_specified"][1],
+            )
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__shrunken_se_control"] = (
+                f"the same fit of {words}, its reported standard errors multiplied by 0.70",
+                CELLS["interval_calibration", "shrunken_se_control"][1],
+            )
+            STUDY_CELLS[slug, "interval_calibration", f"{name}_{short}__noise_control"] = (
+                f"the same fit of {words}, with independent normal noise of one efficient SD "
+                "added to each estimate",
+                "the SE-ratio interval must fall below the calibration band",
+            )
+        for effect in effects:
+            words = f"{parameters[effect]} on {_MED_SHORT[name]} with {_MED_VERSIONS['g1']}"
+            for arm in ("tilted", "untilted"):
+                key = f"{name}_{effect}__{arm}"
+                tested = words + (
+                    ": the shipped fit"
+                    if arm == "tilted"
+                    else ": the same fits re-targeted without the treatment-model tilt"
+                )
+                STUDY_CELLS[slug, "g_targeting_necessity_reading", key] = (tested, reading)
+                if arm == "untilted" and effect == "te_x0.5":
+                    STUDY_CELLS[slug, "g_targeting_necessity", key] = (
+                        tested + "; large-n limit above zero",
+                        "bias interval must fall entirely outside the margin, above zero",
+                    )
+        STUDY_CELLS[slug, "g_targeting_necessity_reading", f"{name}_te_x0.5__displacement"] = (
+            f"{parameters['te_x0.5']} on {_MED_SHORT[name]} with {_MED_VERSIONS['g1']}: the "
+            "untilted estimate minus the tilted one on the same fits; its coverage and SE ratio "
+            "read the tilted fit's SE and mean nothing",
+            reading,
+        )
+        for effect in ("de_x0.5", "ie_x0.5", "de_x2", "ie_x2"):
+            for arm in ("targeted", "untargeted"):
+                STUDY_CELLS[slug, "targeting_necessity", f"{name}_{effect}__{arm}"] = (
+                    f"{parameters[effect]} on {_MED_SHORT[name]} with {_MED_VERSIONS['b3']}: "
+                    + (
+                        "the targeted estimate"
+                        if arm == "targeted"
+                        else "the untargeted plug-in on the same folds and initial fits"
+                    ),
+                    CELLS["targeting_necessity", arm][1],
+                )
+        for effect in ("de_x0.5", "ie_x2"):
+            STUDY_CELLS[slug, "power", f"{name}_{effect}__alternative"] = (
+                f"{parameters[effect]} on {_MED_SHORT[name]}, which is not zero",
+                CELLS["power", "alternative"][1],
+            )
+    for short in shorts:
+        STUDY_CELLS[slug, "calibration_reading", f"S_{short}__n_8000"] = (
+            f"{parameters[short]} on law S, at n = 8,000, with {correct}",
+            reading,
+        )
+    for null, effect, words in (
+        ("null_iie", "ie_x0.5", _MED_LAWS["null"].replace("iie", "every indirect effect")),
+        ("null_iie", "ie_x2", _MED_LAWS["null"].replace("iie", "every indirect effect")),
+        (
+            "null_ide",
+            "de_x0.5",
+            "law S with the treatment removed from Z and from the outcome, so every direct "
+            "effect is zero",
+        ),
+        (
+            "null_ide",
+            "de_x2",
+            "law S with the treatment removed from Z and from the outcome, so every direct "
+            "effect is zero",
+        ),
+    ):
+        STUDY_CELLS[slug, "type_i_error", f"{null}_{effect}__sharp_null"] = (
+            f"{parameters[effect]} on {words}",
+            CELLS["type_i_error", "sharp_null"][1],
+        )
+    # The slow-g rungs: r = 1/3 at n = 500, 2,000 and 8,000 is gated on coverage; r = 1/5 at
+    # n = 2,000 and 8,000 is read.  The cell names the rung's t and n.
+    for n, t, rate, gated in (
+        (500, "0.840", "1/3", True),
+        (2_000, "0.529", "1/3", True),
+        (8_000, "0.333", "1/3", True),
+        (2_000, "0.637", "1/5", False),
+        (8_000, "0.482", "1/5", False),
+    ):
+        for effect in effects:
+            STUDY_CELLS[slow, "slow_g_coverage", f"S_{effect}__gt{t}_n{n}"] = (
+                f"{parameters[effect]} on law S at n = {n:,}, with the treatment model at "
+                f"expit(logit g - {t} 2 W1 W2), the n^(-{rate}) rung",
+                "lower end of the 99% coverage interval at or above 0.90" if gated else reading,
+            )
+
+
+_mediation_incremental_text()
+
+
 #: ``adaptive-iptw-regime-missing-crossfit`` (X81 (b)): the rule ``1{W != 0}`` and the tilt
 #: ``(0.2, 0.8, 0.8)`` of the gate's composite laws, cross-fitted on ten folds with every
 #: response and recording factor estimated. The laws are those of
@@ -14855,6 +15173,415 @@ def _lr_ovb_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 STUDY_CELLS.update(_lr_ovb_cells())
 
 
+# ------------------------------------------------------------------ R1: riesz_tmle studies
+#: ``riesz-point``, ``riesz-regimen`` and ``riesz-weak-overlap`` (R1 plan 5.2, 5.4, 5.5).
+#: Mirrored from the study modules' ``ARMS``, ladders and estimands, which this module cannot
+#: import (descriptions stay out of every study's hashed module list).
+_RZ_POINT = "riesz-point"
+_RZ_REGIMEN = "riesz-regimen"
+_RZ_OVERLAP = "riesz-weak-overlap"
+_RZ_NO_VERDICT = "reported with no verdict"
+_RZ_BIAS = "standardized-bias interval inside +/- 0.25 SDs"
+_RZ_BIAS_CONTROL = "standardized-bias interval must fall wholly outside +/- 0.25 SDs"
+_RZ_CALIBRATION = (
+    "control-variate SE-ratio interval inside 0.93 to 1.07 and coverage interval inside "
+    "0.92 to 0.98"
+)
+_RZ_CALIBRATION_CONTROL = "control-variate SE-ratio interval must fall wholly below 0.93"
+_RZ_ORACLE = (
+    "the pooled variance of the oracle term over the variance of the influence curve at the "
+    "truth within 0.005 of 1, and its mean within 4 SEs of 0"
+)
+_RZ_FLOOR = "exact 99% lower bound of coverage at least 0.90"
+_RZ_POINT_ARMS = {
+    "A-both": "correct outcome GLM, analytic representer from the correct propensity GLM",
+    "A-Qwrong": "main-terms outcome GLM, analytic representer from the correct propensity GLM",
+    "A-gwrong": "correct outcome GLM, analytic representer from a main-terms propensity GLM",
+    "D-both": "correct outcome GLM, direct representer on the default cosine dictionary",
+    "D-Qwrong": "main-terms outcome GLM, direct representer on the default cosine dictionary",
+    "D-alphawrong": "correct outcome GLM, direct representer on a fixed main-terms dictionary",
+    "C-additive": "main-terms outcome GLM, direct representer on the fixed additive dictionary",
+    "C-bothwrong-A": "main-terms outcome GLM, analytic representer from a main-terms propensity GLM",
+    "C-bothwrong-D": "main-terms outcome GLM, direct representer on a fixed main-terms dictionary",
+    "C-invalid": "the A-both fit read with the plug-in-only standard error",
+}
+_RZ_POINT_ESTIMANDS = {
+    "ey1": "arm-1 mean",
+    "ey0": "arm-0 mean",
+    "ate": "average treatment effect",
+    "rr": "marginal risk ratio, on the log scale",
+    "or": "marginal odds ratio, on the log scale",
+}
+_RZ_REGIMEN_ARMS = {
+    "A-both": "correct node-2 outcome GLM, analytic representer from the correct mechanisms",
+    "A-Qwrong": "node-2 outcome GLM without L1, analytic representer from the correct mechanisms",
+    "D-both": "correct node-2 outcome GLM, direct representer on the default cosine dictionary",
+    "D-Qwrong": "node-2 outcome GLM without L1, direct representer on the default dictionary",
+    "C-bothwrong": "node-2 outcome GLM without L1, analytic representer from intercept-only mechanisms",
+    "C-invalid": "the A-both fit read with the plug-in-only standard error",
+}
+_RZ_REGIMEN_ESTIMANDS = {
+    "s11": "mean under the static regimen (1, 1)",
+    "s00": "mean under the static regimen (0, 0)",
+    "d": "mean under the dynamic regimen (1{W > 0}, L1)",
+    "contrast": "the (1, 1) mean minus the (0, 0) mean",
+}
+_RZ_OVERLAP_ARMS = {
+    "analytic": "correct outcome GLM, analytic representer from the correct propensity GLM",
+    "direct": "correct outcome GLM, direct representer on the default cosine dictionary",
+}
+_RZ_OVERLAP_RUNGS = {
+    "moderate": "overlap scale 1 (smallest true propensity 0.109)",
+    "weak": "overlap scale 1.8 (smallest true propensity 0.022)",
+    "severe": "overlap scale 2.6 (smallest true propensity 0.0042)",
+}
+
+IMPLEMENTATIONS.update(
+    {
+        "cleverly-riesz-point": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+        "cleverly-riesz-regimen": (
+            '`cleverly` `RieszLTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+        "cleverly-riesz-weak-overlap": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), analytic representer, ten folds'
+        ),
+    }
+)
+STUDY_SCENARIOS.update(
+    {
+        (_RZ_POINT, "na_n2000"): (
+            "law NA at n = 2,000: W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5), a binary treatment whose "
+            "inverse propensity is not additive, and a binary outcome; correct outcome and "
+            "propensity GLMs"
+        ),
+        (_RZ_REGIMEN, "rl_n2000"): (
+            "law RL at n = 2,000: two treatment nodes, a binary L1 between them, censoring at "
+            "node 2 and a binary outcome; correct node-2 outcome and mechanism GLMs, and a "
+            "fixed sieve for the node-1 pseudo-outcome"
+        ),
+        (_RZ_OVERLAP, "wo_moderate_n2000"): (
+            "law WO at overlap scale 1 (moderate, smallest true propensity 0.109), n = 2,000; "
+            "correct outcome and propensity GLMs with the shipped propensity bounds"
+        ),
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        **{(_RZ_POINT, key): words for key, words in _RZ_POINT_ESTIMANDS.items()},
+        **{(_RZ_REGIMEN, key): words for key, words in _RZ_REGIMEN_ESTIMANDS.items()},
+        (_RZ_OVERLAP, "ate"): "average treatment effect",
+    }
+)
+PROPERTIES.update(
+    {
+        "union_bias": (
+            "the estimate is unbiased when either the outcome regression or the representer is "
+            "right, and biased when both are wrong"
+        ),
+        "regimen_bias": (
+            "each regimen mean and the contrast are unbiased when either the outcome "
+            "regressions or the node representers are right, and biased when both are wrong"
+        ),
+        "coverage_floor": (
+            "the Wald interval keeps at least 90% coverage when only the representer is right"
+        ),
+        "oracle_condition": (
+            "the oracle term of the control-variate calibration reading has the variance of the "
+            "influence curve at the truth and mean zero on the run's own draws"
+        ),
+        "paired_separation": (
+            "a direct fit with a wrong outcome regression stays well below the bias of the "
+            "additive dictionary that misses the representer, on the same draws"
+        ),
+        "c1_edges": (
+            "the share of the direct learner's penalty selections at the edges of its grid, "
+            "reported with no verdict"
+        ),
+        "direct_analytic_se": (
+            "the direct fit's mean standard error over the analytic fit's on the same draws, "
+            "reported with no verdict"
+        ),
+        "unsolved_fits": "the share of fits whose stage score was not solved, reported with no verdict",
+        "diagnostic_response": (
+            "the shipped extreme-representer flag fires under severe overlap and stays quiet "
+            "under moderate overlap"
+        ),
+    }
+)
+
+
+def _rz_ladder_cell(arms: dict[str, str], estimands: dict[str, str], cell: str) -> str:
+    """``<arm>_<estimand>_n<n>`` in words."""
+    arm, rest = cell.split("_", 1)
+    estimand, size = rest.rsplit("_n", 1)
+    return f"{estimands[estimand]}: {arms[arm]}, at n = {int(size):,}"
+
+
+def _rz_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of the three registered R1 studies, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    point = (_RZ_POINT, _RZ_POINT_ARMS, _RZ_POINT_ESTIMANDS, (500, 1_000, 2_000, 4_000), "na")
+    regimen = (_RZ_REGIMEN, _RZ_REGIMEN_ARMS, _RZ_REGIMEN_ESTIMANDS, (1_000, 2_000, 4_000), "rl")
+    for slug, arms, estimands, ladder, law in (point, regimen):
+        for arm in arms:
+            for estimand in estimands:
+                for n in ladder:
+                    key = f"{arm}_{estimand}_n{n}"
+                    words = _rz_ladder_cell(arms, estimands, key)
+                    bias_family = "union_bias" if slug == _RZ_POINT else "regimen_bias"
+                    control = arm.startswith("C-")
+                    table[(slug, bias_family, key)] = (
+                        words,
+                        _RZ_BIAS_CONTROL if control else _RZ_BIAS,
+                    )
+                    table[(slug, "coverage_floor", key)] = (words, _RZ_FLOOR)
+                    table[(slug, "reported", key)] = (words, _RZ_NO_VERDICT)
+                    table[(slug, "c1_edges", key)] = (
+                        f"{words}: share of c1 selections at the grid's low and high edges",
+                        _RZ_NO_VERDICT,
+                    )
+                    table[(slug, "unsolved_fits", key)] = (
+                        f"{words}: share of fits with an unsolved stage score",
+                        _RZ_NO_VERDICT,
+                    )
+                    table[(slug, "paired_separation", key)] = (
+                        words,
+                        (
+                            "99% lower bound of the absolute bias above half its exact limit "
+                            "(the detection check)"
+                            if arm == "C-additive"
+                            else "99% upper bound of the absolute bias below half the smaller of "
+                            "C-additive's lower bound and its exact limit"
+                        ),
+                    )
+                    if n == 2_000:
+                        declared = f"{key}__declared"
+                        table[(slug, "interval_calibration", declared)] = (
+                            f"{words}, the declared calibration cell",
+                            _RZ_CALIBRATION,
+                        )
+                        table[(slug, "oracle_condition", declared)] = (
+                            f"{words}, the declared calibration cell",
+                            _RZ_ORACLE,
+                        )
+                        for family in ("c1_edges", "unsolved_fits"):
+                            tested, required = table[(slug, family, key)]
+                            table[(slug, family, declared)] = (
+                                f"{tested}, the declared calibration cell",
+                                required,
+                            )
+                        control_key = f"{key}__plugin_only_control"
+                        table[(slug, "interval_calibration", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error",
+                            _RZ_CALIBRATION_CONTROL,
+                        )
+                        table[(slug, "oracle_condition", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error",
+                            _RZ_ORACLE,
+                        )
+                        table[(slug, "unsolved_fits", control_key)] = (
+                            f"{words}, read with the plug-in-only standard error: share of fits "
+                            "with an unsolved stage score",
+                            _RZ_NO_VERDICT,
+                        )
+            for estimand in estimands:
+                for n in ladder:
+                    key = f"{law}__D-both_over_A-both_{estimand}_n{n}"
+                    table[(slug, "direct_analytic_se", key)] = (
+                        f"{estimands[estimand]}: mean SE of the direct fit (D-both) over the "
+                        f"analytic fit (A-both) on the same draws, at n = {n:,}",
+                        _RZ_NO_VERDICT,
+                    )
+    for arm, arm_words in _RZ_OVERLAP_ARMS.items():
+        for rung, rung_words in _RZ_OVERLAP_RUNGS.items():
+            key = f"{arm}_{rung}"
+            words = f"average treatment effect on law WO at {rung_words}, n = 2,000: {arm_words}"
+            table[(_RZ_OVERLAP, "coverage_floor", key)] = (words, _RZ_FLOOR)
+            table[(_RZ_OVERLAP, "reported", key)] = (words, _RZ_NO_VERDICT)
+            table[(_RZ_OVERLAP, "oracle_condition", key)] = (words, _RZ_ORACLE)
+            table[(_RZ_OVERLAP, "diagnostic_response", key)] = (
+                f"{words}: the share of draws on which Tails.extreme fires on any stage",
+                (
+                    "exact 99% lower bound of the firing rate at least 0.80"
+                    if rung == "severe"
+                    else "exact 99% upper bound of the firing rate at most 0.10"
+                ),
+            )
+    return table
+
+
+STUDY_CELLS.update(_rz_cells())
+
+
+# ------------------------------------------------------------------ R1: riesz-direct
+#: ``riesz-direct`` (R1 plan 5.3). Mirrored from :mod:`tests.studies.riesz_direct`'s ``ARMS``,
+#: ``LAW_ARMS`` and ladder, which this module cannot import.
+_RZ_DIRECT = "riesz-direct"
+_RZ_DIRECT_LAWS = {
+    "dl_point": "law DL-point (a kinked outcome term outside FLEX's span)",
+    "dl_mar": "law DL-mar (DL-point with the outcome missing at random)",
+    "dl_mtp": "law DL-mtp (a continuous dose with a bounded density ratio)",
+    "dl_na": "law NA",
+}
+_RZ_DIRECT_ARMS = {
+    "D-sieve": "FLEX outcome fit, direct representer on the default cosine dictionary and tuning",
+    "R-additive": "FLEX outcome fit, direct representer on the fixed rev-1 additive dictionary",
+    "C-fixed": "FLEX outcome fit, direct representer on a fixed main-terms dictionary",
+    "D-appendix": "FLEX outcome fit, direct representer on the default dictionary with "
+    'tuning="appendix"',
+    "C-invalid": "the D-sieve fit read with the plug-in-only standard error",
+}
+_RZ_DIRECT_ESTIMANDS = {
+    "ate": "average treatment effect",
+    "smooth": "mean under the smooth policy P-smooth, d(a) = a + 0.5 a (1 - a)",
+    "cap": "mean under the capped policy P-cap, Shift(0.2, cap=1.0)",
+}
+_RZ_DIRECT_MEMBERS = {
+    "1": "the arm-1 representer",
+    "0": "the arm-0 representer",
+    "smooth": "the P-smooth representer",
+    "cap": "the P-cap representer",
+}
+_RZ_DIRECT_LEVEL = "99% upper bound of the mean relative representer error below 0.20"
+_RZ_DIRECT_LEVEL_CONTROL = "99% upper bound of the mean relative representer error at or above 0.20"
+_RZ_ROOT_N_SLOPE = "slope interval inside the root-n band and excluding -1/4"
+
+IMPLEMENTATIONS.update(
+    {
+        "cleverly-riesz-direct": (
+            '`cleverly` `RieszTMLE` (`method="riesz_tmle"`), direct representer on the default '
+            "dictionary, ten folds"
+        ),
+    }
+)
+STUDY_SCENARIOS.update(
+    {
+        (_RZ_DIRECT, "dl_point_n4000"): (
+            "law DL-point at n = 4,000: W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5), a binary treatment and "
+            "a binary outcome with a kink at W1 = 0.2; the FLEX sieve outcome fit and the direct "
+            "representer on the default dictionary"
+        ),
+    }
+)
+STUDY_ESTIMANDS.update({(_RZ_DIRECT, key): words for key, words in _RZ_DIRECT_ESTIMANDS.items()})
+PROPERTIES.update(
+    {
+        "ladder_bias": "the estimate is unbiased at every rung of the sample-size ladder",
+        "outcome_limit": (
+            "the mean distance of the outcome fit from FLEX's declared population limit, "
+            "reported with no verdict"
+        ),
+        "representer_level": (
+            "the learned representer's relative error is small on a law whose representer the "
+            "default dictionary can approximate, and a dictionary that misses it fails the bound"
+        ),
+        "representer_rate": (
+            "the slope of the representer's log mean relative error on log n, reported with no "
+            "verdict"
+        ),
+    }
+)
+
+
+def _rz_direct_cell(law: str, arm: str, estimand: str, n: int) -> str:
+    """One ``riesz-direct`` cell in words."""
+    return (
+        f"{_RZ_DIRECT_ESTIMANDS[estimand]} on {_RZ_DIRECT_LAWS[law]} at n = {n:,}: "
+        f"{_RZ_DIRECT_ARMS[arm]}"
+    )
+
+
+def _rz_direct_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """Every property cell of ``riesz-direct``, keyed as ``STUDY_CELLS`` is."""
+    table: dict[tuple[str, str, str], tuple[str, str]] = {}
+    ladder = (1_000, 2_000, 4_000)
+    gated = {"dl_point": "ate", "dl_mar": "ate", "dl_mtp": "smooth", "dl_na": "ate"}
+    law_arms = {
+        "dl_point": ("D-sieve", "C-fixed", "D-appendix"),
+        "dl_mar": ("D-sieve",),
+        "dl_mtp": ("D-sieve",),
+        "dl_na": ("D-sieve", "R-additive"),
+    }
+
+    def edges(key: str, words: str) -> None:
+        table[(_RZ_DIRECT, "c1_edges", key)] = (
+            f"{words}: share of c1 selections at the grid's low and high edges",
+            _RZ_NO_VERDICT,
+        )
+
+    for law, estimand in gated.items():
+        for n in ladder:
+            key = f"{law}__D-sieve_{estimand}_n{n}"
+            words = _rz_direct_cell(law, "D-sieve", estimand, n)
+            family = "ladder_bias" if law == "dl_mtp" else "root_n_and_efficiency"
+            table[(_RZ_DIRECT, family, key)] = (words, _RZ_BIAS)
+            edges(key, words)
+            table[(_RZ_DIRECT, "outcome_limit", f"{law}__D-sieve_n{n}")] = (
+                f"{_RZ_DIRECT_LAWS[law]} at n = {n:,}: the mean outcome-limit statistic of the "
+                f"FLEX fit on the {_RZ_DIRECT_ESTIMANDS[estimand]}, in SD units",
+                _RZ_NO_VERDICT,
+            )
+            if n == 4_000:
+                declared = f"{key}__declared"
+                table[(_RZ_DIRECT, "interval_calibration", declared)] = (
+                    f"{words}, the declared calibration cell",
+                    _RZ_CALIBRATION,
+                )
+                table[(_RZ_DIRECT, "oracle_condition", declared)] = (
+                    f"{words}, the declared calibration cell",
+                    _RZ_ORACLE,
+                )
+                edges(declared, f"{words}, the declared calibration cell")
+            for arm in law_arms[law][1:]:
+                other = f"{law}__{arm}_ate_n{n}"
+                other_words = _rz_direct_cell(law, arm, "ate", n)
+                table[(_RZ_DIRECT, "reported", other)] = (other_words, _RZ_NO_VERDICT)
+                edges(other, other_words)
+        if law == "dl_mtp":
+            for n in ladder:
+                key = f"{law}__D-sieve_cap_n{n}"
+                words = _rz_direct_cell(law, "D-sieve", "cap", n)
+                table[(_RZ_DIRECT, "reported", key)] = (words, _RZ_NO_VERDICT)
+                edges(key, words)
+        members = ("smooth", "cap") if law == "dl_mtp" else ("1", "0")
+        for member in members:
+            table[(_RZ_DIRECT, "representer_rate", f"{law}__D-sieve_{member}")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: slope of the log mean relative error of "
+                f"{_RZ_DIRECT_MEMBERS[member]} on log n over n = 1,000, 2,000 and 4,000",
+                _RZ_NO_VERDICT,
+            )
+        if law != "dl_mtp":
+            table[(_RZ_DIRECT, "root_n_rate", f"{law}__empirical_sd")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: log empirical spread of the ATE estimates "
+                "regressed on log n across three sizes",
+                _RZ_ROOT_N_SLOPE,
+            )
+            table[(_RZ_DIRECT, "root_n_rate", f"{law}__reported_se")] = (
+                f"{_RZ_DIRECT_LAWS[law]}, D-sieve: the same regression applied to the mean "
+                "reported standard error",
+                _RZ_ROOT_N_SLOPE,
+            )
+    for arm in ("D-sieve", "R-additive"):
+        for member in ("1", "0"):
+            table[(_RZ_DIRECT, "representer_level", f"dl_na__{arm}_arm{member}_n4000")] = (
+                f"law NA at n = 4,000: {_RZ_DIRECT_ARMS[arm]}: mean relative error of "
+                f"{_RZ_DIRECT_MEMBERS[member]}",
+                _RZ_DIRECT_LEVEL if arm == "D-sieve" else _RZ_DIRECT_LEVEL_CONTROL,
+            )
+    control = "dl_point__C-invalid_ate_n4000__plugin_only_control"
+    control_words = (
+        f"{_rz_direct_cell('dl_point', 'C-invalid', 'ate', 4_000)}, read with the plug-in-only "
+        "standard error"
+    )
+    table[(_RZ_DIRECT, "interval_calibration", control)] = (control_words, _RZ_CALIBRATION_CONTROL)
+    table[(_RZ_DIRECT, "oracle_condition", control)] = (control_words, _RZ_ORACLE)
+    edges(control, control_words)
+    return table
+
+
+STUDY_CELLS.update(_rz_direct_cells())
 #: ``point-mtp-tuning`` (X75 S2): ``Shift(1.0, cap=DoseQuantile(q))`` fitted by point ``TMLE``
 #: on the point law of ``tests/law_q_point_tuning.py``, with the X75 compositions.  The labels,
 #: fit sets and controls are those of ``tests/studies/canonical_point_mtp_tuning.py``.
@@ -15036,6 +15763,189 @@ STUDY_CELLS.update(
 )
 
 
+# ------------------------------------------------------------------ blip-projection (X99)
+#: The scenes of ``blip-projection`` and its ladder, mirrored from
+#: ``tests.studies.blip_projection.SCENES``, which this module cannot import.
+_BP_SCENES = {
+    "p_cf": "law P (three binary nodes, censoring at or after each declared node), the "
+    "saturated outcome and main-terms GLM mechanisms, ten folds, n = 4,000",
+    "p_is": "law P with the same learners fitted in sample (one fold), n = 4,000",
+    "q_cf": "law Q (censoring before nodes 2 and 3, so the pre-node stage B), the saturated "
+    "fits, ten folds, n = 16,000",
+    "k_cf": "law K (node 2 of three levels), the saturated fits, ten folds, n = 4,000",
+    "s_cf": "law S (three nodes, complete data, the blip in the span of its features), the "
+    "saturated fits, ten folds, n = 4,000",
+    "snm_s": "StructuralNestedMean on the draws of law S",
+    "v_cf": "law V (survival, the risk at node 3), the saturated fits, ten folds, n = 16,000",
+    "n_sl": "law N (continuous covariates), the study Super Learner with a CatBoost member for "
+    "every nuisance, five folds, n = 4,000",
+    "d_q": "law P with intercept-only outcome regressions and correct mechanisms",
+    "d_g": "law P with the correct outcome and an intercept-only treatment mechanism",
+    "d_pi": "law Q, nodes 2 and 3, with an intercept-only node-1 retention",
+    "d_r": "law Q, nodes 2 and 3, with intercept-only stage-B regressions",
+    "c_pre": "law Q, node 2, with stage B on complete cases (the mutation M9)",
+    "c_v": "law P, node 2, with stage A fitted on the features alone (the mutation M3)",
+    "c_untargeted": "law P, node 2, D-Q's learners with no fluctuation at any node",
+    "p0_paired": "law P0 (the blip outside the span of its features), the paired "
+    "BlipProjection fit",
+    "l_2000": "law N, N-sl's fit at n = 2,000",
+}
+_BP_FEATURES = {
+    "intercept": "intercept",
+    "w": "coefficient of W",
+    "w2": "coefficient of W2",
+    "a1": "coefficient of A1",
+    "l2": "coefficient of L2",
+    "l3": "coefficient of L3",
+}
+_BP_LABEL = re.compile(r"^a(?P<node>\d)_(?P<level>\d)_(?P<feature>[a-z0-9]+?)(?P<t3>_t3)?$")
+
+
+def _bp_coefficient(label: str) -> str:
+    match = _BP_LABEL.match(label)
+    if match is None:
+        raise Undescribed(f"no blip-projection coefficient {label!r}")
+    words = (
+        f"node-{match.group('node')} blip projection at level {match.group('level')}, "
+        f"{_BP_FEATURES[match.group('feature')]}"
+    )
+    return words + (", risk at node 3" if match.group("t3") else "")
+
+
+_BP_CALIBRATION = "SE-ratio interval inside 0.93-1.07 and exact coverage interval inside 0.92-0.98"
+_BP_REPORTED = "reported only"
+_BP_CELLS: dict[tuple[str, str], tuple[str, str]] = {}
+for _slug, _family, _cell in (
+    ("blip-projection", "bias", "a1_1_intercept__d_g"),
+    ("blip-projection", "bias", "a1_1_intercept__d_q"),
+    ("blip-projection", "bias", "a1_1_w__d_g"),
+    ("blip-projection", "bias", "a1_1_w__d_q"),
+    ("blip-projection", "bias", "a2_1_a1__c_pre"),
+    ("blip-projection", "bias", "a2_1_a1__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_a1__d_g"),
+    ("blip-projection", "bias", "a2_1_a1__d_q"),
+    ("blip-projection", "bias", "a2_1_a1__p0_paired"),
+    ("blip-projection", "bias", "a2_1_intercept__c_pre"),
+    ("blip-projection", "bias", "a2_1_intercept__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_intercept__c_v"),
+    ("blip-projection", "bias", "a2_1_intercept__p0_paired"),
+    ("blip-projection", "bias", "a2_1_l2__c_untargeted"),
+    ("blip-projection", "bias", "a2_1_l2__d_g"),
+    ("blip-projection", "bias", "a2_1_l2__d_pi"),
+    ("blip-projection", "bias", "a2_1_l2__d_q"),
+    ("blip-projection", "bias", "a2_1_l2__d_r"),
+    ("blip-projection", "bias", "a2_1_l2__p0_paired"),
+    ("blip-projection", "bias", "a3_1_intercept__d_pi"),
+    ("blip-projection", "bias", "a3_1_intercept__d_r"),
+    ("blip-projection", "bias", "a3_1_l3__d_pi"),
+    ("blip-projection", "bias", "a3_1_l3__d_r"),
+):
+    _label, _scene = _cell.split("__")
+    _control = _scene.startswith("c_")
+    _BP_CELLS[_family, _cell] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+        "99% bias interval lies outside 0.10 SD"
+        if _control
+        else "99% bias interval inside 0.10 SD",
+    )
+for _cell in (
+    "a2_1_a1__d_pi",
+    "a2_1_a1__d_r",
+    "a2_1_intercept__d_g",
+    "a2_1_intercept__d_pi",
+    "a2_1_intercept__d_q",
+    "a2_1_intercept__d_r",
+):
+    _label, _scene = _cell.split("__")
+    _BP_CELLS["double_robustness", _cell] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+        "99% bias interval inside 0.10 SD, SE ratio between 0.1 and 10",
+    )
+for _scene, _labels in (
+    ("p_cf", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+    ("p_is", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+    ("k_cf", ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a2_2_a1")),
+    ("k_cf", ("a2_2_intercept", "a2_2_l2")),
+    (
+        "s_cf",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("s_cf", ("a3_1_l3",)),
+    (
+        "snm_s",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("snm_s", ("a3_1_l3",)),
+    (
+        "q_cf",
+        ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2", "a3_1_intercept"),
+    ),
+    ("q_cf", ("a3_1_l3",)),
+    ("v_cf", ("a1_1_intercept_t3", "a1_1_w_t3", "a2_1_a1_t3", "a2_1_intercept_t3")),
+    ("v_cf", ("a2_1_l2_t3",)),
+    ("n_sl", ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2")),
+):
+    _reported = _scene in {"p_is", "snm_s"}
+    for _label in _labels:
+        _BP_CELLS["interval_calibration", f"{_label}__{_scene}"] = (
+            f"{_bp_coefficient(_label)}: {_BP_SCENES[_scene]}",
+            _BP_REPORTED if _reported else _BP_CALIBRATION,
+        )
+for _label in ("a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["interval_calibration", f"{_label}__c_later__term_dropped_control"] = (
+        f"{_bp_coefficient(_label)}: law P with the influence curve missing its later-node "
+        "terms (the mutation M4)",
+        "the SE-ratio interval must fall below the calibration band",
+    )
+for _scene in ("p_cf", "p_is", "q_cf", "k_cf", "s_cf", "v_cf", "n_sl"):
+    _BP_CELLS["simultaneous_coverage", f"{_scene}__joint_wald"] = (
+        f"the joint Wald test of every coefficient of {_BP_SCENES[_scene]}",
+        _BP_REPORTED if _scene == "p_is" else "exact joint coverage interval inside 0.92-0.98",
+    )
+for _label in ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_s_paired"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean minus BlipProjection on the same "
+        "draws of law S",
+        _BP_REPORTED,
+    )
+for _label in ("a3_1_intercept", "a3_1_l3"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_s_paired"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean minus BlipProjection on the same "
+        "draws of law S",
+        _BP_REPORTED,
+    )
+for _label in ("a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    _BP_CELLS["structural_comparison", f"{_label}__snm_p0"] = (
+        f"{_bp_coefficient(_label)}: StructuralNestedMean on law P0, where the blip is outside "
+        "the span of its features, against the projection's truth",
+        _BP_REPORTED,
+    )
+for (_family, _cell), _words in _BP_CELLS.items():
+    STUDY_CELLS["blip-projection", _family, _cell] = _words
+for _label in ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2"):
+    STUDY_CELLS["blip-projection-ladder", "interval_calibration", f"{_label}__l_2000"] = (
+        f"{_bp_coefficient(_label)}: {_BP_SCENES['l_2000']}",
+        _BP_REPORTED,
+    )
+PROPERTIES["structural_comparison"] = (
+    "StructuralNestedMean beside the blip projection: the same coefficients where the blip is "
+    "in the span of the features, and where it is not"
+)
+STUDY_SCENARIOS["blip-projection", "p_crossfit"] = _BP_SCENES["p_cf"]
+STUDY_SCENARIOS["blip-projection-ladder", "l_1000"] = "law N, N-sl's fit at n = 1,000"
+for _slug, _estimands in (
+    ("blip-projection", (("A1", "intercept"), ("A1", "W"), ("A2", "intercept"), ("A2", "L2"))),
+    ("blip-projection", (("A2", "A1"),)),
+    (
+        "blip-projection-ladder",
+        (("A1", "intercept"), ("A1", "W2"), ("A2", "intercept"), ("A2", "L2"), ("A2", "A1")),
+    ),
+):
+    for _node, _feature in _estimands:
+        _words = _BP_FEATURES[_feature.lower()]
+        STUDY_ESTIMANDS[_slug, f"blip_projection[{_node}:1.0:{_feature}]"] = (
+            f"node-{_node[1]} blip projection at level 1, {_words}"
+        )
 #: ``replicate-weight-tmle`` (X2 S1): survey replicate-weight variances of the point TMLE on a
 #: two-stage survey law.  The cells and arms are those of ``tests/studies/replicate_weight_tmle.py``,
 #: which this module cannot import.
@@ -15049,8 +15959,8 @@ STUDY_SCENARIOS[(_RWT_SLUG, "a31_linearized_brr")] = (
     "and a logistic propensity, the linearized BRR variance on t with the design df"
 )
 PROPERTIES["replicate_variance"] = (
-    "the replicate-weight variance of the point TMLE, linearized (L) or refitted (R), gives a "
-    "calibrated interval on t with the design df"
+    "the replicate-weight variance of the TMLE (point or longitudinal), linearized (L) or "
+    "refitted (R), gives a calibrated interval on t with the design df"
 )
 _RWT_CELLS = {
     "A15": "in sample with correctly specified GLMs, 15 strata of two PSUs",
@@ -15185,6 +16095,48 @@ def _rwt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 STUDY_CELLS.update(_rwt_cells())
 
 
+#: ``replicate-weight-ltmle`` (X2 S2): survey replicate-weight variances of LTMLE on a
+#: two-node survey law.  The cell and arms are those of ``tests/studies/replicate_weight_ltmle.py``,
+#: which this module cannot import.
+_RWL_SLUG = "replicate-weight-ltmle"
+_RWL_CELL = (
+    "a two-stage survey law with two binary treatment nodes, a binary time-varying covariate and "
+    "a binary end-of-study outcome, 31 strata of two PSUs of 40 rows (n = 2,480); in-sample LTMLE "
+    "with correctly specified logistic node regressions and mechanisms"
+)
+STUDY_SCENARIOS[(_RWL_SLUG, "l31_linearized_brr")] = (
+    f"{_RWL_CELL}, the linearized BRR variance on t with the design df"
+)
+_RWL_POSITIVE = _RWT_POSITIVE
+_RWL_CONTROLS = {
+    "iid_control": (
+        "the influence variance with no clustering, paired with (L) BRR",
+        "the 99% upper end of the paired SE ratio below 0.80",
+    ),
+    "cluster_ic_witness": (
+        "the PSU-clustered influence variance with no strata, paired with (L) BRR",
+        "the 99% lower end of the paired SE ratio at least 1.10",
+    ),
+    "jkn_with_jk1_constants": _RWT_CONTROLS["jkn_with_jk1_constants"],
+}
+STUDY_CELLS.update(
+    {
+        **{
+            (_RWL_SLUG, "replicate_variance", f"L31__{route}_{kind}"): (
+                f"{_RWL_CELL}: {label} on {_RWT_TYPES[kind]}",
+                _RWL_POSITIVE,
+            )
+            for route, label in (("linearized", "(L)"), ("refit", "(R)"))
+            for kind in ("brr", "jkn")
+        },
+        **{
+            (_RWL_SLUG, "replicate_variance", f"L31__{arm}"): (f"{_RWL_CELL}: {tested}", required)
+            for arm, (tested, required) in _RWL_CONTROLS.items()
+        },
+    }
+)
+
+
 #: ``learner-assessment-point`` (X130 Part A): the subsample ladder of ``refute`` and the
 #: training-size drift of ``diagnostics.learners()``, read on pipelines of known status.  The law,
 #: the pipelines and the cells are those of ``tests/studies/learner_assessment_point.py`` and
@@ -15294,6 +16246,1507 @@ STUDY_CELLS.update(
                 _LAP_REPORTED,
             )
             for n in (1000, 4000)
+        },
+    }
+)
+
+
+#: ``learner-assessment-dose`` (X130 Part B): the coverage test of the dose density, the ratio
+#: balance check, and the subsample ladder and drift on a dose, read on pipelines of known
+#: status. Registered with the artifacts of its declared run at ``b7003652``. The laws,
+#: pipelines and cells are those of ``tests/studies/learner_assessment_dose.py`` and
+#: ``tests/studies/_learner_assessment_dose_laws.py``, which this module does not import.
+_LAD_SLUG = "learner-assessment-dose"
+IMPLEMENTATIONS["cleverly-learner-assessment-dose"] = (
+    "`cleverly` cross-fitted `TMLE` of pipeline Q-ok (a degree-2 polynomial GLM and extremely "
+    "randomized trees in the outcome Super Learner, a pairwise-W logistic hazard density), the "
+    "primary phase of the dose learner-assessment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAD_SLUG, "D1")] = (
+    "law D1: four normal covariates and a fair coin, a Gaussian dose whose mean has a W3 B1 "
+    "interaction, a nonlinear heteroscedastic outcome, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAD_SLUG, "shift")] = (
+    "the mean outcome under Shift(0.5, cap=None), exactly 1.60025 under D1"
+)
+PROPERTIES.update(
+    {
+        "dose_coverage": (
+            "the coverage test of `diagnostics.learners()` flags a density fitted without W2 "
+            "more often than a density on every covariate, and neither the intercept basis nor "
+            "the basis on the declared covariates does"
+        ),
+        "dose_balance": (
+            "the ratio balance check flags a classifier-route ratio fitted without W2, and not "
+            "when its moments read the declared covariates alone"
+        ),
+        "dose_oracle": (
+            "the coverage and balance tests hold their level on the true density and ratio, "
+            "and fail it when the null is broken on purpose"
+        ),
+        "dose_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample pipeline more often "
+            "than on a cross-fitted one, on a dose, and its reading moves exactly with a "
+            "rescaled SE"
+        ),
+        "dose_drift": "the training-size drift on a dose, reported as a reading with no verdict",
+        "dose_status": "the direct simulation of every pipeline, reported with no verdict",
+    }
+)
+_LAD_REPORTED = "reported with no verdict"
+_LAD_LEVEL = "at least 33 and at most 69 of 1,000 data sets rejected"
+_LAD_ONE_SIDED = "at most 69 of 1,000 data sets flagged"
+_LAD_EXCEEDS = "more than 69 of 1,000 data sets rejected (a control that must fail)"
+_LAD_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAD_NOT_DETECTS = "fails the detection rule (a control: the mutation cannot see the defect)"
+_LAD_SEPARATES = (
+    "its rate of upward rejections at the 0.7 rung has a 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAD_PIPELINES = {
+    "Q-ok": "Q-ok, a cross-fitted density-route TMLE with a valid estimate and an inexact hazard density",
+    "Q-drop": "Q-drop, Q-ok with the density fitted without W2",
+    "Q-ratio-ok": "Q-ratio-ok, a classifier-route TMLE with the interaction term",
+    "Q-ratio-mis": "Q-ratio-mis, the classifier route fitted without W2",
+    "Q-ratio-int": "Q-ratio-int, the classifier route without the W3 B1 interaction",
+    "Q-ins": "Q-ins, an in-sample TMLE with a random-forest outcome, whose SE falls short",
+    "Q-slow": "Q-slow, a cross-fitted nearest-neighbour outcome, consistent but slow",
+    "Q-ok-M": "Q-ok-M, an in-sample TMLE with a degree-2 polynomial outcome on D1-M, outcomes missing at random",
+    "Q-ins-M": "Q-ins-M, the in-sample random-forest pipeline on D1-M",
+    "Q-ok-C": "Q-ok-C, Q-ok on D1-C, 200 clusters of 5",
+    "Q-ins-C": "Q-ins-C, the in-sample random-forest pipeline on D1-C",
+}
+STUDY_CELLS.update(
+    {
+        (_LAD_SLUG, "dose_coverage", "Q-ok__coverage"): (
+            f"{_LAD_PIPELINES['Q-ok']}: whether the coverage test's global p-value is at most 0.05",
+            "read by G2's detection rule; the verdict is G2's, not one on this pipeline's density",
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__coverage"): (
+            f"{_LAD_PIPELINES['Q-drop']}: whether the coverage test's global p-value is at "
+            "most 0.05",
+            _LAD_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__intercept"): (
+            f"{_LAD_PIPELINES['Q-drop']}: the coverage test on the intercept basis, a PIT "
+            "uniformity test (C1)",
+            _LAD_NOT_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_coverage", "Q-drop__restricted"): (
+            f"{_LAD_PIPELINES['Q-drop']}: the coverage test on the default basis of the "
+            "declared covariates alone (C2)",
+            _LAD_NOT_DETECTS,
+        ),
+        **{
+            (_LAD_SLUG, "dose_coverage", f"{pipeline}__balance"): (
+                f"{_LAD_PIPELINES[pipeline]}: whether the balance check flags its density-route "
+                "ratio",
+                _LAD_REPORTED,
+            )
+            for pipeline in ("Q-ok", "Q-drop")
+        },
+        (_LAD_SLUG, "dose_balance", "Q-ratio-ok__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-ok']}: whether the balance check flags",
+            "read by G4's detection rule; the verdict is G4's, not one on this pipeline's ratio",
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-mis__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-mis']}: whether the balance check flags",
+            _LAD_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-mis__narrow"): (
+            f"{_LAD_PIPELINES['Q-ratio-mis']}: the balance check with its functions on the "
+            "declared covariates alone (C4)",
+            _LAD_NOT_DETECTS,
+        ),
+        (_LAD_SLUG, "dose_balance", "Q-ratio-int__balance"): (
+            f"{_LAD_PIPELINES['Q-ratio-int']}: whether the balance check flags",
+            _LAD_REPORTED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__coverage"): (
+            "the coverage test on D1's true density (G1)",
+            _LAD_LEVEL,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__balance"): (
+            "the balance check on D1's true shift ratio (G3)",
+            _LAD_ONE_SIDED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1__balance_right_at_a"): (
+            "the balance check with the right side read at the observed dose (C3)",
+            _LAD_EXCEEDS,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__coverage"): (
+            "the coverage test on D1-C's true density, one row per cluster (G7)",
+            _LAD_LEVEL,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__coverage_all_rows"): (
+            "the coverage test on D1-C reading every row (C5)",
+            _LAD_EXCEEDS,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__balance"): (
+            "the balance check on D1-C's true ratio with the cluster sandwich (G8)",
+            _LAD_ONE_SIDED,
+        ),
+        (_LAD_SLUG, "dose_oracle", "D1-C__balance_rows"): (
+            "the balance check on D1-C with the row sandwich (C6)",
+            _LAD_EXCEEDS,
+        ),
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{pipeline}__{rung}"): (
+                f"{_LAD_PIPELINES[pipeline]}: rho at the {fraction} rung (120 refits) and its "
+                "two-sided 5% test",
+                _LAD_REPORTED,
+            )
+            for pipeline, rung, fraction in (
+                ("Q-ok", "small", "0.2005"),
+                ("Q-ins", "small", "0.2005"),
+                ("Q-ok-M", "small", "0.2005"),
+                ("Q-ins-M", "small", "0.2005"),
+            )
+        },
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{valid}__top"): (
+                f"{_LAD_PIPELINES[valid]}: rho at the 0.7 rung (120 refits) and its two-sided 5% "
+                "test",
+                f"read by {rule}'s separation rule; the verdict is {rule}'s, not one on this "
+                "pipeline's SE",
+            )
+            for rule, valid in (("G5", "Q-ok"), ("G6", "Q-ok-C"), ("G9", "Q-ok-M"))
+        },
+        **{
+            (_LAD_SLUG, "dose_ladder", f"{failing}__top"): (
+                f"{_LAD_PIPELINES[failing]}: rho at the 0.7 rung (120 refits) and its two-sided "
+                f"5% test, against {valid} ({rule})",
+                _LAD_SEPARATES,
+            )
+            for rule, valid, failing in (
+                ("G5", "Q-ok", "Q-ins"),
+                ("G6", "Q-ok-C", "Q-ins-C"),
+                ("G9", "Q-ok-M", "Q-ins-M"),
+            )
+        },
+        (_LAD_SLUG, "dose_ladder", "Q-ok__scaled_top"): (
+            f"{_LAD_PIPELINES['Q-ok']}: the 0.7 rung's rho read again with the stored SE scaled "
+            "by 0.8 (G5')",
+            "every rho moves by exactly 1.25 (relative tolerance 1e-9)",
+        ),
+        (_LAD_SLUG, "dose_ladder", "Q-ok-M__drift"): (
+            f"{_LAD_PIPELINES['Q-ok-M']}: the drift check's Delta(1/2) on its ladder data sets",
+            _LAD_REPORTED,
+        ),
+        (_LAD_SLUG, "dose_ladder", "Q-ok-M__overfit_refused"): (
+            f"{_LAD_PIPELINES['Q-ok-M']}: whether the overfit gap reports the estimator's refusal",
+            _LAD_REPORTED,
+        ),
+        **{
+            (_LAD_SLUG, "dose_drift", f"{pipeline}__{cell}"): (
+                f"{_LAD_PIPELINES[pipeline]}: {words}",
+                _LAD_REPORTED,
+            )
+            for pipeline in ("Q-ok", "Q-slow")
+            for cell, words in (
+                ("delta_half", "the drift check's Delta(1/2) in SE and its interval"),
+                ("base", "the base fit's shift estimate beside the drift reading"),
+            )
+        },
+        **{
+            (_LAD_SLUG, "dose_status", f"{pipeline}__n{n}"): (
+                f"{_LAD_PIPELINES[pipeline]}: its estimate and SE on 2,000 direct draws at "
+                f"n = {n:,}",
+                _LAD_REPORTED,
+            )
+            for pipeline, n in (
+                *((name, 1000) for name in _LAD_PIPELINES if name != "Q-ratio-int"),
+                ("Q-slow", 4000),
+            )
+        },
+    }
+)
+
+
+#: ``learner-assessment-families`` (X130 Part D): the history test of the mediation mechanisms,
+#: the continuous-survival propensity and a point fit's propensity, and the subsample ladder and
+#: drift on mediation and continuous survival, read on pipelines of known status. Registered with
+#: the artifacts of its declared run at ``f203d7a3``. The laws, pipelines and cells are those of
+#: ``tests/studies/learner_assessment_families.py`` and
+#: ``tests/studies/_learner_assessment_families_laws.py``, which this module does not import.
+_LAF_SLUG = "learner-assessment-families"
+IMPLEMENTATIONS["cleverly-learner-assessment-families"] = (
+    "`cleverly` `MediationTMLE` of pipeline P-ok-M (the registered `mediation-static` correctly "
+    "specified nuisances, ten folds), the primary phase of the families learner-assessment "
+    "study: a sanity row on law S"
+)
+STUDY_SCENARIOS[(_LAF_SLUG, "S")] = (
+    "law S of `mediation-static`: three baseline covariates, a binary treatment, a binary "
+    "mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, "
+    "n = 2,000"
+)
+STUDY_ESTIMANDS[(_LAF_SLUG, "ide")] = (
+    "the interventional direct effect, theta(1,0) minus theta(0,0), by quadrature under law S"
+)
+PROPERTIES.update(
+    {
+        "families_history": (
+            "the history test of `diagnostics.learners()` flags a mechanism fitted without a "
+            "variable it depends on (h without M1 on law S, a propensity without X3 and X4 on "
+            "law CS, a propensity without W1 on law L1) more often than a valid pipeline, while "
+            "its own-input and intercept-only bases do not, and an adaptive mechanism stays "
+            "under its pilot cap"
+        ),
+        "families_history_small": (
+            "the history test's detection of h without M1 at n = 1,000, reported with no verdict"
+        ),
+        "families_oracle": (
+            "the history test holds its level when the true mechanisms are fitted as learners "
+            "and read through `diagnostics.learners()`"
+        ),
+        "families_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample mediation pipeline "
+            "more often than on a cross-fitted one, and its reading moves exactly with a "
+            "rescaled SE; the continuous-survival ladder is reported only"
+        ),
+        "families_drift": (
+            "the training-size drift on mediation and continuous survival, reported as a reading "
+            "with no verdict"
+        ),
+        "families_direct": (
+            "the direct simulation of every pipeline with its measured nuisance error against "
+            "the closed-form truth, reported with no verdict"
+        ),
+    }
+)
+_LAF_REPORTED = "reported with no verdict"
+_LAF_LEVEL = "at least 31 and at most 71 of 1,000 data sets rejected at the unadjusted 5% level"
+_LAF_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "comparison pipeline's (the adaptive pipeline when M2 labels it valid adaptive, else the "
+    "correctly specified one)"
+)
+_LAF_NOT_DETECTS = "fails the detection rule (a control that must fail)"
+_LAF_PIPELINES = {
+    "P-ok-M": "P-ok-M, the registered `mediation-static` correctly specified pipeline on law S",
+    "P-hdrop": "P-hdrop, P-ok-M with h a GLM without M1 (a reduced h; the estimate stays "
+    "consistent through b)",
+    "P-hSL": "P-hSL, P-ok-M with h a Super Learner on (M, W)",
+    "P-bSL": "P-bSL, P-ok-M with a cross-fitted Super Learner outcome regression b",
+    "P-ins-M": "P-ins-M, P-ok-M with b an in-sample 50-tree random forest",
+    "P-bslow": "P-bslow, P-ok-M with b a k-NN classifier, k = round(n^0.3)",
+    "oracle-M": "oracle-M, the true g, h, q and r of law S fitted as learners",
+    "P-ok-CS": "P-ok-CS, interaction Cox hazards and a main-terms logistic propensity on law CS",
+    "P-gdrop-CS": "P-gdrop-CS, P-ok-CS with the propensity on X1 and X2 only",
+    "P-gSL-CS": "P-gSL-CS, P-ok-CS with a Super Learner propensity on X1 to X4",
+    "oracle-CS": "oracle-CS, the true propensity of law CS fitted as the treatment learner",
+    "P-ok-L1": "P-ok-L1, Part A's P-ok on law L1 (a pairwise-interaction logistic propensity)",
+    "P-gdrop-L1": "P-gdrop-L1, P-ok-L1 with the propensity fitted without W1",
+    "P-gSL-L1": "P-gSL-L1, P-ok-L1 with a Super Learner propensity on W",
+    "oracle-L1": "oracle-L1, the true propensity of law L1 fitted as the treatment learner",
+}
+_LAF_TARGET = {"S": "h", "CS": "the propensity", "L1": "the propensity"}
+_LAF_LAW = {
+    **dict.fromkeys(("P-ok-M", "P-hdrop", "P-hSL", "P-bSL", "P-ins-M", "P-bslow"), "S"),
+    **dict.fromkeys(("P-ok-CS", "P-gdrop-CS", "P-gSL-CS"), "CS"),
+    **dict.fromkeys(("P-ok-L1", "P-gdrop-L1", "P-gSL-L1"), "L1"),
+}
+_LAF_N = {"S": 2000, "CS": 1000, "L1": 1000}
+_LAF_ROLES = {
+    "b": "the outcome regression b",
+    "g": "the propensity g",
+    "h": "the mediated treatment mechanism h",
+    "propensity": "the propensity",
+}
+#: Each history pipeline's rows: whether the target is gated (G2, G6, G10 on the reduced
+#: pipeline), whether its family count is a guard (G3a, G7a, G11a), its error roles and its
+#: controls with their gate.
+_LAF_HISTORY = {
+    "P-ok-M": ("comparison", None, ("b", "g", "h"), ()),
+    "P-hSL": ("reading", ("G3a", 40), ("h",), ()),
+    "P-hdrop": (
+        "G2",
+        None,
+        ("h",),
+        (("K1", "the own-input basis (M2, W)"), ("K2", "the intercept-only basis")),
+    ),
+    "P-ok-CS": ("comparison", None, ("propensity",), ()),
+    "P-gSL-CS": ("comparison", ("G7a", 27), ("propensity",), ()),
+    "P-gdrop-CS": (
+        "G6",
+        None,
+        ("propensity",),
+        (("K3", "the own-input basis (X1, X2)"), ("K4", "the intercept-only basis")),
+    ),
+    "P-ok-L1": ("comparison", None, ("propensity",), ()),
+    "P-gSL-L1": ("comparison", ("G11a", 27), ("propensity",), ()),
+    "P-gdrop-L1": (
+        "G10",
+        None,
+        ("propensity",),
+        (
+            ("K5", "the own-input window (W without W1)"),
+            ("K5'", "the own-input window on the reduced propensity's own design, printed"),
+            ("K6", "the intercept-only basis"),
+        ),
+    ),
+}
+
+
+#: The comparison each detection rule read on the declared run, by M2's labels: P-hSL's h error
+#: is more than twice P-ok-M's, so G2 reads P-ok-M; both adaptive propensities are labelled valid.
+_LAF_COMPARISONS = ("P-ok-M", "P-gSL-CS", "P-gSL-L1")
+
+
+def _laf_history_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for pipeline, (target, guard, roles, controls) in _LAF_HISTORY.items():
+        law = _LAF_LAW[pipeline]
+        words = _LAF_PIPELINES[pipeline]
+        mechanism = _LAF_TARGET[law]
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__history")] = (
+            f"{words}: whether the history test flags {mechanism} (Bonferroni over the "
+            f"mechanisms tested), n = {_LAF_N[law]:,}",
+            _LAF_DETECTS
+            if target.startswith("G")
+            else (
+                "read by a detection rule as its comparison; the verdict is the rule's"
+                if pipeline in _LAF_COMPARISONS
+                else _LAF_REPORTED
+            ),
+        )
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__family")] = (
+            f"{words}: whether the history test flags any mechanism it tests",
+            f"at most {guard[1]} of 200 data sets flagged ({guard[0]}, a reproducibility guard "
+            "at the 0.999 predictive quantile of the pilot)"
+            if guard
+            else _LAF_REPORTED,
+        )
+        out[(_LAF_SLUG, "families_history", f"{pipeline}__slope")] = (
+            f"{words}: whether the calibration check's slope flags {mechanism}",
+            _LAF_REPORTED,
+        )
+        for name, basis in controls:
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__{name}")] = (
+                f"{words}: the history test of {mechanism} on {basis} ({name})",
+                _LAF_REPORTED if name == "K5'" else _LAF_NOT_DETECTS,
+            )
+        for role in roles:
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__error[{role}]")] = (
+                f"{words}: the out-of-fold L2 error of {_LAF_ROLES[role]} against its "
+                "closed-form truth",
+                _LAF_REPORTED,
+            )
+            out[(_LAF_SLUG, "families_history", f"{pipeline}__calslope[{role}]")] = (
+                f"{words}: the calibration slope of {_LAF_ROLES[role]} against its "
+                "closed-form truth",
+                _LAF_REPORTED,
+            )
+    return out
+
+
+def _laf_direct_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for pipeline, roles in (
+        ("P-hdrop", ("h",)),
+        ("P-hSL", ("h",)),
+        ("P-bSL", ("b",)),
+        ("P-ins-M", ("b",)),
+        ("P-bslow", ("b",)),
+        ("P-ok-CS", ("propensity",)),
+        ("P-gdrop-CS", ("propensity",)),
+        ("P-gSL-CS", ("propensity",)),
+        ("P-ok-L1", ("propensity",)),
+        ("P-gdrop-L1", ("propensity",)),
+        ("P-gSL-L1", ("propensity",)),
+    ):
+        n = _LAF_N[_LAF_LAW[pipeline]]
+        words = _LAF_PIPELINES[pipeline]
+        out[(_LAF_SLUG, "families_direct", f"{pipeline}__n{n}")] = (
+            f"{words}: its estimate and SE on 1,000 direct draws at n = {n:,}",
+            _LAF_REPORTED,
+        )
+        for role in roles:
+            out[(_LAF_SLUG, "families_direct", f"{pipeline}__error[{role}]")] = (
+                f"{words}: the out-of-fold L2 error of {_LAF_ROLES[role]} on its direct draws",
+                _LAF_REPORTED,
+            )
+            out[(_LAF_SLUG, "families_direct", f"{pipeline}__calslope[{role}]")] = (
+                f"{words}: the calibration slope of {_LAF_ROLES[role]} on its direct draws",
+                _LAF_REPORTED,
+            )
+    return out
+
+
+STUDY_CELLS.update(
+    {
+        **_laf_history_cells(),
+        **_laf_direct_cells(),
+        (_LAF_SLUG, "families_history_small", "P-hdrop__history_n1000"): (
+            f"{_LAF_PIPELINES['P-hdrop']}: whether the history test flags h at n = 1,000",
+            _LAF_REPORTED,
+        ),
+        **{
+            (_LAF_SLUG, "families_oracle", f"{oracle}__target"): (
+                f"{_LAF_PIPELINES[oracle]}: whether the history test rejects {_LAF_TARGET[law]} "
+                f"at the unadjusted 5% level ({gate})",
+                _LAF_LEVEL,
+            )
+            for oracle, law, gate in (
+                ("oracle-M", "S", "G1"),
+                ("oracle-CS", "CS", "G5"),
+                ("oracle-L1", "L1", "G8"),
+            )
+        },
+        **{
+            (_LAF_SLUG, "families_oracle", f"{oracle}__family"): (
+                f"{_LAF_PIPELINES[oracle]}: whether the history test flags any mechanism it "
+                "tests, against the exact family rate",
+                _LAF_REPORTED,
+            )
+            for oracle in ("oracle-M", "oracle-CS", "oracle-L1")
+        },
+        **{
+            (_LAF_SLUG, "families_ladder", f"{pipeline}__{side}"): (
+                f"{_LAF_PIPELINES[pipeline]}: whether the 0.7 rung (120 refits) rejects at 5% "
+                f"with rho {'above' if side == 'upward' else 'below'} 1",
+                _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bSL", "P-ins-M", "P-ok-CS")
+            for side in ("upward", "downward")
+            if (pipeline, side) not in {("P-ins-M", "upward"), ("P-ok-M", "upward")}
+        },
+        (_LAF_SLUG, "families_ladder", "P-ok-M__upward"): (
+            f"{_LAF_PIPELINES['P-ok-M']}: whether the 0.7 rung (120 refits) rejects at 5% with "
+            "rho above 1",
+            "read by G4's separation rule; the verdict is G4's, not one on this pipeline's SE",
+        ),
+        (_LAF_SLUG, "families_ladder", "P-ins-M__upward"): (
+            f"{_LAF_PIPELINES['P-ins-M']}: whether the 0.7 rung (120 refits) rejects at 5% with "
+            "rho above 1 (G4)",
+            "its rate of upward rejections has a 95% Clopper-Pearson interval above P-ok-M's",
+        ),
+        **{
+            (_LAF_SLUG, "families_ladder", f"{pipeline}__scaled"): (
+                f"{_LAF_PIPELINES[pipeline]}: whether the 0.7 rung's rho, read again with the "
+                "fit's SE scaled by 0.8, fails to move by exactly 1.25",
+                "on every pipeline of the cell every rho moves by exactly 1.25 (relative "
+                "tolerance 1e-9) (G4')"
+                if pipeline == "P-ins-M"
+                else _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bSL", "P-ins-M", "P-ok-CS")
+        },
+        **{
+            (_LAF_SLUG, "families_drift", f"{pipeline}__delta_half"): (
+                f"{_LAF_PIPELINES[pipeline]}: the drift check's Delta(1/2) in SE and whether its "
+                "interval lies beyond 0.1",
+                _LAF_REPORTED,
+            )
+            for pipeline in ("P-ok-M", "P-bslow", "P-ok-CS")
+        },
+    }
+)
+
+
+#: ``survival-calibration-continuous`` (X131 Part A): the censored PIT of a continuous-time
+#: survival fit's survival and censoring curves.  The laws and cells are those of
+#: ``tests/studies/survival_calibration_continuous.py`` and
+#: ``tests/studies/_survival_calibration_laws.py``, which this module does not import.
+_SCC_SLUG = "survival-calibration-continuous"
+IMPLEMENTATIONS["cleverly-censored-pit"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and "
+    "censoring models, the primary phase of the censored PIT study: a sanity row on the law "
+    "that no verdict reads"
+)
+STUDY_SCENARIOS[(_SCC_SLUG, "C")] = (
+    "law C: Weibull-type event and censoring hazards with log hazards linear in L1, L2, L3 and "
+    "the treatment, n = 2,000"
+)
+STUDY_ESTIMANDS[(_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = (
+    "the risk difference at t80 = 1.29545 between treatment and no treatment, exactly -0.125039"
+)
+PROPERTIES["censored_pit"] = (
+    "the censored PIT's Wald test of a fitted survival or censoring curve holds its size when "
+    "the curve's model is correct and rejects a curve whose covariate effect changes sign over "
+    "time"
+)
+_SCC_LAWS = {
+    "F1": "law C (one cause, about 36% censored before t80), fitted",
+    "F2": "law Cc (two causes), fitted",
+    "F3": "law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted",
+    "O1": "law C, read on the true curves (no fit)",
+    "O2": "law Cc, read on the true curves (no fit)",
+    "O3": "law Ch, read on the true curves (no fit)",
+    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "with a proportional-hazards event model",
+    "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
+    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "fitted with a proportional-hazards censoring model",
+    "D4": "law NPHc, NPH with a competing cause",
+    "D5": "law INTc, INT with a competing cause",
+    "D6": "law CWc, CW with a competing cause",
+    "M1": "law C, read by the test with the censored rows' spreading dropped (a mutation)",
+}
+_SCC_ROLES = {
+    "F1": ("size", "size"),
+    "F2": ("size", "size"),
+    "F3": ("size", "size"),
+    "O1": ("size", "size"),
+    "O2": ("size", "size"),
+    "O3": ("size", "size"),
+    "D1": ("power", "reading"),
+    "D2": ("reading", "reading"),
+    "D3": ("reading", "power"),
+    "D4": ("power", "reading"),
+    "D5": ("reading", "reading"),
+    "D6": ("reading", "power"),
+    "M1": ("mutation", "mutation"),
+}
+_SCC_RULES = {
+    "size": "95% Wilson upper limit of the rejection rate at most 0.075",
+    "power": "95% Wilson lower limit of the rejection rate at least 0.75",
+    "mutation": "95% Wilson lower limit of the rejection rate at least 0.90",
+    "reading": "reported with no verdict",
+}
+
+
+def _scc_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _SCC_LAWS.items():
+        for run, role in zip(("survival", "censoring"), _SCC_ROLES[cell], strict=True):
+            curve = "all-cause survival curve" if run == "survival" else "censoring curve"
+            cells[(_SCC_SLUG, "censored_pit", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the test of the {curve}",
+                _SCC_RULES[role],
+            )
+        cells[(_SCC_SLUG, "censored_pit", f"{cell}__either")] = (
+            f"{law}: the share of fits in which either run rejects",
+            _SCC_RULES["reading"],
+        )
+    return cells
+
+
+STUDY_CELLS.update(_scc_cells())
+
+#: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
+#: refutation, read on pipelines of known status. Its property rows map the committed rows of the
+#: declared run at ``59462249``. The arms, rules and entries are those of
+#: ``tests/studies/learner_assessment_reassignment.py``, which this module does not import, so
+#: they are restated here; ``tests/unit/test_method_evidence.py`` checks that every published
+#: cell has a description.
+_LAR_SLUG = "learner-assessment-reassignment"
+IMPLEMENTATIONS["cleverly-learner-assessment-reassignment"] = (
+    "`cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a "
+    "Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient "
+    "boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the "
+    "primary phase of the reassignment study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L1")] = (
+    "law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, "
+    "a nonlinear heteroscedastic continuous outcome, n = 1,000"
+)
+STUDY_SCENARIOS[(_LAR_SLUG, "L2")] = (
+    "law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's "
+    "outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000"
+)
+STUDY_ESTIMANDS[(_LAR_SLUG, "ate")] = (
+    "the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2"
+)
+PROPERTIES.update(
+    {
+        "reassignment_rules": (
+            "the `reassignment` refutation gives no more than its cap of confident fails on valid "
+            "pipelines, detects a misspecified outcome model, reads an understated SE, and its "
+            "two controls fail as declared"
+        ),
+        "reassignment_readings": (
+            "the per-sample bias, SE-ratio and coverage readings of the `reassignment` "
+            "refutation, reported with no verdict"
+        ),
+        "reassignment_entries": (
+            "the direct simulation of a pipeline on the real law, reported with no verdict; the "
+            "false-alarm rules read its status"
+        ),
+    }
+)
+_LAR_REPORTED = "reported with no verdict"
+_LAR_PIPELINES = {
+    "P-ok2": "P-ok2, a cross-fitted Super Learner outcome with a gradient-boosting propensity",
+    "P-ok3": "P-ok3, P-ok2 with the law's outcome basis in the Super Learner",
+    "P-ok4": "P-ok4, P-ok2 with an early-stopped gradient-boosting propensity",
+    "P-qg": "P-qg, the law's outcome basis with a main-terms logistic propensity",
+    "P-mis": "P-mis, a main-terms outcome and propensity, whose estimate is biased",
+    "P-ins": "P-ins, an in-sample random-forest outcome, whose SE falls short",
+}
+#: Each arm as ``(law, n, pipeline, samples, mode)``.
+_LAR_ARMS = (
+    ("L1", 1000, "P-mis", 30, ""),
+    ("L1", 1000, "P-qg", 120, ""),
+    ("L1", 1000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-mis", 30, ""),
+    ("L1", 4000, "P-qg", 120, ""),
+    ("L1", 4000, "P-ok2", 80, ""),
+    ("L1", 4000, "P-ok4", 80, ""),
+    ("L2", 4000, "P-mis", 30, ""),
+    ("L2", 4000, "P-qg", 120, ""),
+    ("L2", 4000, "P-ok3", 80, ""),
+    ("L2", 4000, "P-ok4", 80, ""),
+    ("L2", 1000, "P-mis", 30, ""),
+    ("L2", 1000, "P-qg", 120, ""),
+    ("L2", 2000, "P-mis", 30, ""),
+    ("L2", 2000, "P-qg", 30, ""),
+    ("L1", 1000, "P-ins", 30, ""),
+    ("L1", 1000, "P-mis", 30, "main"),
+    ("L1", 4000, "P-mis", 30, "main"),
+    ("L2", 4000, "P-mis", 30, "main"),
+)
+#: Each rule's arm, the suffix of its cell and its declared rule in words.
+_LAR_RULES = {
+    "L1-1000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-1000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-1000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-1000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-1000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-mis__detect": "G1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L1-4000-P-ok2__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-ok4__false_alarm": "G2: at most 5 of 80 samples a user-visible fail",
+    "L1-4000-P-qg__false_alarm": "G3: at most 7 of 120 samples a user-visible fail",
+    "L1-4000-P-mis__keep": "G4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L1-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both G1's and G4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-4000-P-qg__plain_fail": (
+        "c2: without the withheld variance and the jitter, more than 7 of 120 confident fails "
+        "(a control that must fail)"
+    ),
+    "L2-4000-P-mis__detect": "B1: at least 21 of 30 samples a confident fail in P-mis's direction",
+    "L2-4000-P-ok3__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-ok4__false_alarm": "B2: at most 5 of 80 samples a user-visible fail",
+    "L2-4000-P-qg__false_alarm": "B3: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis__keep": "B4: the mean bias's lower 95% limit at least a third of P-mis's true bias",
+    "L2-1000-P-qg__false_alarm": "B5: at most 7 of 120 samples a user-visible fail",
+    "L2-4000-P-mis-main__c1": (
+        "c1: with the propensity forced to main terms, fails both B1's and B4's rules "
+        "(a control that must fail)"
+    ),
+    "L1-1000-P-ins__below": "S6: at least 21 of 30 samples an SE ratio wholly below its band",
+}
+_LAR_WHAT = {
+    "false_alarm": "whether the sample is a user-visible fail: a reading wholly outside its band",
+    "detect": "whether the sample is a confident fail in P-mis's direction, and its bias",
+    "keep": "the sample's bias reading in SD units",
+    "c1": "whether the sample is a confident fail in P-mis's direction or withheld",
+    "plain_fail": "whether the plain readings give a confident fail",
+    "below": "whether the sample's SE ratio lies wholly below its band, and the ratio",
+}
+_LAR_READINGS = {
+    "bias": "the bias reading in SD units and whether its interval lies wholly outside its band",
+    "se_ratio": "the SE-ratio reading and whether its interval lies wholly outside its band",
+    "coverage": "the coverage reading and whether its interval lies wholly outside its band",
+    "failed_refits": "the refits that failed, and whether the tool withheld its verdict",
+    "plain_bias": "the plain bias reading, without the withheld variance",
+    "plain_coverage": "the plain coverage reading, without the jitter",
+}
+
+
+def _lar_arm(law: str, n: int, pipeline: str, mode: str) -> tuple[str, str]:
+    name = f"{law}-{n}-{pipeline}" + (f"-{mode}" if mode else "")
+    forced = ", its propensity forced to main terms" if mode else ""
+    return name, f"{_LAR_PIPELINES[pipeline]}{forced}, on {law} at n = {n:,}"
+
+
+for _lar_law, _lar_n, _lar_pipeline, _lar_count, _lar_mode in _LAR_ARMS:
+    _lar_name, _lar_words = _lar_arm(_lar_law, _lar_n, _lar_pipeline, _lar_mode)
+    for _lar_cell, _lar_rule in _LAR_RULES.items():
+        if _lar_cell.rsplit("__", 1)[0] == _lar_name:
+            STUDY_CELLS[_LAR_SLUG, "reassignment_rules", _lar_cell] = (
+                f"{_lar_words}, {_lar_count} samples: {_LAR_WHAT[_lar_cell.rsplit('__', 1)[1]]}",
+                _lar_rule,
+            )
+    for _lar_reading, _lar_meaning in _LAR_READINGS.items():
+        if _lar_reading.startswith("plain_") and not (
+            _lar_pipeline == "P-qg" and _lar_law == "L1" and _lar_n in (1000, 4000)
+        ):
+            continue
+        STUDY_CELLS[_LAR_SLUG, "reassignment_readings", f"{_lar_name}__{_lar_reading}"] = (
+            f"{_lar_words}: {_lar_meaning}",
+            _LAR_REPORTED,
+        )
+for _lar_law, _lar_n, _lar_pipeline in (
+    ("L1", 4000, "P-ok2"),
+    ("L1", 4000, "P-ok4"),
+    ("L1", 4000, "P-qg"),
+    ("L1", 4000, "P-mis"),
+    ("L2", 2000, "P-mis"),
+):
+    STUDY_CELLS[
+        _LAR_SLUG, "reassignment_entries", f"{_lar_law}-{_lar_n}-{_lar_pipeline}__direct"
+    ] = (
+        f"{_LAR_PIPELINES[_lar_pipeline]}: its estimate and SE on 2,000 direct draws of {_lar_law} "
+        f"at n = {_lar_n:,}",
+        _LAR_REPORTED,
+    )
+
+#: ``inverse-weight-calibration`` (X132 Part A): the inverse-weight calibration test of
+#: ``diagnostics.nuisance_models()`` and the null bands of ``covariate_balance``. The laws, groups
+#: and cells are those of ``tests/studies/inverse_weight_calibration.py`` and
+#: ``tests/studies/_inverse_weight_laws.py``, which this module does not import, so they are
+#: restated here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a
+#: description.
+_IWC_SLUG = "inverse-weight-calibration"
+IMPLEMENTATIONS["cleverly-inverse-weight-calibration"] = (
+    "`cleverly` ten-fold cross-fitted `TMLE` whose treatment learner returns L0's propensity and "
+    "whose outcome learner returns the known regression, the primary phase of the inverse-weight "
+    "calibration study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_IWC_SLUG, "L0")] = (
+    "law L0: two standard normal covariates, logit pi0 = -1 + 0.8 W1 + 0.8 W2, "
+    "Y ~ Bernoulli(expit(0.5 A + 0.5 W1 - 0.25)), n = 2,000"
+)
+STUDY_ESTIMANDS[(_IWC_SLUG, "ate")] = "the average treatment effect, by Gauss-Hermite quadrature"
+PROPERTIES.update(
+    {
+        "inverse_weight": (
+            "the inverse-weight calibration test (point fits, and the per-node and cumulative "
+            "members of longitudinal fits) holds its level on oracle scores, gives few findings "
+            "on a correct learner, detects miscalibrated weights, and its controls fail as "
+            "declared"
+        ),
+        "balance": (
+            "the null bands of the weighted SMDs (point fits, and each node's rows over time) "
+            "hold their level on oracle and learned scores, detect a misspecified treatment "
+            "model, the point bands' printed scale matches the SMD's spread, and their control "
+            "fails as declared"
+        ),
+    }
+)
+_IWC_CEILING = "rejection upper bound at or below {bound}"
+_IWC_FLOOR = "rejection lower bound at or above {bound}"
+_IWC_READING = "reported with no verdict"
+_IWC_GROUPS = {
+    "L0_oracle": "L0, the oracle treatment learner, 16,000 fits",
+    "LC_oracle": (
+        "LC, L0 with a cluster intercept of SD 2 in 200 clusters of 10, the oracle learner fitted "
+        "with clusters, 40,000 fits"
+    ),
+    "LW_oracle": "LW, L0 with weights 1 + 1{W1 > 0}, the oracle learner, 3,200 fits",
+    "L0_logit": "L0, a main-terms logistic treatment learner (correct), 2,000 fits",
+    "L1_logit": (
+        "L1, L0 with a 0.8 W1 W2 interaction, a main-terms logistic learner (misspecified, slope "
+        "near 1), 1,000 fits"
+    ),
+    "L2_logit": (
+        "L2, logit pi0 = 0.3 W1 + 0.3 W2 + 0.18 W1 W2, a main-terms logistic learner, 1,000 fits"
+    ),
+    "LH_logit": "LH, L0 with 16 null covariates, a main-terms logistic on all 18, 1,000 fits",
+    "L0_flex": "L0, the package default learner library, 300 fits",
+    "large": (
+        "L0 at n = 100,000, a cross-fitted fit whose treatment learner returns the propensity, "
+        "above the balance work cap, 5,000 fits"
+    ),
+    "L1_large": "L1's oracle score at n = 100,000, the statistic alone, 40,000 draws",
+}
+_IWC_CELLS = {
+    "S1": (
+        "L0_oracle",
+        "`propensity[1]` rejects at 0.05 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "S2": (
+        "L0_oracle",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_CEILING.format(bound="0.05"),
+    ),
+    "S3": (
+        "LC_oracle",
+        "`propensity[1]` rejects at 0.05 under the clustered chi-square reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "S3c": (
+        "LC_oracle",
+        "control: the same statistic with the within-cluster cross term dropped rejects at 0.05",
+        "rejection lower bound above 0.075",
+    ),
+    "S4": (
+        "LW_oracle",
+        "`propensity[1]` rejects at 0.05 under the weighted redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "F1": (
+        "L0_logit",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_CEILING.format(bound="0.05"),
+    ),
+    "M1": (
+        "L0_logit",
+        "control: the observed statistic weighs arm 1 by 1/(1 - s) while the redraw reference "
+        "stays shipped; any finding of the mutated statistic",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "D1": (
+        "L1_logit",
+        "any inverse-weight finding under the shipped rule, four members",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "B1": (
+        "L0_oracle",
+        "the ratio of the mean null-form SE of W1's weighted SMD to the SD of that SMD",
+        "99% bootstrap interval inside 0.93 to 1.07",
+    ),
+    "B2": (
+        "L0_oracle",
+        "any balance finding on W1 and W2 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2C__m2": (
+        "LC_oracle",
+        "any balance finding on W1 and W2 under the clustered normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2C__m4": (
+        "LC_oracle",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the clustered normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__m4": (
+        "large",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the large-call normal reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__m20": (
+        "large",
+        "any balance finding on 20 rows (16 null covariates added) under the large-call normal "
+        "reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__bound": (
+        "large",
+        "any balance finding on four rows with a fixed bound of 0.05, centred at the plug-in",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B2N__control": (
+        "large",
+        "control: the bound-0.05 statistic centred at 0 instead of the plug-in",
+        _IWC_FLOOR.format(bound="0.50"),
+    ),
+    "B2L": (
+        "L0_logit",
+        "any balance finding on W1, W2, W1*W2 and W1^2 under the redraw reference",
+        _IWC_CEILING.format(bound="0.075"),
+    ),
+    "B3": (
+        "L2_logit",
+        "the declared W1*W2 row is a balance finding, three rows",
+        _IWC_FLOOR.format(bound="0.80"),
+    ),
+    "C1": ("L1_logit", "the calibration-slope rule's propensity finding", _IWC_READING),
+    "C2": (
+        "L1_logit",
+        "the unweighted residual D - s on the same groups at 0.05/4",
+        _IWC_READING,
+    ),
+    "C3__member": ("LH_logit", "`propensity[1]` rejects at 0.05", _IWC_READING),
+    "C3__rule": (
+        "LH_logit",
+        "any inverse-weight finding under the shipped rule",
+        _IWC_READING,
+    ),
+    "C3__slope": ("LH_logit", "any calibration-slope finding", _IWC_READING),
+    "C3b": (
+        "LH_logit",
+        "any balance finding on the 18 covariates and W1*W2 and W1^2",
+        _IWC_READING,
+    ),
+    "C5__rule": (
+        "L0_flex",
+        "any inverse-weight finding under the shipped rule, information only",
+        _IWC_READING,
+    ),
+    "C5__balance2": (
+        "L0_flex",
+        "any balance finding on W1 and W2, information only",
+        _IWC_READING,
+    ),
+    "C5__balance4": (
+        "L0_flex",
+        "any balance finding on W1, W2, W1*W2 and W1^2, information only",
+        _IWC_READING,
+    ),
+    "C4": ("L0_oracle", "`propensity[1]` rejects at the member level 0.05/4", _IWC_READING),
+    "C4__cluster": (
+        "LC_oracle",
+        "`propensity[1]` rejects at 0.05/4 under the clustered chi-square reference",
+        _IWC_READING,
+    ),
+    "C4__learned": (
+        "L0_logit",
+        "`propensity[1]` rejects at 0.05/4 under the redraw reference on a learned score",
+        _IWC_READING,
+    ),
+    "S1N": (
+        "L1_large",
+        "`propensity[1]` rejects at the member level 0.0125 under the large-call chi-square "
+        "fallback",
+        _IWC_CEILING.format(bound="0.01875"),
+    ),
+}
+_IWC_BALANCE = {"B1", "B2", "B2C__m2", "B2C__m4", "B2N__m4", "B2N__m20", "B2N__bound"}
+_IWC_BALANCE |= {"B2N__control", "B2L", "B3", "C3b", "C5__balance2", "C5__balance4"}
+for _iwc_cell, (_iwc_group, _iwc_what, _iwc_rule) in _IWC_CELLS.items():
+    STUDY_CELLS[
+        _IWC_SLUG, "balance" if _iwc_cell in _IWC_BALANCE else "inverse_weight", _iwc_cell
+    ] = (f"{_IWC_GROUPS[_iwc_group]}: {_iwc_what}", _iwc_rule)
+
+#: ``inverse-weight-calibration-longitudinal`` (X132 Part B): the per-node and cumulative members
+#: of ``diagnostics.nuisance_models().weight_calibration`` on longitudinal fits, and the
+#: over-time null bands of ``covariate_balance``. The laws, groups and cells are those of
+#: ``tests/studies/inverse_weight_calibration_longitudinal.py`` and
+#: ``tests/studies/_inverse_weight_longitudinal_laws.py``, restated here;
+#: ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_IWL_SLUG = "inverse-weight-calibration-longitudinal"
+IMPLEMENTATIONS["cleverly-inverse-weight-calibration-longitudinal"] = (
+    "`cleverly` `LTMLE` with LB0's true treatment and retention factors declared, one fold, the "
+    "primary phase of the longitudinal inverse-weight calibration study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_IWL_SLUG, "LB0")] = (
+    "law LB0: three nodes, L_1 ~ N(0, 1), L_{t+1} = 0.5 L_t + 0.7 A_t + e, "
+    "A_t ~ Bernoulli(expit(-0.3 + 1.2 L_t + 0.6 A_{t-1})), retention "
+    "expit(2 - 0.5 L_t + 0.5 A_t), Y = 0.5 L_4 + A_3 + 0.3 W + e, n = 2,000"
+)
+STUDY_ESTIMANDS[(_IWL_SLUG, "ate_regimen[always vs never]")] = (
+    "the always-treat against never-treat contrast, exactly 1.6125"
+)
+_IWL_LAWS = {
+    "LB0": "LB0",
+    "LB1": "LB1, LB0 whose node-2 treatment adds -2 L_2 A_1",
+    "LB3": "LB3, LB0 with intercept -1.5 (heavy weights)",
+    "LB3s": "LB3s, LB0 with slope 2.5 (steep scores)",
+    "LB4": "LB4, LB0 whose node-2 treatment adds -2 L_1",
+    "LB5": "LB5, LB0 whose retention reads A_t at -1.5",
+    "LB5c": "LB5c, LB0 with an event and an eliminated competing cause after each retention",
+    "LB6": "LB6, LB0 with a stochastic policy at node 2",
+    "LBC": (
+        "LBC, LB0 in 200 clusters of 10 with a N(0, 1) cluster intercept in every treatment logit"
+    ),
+}
+_IWL_GROUPS = {
+    "O-LB0": ("LB0", "the true factors declared, 3,600 fits"),
+    "O-LB3": ("LB3", "the true factors declared, 3,600 fits"),
+    "O-LB5": ("LB5", "the true factors declared, 7,200 fits"),
+    "O-LB6": ("LB6", "the true factors declared, 3,600 fits"),
+    "O-LB3s": ("LB3s", "the true factors declared, 1,000 fits"),
+    "O-LBC": ("LBC", "the marginal factors declared, fitted with clusters, 14,400 fits"),
+    "O-LB5c": (
+        "LB5c",
+        "treatment and retention declared and the members read the true competing factor, "
+        "3,600 fits",
+    ),
+    "O-IPSI": ("LB0", "an IPSI fit (odds x1, x2) with the true factors declared, 7,200 fits"),
+    "T-LB0": ("LB0", "the true factors declared, 34,000 fits"),
+    "T-LB3": ("LB3", "the true factors declared, 30,000 fits"),
+    "F-LB0": ("LB0", "a five-fold cross-fitted main-terms logistic (correct), 1,000 fits"),
+    "D-LB1": ("LB1", "a cross-fitted main-terms logistic (misspecified), 1,000 fits"),
+    "D-LB1-4000": ("LB1", "a cross-fitted main-terms logistic at n = 4,000, 1,000 fits"),
+    "D-LB4": ("LB4", "node 2's learner blind to L_1, 1,000 fits"),
+    "D-LB5": ("LB5", "a censoring learner without A_t, 1,000 fits"),
+    "F-LB5c": (
+        "LB5c",
+        "a correct cross-fitted fit, the competing learner in L_t and A_t, 1,000 fits",
+    ),
+    "F-IPSI": ("LB0", "a cross-fitted IPSI fit with logistic learners (correct), 1,000 fits"),
+    "D-IPSI": ("LB1", "a cross-fitted IPSI fit at n = 4,000 (misspecified), 2,400 fits"),
+    "B-LB0": ("LB0", "the true factors declared, `covariate_balance`, 2,000 fits"),
+    "B-LB3": ("LB3", "the true factors declared, `covariate_balance`, 2,000 fits"),
+    "B-F-LB0": ("LB0", "a cross-fitted main-terms logistic, `covariate_balance`, 1,000 fits"),
+    "B-LB1": ("LB1", "a cross-fitted main-terms logistic, `covariate_balance`, 1,000 fits"),
+    "B-LBC": ("LBC", "the marginal factors declared with clusters, `covariate_balance`, 400 fits"),
+}
+_IWL_CEILING = "rejection upper bound at or below {bound}"
+_IWL_FLOOR = "rejection lower bound at or above {bound}"
+_IWL_READING = "reported with no verdict"
+_IWL_MEMBERS = {
+    "ltmle": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (
+                f"treatment[{t}] arm 1 (always)",
+                f"treatment[{t}] arm 0 (never)",
+                f"censoring[{t}] retention",
+            )
+        ),
+        "cumulative (always)",
+        "cumulative (never)",
+    ),
+    "competing": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (
+                f"treatment[{t}] arm 1 (always)",
+                f"treatment[{t}] arm 0 (never)",
+                f"censoring[{t}] retention",
+                f"competing[{t}] retention",
+            )
+        ),
+        "cumulative (always)",
+        "cumulative (never)",
+    ),
+    "policy": (
+        "treatment[1] arm 1 (always, half)",
+        "treatment[1] arm 0 (never)",
+        "censoring[1] retention",
+        "treatment[2] arm 1 (always)",
+        "treatment[2] arm 0 (never)",
+        "treatment[2] arm 0 (half)",
+        "treatment[2] arm 1 (half)",
+        "censoring[2] retention",
+        "treatment[3] arm 1 (always)",
+        "treatment[3] arm 1 (half)",
+        "treatment[3] arm 0 (never)",
+        "censoring[3] retention",
+        "cumulative (always)",
+        "cumulative (never)",
+        "cumulative (half)",
+    ),
+    "ipsi": (
+        *tuple(
+            name
+            for t in (1, 2, 3)
+            for name in (f"treatment[{t}] tilt (odds x2)", f"censoring[{t}] retention")
+        ),
+        "cumulative (natural course)",
+        "cumulative (odds x2)",
+    ),
+}
+
+
+def _iwl_slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+_IWL_CELLS: dict[str, tuple[str, str, str]] = {}
+for _iwl_group, _iwl_prefix, _iwl_kind, _iwl_gated in (
+    ("O-LB0", "S-LB0", "ltmle", True),
+    ("O-LB3", "S-LB3", "ltmle", True),
+    ("O-LB5", "S-LB5", "ltmle", True),
+    ("O-LB6", "S-LB6", "policy", True),
+    ("O-LBC", "S-LBC", "ltmle", True),
+    ("O-LB5c", "S-LB5c", "competing", True),
+    ("O-IPSI", "S-IPSI", "ipsi", True),
+    ("O-LB3s", "R-LB3s", "ltmle", False),
+):
+    _iwl_rule = _IWL_CEILING.format(bound="0.075") if _iwl_gated else _IWL_READING
+    _IWL_CELLS[f"{_iwl_prefix}__any"] = (
+        _iwl_group,
+        "any member's finding under the shipped Bonferroni rule (the fit's whole family)",
+        _iwl_rule,
+    )
+    for _iwl_member in _IWL_MEMBERS[_iwl_kind]:
+        _IWL_CELLS[f"{_iwl_prefix}__{_iwl_slug(_iwl_member)}"] = (
+            _iwl_group,
+            f"`{_iwl_member}` rejects at 0.05",
+            _iwl_rule,
+        )
+for _iwl_law in ("LB0", "LB3"):
+    for _iwl_label in ("always", "never"):
+        _IWL_CELLS[f"T-{_iwl_law}__{_iwl_label}"] = (
+            f"T-{_iwl_law}",
+            f"`cumulative ({_iwl_label})` built as in the learned family of 23 rejects at 0.05/23",
+            _IWL_CEILING.format(bound="1.5 x 0.05/23"),
+        )
+_IWL_CELLS.update(
+    {
+        "R-LBC__nocross": (
+            "O-LBC",
+            "`treatment[1] arm 1 (always)` with the within-cluster cross term dropped rejects at "
+            "0.05",
+            _IWL_READING,
+        ),
+        "F-LB0__any": (
+            "F-LB0",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "F-LB0__per_node": ("F-LB0", "any per-node treatment finding", _IWL_READING),
+        "M-swap": (
+            "F-LB0",
+            "control: `treatment[2] arm 1 (always)`'s observed moment divides by 1 - s while the "
+            "reference stays shipped; that member's finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "M-post": (
+            "F-LB0",
+            "control: the cumulative member groups by the post-label weight; any cumulative finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "M-swap__unmutated": (
+            "F-LB0",
+            "the same member unmutated, at the same level",
+            _IWL_READING,
+        ),
+        "D-LB1__per_node": (
+            "D-LB1",
+            "any per-node treatment finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-LB1__cumulative": ("D-LB1", "any cumulative finding", _IWL_READING),
+        "C-LB1__slope": (
+            "D-LB1",
+            "node 2's calibration slope inside its family interval",
+            _IWL_READING,
+        ),
+        "D-LB1-4000__cumulative": (
+            "D-LB1-4000",
+            "any cumulative finding",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-LB1-4000__per_node": ("D-LB1-4000", "any per-node treatment finding", _IWL_READING),
+        "D-LB4__cumulative": ("D-LB4", "any cumulative finding", _IWL_FLOOR.format(bound="0.80")),
+        "D-LB4__per_node": ("D-LB4", "any per-node treatment finding", _IWL_READING),
+        "U-LB4": (
+            "D-LB4",
+            "the cumulative member built with unit weights, statistic and reference; any finding",
+            _IWL_READING,
+        ),
+        "C-LB4__slope": (
+            "D-LB4",
+            "node 2's calibration slope inside its family interval",
+            _IWL_READING,
+        ),
+        "D-LB5__cumulative": ("D-LB5", "any cumulative finding", _IWL_FLOOR.format(bound="0.80")),
+        "D-LB5__censoring": ("D-LB5", "any censoring finding", _IWL_READING),
+        "F-LB5c__any": (
+            "F-LB5c",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "F-LB5c__competing": (
+            "F-LB5c",
+            "any competing finding under the shipped rule",
+            _IWL_READING,
+        ),
+        **{
+            f"F-LB5c__competing_{_t}_retention": (
+                "F-LB5c",
+                f"`competing[{_t}] retention` rejects at 0.05",
+                _IWL_READING,
+            )
+            for _t in (1, 2, 3)
+        },
+        "F-IPSI__any": (
+            "F-IPSI",
+            "any finding under the shipped rule",
+            _IWL_CEILING.format(bound="0.05"),
+        ),
+        "D-IPSI__any": (
+            "D-IPSI",
+            "any finding of the IPSI fit's family",
+            _IWL_FLOOR.format(bound="0.80"),
+        ),
+        "D-IPSI__tilt": ("D-IPSI", "any tilt member's finding", _IWL_READING),
+        "B-LB0": ("B-LB0", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-LB3": ("B-LB3", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-F-LB0": ("B-F-LB0", "any balance finding over time", _IWL_CEILING.format(bound="0.075")),
+        "B-LB1": ("B-LB1", "any confounding row's finding", _IWL_FLOOR.format(bound="0.80")),
+        "B-LBC__normal": (
+            "B-LBC",
+            "any finding of the clustered normal bands the shipped form withholds",
+            _IWL_READING,
+        ),
+    }
+)
+for _iwl_cell, (_iwl_group, _iwl_what, _iwl_rule) in _IWL_CELLS.items():
+    _iwl_law, _iwl_fit = _IWL_GROUPS[_iwl_group]
+    STUDY_CELLS[
+        _IWL_SLUG, "balance" if _iwl_cell.startswith("B-") else "inverse_weight", _iwl_cell
+    ] = (
+        f"{_IWL_LAWS[_iwl_law]}, {_iwl_fit}: {_iwl_what}",
+        _iwl_rule,
+    )
+
+#: ``learner-assessment-longitudinal`` (X130 Part C): the history test of each binary node
+#: mechanism, the sequential-regression slopes, the per-node coverage and balance checks of a
+#: continuous node, and the subsample ladder and drift on fits over time, read on pipelines of
+#: known status. Registered with the artifacts of its declared run at ``b31ed819``. The laws,
+#: pipelines and cells are those of ``tests/studies/learner_assessment_longitudinal.py`` and
+#: ``tests/studies/_learner_assessment_longitudinal_laws.py``, which this module does not import.
+_LAL_SLUG = "learner-assessment-longitudinal"
+IMPLEMENTATIONS["cleverly-learner-assessment-longitudinal"] = (
+    "`cleverly` cross-fitted `LTMLE` of pipeline P-ok (correct GLM nuisances), the primary phase "
+    "of the longitudinal learner-assessment study: a sanity row on law LC"
+)
+STUDY_SCENARIOS[(_LAL_SLUG, "LC")] = (
+    "law LC: three time points, a binary treatment, monotone censoring and a linear-Gaussian "
+    "time-varying covariate and outcome, n = 1,000"
+)
+STUDY_ESTIMANDS[(_LAL_SLUG, "always_vs_never")] = (
+    "the mean outcome under always treated minus never treated, exactly 2.18 - 0.20 = 1.98 under LC"
+)
+PROPERTIES.update(
+    {
+        "longitudinal_history": (
+            "the history test of `diagnostics.learners()` flags a treatment mechanism fitted "
+            "without the current covariate more often than a Super Learner mechanism, while its "
+            "own-input and intercept-only bases do not, and the Super Learner mechanism stays "
+            "under its pilot cap"
+        ),
+        "longitudinal_history_oracle": (
+            "the history test holds its level at a node when the true node mechanisms are read"
+        ),
+        "longitudinal_slope": (
+            "the sequential-regression slopes flag 1-nearest-neighbour regressions more often "
+            "than an adaptive valid regression, not after recalibration, and an SDR fit's slopes "
+            "stay under the family cap"
+        ),
+        "longitudinal_density": (
+            "the per-node coverage test flags a hazard density fitted without L2 more often than "
+            "a valid one, and not on the basis of the reduced density's own inputs"
+        ),
+        "longitudinal_balance": (
+            "the per-node ratio balance check flags a ratio classifier fitted without L2, and not "
+            "when its moments read the reduced window alone"
+        ),
+        "longitudinal_coverage_oracle": (
+            "the per-node coverage test holds its level on the true node densities"
+        ),
+        "longitudinal_balance_oracle": (
+            "the per-node balance check stays under the family cap on the true ratios, and "
+            "exceeds it when its right side is read at the observed treatment"
+        ),
+        "longitudinal_ladder": (
+            "the subsample ladder of `refute` rejects upward on an in-sample longitudinal "
+            "pipeline more often than on a cross-fitted one, and its reading moves exactly with "
+            "a rescaled SE"
+        ),
+        "longitudinal_drift": (
+            "the training-size drift on fits over time, reported as a reading with no verdict"
+        ),
+        "longitudinal_direct": "the direct simulation of every pipeline, reported with no verdict",
+        "longitudinal_witness": (
+            "the unit witnesses of the fast suite at their declared seed counts, reported with no "
+            "verdict"
+        ),
+    }
+)
+_LAL_REPORTED = "reported with no verdict"
+_LAL_LEVEL = "at least 33 and at most 69 of 1,000 data sets rejected at the unadjusted 5% level"
+_LAL_CAP = "at most 243 of 4,000 data sets flagged"
+_LAL_DETECTS = (
+    "at least 172 of 200 data sets flagged, with its 95% Clopper-Pearson interval above the "
+    "valid pipeline's"
+)
+_LAL_NOT_DETECTS = "fails the detection rule (a control that must fail)"
+_LAL_PIPELINES = {
+    "P-ok": "P-ok, LTMLE with correct GLM nuisances",
+    "P-ok-SDR": "P-ok-SDR, SDR with correct GLM nuisances",
+    "P-ok-SDR-SL": "P-ok-SDR-SL, SDR with a Super Learner outcome and pseudo-outcome regression",
+    "P-ok-IPSI": "P-ok-IPSI, IPSI with the propensity correct and the regressions misspecified",
+    "P-ok-SL": "P-ok-SL, LTMLE with an adaptive outcome regression whose reported SE falls short "
+    "on most fits",
+    "P-gSL": "P-gSL, LTMLE with Super Learner treatment and censoring mechanisms",
+    "P-gdrop": "P-gdrop, LTMLE with a treatment mechanism without the current covariate",
+    "P-gdrop-IPSI": "P-gdrop-IPSI, IPSI with a treatment mechanism without the current covariate",
+    "P-overfit": "P-overfit, LTMLE with 1-nearest-neighbour outcome and pseudo-outcome regressions",
+    "P-overfit-last": "P-overfit-last, LTMLE with a 1-nearest-neighbour outcome regression at the "
+    "last node",
+    "P-ins": "P-ins, LTMLE with in-sample random-forest regressions",
+    "P-slow": "P-slow, LTMLE with nearest-neighbour regressions, consistent but slow",
+    "P-dok": "P-dok, LTMLE under Shift(0.5) on law LM with a valid estimate and an inexact "
+    "hazard density",
+    "P-ddrop": "P-ddrop, P-dok with the hazard density fitted without L2",
+    "P-rok": "P-rok, the classifier route on law LM with a correct ratio classifier",
+    "P-rdrop": "P-rdrop, P-rok with the ratio classifier fitted without L2",
+}
+_LAL_WITNESSES = {
+    "T4c": "T4(c): the mean slope SE is at least twice the slopes' SD",
+    "T5a_bernoulli": "T5(a): the history test's 5% count on Bernoulli labels",
+    "T5a_indicator_only": "T5(a): the history test's 5% count with an indicator-only history",
+    "T5a_three_levels": "T5(a): the history test's 5% count on a three-level node",
+    "T5c_default": "T5(c): the default basis flags a mechanism without a history column",
+    "T5c_intercept": "T5(c): the intercept basis holds its level on that mechanism",
+    "T5c_own_input": "T5(c): the own-input basis holds its level on that mechanism",
+    "T5e": "T5(e): the fitted and the oracle S/S* ratios",
+    "T5g": "T5(g): the full history flags a Markov restriction that fails; the window does not",
+    "T5i_continuous": "T5(i): flags agree on every seed, continuous node",
+    "T5i_indicator": "T5(i): flags agree on every seed, indicator node",
+}
+STUDY_CELLS.update(
+    {
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__history"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: whether the history test flags any node mechanism "
+            "(G2, against P-gSL)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gSL__history"): (
+            f"{_LAL_PIPELINES['P-gSL']}: whether the history test flags any node mechanism (G3a)",
+            "at most 20 of 200 data sets flagged (the pilot's cap)",
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__K1"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: the history test on the own-input basis (K1)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-gdrop__K2"): (
+            f"{_LAL_PIPELINES['P-gdrop']}: the history test on the intercept-only basis (K2)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_history", "P-ok__history"): (
+            f"{_LAL_PIPELINES['P-ok']}: whether the history test flags any node mechanism",
+            _LAL_REPORTED,
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_history", f"{pipeline}__slope"): (
+                f"{_LAL_PIPELINES[pipeline]}: whether a sequential-regression slope of the same "
+                "fits flags",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-gSL", "P-gdrop")
+        },
+        (_LAL_SLUG, "longitudinal_history_oracle", "oracle__node"): (
+            "the history test on the true mechanism at the declared node (G1)",
+            _LAL_LEVEL,
+        ),
+        (_LAL_SLUG, "longitudinal_history_oracle", "oracle__family"): (
+            "the history test's Bonferroni family over the six true node mechanisms",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SL__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SL']}: whether any sequential-regression slope flags (G4a)",
+            "at most 32 of 200 data sets flagged (the pilot's cap)",
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SDR__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SDR']}: whether any sequential-regression slope flags (G4s)",
+            _LAL_CAP,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-ok-SDR-SL__slope"): (
+            f"{_LAL_PIPELINES['P-ok-SDR-SL']}: whether any sequential-regression slope flags",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit__slope"): (
+            f"{_LAL_PIPELINES['P-overfit']}: whether any sequential-regression slope flags (G5, "
+            "against P-ok-SL)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit__K3"): (
+            f"{_LAL_PIPELINES['P-overfit']}: the slopes after recalibration on an independent "
+            "draw (K3)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_slope", "P-overfit-last__slope"): (
+            f"{_LAL_PIPELINES['P-overfit-last']}: whether any sequential-regression slope flags",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-ddrop__density"): (
+            f"{_LAL_PIPELINES['P-ddrop']}: whether the per-node coverage test flags (G7, against "
+            "P-dok)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-ddrop__K4"): (
+            f"{_LAL_PIPELINES['P-ddrop']}: the coverage test on the reduced density's own inputs "
+            "(K4)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_density", "P-dok__density"): (
+            f"{_LAL_PIPELINES['P-dok']}: whether the per-node coverage test flags",
+            "read by G7's detection rule; the verdict is G7's, not one on this pipeline's density",
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_density", f"{pipeline}__balance"): (
+                f"{_LAL_PIPELINES[pipeline]}: whether the balance check flags its density-route "
+                "ratio",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-dok", "P-ddrop")
+        },
+        (_LAL_SLUG, "longitudinal_balance", "P-rdrop__balance"): (
+            f"{_LAL_PIPELINES['P-rdrop']}: whether the per-node balance check flags (G9, against "
+            "P-rok)",
+            _LAL_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_balance", "P-rdrop__K5"): (
+            f"{_LAL_PIPELINES['P-rdrop']}: the balance check on the reduced window (K5)",
+            _LAL_NOT_DETECTS,
+        ),
+        (_LAL_SLUG, "longitudinal_balance", "P-rok__balance"): (
+            f"{_LAL_PIPELINES['P-rok']}: whether the per-node balance check flags",
+            "read by G9's detection rule; the verdict is G9's, not one on this pipeline's ratio",
+        ),
+        (_LAL_SLUG, "longitudinal_coverage_oracle", "oracle__node"): (
+            "the coverage test on LM's true density at the declared node (G6)",
+            _LAL_LEVEL,
+        ),
+        (_LAL_SLUG, "longitudinal_coverage_oracle", "oracle__family"): (
+            "the coverage test's family over both true node densities",
+            _LAL_REPORTED,
+        ),
+        (_LAL_SLUG, "longitudinal_balance_oracle", "oracle__balance"): (
+            "the balance check on LM's true ratios at both nodes (G8)",
+            _LAL_CAP,
+        ),
+        (_LAL_SLUG, "longitudinal_balance_oracle", "oracle__K6"): (
+            "the balance check with its right side read at the observed treatment (K6)",
+            "more than 243 of 4,000 data sets flagged (a control that must fail)",
+        ),
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__upward"): (
+            f"{_LAL_PIPELINES['P-ins']}: an upward rejection at the 0.7 rung (120 refits), "
+            "against P-ok-SL (G10)",
+            "its rate of upward rejections has a 95% Clopper-Pearson interval above P-ok-SL's",
+        ),
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__scaled"): (
+            f"{_LAL_PIPELINES['P-ins']}: whether rho fails to move by exactly 1.25 when the SE "
+            "is rescaled (G10')",
+            "none of 200 data sets, on P-ins and on P-ok-SL",
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_ladder", f"{pipeline}__{reading}"): (
+                f"{_LAL_PIPELINES[pipeline]}: "
+                + {
+                    "upward": "an upward rejection at the 0.7 rung (120 refits)",
+                    "downward": "a downward rejection at the 0.7 rung (120 refits)",
+                    "scaled": "whether rho fails to move by exactly 1.25 on a rescaled SE",
+                }[reading],
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok-SL", "P-ok-SDR", "P-ok")
+            for reading in ("upward", "downward", "scaled")
+        },
+        (_LAL_SLUG, "longitudinal_ladder", "P-ins__downward"): (
+            f"{_LAL_PIPELINES['P-ins']}: a downward rejection at the 0.7 rung (120 refits)",
+            _LAL_REPORTED,
+        ),
+        **{
+            (_LAL_SLUG, "longitudinal_drift", f"{pipeline}__delta_half"): (
+                f"{_LAL_PIPELINES[pipeline]}: the training-size drift; drift has no flag, so the "
+                "row records none and its readings are in printed.csv",
+                _LAL_REPORTED,
+            )
+            for pipeline in ("P-ok", "P-slow")
+        },
+        **{
+            (_LAL_SLUG, "longitudinal_direct", f"{pipeline}__n{n}"): (
+                f"{_LAL_PIPELINES[pipeline]}: the direct simulation at n = {n:,}, 2,000 draws, "
+                "against LC's mean under always treated (2.18), LM's psi (1.54) or the declared "
+                "IPSI contrast",
+                _LAL_REPORTED,
+            )
+            for pipeline, n in (
+                *((name, 1000) for name in _LAL_PIPELINES),
+                ("P-slow", 4000),
+            )
+        },
+        **{
+            (_LAL_SLUG, "longitudinal_witness", f"{name}__seed"): (
+                _LAL_WITNESSES[name],
+                _LAL_REPORTED,
+            )
+            for name in _LAL_WITNESSES
         },
     }
 )

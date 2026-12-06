@@ -216,7 +216,8 @@ class TestFixedWeightsDefineATiltedLaw:
 class TestClustersAreTheUnit:
     @pytest.mark.parametrize(
         ("clusters", "status"),
-        [(50, "influence_curve"), (20, "unmeasured_estimand_plugin"), (3, "few_cluster_plugin")],
+        # The attributable risk's floor is S-l1's measured `par` floor (X54 (l)), below 20.
+        [(50, "influence_curve"), (20, "influence_curve"), (3, "few_cluster_plugin")],
     )
     def test_the_variance_sums_the_curve_within_clusters(self, clusters: int, status: str) -> None:
         frame = law.frame()

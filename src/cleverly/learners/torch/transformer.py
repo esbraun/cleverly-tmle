@@ -1507,11 +1507,17 @@ def check_heads(heads: JointHeads, size: int, spec: JointSpec) -> None:
 
 
 def _probe_units(torch: Any, tokens: PanelTokens, masks: np.ndarray, generator: Any) -> np.ndarray:
-    """Up to 16 training units: two with an event, two censored and two followed to the end
-    under each regimen when the fold has them, then filled at random."""
+    """Up to 16 training units: two with an event, two censored, two with a masked token before
+    the last one, and two followed to the end under each regimen when the fold has them, then
+    filled at random.
+
+    A masked token before the last is one a later read position could read, so a module that
+    reads masked tokens of other units shows it only when such a unit is replaced.
+    """
     strata = [
         tokens.event.any(axis=1),
         (tokens.at_risk & ~tokens.uncensored).any(axis=1),
+        (~tokens.visible[:, :-1]).any(axis=1),
         *(masks[r, :, -1] for r in range(masks.shape[0])),
     ]
     chosen: list[int] = []
@@ -1581,9 +1587,9 @@ def causality_probe(
     from ``generator`` and flips at random every attention entry whose query or key is after
     ``s``, keeping each query's own entry, and requires the outputs at ``s`` to stay within
     ``1e-6`` of the output scale.  It runs on the observed pass and on each regimen's pass.  It
-    then predicts each unit alone and in a permuted batch with the other units' values
-    replaced, and requires each unit's outputs to stay within ``1e-5``.  A non-finite output
-    is refused, so a ``NaN`` never reads as a pass.
+    then predicts each unit alone and in two permuted batches, each replacing the values of the
+    half of the units the other keeps, and requires each unit's outputs to stay within ``1e-5``.
+    A non-finite output is refused, so a ``NaN`` never reads as a pass.
 
     Parameters
     ----------
@@ -1691,22 +1697,27 @@ def _row_independence(
             for i in range(values.shape[0])
         ]
     )
-    order = torch.randperm(values.shape[0], generator=generator)
+    size = values.shape[0]
+    order = torch.randperm(size, generator=generator)
     others = values[order].clone()
     noise = torch.randn(others.shape, generator=generator, dtype=torch.float32)
-    # Keep each unit's own values at its new place for the first half, replace the rest.
-    keep = torch.zeros(values.shape[0], dtype=torch.bool)
-    keep[: max(1, values.shape[0] // 2)] = True
-    mixed = torch.where(keep[:, None, None], others, noise)
-    shuffled = flat(
-        module_heads(module, TokenBatch(mixed, type_index, node_index, attention[order]))
-    )
-    permuted = torch.empty_like(together)
-    permuted[order[keep]] = shuffled[keep]
-    candidates = [(alone, torch.ones(values.shape[0], dtype=torch.bool))]
-    marked = torch.zeros(values.shape[0], dtype=torch.bool)
-    marked[order[keep]] = True
-    candidates.append((permuted, marked))
+    candidates = [(alone, torch.ones(size, dtype=torch.bool))]
+    # Each unit keeps its own values at its new place in one batch and is replaced by noise in
+    # the other, so every probe unit, the ones with masked tokens included, sits among the
+    # replaced units of one batch whatever the permutation.
+    first = torch.arange(size) < max(1, size // 2)
+    for keep in (first, ~first):
+        if not bool(keep.any()):
+            continue
+        mixed = torch.where(keep[:, None, None], others, noise)
+        shuffled = flat(
+            module_heads(module, TokenBatch(mixed, type_index, node_index, attention[order]))
+        )
+        permuted = torch.empty_like(together)
+        permuted[order[keep]] = shuffled[keep]
+        marked = torch.zeros(size, dtype=torch.bool)
+        marked[order[keep]] = True
+        candidates.append((permuted, marked))
     if not all(bool(torch.isfinite(other[rows]).all()) for other, rows in candidates):
         raise ValueError("The module that `module=` built gives a non-finite output.")
     scale = max(float(together.abs().max()), 1.0)

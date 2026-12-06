@@ -12,11 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import gammaln
-from scipy.stats import beta, binom, kurtosis, norm
+from scipy.stats import binom, kurtosis, norm
 from scipy.stats import t as t_dist
 
 from cleverly.datasets import clustered_dgp
 from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import clustered_few_cluster_properties as few_properties
 from tests.studies import clustered_few_cluster_tmle as few_study
 from tests.studies import clustered_unequal_cvtmle as unequal_study
@@ -173,8 +174,8 @@ def _se_ratio_pass(ratio: float, replicates: int, band: tuple[float, float]) -> 
 def _coverage_pass(coverage: float, replicates: int, band: tuple[float, float]) -> float:
     """P(the 99% Clopper-Pearson coverage interval lies in ``band``)."""
     k = np.arange(replicates + 1)
-    lower = np.where(k > 0, beta.ppf(0.005, k, replicates - k + 1), 0.0)
-    upper = np.where(k < replicates, beta.ppf(0.995, k + 1, replicates - k), 1.0)
+    lower = np.where(k > 0, beta_quantile(0.005, k, replicates - k + 1), 0.0)
+    upper = np.where(k < replicates, beta_quantile(0.995, k + 1, replicates - k), 1.0)
     inside = (lower >= band[0]) & (upper <= band[1])
     return float(binom.pmf(k[inside], replicates, coverage).sum())
 
@@ -363,7 +364,7 @@ PAIRED_DIFFERENCE = {
 def _coverage_threshold(replicates: int, floor: float) -> int:
     """The smallest covered count whose 99% Clopper-Pearson lower bound reaches ``floor``."""
     k = np.arange(replicates + 1)
-    lower = np.where(k > 0, beta.ppf(0.005, k, replicates - k + 1), 0.0)
+    lower = np.where(k > 0, beta_quantile(0.005, k, replicates - k + 1), 0.0)
     return int(k[lower >= floor][0])
 
 

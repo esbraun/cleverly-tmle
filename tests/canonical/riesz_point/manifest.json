@@ -1,0 +1,187 @@
+{
+  "schema_version": 2,
+  "study": "Riesz TMLE point means under both union-model halves",
+  "slug": "riesz-point",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-riesz-point",
+      "cleverly_version": "0.2.9",
+      "cleverly_commit": "1c9b0202d1841a09b752c8882d48901e23e695f3",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "83aef5d141eef81dab3f8d6ada2cd29b513f15373809fed8887810270d15ab60"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261471,
+    "resampling_seed": 20261472,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-riesz-point": 0.01
+    },
+    "scenarios": {
+      "na_n2000": [
+        "ey1",
+        "ey0",
+        "ate",
+        "rr",
+        "or"
+      ]
+    },
+    "law": "NA (tests/studies/_riesz_laws.py), W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5)",
+    "estimator": "RieszTMLE (method='riesz_tmle'), n_folds=10, random_state=<fit seed>",
+    "arms": {
+      "A-both": {
+        "outcome": "na_correct",
+        "representer": "analytic",
+        "treatment": "na_correct",
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "A-Qwrong": {
+        "outcome": "main",
+        "representer": "analytic",
+        "treatment": "na_correct",
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "A-gwrong": {
+        "outcome": "na_correct",
+        "representer": "analytic",
+        "treatment": "main",
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "D-both": {
+        "outcome": "na_correct",
+        "representer": "direct",
+        "treatment": null,
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "D-Qwrong": {
+        "outcome": "main",
+        "representer": "direct",
+        "treatment": null,
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "D-alphawrong": {
+        "outcome": "na_correct",
+        "representer": "direct",
+        "treatment": null,
+        "dictionary": "main",
+        "tuning": "theorem"
+      },
+      "C-additive": {
+        "outcome": "main",
+        "representer": "direct",
+        "treatment": null,
+        "dictionary": "additive",
+        "tuning": "theorem"
+      },
+      "C-bothwrong-A": {
+        "outcome": "main",
+        "representer": "analytic",
+        "treatment": "main",
+        "dictionary": "default",
+        "tuning": "theorem"
+      },
+      "C-bothwrong-D": {
+        "outcome": "main",
+        "representer": "direct",
+        "treatment": null,
+        "dictionary": "main",
+        "tuning": "theorem"
+      }
+    },
+    "glms": "unpenalized logistic regression by Newton on the named feature maps",
+    "ladder": [
+      500,
+      1000,
+      2000,
+      4000
+    ],
+    "truths": {
+      "ey1": 0.5948532848958821,
+      "ey0": 0.430848265579558,
+      "ate": 0.16400501931632405,
+      "rr": 1.3806560973286308,
+      "or": 1.939551236965618
+    },
+    "efficiency_bounds": {
+      "ey1": 0.6934418344699302,
+      "ey0": 0.7710179217719668,
+      "ate": 1.0256741152760505,
+      "rr": 2.1143257785297997,
+      "or": 4.215494463493583
+    },
+    "fit_seed": "stream_seed(record, 'fit_seed', group, n, replicate)",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/riesz_point.py": "47174d962ac50a12ba45cbfc7fd5a2dcbdec5ff1d8b74b944bf9988bf62bcefb",
+    "tests/studies/riesz_point_properties.py": "7eddd965970d19e80b9a583d2189c9586e866c88c1d984c5b391f76ac43e81e2",
+    "tests/studies/riesz_point_pilot.py": "7189341886c1d1dbc3b057279b46cc1e9df207bf46bb08ed36d6b0cbdc8f611e",
+    "tests/studies/riesz_study_tools.py": "5d6b8ce33cdadb2baf727b6b13e3edce656154055bbfccb14c908b33a2de0595",
+    "tests/studies/riesz_sizing.py": "7dac3e4d9ba3f56252464c28c3ac618ba0083e2642af5e0f94af10368a65b0f3",
+    "tests/studies/mtp_study_tools.py": "b7bb5aefd466fbc69bd490ca2f8043c1b7654d209f0cdb54d5a3e8953cc903b9",
+    "tests/studies/_riesz_laws.py": "2b3a87a11620eb4ede6fb5b67419df2a5666975b22aa503f91c389acf2589e08",
+    "tests/studies/_riesz_flex.py": "fc7612c585e6a27a70de3b3207d874687e9925a315229d86080adb1c12c56825",
+    "src/cleverly/riesz/engine.py": "aa7662fcc9f1316ad5370331c0bea386d47da41b69ef995b244b5a4c5ec7e944",
+    "src/cleverly/riesz/direct.py": "560565b734f29b1b1b7c7d6250eba3d2a8398ba0a549b2f28f15d22b541af388",
+    "src/cleverly/riesz/dictionary.py": "be23918b45444ac75d0a4754893f50b156a39a78fb8d156e6193ba9240e938af",
+    "src/cleverly/riesz/min_distance.py": "04f7cc11af1a3bc49ae3f915c31bed54b8bb7bb3c01fc13ca52c30039bf8a417",
+    "src/cleverly/riesz/targeting.py": "abd0ce6a5733b10cb5a4d178e8f6d030bf532384b476846220d1791b837755d7",
+    "src/cleverly/riesz/representers.py": "e8ab4e56ee12185b5fa2194333454f88321b919b001cd70690ebbce2e1e60ced",
+    "src/cleverly/riesz/result.py": "85c9a668bc47073558c688060a103e20fe14f5063699d3ccee5a414c5459419a",
+    "src/cleverly/estimators/tmle.py": "14e31cb29362b1a86d9ce48f175980a7376766c685ee236ad98ae9f6c43ff4a6",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "0983217d38df582900a498db61afd9f6c63a2758ed190abf415c0c91d95fc3ab",
+    "tests/studies/evidence/property_verdicts.py": "91f9f50df353faf0e9024efbbe868bd0fcd277b4cb1bb1ded03a9fae7103d1f2",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "3ad5d22b93b97ce91cd3f4bfe9673cd6c794fe5f88121db4e6e9fdd7df46ac74",
+    "summary.csv": "ec59df678eda386f43a8501823ca09e9f98ac9c0a16ec6d1e820989746ca659b",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "808bb376c3c4ffbdb498d51bb3595495ac314ed11b9d8a0c74d138559f3e7d1a",
+    "property-replicates.parquet": "09a4d9589d68f69e7c6482f3878b675cdc849e00441436d60ca35cccdf25f86c",
+    "properties.csv": "f55e80aff2ad2c812cd549f74a1724085f1bc0d670f689e5c30aff8797271b78"
+  }
+}

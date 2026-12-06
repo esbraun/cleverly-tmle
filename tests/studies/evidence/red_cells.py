@@ -243,6 +243,18 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
 }
 
 
+#: The per-key floor table a moments record commits (X54 (l) plan 5.7, test 15).
+MOMENT_FLOOR_TABLE = "point-floors.csv"
+
+
+def moment_floor_keys(path: Path) -> list[str]:
+    """The ledger keys of a moments record's floor table: one per ``family/kind`` key that
+    holds a red cell, every one of them owned by its route (``unowned`` is 0)."""
+    table = pd.read_csv(path)
+    held = table.loc[(table["reds"] > 0) & (table["unowned"] == 0)]
+    return [f"key/{row.family}/{row.kind}" for row in held.itertuples()]
+
+
 def _keys(slug: str, kind: str, *keys: str) -> tuple[RedKey, ...]:
     return tuple(RedKey(slug, kind, key) for key in keys)
 
@@ -932,6 +944,16 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j5__t_reference",
         "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j6__t_reference",
         "few_cluster_reference/ltmle_cross_fitted-never__unequal40__j7__t_reference",
+    )
+    # The other point estimates' floor study (X54 (l) S-l1), a moments record: one ledger row
+    # per floor key that holds a red cell, owned by its route (``moment_key_rows``;
+    # ``test_few_cluster_point_estimands_record`` recomputes the routes).
+    + _keys(
+        "few-cluster-point-estimands",
+        "property",
+        *moment_floor_keys(
+            ROOT / "tests" / "canonical" / "few_cluster_point_estimands" / MOMENT_FLOOR_TABLE
+        ),
     ),
     "X41-negative-control": _keys(
         "sequential-baselines",
@@ -1534,7 +1556,12 @@ def red_rows(record: StudyRecord, tables: Mapping[str, pd.DataFrame]) -> list[Re
         property_accounting = pd.DataFrame(
             columns=list(property_failures.PROPERTY_ACCOUNTING_COLUMNS)
         )
-    for row in tables["properties"].itertuples():
+    if record.record_kind == "moments":
+        out += moment_key_rows(record)
+        property_rows: Any = ()
+    else:
+        property_rows = tables["properties"].itertuples()
+    for row in property_rows:
         if str(row.role) == property_verdicts.DIAGNOSTIC_ROLE:
             continue
         own, joint = bool(row.passed), bool(row.property_passed)
@@ -1569,6 +1596,34 @@ def red_rows(record: StudyRecord, tables: Mapping[str, pd.DataFrame]) -> list[Re
                     else "failing rows not counted, "
                 )
                 + f"failures {int(row.failed)} of {int(row.requested)}",
+            )
+        )
+    return out
+
+
+def moment_key_rows(record: StudyRecord) -> list[RedRow]:
+    """The red rows of a moments record (``record_kind="moments"``), one per floor key.
+
+    Such a study holds thousands of red cells below its keys' floors, each owned by the key's
+    route (the study's floor test recomputes the routes from the committed summary and the
+    failure accounting). The ledger publishes one row per key that holds a red cell, with the
+    count, and a key with an unowned red fails its row's ownership.
+    """
+    table = pd.read_csv(record.artifact(MOMENT_FLOOR_TABLE))
+    out = []
+    for row in table.loc[table["reds"] > 0].itertuples():
+        unowned = int(row.unowned)
+        out.append(
+            RedRow(
+                RedKey(record.slug, "property", f"key/{row.family}/{row.kind}"),
+                "key",
+                (
+                    f"{int(row.reds)} cells below the key's floor {int(row.floor)} or controls "
+                    "unpowered by law"
+                    if not unowned
+                    else f"{unowned} of {int(row.reds)} red cells at or above the floor"
+                ),
+                f"floor {int(row.floor)} ({row.route})",
             )
         )
     return out

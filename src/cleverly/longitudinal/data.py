@@ -94,6 +94,12 @@ from ..data.known_mechanism import (
     probability_columns,
     refuse_ambiguous_node_declaration,
 )
+from ..data.replicates import (
+    ReplicateDesign,
+    ReplicateWeights,
+    replicate_columns,
+    resolve_replicates,
+)
 from ..data.validate import (
     MIN_CONTINUOUS_LEVELS,
     MIN_OBSERVATIONS,
@@ -166,6 +172,8 @@ _ROW_FIELDS: tuple[str, ...] = (
     "known_mechanisms",
     "component_values",
     "unit_ids",
+    # A domain of the same replicates (:meth:`ReplicateWeights.subset`).
+    "replicates",
 )
 _SHARED_FIELDS: tuple[str, ...] = (
     "validation_warnings",
@@ -196,6 +204,66 @@ _SHARED_FIELDS: tuple[str, ...] = (
     "repeated_names",
     "panel",
     "markov_order",
+)
+
+#: The fields :meth:`LongitudinalData.from_node` slices from its node on: per-node arrays and
+#: per-node tuples.  The history fields of :data:`_FROM_NODE_HISTORY` are rebuilt, and the
+#: fields of :data:`_FROM_NODE_KEPT` keep the rule :meth:`LongitudinalData.subset` gives
+#: them.  A test checks that the three tuples partition the fields, so a new field fails
+#: until it is placed in one.
+_FROM_NODE_FIELDS: tuple[str, ...] = (
+    "treatment",
+    "uncensored",
+    "event",
+    "cause_event",
+    "retained",
+    "repeated",
+    "component_values",
+    "treatment_names",
+    "treatment_levels",
+    "node_kinds",
+    "treatment_components",
+    "component_levels",
+    "censoring_names",
+    "event_names",
+    "dose_supports",
+    "dose_atoms",
+    "repeated_names",
+    "time_grid",
+    "known_mechanisms",
+)
+#: The fields :meth:`LongitudinalData.from_node` rebuilds: the history up to the node becomes
+#: the baseline, and the covariate blocks start after it.
+_FROM_NODE_HISTORY: tuple[str, ...] = (
+    "baseline",
+    "baseline_names",
+    "time_varying",
+    "time_varying_names",
+)
+#: The fields :meth:`LongitudinalData.from_node` leaves to :meth:`LongitudinalData.subset`:
+#: none runs over the nodes, so restricting the rows is the whole rule.
+_FROM_NODE_KEPT: tuple[str, ...] = (
+    "outcome",
+    "family",
+    "weights",
+    "replicates",
+    "outcome_name",
+    "cause_labels",
+    "eliminated",
+    "cluster",
+    "cluster_name",
+    "weights_name",
+    "weight_spec",
+    "dropped_covariates",
+    "backend",
+    "treatment_held",
+    "time_name",
+    "event_name",
+    "event_codes",
+    "panel",
+    "unit_ids",
+    "markov_order",
+    "validation_warnings",
 )
 
 
@@ -520,6 +588,10 @@ class LongitudinalData:
     #: history.  Every nuisance design then reads ``W`` and a window of the last nodes, and
     #: the frames a rule or a policy reads keep the full history.
     markov_order: int | None = None
+    #: The resolved replicate design of a survey sample (:mod:`cleverly.data.replicates`), or
+    #: ``None``. Its PSU groups are :attr:`cluster`, one value per unit, so every clustered fold
+    #: rule and refusal applies, and it replaces the variance of every estimate (roadmap X2).
+    replicates: ReplicateWeights | None = None
     #: The package warnings raised while this data was built and checked (a dropped
     #: constant covariate, say), which every fit on it adds to its own record.
     validation_warnings: tuple[FitWarning, ...] = field(default=(), compare=False, repr=False)
@@ -548,6 +620,7 @@ class LongitudinalData:
         mechanism_law: MechanismLaw | None = None,
         dose_atoms: Mapping[str, Sequence[float]] | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
     ) -> LongitudinalData:
         """Build from one wide dataframe: a row per unit, a column per node.
 
@@ -651,6 +724,10 @@ class LongitudinalData:
             each remaining cause had the named causes been prevented, and their events are
             treated as censoring (:meth:`eliminating`).  Needs the mapping form of
             ``outcome=``.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, one value per unit
+            (:mod:`cleverly.data.replicates`). Their PSU groups become the clusters, and they
+            replace the variance of every estimate (:mod:`cleverly.inference.replicate`).
         """
         if not is_dataframe(data):
             raise DataError("LongitudinalData.from_frame expects a pandas or polars DataFrame")
@@ -854,7 +931,11 @@ class LongitudinalData:
             backend=backend_of(frame),
             treatment_held=held,
         )
-        built = built.with_dose_declarations(supports, dose_atoms or {})
+        built = built.with_dose_declarations(supports, dose_atoms or {})._with_replicates(
+            replicates,
+            _replicate_frame_columns(frame, replicates),
+            None if weights is None else column_array(frame, weights),
+        )
         if treatment_probabilities is None and censoring_probabilities is None:
             return built.eliminating(eliminate)
         return built._declare_known(
@@ -1129,6 +1210,7 @@ class LongitudinalData:
         censoring_probabilities: str | None = None,
         mechanism_law: MechanismLaw | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
     ) -> LongitudinalData:
         """Build from a long panel: one row per unit and decision time.
 
@@ -1197,6 +1279,9 @@ class LongitudinalData:
         eliminate : sequence of str
             The competing causes to prevent, by label, as :meth:`eliminating` describes.
             Needs the mapping form of ``event=``.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, as for :meth:`from_frame`. Each
+            column and the design-strata column hold one value per unit, repeated on its rows.
 
         Returns
         -------
@@ -1280,6 +1365,7 @@ class LongitudinalData:
             treatment_probabilities=treatment_probabilities,
             censoring_probabilities=censoring_probabilities,
             mechanism_law=mechanism_law,
+            replicates=replicates,
         ).eliminating(eliminate)
 
     def to_long_panel(self) -> Any:
@@ -1459,6 +1545,7 @@ class LongitudinalData:
         continuous_treatment: bool = False,
         treatment_probabilities: Mapping[Any, str] | None = None,
         eliminate: Sequence[str] = (),
+        replicates: ReplicateDesign | None = None,
         censoring_probabilities: Mapping[float, str] | None = None,
         mechanism_law: MechanismLaw | None = None,
     ) -> LongitudinalData:
@@ -1538,6 +1625,8 @@ class LongitudinalData:
         eliminate : sequence of str
             The competing causes to prevent, by the labels of ``causes=``, as
             :meth:`eliminating` describes.
+        replicates : ReplicateDesign or None
+            The replicate weight columns of a survey design, as for :meth:`from_frame`.
         censoring_probabilities : mapping of float to str, or None
             Known censoring probabilities: each grid time :math:`g_j` before the last mapped
             to the column that holds :math:`P(\text{still observed after } g_j \mid A, W,
@@ -1717,6 +1806,10 @@ class LongitudinalData:
             time_name=str(time),
             event_name=str(event),
             event_codes=tuple(int(code) for code in code_of_cause),
+        )._with_replicates(
+            replicates,
+            _replicate_frame_columns(frame, replicates),
+            None if weights is None else column_array(frame, weights),
         )
         if not known_columns and not censoring_columns:
             return built.eliminating(eliminate)
@@ -2543,6 +2636,9 @@ class LongitudinalData:
             idx = np.flatnonzero(idx)
         if idx.size < MIN_OBSERVATIONS:
             raise DataError(f"subset has {idx.size} rows; need at least {MIN_OBSERVATIONS}")
+        # A domain of the same replicates; a repeated unit refuses, since it would carry its
+        # replicate weights twice.
+        replicates = None if self.replicates is None else self.replicates.subset(idx)
         cluster = (
             None
             if self.cluster is None
@@ -2582,6 +2678,73 @@ class LongitudinalData:
             ),
             unit_ids=None if self.unit_ids is None else np.asarray(self.unit_ids)[idx],
             panel=panel,
+            replicates=replicates,
+        )
+
+    def with_replicate_weights(self, r: int) -> LongitudinalData:
+        """The data a refit under replicate weight column ``r`` fits.
+
+        The weights become :math:`m_{ri}w_i`, normalised to mean one, the replicate design is
+        dropped, and every unit and the PSU groups (:attr:`cluster`) are kept, so the refit
+        reads the same units under the replicate's tilt, as
+        :meth:`CausalData.with_replicate_weights
+        <cleverly.data.CausalData.with_replicate_weights>` does.
+
+        Parameters
+        ----------
+        r : int
+            The replicate's column index.
+
+        Returns
+        -------
+        LongitudinalData
+            The refit's data.
+
+        Raises
+        ------
+        DataError
+            When the data declare no replicate design.
+        """
+        if self.replicates is None:
+            raise DataError("this data declares no replicate weights")
+        weights = self.replicates.replicate_weights(r, self.weights)
+        return replace(self, weights=check_weights(weights, self.n), replicates=None)
+
+    def _with_replicates(
+        self,
+        design: ReplicateDesign | None,
+        frame_columns: Mapping[str, Any],
+        raw_weights: FloatArray | None,
+    ) -> LongitudinalData:
+        """``self`` with ``design`` resolved over its units, its PSU groups as the clusters.
+
+        Parameters
+        ----------
+        design : ReplicateDesign or None
+            The declaration, or ``None`` to return ``self``.
+        frame_columns : mapping of str to array-like
+            One value per unit for each replicate column and the design-strata column.
+        raw_weights : ndarray or None
+            The full-sample weights as supplied, one per unit.
+
+        Returns
+        -------
+        LongitudinalData
+            The data with :attr:`replicates` set and :attr:`cluster` its groups.
+        """
+        if design is None:
+            return self
+        resolved = resolve_replicates(
+            replicate_columns(frame_columns, design),
+            raw_weights,
+            design,
+            self.cluster,
+            None if design.strata is None else np.asarray(frame_columns[design.strata]),
+        )
+        return replace(
+            self,
+            replicates=resolved,
+            cluster=resolved.groups,
         )
 
     def with_treatment(
@@ -3613,6 +3776,172 @@ class LongitudinalData:
                 width += len(self.treatment_levels[t - 1]) - 1
         return width
 
+    def full_history_design(self, time: int, *, include_current: bool = False) -> FloatArray:
+        """:meth:`history_design` with the Markov window ignored: the whole observed past.
+
+        ``[W, L_1, ..., L_t]`` and one block per treatment from node 1, in the order and the
+        encoding of :meth:`history_design`.  Without :attr:`markov_order` the two are equal bit
+        for bit.  A regression whose target reads a column outside the window, such as a
+        function of the whole history :math:`H_t` regressed down to an earlier node, needs the
+        whole past even when the law is Markov: the window restricts the regimen outcome
+        regressions and the mechanisms (:func:`markov_restriction`), and no other mean.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        include_current : bool
+            Add the block of the node's own decision, as :meth:`history_design` does.
+
+        Returns
+        -------
+        FloatArray
+            The design, one row per unit, with the observed treatments.
+        """
+        full = self if self.markov_order is None else replace(self, markov_order=None)
+        return full.history_design(time, include_current=include_current)
+
+    def full_history_names(self, time: int, *, include_current: bool = False) -> tuple[str, ...]:
+        """The column names of :meth:`full_history_design`, in its column order.
+
+        The covariates keep their names.  A treatment block is named ``{column}`` for a node
+        of two levels and ``{column}[{level}]`` for each drop-first indicator of a node of more.
+        A dose is ``{column}`` and the indicator of a declared atom ``{column}[atom={value}]``.
+        A mixed node names each component's block by the same rules.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        include_current : bool
+            Name the block of the node's own decision as well.
+
+        Returns
+        -------
+        tuple of str
+            One name per column.
+        """
+
+        def categorical(name: str, levels: Sequence[object]) -> list[str]:
+            if len(levels) <= 2:
+                return [name]
+            return [f"{name}[{level}]" for level in list(levels)[1:]]
+
+        def dose(name: str, atoms: Sequence[float]) -> list[str]:
+            return [name, *(f"{name}[atom={float(atom):g}]" for atom in atoms)]
+
+        names = list(self.history_names(time))
+        last = time if include_current else time - 1
+        for node in range(1, last + 1):
+            if self.is_held_node(node):
+                continue
+            column = self.treatment_names[node - 1]
+            if self.node_kind(node) == "mixed":
+                atoms = self.component_atoms(node)
+                for component, levels in zip(
+                    self.component_names(node), self.component_levels[node - 1], strict=True
+                ):
+                    names.extend(
+                        categorical(component, levels)
+                        if levels
+                        else dose(component, atoms.get(component, ()))
+                    )
+            elif self.is_continuous_node(node):
+                names.extend(dose(column, self.node_atoms(node)))
+            else:
+                names.extend(categorical(column, self.treatment_levels[node - 1]))
+        return tuple(names)
+
+    def from_node(self, time: int) -> tuple[LongitudinalData, BoolArray]:
+        """The panel from node ``time`` on, with the history :math:`H_t` as its baseline.
+
+        The rows are the units still in the study at ``time``: uncensored through ``time - 1``
+        and, on a survival outcome, event-free through ``time - 1``.  The baseline is
+        :meth:`full_history_design` ``(time)``, named by :meth:`full_history_names`, so the
+        covariates through ``time`` and the observed earlier treatments are baseline columns.
+        Nodes ``time, ..., T`` are renumbered ``1, ..., T - time + 1``, the first covariate
+        block is empty, and a repeated outcome's earlier nodes arrive in the baseline through
+        their covariate blocks.  The observation weights, the clusters and the panel record
+        follow :meth:`subset`, which renormalises the weights to mean one over the rows kept.
+        :attr:`markov_order` is kept: the window of a later node then reads the whole of
+        :math:`H_t` through the baseline.
+
+        A working model over regimens on this panel is handed :math:`H_t` as its baseline
+        frame, which is what a history-adjusted projection at ``time`` reads
+        (:class:`~cleverly.longitudinal.BlipProjection`).
+
+        Parameters
+        ----------
+        time : int
+            The first node of the new panel, counted from one.
+
+        Returns
+        -------
+        tuple
+            The sub-panel, and the ``(n,)`` mask of the rows of this panel that it holds, in
+            order.
+
+        Raises
+        ------
+        DataError
+            When ``time`` is not a node, on a design whose treatment is held over the nodes,
+            or when fewer rows than a fit needs are still in the study at ``time``.
+        """
+        if not 1 <= time <= self.n_times:
+            raise DataError(f"time {time} is outside 1..{self.n_times}")
+        if self.treatment_held:
+            raise DataError(
+                "a held design has one decision at node 1, so a panel from a later node holds "
+                "no decision"
+            )
+        rows = self.uncensored_through(time - 1) & self.event_free_through(time - 1)
+        sub = self.subset(rows)
+        start = time - 1
+
+        def per_node(values: tuple[Any, ...]) -> tuple[Any, ...]:
+            return values[start:] if values else values
+
+        width = self.n_times
+        per_cause = len(self.event_names) > width and len(self.event_names) % width == 0
+        event_names = (
+            tuple(
+                name
+                for block in range(len(self.event_names) // width)
+                for name in self.event_names[block * width + start : (block + 1) * width]
+            )
+            if per_cause
+            else per_node(self.event_names)
+        )
+        panel = replace(
+            sub,
+            baseline=sub.full_history_design(time),
+            baseline_names=sub.full_history_names(time),
+            time_varying=(np.zeros((sub.n, 0)), *sub.time_varying[time:]),
+            time_varying_names=((), *sub.time_varying_names[time:]),
+            treatment=sub.treatment[:, start:],
+            uncensored=sub.uncensored[:, start:],
+            event=None if sub.event is None else sub.event[:, start:],
+            cause_event=None if sub.cause_event is None else sub.cause_event[:, start:, :],
+            retained=None if sub.retained is None else sub.retained[:, start:],
+            repeated=None if sub.repeated is None else sub.repeated[:, start:],
+            component_values=per_node(sub.component_values),
+            treatment_names=per_node(sub.treatment_names),
+            treatment_levels=per_node(sub.treatment_levels),
+            node_kinds=per_node(sub.node_kinds),
+            treatment_components=per_node(sub.treatment_components),
+            component_levels=per_node(sub.component_levels),
+            censoring_names=per_node(sub.censoring_names),
+            event_names=event_names,
+            dose_supports=per_node(sub.dose_supports),
+            dose_atoms=per_node(sub.dose_atoms),
+            repeated_names=per_node(sub.repeated_names),
+            time_grid=None if sub.time_grid is None else sub.time_grid[start:],
+            known_mechanisms=(
+                None if sub.known_mechanisms is None else sub.known_mechanisms.from_node(time)
+            ),
+        )
+        return panel, rows
+
     def encode_assignment(self, assignment: Any, label: str) -> FloatArray:
         """Encode one regimen's raw labels against each treatment node's level set.
 
@@ -4350,3 +4679,22 @@ def _probability_column_names(
             if isinstance(column, str):
                 censoring_columns[str(node)] = column
     return treatment_columns, censoring_columns
+
+
+def _replicate_frame_columns(frame: Any, design: ReplicateDesign | None) -> dict[str, Any]:
+    """The replicate columns and design-strata column ``design`` reads, by name, from ``frame``."""
+    if design is None:
+        return {}
+    names = design.columns + (() if design.strata is None else (design.strata,))
+    columns = {str(name) for name in frame.columns}
+    missing = [name for name in names if name not in columns]
+    if missing:
+        raise DataError(f"replicate columns not found in the frame: {missing}")
+    return {
+        name: (
+            column_array(frame, name)
+            if name in design.columns
+            else column_array(frame, name, dtype=object)
+        )
+        for name in names
+    }

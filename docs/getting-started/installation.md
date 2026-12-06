@@ -18,6 +18,7 @@ threadpoolctl. It holds no data-frame library, so the quickstart and the example
 | `plot` | matplotlib, for `cleverly.plotting` |
 | `all` | the three above |
 | `torch` | PyTorch, for the training core of `cleverly.learners.torch`. It ships no learner; bring your own scikit-learn-compatible one |
+| `study` | CatBoost, for the validation studies' own learners. No `cleverly` method uses it; it exists for contributors who run the studies |
 
 ```bash
 python -m pip install "cleverly[all]"

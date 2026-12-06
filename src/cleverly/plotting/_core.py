@@ -1780,6 +1780,47 @@ def finite(value: Any) -> bool:
         return False
 
 
+#: What each per-node plot draws, for the redirect of a blip projection to its node fits.
+_NODE_PLOTS: Final = {
+    "overlap": "the predicted probability of treatment",
+    "weights": "each time point's inverse-probability weights",
+    "learners": "the nuisance learner libraries",
+    "calibration": "the nuisance model calibration",
+}
+
+
+def refuse_blip_projection(result: Any, plot: str) -> None:
+    """Redirect a per-node plot of a blip projection to the node fits it holds.
+
+    Parameters
+    ----------
+    result : Any
+        The plotted object.
+    plot : str
+        The plot's name, a key of the per-node plots.
+
+    Raises
+    ------
+    CapabilityError
+        If ``result`` is a :class:`~cleverly.longitudinal.BlipProjectionResult`.
+    """
+    from ..longitudinal.blip import BlipProjectionResult
+
+    if not isinstance(result, BlipProjectionResult):
+        return
+    from .._refusal import RefusalReason
+    from ..exceptions import CapabilityError
+
+    raise CapabilityError(
+        f"{plot}() draws {_NODE_PLOTS[plot]} of one fit, and a blip projection holds one "
+        "working-model fit per declared node.",
+        reason=RefusalReason.API_REDIRECTION,
+        alternative=(
+            f"Call cleverly.plotting.{plot}(result.node_fit(t)) for node t, a LongitudinalResult."
+        ),
+    )
+
+
 __all__ = [
     "BAND_ALPHA",
     "CONTEXT",

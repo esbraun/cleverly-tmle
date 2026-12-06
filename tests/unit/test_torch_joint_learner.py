@@ -630,6 +630,42 @@ class TestProbe:
         with pytest.raises(ValueError, match="different output when the other units"):
             _fit(module=_ReadsPaddedTokens)
 
+    @pytest.mark.parametrize("seed", range(12))
+    def test_a_lone_masked_unit_is_replaced_under_every_permutation(self, seed: int) -> None:
+        # One probe unit with a masked token among fifteen without: a single permuted batch
+        # replaces it only about half the time, so `_ReadsPaddedTokens` would pass that often.
+        tokens, _, _ = _panel()
+        # The module shifts the outputs after a masked token, so the unit's first masked token
+        # must come before its last one.
+        early = (~tokens.visible[:, :-1]).any(axis=1)
+        masked = (~tokens.visible).any(axis=1)
+        units = np.sort(np.r_[np.flatnonzero(early)[:1], np.flatnonzero(~masked)[:15]])
+        learner = _fit()
+        probe = tokens.subset(units)
+        types_, nodes = transformer_module.token_layout(probe.n_nodes)
+        values = torch.as_tensor(
+            learner._standardized(probe.values, probe.visible), dtype=torch.float32
+        )
+        attention = torch.as_tensor(
+            transformer_module.attention_mask(probe.visible), dtype=torch.bool
+        )
+        generator = torch.Generator().manual_seed(seed)
+        module = _ReadsPaddedTokens(learner.spec_, generator).eval()
+        args = (torch.as_tensor(types_), torch.as_tensor(nodes), attention, units, generator)
+        with torch.no_grad(), pytest.raises(ValueError, match="different output when the other"):
+            transformer_module._row_independence(torch, module, values, *args)
+
+    def test_masked_units_reach_the_probe_batch(self) -> None:
+        tokens, followers, _ = _panel()
+        masked = np.flatnonzero((~tokens.visible[:, :-1]).any(axis=1))
+        rare = dataclasses.replace(
+            tokens, visible=tokens.visible | ~np.isin(np.arange(tokens.n), masked[:3])[:, None]
+        )
+        units = transformer_module._probe_units(
+            torch, rare, followers, torch.Generator().manual_seed(0)
+        )
+        assert np.isin(units, masked[:3]).sum() >= 2
+
     def test_rare_strata_reach_the_probe_batch(self) -> None:
         tokens, followers, _ = _panel()
         rng = np.random.default_rng(0)

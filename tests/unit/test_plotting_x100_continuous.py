@@ -25,7 +25,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly.plotting as plotting
 from cleverly.datasets import make_longitudinal
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import DataError
 from cleverly.longitudinal import LTMLE
 from cleverly.plotting import _continuous
 from cleverly.survival.cox import CoxHazard
@@ -459,9 +459,7 @@ def test_marking_the_lowest_loss_fails_the_selection_check(
         _check_selections(fig, _record_rows(moved))
 
 
-def test_continuous_learners_refuse_selectors_and_calibration_still_refuses(
-    floored: Any,
-) -> None:
+def test_continuous_learners_refuse_selectors_and_calibration_draws(floored: Any) -> None:
     with pytest.raises(ValueError, match="longitudinal"):
         plotting.learners(floored, regimen="treated")
     _, ax = plt.subplots()
@@ -470,8 +468,9 @@ def test_continuous_learners_refuse_selectors_and_calibration_still_refuses(
             plotting.learners(floored, ax=ax)
     finally:
         plt.close(ax.figure)
-    with pytest.raises(CapabilityError, match="keeps no nuisance report"):
-        plotting.calibration(floored)
+    fig = plotting.calibration(floored)
+    assert len(fig.axes) == 2
+    plt.close(fig)
 
 
 def test_overlap_refuses_censoring_panels_on_a_fit_with_no_censored_row() -> None:

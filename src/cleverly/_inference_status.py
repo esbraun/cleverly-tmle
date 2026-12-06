@@ -117,6 +117,8 @@ InferenceStatus = Literal[
     "working_model_projection",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
+    "riesz_fixed_dictionary_plugin",
+    "riesz_score_unsolved",
 ]
 
 # Below this many clusters with positive weight mass, in the fit or in the stratum an
@@ -183,22 +185,25 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 
 #: The smallest positive-mass cluster count from which each measured fit family reports the
 #: interval of its measured contrast (:data:`MEASURED_CONTRASTS`) without the few-cluster label:
-#: the smallest count from which every registered count of the family passes in
-#: ``few-cluster-floor-tmle`` or ``few-cluster-floor-cross-fitted-ltmle``, each passing count
-#: certifying an all-draw coverage whose exact 99% lower end is at least 0.90. Every cell of those
-#: studies reads that one contrast, so a floor certifies it alone: every other estimate of the fit
-#: keeps :data:`DEFAULT_POINT_INTERVAL_CLUSTERS` or :data:`DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS`
-#: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`). Stacked TMLE's floor is
-#: ``few-cluster-floor-stacked``'s (X54 part (j)), which redeclared the family on fitted bounds:
-#: it holds for a declared mechanism, and for an estimated one truncated at ``g_bounds="auto"`` or
+#: the smallest count from which every registered count of the family passes, each passing count
+#: certifying an all-draw coverage whose exact 99% lower end is at least 0.90. The ``LTMLE``
+#: floors are ``few-cluster-floor-tmle``'s and ``few-cluster-floor-cross-fitted-ltmle``'s. The
+#: point floors are the larger of those studies' (``few-cluster-floor-stacked``'s for stacked
+#: TMLE, X54 part (j)) and ``few-cluster-point-estimands``' (X54 part (l)), which measured the ATE
+#: again on its unequal-share, unequal-arm and heavy-tailed laws: there the in-sample and stacked
+#: ATE first passes at 9 clusters (shipped at 6), and cross-fitted DR-TMLE with a declared
+#: mechanism at 9 (shipped at 8). A floor certifies the contrast alone; every other estimate of
+#: the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,
+#: :data:`LONGITUDINAL_ESTIMAND_FLOORS`, :func:`estimand_interval_floor`). Stacked TMLE's floor
+#: holds for a declared mechanism, and for an estimated one truncated at ``g_bounds="auto"`` or
 #: at a fixed bound at least as wide as :data:`STACKED_MEASURED_G_BOUNDS`
 #: (:func:`measured_truncation`). A narrower fixed bound keeps the default floor.
 CLUSTER_INTERVAL_FLOORS: Final[Mapping[str, int]] = MappingProxyType(
     {
-        "tmle_in_sample": 6,
-        "tmle_stacked": 6,
+        "tmle_in_sample": 9,
+        "tmle_stacked": 9,
         "tmle_fold_evaluated": 8,
-        "drtmle_cross_fitted_known_mechanism": 8,
+        "drtmle_cross_fitted_known_mechanism": 9,
         "ltmle_in_sample": 6,
         "ltmle_cross_fitted": 4,
     }
@@ -373,29 +378,178 @@ KIND_RANGES: Final[Mapping[str, object]] = MappingProxyType(
 )
 
 #: The declared bound of each point shift kind on :math:`|\delta| / \mathrm{sd}(A)` and of
-#: each ``LTMLE`` policy kind on :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)`, by family;
-#: empty until a study registers one.
-MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyType({})
+#: each ``LTMLE`` policy kind on :math:`\max_k |\delta_k| / \mathrm{sd}(A_k)`, by family.
+#: The point entries are ``few-cluster-point-estimands``' (X54 (l)): the smallest, over the
+#: family's ladder, of the 95th percentile of the realized ratio on the dose laws' pilot draws.
+MEASURED_SHIFT_BOUNDS: Final[Mapping[tuple[object, ...], float]] = MappingProxyType(
+    {
+        ("tmle_fold_evaluated", "shift_contrast"): 0.37883895645903076,
+        ("tmle_fold_evaluated", "shift_mean"): 0.37883895645903076,
+        ("tmle_in_sample", "shift_contrast"): 0.3785880938390012,
+        ("tmle_in_sample", "shift_mean"): 0.3785880938390012,
+        ("tmle_stacked", "shift_contrast"): 0.3785880938390012,
+        ("tmle_stacked", "shift_mean"): 0.3785880938390012,
+    }
+)
 
 #: The declared follow-share bound :math:`f_{min}` of each point non-static regime key, each
 #: learned-rule key and each ``LTMLE`` rule and stochastic key (plan 1.2 items 2 and 3): an
 #: estimate whose follow share on the fit's rows is below its key's bound,
 #: or that carries a follow share where its key has no bound, reads ``"outside the measured
 #: magnitudes"``
-#: (:func:`~cleverly.inference.cluster.follow_share`). Empty until a study registers one.
-MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxyType({})
+#: (:func:`~cleverly.inference.cluster.follow_share`). The point entries are
+#: ``few-cluster-point-estimands``' (X54 (l)): per ladder count the smallest, over the measured
+#: regimens and laws, of a regimen's 5th percentile of the realized follow share, and the largest
+#: of those over the ladder. The learned-rule kinds of a family share one bound, read from
+#: ``learned_rule_mean``.
+MEASURED_FOLLOW_SHARES: Final[Mapping[tuple[object, ...], float]] = MappingProxyType(
+    {
+        ("tmle_fold_evaluated", "learned_rule_contrast_natural"): 0.3767948717948718,
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"): 0.3767948717948718,
+        ("tmle_fold_evaluated", "learned_rule_mean"): 0.3767948717948718,
+        ("tmle_fold_evaluated", "regime_contrast"): 0.27692307692307694,
+        ("tmle_fold_evaluated", "regime_mean"): 0.27692307692307694,
+        ("tmle_in_sample", "learned_rule_contrast_natural"): 0.3767948717948718,
+        ("tmle_in_sample", "learned_rule_contrast_static"): 0.3767948717948718,
+        ("tmle_in_sample", "learned_rule_mean"): 0.3767948717948718,
+        ("tmle_in_sample", "regime_contrast"): 0.27692307692307694,
+        ("tmle_in_sample", "regime_mean"): 0.27692307692307694,
+        ("tmle_stacked", "learned_rule_contrast_natural"): 0.3767948717948718,
+        ("tmle_stacked", "learned_rule_contrast_static"): 0.3767948717948718,
+        ("tmle_stacked", "learned_rule_mean"): 0.3767948717948718,
+        ("tmle_stacked", "regime_contrast"): 0.27692307692307694,
+        ("tmle_stacked", "regime_mean"): 0.27692307692307694,
+    }
+)
 
 #: The interval floor of each measured point-treatment estimate kind, by ``(family, kind)``.
 #: Every measured key has an entry, also one equal to the default floor, so a lookup of a
 #: measured key never falls through. The ATE keeps its family floor
-#: (:data:`CLUSTER_INTERVAL_FLOORS`). Each ``arm_mean`` entry is the smallest count from which
-#: every registered count of ``few-cluster-arm-means`` passes for both arms (X54 part (k)).
+#: (:data:`CLUSTER_INTERVAL_FLOORS`). Each entry is the floor ``few-cluster-point-estimands``
+#: measured for the key (X54 (l), its ``point-floors.csv``), raised to the family's ATE floor
+#: where it measured lower, since an estimate of a fit never reads a floor below the fit's. A key
+#: the shipped studies had measured keeps the larger of the two: ``few-cluster-arm-means`` (X54
+#: part (k)) gave the ``arm_mean`` entries 10, 10, 8 and 15, and part (l) raised the in-sample and
+#: stacked ones to 15.
 POINT_ESTIMAND_FLOORS: Final[Mapping[tuple[str, str], int]] = MappingProxyType(
     {
-        ("tmle_in_sample", "arm_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
-        ("tmle_stacked", "arm_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
-        ("tmle_fold_evaluated", "arm_mean"): 8,
         ("drtmle_cross_fitted_known_mechanism", "arm_mean"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "arms3_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "arms3_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "arms3_or"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "arms3_rr"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "cate_projection"): 20,
+        ("drtmle_cross_fitted_known_mechanism", "ey_obs"): 9,
+        ("drtmle_cross_fitted_known_mechanism", "or"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "paf"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "par"): 9,
+        ("drtmle_cross_fitted_known_mechanism", "rr"): 9,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_arm_mean"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_ate"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_ey_obs"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_or"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_paf"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_par"): 15,
+        ("drtmle_cross_fitted_known_mechanism", "stratum_rr"): 15,
+        ("tmle_fold_evaluated", "arm_mean"): 8,
+        ("tmle_fold_evaluated", "arms3_contrast"): 8,
+        ("tmle_fold_evaluated", "arms3_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_fold_evaluated", "atc"): 8,
+        ("tmle_fold_evaluated", "att"): 8,
+        ("tmle_fold_evaluated", "ey_obs"): 8,
+        ("tmle_fold_evaluated", "ipsi_contrast"): 8,
+        ("tmle_fold_evaluated", "ipsi_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_fold_evaluated", "known_regime_mean"): 9,
+        ("tmle_fold_evaluated", "learned_rule_contrast_natural"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_fold_evaluated", "learned_rule_contrast_static"): 30,
+        ("tmle_fold_evaluated", "learned_rule_mean"): 39,
+        ("tmle_fold_evaluated", "natural_course_mean"): 8,
+        ("tmle_fold_evaluated", "paf"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_fold_evaluated", "par"): 8,
+        ("tmle_fold_evaluated", "regime_contrast"): 8,
+        ("tmle_fold_evaluated", "regime_mean"): 20,
+        ("tmle_fold_evaluated", "shift_contrast"): 8,
+        ("tmle_fold_evaluated", "shift_mean"): 8,
+        ("tmle_fold_evaluated", "tilt_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_fold_evaluated", "tilt_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "arm_mean"): 15,
+        ("tmle_in_sample", "arms3_contrast"): 15,
+        ("tmle_in_sample", "arms3_mean"): 20,
+        ("tmle_in_sample", "arms3_or"): 9,
+        ("tmle_in_sample", "arms3_rr"): 9,
+        ("tmle_in_sample", "atc"): 15,
+        ("tmle_in_sample", "att"): 15,
+        ("tmle_in_sample", "cate_projection"): 30,
+        ("tmle_in_sample", "ey_obs"): 9,
+        ("tmle_in_sample", "ipsi_contrast"): 9,
+        ("tmle_in_sample", "ipsi_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "known_regime_mean"): 15,
+        ("tmle_in_sample", "learned_rule_contrast_natural"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "learned_rule_contrast_static"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "learned_rule_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "log_crr_projection"): 9,
+        ("tmle_in_sample", "msm_identity"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_in_sample", "msm_log"): 30,
+        ("tmle_in_sample", "msm_logit"): 30,
+        ("tmle_in_sample", "natural_course_mean"): 9,
+        ("tmle_in_sample", "or"): 9,
+        ("tmle_in_sample", "paf"): 9,
+        ("tmle_in_sample", "par"): 9,
+        ("tmle_in_sample", "regime_contrast"): 15,
+        ("tmle_in_sample", "regime_mean"): 30,
+        ("tmle_in_sample", "rr"): 9,
+        ("tmle_in_sample", "shift_contrast"): 20,
+        ("tmle_in_sample", "shift_mean"): 9,
+        ("tmle_in_sample", "stratum_arm_mean"): 30,
+        ("tmle_in_sample", "stratum_atc"): 30,
+        ("tmle_in_sample", "stratum_ate"): 15,
+        ("tmle_in_sample", "stratum_att"): 30,
+        ("tmle_in_sample", "stratum_ey_obs"): 9,
+        ("tmle_in_sample", "stratum_or"): 9,
+        ("tmle_in_sample", "stratum_paf"): 9,
+        ("tmle_in_sample", "stratum_par"): 15,
+        ("tmle_in_sample", "stratum_rr"): 9,
+        ("tmle_in_sample", "tilt_contrast"): 15,
+        ("tmle_in_sample", "tilt_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_stacked", "arm_mean"): 15,
+        ("tmle_stacked", "arms3_contrast"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "arms3_mean"): 15,
+        ("tmle_stacked", "arms3_or"): 9,
+        ("tmle_stacked", "arms3_rr"): 9,
+        ("tmle_stacked", "atc"): 15,
+        ("tmle_stacked", "att"): 15,
+        ("tmle_stacked", "cate_projection"): 30,
+        ("tmle_stacked", "ey_obs"): 9,
+        ("tmle_stacked", "ipsi_contrast"): 9,
+        ("tmle_stacked", "ipsi_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_stacked", "known_regime_mean"): 9,
+        ("tmle_stacked", "learned_rule_contrast_natural"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_stacked", "learned_rule_contrast_static"): 39,
+        ("tmle_stacked", "learned_rule_mean"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_stacked", "log_crr_projection"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "msm_identity"): FEW_CLUSTER_THRESHOLD,
+        ("tmle_stacked", "msm_log"): 20,
+        ("tmle_stacked", "msm_logit"): 15,
+        ("tmle_stacked", "natural_course_mean"): 9,
+        ("tmle_stacked", "or"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "paf"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "par"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "regime_contrast"): 9,
+        ("tmle_stacked", "regime_mean"): 30,
+        ("tmle_stacked", "rr"): 9,
+        ("tmle_stacked", "shift_contrast"): 9,
+        ("tmle_stacked", "shift_mean"): 9,
+        ("tmle_stacked", "stratum_arm_mean"): 30,
+        ("tmle_stacked", "stratum_atc"): 20,
+        ("tmle_stacked", "stratum_ate"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "stratum_att"): 20,
+        ("tmle_stacked", "stratum_ey_obs"): DEFAULT_POINT_INTERVAL_CLUSTERS,
+        ("tmle_stacked", "stratum_or"): 9,
+        ("tmle_stacked", "stratum_paf"): 9,
+        ("tmle_stacked", "stratum_par"): 15,
+        ("tmle_stacked", "stratum_rr"): 9,
+        ("tmle_stacked", "tilt_contrast"): 15,
+        ("tmle_stacked", "tilt_mean"): FEW_CLUSTER_THRESHOLD,
     }
 )
 
@@ -607,7 +761,7 @@ def estimand_interval_floor(
     >>> from cleverly._inference_status import estimand_interval_floor
     >>> estimand_interval_floor("tmle_fold_evaluated", "arm_mean", longitudinal=False)
     (8, 'few_cluster_estimand_plugin', None)
-    >>> estimand_interval_floor("tmle_in_sample", "att", longitudinal=False)[1:]
+    >>> estimand_interval_floor("tmle_fold_evaluated", "msm_identity", longitudinal=False)[1:]
     ('unmeasured_estimand_plugin', 'no study')
     """
     if family is None:
@@ -718,6 +872,14 @@ NO_T_REFERENCE_BANDS: Final[str] = (
     f"fewer than {FEW_CLUSTER_THRESHOLD} clusters with positive weight mass or because it is "
     "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
     "reference, so the fit reports one-at-a-time intervals only."
+)
+
+#: The line a result summary prints when a replicate-weight fit has no simultaneous band: its
+#: t reference is the replicate design's df, whatever the PSU count (X2).
+NO_REPLICATE_T_BANDS: Final[str] = (
+    "No simultaneous bands: the estimates of this fit read a replicate-weight design, whose "
+    "variance takes a Student t reference on the design's degrees of freedom, and no source "
+    "gives a band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
 )
 
 #: The line a result summary prints when a fit with ``cluster_variance="jackknife"`` and 40 or
@@ -1553,6 +1715,73 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="out-of-range plug-in diagnostic",
             reopened_by="F41",
             alternative=NO_ALTERNATIVE,
+        ),
+        "riesz_fixed_dictionary_plugin": StatusRecord(
+            plain_reason=(
+                "The weights were learned on a set of functions that may not approximate the "
+                "weight, so the estimate can keep a bias as large as the error of the outcome "
+                "model, and no valid standard error is available. Use the default set of "
+                "functions, or build the weights from a treatment model."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose direct representer uses a dictionary that "
+                "is not dense (an additive, interaction-limited, user-supplied or fixed-size "
+                "basis) reports no confidence interval, no p-value and no standard error. The "
+                "minimum-distance representer then converges to the projection of the "
+                "representer on the dictionary's span, and the remainder keeps a term linear "
+                "in the outcome regression's error unless that error lies in the span "
+                "(Chernozhukov, Newey and Singh 2022, Assumption 1), which no fit can check. "
+                "The point estimate stands. The plug-in standard error of the targeted curve "
+                "remains as a diagnostic under plugin_std_error and plugin_interval. R2 in "
+                "docs/roadmap.md holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is a fixed-dictionary diagnostic: no confidence interval "
+                "or p-value is available for a direct representer on a dictionary that is not "
+                "dense, and R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="fixed-dictionary plug-in diagnostic",
+            reopened_by="R2",
+            alternative=(
+                "Use the default dictionary, DirectRiesz(), or representer=AnalyticRepresenter()."
+            ),
+        ),
+        "riesz_score_unsolved": StatusRecord(
+            plain_reason=(
+                "The targeting step, or the fit of the weights, did not solve the equation of "
+                "one stage on this sample, and the fit's warning names the stage, so no valid "
+                "standard error is available."
+            ),
+            reason=(
+                "A Riesz-representer TMLE fit whose fluctuation stopped before solving a "
+                "stage's score equation, or whose direct representer's minimum-distance "
+                "solve at the chosen penalty reached its sweep limit, reports no confidence "
+                "interval, no p-value and no standard error. The stored influence curve then "
+                "has a nonzero mean, or reads "
+                "a representer that is not the minimizer the rate theorem reads, so the "
+                "curve's spread does not describe it. The fit's warning and "
+                "score_equations() name the stage and the solver's failure. The point estimate "
+                "stands. The plug-in standard error of the targeted curve remains as a "
+                "diagnostic under plugin_std_error and plugin_interval. R2 in docs/roadmap.md "
+                "holds this status."
+            ),
+            assessment_note=(
+                "the reported curve is an unsolved-score diagnostic: no confidence interval or "
+                "p-value is available for a fit whose stage score equation was not solved, and "
+                "R2 in the roadmap holds this status"
+            ),
+            bootstrap_note=(
+                "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
+                "printed"
+            ),
+            diagnostic_noun="unsolved-score plug-in diagnostic",
+            reopened_by="R2",
+            alternative=NO_ALTERNATIVE,
+            code=RefusalReason.INVALID_DECLARATION,
         ),
         "working_model_projection": StatusRecord(
             plain_reason=(

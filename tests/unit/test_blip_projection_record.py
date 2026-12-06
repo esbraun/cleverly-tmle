@@ -1,0 +1,187 @@
+"""The record of a blip projection fit: key, label, status, persistence, summary (X99 B17).
+
+The rows ``G66`` cover the study's laws only; this fit's declaration differs from each of them,
+so every coefficient reads ``experimental`` under a key whose engine and family name the
+estimator, and the nearest row it names is a blip projection row. A saved fit loads back with its
+numbers; the truncation curve at the fit's own bound reproduces the fit; and each per-node
+plot draws on the node's own fit.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+import numpy as np
+import pytest
+
+import cleverly
+from cleverly import plotting
+from cleverly.datasets import make_longitudinal
+from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.learners import GLM
+from cleverly.longitudinal import BlipProjection, BlipProjectionResult
+
+matplotlib.use("Agg")
+
+COLUMNS: dict[str, Any] = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W1", "W2"],
+    "time_varying": [[], ["L2"]],
+}
+
+
+def _fit(*, censoring: bool = False, **settings: Any) -> BlipProjectionResult:
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=censoring)
+    options: dict[str, Any] = {
+        "features": {2: ["L2"]},
+        "outcome_learner": GLM(family="binomial"),
+        "treatment_learner": GLM(family="binomial"),
+        "censoring_learner": GLM(family="binomial"),
+        "n_folds": 2,
+        "random_state": 0,
+        **settings,
+    }
+    extra = {"censoring": ["C1", "C2"]} if censoring else {}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(**options).fit(frame, **COLUMNS, **extra)
+
+
+@pytest.fixture(scope="module")
+def result() -> BlipProjectionResult:
+    return _fit()
+
+
+def test_the_key_names_the_estimator_and_its_declaration(result: BlipProjectionResult) -> None:
+    key = result.config.support_key
+    assert key is not None
+    assert key.engine == ("blip_tmle",)
+    assert key.family == frozenset({"end_of_study", "blip_projection"})
+    assert key.missing == ("complete",)
+    assert key.splitting == ("cross_fitted",)
+    options = dict(key.options)
+    assert options["nodes"] == (1, 2)
+    assert options["covariate_features"] is True
+    assert options["pre_node_censoring"] is False
+
+
+def test_the_key_follows_the_declaration() -> None:
+    in_sample = _fit(n_folds=1, features=None, nodes=[1], censoring=True)
+    key = in_sample.config.support_key
+    assert key is not None
+    assert key.splitting == ("in_sample",)
+    assert key.missing == ("censoring",)
+    options = dict(key.options)
+    assert options["nodes"] == (1,)
+    assert options["covariate_features"] is False
+
+
+def test_every_coefficient_is_experimental_with_its_label(result: BlipProjectionResult) -> None:
+    for estimate in result.values():
+        assert estimate.support.label == "experimental"
+        assert estimate.inference == "influence_curve"
+        # Only a row of the blip estimator is named as near, never a row of another engine.
+        assert "Nearest row: G66." in estimate.support.reason
+    assert result.label.startswith("the weighted least-squares projection of each node's blip")
+    assert result.inference_status == "influence_curve"
+    assert result.simultaneous is not None
+
+
+def test_a_saved_fit_loads_with_its_numbers(result: BlipProjectionResult, tmp_path: Path) -> None:
+    path = result.save(tmp_path / "blip.joblib")
+    loaded = cleverly.load(path)
+    assert isinstance(loaded, BlipProjectionResult)
+    assert list(loaded) == list(result)
+    for name, estimate in result.items():
+        assert loaded[name].psi == estimate.psi
+        np.testing.assert_array_equal(loaded[name].influence_curve, estimate.influence_curve)
+
+
+def test_the_repr_and_summary(result: BlipProjectionResult) -> None:
+    assert repr(result) == (
+        "BlipProjectionResult(blip_projection[A1:1.0:intercept]=0.40, 95% CI [0.20, 0.61], "
+        "+2 more, n=300...)"
+    )
+    text = str(result.summary())
+    assert text.splitlines()[0].strip() == "Blip projection estimates"
+    for name in result:
+        assert name in text
+    assert "Each coefficient summarizes the blip at its node by weighted least squares" in text
+    assert "result.node_fit(t)" in text
+    full = str(result.summary(detail="full"))
+    assert "one working-model TMLE over all the cells" in full
+    frame = result.to_frame()
+    assert list(frame["node"]) == [1, 2, 2]
+    assert list(frame["feature"]) == ["intercept", "intercept", "L2"]
+    blip = result.blip(2)
+    assert list(blip["name"]) == ["blip_projection[A2:1.0:intercept]", "blip_projection[A2:1.0:L2]"]
+
+
+def test_the_truncation_curve_at_the_fit_bound_reproduces_the_fit(
+    result: BlipProjectionResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refits: list[BlipProjectionResult] = []
+    original = BlipProjection.refit
+
+    def spy(self: BlipProjection, *args: Any, **kwargs: Any) -> BlipProjectionResult:
+        refits.append(original(self, *args, **kwargs))
+        return refits[-1]
+
+    monkeypatch.setattr(BlipProjection, "refit", spy)
+    bound = result.config.g_bounds[0]
+    curve = result.diagnostics.truncation_curve([bound, 0.05]).to_frame()
+    own = curve[curve["is_fitted_bound"]]
+    assert len(own) == len(result)
+    np.testing.assert_allclose(own["delta_from_fitted"].to_numpy(), 0.0, atol=1e-12)
+    # The other bound reaches every node's refit, and on this panel it binds at node 1.
+    tighter = [refit for refit in refits if refit.config.g_bounds[0] == 0.05]
+    assert len(tighter) == 1
+    assert all(fit.config.g_bounds == (0.05, 1.0) for fit in tighter[0].node_fits)
+    moved = curve.loc[~curve["is_fitted_bound"], "delta_from_fitted"].abs()
+    assert float(moved.max()) > 1e-4
+    with pytest.raises(CapabilityError):
+        result.diagnostics.truncation_curve()
+
+
+def test_the_diagnostics_read_each_node_fit(result: BlipProjectionResult) -> None:
+    support = result.diagnostics.support()
+    assert list(support) == ["node 1 (A1)", "node 2 (A2)"]
+    scores = result.diagnostics.score_equations()
+    assert bool(scores["passed"].all())
+    report = result.validate()
+    assert {item.name for item in report.items} == {
+        "score_equations",
+        "support",
+        "nuisance_models",
+    }
+    capability = result.diagnostics.capability("corrections")
+    assert not capability.available
+    refute = result.diagnostics.capability("refute")
+    assert refute.refusal is not None and refute.refusal.roadmap == "X82"
+    for row in result.sensitivity.capabilities:
+        assert not row.available
+        assert row.refusal is not None
+    evalue = next(row for row in result.sensitivity.capabilities if row.operation == "evalue")
+    assert evalue.refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
+
+
+@pytest.mark.parametrize("plot", ["overlap", "weights", "learners", "calibration"])
+def test_each_node_plot_redirects_and_draws_on_the_node_fit(
+    result: BlipProjectionResult, plot: str
+) -> None:
+    with pytest.raises(CapabilityError) as caught:
+        getattr(plotting, plot)(result)
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    assert "result.node_fit(t)" in str(caught.value.refusal.alternative)
+    if plot == "learners":
+        # The node fit's learners are GLMs, which learners() refuses with its own reason.
+        return
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        figure = getattr(plotting, plot)(result.node_fit(2))
+    assert figure is not None
+    matplotlib.pyplot.close(figure)

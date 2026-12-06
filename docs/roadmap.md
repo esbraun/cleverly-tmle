@@ -71,8 +71,8 @@ tier is the one the legend lists.
 | fix | evidence for an option or an interval that already ships; see [Fixes](#fixes) |
 | 2 | survival targets, in this order: X91, X6. Most trial endpoints are times to an event |
 | 3 | gaps in shipped functionality, in this order: X54 parts (h) and (l), X11 |
-| 4 | one engine for the Riesz representer of later targets |
-| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X99, X94 |
+| 4 | Riesz catalog expansion |
+| 5 | further estimands, designs and nuisance learners, in this order: X5, X2, X94 |
 | 6 | compositions of advanced options, and the on-demand designs of X7. An item here starts when a user or a higher item needs it |
 
 The readiness labels are defined under
@@ -82,7 +82,7 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay) and the pending R `lmtp` comparator runs; part (e) refused | the delivered survival paths of `LTMLE` |
+| [X91](#x91-survival-targets-across-the-estimators) Survival targets across the estimators | 2 | the survival targets are delivered; open: the compositions its refusals name (separable effects with other options, generated outcomes for eliminated and separable fits, the separable replay); part (e) refused | the delivered survival paths of `LTMLE` |
 | [X6](#x6-continuous-time-survival-and-competing-risks) Continuous-time survival and competing risks | 2 | published support; the one-step TMLE of a baseline treatment shipped as X91 part (g); the early-time standard error is open | the shipped `ContinuousSurvivalTMLE` |
 | [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) Negative controls, generated outcomes and resampling for continuous-time fits | 6 | no new theory for the controls and generated outcomes; the resampling part needs the fold rule of X6 (d) | the shipped continuous-time refutation; X6 (d) for resampling |
 
@@ -90,7 +90,6 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X99](#x99-history-dependent-treatment-effects-by-targeted-estimation) History-dependent treatment effects by targeted estimation | 5 | source audit: no targeted estimator of these effects has been read here | the shipped `LTMLE` sequential regression; the shipped `StructuralNestedMean` defines the target |
 | [X60](#x60-settings-of-the-stacked-and-natural-course-contracts) Settings of the stacked and natural-course contracts | 6 | no new theory for part (a); natural extension for parts (b) to (d) | the shipped stacked and natural-course contracts; the shipped controlled direct effect for part (d) |
 | [X78](#x78-bounded-node-fits-under-a-working-model) Bounded node fits under a working model | 6 | the bounded form of a pooled fluctuation is not written | the shipped `node_bounds=` and `msm=` of `LTMLE` |
 
@@ -140,8 +139,8 @@ The readiness labels are defined under
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static and natural effects ship; published support for the incremental effects | the shipped `MediationTMLE` |
-| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment part delivered and its study registered (rows `T59`); open: longitudinal designs | the shipped observation weights and cluster variance |
+| [X5](#x5-natural-and-interventional-mediation-effects) Natural and interventional mediation effects | 5 | the static, natural and incremental effects are delivered; open: the compositions their refusals and labels name, the truncation curve and the pending R `medoutcon` and `medshift` comparator runs | the shipped `MediationTMLE` |
+| [X2](#x2-replicate-weight-designs) Replicate-weight designs | 5 | [natural extension](technical-reference/natural-extension-verdicts.md); point-treatment and longitudinal parts delivered and their studies registered (rows `T59` and `G67`); open: the R comparisons | the shipped observation weights and cluster variance |
 | [X7](#x7-two-phase-and-outcome-dependent-sampling) Two-phase and outcome-dependent sampling | 6 | published support for the shipped designs; each remaining part needs its own identity test or adapter | the shipped two-phase and case-control designs |
 | [X63](#x63-missing-data-intermediates-and-designs) Missing data, intermediates and designs | 6 | natural extension for parts (a), (b) and (e); no new theory for parts (c) and (d) | the shipped controlled direct effect and known treatment mechanism |
 
@@ -150,14 +149,15 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, and part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental. `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Part A ships: a published source for subsampling; the drift bound is this item's derivation. The learned plasmode was withdrawn from Part A after a pilot and needs a redesign (A3). Parts B to D extend the tools to further families | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X131](#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) Calibration of the continuous-time survival and censoring curves | 5 | Part A ships: the censored PIT of Haider et al. (2020) in an interval form derived in this item, exact for steps and ties; the registered study `survival-calibration-continuous` licenses its verdict on ten-fold cross-fitted fits inside its scope. Parts B and C have no plan yet | the shipped `ContinuousSurvivalTMLE` record and `nuisance_models()` |
+| [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Part B ships for the longitudinal families and blip projections; its [registered study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md) licenses the rates on `LTMLE` and IPSI fits; Part C, the remaining families, is planned | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
 
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
-| [R1](#r1-nested-riesz-engine-and-initial-catalog) Nested Riesz engine and initial catalog | 4 | published support; source audit complete | typed study, identification, result, and assessment contracts; a concrete analysis need |
-| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | R1 and a target-specific derivation |
+| [R2](#r2-evidence-gated-riesz-catalog-expansion) Evidence-gated Riesz catalog expansion | 4, target by target | source audit for each target | the delivered Riesz engine and a target-specific derivation |
 
 ### Scaling and efficiency
 
@@ -705,8 +705,13 @@ linearized or by refit ([replicate weights](technical-reference/replicate-weight
 registered [replicate-weight study](technical-reference/method-evidence/replicate-weight-tmle.md)
 supports the point `TMLE` arm means and ATE in the configurations of rows `T59`
 ([validation](technical-reference/replicate-weights.md#validation)), and kept the df floor at 15.
-Open: replicate weights on the longitudinal designs, which refuse with `implementation_gap` (X2),
-a registered study for each, and the R `survey` comparison of the variance arithmetic.
+Delivered over time: the longitudinal designs take `replicates=`, `LTMLE`, `SDR` and `IPSI` read
+the linearized variance, and in-sample parametric-role `LTMLE` reads the refit
+([longitudinal and survival fits](technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+The registered [LTMLE replicate-weight study](technical-reference/method-evidence/replicate-weight-ltmle.md)
+supports in-sample `LTMLE` regimen means and their difference on BRR and JKn by both routes, in
+the configurations of rows `G67`. Open: the R comparisons of the variance arithmetic, for the
+point and the longitudinal studies.
 
 ### X36. Projected variance for AdaptiveIPTW with a declared parametric mechanism
 
@@ -743,19 +748,35 @@ status names this item as `reopened_by`.
 
 `MediationTMLE` ships the static interventional effects of Díaz, Hejazi, Rudolph and van der Laan
 (2021), with a binary intermediate confounder, and the natural effects without one, validated by
-the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. Its
-comparator, R `medoutcon` at a pinned commit, is declared and its runs are pending; they run
-locally in a later change. The truncation curve of a mediation fit is not built yet, and refutation
-and sensitivity checks are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L
-and [X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
+the gated [`mediation-static`](technical-reference/method-evidence/mediation-effects.md) study. It
+also ships the incremental (IPSI) direct and indirect effects of Hejazi, Rudolph, van der Laan and
+Díaz (2023) for a binary treatment, validated by the gated
+[`mediation-incremental`](technical-reference/method-evidence/incremental-mediation-effects.md)
+study, with the reporting
+[slow-g study](technical-reference/method-evidence/incremental-mediation-effects-slow-g.md) beside
+it. The static study's comparator, R `medoutcon` at a pinned commit, ran reference-only and every
+paired row passes. The incremental study's comparator, `medshift`, is declared at a pinned commit
+and its runs are pending; they run locally in a later change and never block. The
+[contract page](technical-reference/mediation.md) states the shipped effects.
 
-Mediation under an incremental tilt is a further target of this row: the incremental (IPSI)
-direct and indirect effects of a binary treatment, with or without the confounder. Hejazi,
-Rudolph, van der Laan and Díaz (2023), *Biostatistics* 24(3), Theorem 2.1, Theorem 3.1 with
-Lemma 3.4, and Theorems 4.1 and 4.2, give their identification and efficient estimators, and
-part (ax) of the [natural-extension verdicts](technical-reference/natural-extension-verdicts.md)
-records the audit.
-The [contract page](technical-reference/mediation.md) states the shipped static effects.
+This item holds the compositions of the shipped effects that a fit still refuses or labels
+experimental, and the mediation truncation curve. Each refusal or label that names X5 for missing
+work points at one of these requests. A non-binary intermediate confounder is
+[F43](#f43-mediation-with-a-non-binary-intermediate-confounder); refutation and sensitivity checks
+are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L and
+[X66](#x66-simulated-confounding-beyond-x82-part-f) part (n).
+
+| part | request | base | readiness |
+| --- | --- | --- | --- |
+| (a) | the truncation curve of a mediation fit | refitting a static fit at other bounds of $g$, $h$ and $r$ needs the fit's configuration kept, as the point curve keeps it | no new theory |
+| (b) | supported intervals outside the measured configurations: a three-level treatment, an in-sample fit (`cross_fit=False`), the natural and incremental effects of a bounded continuous outcome, and the natural effects on the ratio scale | a registered study at that configuration; Theorem 3 of Díaz et al. (2021), and for the incremental effects Theorem 4.1 of Hejazi et al. (2023), need cross-fitting or a Donsker class | no new theory |
+| (c) | missing outcomes, weights, clusters and strata on `MediatedTreatment` | the targeting step of both sources fits complete, unweighted, independent rows | natural extension, not yet reviewed |
+| (d) | the method settings a mediation fit refuses: a linear fluctuation, the one-step algorithm, other stopping rules, a step bound, the best iterate, fold targeting and evaluation, repeated splits and simultaneous bands | the shipped settings of the point estimators, each needing its own derivation for the mediation tilts | not yet reviewed |
+| (e) | incremental effects of a treatment with more than two levels | the multi-level odds shift of `Incremental`; Hejazi et al. (2023) derive the binary case only | needs the multi-level influence function |
+
+Acceptance: each part that ships needs exact-law checks with a nonzero witness of each new term,
+a mutation control, and a registered study. Each request that stays refused needs a pre-fit
+refusal test.
 
 ### X6. Continuous-time survival and competing risks
 
@@ -778,10 +799,10 @@ the bias. This item holds what remains.
 
 | part | what to add | base |
 | --- | --- | --- |
-| (a2) a corrected interval for the first quartile | the default switched variance (the influence-curve variance raised to the predictable variation where the curve is sparse) shipped with the study `continuous-survival-variance`, which passed its ship rule and set the support floors (`variance_rel_sd` 0.246, share 0.40, 500 units). The first quartile stays experimental under the share floor of 0.40, and the default interval there under-covers by a one-sided miss. On exploratory fits the predictable variation carried per-draw information at matched width, but its level was biased low by the fitted hazards, and the switched variance gained mostly through a width that adapts to each row. A shift by the influence curve's skewness, a derivation with no source cited, did not help in those runs. A cell at 4,000 units runs once a candidate exists, and the full-refit bootstrap of part (d) gives the next reading at the first quartile. It also owns the one cell the study reports rather than gates, heavy weights: the weight-driven shortfall, where the pilot's switched interval covered control cause 1 at time 1.12 at 0.894 with an SE ratio of 0.88, and the influence-curve interval at 0.874; no label detects heavy weights, such estimates read experimental only where their `variance_rel_sd` lies above the study's floor, and (a2) owns measuring that configuration. The 500-unit cell is gated in the study, not owned here: the first pilot's `DataError` refusals came from a loss of digits in the clever covariate, now computed without cancellation. Every gated row of the cell passed, which lowered `MEASURED_N` to 500 | the study's `candidate-readings.csv` (width-matched readings); [continuous-time survival](technical-reference/continuous-time-survival.md), "Why the early-time interval under-covers" |
+| (a2) a corrected interval for the first quartile | the default switched variance (the influence-curve variance raised to the predictable variation where the curve is sparse) shipped with the study `continuous-survival-variance`, which passed its ship rule and set the support floors (`variance_rel_sd` 0.246, share 0.40, 500 units). The first quartile stays experimental under the share floor of 0.40. A Student $t$ at each estimate's own influence-curve degrees of freedom was measured by the study [continuous-time survival early interval](technical-reference/method-evidence/continuous-survival-early-interval.md) on 6,000 fits in each of four gated cells (the 4,000-unit cell among them) and did not ship: it beat a constant widening and a permutation of its degrees of freedom but read no first-quartile gain over the switched interval (99% interval of the gain in mean squared coverage deviation $-6.3 \times 10^{-5}$ to $2.8 \times 10^{-5}$). A shift by the influence curve's skewness, a derivation with no source cited, did not help in exploratory runs, and the full-refit bootstrap of part (d) gives the next reading at the first quartile. What remains is a candidate with a derivation, read against the switched interval. It also owns heavy weights, which both studies report rather than gate: in the held-out cell the switched interval covered as low as 0.835 at the first quartile and 0.874 at the median; no label detects heavy weights, and such estimates read experimental only where their `variance_rel_sd` lies above the floor | [continuous-time survival](technical-reference/continuous-time-survival.md#a-student-t-reference-measured-not-shipped); the early-interval study's `variant-readings.csv` and the switched-variance study's `candidate-readings.csv` |
 | (b) four or more causes, and other cause counts with a restricted horizon | the study [continuous-time survival with one and three causes](technical-reference/method-evidence/continuous-survival-causes.md) gates the default fit at n = 1,000 on the registered law with one cause and with a third cause added: its 24 rows and 15 property cells pass, so a fit with one or three causes (`MEASURED_CAUSES`) reads supported from 1,000 units (`CAUSES_N`). Open: four or more causes, which no study measures and which always read experimental, and a fit with one or three causes and a restricted horizon, which reads experimental because the restricted-means study measures two causes only. The exact-law tests in `tests/unit/test_continuous_survival_causes.py` check one and three causes | Rytgaard and van der Laan (2024), Section 3.1, covers any number of causes |
 | (c) the band of a fit with restricted means | `curve()`, `contrast()`, `to_dict()`, `ratio()`, `rmtl()`, `rmst()` and `evalue` ship on `ContinuousSurvivalResult`, and `restricted_horizons=` targets each restricted mean. The registered study [continuous-time survival restricted means and risk ratios](technical-reference/method-evidence/continuous-survival-functionals.md) gates the risks, risk ratios and restricted means of a fit with one restricted horizon at the last target time. Its declared band row over every risk and risk difference runs as a second phase after the band thread's PR 2; until then the band reads experimental | the study's declaration in `tests/studies/continuous_survival_functionals_properties.py` |
-| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,198 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). `continuous-survival-bootstrap-cross-fitted` is registered too: it reports the default cross-fitted fit on 18 rows at 1,000 fits and gates nothing; on 998 fits the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046 ([its page](technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)). The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
+| (d) a bootstrap | `n_bootstrap=` and `bootstrap_interval=` on `ContinuousSurvivalTMLE` ship the full-refit bootstrap: every copy of a resampled unit shares its cross-fitting and learner-selection folds (`replicate_plan`), the percentile or BCa interval and, with `simultaneous=True`, the studentized band read the replicates, and more than 1% of failed refits withholds them. Every bootstrap interval reads experimental: in sample until the conditions of the bootstrap delta method (van der Vaart and Wellner 1996, Theorems 3.9.11 and 3.9.13) are read first-hand, cross-fitted for want of a theorem (Cai and van der Laan 2020 warn against it). `continuous-survival-bootstrap` is registered: it gates the in-sample fit on the 12 percentile rows at the median and upper quartile by the primary rule (coverage, SE ratio and bias) at 3,200 fits of 500 refits, and all 12 pass on 3,199 fits with coverage 0.942 to 0.952. Every percentile row also meets the reported calibration rule, which the pilot had expected 1.2 to 3.1 rows to miss, and the shrunk-SE control falls below its band on every row ([its page](technical-reference/method-evidence/continuous-survival-bootstrap.md)). `continuous-survival-bootstrap-cross-fitted` is registered too: it reports the default cross-fitted fit on 18 rows at 1,000 fits and gates nothing; on 999 fits the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044 ([its page](technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)). The resampling refutations of [X105](#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) can now use the same fold rule. The [exact event times](examples/exact-event-times.ipynb) tutorial's lesson "A second interval from resampled patients" fits `n_bootstrap=500` in sample and reads its interval beside the Wald interval, citing the study; the interval still reads experimental unless this part changes the label | [continuous-time survival](technical-reference/continuous-time-survival.md#the-full-refit-bootstrap); `tests/canonical/continuous_survival_bootstrap/regenerate.py` |
 | (e) time-varying fits outside the measured configuration | `ContinuousLongitudinalTMLE` ships the TMLE of Rytgaard, Gerds and van der Laan (2022) for static regimes and declared rules with a binary treatment and covariates that change at irregular visits, with delayed entry (`entry=`) in the hazard learners, a visit cap $K^*_r$ per regime and the influence-curve variance. The registered study [continuous-time longitudinal TMLE](technical-reference/method-evidence/continuous-time-longitudinal.md) gates its default cross-fitted fit at n = 1,000 with two causes on law CT, in continuous time and on whole days, under always, never and the rule "treat when $L(s) = 1$": every gated row passes, the five exposed rows took no route, and the one lost fit, from a defect in the default continuation learner that is fixed, turns two accounting rows red that the red-cell ledger accepts by a named exception. A risk or risk difference reads supported inside the measured configuration (`continuous_longitudinal_support`: `LONGITUDINAL_REL_SD` 0.224, event shares 0.092 to 0.244, at least 49 followers, a share past the cap at most 0.178, a weight-floor share at most 0.0018, no bounded jump). Open, each read experimental with this id: another number of causes, fewer than 1,000 units, an in-sample fit, other settings, event shares or sparsity outside the measured ranges, risk ratios, smooth contrasts and the band. A user learner never reads supported | [continuous-time longitudinal TMLE](technical-reference/continuous-time-longitudinal.md); Rytgaard, Gerds and van der Laan (2022), *Annals of Statistics* 50(5) |
 
 A NaN initial hazard jump, which only a user learner can give, is walked, not refused: the jump
@@ -813,9 +834,8 @@ Laan, Janes, Gilbert and Benkeser (2021), and a case-control sample with a known
 unmatched or matched, with the weights and influence curve of van der Laan (2008)
 ([two-phase and case-control samples](technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
 The registered studies `two-phase-tmle` and `case-control-known-prevalence` back the support rows
-`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.3.8 implements the two-phase correction of
-a shift; its comparator study waits on the local R queue and is not a precondition of either
-study.
+`T-two-phase-tmle` and `T-case-control`. R `txshift` 0.4.0 implements the two-phase correction of
+a shift, and its reference-only run pairs every shift draw of `two-phase-tmle`.
 
 This item holds the compositions the shipped designs refuse with an `implementation_gap` that
 names X7. Each starts on demand.
@@ -1477,27 +1497,6 @@ Acceptance: the replay at zero strength reproduces the estimate; a nonzero witne
 `LTMLE` refuses `node_bounds=` beside `msm=` (R-i3). A working model over regimens pools one
 fluctuation across the regimens, and that fluctuation has no bounded form yet.
 
-### X99. History-dependent treatment effects by targeted estimation
-
-`StructuralNestedMean` reports how the effect of the treatment at node $t$ varies with the history
-up to $t$, as the coefficients of a linear blip model, by g-estimation. No targeted estimator in
-the package reports that effect. A working model over regimens, `LTMLE(msm=...)`, describes
-contrasts between whole regimens, not the effect at one node given the history that led to it.
-The owner asked for a targeted form on 2026-11-14.
-
-| part | what to add | what it needs |
-| --- | --- | --- |
-| (a) | a targeted estimator of the blip at node $t$, the effect of the node-$t$ treatment given the history with later treatment held at the reference, as a projection on declared history features | a published targeted or efficient-influence-curve construction for this parameter, read first-hand, with its identification and remainder conditions |
-| (b) | its interval and its registered study, with `StructuralNestedMean` on the same law as a related comparison where the blip model holds | part (a) |
-
-The target is the projection of the blip on the declared features, so it stays defined when the
-linear blip model is wrong. A source that targets only the coefficients of a correct blip model
-covers a smaller claim, and the contract states which one ships.
-
-Acceptance: a source audit that names the base result, exact-law checks of the influence curve
-with a nonzero witness for each history feature, a mutation control that drops the later-node
-terms, and a registered study.
-
 ### X94. PyTorch training core and Deep LTMLE
 
 The package ships no neural-network nuisance learner: a user who wants one brings their own
@@ -1542,16 +1541,125 @@ its TMLE counterpart, because no tool here extends a non-TMLE estimator.
 | --- | --- | --- |
 | (A) | on point-treatment TMLE fits of a binary or categorical treatment: the subsample ladder (a tuple `subset_fraction`), and `result.diagnostics.learners()` with outcome calibration, the overfit gap, training-size drift and learner swaps | unit witnesses with mutation controls for each part, and a registered study that measures how the subsample ladder and the drift read on laws where the pipeline is and is not adequate |
 | (A2) | a checkpoint for the subsample ladder's refits, which `subset` lacks because it draws from the call's shared generator and keeps estimate and SE pairs rather than stored refit records | a resume test that reproduces an interrupted ladder |
-| (A3) | a learned plasmode: refits of the stored pipeline on draws from a law learned from the data, read against that law's truth. The first design read a misspecified pipeline as adequate on a binary-outcome pilot law, so the generators need a redesign that keeps the pipeline's error on the learned law | a pilot that separates an adequate from a misspecified pipeline on each declared law, then a registered study of the verdict's agreement with the real law |
-| (B) | the tools for a continuous treatment, an observation process and a clustered fit (the learned plasmode there once A3 lands), and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
-| (C) | the longitudinal families: the per-node checks, and a learned plasmode over time once A3 lands | the same kind of evidence, on a longitudinal law |
-| (D) | the augmented-trial, effect-modification, continuous-time, dose-response and mediation families | the same kind of evidence, family by family |
+| (A3) | the reassignment plasmode, shipped: `refute(tests=("reassignment",))` and the `"reassignment"` learner check keep the rows and outcomes, draw a new treatment from a cross-fitted propensity model of the real one, and read bias, the standard-error ratio and coverage against the exact truth, with a confident fail or nothing, never a pass | a pilot that separated a misspecified pipeline from valid ones for each outcome type (committed in `tests/canonical/reassignment_pilot`), then the study declared in `tests/studies/learner_assessment_reassignment.py`, whose run is committed in `tests/canonical/learner_assessment_reassignment/run`; every rule held, and its arms are the cells of the registry rows. The study is registered, with a primary phase of 1,000 fits per law |
+| (A4) | open: the reassignment law for a continuous treatment, an observation process (a missing outcome, a missing treatment or an intermediate) and a clustered fit. `refute(tests=("reassignment",))` refuses each of them as not built, with this item's id | a pilot and a registered study of the same kind as A3's, on a dose law, a law with missing outcomes and a clustered law |
+| (B) | the tools for a continuous treatment, an observation process and a clustered fit, and the density checks of a continuous treatment: the probability integral transform and the ratio balance | the same kind of evidence, on a dose law, a law with missing outcomes and a clustered law |
+| (C) | the longitudinal families: the per-node checks, and the reassignment plasmode over time | the same kind of evidence, on a longitudinal law |
+| (D) | the augmented-trial, effect-modification, continuous-time, dose-response, mediation and blip projection families | the same kind of evidence, family by family |
 
 Part A ships ([checks of one fit's learners](technical-reference/nuisance-learners.md#checks-of-one-fits-learners),
 [refutation operations](technical-reference/validation-methods.md#refutation-operations), "The subsample ladder"). Until the
 study registers, the spread of the ladder and of the drift on valid pipelines is unmeasured. The drift
 ships as a reading: on the study's tuning sets no declared setting of the slow pipeline reached the flag
-rate the plan required. A family that a later part reaches refuses with this item's id.
+rate the plan required.
+
+Part A3 ships the `reassignment` test on point-treatment TMLE fits of a binary treatment with a
+continuous or binary outcome ([refutation operations](technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+Its fail-only verdicts reach only the ATE of a cross-fitted TMLE fit inside the registered study's
+scope (a continuous outcome at 1,000 to 4,000 rows with at most the study's six covariates at 1,000
+rows and six per 4,000 rows above that, a binary one at 4,000), from the arms committed
+in `tests/canonical/learner_assessment_reassignment/run`; every other fit gets readings. Every rule
+of the run held: no valid pipeline's gated arm gave a false fail, and P-mis was detected in 27 to 30
+of 30 samples. The study is
+[registered](technical-reference/method-evidence/learner-assessment-reassignment.md), and both
+rows of its primary phase, 1,000 fits per law, held their margins. A family that a later part reaches refuses
+with this item's id.
+
+Part B ships the tools on point `TMLE` fits of a continuous dose, alone or in a vector
+treatment, with observation processes and clusters, and the `density` and `ratio_balance`
+checks ([the dose checks](technical-reference/validation-methods.md#refutation-operations)). The
+registered [dose study](technical-reference/method-evidence/learner-assessment-dose.md) passes
+every gated rule. Part D runs them on sampling designs and replicate-weight designs, with the
+share drawn within the design's strata; the learned plasmode on a dose waits for A3.
+Part B shipped without the reassignment law, which A3 builds for a point binary treatment only;
+the law for a dose, an observation process and a cluster is open as part A4.
+
+Part C ships the tools on `LTMLE`, `SDR` and `IPSI` fits over time
+([refutation operations](technical-reference/validation-methods.md#refutation-operations), "Longitudinal learner checks"):
+the ladder and drift draw the same units at every node, `learners()` reads each node's fits and
+adds the `history` test of each yes-or-no or categorical mechanism, and a continuous node reads the
+density coverage and the ratio balance. On an `IPSI` fit with every tilt at one and no censored
+unit, the estimate is the outcome's sample mean, so the refit checks do not run and the others say
+they have no bearing on it. The registered
+[longitudinal study](technical-reference/method-evidence/learner-assessment-longitudinal.md)
+passes every gated rule. The reassignment law over time is not built (A3 covers a point binary
+treatment), and replicate weights and the remaining families are Part D.
+
+Part D ships the tools on static and incremental mediation, continuous-time survival, blip
+projections, effect curves (through the fit that produced them), augmented trials (with the
+working models held) and point fits on two-phase, case-control and replicate-weight samples,
+with share refits drawn within the design's strata
+([learner checks on the remaining families](technical-reference/validation-methods.md#refutation-operations)).
+A continuous-time longitudinal fit gets calibration and a per-visit history test of its treatment
+mechanism; its refit checks wait for X105 (d). On a point `TMLE`, `CTMLE` or `DRTMLE` fit the
+default checks add the history test of each estimated binary mechanism. The registered
+[families study](technical-reference/method-evidence/learner-assessment-families.md) passes every
+gated rule at its three laws; the continuous-time survival ladder gives no verdict, because no
+SE-short pipeline was found there. Dose-response storage and checks remain (D2).
+
+### X131. Calibration of the continuous-time survival and censoring curves
+
+The user owns the validation of their hazard and censoring learners; this item ships checks of
+the curves a continuous-time fit used, read off its record with no refit.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | the censored PIT of the all-cause survival curve and of the censoring curve of a `ContinuousSurvivalTMLE` fit: each row's interval contribution, the low bins merged, and a Wald test centred at the null, in `nuisance_models().calibration` and `cleverly.plotting.calibration`; the descriptive time-t table of predicted against IPCW observed risk | exact-law unit witnesses with mutation controls, and the registered study `survival-calibration-continuous`, which measures the test's size on ten-fold cross-fitted fits and on the true curves, and its power on laws with a wrong event or censoring model |
+| (B) | a local test that reads the curves' calibration within regions of the covariates, which the global test of Part A cannot see (an omitted interaction passes it) | a published or derived null law of the local statistic, unit witnesses, and a registered study |
+| (C) | the censored PIT of the `longitudinal` and `continuous_longitudinal` families, whose node-wise hazards and censoring need their own construction | a derivation of the interval contributions for those families, unit witnesses, and a registered study |
+
+Part A ships ([the censored PIT](technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves)).
+Its [registered study](technical-reference/method-evidence/survival-calibration-continuous.md),
+Python property evidence with no comparator, licenses the rules `censored_pit/survival` and
+`censored_pit/censoring` on ten-fold cross-fitted fits with $n \ge 2000$ inside its covariate
+count and censoring burden; any other reading prints its p-value with `passed=None`. The study
+measured the omitted interaction as a blind spot, which Part B addresses. `censored_pit()` on a
+longitudinal or continuous-time longitudinal fit refuses with this item's id until Part C.
+
+### X132. Inverse-weight calibration and tested balance
+
+The clever covariate divides by the inverse weight, not by the propensity. This item tests whether
+the weights a TMLE fit used are calibrated within strata of the fitted score, the definition of
+inverse-weight calibration in van der Laan, Lin, Carone and Luedtke (2025, sec. 2.2), and gives the
+weighted standardized mean differences of `covariate_balance` a test and a null band. It never recalibrates the
+weights and never reports that a learner is adequate: a reading is a finding or nothing. It covers
+TMLE estimators only; a non-TMLE fit is redirected to its TMLE counterpart.
+
+| part | request | the evidence that accepts it |
+| --- | --- | --- |
+| (A) | on point fits of `TMLE` (cross-fitted, in sample, repeated, CV-TMLE), `CTMLE` and `DRTMLE` with a binary or categorical treatment: the inverse-weight calibration of each arm of the treatment mechanism and of the missingness and intermediate mechanisms, in one Bonferroni family with the calibration slopes; a test and null band for each weighted SMD of `covariate_balance`, with declared balance functions | unit witnesses with a mutation control for each arm, denominator, realised-arm read, cluster term and spread term, and a registered study of size on oracle scores, false alarm on a correct learner, detection on a misspecified learner whose calibration slope is 1, and the balance tests' size on oracle scores and on functions a learned score does not fit as terms, their scale and their detection, with a flexible learner's rates as information |
+| (B) | the longitudinal families (`LTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE`, `SDR`, `IPSI`) and blip projections: each node's treatment, censoring and competing mechanisms and the cumulative product, the pre-node retention of a blip projection, and bands for `balance_over_time` on those fits | a derivation of the cumulative-product identity, then the same kind of evidence on a longitudinal law |
+| (C) | the mediation, continuous-time, augmented-trial and effect-modification families, bands for `balance_over_time` on continuous-time survival fits, sampling and replicate-weight designs, and the placement of the EP learner | the same kind of evidence, family by family, or a refusal with its reason |
+
+**Eligibility.** Natural extension. The tested moment is the source's definition with the indicator
+of a finite partition of the score as the test function; the statistic is a Wald statistic with
+the null variance of independent Bernoulli rows plus the empirical within-cluster term, referred to
+its law under redraws of the indicator from the score (a chi-square reference on clustered fits and
+above the work cap); the balance
+test's reference is the SMD's law under Monte Carlo redraws of the treatment from the score,
+exact for a declared mechanism and measured on out-of-fold learned scores (a normal reference with
+the null variance on clustered fits and on calls above the work cap). No
+step needs a new limit theorem. A collaborative C-TMLE mechanism, selected on the rows it is read on, gets descriptive
+numbers only, because no level guarantee covers a selected mechanism.
+
+**Definition of done.** For each part: every refused composition has a test of its refusal and
+text; every arm, denominator, mask and cluster term has a nonzero witness or a mutation control; the
+registered study passes its gated cells under a declaration fixed after its pilot; the release notes
+state any change to existing critical values; and the docs quote the measured false-alarm and
+detection rates, say what a reading cannot show, and lead with the user's ownership of the learners.
+
+Part A ships: the inverse-weight calibration, the balance bands and their refusals are built and
+unit-tested, and the registered
+[inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration.md)
+passes its 19 gated cells. The calibration-slope rule's family grows with it, and the
+calibration-slope study's property cells were regenerated in the same change.
+
+Part B is built and unit-tested: the members of longitudinal TMLE, SDR and IPSI fits and of blip
+projections (each node fit and the pre-node retention), in one family with the longitudinal
+slopes, and null bands for the per-stratum confounding and censoring rows of the balance over
+time. The slope cells whose family it moves were regenerated, and the registered
+[longitudinal inverse-weight calibration study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md)
+passes its 106 gated cells. Part C, the remaining families, is planned.
 
 ### X82. Refutation and sensitivity checks for every estimator
 
@@ -1575,6 +1683,7 @@ and the default refit cap. Any check that needs more than 20 refits is opt-in.
 | I | every applicable instrument for `AdaptiveIPTW`, shipped: every point `refute` test, simulated confounding on the arm axis, and the derived risk ratio of the E-value. Each study-backed reading stays descriptive until the follow-up study SI registers its rows | an exact enumeration of the placebo law, a zero paired shift on a known mechanism, and a zero-strength reproduction |
 | K | refutation and omitted-variable and marginal bounds for a kernel-smoothed dose-response curve (`DoseResponseTMLE`). Each pair is a smoothed mean outcome at one dose, and the placebo, common-cause and subset references of `refute` are written for a contrast or an arm mean of a point treatment. The result keeps no estimator to refit | a reference value for each test at a pair, exact on a finite law, and the representer of a pair for the bounds |
 | L | refutation and sensitivity checks for mediation effects (`MediationTMLE`). The identification has three no-confounding conditions, and a cross-world one for the natural effects, so a bound for one missing confounder does not carry over, and the references of `refute` are written for a contrast of a point treatment. The result keeps no estimator to refit | a declared reference for each test of a block or an effect, exact on the finite mediation law, and a derived bound for each no-confounding condition |
+| M | refutation and sensitivity for `BlipProjection`: the node-t placebo, the linear program over the coefficients, the missingness tilt, and the sub-panel replay of simulated confounding. Each request refuses today as `implementation_gap`, and the E-value as `different_estimand` | an exact reference for each rule on the discrete laws of `tests/discrete_law_blip.py`, and a nonzero witness for each sign and mask |
 
 Each short-study follow-up adds the registry rows that its passing cells license. A failed cell
 keeps its rule descriptive. Parts C to G hold the requests that the tables below list. Each
@@ -1790,9 +1899,9 @@ The survival targets of this item are delivered ([delivered items](roadmap-deliv
 risk under eliminated competing events, collaborative TMLE of a risk curve (`SurvivalCTMLE`, part
 (b)), the simulated common-cause replay of held survival fits (part (c)), separable effects with
 baseline covariates (part (d)), the drift-corrected survival TMLE (`SurvivalDRTMLE`, part (f)) and
-the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The R `lmtp`
-comparator runs of the [eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
-study are pending; they never block. [X6](#x6-continuous-time-survival-and-competing-risks) holds
+the continuous-time TMLE of competing risks (`ContinuousSurvivalTMLE`, part (g)). The
+[eliminated competing events](technical-reference/method-evidence/eliminated-competing-events.md)
+study is paired with R `lmtp`. [X6](#x6-continuous-time-survival-and-competing-risks) holds
 what the continuous-time TMLE leaves open.
 
 This item holds the compositions of the delivered parts that a fit still refuses or labels
@@ -1890,13 +1999,16 @@ numbers the object already holds and never draws an interval or band the fit did
 The figure carries no notes: `cleverly.plotting.notes(fig)` gives the reason for a withheld
 interval and says when a result is experimental.
 
-Three requests stay open, and each refusal names this item:
+Four requests stay open, and each refusal names this item:
 
 - the truncation curve of a longitudinal fit, whose limits bound a cumulative probability;
 - a targeting curve fitted with `target_weights=True` or a declared stopping rule. The curve's
   fluctuation carries one weight column under the relative stopping test only.
 - a targeting curve on an ATE fit with `targeting_scheme="fold"` or `cv_evaluation=True`. The
   curve fits one pooled fluctuation over every evaluation row.
+- a targeting curve on a replicate-weight design (`replicates=`). Its intervals and band come
+  from half-sample draws of the independent units, which would resample the PSU groups without
+  the design strata or the replicate columns.
 
 The `grf` comparator runs of the targeting-curve study are pending. The red cell of that study,
 the conservative paired TOC(0.1) row, is owned by `X92-paired-conservative`. The area estimates
@@ -1907,178 +2019,29 @@ that proof.
 Acceptance: structural tests that read the plot's artists, one honesty test with a mutation
 control per applicable rule, a docstring example and a render check.
 
-### R1. Nested Riesz engine and initial catalog
-
-#### Purpose and scientific boundary
-
-Add the general nested Riesz engine as one scientific review unit. Direct Riesz learning replaces
-the analytic construction of a representer from propensity or density components; it does not
-generally replace the outcome regression. The single-stage form remains a plug-in term plus
-`alpha * (Y - f)`. Engine expressibility is not permission to register a causal target.
-
-The governing nested-TMLE source is Balkus, Testa & Hejazi (2026), arXiv:2604.21721v1: Theorems
-1–2, Algorithm 1, and Sections 4 and 5. Chernozhukov, Newey & Singh (2022), Econometrica 90(3),
-governs the direct representer moment problem and product-bias identity. RieszCML is pinned only as
-secondary implementation evidence; paper/code discrepancies must be recorded and tested.
-
-Stages are stored **innermost first**, matching the order the backward recursion *executes* in.
-Two nearby orderings run the other way and neither is the storage convention. Theorem 2 indexes
-outermost first, so the paper's *prefix* product is a *suffix* product here:
-
-```text
-paper order:       outer 1, ..., inner T
-stored order:      inner 0, ..., outer J-1
-```
-
-And `longitudinal/sequential.py` reverses its steps before returning them, so the stored
-`SequentialStep` tuple is time-ascending. `steps[0]` is the outermost stage whose targeted
-prediction is averaged into the estimate. Do not mirror it. Every public description, serialized
-manifest, fixture, and diagnostic names the storage direction.
-
-#### Contracts and public surface
-
-Introduce immutable advanced contracts under a Riesz namespace.
-
-| contract | what it declares |
-| --- | --- |
-| `FunctionalStage` | the regression, plug-in map, representer problem, intervention evaluation, residual source, identification metadata, targeting map, stage name, and history |
-| `NestedFunctional` | ordered stages, evidence ID, output shape, parameter key, and causal metadata |
-| `AnalyticRepresenter`, `DirectRiesz`, `ProvidedRepresenter`, internal `ComposedRepresenter` | the mechanism-derived, directly learned, externally supplied, and cumulative stagewise representers |
-| fitted stage artifacts | observed and intervention regression predictions, `alpha`, `alpha_star`, component and cumulative products, residual sources, masks, folds, targeting coefficients, losses, balance diagnostics, row identity, and training provenance |
-| `RieszTMLEMethod` | a scalar `RieszResult` satisfying `CausalResult` and the shared inference, contrast, identification, assessment, persistence, and provenance protocols |
-
-A custom statistical functional may use `NestedFunctional`. Causal prose and intervals need a
-registered evidence ID and a complete influence construction. `RieszTMLEMethod` never fabricates a
-propensity object for a direct fit.
-
-A provided representer must establish row identity, folds, training provenance, and
-counterfactual evaluation. Missing `alpha_star` is refused rather than replaced by observed
-`alpha`. Built-in estimands construct stages internally; advanced custom builders validate roles,
-shapes, histories, intervention evaluation, and identification metadata before fitting.
-
-#### Folds, fitting, and targeting
-
-Use one validated outer fold plan for regression and representer fits. Each row is predicted only
-by models not trained on it; learner tuning remains inside the outer training fold; supplied folds
-must prove coverage, disjointness, grouping, cluster integrity, and row identity. Independent
-nuisance folds remain unavailable until their theory and diagnostic implications are specified.
-
-For stored stages `0..J-1`, innermost first, construct:
-
-```text
-omega_observed[j] = product(alpha[k], k=j..J-1)
-omega_plugin[j]   = alpha_star[j] * product(alpha[k], k=j+1..J-1)
-```
-
-The plug-in product changes only the current stage to its intervention state; it is not a product
-of every `alpha_star`. Store all components separately. Fit initial regressions from the observed
-outcome outward, fit or construct each stage's observed and intervention representers on the same
-training fold, and pass each plug-in output outward as the next target.
-
-A direct strategy solves an explicit empirical Riesz moment problem. A generic supervised
-regression of an estimated inverse propensity score is not a direct-Riesz implementation and is
-not labelled one. It is the nearest wrong construction, and it fits and predicts without
-complaint.
-
-Target innermost first. Solve the fluctuation with `omega_observed[j]`, update observed predictions
-with that product and plug-in predictions with `omega_plugin[j]`, and pass the targeted plug-in
-outward. Identity and logistic fluctuations are supported initially. Logistic targeting requires
-a validated scaler and preserved bounds; a degenerate direction raises `CleverlyError`.
-
-The targeted uncentered curve is:
-
-```text
-outermost_targeted_plugin
-+ sum_j omega_observed[j] * (
-      targeted_residual_source[j] - targeted_observed_regression[j]
-  )
-```
-
-Center it at the targeted plug-in estimate, then apply declared Hájek weights, outcome scaling,
-cluster aggregation, covariance, smooth contrasts, and simultaneous inference through existing
-infrastructure. Recompute stage scores and the complete influence-curve mean from stored arrays.
-Do not use an untargeted curve for a targeted estimate's standard error.
-
-Repeated splitting follows only after a single split is correct. Take marginal medians over
-repeats with the registered split-dispersion variance. Retain repeat IDs on artifacts. Refuse joint
-covariance where coordinatewise medians break identities. Reject equal-fold averaging with an
-unequal-fold-size test.
-
-#### Initial catalog and refusals
-
-The implementation PR must support each initial cell with full evidence or retain its named
-pre-fit refusal.
-
-| typed estimand or design | analytic Riesz | direct Riesz | decision |
-| --- | --- | --- | --- |
-| point `CounterfactualMean` | yes | yes | canonical single-stage functional |
-| point `ATE` | yes | yes | joint contrast of counterfactual means |
-| point `RiskRatio` and `OddsRatio` | yes | yes | existing joint delta method; binary outcome only |
-| point outcome missing at random | yes | yes | missingness stage composed with each treatment-specific mean |
-| longitudinal static and dynamic `RegimeMean` | yes | yes | evidenced sequential instances after history and arm mutations pass |
-| longitudinal `RegimeContrast` | yes | yes | joint contrast of evidenced regimen means |
-| point `ModifiedTreatmentPolicy` | yes | yes | evidenced invertible policies with target-specific moment map |
-| smooth contrasts of initial rows | yes | yes | existing delta-method infrastructure |
-| `ATT` and `ATC` | gated | gated | ratio or conditional-functional stage and variance audit required |
-| `NaturalCourseMean`, `PopulationAttributableRisk`, and `PopulationAttributableFraction` | gated | gated | composition and parameter-key audit required |
-| one-point stochastic `RegimeMean` | gated | gated | density-valued direct-loss audit required |
-| `IncrementalMean` and `IncrementalEffect` | refused | refused | intervention depends on the treatment mechanism |
-| point or longitudinal `MSMProjection` | gated | gated | target-specific projection and coefficient-EIF adapter required |
-| mediation and `ControlledDirectEffect` | refused | refused | outside the first catalog |
-| survival and competing-risk results | refused | refused | separate at-risk/event audit required |
-| arbitrary custom nonlinear functional | refused as causal | refused as causal | statistical label only after validation |
-
-Analytic Riesz is the existing evidenced mechanism-derived estimator expressed through the new
-contract. Its gate is identity with the normalized existing engine for targeted predictions,
-influence curve, standard error, and interval. Point estimate parity alone is insufficient.
-
-#### Diagnostics and persistence
-
-Default cheap validation covers stage scores, influence-curve mean, direct objective improvement,
-held-out moments, representer tails and leverage, regression loss, and fold/provenance integrity.
-Analytic fits may report mechanisms and truncation; direct fits report representer loss, balance,
-tails, leverage, regularization, and clipping; composed fits report components and products.
-Direct-only fits must not reconstruct a propensity model for diagnostics or sensitivity.
-
-Store ordered stage definitions and evidence IDs, every fitted array, reconstructible strategy
-configuration, fingerprints, settings, structured identification and parameter keys, cached reports,
-and replayability. Unknown types fail allowlist decoding. Custom callables are descriptive and
-non-reconstructible; cache-only operations remain possible only when stored predictions and
-provenance suffice. Losing `alpha_star`, stage order, or component products is a load error. Round
-trips compare every artifact, score, diagnostic, estimate, influence curve, metadata record, and
-cached assessment.
-
-#### Evidence and implementation sequence
-
-Every registered functional needs the full instrument set. That is exact finite-support laws,
-Gateaux derivatives, and product remainders with both nuisance errors nonzero. It is also score
-checks, union-model witnesses where derived, and nonzero targeting. The mutations are sign,
-`alpha_star`, stage and product order, mask, and counterfactual. Leakage spies, analytic
-regressions, and a pinned secondary fixture complete it.
-Direct fits additionally require loss improvement, held-out moments, same-fold observed and
-intervention predictions, provenance, and extreme-representer diagnostic response.
-
-Nested evidence uses nonconstant two- and three-stage laws and rejects reversed stages, reversed
-products, all-starred products, wrong signs, and masks. Missingness evidence makes observation
-depend on treatment/history and proves unobserved rows receive the correct plug-in update.
-Longitudinal evidence covers dynamic-history restriction, third-arm categorical mutations,
-treatment/censoring products, clusters, repeats, and persistence. Registered studies cover point
-means/ATE under both union-model halves, direct consistency and coverage, static/dynamic regimen
-means, and weak overlap with thresholds fixed before the final run.
-
-Implement in one review PR with gated commits: contracts and pre-fit refusals; analytic
-single-stage parity; direct single-stage learning; nested and missingness composition;
-longitudinal adapters; then persistence, assessment, documentation, and the secondary fixture. No
-commit merges independently. Handoff requires the enabled/refused catalog, source locators,
-implementation revision and discrepancies, evidence instruments, local commands/results, and
-path-based reasons for omitted validation studies.
-
 ### R2. Evidence-gated Riesz catalog expansion
 
-Expand target by target after the engine lands. Mediation, additional longitudinal targets,
-sampling designs, and other nested functionals each require a governing derivation, typed adapter,
-registry entry, evidence row, refusal boundary, documentation, and applicable statistical study.
-Do not expose a generic engine capability as a certified causal estimand.
+Expand target by target from the delivered engine of R1, described in the
+[Riesz TMLE reference](technical-reference/riesz-tmle.md). Mediation, additional longitudinal
+targets, sampling designs, and other nested functionals each require a governing derivation, typed
+adapter, registry entry, evidence row, refusal boundary, documentation, and applicable statistical
+study. Do not expose a generic engine capability as a certified causal estimand.
+
+Each refusal of a `riesz_tmle` fit that names R2 is one of these items, deferred from R1:
+
+- targets: the ATT and ATC; the natural course and the population attributable risk and fraction;
+  stochastic regimes; working-model (MSM) projections; point regimes; controlled direct effects;
+  survival and competing-risk targets, horizons and separable targets; dose-response curves;
+- policies outside the initial catalog: longitudinal policies, atom-valued policies, tuned caps
+  and vector doses, and learned and optimal rules;
+- fits: single-fold longitudinal fits and in-sample direct fits; direct cumulative
+  representers; a provided representer; sieves beyond 4,096 columns; the bootstrap; fold
+  evaluation and fold targeting; independent nuisance folds;
+- assessment: truncation curves and simulated confounding; the missingness tilt and the
+  marginal sensitivity bounds of an analytic fit; the balance over time of a direct regimen fit;
+- the default-deny adapter gap (R-G0), which every functional outside the catalog meets;
+- a restricted unpickler: a `RieszResult` loads through cloudpickle with a post-load validity
+  check, which runs after the stream has executed and so limits loading to trusted files.
 
 ## Future investigation contracts
 
@@ -2583,12 +2546,13 @@ floor is the smallest count from which every count of
 [`few-cluster-floor-tmle`](technical-reference/method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](technical-reference/method-evidence/few-cluster-floor-stacked.md) or
 [`few-cluster-floor-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md)
-passes. Those cells read one contrast, so the floor holds for it alone. The two arm means take the
-arm-mean floor of
-[`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
+passes, and for the point families also of
+[`few-cluster-point-estimands`](technical-reference/method-evidence/few-cluster-point-estimands.md).
+Those cells read one contrast, so the floor holds for it alone. Every other point estimate takes
+its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
+of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every other estimate keeps 10 (point treatment) or 20 (longitudinal) under
-`"few_cluster_estimand_plugin"`.
+and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
@@ -2599,12 +2563,13 @@ cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |
-| in-sample `TMLE`, ATE | 4 and 5 clusters fail the coverage floor with either mechanism; floor 6 | `few-cluster-floor-tmle` |
-| stacked cross-fitted `TMLE`, ATE | at the default bounds, 4 and 5 clusters fail: the five-covariate estimated fit loses 546 of 4,000 draws to a singular or separated GLM at 4 and covers 0.833; floor 6. It holds for a declared mechanism and for an estimated one at `g_bounds="auto"` or at fixed bounds at least as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 | `few-cluster-floor-stacked` |
+| in-sample `TMLE`, ATE | 4 and 5 clusters fail the coverage floor with either mechanism (`few-cluster-floor-tmle`); on `unequal_share` the ATE covers 0.886 to 0.904 at 6 to 8 clusters; floor 9 | `few-cluster-floor-tmle`, `few-cluster-point-estimands` |
+| stacked cross-fitted `TMLE`, ATE | at the default bounds, 4 and 5 clusters fail: the five-covariate estimated fit loses 546 of 4,000 draws to a singular or separated GLM at 4 and covers 0.833 (`few-cluster-floor-stacked`); on `unequal_share` it covers 0.897 to 0.907 at 6, and its IID control on `unequal_arms` is red at 7 and 8; floor 9. It holds for a declared mechanism and for an estimated one at `g_bounds="auto"` or at fixed bounds at least as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10 | `few-cluster-floor-stacked`, `few-cluster-point-estimands` |
 | fold-evaluated `TMLE`, ATE | 4 and 5 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
-| cross-fitted `DRTMLE` with a declared mechanism, ATE | 4 clusters fail the coverage floor, and the IID controls stay red to 7; floor 8 | `few-cluster-floor-tmle` |
+| cross-fitted `DRTMLE` with a declared mechanism, ATE | 4 clusters fail the coverage floor, and the IID controls stay red to 7 (`few-cluster-floor-tmle`); at 8 clusters of `equal10_share` the positive's SE-ratio upper end is 4.93 on heavy-tailed standard errors; floor 9 | `few-cluster-floor-tmle`, `few-cluster-point-estimands` |
 | in-sample `LTMLE`, always against never | 4 and 5 clusters fail the coverage floor; floor 6 | `few-cluster-floor-tmle` |
-| in-sample and stacked `TMLE`, arm means | positives red below 10, on `unequal_arms` up to 9 (stacked `ey1` covers 0.905 at 8); arm-mean floor 10, the default | `few-cluster-arm-means` |
+| in-sample and stacked `TMLE`, arm means | positives red below 10, on `unequal_arms` up to 9 (stacked `ey1` covers 0.905 at 8), and red at 10 clusters on `unequal_share` and `unequal_arms` in `few-cluster-point-estimands` (`ey0` covers 0.906 to 0.908); arm-mean floor 15 | `few-cluster-arm-means`, `few-cluster-point-estimands` |
+| point `TMLE` and `DRTMLE`, every other estimate kind | each kind's floor and its reds are on the study page; at 40: in-sample and stacked learned-rule means and natural contrasts, incremental-propensity and tilt means, identity-link working-model coefficients, and the fold-evaluated attributable fraction | `few-cluster-point-estimands` |
 | fold-evaluated `TMLE`, arm means | every count from 8 passes; arm-mean floor 8 | `few-cluster-arm-means` |
 | cross-fitted `DRTMLE` with a declared mechanism, arm means | the IID control of `ey1` at 10 clusters of `equal10_arms` cannot be read: its positive's SE-ratio upper end is 1.82, above 1.20; arm-mean floor 15 | `few-cluster-arm-means` |
 | in-sample `LTMLE`, arm means | `ey_regimen[never]` on `unequal_arms` covers 0.908 at 11 clusters; arm-mean floor 12 | `few-cluster-arm-means` |

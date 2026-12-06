@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import boundary_node_laws as laws
 from tests.studies import boundary_node_ltmle as study
 from tests.studies import boundary_node_pilot as pilot
@@ -133,7 +134,7 @@ def test_the_paired_lower_end_is_positive_only_with_gains() -> None:
 
 def test_the_oracle_gain_is_the_exact_lower_end_of_the_one_sided_gain() -> None:
     """Clause (ii') reads ``b / N`` by its Clopper-Pearson lower end when ``c`` is 0."""
-    exact = stats.beta.ppf(0.005, 170, 1_002 - 170 + 1)
+    exact = beta_quantile(0.005, 170, 1_002 - 170 + 1)
     assert properties.oracle_gain_lower(170, 0, 1_002) == pytest.approx(exact, rel=1e-12)
     assert properties.oracle_gain_lower(170, 0, 1_002) >= properties.ORACLE_GAIN_MARGIN
     assert properties.oracle_gain_lower(0, 0, 1_002) == 0.0
@@ -235,14 +236,14 @@ BELOW_ALL_DRAW_G1: set[tuple[str, str]] = set()
 
 def _g1_threshold(replicates: int = 4_000, floor: float = 0.90) -> int:
     hits = np.arange(int(floor * replicates), replicates + 1)
-    lower = stats.beta.ppf(0.005, hits, replicates - hits + 1)
+    lower = beta_quantile(0.005, hits, replicates - hits + 1)
     return int(hits[np.argmax(lower >= floor)])
 
 
 def _pass_probability(coverage: float, trials: int, floor: float) -> float:
     """The chance that the exact 99% lower end of ``trials`` draws reaches ``floor``."""
     hits = np.arange(0, trials + 1)
-    lower = stats.beta.ppf(0.005, np.maximum(hits, 1), trials - hits + 1)
+    lower = beta_quantile(0.005, np.maximum(hits, 1), trials - hits + 1)
     lower[0] = 0.0
     first = int(np.argmax(lower >= floor))
     return float(stats.binom.sf(first - 1, trials, coverage))

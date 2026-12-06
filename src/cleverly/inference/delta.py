@@ -292,6 +292,31 @@ def reference_quantiles(alphas: Any, df: float | None = None) -> Any:
     return stats.t.isf(values, df)
 
 
+def two_sided_pvalues(statistics: Any, df: float | None = None) -> Any:
+    """The two-sided p-values of many Wald statistics at once.
+
+    The vector form of the tail :func:`wald_statistic` reads at a zero margin. A ``nan``
+    statistic gives a ``nan`` p-value and an infinite one gives 0.
+
+    Parameters
+    ----------
+    statistics : array-like
+        The Wald statistics.
+    df : float or None, default=None
+        Degrees of freedom of a Student t reference, which may be fractional. ``None`` or
+        ``math.inf`` takes the normal reference.
+
+    Returns
+    -------
+    numpy.ndarray
+        ``2 * Phi(-|statistic|)``, or ``2 * F_t(-|statistic|; df)``.
+    """
+    distance = np.abs(np.asarray(statistics, dtype=float))
+    if _normal_reference(df):
+        return 2.0 * stats.norm.sf(distance)
+    return 2.0 * stats.t.sf(distance, df)
+
+
 def one_sided_quantile(level: float, df: float | None = None) -> float:
     """The quantile at ``level`` of the reference of a one-sided limit.
 

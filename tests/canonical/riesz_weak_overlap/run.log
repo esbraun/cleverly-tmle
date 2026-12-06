@@ -1,0 +1,21 @@
+=== riesz-weak-overlap declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/riesz_weak_overlap/regenerate.py --output /root/worun-1 --jobs 4
+commit: 8a03c449d76b5ba1381f2c4e2d8ec319b34fcec1; upstream 8a03c449d76b5ba1381f2c4e2d8ec319b34fcec1
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 97275f8e555b1b9acb4fed856bf434a2fbad724c87ec29b54b46923a0b86792f
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T15:50:50+00:00
+finished: 2026-11-30T17:49:38+00:00
+wall seconds: 7128.3
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 37706d7eb6486d163cf8dd39c7bc67d8fb32dbbecd8e1320723d46b6ad37fe5a
+sha256 performance-tests.csv: 74f9b26e9e82f8efd29a712abebc49d4f86a1d9053c2f9a7b0c8780ff54941d7
+sha256 properties.csv: bdd5baf10dc015211ce3b005f3538dc1b6f601c35cc47df9a9863a1baafc5bd7
+sha256 property-replicates.parquet: 985c7481e8bca62c39b2c4fa577618dfb7578cd47317feb4159fd1470e918349
+sha256 replicates.parquet: 5090d8dee666de8d2386d79202572a9edac847640e9f4e4a03bf3a039640759b
+sha256 summary.csv: 3b2fa936d4db2b68b2eaa40ed61dfcb6a05086f0e172648058b7829b0a7bd469
+

@@ -144,7 +144,7 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, norm
+from scipy.stats import norm
 from sklearn.base import clone
 from sklearn.linear_model import LinearRegression
 
@@ -152,6 +152,7 @@ from cleverly.learners import SuperLearner
 from cleverly.longitudinal import LTMLE, SDR
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import policy_variance as pv
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_mtp_boundaries as boundaries
 from tests.studies import canonical_mtp_pricing as pricing
@@ -688,8 +689,12 @@ CONTROL_AUDIT = "coverage-floor control"
 
 def clopper_pearson(covered: int, total: int, level: float = 0.99) -> tuple[float, float]:
     alpha = 1.0 - level
-    low = float(beta.ppf(alpha / 2, covered, total - covered + 1)) if covered > 0 else 0.0
-    high = float(beta.ppf(1 - alpha / 2, covered + 1, total - covered)) if covered < total else 1.0
+    low = float(beta_quantile(alpha / 2, covered, total - covered + 1)) if covered > 0 else 0.0
+    high = (
+        float(beta_quantile(1 - alpha / 2, covered + 1, total - covered))
+        if covered < total
+        else 1.0
+    )
     return low, high
 
 

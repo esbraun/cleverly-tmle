@@ -1,0 +1,14 @@
+{
+ "complete": true,
+ "head": "1f2cac598c2f6bd9176d71c8da1ff8e92be38c65",
+ "key": "3db8c05d8f3bfe075d4668453876416403b6d00991c567619d2723a6f5acedaf",
+ "keys": 3120,
+ "runs": [],
+ "shard": "merged",
+ "shards": [
+  "/tmp/dp1/runs/learner-assessment-families-pilot-1",
+  "/tmp/dp2/runs/learner-assessment-families-pilot-2"
+ ],
+ "slug": "learner-assessment-families",
+ "stage": "pilot"
+}

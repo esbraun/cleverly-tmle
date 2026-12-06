@@ -143,6 +143,7 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "IdentifiedEffect",
         "IncrementalEffect",
         "IncrementalMean",
+        "IncrementalMediation",
         "InterventionalMediation",
         "InSampleLearnerWarning",
         "Inference",
@@ -177,6 +178,8 @@ def test_the_beginner_facing_root_is_pinned() -> None:
         "Provenance",
         "RegimeContrast",
         "RegimeMean",
+        "RieszTMLEMethod",
+        "RieszTargeting",
         "RiskRatio",
         "Repeated",
         "ReplicateDesign",
@@ -507,6 +510,7 @@ BACKEND_ROUTES: dict[str, str] = {
     "LongitudinalScoreDiagnostics": "field",
     "MarginalSensitivityBounds": "field",
     "NuisanceDiagnostics": "field",
+    "InverseWeightCalibration": "field",
     "PositivityReport": "field",
     "RefutationResult": "field",
     "ScoreCheck": "field",
@@ -514,9 +518,12 @@ BACKEND_ROUTES: dict[str, str] = {
     "SupportReport": "field",
     "TMLEResult": "container",
     "TMLEResultSet": "container",
+    # The Riesz engine's result is a TMLEResult subclass and inherits its to_frame.
+    "RieszResult": "container",
     "ExposureRankingResult": "field",
     "LongitudinalResult": "container",
     "StructuralNestedMeanResult": "container",
+    "BlipProjectionResult": "container",
     "AdaptiveTMLEResult": "container",
     "CTMLESelection": "argument",
     "PlannedFits": "argument",
@@ -571,6 +578,9 @@ BACKEND_ROUTES: dict[str, str] = {
     "MediationSupportReport": "field",
     # X130: a learner assessment carries the fit's backend name.
     "LearnerAssessment": "field",
+    # X131: the censored PIT and the time-t risk table carry the fit's backend name.
+    "CensoredPIT": "field",
+    "RiskCalibration": "field",
 }
 
 
@@ -616,6 +626,8 @@ POLARS_EMITTERS: dict[str, list[Any]] = {
         # walks.
         lambda r: r.diagnostics.score_equations().to_frame(),
         lambda r: r.diagnostics.nuisance_models().to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_calibration.to_frame(),
+        lambda r: r.diagnostics.nuisance_models().weight_groups_frame("propensity[1]"),
         lambda r: r.diagnostics.refute().to_frame(),
         lambda r: r.diagnostics.run_all().to_frame(),
         lambda r: r.diagnostics.truncation_curve().to_frame(),

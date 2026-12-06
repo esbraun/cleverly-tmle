@@ -35,8 +35,20 @@ term is non-negative and :math:`0 \le H_j \le \sum_m \omega_m`, a conditional ri
 score sums :math:`\sum_k r(u_k) H_j(u_k)` over the residual ratio :math:`r = \sum_l w
 (dN_l - Y d\Lambda_l) / S`, which the same swap gives as :math:`\sum_s W(u_s)\, S(u_{s-1})
 d\Lambda_j(u_s) \sum_{k < s} r(u_k)`: every product there pairs a :math:`1 / S(u_k)` with a
-:math:`S(u_{s-1}) \le S(u_k)`.  Both forms need :math:`S` in the normal range of double
-precision, which the engine checks (``engine.SURVIVAL_UNDERFLOW``).
+:math:`S(u_{s-1}) \le S(u_k)`.
+
+Both forms divide by :math:`S`, so they hold only while :math:`S` stays in the normal range of
+double precision.  An extrapolating hazard fit can take a unit's survival at its counterfactual
+arm, or after it left follow-up, below :math:`10^{-300}`, where the product limit underflows to
+zero and each quotient reads 0 / 0.  On such a *deep* row, one whose survival at the grid's
+last time is below :data:`SURVIVAL_UNDERFLOW`, the quotient comes from the backward recurrence
+:math:`H_j(u_k) = W(u_{k+1})\, d\Lambda_j(u_{k+1}) + \{1 - d\Lambda(u_{k+1})\}\,
+H_j(u_{k+1})`, with :math:`d\Lambda` the all-cause jump: the same sum, since
+:math:`S(u_{s-1}) / S(u_k) = \{1 - d\Lambda(u_{k+1})\}\, S(u_{s-1}) / S(u_{k+1})`, with no
+survival in it.  The residual ratio divides only its nonzero entries there.  The engine refuses
+a fit only where a nonzero entry would divide by a survival below the threshold: at the arm a
+unit received, by its own observed time.  A row above the threshold keeps the expressions
+above, bit for bit.
 """
 
 from __future__ import annotations
@@ -59,6 +71,14 @@ SIGMA_FLOOR: Final = 1e-8
 WALK_SURVIVAL_FLOOR: Final = 1e-8
 #: The smallest step before the walk stops unconverged.
 MIN_STEP: Final = 1e-8
+#: A row (arm, unit) whose survival at the grid's last time is below this is *deep*: its
+#: quotients come from the recurrence of the module docstring, and the engine refuses a fit whose
+#: survival at a unit's received arm falls below it by the unit's own observed time, where the
+#: residual ratio divides a nonzero numerator by it.  Double precision holds a survival above it
+#: with its digits and leaves headroom for the weight the ratio's numerator carries.  The
+#: continuous-time longitudinal node reads the same threshold for its own deep cells
+#: (:mod:`cleverly.survival._longitudinal_targeting`), where no fit is refused.
+SURVIVAL_UNDERFLOW: Final = 1e-250
 
 
 @dataclass(frozen=True)
@@ -198,7 +218,63 @@ def _after(x: FloatArray) -> FloatArray:
     return out
 
 
-def conditional_risk(survival: FloatArray, dlam_cause: FloatArray, tail: FloatArray) -> FloatArray:
+def deep_rows(survival: FloatArray) -> np.ndarray:
+    """The rows whose survival at the grid's last time is below :data:`SURVIVAL_UNDERFLOW`.
+
+    Parameters
+    ----------
+    survival : ndarray
+        ``(..., M)`` :math:`S(u_m)`.
+
+    Returns
+    -------
+    ndarray
+        ``survival.shape[:-1]`` booleans; a NaN survival is not deep.
+    """
+    return np.asarray(survival[..., -1] < SURVIVAL_UNDERFLOW)
+
+
+def tail_ratio(weighted: FloatArray, jumps: FloatArray, index: tuple[IntArray, ...]) -> FloatArray:
+    r""":math:`G(u_k) = \sum_{s \ge k} x_s\, S(u_{s-1}) / S(u_{k-1})` of the rows ``index``.
+
+    The backward recurrence :math:`G(u_k) = x_k + \{1 - d\Lambda(u_k)\}\, G(u_{k+1})`, with
+    :math:`d\Lambda` the all-cause jump, holds no survival, so it keeps every digit where the
+    survival underflows (module docstring).  :math:`H_j(u_k) = G(u_{k+1})` for
+    :math:`x = W\, d\Lambda_j`.  The continuous-time longitudinal node reads its values and its
+    bins' quotient the same way (:mod:`cleverly.survival._longitudinal_targeting`), with
+    ``jumps`` its exits or its bin hazards.
+
+    Parameters
+    ----------
+    weighted : ndarray
+        ``(d, M)`` :math:`x_s` of the ``d`` rows.
+    jumps : ndarray
+        ``(J, ..., M)`` the cause jumps, a view; ``jumps[l][index]`` reads the rows.
+    index : tuple of ndarray
+        The rows, as :func:`numpy.nonzero` returns them over ``jumps[l]``'s leading axes.
+
+    Returns
+    -------
+    ndarray
+        ``(d, M)`` :math:`G`, written over ``weighted``.
+    """
+    # 1 - (dLambda_1 + ... + dLambda_J), summed cause by cause as curves() sums them, so each
+    # factor is the survival's own: the d rows of one cause are gathered at a time.
+    factor = jumps[0][index]
+    for cause in range(1, jumps.shape[0]):
+        factor += jumps[cause][index]
+    np.subtract(1.0, factor, out=factor)
+    carry = np.zeros(weighted.shape[0])
+    for k in range(weighted.shape[1] - 1, -1, -1):
+        carry *= factor[:, k]
+        carry += weighted[:, k]
+        weighted[:, k] = carry
+    return weighted
+
+
+def conditional_risk(
+    survival: FloatArray, dlam_cause: FloatArray, tail: FloatArray, jumps: FloatArray
+) -> FloatArray:
     r"""The quotient :math:`H_j(u_k)` of the clever covariate, without cancellation.
 
     Parameters
@@ -209,15 +285,32 @@ def conditional_risk(survival: FloatArray, dlam_cause: FloatArray, tail: FloatAr
         ``(..., M)`` :math:`d\Lambda_j(u_m)`, broadcastable against ``survival``.
     tail : ndarray
         ``(..., M)`` :math:`W(u_m) = \sum_{m' \ge m} \omega_{m'}`, broadcastable.
+    jumps : ndarray
+        ``(J, ..., M)`` every cause's jumps, of which ``dlam_cause`` is one, broadcastable
+        after the first axis; only a deep row's are read (:func:`tail_ratio`).
 
     Returns
     -------
     ndarray
         :math:`\sum_{s > k} W(u_s) S(u_{s-1}) d\Lambda_j(u_s) / S(u_k)`, which equals
         :math:`\{\sum_{m \ge k} \omega_m F_j(u_m) - W(u_k) F_j(u_k)\} / S(u_k)` (module
-        docstring).
+        docstring).  A deep row's (:func:`deep_rows`) comes from the recurrence.
     """
-    return _after(tail * _before(survival) * dlam_cause) / survival
+    deep = deep_rows(survival)
+    if not deep.any():
+        return _after(tail * _before(survival) * dlam_cause) / survival
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out = _after(tail * _before(survival) * dlam_cause) / survival
+    shape = out.shape
+    index = np.nonzero(np.broadcast_to(deep, shape[:-1]))
+    weighted = np.broadcast_to(tail, shape)[index] * np.broadcast_to(dlam_cause, shape)[index]
+    full = np.broadcast_to(jumps, (jumps.shape[0], *shape))
+    ratio = tail_ratio(weighted, full, index)
+    # H(u_k) = G(u_{k+1}), and nothing follows the last time.
+    ratio[:, :-1] = ratio[:, 1:]
+    ratio[:, -1] = 0.0
+    out[index] = ratio
+    return out
 
 
 @dataclass(frozen=True)
@@ -297,7 +390,23 @@ def evaluate_rows(
         weighted *= problem.weight[a][None]
         weighted *= mask[None]  # (J, n, M)
         # R(u_s^-) = sum_{k < s} r(u_k), the residual ratio cumulated strictly before u_s.
-        ratio = weighted.sum(axis=0) / survival[a]
+        deep = np.flatnonzero(deep_rows(survival[a]))
+        if deep.size:
+            # A deep row's survival can be zero where its numerator is (another arm's unit, or
+            # a time after the unit left), so only its nonzero entries are divided.
+            ratio = weighted.sum(axis=0)
+            numerator = ratio[deep]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                ratio /= survival[a]
+            ratio[deep] = np.divide(
+                numerator,
+                survival[a][deep],
+                out=np.zeros_like(numerator),
+                where=numerator != 0,
+            )
+            del numerator
+        else:
+            ratio = weighted.sum(axis=0) / survival[a]
         ratio_before = np.zeros_like(ratio)
         np.cumsum(ratio[:, :-1], axis=1, out=ratio_before[:, 1:])
         before = _before(survival[a])
@@ -318,7 +427,7 @@ def evaluate_rows(
                 parts[:, block] = _filled(cum_own, expand) @ rows
                 plugins[:, block] = _filled(incidence[a, j], expand) @ rows
         # Freed before the next arm allocates its own, so two arms' temporaries never coexist.
-        del weighted, ratio, ratio_before, before, increment, cum_own
+        del weighted, ratio, ratio_before, before, increment, cum_own, deep
     return parts, plugins
 
 
@@ -406,7 +515,7 @@ def _direction(
         survival = evaluation.survival[a]
         shared = np.zeros((n, M))
         for j in range(J):
-            shared += conditional_risk(survival, dlam[a, j], own[j][None, :])
+            shared += conditional_risk(survival, dlam[a, j], own[j][None, :], dlam[a])
         for l in range(J):
             out[a, l] = problem.weight[a] * (own[l][None, :] - shared)
     return out
@@ -681,7 +790,10 @@ def _martingale_block(
         for j in range(J):
             # G_q(u) = {sum_{m' >= m} w_q F_j(u_m') - W_q(u) F_j(u)} / S(u), (Q, b, M)
             shared = conditional_risk(
-                survival[rows][None], dlam[a, j][rows][None], tail[:, None, :]
+                survival[rows][None],
+                dlam[a, j][rows][None],
+                tail[:, None, :],
+                dlam[a][:, rows][:, None],
             )
             cols = slice(j * Q, (j + 1) * Q)
             for l in range(J):

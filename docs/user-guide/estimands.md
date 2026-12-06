@@ -289,7 +289,8 @@ fits one for each living situation, with a `ConditionalContrast` as its contrast
 
 A controlled direct effect holds a later variable fixed and does not split the total effect. To
 split an effect into the part that runs through a mediator and the rest, ask for
-`InterventionalMediation()` or `NaturalMediation()` on a `MediatedTreatment` design. [Direct and
+`InterventionalMediation()` or `NaturalMediation()` on a `MediatedTreatment` design, or
+`IncrementalMediation()` for the same split under a change in the odds of treatment. [Direct and
 indirect effects](mediation.md) declares the mediators, fits the effects and states what they
 assume.
 

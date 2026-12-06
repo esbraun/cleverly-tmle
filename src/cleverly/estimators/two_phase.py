@@ -1249,6 +1249,8 @@ def _fit_sampling(
         fit_mask=free,
         clip=(0.0, 1.0),
         n_jobs=estimator.n_jobs,
+        # Each cohort row is the unit a design share thins (X130 Part D, 1.2.7).
+        units=np.arange(design.shape[0], dtype=np.int64),
     )
     return np.asarray(predictions["pi"], dtype=float), diagnostics
 
@@ -1286,6 +1288,7 @@ def _fit_phase_one(
             predict_designs={"g": record.phase_one},
             fit_mask=mask,
             n_jobs=estimator.n_jobs,
+            units=np.arange(n, dtype=np.int64),
         )
         out[:, j] = predictions["g"]
         y = targets[mask, j]

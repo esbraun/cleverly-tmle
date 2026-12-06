@@ -59,7 +59,12 @@ generated-outcome tests, and judges each reading against its `EquivalenceBands`.
 `planned_refits()` counts the refits and model fits a `refute()` call would make, before it runs.
 `RefutationCheckpoint` keeps each finished draw of the long tests, so a stopped call resumes.
 A `progress=` callback receives a `RefutationProgress` after each draw.
-`result.diagnostics.learners()` returns a `LearnerAssessment` of `LearnerCheck`s. `CoverageStudy`
+`ReassignmentLaw` configures the `reassignment` test, whose fitted law is a
+`FrozenReassignment` with its `PropensitySelection`; that test reports a confident fail or
+nothing, never a pass.
+`result.diagnostics.learners()` returns a `LearnerAssessment` of `LearnerCheck`s; on a dose fit
+its `density_points=`, `coverage_basis=` and `balance_functions=` set the coverage tests' local
+points and basis and add balance functions. `CoverageStudy`
 measures bias and coverage over repeated draws from a law you declare.
 
 ```{eval-rst}
@@ -71,6 +76,10 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.ScoreCheckRow
    cleverly.validation.NuisanceDiagnostics
    cleverly.validation.NuisanceModelReport
+   cleverly.validation.inverse_weight_calibration
+   cleverly.validation.InverseWeightCalibration
+   cleverly.validation.InverseWeightTest
+   cleverly.validation.WeightGroup
    cleverly.validation.RepeatSpreadRow
    cleverly.validation.GaussianNoise
    cleverly.validation.GaussianIndependentOutcome
@@ -91,6 +100,9 @@ measures bias and coverage over repeated draws from a law you declare.
    cleverly.validation.PlannedRefitTest
    cleverly.validation.RefutationCheckpoint
    cleverly.validation.RefutationProgress
+   cleverly.validation.ReassignmentLaw
+   cleverly.validation.FrozenReassignment
+   cleverly.validation.PropensitySelection
    cleverly.validation.LearnerAssessment
    cleverly.validation.LearnerCheck
    cleverly.validation.CoverageStudy

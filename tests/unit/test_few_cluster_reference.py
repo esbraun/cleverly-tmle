@@ -460,9 +460,14 @@ class TestEveryEstimateCarriesItsReference:
             # An LTMLE fit needs 20 clusters for an interval, so its kinds read 22 clusters.
         clusters = 22 if kind.startswith("LTMLE") else 12
         result = SWEEP[kind](clusters)
-        # An estimate no study measured below 40 clusters shows its interval under the
-        # unmeasured label (X54 (l)); the reference is the same.
-        assert result.inference_status in ("influence_curve", "unmeasured_estimand_plugin")
+        # An estimate whose floor lies above 12 clusters (S-l1 measured the IPSI, regime and
+        # three-arm floors there, X54 (l)), or that no study measured, shows its interval under
+        # its label; the reference is the same.
+        assert result.inference_status in (
+            "influence_curve",
+            "unmeasured_estimand_plugin",
+            "few_cluster_estimand_plugin",
+        )
         assert all(estimate.supplies_inference for estimate in result.estimates.values())
         assert result.estimates
         assert set(reference_dfs(result).values()) == {clusters - 2}, reference_dfs(result)
@@ -885,12 +890,19 @@ ALLOWED = {
     "inference/delta.py": "the one home of the reference quantile",
     "inference/multiplier.py": "the pointwise critical value of a band, which refuses a t estimate",
     "validation/nuisance.py": "a Bonferroni calibration screen, not an interval",
+    "validation/_reassignment_test.py": (
+        "the planned false-alarm rate of the reassignment verdicts, a design calculation, not "
+        "an interval"
+    ),
     "datasets/synthetic.py": "a data generator",
     "datasets/pricing.py": "a data generator",
     "datasets/two_decisions.py": "a data generator's truth quadrature on the normal scale",
     "longitudinal/gformula.py": "an inverse-CDF draw of a Gaussian covariate, not an interval",
     "sensitivity/simulated_confounding.py": "a latent perturbation threshold",
     "longitudinal/_memory_guard.py": "a measured worker-share ratio that happens to read 1.96",
+    "riesz/min_distance.py": (
+        "the Lasso penalty level Phi^{-1}(1 - c2 / (2p)) of the direct representer, not an interval"
+    ),
     "validation/_learner_assessment.py": (
         "the drift flag's power at a stated drift, a normal tail probability, not an interval"
     ),

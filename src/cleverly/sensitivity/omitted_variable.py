@@ -1912,17 +1912,24 @@ def _bound_rows(
         nuisance = replace(nuisance, regimes=rule_regimes)
     group = parameter.group
     reference = result.config.reference_arm
-    submodel = build_submodel(
-        data,
-        nuisance,
-        group,
-        bounds=bounds,
-        nuisance_bound=result.config.missingness_bound,
-        intermediate_value=result.intermediate_value,
-        # The conditional-effect fluctuations contrast against the arm this fit declared,
-        # so the covariate rebuilt here must be the one it was targeted with.
-        reference=reference,
-    )
+    if getattr(nuisance, "riesz", None) is not None:
+        # A direct riesz_tmle fit learned its representer without a mechanism, so the
+        # covariate is the stored representer of each arm mean (plan 6.2).
+        from ..riesz.assessment import direct_submodel
+
+        submodel = direct_submodel(nuisance.riesz, group)
+    else:
+        submodel = build_submodel(
+            data,
+            nuisance,
+            group,
+            bounds=bounds,
+            nuisance_bound=result.config.missingness_bound,
+            intermediate_value=result.intermediate_value,
+            # The conditional-effect fluctuations contrast against the arm this fit
+            # declared, so the covariate rebuilt here must be the one it was targeted with.
+            reference=reference,
+        )
     features = bound_features(result, parameter)
     weights = data.weights
     # The rows the representer reads: the observed outcome (Delta, or Delta_A Delta on the
@@ -2013,6 +2020,12 @@ def _elements_for(
     """
     optimal = parameter.stem in _OPTIMAL_STEMS
     method = _resolved_nu2_estimator(nu2_estimator)
+    if method == "plugin":
+        from ..riesz.assessment import plugin_nu2_refusal
+
+        learned = plugin_nu2_refusal(result)
+        if learned is not None:
+            raise CapabilityError.from_refusal(learned)
     if optimal and nu2_estimator == "doubly_robust" and _estimated_mechanism(result):
         # The vertex of nu^2_sup is a maximum over arms of an estimated mechanism, whose
         # choice has no limit at ties of g (F27).
@@ -4302,6 +4315,18 @@ def benchmark_refusal(
         named = tuple(name for name in fitted if name in dropped and name in modifiers)
         if named:
             return _axis_benchmark_refusal("effect_modification", named)
+    from ..riesz.assessment import dictionary_columns
+
+    declared = dictionary_columns(result)
+    named = tuple(name for name in fitted if name in dropped and name in declared)
+    if named:
+        return Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            f"benchmark refits the model without {list(named)}, and the declared Riesz "
+            "dictionary reads them by name, so the short refit cannot evaluate it.",
+            alternative="Name covariates the dictionary does not read, or fit the default "
+            "dictionary, which the refit builds from the covariates it keeps.",
+        )
     if any(name not in dropped for name in fitted):
         return None
     return Refusal(

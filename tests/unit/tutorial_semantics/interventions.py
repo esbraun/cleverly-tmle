@@ -285,7 +285,7 @@ def check(namespace: dict[str, Any]) -> None:
     assert tuple(item.name for item in regime_assessment.attention) == ("nuisance_models",)
     nuisance = regime_assessment.report("nuisance_models")
     outcome = nuisance["outcome"].metrics
-    half = _critical_value(len(nuisance._calibration_tested)) * outcome["calibration_slope_se"]
+    half = _critical_value(nuisance._family_size) * outcome["calibration_slope_se"]
     assert round(outcome["calibration_slope"], 3) == 0.954
     assert round(outcome["calibration_slope"] - half, 2) == 0.93
     assert round(outcome["calibration_slope"] + half, 2) == 0.98

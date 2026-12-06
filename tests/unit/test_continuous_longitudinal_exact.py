@@ -35,7 +35,7 @@ from tests.discrete_law_continuous_longitudinal import (
     static,
     treat_when_l,
 )
-from tests.unit._continuous_longitudinal_support import exact_errors, rule_when_l
+from tests.unit._continuous_longitudinal_support import exact_errors, handed, rule_when_l
 
 pytestmark = pytest.mark.xdist_group("continuous_longitudinal_exact")
 
@@ -47,6 +47,18 @@ ATOL = 1e-8
 MISS = 1e-6
 
 STATIC = {"always": (1, static(1)), "never": (0, static(0))}
+
+
+@pytest.fixture(autouse=True)
+def _dense_walk(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every node walked whole, as the spies on ``walk_node`` below read it.
+
+    The memory guard picks the walk from the free memory; these laws are tiny, but a machine
+    short of memory would stream them and the spies would see no dense walk.
+    """
+    from cleverly.survival._memory import LongitudinalMemory
+
+    monkeypatch.setattr(LongitudinalMemory, "resident", lambda self, budget: (None, self.whole))
 
 
 def _laws() -> list[Any]:
@@ -176,9 +188,10 @@ def _visit_terms(monkeypatch: Any, law: Any) -> list[Any]:
     original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         if problem.has_visit:
-            parts = T.node_curves(problem, initial)
-            residual = problem.events[-1] - problem.at_risk * initial.exits[-1]
+            parts = T.node_curves(problem, state)
+            residual = problem.events[-1] - problem.at_risk * state.exits[-1]
             h = problem.slot_weight * problem.follow[:, None]
             coefficient = parts.visit_value - parts.values
             terms.append(np.einsum("cm,pcm->cp", h * residual, coefficient))
@@ -282,7 +295,10 @@ def test_censoring_weight_at_the_slot(monkeypatch: Any, law: Any) -> None:
     row's slot curve is tilted with it (T-e16b), and ``nol`` cannot repair the estimate.
     """
     assert exact_errors(monkeypatch, law, STATIC, learners="nol")["psi"] < ATOL
-    original_design, original_cumulative = nuisance.design, longitudinal._Fit._cumulative
+    from cleverly.survival import _longitudinal_stream as stream
+
+    original_design = nuisance.design
+    original_grid, original_retained = stream.GridHazards, stream.retained
     original_fit_cap = longitudinal._Fit._fit_cap
     # Each slot design and censoring library is held here, so no id is reused.
     slots: dict[int, tuple[Any, Any, Any, Any]] = {}
@@ -299,14 +315,21 @@ def test_censoring_weight_at_the_slot(monkeypatch: Any, law: Any) -> None:
         censoring[id(fits.censoring)] = fits.censoring
         return fits
 
-    def cumulative(self: Any, models: Any, index: Any, X: Any) -> Any:
+    def observed(models: Any, X: Any) -> Any:
         if id(models) in censoring and id(X) in slots:
-            X = original_design(*slots[id(X)][1:])
-        return original_cumulative(self, models, index, X)
+            return original_design(*slots[id(X)][1:])
+        return X
+
+    def grid(models: Any, index: Any, X: Any, *args: Any) -> Any:
+        return original_grid(models, index, observed(models, X), *args)
+
+    def retained(models: Any, index: Any, X: Any, *args: Any) -> Any:
+        return original_retained(models, index, observed(models, X), *args)
 
     monkeypatch.setattr(nuisance, "design", design)
     monkeypatch.setattr(longitudinal._Fit, "_fit_cap", fit_cap)
-    monkeypatch.setattr(longitudinal._Fit, "_cumulative", cumulative)
+    monkeypatch.setattr(stream, "GridHazards", grid)
+    monkeypatch.setattr(stream, "retained", retained)
     assert exact_errors(monkeypatch, law, STATIC, learners="nol")["psi"] > MISS
 
 
@@ -375,8 +398,9 @@ def _chain(monkeypatch: Any) -> list[tuple[Any, Any, Any]]:
     original_fit = ContinuationModel.fit.__func__
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         record = original_walk(problem, initial, **kw)
-        walked.append((problem, initial, record.state))
+        walked.append((problem, state, record.state))
         return record
 
     def fit(cls: Any, learner: Any, x: Any, u: Any, labels: Any, *args: Any) -> Any:
@@ -401,17 +425,24 @@ def test_soft_outcome_chain(monkeypatch: Any) -> None:
     assert all(np.allclose(labels, targeted, rtol=0, atol=1e-14) for labels, targeted, _ in chain)
     # Witness: the walk moves the soft outcome, so labels from the initial fit differ.
     assert any(np.max(np.abs(targeted - initial)) > MISS for _, targeted, initial in chain)
-    initials: dict[int, Any] = {}
-    original_walk, original_soft = T.walk_node, T.soft_outcome
+    # Mutation: the soft outcome read from the node's initial fit, the score from its walk.
+    # The engine reads the soft outcome block by block, so each block's rows are found in
+    # the walked node's.
+    walked: dict[str, Any] = {}
+    original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
-        initials[id(problem)] = initial
+        state = handed(initial)  # read before the walk empties the list
+        walked["problem"], walked["initial"] = problem, state
         return original_walk(problem, initial, **kw)
 
+    def soft(problem: Any, state: Any) -> Any:
+        lo = int(np.flatnonzero(walked["problem"].rows == problem.rows[0])[0])
+        initial = T._block_state(walked["initial"], lo, lo + problem.rows.size)
+        return _SOFT_OUTCOME(problem, initial)
+
     monkeypatch.setattr(T, "walk_node", walk)
-    monkeypatch.setattr(
-        T, "soft_outcome", lambda problem, state: original_soft(problem, initials[id(problem)])
-    )
+    monkeypatch.setattr(T, "soft_outcome", soft)
     chain = _chain(monkeypatch)
     assert not all(
         np.allclose(labels, targeted, rtol=0, atol=1e-14) for labels, targeted, _ in chain
@@ -424,8 +455,9 @@ def test_second_visit_node(monkeypatch: Any) -> None:
     original_walk = T.walk_node
 
     def walk(problem: Any, initial: Any, **kw: Any) -> Any:
+        state = handed(initial)  # read before the walk empties the list
         record = original_walk(problem, initial, **kw)
-        parts.append((problem, T.node_rows(problem, initial)[0]))
+        parts.append((problem, T.node_rows(problem, state)[0]))
         return record
 
     with monkeypatch.context() as patch:
@@ -835,7 +867,9 @@ def test_x70_agreement_needs_the_guard(monkeypatch: Any) -> None:
     """T-e3's mutation: ``Z_k`` left as 0/0 where the segment's survival is zero.
 
     Every unit at risk visits at each integer time, so a segment's survival reaches zero at
-    its visit and the unguarded quotient is NaN there.
+    its visit and the unguarded quotient is NaN there.  The NaN ``Z`` is now refused at the
+    initial pass by the non-finite score check (a ``DataError``, which is a ``ValueError``),
+    no longer read as NaN outputs.
     """
     original = T.node_curves
 

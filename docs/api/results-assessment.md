@@ -64,6 +64,12 @@ and each draw's in `result.repeats[r].fitted_learners`
 `cleverly.load()` raises `ImportError` naming a module the saved result needs and this
 environment cannot import.
 
+A `RefutationResult` that holds a fail-only test, such as `reassignment`, and no failed test has
+no truth value: `bool(report)` raises, because the test never reports a pass. Read
+`report.passed is False` for a confident fail. A `LearnerCheck` of that test sets `flagged` to `True` after a confident fail and
+leaves it `None` otherwise
+([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+
 `TMLEResult.fluctuations` returns one `Fluctuation` for each target group. A fold-targeted
 cross-validated fit fills that record's `folds` field with one `FoldFluctuation` for each
 validation fold.

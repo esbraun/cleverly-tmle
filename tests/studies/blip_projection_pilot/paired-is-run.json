@@ -1,0 +1,15 @@
+{
+ "stage": "extpilot",
+ "scenes": [
+  "p_is"
+ ],
+ "fit": "p_cf",
+ "keys": 2000,
+ "failed_keys": 0,
+ "jobs": 3,
+ "seconds": 587.0,
+ "head": "435da1255308a9f103e27b6cf49dbbbc9f5abfd8",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

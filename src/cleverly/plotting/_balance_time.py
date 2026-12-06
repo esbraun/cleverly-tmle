@@ -434,8 +434,16 @@ def _notes(summary: BalanceOverTime, diagnostic: str) -> list[str]:
         if diagnostic == "censoring" and summary.family == "continuous_survival"
         else WEIGHT_WORDS[diagnostic]
     )
+    tested = (
+        "Each confounding and censoring row of each stratum is tested against the null that "
+        f"its exposure follows the fitted law ({summary.band_level} bands over "
+        f"{summary.family_size} rows, {len(summary.findings)} findings); the averages drawn "
+        "here carry no band, and to_frame() holds each stratum's band. A small"
+        if summary.reference is not None
+        else "The differences are descriptive: they carry no interval or test, and a small"
+    )
     found = [
-        "The differences are descriptive: they carry no interval or test, and a small "
+        f"{tested} "
         "difference on the covariates listed does not show balance on covariates that were "
         "not. Each is divided by a spread read in the stratum before weighting: the square "
         "root of the mean of the two groups' variances, or, for units whose status is known "
@@ -456,6 +464,8 @@ def _notes(summary: BalanceOverTime, diagnostic: str) -> list[str]:
             + "."
         )
     found.extend(summary.notes)
+    if summary.band_note:
+        found.append(summary.band_note)
     return found
 
 

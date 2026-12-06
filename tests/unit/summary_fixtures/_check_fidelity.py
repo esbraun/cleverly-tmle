@@ -26,6 +26,7 @@ __all__ = [
     "read_models",
     "read_overlap",
     "read_refutation",
+    "read_weight_calibration",
     "read_weights",
     "sci_close",
     "text_tables",
@@ -167,7 +168,16 @@ _RESULTS = {
     "passed": vocabulary.CHECK_RESULTS["passed"],
     "failed": vocabulary.CHECK_RESULTS["failed"],
     "descriptive": vocabulary.CHECK_RESULTS["descriptive"],
+    "no_confident_fail": vocabulary.CHECK_RESULTS["no_confident_fail"],
+    "no_verdict": vocabulary.CHECK_RESULTS["no_verdict"],
 }
+
+#: The tests whose only verdict is a confident fail (``_refute_summary._FAIL_ONLY_TESTS``).
+_FAIL_ONLY_TESTS = frozenset({"reassignment"})
+
+
+def _fail_only_kind(test: Any) -> bool:
+    return bool(test.fail_only) or test.name in _FAIL_ONLY_TESTS
 
 
 def read_refutation(report: Any, text: str) -> None:
@@ -194,6 +204,11 @@ def read_refutation(report: Any, text: str) -> None:
     assert (min(repeats), max(repeats)) == (min(counts), max(counts)), (repeats, counts)
     verdict = report.passed
     expected = "descriptive" if verdict is None else ("passed" if verdict else "failed")
+    # A report whose only open tests are fail-only reads "no confident fail", or "no verdict"
+    # when none of them reached its verdict, not descriptive.
+    open_tests = [t for t in report.tests if t.passed is None]
+    if verdict is None and all(_fail_only_kind(t) for t in open_tests):
+        expected = "no_confident_fail" if any(t.fail_only for t in open_tests) else "no_verdict"
     assert facts[vocabulary.RESULT] == _RESULTS[expected]
 
     tables = text_tables(text)
@@ -212,7 +227,10 @@ def read_refutation(report: Any, text: str) -> None:
                 row,
                 record["expectation"],
             )
-        assert row[4] == _RESULTS[str(record["verdict"])], (row, record["verdict"])
+        shown = str(record["verdict"])
+        if shown == "descriptive" and _fail_only_kind(test):
+            shown = "no_verdict"
+        assert row[4] == _RESULTS[shown], (row, record["verdict"])
 
     for title, labels, rows in tables[1:]:
         if title == vocabulary.STATISTICS_TITLE:
@@ -261,7 +279,12 @@ def _read_readings(names: dict[str, Any], labels: list[str], rows: list[list[str
         assert close(low, reading.lower) and close(high, reading.upper), (row, reading)
         band_low, band_high = _numbers(row[4])
         assert close(band_low, reading.band[0]) and close(band_high, reading.band[1]), row
-        assert row[5] == ("yes" if reading.inside else "no"), (row, reading)
+        if reading.carries_verdict is None:
+            assert row[5] == ("yes" if reading.inside else "no"), (row, reading)
+        elif reading.lower > reading.band[1] or reading.upper < reading.band[0]:
+            assert row[5] == "outside", (row, reading)
+        else:
+            assert row[5] == ("inside" if reading.inside else "uncertain"), (row, reading)
 
 
 # ----------------------------------------------------------------- equations and corrections
@@ -639,6 +662,9 @@ def read_models(check: Any, text: str) -> None:
             assert row[0] == _model_words(str(record["model"])), (row, record)
             for shown, key in zip(row[1:], keys.values(), strict=True):
                 assert close(shown, float(record.get(key, math.nan))), (key, shown, record)
+    if check.weight_calibration is not None and check.weight_calibration.tests:
+        expected_titles.append(vocabulary.WEIGHT_TABLE)
+        _read_weight_table(check.weight_calibration, tables[vocabulary.WEIGHT_TABLE])
     weights = [
         (model.name, learner, weight)
         for model in check.models
@@ -670,6 +696,76 @@ def read_models(check: Any, text: str) -> None:
             for shown, value in zip(row[2:], values[2:], strict=True):
                 assert close(shown, float(value)), (shown, record)
     assert list(tables) == expected_titles, (list(tables), expected_titles)
+
+
+#: The words of each inverse-weight reference, written out here so a row printed with
+#: another row's reference fails.
+_REFERENCE_WORDS = {
+    "redraw": "redraws",
+    "chi_square_clustered": "chi-square, clustered",
+    "chi_square_large": "chi-square, above the cap",
+}
+
+
+def _read_weight_table(
+    reading: Any, table: tuple[list[str], list[list[str]]], *, longitudinal: bool = False
+) -> None:
+    """Assert that the inverse-weight table prints each member's ``to_frame()`` values.
+
+    A longitudinal member's name prints as written; its narrow column can wrap inside a word,
+    and the reader joins the pieces with a space, so it compares the name without spaces.
+    """
+    frame = reading.to_frame()
+    records = [
+        dict(zip(frame.columns, values, strict=True)) for values in frame.itertuples(index=False)
+    ]
+    labels, rows = table
+    keys = vocabulary.WEIGHT_COLUMNS
+    assert labels == ["model", *keys.values()], labels
+    assert len(rows) == len(records), rows
+    for row, record in zip(rows, records, strict=True):
+        if longitudinal:
+            squashed = row[0].replace(" ", "")
+            assert squashed == str(record["name"]).replace(" ", ""), (row, record)
+        else:
+            assert row[0] == _model_words(str(record["name"])), (row, record)
+        for shown, key in zip(row[1:], keys, strict=True):
+            if key == "df":
+                assert (shown == vocabulary.MISSING) == (record["df"] == 0), (row, record)
+                assert shown == vocabulary.MISSING or int(shown) == record["df"], (row, record)
+                continue
+            if key == "reference":
+                # The one word column: the reference the p-value was read against.
+                wanted = record["reference"]
+                missing = wanted is None or (isinstance(wanted, float) and math.isnan(wanted))
+                words = vocabulary.MISSING if missing else _REFERENCE_WORDS[wanted]
+                assert shown == words, (row, record)
+                continue
+            assert close(shown, float(record[key])), (key, shown, record)
+
+
+def read_weight_calibration(reading: Any, text: str) -> None:
+    """Assert that every number an inverse-weight summary prints equals the reading's.
+
+    Parameters
+    ----------
+    reading : InverseWeightCalibration
+        The reading.
+    text : str
+        Its short summary.
+    """
+    facts = header_values(text)
+    assert int(facts[vocabulary.MODELS]) == len(reading.tests)
+    assert facts[vocabulary.PREDICTIONS] == reading.evaluation.replace("_", " ")
+    assert close(facts[vocabulary.FAMILY_LEVEL], reading.level), facts
+    result = "warning" if reading.passed is False else "descriptive"
+    assert facts[vocabulary.RESULT] == vocabulary.CHECK_RESULTS[result]
+    tables = {title: (labels, rows) for title, labels, rows in text_tables(text)}
+    if not reading.tests:
+        assert list(tables.values()) == [(["models"], [["none reported"]])], tables
+        return
+    assert list(tables) == [vocabulary.WEIGHT_TABLE], list(tables)
+    _read_weight_table(reading, tables[vocabulary.WEIGHT_TABLE])
 
 
 #: The ``Result`` of the overlap check on the treatment branch, written out here so a tier
@@ -993,8 +1089,16 @@ def read_longitudinal_models(check: Any, text: str) -> None:
         assert int(count.replace(",", "")) == record["n"], (row, record)
         assert close(loss, float(record["loss"])), (row, record)
         assert measure == measures[record["loss_name"]], (row, record)
+    position = 1
+    reading = check.weight_calibration
+    weighted = reading is not None and bool(reading.tests)
+    if weighted:
+        title, labels, rows = tables[position]
+        assert title == vocabulary.WEIGHT_TABLE, title
+        _read_weight_table(reading, (labels, rows), longitudinal=True)
+        position += 1
     if check.repeat_spread:
-        title, labels, rows = tables[1]
+        title, labels, rows = tables[position]
         assert title == vocabulary.SPREAD_TABLE, title
         assert labels == ["estimate", "splits", "SD between splits", "standard error", "ratio"]
         assert len(rows) == len(check.repeat_spread), rows
@@ -1007,4 +1111,4 @@ def read_longitudinal_models(check: Any, text: str) -> None:
             )
             for shown, value in zip(row[2:], values, strict=True):
                 assert close(shown, value), (row, spread)
-    assert len(tables) == 1 + bool(check.repeat_spread), tables
+    assert len(tables) == 1 + weighted + bool(check.repeat_spread), tables

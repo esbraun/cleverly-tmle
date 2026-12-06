@@ -28,6 +28,7 @@ from ._support import (
     SupportRow,
 )
 from .learners.glm import GLM
+from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
 
 __all__ = [
     "ADAPTIVE_LEARNER_NOTES",
@@ -4594,6 +4595,90 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
     )
 
 
+# --------------------------------------------------------------------------- R1: riesz_tmle
+
+#: The options of a ``riesz_tmle`` key with the direct representer on the default dictionary and
+#: tuning under the default covariate submodel (R1 plan 6.4).
+_DIRECT_RIESZ: Final[Mapping[str, Any]] = {
+    "representer": "direct",
+    "submodel": "covariate",
+    "dictionary": "sieve",
+    "tuning": "theorem",
+}
+
+
+def _riesz_direct_rows() -> tuple[SupportRow, ...]:
+    """The direct representer's supported point rows (R1 plan 6.4): ``RZ01`` to ``RZ03``.
+
+    Each covers an unweighted, unclustered, cross-fitted fit with one fold draw, the default
+    covariate submodel, and the direct representer on the default dictionary and tuning. The
+    condition text opens with the X129 label text: supported means the estimator and this
+    configuration passed a registered study, the interval assumes nuisance fits that meet the
+    rate and product condition, and no learner is certified. An analytic fit takes its shipped
+    twin's row instead (:func:`cleverly._support.classify`). The regimen rows are
+    :func:`_riesz_regimen_rows`.
+    """
+    common: dict[str, Any] = {
+        "engine": ("riesz_tmle",),
+        "splitting": ("stacked",),
+        "options": _DIRECT_RIESZ,
+    }
+    return (
+        point_row(
+            "RZ01",
+            ["riesz-point", "riesz-direct", "riesz-weak-overlap"],
+            families=("P1", "P2"),
+            cells=[
+                "riesz-point:union_bias/D-both_ate_n2000",
+                "riesz-point:interval_calibration/D-both_ate_n2000__declared",
+                "riesz-point:interval_calibration/D-both_rr_n2000__declared",
+                "riesz-point:paired_separation/D-Qwrong_ate_n2000",
+                "riesz-direct:interval_calibration/dl_point__D-sieve_ate_n4000__declared",
+                "riesz-direct:interval_calibration/dl_na__D-sieve_ate_n4000__declared",
+                "riesz-direct:root_n_and_efficiency/dl_point__D-sieve_ate_n1000",
+                "riesz-direct:root_n_rate/dl_point__reported_se",
+                "riesz-direct:representer_level/dl_na__D-sieve_arm1_n4000",
+                "riesz-weak-overlap:coverage_floor/direct_moderate",
+                "riesz-weak-overlap:diagnostic_response/direct_severe",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION],
+            **common,
+        ),
+        point_row(
+            "RZ02",
+            ["riesz-direct"],
+            families=("P1",),
+            missing=("outcome",),
+            cells=[
+                "interval_calibration/dl_mar__D-sieve_ate_n4000__declared",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n1000",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n2000",
+                "root_n_and_efficiency/dl_mar__D-sieve_ate_n4000",
+                "root_n_rate/dl_mar__reported_se",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION],
+            **common,
+        ),
+        point_row(
+            "RZ03",
+            ["riesz-direct"],
+            families=("P7",),
+            outcome=BOUNDED,
+            treatment=("continuous",),
+            cells=[
+                "interval_calibration/dl_mtp__D-sieve_smooth_n4000__declared",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n1000",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n2000",
+                "ladder_bias/dl_mtp__D-sieve_smooth_n4000",
+            ],
+            limits=[DIRECT_SUPPORT_CONDITION, DIRECT_POLICY_CONDITION],
+            engine=("riesz_tmle",),
+            splitting=("stacked",),
+            options={**_DIRECT_RIESZ, "policy_form": "single_covering_piece"},
+        ),
+    )
+
+
 POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_t_rows(),
@@ -4613,6 +4698,7 @@ POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_replicate_point_rows(),
         *_two_phase_rows(),
         *_case_control_rows(),
+        *_riesz_direct_rows(),
     )
 )
 
@@ -4725,6 +4811,7 @@ def long_row(
     limits: Sequence[str] = (),
     stacked_score_learners: Mapping[str, type] | None = None,
     kind_families: Mapping[Kind, Iterable[str]] | None = None,
+    replicate: tuple[str, str] | None = None,
 ) -> SupportRow:
     """One support row of a longitudinal estimator, with the defaults of a censored two-node fit.
 
@@ -4823,6 +4910,9 @@ def long_row(
     kind_families : mapping of str to iterable of str or None, default None
         The target families that a listed kind covers. A kind with no entry covers every family
         of the row.
+    replicate : tuple of str or None, default None
+        The replicate type and route (``replicate_type``, ``replicate_variance``) of a row of a
+        replicate-weight design (X2), which the fit key records as options.
 
     Returns
     -------
@@ -4893,6 +4983,11 @@ def long_row(
                 step_bound=step_bound,
                 iterate=iterate,
                 later_covariates=later_covariates,
+            ),
+            *(
+                (("replicate_type", replicate[0]), ("replicate_variance", replicate[1]))
+                if replicate is not None
+                else ()
             ),
         ),
     )
@@ -6371,6 +6466,178 @@ def _structural_rows() -> list[SupportRow]:
     ]
 
 
+def _blip_cells(scene: str) -> list[str]:
+    """The gated cells of ``blip-projection`` that license the key of one scene.
+
+    Each scene's calibration rows and its joint Wald row. The bias and robustness controls,
+    the curve control, the structural comparison and the in-sample cell P-is license no key.
+    """
+    return [*_BLIP_CALIBRATION[scene], f"simultaneous_coverage/{scene}__joint_wald"]
+
+
+#: The calibration cells of each gated scene of ``blip-projection``, as its
+#: ``properties.csv`` names them (``tests/studies/blip_projection.py``, ``READERS``).
+_BLIP_CALIBRATION: Final[Mapping[str, tuple[str, ...]]] = {
+    "p_cf": tuple(
+        f"interval_calibration/{label}__p_cf"
+        for label in ("a1_1_intercept", "a1_1_w", "a2_1_a1", "a2_1_intercept", "a2_1_l2")
+    ),
+    "k_cf": tuple(
+        f"interval_calibration/{label}__k_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a2_2_a1",
+            "a2_2_intercept",
+            "a2_2_l2",
+        )
+    ),
+    "s_cf": tuple(
+        f"interval_calibration/{label}__s_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a3_1_intercept",
+            "a3_1_l3",
+        )
+    ),
+    "q_cf": tuple(
+        f"interval_calibration/{label}__q_cf"
+        for label in (
+            "a1_1_intercept",
+            "a1_1_w",
+            "a2_1_a1",
+            "a2_1_intercept",
+            "a2_1_l2",
+            "a3_1_intercept",
+            "a3_1_l3",
+        )
+    ),
+    "v_cf": tuple(
+        f"interval_calibration/{label}__v_cf"
+        for label in (
+            "a1_1_intercept_t3",
+            "a1_1_w_t3",
+            "a2_1_a1_t3",
+            "a2_1_intercept_t3",
+            "a2_1_l2_t3",
+        )
+    ),
+    "n_sl": tuple(
+        f"interval_calibration/{label}__n_sl"
+        for label in ("a1_1_intercept", "a1_1_w2", "a2_1_a1", "a2_1_intercept", "a2_1_l2")
+    ),
+}
+
+
+def _blip_rows() -> tuple[SupportRow, ...]:
+    """The rows of the blip projection (``G66``): one per key the gated cells of the study fit.
+
+    Every gated fit of ``blip-projection`` is cross-fitted on a binary end-of-study or survival
+    outcome, with the saturated ``CellMeans`` outcome learner and main-terms ``GLM`` mechanisms,
+    except N-sl, which fits the study Super Learner on law N. The keys follow the fits the
+    declared run made: P-cf, K-cf and S-cf (end of study, censoring at or after each node),
+    Q-cf and N-sl (censoring before a declared node, so stage B), and V-cf (survival). The study
+    fits no simultaneous band, so each row licenses the point and the Wald interval.
+
+    No row names a learner (X129). N-sl measures one adaptive learner on law N, which passed.
+    The in-sample fit P-is is a reporting cell, so the in-sample key has no row and reads
+    experimental.
+    """
+    study = ("blip-projection",)
+    common = (
+        "Measured on binary outcomes over two or three binary nodes (one node of three levels "
+        "in law K), with known projection weights 1 + 0.5 W and complete covariates. Other "
+        "outcome types, competing risks, repeated outcomes, eliminate=, clusters and "
+        "observation weights have exact-law evidence only.",
+        "The fixed-learner cells fit the saturated cell-means outcome and the exact main-terms "
+        "GLM mechanisms. The cross-fitted interval needs nuisance fits that meet the rate "
+        "condition, which the analyst checks; N-sl measured one Super Learner with a CatBoost "
+        "member on law N at n = 4,000, which passed.",
+    )
+    in_sample = (
+        "The in-sample configuration reads experimental. The in-sample cell-means fit P-is "
+        "under-reads its SE by 3.0-3.5% at n = 4,000 against the cross-fitted SE of the same "
+        "draw, so it is a reporting cell. Its exit is an in-sample variance correction.",
+    )
+    pre_node = (
+        "The interval evidence of the three-node law Q is at n = 16,000. At n = 4,000, with "
+        "about 80% of units retained at node 1, the joint Wald coverage was 0.9325 and the SE "
+        "ratios 0.964-1.032 on 2,000 draws, the node-2 intercept's empirical SD 7% above the "
+        "exact efficient SD. The shortfall is a finite-sample term and closes with n.",
+    )
+    survival = (
+        "The interval evidence is at n = 16,000. At n = 4,000, with about 1,700 units at risk "
+        "at node 3 over 64 saturated history cells, the joint Wald coverage was 0.927 and the "
+        "SE ratios 0.968-1.012 on 2,000 draws. The shortfall is a finite-sample variance term "
+        "of small cells under large inverse weights, and it closes with n.",
+    )
+
+    def row(
+        row_id: str,
+        scenes: tuple[str, ...],
+        *,
+        outcome_kind: str = "end_of_study",
+        treatment: tuple[str, ...] = ("2", "2", "2"),
+        missing: tuple[str, ...] = ("censoring",),
+        nodes: tuple[int, ...] = (1, 2),
+        pre_node_censoring: bool = False,
+        extra: tuple[str, ...] = (),
+    ) -> SupportRow:
+        key = SupportKey(
+            kind="longitudinal",
+            engine=("blip_tmle",),
+            family=frozenset((outcome_kind, "blip_projection")),
+            outcome=("binomial",),
+            missing=missing,
+            treatment=treatment,
+            weighting="none",
+            splitting=("cross_fitted",),
+            dependence="iid",
+            qualifiers=frozenset(),
+            options=(
+                ("nodes", nodes),
+                ("covariate_features", True),
+                ("pre_node_censoring", pre_node_censoring),
+                ("markov_order", False),
+            ),
+        )
+        cells = tuple(cell for scene in scenes for cell in _blip_cells(scene))
+        return SupportRow(row_id, key, _LONG_WALD, study, cells, None, (*common, *extra))
+
+    return (
+        row("G66.end_of_study.two_nodes", ("p_cf",), extra=in_sample),
+        row("G66.end_of_study.categorical", ("k_cf",), treatment=("2", "3", "2"), extra=in_sample),
+        row(
+            "G66.end_of_study.three_nodes",
+            ("s_cf",),
+            missing=("complete",),
+            nodes=(1, 2, 3),
+            extra=in_sample,
+        ),
+        row(
+            "G66.pre_node_censoring.three_nodes",
+            ("q_cf",),
+            nodes=(1, 2, 3),
+            pre_node_censoring=True,
+            extra=pre_node,
+        ),
+        row(
+            "G66.pre_node_censoring.two_nodes",
+            ("n_sl",),
+            treatment=("2", "2"),
+            pre_node_censoring=True,
+        ),
+        row("G66.survival", ("v_cf",), outcome_kind="survival", extra=survival),
+    )
+
+
 def _long_options(normalization: str) -> tuple[tuple[str, Any], ...]:
     return (
         ("normalization", normalization),
@@ -7379,6 +7646,52 @@ def _known_sample_weights_long_rows() -> tuple[SupportRow, ...]:
     )
 
 
+#: The limit of every ``G67`` row (study ``replicate-weight-ltmle``, X2 S2).
+_REPLICATE_LONG_LIMIT = (
+    "One two-stage survey law with two binary treatment nodes, a binary time-varying covariate "
+    "and a binary end-of-study outcome, 31 strata of two PSUs of 40 rows (n = 2,480, design "
+    "df 31), no censoring, in sample, correctly specified logistic node regressions and "
+    "mechanisms, the always-treat and never-treat means and their difference. Every gated cell "
+    "passed over 5,600 draws: the SE ratio's 99% interval inside [0.93, 1.07], the all-draw "
+    "coverage's lower end above 0.90 at t on the design df, and bias equivalence. The refit "
+    "BRR arm withheld 95 of 5,600 draws (quasi-separation of a half-sample), inside its "
+    "allowance of 106. At two PSUs per stratum linearized JKn equals linearized BRR exactly, "
+    "so JKn with three or more PSUs per stratum, Fay, the bootstrap, JK1, cross-fitting, "
+    "censoring, survival and repeated outcomes, more nodes, SDR and IPSI rest on the exact-law "
+    "tests alone. The rows read design df from REPLICATE_DF_FLOOR (15) up, set by the point "
+    "study; S2 measured df 31 only, and the LTMLE refit has no floor of its own. Every row has "
+    "fixed weights. No comparator: the R comparison is pending."
+)
+
+
+def _replicate_long_rows() -> tuple[SupportRow, ...]:
+    """Replicate-weight variances of LTMLE (X2 S2): ``G67``.
+
+    The rows key the route (``replicate_variance``) and the replicate type, in sample, with
+    fixed weights and no censoring. No row names a learner class (X129): an (R) fit whose
+    nuisances are not all parametric meets the refit's own refusal, and an in-sample (L) fit
+    whose nuisances are not Donsker reads experimental through its qualifiers. The rows were
+    added because every declared verdict of ``replicate-weight-ltmle`` passed: 3 of 3 primary
+    tests and the 7 property rows of family ``replicate_variance``
+    (``tests/canonical/replicate_weight_ltmle``).
+    """
+    return tuple(
+        long_row(
+            f"G67.{route}_in_sample_{kind.lower()}",
+            ["replicate-weight-ltmle"],
+            missing=("complete",),
+            weighting="fixed",
+            dependence="replicate",
+            replicate=(kind, route),
+            kinds=_LONG_T,
+            cells=[f"replicate_variance/L31__{route}_{kind.lower()}"],
+            limits=[_REPLICATE_LONG_LIMIT],
+        )
+        for route in ("linearized", "refit")
+        for kind in ("BRR", "JKn")
+    )
+
+
 def _hazard_multinode_rows() -> tuple[SupportRow, ...]:
     """Hazards with a treatment at several nodes of ``hazard-multinode`` (X70 part (a)): ``G62``.
 
@@ -7776,6 +8089,66 @@ def _x80_trim_hazard_rows() -> tuple[SupportRow, ...]:
     return tuple(rows)
 
 
+#: What both ``riesz-regimen`` rows state of the law the study measured (R1 plan 5.4).
+_RIESZ_REGIMEN_LAW: Final[str] = (
+    "Measured on one censored two-node law with a binary outcome and treatment, one baseline "
+    "and one binary time-varying covariate, at n = 1,000 to 4,000 with ten outer folds, for "
+    "the static regimens (1, 1) and (0, 0), a known dynamic rule, and the contrast of the two "
+    "static regimens: bias at every size, and calibration at n = 2,000 on (1, 1), the dynamic "
+    "rule and the contrast."
+)
+
+
+def _riesz_regimen_rows() -> tuple[SupportRow, ...]:
+    """The ``riesz_tmle`` regimen rows of ``riesz-regimen`` (R1 plan 6.4): ``RZ04``, ``RZ05``.
+
+    Each covers the cross-fitted, unweighted, unclustered censored two-node fit with one draw,
+    the default covariate submodel and the logistic fluctuation, as
+    :func:`cleverly._support.longitudinal_key` keys it with the Riesz options: ``RZ04`` the
+    analytic representer, ``RZ05`` the direct one on the default dictionary and tuning. The
+    analytic fit under the weighted submodel is ``LTMLE``'s exact twin and keys the shipped
+    ``tmle`` engine, so it takes the shipped row.
+    """
+
+    def row(row_id: str, arm: str, options: Mapping[str, str], limits: Sequence[str]) -> SupportRow:
+        base = long_row(
+            row_id,
+            ["riesz-regimen"],
+            engine="riesz_tmle",
+            splitting=("cross_fitted",),
+            kinds=_LONG_DERIVED,
+            cells=[
+                *(
+                    f"interval_calibration/{arm}_{estimand}_n2000__declared"
+                    for estimand in ("s11", "d", "contrast")
+                ),
+                *(
+                    f"regimen_bias/{arm}_{estimand}_n{n}"
+                    for estimand in ("s11", "s00", "d", "contrast")
+                    for n in (1000, 2000, 4000)
+                ),
+            ],
+            limits=limits,
+        )
+        riesz = (*options.items(), ("fluctuation", "logistic"))
+        return replace(base, key=replace(base.key, options=(*base.key.options, *riesz)))
+
+    return (
+        row(
+            "RZ04",
+            "A-both",
+            {"representer": "analytic", "submodel": "covariate", "dictionary": "none"},
+            [RIESZ_LABEL_TEXT, _RIESZ_REGIMEN_LAW],
+        ),
+        row(
+            "RZ05",
+            "D-both",
+            _DIRECT_RIESZ,
+            [DIRECT_SUPPORT_CONDITION, _RIESZ_REGIMEN_LAW],
+        ),
+    )
+
+
 def _x76_markov_rows() -> tuple[SupportRow, ...]:
     """A Markov-order window on ``LTMLE`` (``G57``, study ``option-markov-order``)."""
     return (
@@ -7824,6 +8197,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_hazard_msm_rows(),
         *_hazard_mtp_rows(),
         *_known_sample_weights_long_rows(),
+        *_replicate_long_rows(),
         *_hazard_multinode_rows(),
         *_hazard_time_varying_rows(),
         *_hazard_time_varying_multinode_rows(),
@@ -7831,6 +8205,8 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_trim_rows(),
         *_x80_trim_hazard_rows(),
         *_x76_markov_rows(),
+        *_blip_rows(),
+        *_riesz_regimen_rows(),
     )
 )
 
@@ -7841,6 +8217,38 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "blip-projection-ladder": (
+        "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
+        "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
+        "licenses no estimate; G66 rests on blip-projection."
+    ),
+    "learner-assessment-dose": (
+        "It validates the readings of a user's own learners on a continuous dose, the coverage "
+        "test of the dose density, the ratio balance check, the subsample ladder and the "
+        "training-size drift, and checks that each holds its level and detects what it claims. "
+        "The readings give no verdict and no support row reads a learner (X129), so it licenses "
+        "no row."
+    ),
+    "learner-assessment-families": (
+        "It validates the readings of a user's own learners on a static mediation fit, a "
+        "continuous-time survival fit and a point fit, the history test of each estimated "
+        "mechanism, the subsample ladder and the training-size drift, and checks that each holds "
+        "its level and detects what it claims. The readings give no verdict and no support row "
+        "reads a learner (X129), so it licenses no row."
+    ),
+    "learner-assessment-longitudinal": (
+        "It validates the readings of a user's own learners on longitudinal LTMLE, SDR and IPSI "
+        "fits, the history test of each binary node mechanism, the sequential-regression slopes, "
+        "the per-node coverage and balance checks, the subsample ladder and the training-size "
+        "drift, and checks that each holds its level and detects what it claims. The readings "
+        "give no verdict and no support row reads a learner (X129), so it licenses no row."
+    ),
+    "learner-assessment-reassignment": (
+        "It validates the reassignment check of a user's own learners: the check holds its "
+        "false-alarm rate on correct pipelines and detects the misspecified ones it claims, and "
+        "its primary rows measure the reassignment estimate. The check reports fails only, never "
+        "a pass, and no support row reads a learner (X129), so it licenses no row."
+    ),
     "learner-assessment-point": (
         "It validates two readings of a user's own learners, the subsample ladder of refute and "
         "the training-size drift of diagnostics.learners(), and checks that each computes what "
@@ -7902,6 +8310,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
         "checks below the shipped contrast floor. No support row was declared before the run, "
+        "so the study licenses none and moves no label."
+    ),
+    "few-cluster-point-estimands": (
+        "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "
+        "(ratios, ATT and ATC, attributable effects, working-model and projection coefficients, "
+        "regime, shift, tilt, incremental, learned-rule, three-arm and stratum estimates) to set "
+        "their entries in POINT_ESTIMAND_FLOORS, and re-measures the ATE and arm-mean entries of "
+        "CLUSTER_INTERVAL_FLOORS and POINT_ESTIMAND_FLOORS, which the t-tier rows read. Its red "
+        "rows, held by X54-estimand-floor, are cells below their key's floor and IID controls on "
+        "a law that cannot show the cluster effect. No support row was declared before the run, "
         "so the study licenses none and moves no label."
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
@@ -8003,6 +8421,17 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
         "configurations the study licenses, and mediation_support reads it."
     ),
+    "mediation-incremental": (
+        "It measures the incremental (IPSI) mediation effects of MediationTMLE, fitted directly "
+        "or through CausalStudy, which is no Target and no fit of a point row. "
+        "cleverly.estimators.mediation.MEDIATION_MEASURED, not a support row, records the "
+        "configurations the study licenses, and mediation_support reads it."
+    ),
+    "mediation-incremental-slow-g": (
+        "It publishes the incremental mediation effects of MediationTMLE under a slowly learned "
+        "treatment model under the reporting policy and licenses no configuration. The gated "
+        "record mediation-incremental is the evidence of the incremental mediation support."
+    ),
     "dose-response-npcausal": (
         "It compares the kernel-smoothed dose-response curve of DoseResponseTMLE with npcausal "
         "ctseff, which is no Target and no fit of a point row. Each pair's interval takes its "
@@ -8034,6 +8463,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "calibration-slope-warning": (
         "It measures the rate of a diagnostic warning. The warning is no estimate."
     ),
+    "inverse-weight-calibration": (
+        "It measures the size and power of the inverse-weight calibration test and of the "
+        "covariate-balance null bands, diagnostic readings of a fitted score. A reading is no "
+        "estimate."
+    ),
+    "inverse-weight-calibration-longitudinal": (
+        "It measures the size and power of the longitudinal inverse-weight calibration members "
+        "and of the over-time covariate-balance null bands, diagnostic readings of fitted "
+        "factors. A reading is no estimate."
+    ),
     "refuter-calibration-longitudinal": (
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "
         "and VERDICT_EVIDENCE, not a support row, records what the study licenses."
@@ -8049,6 +8488,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "refuter-calibration-continuous-survival": (
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "
         "and VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
+    "survival-calibration-continuous": (
+        "It measures the size and power of the censored PIT of a continuous-time survival "
+        "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
+        "VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
     "refuter-sampled": (
         "It measures the size and power of refutation verdict rules on a sample of the units. A "
@@ -8095,6 +8539,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "continuous-time fit has no node structure to classify. "
         "cleverly.survival.result.continuous_bootstrap_support, not a support row, labels every "
         "bootstrap interval of the engine."
+    ),
+    "continuous-survival-early-interval": (
+        "It measures a Student t reference for the risks and risk differences of "
+        "ContinuousSurvivalTMLE, which no support key reads: the continuous-time fit has no node "
+        "structure to classify, and the t did not ship (CURVE_T_RISKS is false)."
     ),
     "continuous-survival-variance": (
         "It measures the default switched variance of ContinuousSurvivalTMLE, which no support "
@@ -8206,6 +8655,11 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
         "structural nested mean model (`StructuralNestedMean`)",
         "tests/discrete_law_structural.py",
         "tests/unit/test_structural_nested_mean.py",
+    ),
+    "blip_projection": _anchor(
+        "blip projection (`BlipProjection`)",
+        "tests/discrete_law_blip.py",
+        "tests/unit/test_blip_projection_exact.py",
     ),
     "end_of_study": _anchor(
         "end-of-study, static and dynamic regimens",

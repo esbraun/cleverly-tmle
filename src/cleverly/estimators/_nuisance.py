@@ -369,7 +369,8 @@ class UnfittedPropensity(Propensity):
     because that target must not read a treatment mechanism. :meth:`arm` and
     :meth:`truncate` refuse directly,
     and :meth:`Propensity.bounded` refuses through :meth:`truncate`, so one override
-    covers both truncating accessors.
+    covers both truncating accessors. A value with no arm, the direct Riesz fit of a
+    continuous dose, holds no number to misuse, so it truncates to its empty array.
     """
 
     def _unfitted(self) -> ValueError:
@@ -383,6 +384,8 @@ class UnfittedPropensity(Propensity):
         raise self._unfitted()
 
     def truncate(self, bounds: tuple[float, float]) -> Truncation:
+        if self.values.shape[1] == 0:
+            return super().truncate(bounds)
         raise self._unfitted()
 
 
@@ -898,6 +901,11 @@ class NuisanceEstimates:
     #: (:class:`NodePredictions`); ``None`` on every other fit.  :attr:`outcome` then holds
     #: the observed-dose predictions and no arms.
     node_predictions: NodePredictions | None = None
+    #: The direct Riesz representer of every member of a ``method="riesz_tmle"`` fit with
+    #: ``DirectRiesz`` (:class:`cleverly.riesz.direct.DirectRepresenter`), learned out of fold
+    #: on the same folds; ``None`` on every other fit. Such a fit leaves the treatment
+    #: mechanism unfitted, and its targeting reads this instead.
+    riesz: Any = None
     #: The state a sampling design holds to retarget this fit and rebuild its curves, a
     #: :class:`~cleverly.estimators.two_phase.TwoPhaseState` on a two-phase fit's second
     #: pass, or ``None``.
@@ -998,13 +1006,47 @@ class NuisanceEstimates:
         Returns
         -------
         ndarray or None
-            The per-row response probability, or ``None`` when ``missingness`` is unset.
+            The per-row response probability, ``NaN`` at a row whose treatment matches no arm
+            (an unrecorded treatment), or ``None`` when ``missingness`` is unset.
         """
         if self.missingness is None:
             return None
-        matrix = np.asarray(self.missingness, dtype=float)
+        return self._at_realised_arm(np.asarray(self.missingness, dtype=float), treatment)
+
+    def intermediate_at_realised_arm(
+        self, treatment: FloatArray, level: float
+    ) -> FloatArray | None:
+        """``P(Z = level | A, W)`` read at each row's *own* treatment, ``(n,)``, untruncated.
+
+        The twin of :meth:`missingness_at_realised_arm` for the intermediate mechanism, with
+        the ``z`` / ``1 - z`` convention of :meth:`intermediate_density`.
+
+        Parameters
+        ----------
+        treatment : ndarray
+            The realised treatment codes, ``(n,)``.
+        level : float
+            The level of the intermediate variable, 0 or 1.
+
+        Returns
+        -------
+        ndarray or None
+            The per-row probability, ``NaN`` at a row whose treatment matches no arm, or
+            ``None`` when ``intermediate`` is unset.
+        """
+        probabilities = self.intermediate_density(level, 0.0)
+        if probabilities is None:
+            return None
+        return self._at_realised_arm(np.asarray(probabilities, dtype=float), treatment)
+
+    def _at_realised_arm(self, matrix: FloatArray, treatment: FloatArray) -> FloatArray:
+        """Column ``arm`` of ``matrix`` at each row whose treatment is ``arm``, ``NaN`` elsewhere.
+
+        ``NaN`` rather than 0 at an unmatched row, so a reader that forgets the
+        recorded-treatment mask gets a missing value and not a probability of 0.
+        """
         observed = np.asarray(treatment, dtype=float).reshape(-1)
-        realised = np.zeros(observed.shape[0], dtype=float)
+        realised = np.full(observed.shape[0], np.nan, dtype=float)
         for column, arm in enumerate(self.arms):
             mask = observed == arm
             realised[mask] = matrix[mask, column]
@@ -1175,6 +1217,7 @@ def cross_fit_predictions(
     models: list[Any] | None = None,
     only: Sequence[int] | None = None,
     mean_one_weights: bool = False,
+    units: IntArray | None = None,
 ) -> tuple[dict[str, FloatArray], list[SuperLearnerDiagnostics]]:
     """Out-of-fold predictions of one nuisance regression.
 
@@ -1218,6 +1261,9 @@ def cross_fit_predictions(
     mean_one_weights:
         Rescale the weights of each fit's training rows to mean one, as
         :func:`cross_fit_companion` describes.
+    units:
+        The data unit of each row, for a learner whose ``fit`` names ``units``
+        (:func:`fit_on_rows`).
 
     Returns
     -------
@@ -1243,6 +1289,7 @@ def cross_fit_predictions(
         models=models,
         only=only,
         mean_one_weights=mean_one_weights,
+        units=units,
     )
     return predictions, diagnostics
 
@@ -1278,6 +1325,7 @@ def cross_fit_companion(
     mean_one_weights: bool = False,
     node_designs: Sequence[str] = (),
     node_out: list[tuple[IntArray, FloatArray]] | None = None,
+    units: IntArray | None = None,
 ) -> tuple[dict[str, FloatArray], dict[str, np.ndarray], list[SuperLearnerDiagnostics]]:
     """:func:`cross_fit_predictions`, and each fold's model evaluated at further rows.
 
@@ -1324,6 +1372,9 @@ def cross_fit_companion(
     prediction calls are unchanged.  ``node_out`` receives one ``(test, matrix)`` per fold, in
     fold order, and the returned predictions leave those names out.
 
+    ``units``, the data unit of each row, reaches only a learner whose ``fit`` names it
+    (:func:`fit_on_rows`); a dose mechanism passes it so a share refit thins whole units.
+
     Returns ``(predictions, companion, diagnostics)``.  With no companion designs the first
     and last are what :func:`cross_fit_predictions` returns and the middle is empty; that
     path is the production one and is bit for bit what it was.
@@ -1368,7 +1419,7 @@ def cross_fit_companion(
             row_weights[rows] = row_weights[rows] / float(np.mean(row_weights[rows]))
         # A screened treatment learner selects its covariates on these training rows.
         model = learner_for_rows(learner, rows, design.shape[1])
-        return fit_on_rows(model, design, target, row_weights, rows, task, groups)
+        return fit_on_rows(model, design, target, row_weights, rows, task, groups, units)
 
     def predict(model: Learner, matrix: FloatArray) -> FloatArray:
         if isinstance(model, ConstantFit):
@@ -1642,6 +1693,7 @@ def fit_on_rows(
     rows: IntArray,
     task: Task,
     groups: IntArray | None,
+    units: IntArray | None = None,
 ) -> Learner:
     """Fit a learner on ``rows``, passing cluster codes on to its inner folds.
 
@@ -1655,7 +1707,9 @@ def fit_on_rows(
     because ``screen_treatment=True`` wraps the learner in a pipeline: this used to test
     ``isinstance(learner, SuperLearner)`` and so dropped the cluster codes for exactly
     the configuration that asked for both.  The codes are subset to ``rows`` first, to
-    stay aligned with the design handed alongside them.
+    stay aligned with the design handed alongside them.  ``units``, the data unit of each
+    row, is subset the same way and reaches only a learner whose ``fit`` names it (the
+    training-share wrapper of the learner checks).
     """
     return fit_learner(
         learner,
@@ -1663,6 +1717,7 @@ def fit_on_rows(
         as_target(target[rows], task),
         weights[rows],
         groups=None if groups is None else np.asarray(groups)[rows],
+        units=None if units is None else np.asarray(units)[rows],
         warn_unweighted=False,
     )
 
@@ -1861,7 +1916,14 @@ def _fit_arm_models(
         if arm_rows.size == 0:
             raise _no_arm_rows(data, arm, where)
         models[arm] = fit_on_rows(
-            learner, design, target, data.weights, arm_rows, task, data.cluster
+            learner,
+            design,
+            target,
+            data.weights,
+            arm_rows,
+            task,
+            data.cluster,
+            design_row_units(data),
         )
     return models
 
@@ -2149,6 +2211,7 @@ def _fit_outcome_by_arm(
                 only=only,
                 constant_folds=constant_folds,
                 companion_reduce=reduce,
+                units=design_row_units(data),
             )
         per_arm[arm] = predictions
         diagnostics.extend(arm_diagnostics)
@@ -2456,6 +2519,8 @@ def fit_mixed_density(
         clip=(0.0, 1.0),
         classes=classes,
         n_jobs=n_jobs,
+        # Each row is one unit: a share refit thins the atom fit and the hazard fit alike.
+        units=np.arange(a.size, dtype=np.int64),
     )
     probabilities = np.asarray(predictions["atoms"], dtype=float)
     atom_probabilities = probabilities[:, 1:] if none.any() else probabilities
@@ -2546,6 +2611,7 @@ def fit_nuisances(
     n_jobs: int = 1,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     policy_by_fold: Sequence[Sequence[Policy]] | None = None,
     probe_doses: Mapping[str, FloatArray] | None = None,
     outcome_by_arm: bool = False,
@@ -2572,7 +2638,15 @@ def fit_nuisances(
     estimators and the no-treatment-mechanism path used by a missing-outcome natural-course
     target. It is intentionally internal: the returned propensity is an
     :class:`UnfittedPropensity`, whose values are ``NaN`` and whose accessors raise. A
-    collaborative caller must replace it; a natural-course caller must avoid it.
+    collaborative caller must replace it; a natural-course caller must avoid it. On a scalar
+    dose without atoms, the path fits no density: the policies are evaluated at the doses they
+    assign, with NaN ratios, for the direct Riesz engine, which learns the representer itself
+    and fills them.
+
+    ``fit_missingness=False`` fits no outcome observation model on data with a missing
+    outcome, and leaves :attr:`NuisanceEstimates.missingness` ``None``. The direct Riesz
+    engine asks for it: its representer carries the observation indicator and is learned
+    without a mechanism.
 
     ``fit_outcome=False`` is the outcome-free path of :class:`~cleverly.estimators.iptw.
     AdaptiveIPTW`, which weights the observed outcomes and fits only the treatment mechanism
@@ -2684,6 +2758,9 @@ def fit_nuisances(
     diagnostics: dict[str, Any] = {}
     treatment_fits: tuple[MechanismFit, ...] | None = None
     groups = data.cluster
+    # A sampling design passes each row as the unit a design share thins (X130 Part D, 1.2.7);
+    # any other fit passes none, so its share keeps its own rule.
+    design_units = design_row_units(data)
     recorded = data.treatment_recorded if data.has_missing_treatment else None
     fill = data.arm_codes[0] if recorded is not None else None
     # A two-phase cohort (roadmap X7): every learner trains on the positive-weight rows of
@@ -2696,10 +2773,22 @@ def fit_nuisances(
     if companion is not None:
         _check_companion(data, companion)
     vector = data.treatment_kind == "vector"
-    if not fit_treatment and (data.is_continuous_treatment or incremental or companion is not None):
+    # The direct Riesz engine fits no dose density: its policies are evaluated at their
+    # doses only, and it learns the representer itself.
+    unfitted_dose = (
+        not fit_treatment
+        and data.is_continuous_treatment
+        and not vector
+        and bool(policies)
+        and not data.dose_atoms
+    )
+    if not fit_treatment and (
+        (data.is_continuous_treatment and not unfitted_dose) or incremental or companion is not None
+    ):
         raise ValueError(
-            "fit_treatment=False only supports discrete point-treatment nuisances without "
-            "incremental interventions or companion evaluation"
+            "fit_treatment=False only supports discrete point-treatment nuisances, or the "
+            "policies of a scalar dose without atoms, without incremental interventions or "
+            "companion evaluation"
         )
 
     # --- treatment mechanism -------------------------------------------------
@@ -2723,7 +2812,14 @@ def fit_nuisances(
             folds,
             ratio=policy_ratio,
         )
-    if vector and policy_ratio != "classifier":
+    if unfitted_dose:
+        # The doses each policy assigns, with NaN ratios that the caller fills, and no
+        # mechanism: the never-fitted value whose accessors raise.
+        propensity: Propensity = UnfittedPropensity(np.zeros((data.n, 0)), ())
+        policy_set = PolicySet.evaluate(
+            tuple(policies), data, reference=policy_reference, mechanism=False
+        )
+    elif vector and policy_ratio != "classifier":
         # The density route at a vector treatment: the chain rule over the components, and
         # each policy's induced density by its preimages (interventions.joint_density).
         propensity = Propensity(np.zeros((data.n, 0)), ())
@@ -2832,6 +2928,7 @@ def fit_nuisances(
                 predict_designs={"g": data.mechanism_covariates},
                 companion_designs={},
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 classes=arms,
                 n_jobs=n_jobs,
@@ -2898,6 +2995,7 @@ def fit_nuisances(
                 else {"g": companion.mechanism_covariates},
                 fit_mask=train,
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 classes=arms,
                 n_jobs=n_jobs,
@@ -2965,6 +3063,7 @@ def fit_nuisances(
                 task="classification",
                 predict_designs={"pi_a": data.covariates},
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -2974,7 +3073,7 @@ def fit_nuisances(
 
     # --- missingness mechanism ----------------------------------------------
     missingness = None
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         if missingness_learner is None:
             raise ValueError(
                 "the data has missing outcomes but no missingness_learner was supplied"
@@ -2993,6 +3092,7 @@ def fit_nuisances(
                 predict_designs=_mechanism_designs(data, arms, policy_set, missingness_design),
                 fit_mask=recorded,
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -3024,6 +3124,7 @@ def fit_nuisances(
                 task="classification",
                 predict_designs=_mechanism_designs(data, arms, policy_set, intermediate_design),
                 groups=groups,
+                units=design_units,
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
@@ -3181,6 +3282,7 @@ def fit_nuisances(
                     companion_designs=companion_designs,
                     fit_mask=outcome_fit_mask,
                     groups=groups,
+                    units=design_units,
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
                     constant_folds=outcome_constant,
@@ -3354,6 +3456,7 @@ def plan_nuisances(
     density_bins: int | None = None,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
+    fit_missingness: bool = True,
     outcome_by_arm: bool = False,
     fit_outcome: bool = True,
     seed_fixed: bool = True,
@@ -3398,6 +3501,8 @@ def plan_nuisances(
     fit_treatment : bool
         As :func:`fit_nuisances`.
     fit_treatment_observation : bool
+        As :func:`fit_nuisances`.
+    fit_missingness : bool
         As :func:`fit_nuisances`.
     outcome_by_arm : bool
         As :func:`fit_nuisances`.
@@ -3469,7 +3574,17 @@ def plan_nuisances(
             folds,
             ratio=policy_ratio,
         )
-    if vector and policy_ratio != "classifier":
+    # The direct Riesz engine fits no dose density or policy ratio (``fit_nuisances``).
+    unfitted_dose = (
+        not fit_treatment
+        and data.is_continuous_treatment
+        and not vector
+        and has_policies
+        and not data.dose_atoms
+    )
+    if unfitted_dose:
+        pass
+    elif vector and policy_ratio != "classifier":
         out.extend(
             PlannedRole("treatment_learner", what, count, False)
             for what, count in plan_vector_treatment(
@@ -3601,7 +3716,7 @@ def plan_nuisances(
                 False,
             )
         )
-    if data.has_missing_outcome:
+    if data.has_missing_outcome and fit_missingness:
         assert missingness_learner is not None
         out.append(
             PlannedRole(
@@ -3910,6 +4025,7 @@ def fit_inner_designs(
                     classes=arms,
                     n_jobs=n_jobs,
                     only=later,
+                    units=design_row_units(data),
                 )
             for position, other in enumerate(later):
                 mechanism_slabs[fold][held[other]] = mechanism["g"][held[other]]
@@ -3956,6 +4072,7 @@ def fit_inner_designs(
                     n_jobs=n_jobs,
                     constant_folds=constant,
                     only=later,
+                    units=design_row_units(data),
                 )
         for position, other in enumerate(later):
             for name, values in regression.items():
@@ -4231,3 +4348,28 @@ def plan_vector_treatment(
         nominal_folds=nominal_folds,
         n_jobs=n_jobs,
     )
+
+
+def design_row_units(data: Any) -> IntArray | None:
+    """Each row's index on a sampling-design fit, else ``None`` (X130 Part D plan, 1.2.7).
+
+    A two-phase, case-control or replicate-weight fit passes it as ``units`` to its role
+    fits, so a learner whose ``fit`` names ``units`` (the design share of the learner tools)
+    can thin whole design units. Only such a learner reads it.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    ndarray of int or None
+        ``arange(n)``, or ``None`` without a design.
+    """
+    designed = (
+        getattr(data, "two_phase", None) is not None
+        or getattr(data, "case_control", None) is not None
+        or getattr(data, "replicates", None) is not None
+    )
+    return np.arange(int(data.n), dtype=np.int64) if designed else None

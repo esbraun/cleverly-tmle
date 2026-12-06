@@ -1860,6 +1860,41 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Appendix B, Corollary 1, pages 179-180, gives its efficient influence curve.
   Section 3.6, journal pages 160-161, regresses each targeted later-node prediction at the next
   node. Section 3.7, journal page 162, gives inference for the completed estimator.
+  `BlipProjection` cites Section 2.3, page 153 (the summary measure may be any function of the
+  baseline covariates, and the user weight changes the target unless the model is correct, page
+  154), Section 3.4, page 159 (the sequential regressions condition on all the baseline
+  covariates), and Section 3.5, pages 159-160 (the fluctuation on the units following the
+  regimen). Appendix B, Theorem 1 and Corollary 1, pages 178-180, print the weight one node late
+  ($I(\bar A(k))$ and $g_{0:k}$); Section 3.5 indexes it correctly, and the package follows
+  Section 3.5.
+- van der Laan, Petersen & Joffe (2005), *History-adjusted marginal structural models and
+  statically-optimal dynamic treatment regimens*, *The International Journal of Biostatistics*
+  1(1), Article 4, DOI [10.2202/1557-4679.1003](https://doi.org/10.2202/1557-4679.1003). Read in
+  the published PDF. Equation (6), page 11, defines the history-adjusted parameter, which
+  conditions only on the past before the node. Pages 9-10 give the identification assumptions.
+  Appendix 1, Theorem 1, page 20, equation (9), is the g-computation formula at each node with the
+  history as the baseline: `BlipProjection` uses this reduction to fit each node on its own
+  sub-panel. Page 15 allows separate coefficients at each node. The paper gives no TMLE and no
+  efficient influence curve.
+- Vansteelandt & Joffe (2014), *Structural nested models and g-estimation: the partially
+  realized promise*, *Statistical Science* 29(4):707-731, DOI
+  [10.1214/14-STS493](https://doi.org/10.1214/14-STS493). Read in the IMS reprint (arXiv
+  1503.01589v1), which keeps the published pagination. Section 5.1, page 713, defines the blip
+  with later treatment at its reference. Equation (32), page 718, is sequential ignorability, under
+  which the blip is the same whether or not the node's own treatment is conditioned on. Section 9,
+  page 723, notes that structural nested model parameters are undefined off the model, which is
+  the gap a projection of the blip fills.
+- Zheng, Luo & van der Laan (2018), *Marginal structural models with counterfactual effect
+  modifiers*, *The International Journal of Biostatistics* 14(1), 20180039, DOI
+  [10.1515/ijb-2018-0039](https://doi.org/10.1515/ijb-2018-0039). Read in the publisher's
+  automatically generated proof PDF, Sections 1-4, whose page numbers are its own. It treats counterfactual modifiers only. Lemma 1,
+  equation (12), page 9, and Lemma 2, equation (15), pages 10-11, give the full and the projected
+  TMLE. `BlipProjection` cites it as a design reference for the choice not to project on an
+  inverse-weighted route; no result of it is used.
+- Robins, Hernán & Rotnitzky (2007), *American Journal of Epidemiology* 166(9):994-1002. Not
+  obtained. Its subject, the
+  compatibility of models across nodes, bears only on one coefficient vector shared by all nodes,
+  which `BlipProjection` does not offer. Nothing is cited from it.
 - Lendle, Schwab, Petersen & van der Laan (2017), *ltmle: An R Package Implementing
   Targeted Minimum Loss-Based Estimation for Longitudinal Data*, DOI
   [10.18637/jss.v081.i01](https://doi.org/10.18637/jss.v081.i01). Section 2.4, page 6,
@@ -2128,21 +2163,25 @@ sizes only the cluster sum is the delta-method variance of the row mean
 ## Riesz representation and nested targeted learning
 
 - Balkus, Testa & Hejazi (2026),
-  [*A Riesz Representer Perspective on Targeted Learning*](https://arxiv.org/abs/2604.21721),
-  arXiv:2604.21721v1. Equation (1) gives the single-stage Riesz EIF; Theorem 1 and
-  Corollary 1 on pages 5–6 give its general and conditional-mean forms; Theorem 2 on
-  pages 6–8 gives the sequential EIF with cumulative representer products; Algorithm 1
-  on pages 9–10 gives the nested TMLE order; Sections 5.1–5.2 instantiate point-treatment
-  means and longitudinal treatment regimes.
+  [*A Riesz Representer Perspective on Targeted Learning*](https://arxiv.org/abs/2604.21721v2),
+  arXiv:2604.21721v2 (18 Nov 2026). Theorem 1 and Corollary 1 (Section 3.1) give the
+  single-stage Riesz EIF; Theorem 2 (Section 3.2) gives the sequential EIF, indexed outermost
+  first, with prefix representer products; Remark 1 gives the cumulative form; Algorithm 1
+  gives the nested TMLE order; Remark 2 gives the remainder and its conditions; Sections
+  5.1–5.2 instantiate the missing-outcome mean, longitudinal regimens and modified treatment
+  policies. Version 1 (23 Apr 2026) never defines the outermost representer in Theorem 2 and
+  never targets the innermost stage in Algorithm 1; `cleverly` follows version 2.
 - Chernozhukov, Newey & Singh (2022),
-  [*Automatic Debiased Machine Learning of Causal and Structural Effects*](https://arxiv.org/abs/1809.05224),
-  *Econometrica* 90(3), 967–1027, DOI 10.3982/ECTA18515. Equation (2.4) gives the
+  [*Automatic Debiased Machine Learning of Causal and Structural Effects*](https://arxiv.org/abs/1809.05224v5),
+  *Econometrica* 90(3), 967–1027, DOI 10.3982/ECTA18515. The locators are those of
+  arXiv:1809.05224v5; the published numbering is unchecked. Equation (2.4) gives the
   orthogonal Riesz moment, equation (2.5) its product-bias identity, equations (3.1)–(3.2)
-  the cross-fitted debiased and targeted estimators, and equations (3.3), (3.6), and (3.7)
-  the dictionary moment, Gram matrix, and penalized minimum-distance Riesz learner.
+  the cross-fitted debiased and targeted estimators, equations (3.3), (3.6), and (3.7)
+  the dictionary moment, Gram matrix, and penalized minimum-distance Riesz learner, and
+  Appendix A its tuning rule.
 - Testa, Balkus & Hejazi, R package
   [`RieszCML`](https://github.com/nshlab/RieszCML) at commit
-  [`45e8d277`](https://github.com/nshlab/RieszCML/tree/45e8d277930cd0df4eb8a91a7c686ee4c6fdef09).
+  [`892c9b0`](https://github.com/nshlab/RieszCML/tree/892c9b0).
   `R/ComposedRieszCurve.R` and `R/riesz_tmle.R` are the pinned implementation locators
   for innermost-first storage, suffix cumulative products, sequential targeting, and the
   distinct intervention evaluation `alpha_star`. `tests/testthat/test-double-robustness.R`
@@ -2465,6 +2504,21 @@ sizes only the cluster sum is the delta-method variance of the row mean
   Theorem 2.1 (pages 2033-2034) makes subsampling valid given a limit law at a known rate with
   `b -> infinity` and `b / n -> 0`; Remark 2.1 says `b` of order `n` does not work in general. The
   small rung of the subsample ladder is sized by it.
+- Advani, Kitagawa & Słoczyński (2019), [*Mostly harmless simulations? Using Monte Carlo
+  studies for estimator selection*](https://arxiv.org/abs/1809.09527), arXiv:1809.09527v2.
+  Section 4.2 builds a population from the data with imputed potential outcomes and a perturbed
+  estimated propensity, and states its ATT truth; the `reassignment` test keeps that shape with a
+  cross-fitted propensity and exact finite-sample truths. Sections 3.2.1 and 3.2.2 show what such
+  a design cannot replicate (each arm's variance, and misspecification once the response
+  surfaces are parallel), which is why the test reports only confident fails. Sections 1 and 6
+  conclude that no simulation design selects estimators reliably on its own.
+
+- Zhao, Dalmasso, Izbicki & Lee (2021), [*Diagnostics for conditional density models and Bayesian
+  inference algorithms*](https://arxiv.org/abs/2102.10473), Proceedings of the 37th Conference on
+  Uncertainty in Artificial Intelligence. Algorithm 3 is the global coverage test and Algorithm 1
+  the local one that the `density` learner check implements; Theorem 1 is the case of a density
+  fitted on a reduction of the covariates that a PIT uniformity test cannot see. The check was
+  written against arXiv 2102.10473v6, read first-hand.
 
 ## Neural-network learners
 
@@ -2598,6 +2652,15 @@ predictions, so the rule is a design decision built from these parts.
   regression*](https://doi.org/10.1093/biomet/45.3-4.562), *Biometrika* 45(3–4):562–565. The
   logistic regression of observed outcomes on the logit of stated probabilities. Not read
   first-hand here. Stevens & Poppe (2020), Section 2, report its content.
+- van der Laan, Lin, Carone & Luedtke (2025), [*Stabilized inverse probability weighting via
+  isotonic calibration*](https://arxiv.org/abs/2411.06342), *Proceedings of the 4th Conference on
+  Causal Learning and Reasoning*, PMLR 275:1–35, arXiv:2411.06342 (read as v3, which carries the
+  PMLR numbering). Section 2.2 defines an inverse weight as calibrated for covariate balance when
+  the weighted residual $\pi_0 / \pi_n - 1$ has mean zero against every function of the fitted
+  score, which holds exactly when the score is calibrated, and eq. (1) gives the chi-square
+  calibration error. The [inverse-weight
+  calibration](technical-reference/validation-methods.md#inverse-weight-calibration) tests that
+  definition on groups of the score and prints a coarsening of eq. (1).
 
 ## Doubly-robust inference (`DRTMLE`)
 
@@ -2864,8 +2927,14 @@ general](#targeted-learning-in-general).
   $q$ errors. Exact enumeration on a finite law gives the corrected form
   (`tests/unit/test_remainder_mediation.py`), and the configuration "$(b, u, v)$ right" of
   supplement Lemma 2(i) is not robust when $g$ and $q$ are both wrong. A correction follows at
-  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009);
-  it was not read, and no claim of this package rests on it.
+  *Biometrika* 111(2):723–726, DOI [10.1093/biomet/asae009](https://doi.org/10.1093/biomet/asae009),
+  read first-hand for roadmap item X130 Part D. It restates Theorem 2, Lemma 2 and Theorem 5. Its
+  corrected Theorem 2 (pp. 723–724) agrees with `cleverly`'s corrected remainder, adds the product
+  $\lVert \hat g - g \rVert \lVert \hat q - q \rVert$ to the rate condition, and requires positivity
+  of the true and estimated $g(a^* \mid W)$, $r(Z \mid a', M, W)$ and $h(a' \mid M, W)$; its
+  corrected Lemma 2 (p. 724) withdraws the claim of consistency whenever $v$, $b$ and $u$ are
+  consistent. The learner checks read $h$ and $r$ as entering the remainder only multiplied by
+  the outcome regression's error, from this theorem.
 - Tchetgen Tchetgen & Shpitser (2012), [*Semiparametric theory for causal mediation analysis:
   efficiency bounds, multiple robustness and sensitivity analysis*](https://doi.org/10.1214/12-AOS990),
   *Annals of Statistics* 40(3):1816–1845, DOI 10.1214/12-AOS990. Read first-hand in the published
@@ -2994,8 +3063,12 @@ support a shipped claim. Each item states the remaining source work.
 - Rytgaard, Eriksson & van der Laan (2023), [*Estimation of time-specific intervention effects on
   continuously distributed time-to-event outcomes by targeted maximum likelihood
   estimation*](https://doi.org/10.1111/biom.13856), *Biometrics* 79(4):3038–3049, DOI
-  10.1111/biom.13856. This is the construction the `concrete` package implements. Cited by roadmap
-  item X6.
+  10.1111/biom.13856. This is the construction the `concrete` package implements. Read
+  first-hand with its Supporting Information for X130 Part D: the remainder is zero when the
+  propensity and censoring survival are correct on $(0, \tau)$ or every cause-specific hazard is
+  (p. 3045), and by Lemma 1 (p. 3045) and bound (VI.16) of the supplement (p. 31) it is
+  $o_P(n^{-1/2})$ when $G = S^c(t-)\pi$ and each hazard converge faster than $n^{-1/4}$, so the
+  propensity enters only multiplied by the hazards' errors. Cited by roadmap items X6 and X130.
 - Hejazi, van der Laan, Janes, Gilbert & Benkeser (2021), [*Efficient nonparametric inference on
   the effects of stochastic interventions under two-phase sampling, with applications to vaccine
   efficacy trials*](https://doi.org/10.1111/biom.13375), *Biometrics* 77(4):1241–1253, DOI
@@ -3093,8 +3166,12 @@ not a shipped claim.
   no difference of substance. Theorem 2.1 identifies the incremental (IPSI) mediation effects under
   Assumptions A2 to A6, Section 2.3, with A3 the mediator positivity. Theorem 3.1 with Lemma 3.4
   gives the efficient influence function of a binary treatment, and Theorems 4.1 and 4.2 the
-  one-step and TMLE under conditions C1, C2 and C4. The g-tilt covariates of supplement S4 leave
-  out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
+  one-step and TMLE under conditions C1, C2 and C4. As printed, C2 omits the product of the $g$
+  and $q$ errors (in `cleverly`'s letters) and C4 is identically zero; the
+  [mediation page](technical-reference/mediation.md#robustness-and-rate-conditions) adds the
+  product and states $\lVert \hat g - g \rVert^2 = o_P(n^{-1/2})$ as a sufficient condition in
+  place of C4, a derivation checked by enumeration (X130 Part D). The g-tilt covariates of
+  supplement S4 leave out the $g$ score of $\theta_{1,0}$. Its sign, natural course minus intervention, is the negative
   of the one `cleverly` uses for its incremental effects. Cited by roadmap item
   [X5](roadmap.md#x5-natural-and-interventional-mediation-effects), which holds the unshipped
   incremental effects.

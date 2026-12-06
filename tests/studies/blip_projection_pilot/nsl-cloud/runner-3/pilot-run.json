@@ -1,0 +1,32 @@
+{
+ "stage": "pilot",
+ "scenes": [
+  "n_sl"
+ ],
+ "keys": 133,
+ "replicates": [
+  267,
+  400
+ ],
+ "failed_keys": 0,
+ "jobs": 4,
+ "seconds": 2.1,
+ "stops": {
+  "rows": 5,
+  "of": 37,
+  "paired_replicates": 133,
+  "c_hat": 0.45551979003752996,
+  "c_hat_lower": 0.26988909131268085,
+  "max_c_j": 0.7616391575206515,
+  "pooled_stop": false,
+  "row_stop": false,
+  "partial": true,
+  "family_pass": {
+   "calibration_and_joint": 0.0
+  }
+ },
+ "head": "e4f05a6559c428bbeaf93944e96613a8411b7473",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

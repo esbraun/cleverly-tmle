@@ -1,0 +1,117 @@
+{
+ "stage": "extpilot",
+ "scene": "q_cf",
+ "n": 16000,
+ "parts": {
+  "q16xa": {
+   "stage": "extpilot",
+   "scenes": [
+    "q_cf"
+   ],
+   "keys": 710,
+   "replicates": [
+    0,
+    710
+   ],
+   "failed_keys": 0,
+   "jobs": 2,
+   "seconds": 904.5,
+   "stops": {
+    "rows": 7,
+    "of": 37,
+    "paired_replicates": 710,
+    "c_hat": 0.5500266767954541,
+    "c_hat_lower": 0.4580262081467657,
+    "max_c_j": 0.6492796417814808,
+    "pooled_stop": false,
+    "row_stop": false,
+    "partial": true,
+    "family_pass": {
+     "calibration_and_joint": 0.20573187768377643
+    }
+   },
+   "head": "1e329baef0e553109c8085df4f32f9cf5f0c229a",
+   "python": "3.13.14",
+   "n_learners": "study_super_learner",
+   "learned_folds": 5
+  },
+  "q16xb": {
+   "stage": "extpilot",
+   "scenes": [
+    "q_cf"
+   ],
+   "keys": 1000,
+   "replicates": [
+    1000,
+    2000
+   ],
+   "failed_keys": 0,
+   "jobs": 2,
+   "seconds": 3329.7,
+   "stops": {
+    "rows": 7,
+    "of": 37,
+    "paired_replicates": 1000,
+    "c_hat": 0.48265358433899225,
+    "c_hat_lower": 0.42454655006229824,
+    "max_c_j": 0.5354792848937657,
+    "pooled_stop": false,
+    "row_stop": false,
+    "partial": true,
+    "family_pass": {
+     "calibration_and_joint": 0.05031597657795038
+    }
+   },
+   "head": "1e329baef0e553109c8085df4f32f9cf5f0c229a",
+   "python": "3.13.14",
+   "n_learners": "study_super_learner",
+   "learned_folds": 5
+  },
+  "q16xc": {
+   "stage": "extpilot",
+   "scenes": [
+    "q_cf"
+   ],
+   "keys": 290,
+   "replicates": [
+    710,
+    1000
+   ],
+   "failed_keys": 0,
+   "jobs": 2,
+   "seconds": 934.3,
+   "stops": {
+    "rows": 7,
+    "of": 37,
+    "paired_replicates": 290,
+    "c_hat": 0.4844252500518278,
+    "c_hat_lower": 0.36305886174953456,
+    "max_c_j": 0.6165112938327942,
+    "pooled_stop": false,
+    "row_stop": false,
+    "partial": true,
+    "family_pass": {
+     "calibration_and_joint": 0.0015060461446612342
+    }
+   },
+   "head": "1e329baef0e553109c8085df4f32f9cf5f0c229a",
+   "python": "3.13.14",
+   "n_learners": "study_super_learner",
+   "learned_folds": 5
+  }
+ },
+ "stops": {
+  "rows": 7,
+  "of": 37,
+  "paired_replicates": 2000,
+  "c_hat": 0.5099083367516475,
+  "c_hat_lower": 0.4608354697526016,
+  "max_c_j": 0.5614652371663579,
+  "pooled_stop": false,
+  "row_stop": false,
+  "partial": true,
+  "family_pass": {
+   "calibration_and_joint": 0.6887131281871017
+  }
+ }
+}

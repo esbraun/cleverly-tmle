@@ -52,6 +52,13 @@ runs without PyTorch, so those tests skip there (`tests/unit/_torch_support.py`)
 locally after installing the CPU wheel:
 `CLEVERLY_REQUIRE_TORCH=1 pytest -q -n auto --dist loadgroup -m torch`.
 
+The `study` marker works the same way for study-only tooling: the CatBoost member of study
+blip-projection's Super Learner, from the `study` extra, which is not in `dev`. Those tests skip
+without it (`tests/unit/_study_support.py`), and the `study-tests` CI job installs the extra and
+runs `pytest -m study` with `CLEVERLY_REQUIRE_STUDY=1`. Run the tier locally after
+`uv sync --extra dev --extra study`:
+`CLEVERLY_REQUIRE_STUDY=1 pytest -q -n auto --dist loadgroup -m study`.
+
 ## Studies verified on a subset
 
 Some studies' property checks are too large for the fast tier to run on every cell. The declared
@@ -118,7 +125,7 @@ the modules of the `once` tier.
 
 | tier | what it checks | where it runs |
 | --- | --- | --- |
-| `every` | the library's behavior, which can differ between Python versions | 3.11, 3.12 and 3.13 |
+| `every` | the library's behavior, which can differ between Python versions | 3.11 and 3.13 on a pull request, and 3.12 as well on every push to `main` |
 | `once` | committed study artifacts and their recomputed verdicts, study declarations, documents | 3.13, the default interpreter, with the locked versions |
 
 A new module that imports study code (`tests.studies` or `tests.canonical`) must join a list in

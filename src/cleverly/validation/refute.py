@@ -69,6 +69,14 @@ The tests, and what a reading means:
     longitudinal panel the plasmode draws the whole history from frozen node models, and its
     truth is the sequential g-formula of that law.
 
+``reassignment``
+    Keep every row, its covariates and its outcome; draw a new binary treatment from a
+    propensity model selected by out-of-fold log loss on the real treatment, and impute the
+    other arm's outcome by a reference effect, so the truth of each arm target is an exact
+    finite sum.  The bias, standard-error ratio and coverage read against bands widened by the
+    variance between samples that draws on one sample withhold.  It reports a confident fail
+    or nothing, never a pass (roadmap X130, Part A3).
+
 ``bootstrap_stability``
     Refit on bootstrap samples with no added noise.  Each copy of a unit keeps the unit's
     original fold and every refit reuses the original fit's seeds, so the shift of the mean
@@ -131,6 +139,7 @@ from ._readings import (
     placebo_reading,
     subset_reading,
 )
+from ._reassignment import ReassignmentLaw
 from ._refute_checkpoint import (
     CHECKPOINTED_TESTS,
     CheckpointSession,
@@ -440,6 +449,10 @@ class EmpiricalRefitRecord:
         inference it is that diagnostic, and not a standard error.
     family : str
         Outcome family supplied by the refitted result.
+    nuisance : numpy.ndarray or None
+        What a test reads off the refit beside its estimate: for ``reassignment``, the
+        refit's clipped propensity and initial outcome fits as a ``(3, n)`` array. ``None``
+        for every other test, and once the test has averaged it.
     """
 
     replicate: int
@@ -448,6 +461,7 @@ class EmpiricalRefitRecord:
     estimate: float
     std_error: float
     family: str
+    nuisance: np.ndarray | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -543,6 +557,11 @@ class RefutationTest:
         Why a test that a study covers for this kind of fit gives no pass or fail on this
         report, as a clause in plain words. Empty when it gives one, or when no study
         covers it.
+    fail_only : bool
+        Whether the test reports a confident fail and never a pass (``reassignment``, X130
+        plan A3 section 2.4). Its :attr:`passed` is ``False`` or ``None``, and ``None``
+        then means that no reading is confidently outside its band, not that the test is a
+        description.
     """
 
     name: str
@@ -575,12 +594,17 @@ class RefutationTest:
     conditions: tuple[str, ...] = ()
     evidence: str = ""
     withheld: str = ""
+    fail_only: bool = False
 
     @property
     def verdict(self) -> str:
-        """Return ``"passed"``, ``"failed"`` or ``"descriptive"``."""
+        """Return ``"passed"``, ``"failed"``, ``"no_confident_fail"`` or ``"descriptive"``.
+
+        ``"no_confident_fail"`` is a fail-only test (:attr:`fail_only`) whose readings
+        showed no confident fail. It is not a pass.
+        """
         if self.passed is None:
-            return "descriptive"
+            return "no_confident_fail" if self.fail_only else "descriptive"
         return "passed" if self.passed else "failed"
 
     @property
@@ -736,8 +760,8 @@ class RefutationResult:
         -------
         bool or None
             ``False`` when any test failed. ``None`` when no test failed and at least one is
-            descriptive, because a descriptive test states no verdict. ``True`` when every
-            test passed.
+            descriptive, because a descriptive test states no verdict, or is a fail-only
+            test, which never vouches. ``True`` when every test passed.
         """
         if any(test.passed is False for test in self.tests):
             return False
@@ -747,6 +771,13 @@ class RefutationResult:
 
     def __bool__(self) -> bool:
         verdict = self.passed
+        if verdict is None and any(test.fail_only and test.passed is None for test in self.tests):
+            names = ", ".join(dict.fromkeys(test.name for test in self.tests if test.fail_only))
+            raise TypeError(
+                f"this report holds a fail-only check ({names}), which never reports a pass, "
+                "so its truth value is undefined; read report.passed is False for a confident "
+                "fail, and each test's verdict"
+            )
         if verdict is None:
             raise TypeError(
                 "this refutation report has a descriptive test, so its truth value is "
@@ -859,6 +890,7 @@ _KNOWN_TESTS = (
     "bootstrap_stability",
     "plasmode",
     "future_treatment",
+    "reassignment",
 )
 #: The negative-control outcome forms: ``None`` for an outcome measured after treatment, and
 #: ``"pre_treatment"`` for one measured before the first treatment (X82 plan 5.7.1).
@@ -881,6 +913,7 @@ _CHILD_SEED_TAGS = {
     "random_common_cause": 3,
     "plasmode": 4,
     "sample": 5,
+    "reassignment": 6,
 }
 _ADDITIVE_MEAN_CONTRASTS = {"ate", "att", "atc"}
 
@@ -1076,6 +1109,8 @@ class _RefuteRequest:
         The inclusion rule of a sampled refutation, or ``None`` for the fit's own unit.
     subset_ladder : bool
         Whether ``subset_fraction`` was given as a tuple, a ladder of fractions.
+    reassignment : ReassignmentLaw or None
+        The law of the ``reassignment`` test, or ``None`` for the default law.
     placebo_bands : dict
         Holds the band-rank draw of the fit once the placebo rule has built it, under the key
         ``"bands"``, so :func:`refute` does not build it twice. Not part of the request's value.
@@ -1099,6 +1134,7 @@ class _RefuteRequest:
     sample_limit: int | None = None
     sampling: str | None = None
     subset_ladder: bool = False
+    reassignment: Any = None
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @property
@@ -1154,16 +1190,32 @@ def _invalid(text: str) -> Refusal:
 
 
 def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse the subset ladder (a tuple ``subset_fraction``) on a family X130 does not reach yet.
+    """Refuse a learner tool of X130 that this fit does not reach yet.
 
-    The rule runs before every family's own rules, so a non-TMLE fit meets the redirect to
-    its TMLE counterpart and a later-part family meets its X130 part, not another rule's text.
+    The tools are the ``reassignment`` test and the subset ladder (a tuple
+    ``subset_fraction``). The rule runs before every family's own rules, so a non-TMLE fit
+    meets the redirect to its TMLE counterpart and a later-part family meets its X130 part,
+    not another rule's text.
     """
     if request.subset_ladder and "subset" in request.tests:
-        from ._learner_refusals import learner_tools_refusal
+        from ._learner_refusals import family_ladder_refusal, learner_tools_refusal
 
-        return learner_tools_refusal(result, "the subset ladder (a tuple subset_fraction)")
-    return None
+        refusal = learner_tools_refusal(
+            result, "the subset ladder (a tuple subset_fraction)"
+        ) or family_ladder_refusal(result)
+        if refusal is not None:
+            return refusal
+    if "reassignment" not in request.tests:
+        return None
+    from ._reassignment import reassignment_refusal
+
+    return reassignment_refusal(
+        result,
+        request.estimand,
+        request.reassignment,
+        int(request.generated_draws),
+        request.outcome_bands,
+    )
 
 
 def _refuse_missing_estimator(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -2092,6 +2144,7 @@ def refute_refusal(
     sample_limit: int | None = None,
     sampling: str | None = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
+    reassignment: Any = None,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
 
@@ -2147,6 +2200,8 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         The inclusion rule of a sampled refutation.
     subset_fraction : float or tuple of float
         The subset test's fraction, or a ladder of fractions.
+    reassignment : ReassignmentLaw or None
+        The law of the ``reassignment`` test.
 
     Returns
     -------
@@ -2191,6 +2246,7 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
+        reassignment=reassignment,
     )
     if is_continuous_survival(result):
         from ._continuous_survival_refute import continuous_survival_rules
@@ -3576,6 +3632,7 @@ def _run_empirical_refits(
     refit_estimator: Callable[[int], Any] | None = None,
     session: CheckpointSession | None = None,
     test: str = "",
+    collect: Callable[[Any], np.ndarray] | None = None,
 ) -> tuple[tuple[EmpiricalRefitRecord, ...], tuple[ReplicationFailure, ...]]:
     """Run, validate, and retain empirical refits through one failure contract.
 
@@ -3610,6 +3667,9 @@ def _run_empirical_refits(
         and never refit; a missing one runs and is stored once it finishes.
     test : str
         The test's name, under which the session stores its draws.
+    collect : callable or None
+        Reads an array off each successful refit into its record's ``nuisance``, so a test
+        can read the refit's nuisance fits beside its estimate.
 
     Returns
     -------
@@ -3637,6 +3697,7 @@ def _run_empirical_refits(
                 retain_preparation_failures=retain_preparation_failures,
                 refit_options=refit_options,
                 refit_estimator=refit_estimator,
+                collect=collect,
             )
             if session is not None:
                 session.save(test, replicate, outcome)
@@ -3667,6 +3728,7 @@ def _empirical_draw(
     retain_preparation_failures: bool,
     refit_options: Callable[[int], dict[str, Any]] | None,
     refit_estimator: Callable[[int], Any] | None,
+    collect: Callable[[Any], np.ndarray] | None = None,
 ) -> EmpiricalRefitRecord | ReplicationFailure:
     """Run one draw of :func:`_run_empirical_refits`: its record, or its retained failure.
 
@@ -3690,6 +3752,8 @@ def _empirical_draw(
         Extra keyword arguments of the refit.
     refit_estimator : callable or None
         The estimator that refits the draw.
+    collect : callable or None
+        Reads the record's ``nuisance`` off the refit.
 
     Returns
     -------
@@ -3746,6 +3810,7 @@ def _empirical_draw(
         estimate=float(estimate.psi),
         std_error=float(estimate.plugin_std_error),
         family=fitted_family,
+        nuisance=None if collect is None else np.asarray(collect(refitted), dtype=float),
     )
 
 
@@ -4986,8 +5051,8 @@ _LADDER_SENTENCE = (
 #: What a ladder's record says, in plain words for a printed summary.
 _LADDER_PLAIN = (
     "This check is a reading, not a pass or fail: at 120 refits per share a sound standard "
-    "error was flagged in 43% to 50% of data sets in a pre-study measurement, so a flag is a "
-    "reason to look further."
+    "error was flagged at the 0.7 share in 12% to 50% of data sets across the package's "
+    "studies, depending on the law and the learners, so a flag is a reason to look further."
 )
 
 #: Why a ladder's record states no verdict.
@@ -5742,6 +5807,7 @@ def _refute_preflight(
     sample_limit: int | None = None,
     sampling: str | None = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
+    reassignment: Any = None,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
 
@@ -5795,6 +5861,7 @@ def _refute_preflight(
         sample_limit=None if sample_limit is None else int(sample_limit),
         sampling=sampling,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
+        reassignment=reassignment,
     )
     if is_continuous_survival(result):
         # A continuous-time fit has its own request rules, which never read ``result.data``
@@ -5858,7 +5925,7 @@ def stored_draws(
     root_seed : int
         The call's root seed.
     process : Any
-        A generated test's process.
+        A generated test's process, or the law of ``reassignment``.
     bands : Any
         A generated test's bands.
     declaration : Any
@@ -5873,6 +5940,12 @@ def stored_draws(
     """
     if name in _GENERATED_TESTS:
         parts = _generated_parts(n_replicates, process, bands)
+        draws = tuple(enumerate(_generated_child_seeds(root_seed, name, n_replicates)))
+    elif name == "reassignment":
+        from ._reassignment_test import reassignment_parts
+
+        # ``process`` carries the reassignment law.
+        parts = reassignment_parts(n_replicates, process, bands)
         draws = tuple(enumerate(_generated_child_seeds(root_seed, name, n_replicates)))
     else:
         measurement = name == "bootstrap_measurement_error"
@@ -6009,6 +6082,7 @@ def refute(
     outcome_bands: EquivalenceBands = EquivalenceBands(),
     bootstrap_measurement_error: BootstrapMeasurementError | None = None,
     measurement_error_rule: EmpiricalInclusionRule = EmpiricalInclusionRule(),
+    reassignment: ReassignmentLaw | None = None,
     sample_limit: int | None = None,
     sampling: Literal["units", "clusters"] | None = None,
     random_state: int | None = None,
@@ -6043,10 +6117,17 @@ def refute(
         and ``random_common_cause`` and ``subset`` on any estimate, each refitting the
         estimator the result stores; its readings are descriptive, and it refuses every other
         test before any refit.
+        ``reassignment`` (opt-in, TMLE point fits with a binary treatment) keeps your rows and
+        outcomes, draws a new treatment from a propensity model fitted to yours, imputes the
+        other arm's outcome by a reference effect, refits your pipeline on every draw, and
+        reads the bias, the standard-error ratio and the coverage against the exact truth. It
+        reports a confident fail or nothing: its ``passed`` is ``False`` or ``None``, never
+        ``True``.
     n_replicates : int or None
         Replicates per randomized test. ``None`` uses 20 for ``placebo``, ``subset`` and
         ``random_common_cause`` (``t`` with 19 degrees of freedom for the placebo), 100 for
-        ``bootstrap_measurement_error``, and 400 for each generated-outcome test. Any check
+        ``bootstrap_measurement_error``, and 400 for each generated-outcome test and for
+        ``reassignment``. Any check
         that needs more than 20 refits is opt-in. The generated-outcome readings print at
         ``L1`` below 400 draws, and a budget below ten is refused before any refit.
     subset_fraction : float or tuple of float
@@ -6119,6 +6200,9 @@ def refute(
     measurement_error_rule : EmpiricalInclusionRule
         Recorded rule that compares the original estimate with measurement-error refits.
         It supplies the tail probability the report prints, and no verdict.
+    reassignment : ReassignmentLaw or None
+        How the ``reassignment`` test builds its law: the propensity library it selects
+        from, the folds, and the imputed effect. ``None`` is ``ReassignmentLaw()``.
     sample_limit : int or None
         The most independent units the refutation reads. ``None`` refutes the full data. With
         fewer units than the fit holds, the call draws a simple random sample of
@@ -6144,14 +6228,15 @@ def refute(
         depend on whether ``tests`` holds ``"placebo"``.
     checkpoint : RefutationCheckpoint or None
         Directory that keeps each finished draw of ``dummy_outcome``, ``simulated_outcome``,
-        ``plasmode``, ``bootstrap_stability`` and ``bootstrap_measurement_error``. Run the
+        ``plasmode``, ``reassignment``, ``bootstrap_stability`` and
+        ``bootstrap_measurement_error``. Run the
         same call again with it and the stored draws are loaded rather than refitted, so an
         interrupted call resumes and returns the report an uninterrupted call returns. The
         other tests are not stored. :class:`RefutationCheckpoint` says what the directory
         records and when it refuses. A sampled call records its sample, so its directory never
         serves a call on the full data or on another sample.
     progress : callable or None
-        Called after every draw of those five tests with a :class:`RefutationProgress`. An
+        Called after every draw of those six tests with a :class:`RefutationProgress`. An
         exception it raises stops the call; the draws already stored stay.
 
     Returns
@@ -6195,6 +6280,7 @@ def refute(
         sample_limit=sample_limit,
         sampling=sampling,
         subset_fraction=subset_fraction,
+        reassignment=reassignment,
     )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
@@ -6568,7 +6654,7 @@ def _refute_fit(
     for name in requested:
         if n_replicates is not None:
             replicate_count = n_replicates
-        elif name in _GENERATED_TESTS:
+        elif name in _GENERATED_TESTS or name == "reassignment":
             replicate_count = DEFAULT_OUTCOME_REPLICATES
         elif name in ("bootstrap_measurement_error", "bootstrap_stability"):
             replicate_count = _DEFAULT_MEASUREMENT_REPLICATES
@@ -6966,6 +7052,22 @@ def _refute_fit(
                     fit=fit,
                     target=contrasts[name],
                     session=session,
+                )
+            )
+        elif name == "reassignment":
+            from ._reassignment_test import reassignment_test
+
+            outcomes.append(
+                reassignment_test(
+                    result,
+                    estimand=estimand,
+                    original=original,
+                    law=request.reassignment,
+                    bands=outcome_bands,
+                    n_replicates=replicate_count,
+                    root_seed=seed,
+                    session=session,
+                    fit=fit,
                 )
             )
         elif name == "bootstrap_stability":

@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cleverly.data import CausalData
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence.inference import (
     Interval,
@@ -117,11 +118,11 @@ def power_cell_pass_probability(
     is at least :data:`MINIMUM_POWER`.  At a true rejection probability ``power`` over
     ``replicates`` replications this is a binomial tail.
     """
-    from scipy.stats import beta, binom
+    from scipy.stats import binom
 
     successes = np.arange(1, replicates + 1)
     tail = (1.0 - confidence_level) / 2.0
-    lower = beta.ppf(tail, successes, replicates - successes + 1)
+    lower = beta_quantile(tail, successes, replicates - successes + 1)
     passing = successes[lower >= MINIMUM_POWER]
     if passing.size == 0:
         return 0.0
@@ -286,6 +287,68 @@ def bias_role_verdicts(summary: pd.DataFrame, *, families: Sequence[str]) -> Non
         unknown = member & ~summary["role"].isin(("positive", "control"))
         if unknown.any():
             raise ValueError(f"{family} cells need a positive or control role")
+
+
+def signed_bias_verdicts(
+    summary: pd.DataFrame, *, families: Sequence[str], side: Callable[[str, str], int]
+) -> None:
+    """:func:`bias_role_verdicts`, with each control read on its declared side.
+
+    A control passes only when its 99% bias interval lies wholly beyond the margin in the
+    direction ``side(family, cell)`` gives (``+1`` or ``-1``, the sign of its predicted limit):
+    a control beyond the margin on the other side is a sign or mask defect to diagnose, not a
+    detected failure.  A module that calls this declares :func:`signed_bias_rule` with the same
+    families and side in its ``PROPERTY_RULES``.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        The summary, whose ``passed`` column is written in place.
+    families : sequence of str
+        The bias families.
+    side : Callable
+        The declared side of a control row, from its family and cell.
+    """
+    bias_role_verdicts(summary, families=families)
+    for family in families:
+        control = (summary["property"] == family) & (summary["role"] == "control")
+        for index in summary.index[control]:
+            row = summary.loc[index]
+            if side(family, str(row["cell"])) > 0:
+                beyond = row["bias_ci_lower"] > row["bias_margin"]
+            else:
+                beyond = row["bias_ci_upper"] < -row["bias_margin"]
+            summary.loc[index, "passed"] = bool(row["passed"]) and bool(beyond)
+
+
+def signed_bias_rule(family: str, side: Callable[[str, str], int]) -> pf.FamilyRule:
+    """The rule of :func:`signed_bias_verdicts` for one family.
+
+    Parameters
+    ----------
+    family : str
+        A family the module passes to :func:`signed_bias_verdicts`.
+    side : Callable
+        The same declared side.
+
+    Returns
+    -------
+    FamilyRule
+        The rule.
+    """
+    return pf.FamilyRule(
+        families=frozenset({family}),
+        shared="signed_bias_verdicts",
+        clauses=(
+            pf.bias_clause("bias equivalent", kind="equivalent", applies=pf.roles("positive")),
+            pf.bias_clause(
+                "bias discriminated on the declared side",
+                kind="beyond",
+                applies=pf.roles("control"),
+                side=lambda ctx, row: side(family, str(row["cell"])),
+            ),
+        ),
+    )
 
 
 def bias_role_rule(families: Sequence[str]) -> pf.FamilyRule:
@@ -2464,6 +2527,7 @@ def few_cluster_reference_verdicts(
     groups: Sequence[Sequence[str]],
     *,
     shown_only: bool = False,
+    truth_varies: bool = False,
 ) -> None:
     """The positive, control and reported rules of every ``few_cluster_reference`` cell.
 
@@ -2505,6 +2569,9 @@ def few_cluster_reference_verdicts(
         control with its positive arm.
     shown_only : bool, default False
         Read the SE ratios on the shown draws, as above.
+    truth_varies : bool, default False
+        Read the SE ratio's spread off the errors against each draw's truth (X54 plan 5.7), as
+        :func:`few_cluster_rule` does with the same keyword.
     """
     margins = record.margins
     family = summary["property"] == FEW_CLUSTER_FAMILY
@@ -2535,7 +2602,7 @@ def few_cluster_reference_verdicts(
             replicates=margins.bootstrap_replicates,
             confidence_level=margins.confidence_level,
             seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
-            truth_varies=False,
+            truth_varies=truth_varies,
         )
         summary.loc[index, "se_ratio_ci_lower"] = ratio.low
         summary.loc[index, "se_ratio_ci_upper"] = ratio.high
@@ -3247,8 +3314,12 @@ def _paired_rules() -> tuple[pf.FamilyRule, ...]:
     )
 
 
-def few_cluster_rule(*, shown_only: bool = False) -> pf.FamilyRule:
+def few_cluster_rule(*, shown_only: bool = False, truth_varies: bool = False) -> pf.FamilyRule:
     """The ``few_cluster_reference`` rule; ``shown_only`` is the floor studies' form.
+
+    ``truth_varies`` reads the positive's SE-ratio spread off errors against each draw's truth,
+    the spread its standard error estimates when the target varies by draw (a learned rule's
+    value; X54 plan 5.7). At a fixed truth the two readings are equal.
 
     With ``shown_only`` the two SE-ratio clauses' worst cases read what the verdict reads
     (``few_cluster_reference_verdicts(..., shown_only=True)``): the lost count comes from the
@@ -3278,7 +3349,7 @@ def few_cluster_rule(*, shown_only: bool = False) -> pf.FamilyRule:
                 judge=pf.ceiling_judge(lambda ctx: ctx.margins.se_ratio_sanity[1]),
                 seed=_cell_seed(FEW_CLUSTER_FAMILY),
                 applies=pf.roles("control"),
-                truth_varies=lambda ctx: False,
+                truth_varies=lambda ctx: truth_varies,
                 shown_only=shown_only,
             ),
         ),

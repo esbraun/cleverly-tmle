@@ -8,10 +8,13 @@ law and not a limit of the method. The
 [modified treatment policies at a node](../longitudinal-tmle.md#modified-treatment-policies-at-a-node)
 section states the estimator and its conditions.
 
-The evidence label is **Python property evidence, with comparator runs pending**. The study
-declares R `lmtp` 1.5.4 as its comparator. Its runs have not registered, so this page publishes no
-paired verdict. [Comparator runs pending](../../development/method-benchmarking.md#comparator-runs-pending)
-states the rule. The publication policy is `reporting`, and every gated cell passes.
+The study record sets `reference="lmtp"`, so the page publishes a paired row for each estimand.
+The publication policy is `reporting`, and every gated cell passes.
+
+| part | what it is | status |
+| --- | --- | --- |
+| Python property evidence | the primary truth rows, interval calibration with two controls, two necessity pairs and the exact-law witnesses | the tables below give the verdicts. It decides whether the method ships |
+| `lmtp` comparator runs | the pinned `lmtp` 1.5.4 fits the same samples on `cleverly`'s joint ratio, run reference-only on the committed subject rows | 6 of 6 exactness witnesses pass the 1e-6 gate |
 
 ## What was compared
 
@@ -76,24 +79,43 @@ trained on the units that stayed. Each moves the exact witness.
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.0014 to 0.0013 | 0.9410 | 1.0078 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | R `lmtp` | -0.0014 to 0.0013 | 0.9410 | 1.0078 | pass |
 | 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.000564 to 0.0010 | 0.9520 | 1.0132 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | R `lmtp` | -0.000564 to 0.0010 | 0.9520 | 1.0132 | pass |
 | 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.0015 to 0.0019 | 0.9490 | 0.9935 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | R `lmtp` | -0.0015 to 0.0019 | 0.9490 | 0.9935 | pass |
 | 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.0014 to 0.0013 | 0.9460 | 1.0081 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | R `lmtp` | -0.0014 to 0.0013 | 0.9460 | 1.0081 | pass |
 | 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.000564 to 0.0010 | 0.9520 | 1.0132 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | R `lmtp` | -0.000564 to 0.0010 | 0.9520 | 1.0132 | pass |
 | 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | `cleverly` LTMLE and SDR under a continuous-treatment modified policy with censoring | -0.0015 to 0.0019 | 0.9520 | 0.9937 | pass |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | R `lmtp` | -0.0015 to 0.0019 | 0.9530 | 0.9937 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
 
-**Python property evidence, with comparator runs pending.** This section holds no paired table,
-because the comparator study has not run. `equivalence.csv` records no row.
+Every scenario is an exactness witness. Each of the 6 estimands pairs 1,000 fits with `lmtp`, run
+reference-only on the committed subject rows. The largest gap is 2.3e-09 in the estimate and
+1.4e-11 in the standard error, against a gate of 1e-6 (`parity.csv`). The study fails a witness
+above the gate.
 
-The declared `lmtp` runs read the per-node joint ratio that `cleverly` computed, written beside
-each sample as `ratio__<plan>__<node>`, together with the censoring columns. They are exactness
-witnesses of the recursion given that ratio. Because `lmtp` would read `cleverly`'s own joint
-ratio, the paired rows cannot catch a wrong retention model. The necessity pairs and the exact-law
-witnesses carry that claim. A missing comparator blocks no method
-([Theory and comparators](../../architecture-invariants.md#theory-and-comparators)).
+The `lmtp` runs read the per-node joint ratio that `cleverly` computed, written beside each
+sample as `ratio__<plan>__<node>`, together with the censoring columns. Because `lmtp` reads
+`cleverly`'s own joint ratio, the paired rows check the recursion given that ratio and cannot
+catch a wrong retention model. The necessity pairs and the exact-law witnesses carry that claim.
+
+<!-- generated: agreement -->
+Comparator-backed: a paired comparison with `lmtp` on the same samples. Each row reports estimate equivalence within the declared margin, the RMSE ratio and the coverage difference, and names its comparison kind.
+
+| law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | -2.310e-10 | 9.144e-08 | 1.0000 | 0 | matching implementation | 2.380e-09 vs 0.0500 | equivalent |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | 3.085e-10 | 2.110e-07 | 1.0000 | 0 | matching implementation | 4.093e-09 vs 0.0500 | equivalent |
+| 3-node pricing law with engagement feedback and informative dropout after each price, LTMLE | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | 7.753e-11 | 2.461e-08 | 1.0000 | 0 | matching implementation | 8.074e-10 vs 0.0500 | equivalent |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ate_regimen[price_up vs natural_prices]` | difference in mean outcome between the plans "multiply each price by 1.12, holding a price within 12% of the support's upper end" against "leave every observed price unchanged" | -2.596e-14 | 1.026e-11 | 1.0000 | 0 | matching implementation | 4.204e-12 vs 0.0500 | equivalent |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[natural_prices]` | mean outcome under the plan leave every observed price unchanged | -1.032e-15 | 7.057e-13 | 1.0000 | 0 | matching implementation | 2.438e-13 vs 0.0500 | equivalent |
+| 3-node pricing law with engagement feedback and informative dropout after each price, SDR | `ey_regimen[price_up]` | mean outcome under the plan multiply each price by 1.12, holding a price within 12% of the support's upper end | -2.701e-14 | 8.562e-12 | 1.0000 | -0.0010 | matching implementation | 1.773e-12 vs 0.0500 | equivalent |
+<!-- /generated -->
 
 ## Theory properties
 
@@ -140,8 +162,10 @@ the committed results and checked at the precision printed.
 | --- | --- | --- |
 | `replicates` | 1000 | primary replications |
 | `n` | 2400 | observations per primary replication |
-| `independent_tests_passed` | 6 | truth tests passing |
-| `independent_tests_total` | 6 | truth tests reported |
+| `independent_tests_passed` | 12 | truth tests passing |
+| `independent_tests_total` | 12 | truth tests reported |
+| `paired_tests_passed` | 6 | paired comparisons passing |
+| `paired_tests_total` | 6 | paired comparisons reported |
 | `property_cells_passed` | 10 | property cells passing |
 | `property_cells_total` | 10 | property cells reported |
 | `max_standardized_bias` | 0.0238 | largest primary standardized bias |
@@ -160,10 +184,10 @@ the committed results and checked at the precision printed.
 | `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound |
 | `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound |
 | `margin:type_i_ceiling` | 0.1000 | type-I upper bound |
-| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. No cell of this study reads it until the comparator runs register |
-| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. No cell of this study reads it until the comparator runs register |
+| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs |
+| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound |
+| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound |
 | `margin:minimum_power` | 0.8000 | power lower bound |
 | `margin:root_n_slope` | -0.5000 | expected root-n slope |
 | `margin:root_n_slope_lower` | -0.6250 | root-n slope lower bound |
@@ -172,6 +196,8 @@ the committed results and checked at the precision printed.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
 | `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of replications a cell of R `lmtp` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 10 | the same bound, in primary replications |
 
 ## Limits
 
@@ -182,9 +208,9 @@ the committed results and checked at the precision printed.
 | three nodes, cross-fitted, classifier ratio route, end-of-study binary outcome | in-sample fits, the density route, two or five nodes, a continuous outcome, survival outcomes and pooled censoring with a continuous policy stay experimental |
 | one plan, a 12% multiplicative increase in the treatment that binds at the upper end of the support | other policy shapes rest on the complete-data studies and the exact-law witnesses |
 | per-node retention of at least 0.58, about 14% censored by the third node | heavier dropout raises the tail size of the weights, and the study does not measure it |
-| the `lmtp` comparison is pending, and would read `cleverly`'s own joint ratio | the paired rows would check the recursion given the ratio, not the retention model |
+| the `lmtp` comparison reads `cleverly`'s own joint ratio | the paired rows check the recursion given the ratio, not the retention model |
 
 ## Reproduction
 
-`tests/canonical/mtp_pricing_censored/regenerate.py` regenerates the study. It runs no reference
-process while the comparator is pending.
+`tests/canonical/mtp_pricing_censored/regenerate.py` regenerates the study. With
+`--reference-only` it reruns only the `lmtp` side on the committed subject rows.

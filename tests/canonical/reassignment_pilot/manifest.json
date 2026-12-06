@@ -1,0 +1,25 @@
+{
+ "command": "python -m tests.studies.reassignment_pilot <results-combined>",
+ "pilot_commit": "d816db67ae61bc3ecfbf85ee02c0cebed5d130a1",
+ "sha256": {
+  "gates.json": "0db76895673ea27c6c738897cc6167b3046b1240487b695155f94380b3c89235",
+  "samples.csv": "cbf94a88e183e981ed04edfeb0d9ced834f943642ec8939ad7fefdb8d97a959a",
+  "witnesses.json": "1dee7afbf44a1096242764593b5ff3f664a779825dca28b1c5866e913b45c0ae"
+ },
+ "source_sha256": {
+  "pilot/B-P-mis-main.jsonl": "0b7ef7fe97fd9fab3644f9ecaef9b10d11030d3237c167f28a65384dd948d398",
+  "pilot/B-P-mis.jsonl": "9698618f5945fd42054bc075f3c1c997e0174d4546c7293c42cf81cb5d60b9e8",
+  "pilot/B-P-ok3.jsonl": "f2dd30b8b47ec1affbe6ce9c6f9ead054ea29bb9308c20c5770ab646bff7627f",
+  "pilot/B-P-ok4.jsonl": "bcdb2d7564e9ec04a24633db12f80ae5d3bf3f977d0b2a3acb627e17652d6d0f",
+  "pilot/B-P-qg.jsonl": "6efaaa506ebd2830bc9800b3f87feea6868ca42df574e15e77fc661cd1078e0b",
+  "pilot/C-P-ins.jsonl": "180fa44adade3e0484ae4f7069cf6cfeefb964e62bd1243435e1b1a22f56e1c6",
+  "pilot/C-P-mis-main.jsonl": "f608d83bc5e4ed2d9321416dabb288385055554ba4e160563ff48fc43240ee10",
+  "pilot/C-P-mis.jsonl": "60a562aa7aca0d2e0bc8376941cb940d17c7bd47f065ec32ae8c6ec99a321369",
+  "pilot/C-P-ok2.jsonl": "818104527b1ce6e9484244f9730c46484af738f83c172862a18a896c5cc8743f",
+  "pilot/C-P-qg.jsonl": "7f42073735628165dc9cee8dba90ab70414edf6065df51ccaa8dc185279a9ce2",
+  "pilot/L2s-P-mis.jsonl": "fbfb7ac40450bdee2cef846f774f64efc0893da1c7e34b553f1374b51e3cd773",
+  "pilot/L2s-P-qg.jsonl": "2f4591ebcc6b1c7b1f672a25485979bef4d1e3716011ae8a27c3901e234e8c3d",
+  "pilot/gates.json": "0db76895673ea27c6c738897cc6167b3046b1240487b695155f94380b3c89235"
+ },
+ "study": "reassignment-pilot"
+}

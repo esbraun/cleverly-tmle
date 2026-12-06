@@ -1,0 +1,22 @@
+=== inverse-weight-calibration-longitudinal declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/inverse_weight_calibration_longitudinal/regenerate.py --output /tmp/x132b-run/merged --jobs 4
+commit: 07893b522ad40bae27940262d6cdd634cf90eb9c; upstream 07893b522ad40bae27940262d6cdd634cf90eb9c
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 408e69c6b9cb0af0d31436bbd92fe62b99ad8a38bc3b8194f48bad225bf42eba
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-05T08:43:38+00:00
+finished: 2026-12-05T08:44:32+00:00
+wall seconds: 54.1
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: 08ead6f21db9148b7434ff4e3f4ae1649400871cfde3a64ddd263cbb25ca0ed6
+sha256 manifest.json: e8bfdd1cc6550623731c1a20346f8682864a871c330f94476c23716b972a7d84
+sha256 performance-tests.csv: 4457ecfd84b03c09a350fefc5b3a34f8fe117c89f2a3baf8a3f6bb48fe08b42e
+sha256 properties.csv: e13d28f185a4d5b89a0820e52fbe1974393cb8e9d5a23ec4fa09aaf79ebb97e3
+sha256 property-replicates.parquet: 79086c69d667cefb0b1b43896fd7fb49c45779644dc1bf4ef720d12a30e5d478
+sha256 replicates.parquet: 2ede9c1c5c920cb374be84942e3f3fe8f34396d2ed1fd7dcf213e67fa61f8252
+sha256 summary.csv: 707795599b0389c1581ca37734920fc4ea1e98664072b1ad741a08a640de1fb0
+

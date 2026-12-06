@@ -1,0 +1,63 @@
+{
+  "mode": "declared_supplement",
+  "slug": "learner-assessment-dose",
+  "generated_with": {
+    "cleverly_version": "0.2.10",
+    "cleverly_commit": "a91d4f5ab371c60591746caa58da4faa705a0dc1",
+    "cleverly_worktree_clean": true,
+    "python": "3.13.14",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2",
+    "scikit_learn": "1.9.1",
+    "joblib": "1.6.0",
+    "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+  },
+  "started": "2026-12-02T21:15:40.602842+00:00",
+  "wall_seconds": 459.1,
+  "key_cpu_seconds": 1829.7,
+  "jobs": 4,
+  "reused_checkpoints": 0,
+  "baseline": {
+    "property-replicates.parquet": "063f5b56403e2a87a9bd9c4c170520b655cba01291cbc026f187c6e09429b6fa",
+    "manifest.json": "042d98886286e7b54ee2fb6c5352b84532e1eb9235a1be1522915820c104c2d8"
+  },
+  "replayed": {
+    "dose_coverage/Q-ok": 200,
+    "dose_coverage/Q-drop": 200,
+    "dose_balance/Q-ratio-ok": 200,
+    "dose_balance/Q-ratio-mis": 200,
+    "dose_balance/Q-ratio-int": 200
+  },
+  "replay_rule": "every row a replayed key writes: property, cell, role, replicate, n, requested_replicates, failed_replicates, covered and rejected exactly; truth, estimate and std_error within abs(new - committed) <= 1e-9 * max(1, abs(committed)); and the key writes the same cells as the committed rows",
+  "replayed_rows": 2000,
+  "replay_misses": 0,
+  "large_cell": {
+    "pipeline": "Q-ok",
+    "n": 4000,
+    "data_sets": 200,
+    "stream": "supplement"
+  },
+  "module_sha256": {
+    "tests/studies/learner_assessment_dose_supplement.py": "69c0245f793401682172619e019809d88e8caecfdbed8aa17fcbb5cce63007d3",
+    "tests/canonical/learner_assessment_dose/supplement.py": "aee9ba5eb596c84a7da6abff5c9615f13f6a43be6b1f68184907026a3985a622",
+    "tests/studies/learner_assessment_dose.py": "b17b87e4bf86a151f832c99422b59c712ccbaa20ae295a81c1f54cddeebf8745",
+    "tests/studies/learner_assessment_dose_properties.py": "5b113a1465e0868bc867e2a57f9c1cdbaaa43ea89109430919ec5307cce3b64b",
+    "tests/studies/_learner_assessment_dose_cells.py": "c63b9fe8989d9c22ff5b43eced9c16313c95be41846f7543884b129cd51beb77",
+    "tests/studies/_learner_assessment_dose_laws.py": "f0a7bc65e1431cbd4cae3eefee72c26a3df501189a57787161bb11357e875814",
+    "tests/studies/_learner_assessment_dose_rules.py": "355defe111c43d658a2d1e5a0a173d30c5e68527b183ba807afeddbcf21ed2a9",
+    "tests/studies/_learner_assessment_cells.py": "ab95aa10b25a8680d12fdfd5f3e111ee20cd5325433353679dc7eedcad485427",
+    "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+    "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "sha256": {
+    "readings.parquet": "0815a2408063625460f344076b971afd117534f2c561a51be7d32de72903b5e4",
+    "rows.parquet": "dcd4a3faddfbc101c07287d7a782347e804c3e602dd95d7b4103515b0ce735c9",
+    "summary.csv": "a87ff5380fc3bb3e044f258bd42d30cd402bdd6cdb464211264c0a01c2d86ff5",
+    "replay.csv": "ca731d361e03ac3e71e9b37c83e9773046fd6ce0c6076ef66766cc4e813aa259"
+  }
+}

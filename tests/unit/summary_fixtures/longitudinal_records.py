@@ -46,6 +46,37 @@ def snmm_in_sample() -> Any:
 
 
 @_quiet
+def blip_projection() -> Any:
+    """A cross-fitted blip projection at two nodes, which no validation row covers yet."""
+    from cleverly.datasets import make_longitudinal
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    return BlipProjection(
+        features={2: ["L2"]},
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        n_folds=2,
+        random_state=0,
+    ).fit(
+        frame,
+        outcome="Y",
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+    )
+
+
+@_quiet
+def blip_projection_survival() -> Any:
+    """A blip projection of the risk on survival law V, whose summary notes the at-risk units."""
+    from tests.unit.test_blip_projection_curve import _fit
+
+    return _fit("V")
+
+
+@_quiet
 def check() -> Any:
     """The SNMM's model check on two fold splits."""
     from tests.unit.test_structural_support import BOUNDS
@@ -146,6 +177,8 @@ def drift_record() -> Any:
 FIXTURES: dict[str, Any] = {
     "snmm": snmm,
     "snmm_in_sample": snmm_in_sample,
+    "blip_projection": blip_projection,
+    "blip_projection_survival": blip_projection_survival,
     "check": Case(check, fidelity=read.read_check),
     "survival_selection": Case(
         survival_selection,

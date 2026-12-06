@@ -33,6 +33,7 @@ import pandas as pd
 from scipy import stats
 
 from cleverly.utils.parallel import map_parallel
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import refuter_calibration_continuous_survival as study
 
 OUTPUT = Path(__file__).with_name("refuter_calibration_continuous_survival_pilot.csv.gz")
@@ -181,7 +182,7 @@ def family_pass(
     passed = 0
     for _ in range(draws):
         coupling = stats.norm.cdf(factor @ rng.standard_normal(cells))
-        rates = stats.beta.ppf(coupling, k + 0.5, m - k + 0.5)
+        rates = beta_quantile(coupling, k + 0.5, m - k + 0.5)
         thresholds = stats.norm.ppf(1.0 - rates / 2.0)
         drawn = rng.standard_normal((trials, cells)) @ factor.T
         counts = (np.abs(drawn) > thresholds).sum(axis=0)

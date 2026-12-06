@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation import EquivalenceBands
 from cleverly.validation._readings import band_readings
 
@@ -170,10 +171,8 @@ def ladder_readings(log_rho: Sequence[float], refits: int) -> dict[str, float]:
 
 def rejection_interval(rejected: int, total: int) -> Interval:
     """The rejection rate with its two-sided 95% Clopper-Pearson interval."""
-    low = 0.0 if rejected == 0 else float(stats.beta.ppf(0.025, rejected, total - rejected + 1))
-    high = (
-        1.0 if rejected == total else float(stats.beta.ppf(0.975, rejected + 1, total - rejected))
-    )
+    low = 0.0 if rejected == 0 else float(beta_quantile(0.025, rejected, total - rejected + 1))
+    high = 1.0 if rejected == total else float(beta_quantile(0.975, rejected + 1, total - rejected))
     return Interval(rejected / total, low, high)
 
 

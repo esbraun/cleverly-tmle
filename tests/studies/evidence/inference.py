@@ -18,7 +18,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import beta, norm, t
+from scipy.stats import norm, t
+
+from cleverly.utils.quantiles import beta_quantile
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,61 @@ class Interval:
         return max(abs(self.low - reference), abs(self.high - reference))
 
 
+#: The quantiles of each ``(level, degrees-of-freedom array)`` already evaluated, oldest first.
+#: A cell's degrees of freedom are the same in every perturbation that leaves them alone, and
+#: the property differential summarizes each cell once per perturbation, so the same arrays
+#: recur thousands of times, and one ``t.ppf`` call costs far more than the arithmetic it feeds.
+_WALD_QUANTILES: dict[tuple[float, tuple[int, ...], bytes], np.ndarray] = {}
+
+#: The bytes of keys and quantiles :data:`_WALD_QUANTILES` holds before it drops the oldest. A
+#: cell of 4,000 rows costs about 64 KB, and the cache lives as long as the worker.
+_WALD_QUANTILES_BYTES = 64 * 2**20
+
+#: The bytes :data:`_WALD_QUANTILES` holds now.
+_wald_quantiles_held = 0
+
+
+def wald_quantiles(df: np.ndarray, *, alpha: float) -> np.ndarray:
+    """The two-sided ``alpha`` quantile at each degrees of freedom, the normal's at ``inf``.
+
+    An array met before gets a copy of the quantiles that the same call computed then on an
+    equal array, so the result is the direct computation's, bit for bit
+    (``tests/unit/test_evidence_property_helpers.py``).
+
+    Parameters
+    ----------
+    df : array_like
+        Degrees of freedom; ``inf`` reads as the normal reference.
+    alpha : float
+        The two-sided level.
+
+    Returns
+    -------
+    ndarray
+        ``t.ppf(1 - alpha / 2, df)``, or ``norm.ppf(1 - alpha / 2)`` where ``df`` is infinite,
+        of the shape of ``df``.
+    """
+    level = 1.0 - alpha / 2.0
+    values = np.asarray(df, dtype=float)
+    key = (level, values.shape, values.tobytes())
+    found = _WALD_QUANTILES.get(key)
+    if found is None:
+        with np.errstate(invalid="ignore"):
+            found = np.where(
+                np.isinf(values),
+                norm.ppf(level),
+                t.ppf(level, np.where(np.isinf(values), 1.0, values)),
+            )
+        global _wald_quantiles_held
+        _WALD_QUANTILES[key] = found
+        _wald_quantiles_held += len(key[2]) + found.nbytes
+        while _wald_quantiles_held > _WALD_QUANTILES_BYTES and len(_WALD_QUANTILES) > 1:
+            (_, _, dropped), quantiles = next(iter(_WALD_QUANTILES.items()))
+            del _WALD_QUANTILES[next(iter(_WALD_QUANTILES))]
+            _wald_quantiles_held -= len(dropped) + quantiles.nbytes
+    return found.copy()
+
+
 def student_interval(values: np.ndarray, *, confidence_level: float) -> Interval:
     """Two-sided Student interval for the mean of ``values``."""
     count = len(values)
@@ -71,9 +128,9 @@ def clopper_pearson(successes: int, trials: int, *, confidence_level: float) -> 
     is worst and where the whole question is whether the shortfall is real.
     """
     tail = (1.0 - confidence_level) / 2.0
-    low = float(beta.ppf(tail, successes, trials - successes + 1)) if successes else 0.0
+    low = float(beta_quantile(tail, successes, trials - successes + 1)) if successes else 0.0
     high = (
-        float(beta.ppf(1.0 - tail, successes + 1, trials - successes))
+        float(beta_quantile(1.0 - tail, successes + 1, trials - successes))
         if successes < trials
         else 1.0
     )

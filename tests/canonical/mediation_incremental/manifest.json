@@ -1,0 +1,291 @@
+{
+  "schema_version": 2,
+  "study": "incremental mediation effects",
+  "slug": "mediation-incremental",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-mediation-incremental",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "850093998dfca5cfea01ef6b1e8ae1c9a5dd3bf0",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.3",
+      "scipy": "1.18.1",
+      "pandas": "3.0.5",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1200,
+    "n": 2000,
+    "seed": 20261341,
+    "resampling_seed": 20261342,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-mediation-incremental": 0.01,
+      "medshift": 0.01
+    },
+    "scenarios": {
+      "S": [
+        "theta_nat",
+        "theta_x0.5",
+        "theta_x0.5_natm",
+        "theta_x2",
+        "theta_x2_natm",
+        "de_x0.5",
+        "ie_x0.5",
+        "te_x0.5",
+        "de_x2",
+        "ie_x2",
+        "te_x2"
+      ],
+      "S0": [
+        "theta_nat",
+        "theta_x0.5",
+        "theta_x0.5_natm",
+        "theta_x2",
+        "theta_x2_natm",
+        "de_x0.5",
+        "ie_x0.5",
+        "te_x0.5",
+        "de_x2",
+        "ie_x2",
+        "te_x2"
+      ]
+    },
+    "laws": {
+      "S": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true
+      },
+      "S0": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          1.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.0,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.0,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.0,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": false
+      },
+      "null_iie": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          0.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.0,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.0,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.5,
+          0.6,
+          0.5,
+          0.4,
+          0.3,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true
+      },
+      "null_ide": {
+        "g": [
+          -0.2,
+          0.8,
+          -0.6,
+          0.4
+        ],
+        "q": [
+          -0.4,
+          0.0,
+          0.6,
+          0.3
+        ],
+        "m1": [
+          -0.3,
+          0.9,
+          0.8,
+          -0.5
+        ],
+        "m2": [
+          0.5,
+          0.6,
+          0.4,
+          0.3
+        ],
+        "y": [
+          -0.8,
+          0.0,
+          0.6,
+          0.5,
+          0.4,
+          0.0,
+          0.4,
+          -0.3,
+          0.2
+        ],
+        "has_z": true
+      }
+    },
+    "estimator": "MediationTMLE(functional='incremental', interventions=IPSI odds x0.5 and x2 in one fit, cross_fit=True, n_folds=10, g_bounds=0.0147092 (5 / (sqrt(n) log n) at n = 2000), tol=1e-10, Targeting(max_iter=20): 2,000 passes, weighted per-block b tilt)",
+    "learners": {
+      "g, q": "unpenalized logistic GLM (IRLS) on the engine's design",
+      "b": "unpenalized logistic GLM with the A x M2 product",
+      "h, r": "logistic regression on the true logit, expit(a + b logit truth), fitted per fold",
+      "u, delta v": "per-arm least squares on the law's true pseudo-regressions of (A, W)",
+      "delta s, q2": "pooled least squares on W-only features: 1, the true delta s(0, W), delta s(1, W) and q2(W) by quadrature with the true g"
+    },
+    "wrong_versions": "those of mediation-static (tests/studies/_mediation_static_law.py)",
+    "g_targeting_necessity": "g1 on the x5i-gtilt draws; each fit targeted as shipped and re-targeted on the same fits without the g tilt (mutation M12)",
+    "fit_seed": "stream_seed(record, '<stream>-fit', law, cell, replicate) % 2**31",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/mediation_incremental.py": "13b263620d1ed0932f7f94022cb709e42779bab2fe47b975ac0df9d78ce62852",
+    "tests/studies/mediation_incremental_properties.py": "bfb1135dfe44d052ea9b752d0d61d9568aef06ba8ac6d6a164161c35e5d7d3b9",
+    "tests/studies/mediation_incremental_pilot.py": "c4baf2d29ed10cc99f131fe5fed6230795fead0721f414f5978f1a32ba2b745b",
+    "tests/studies/mediation_incremental_sizing.py": "7610ea0a4bc655b25a4ebd782ca9a9489020a725aab67e23d26841f9ec791f0e",
+    "tests/studies/mediation_static_sizing.py": "7bd67a06e818c4a9a4c12511fbfc8d39d9720b3e6c20b8bba90f3d953bc8b52e",
+    "tests/studies/_mediation_incremental_law.py": "18f268b57665b8ea0a4e7a3741802e109c794a45f4daf026d6a0ef15b2a3c15c",
+    "tests/studies/_mediation_static_law.py": "80bddf1e04d007b3b024f09e1da458d83274557cf92c78435e585e4eea57fa15",
+    "src/cleverly/estimators/mediation.py": "89794d6c48a315a3ae1d9ed4cfb6b412b42e7f6af63c46a5c52578c984ec03da",
+    "src/cleverly/estimators/_mediation_nuisance.py": "d98b6e09d3cad2ab67ad07ebd93495e66a1c2441f6de45ca1840111666d2a23b",
+    "src/cleverly/estimators/_mediation_targeting.py": "76f358186b4c7ed2d964daad81a2854d2dcac060c2b5ae567fb072cd1aaaeea9",
+    "src/cleverly/data/mediation_data.py": "92414ae5432ca35b948ed9d34784ac8fc048a575d38bb3f5d3b7d4f95c6951d6",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "d921706b53d073843c97a364f6203c4a86add2cd494c8c93f746592a89c1b06c",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "2f8ca223e53736ba8a33ac88deed37b0d9b774593161159b52a7b675fbc3377a",
+    "summary.csv": "bafdc0597887f695894bc0b6ed87a171d8b27e14289f8fdf041c8a88fef57c68",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "1de3577403825eba41ec1c10bca7aa3be44d62ce6ec9e06cd4b177e5e92ac98a",
+    "property-replicates.parquet": "cff1ee8529bc2f40759b3ab28968e668b961b7fa165db07b392b5135e6fef82d",
+    "properties.csv": "68f2ab6883734427c2cf32dbe213b94b2bbe47774967d374de2b2b4eee97927f",
+    "property-failures.csv": "8df4e9a23b1e8a2c59e3754dee2d742fe1a416ef037aa0186df0a9267cc9a301",
+    "property-failure-accounting.csv": "5747776c71c573622b0a7dfe051f6a823d2ce0ea8c0701e75c2ad573fe2cc593",
+    "property-failure-witnesses.parquet": "a02f5f30930dd6309181dfdff6e131b3a26f05e2da3ea200d95686c1207ebaea"
+  },
+  "comparator": {
+    "status": "pending",
+    "implementation": "medshift",
+    "reason": "medshift runs locally in a later phase, on S0 only (plan X5 5.4, 5.5); R package downloads are blocked on the cloud runners",
+    "metadata": {},
+    "declared_sources_sha256": {
+      "tests/canonical/medshift/Dockerfile": "327e1a69fd1e431df17bf1e42320c2d7145ae2d9a7845ecc178fb0f08f3d0e03",
+      "tests/canonical/medshift/medshift_runner.R": "f34328f23d98eb34044d72e6c0c1ae881cb487e701a70e8e23690c8ea8b5da39"
+    }
+  }
+}

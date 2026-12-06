@@ -489,12 +489,15 @@ def standalone_engines() -> set[type]:
     ``StructuralNestedMean`` is fitted directly; its preview prices its refits for
     :func:`cleverly.validation.planned_refits`, so its ``fit`` is a previewed entry too.
     ``ContinuousLongitudinalTMLE`` is fitted directly as well; its preview bounds its fits
-    from above, and its refit and the refit's preview refuse.
+    from above, and its refit and the refit's preview refuse. ``BlipProjection`` is fitted
+    directly; its preview prices its refits, exact but for the stage-B regressions, which
+    it bounds from above.
     """
+    from cleverly.longitudinal.blip import BlipProjection
     from cleverly.longitudinal.structural import StructuralNestedMean
     from cleverly.survival.longitudinal import ContinuousLongitudinalTMLE
 
-    return {StructuralNestedMean, ContinuousLongitudinalTMLE}
+    return {StructuralNestedMean, ContinuousLongitudinalTMLE, BlipProjection}
 
 
 @functools.cache

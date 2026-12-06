@@ -28,6 +28,7 @@ from cleverly.interventions import Incremental
 from cleverly.longitudinal import LTMLE, Repeated
 from cleverly.longitudinal import estimator as sequential
 from cleverly.longitudinal.estimator import _SequentialEstimator
+from cleverly.riesz import _refusals as riesz_records
 
 from .test_repeated_outcome import panel
 
@@ -44,6 +45,15 @@ REFUSAL = "has no per-horizon reduction for a repeated outcome"
 
 
 def _every_subclass() -> list[type[_SequentialEstimator]]:
+    """Every concrete subclass the reduction-or-gate contract covers."""
+    return [
+        kind
+        for kind in _concrete_subclasses()
+        if kind.__name__ not in _SURVIVAL_ONLY and kind.__name__ not in _OWN_REFUSAL
+    ]
+
+
+def _concrete_subclasses() -> list[type[_SequentialEstimator]]:
     """Every concrete subclass of ``_SequentialEstimator``, after importing the package."""
     for module in pkgutil.walk_packages(cleverly.__path__, prefix="cleverly."):
         try:
@@ -59,18 +69,19 @@ def _every_subclass() -> list[type[_SequentialEstimator]]:
             if child.__module__.startswith("cleverly") and child not in found
         )
         index += 1
-    return [
-        kind
-        for kind in found
-        if not inspect.isabstract(kind)
-        and kind is not found[0]
-        and kind.__name__ not in _SURVIVAL_ONLY
-    ]
+    return [kind for kind in found if not inspect.isabstract(kind) and kind is not found[0]]
 
 
 #: Subclasses that fit a survival design only and take no mechanism learner, so neither the
 #: reduction nor the allowlist refusal applies: their own design check refuses the panel
 #: before any learner, which ``test_a_survival_only_estimator_refuses_the_panel`` checks.
+#: Subclasses that share an allowlisted kind's machinery but whose own catalog refuses a
+#: repeated outcome, by class name to the record. ``RieszLTMLE`` runs ``LTMLE``'s recursion
+#: (kind ``"tmle"``) with each node targeted by its Riesz representer; the Riesz catalog has no
+#: at-risk audit of a per-horizon stage (R-X4), so it refuses the panel before any learner
+#: rather than reduce. ``test_a_kind_with_its_own_refusal_refuses_before_any_learner`` checks it.
+_OWN_REFUSAL: dict[str, Any] = {"RieszLTMLE": riesz_records.R_X4}
+
 _SURVIVAL_ONLY = {
     "SurvivalCTMLE": "one baseline treatment held over every node (X91 part B)",
     "SurvivalDRTMLE": "one baseline treatment held over every node (X91 part F)",
@@ -213,6 +224,30 @@ def test_an_allowlisted_kind_reduces(kind: type[_SequentialEstimator], monkeypat
         frozenset({"tmle", getattr(kind, "_estimator", "tmle")}),
     )
     _assert_reduces(kind)
+
+
+@pytest.mark.parametrize("name", sorted(_OWN_REFUSAL))
+def test_a_kind_with_its_own_refusal_refuses_before_any_learner(name: str) -> None:
+    """The kinds the enumeration sets aside refuse the panel with their own record."""
+    kind = next(child for child in _concrete_subclasses() if child.__name__ == name)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(kind, _Untouchable())
+    assert raised.value.refusal == _OWN_REFUSAL[name]
+    # Cross-fitted, the refusal still comes first: it is the design, not the split.
+    with pytest.raises(CapabilityError) as raised, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        kind(
+            {"never": 0, "always": 1},
+            reference="never",
+            outcome_learner=_Untouchable(),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=_Untouchable(),
+            censoring_learner=_Untouchable(),
+            n_folds=2,
+            simultaneous=False,
+            random_state=0,
+        ).fit(panel(), **ROLES)
+    assert raised.value.refusal == _OWN_REFUSAL[name]
 
 
 def test_the_refusal_bites_on_a_subclass_of_another_kind() -> None:

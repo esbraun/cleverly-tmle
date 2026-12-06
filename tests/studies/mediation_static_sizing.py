@@ -41,8 +41,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence.inference import Interval
 from tests.studies.evidence.property_verdicts import calibration_reading
 
@@ -326,7 +327,7 @@ def coverage_floor_point(replicates: int, floor: float = COVERAGE_BAND[0]) -> fl
     0.9279 at R = 8,000: a run below it reads its coverage below the band floor.
     """
     hits = np.arange(int(floor * replicates), replicates + 1)
-    lower = beta.ppf(0.005, hits, replicates - hits + 1)
+    lower = beta_quantile(0.005, hits, replicates - hits + 1)
     return float(hits[np.argmax(lower >= floor)] / replicates)
 
 
@@ -454,8 +455,8 @@ def screen_rates(
     half = Z99 * math.sqrt(c / replicates)
     ratios = se_ratio + rng.normal(size=sims) * math.sqrt(c / replicates)
     hits = rng.binomial(replicates, cover, size=sims)
-    low = np.nan_to_num(beta.ppf(0.005, hits, replicates - hits + 1), nan=0.0)
-    high = np.nan_to_num(beta.ppf(0.995, hits + 1, replicates - hits), nan=1.0)
+    low = np.nan_to_num(beta_quantile(0.005, hits, replicates - hits + 1), nan=0.0)
+    high = np.nan_to_num(beta_quantile(0.995, hits + 1, replicates - hits), nan=1.0)
     readings = [
         run_reading((r - half, r + half), (lo, hi))
         for r, lo, hi in zip(ratios, low, high, strict=True)

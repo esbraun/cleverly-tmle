@@ -7,10 +7,10 @@ $\theta(a', a^*)$, the mean outcome with treatment set to $a'$ and the mediators
 $a^*$, and the direct, indirect and total effects as block differences. Every fit is cross-fitted
 on ten folds with a binary treatment, at n = 2,000 unless a cell names another size.
 
-The evidence label is **Python property evidence, with comparator runs pending**. The study
-declares R `medoutcon` as its comparator. Its runs have not registered, so this page publishes no
-paired verdict. [Comparator runs pending](../../development/method-benchmarking.md#comparator-runs-pending)
-states the rule. The publication policy is `gated`, and every gated cell passes.
+The study record sets `reference="medoutcon"`, so the page publishes a paired row for each
+estimand on laws S and S0. The publication policy is `gated`, and every gated cell passes. Every
+paired row passes. `medoutcon`'s own S indirect-effect coverage falls short of the floor, an
+exception the record declared before the run.
 
 ## What was compared
 
@@ -98,28 +98,70 @@ this documented difference from `medoutcon`. The exact-law pin `TestLemmaOneU` c
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ide` | interventional direct effect, theta(1,0) minus theta(0,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0028 to 0.0018 | 0.9550 | 0.9871 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ide` | interventional direct effect, theta(1,0) minus theta(0,0) | R `medoutcon` with learners matched to the truth cell | -0.0026 to 0.0020 | 0.9425 | 0.9522 | pass |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `iie` | interventional indirect effect, theta(1,1) minus theta(1,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0015 to 0.0013 | 0.9367 | 0.9849 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `iie` | interventional indirect effect, theta(1,1) minus theta(1,0) | R `medoutcon` with learners matched to the truth cell | -0.0017 to 0.0011 | 0.9175 | 0.9338 | **fail** |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ite` | interventional total effect, theta(1,1) minus theta(0,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0024 to 0.0012 | 0.9475 | 0.9831 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ite` | interventional total effect, theta(1,1) minus theta(0,0) | R `medoutcon` with learners matched to the truth cell | -0.0023 to 0.0012 | 0.9467 | 0.9808 | pass |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0012 to 0.0015 | 0.9425 | 0.9790 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | R `medoutcon` with learners matched to the truth cell | -0.0017 to 0.000985 | 0.9475 | 0.9781 | pass |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0023 to 0.0016 | 0.9383 | 0.9923 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | R `medoutcon` with learners matched to the truth cell | -0.0026 to 0.0013 | 0.9300 | 0.9496 | pass |
 | law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0016 to 0.000742 | 0.9500 | 0.9840 | pass |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | R `medoutcon` with learners matched to the truth cell | -0.0021 to 0.000251 | 0.9525 | 0.9809 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nde` | natural direct effect, theta(1,0) minus theta(0,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0022 to 0.0015 | 0.9508 | 0.9958 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nde` | natural direct effect, theta(1,0) minus theta(0,0) | R `medoutcon` with learners matched to the truth cell | -0.0022 to 0.0015 | 0.9492 | 0.9905 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nie` | natural indirect effect, theta(1,1) minus theta(1,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.000948 to 0.0010 | 0.9533 | 0.9946 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nie` | natural indirect effect, theta(1,1) minus theta(1,0) | R `medoutcon` with learners matched to the truth cell | -0.000880 to 0.0011 | 0.9525 | 0.9941 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nte` | natural total effect, theta(1,1) minus theta(0,0) | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0020 to 0.0014 | 0.9458 | 0.9861 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nte` | natural total effect, theta(1,1) minus theta(0,0) | R `medoutcon` with learners matched to the truth cell | -0.0020 to 0.0014 | 0.9467 | 0.9836 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.000990 to 0.0014 | 0.9608 | 1.0275 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | R `medoutcon` with learners matched to the truth cell | -0.0010 to 0.0014 | 0.9633 | 1.0277 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0016 to 0.0013 | 0.9467 | 0.9974 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | R `medoutcon` with learners matched to the truth cell | -0.0017 to 0.0013 | 0.9458 | 0.9917 | pass |
 | law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | `cleverly` `MediationTMLE`, cross-fitted on ten folds, with every nuisance correctly specified | -0.0013 to 0.0011 | 0.9450 | 0.9903 | pass |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | R `medoutcon` with learners matched to the truth cell | -0.0013 to 0.0011 | 0.9450 | 0.9888 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
 
-**Python property evidence, with comparator runs pending.** This section holds no paired table,
-because the comparator study has not run. `equivalence.csv` records no row.
+R `medoutcon` 0.2.5 at commit `307b576`, with `sl3` 1.4.5, fits the same 1,200 draws of laws S
+and S0, run reference-only on the committed subject rows. Its learners match the truth cell
+(`tests/canonical/medoutcon/medoutcon_learners.R`): the same GLMs for $g$, $q$ and $b$, the
+true-logit regressions for $h$ and $r$, and least squares on the law's true conditional means for
+its own $u$ and $v$. The two estimators differ by design in their folds, which `medoutcon` draws
+per contrast, in the targeting submodel, and in the variance, which `medoutcon` reads from its
+initial EIF. The comparison is statistical, read under the paired margins, not an exactness gate.
 
-The declared comparator is R `medoutcon` at commit `307b576`, on laws S and S0. Its runs need R
-package downloads that the cloud runners block, so they run locally in a later change. A missing
-comparator blocks no method
-([Theory and comparators](../../architecture-invariants.md#theory-and-comparators)).
+Every paired row passes: the S direct and indirect effects read as superior, and the other ten rows
+as equivalent. `medoutcon`'s own S indirect-effect coverage is 0.9175, with a 99% interval from
+0.8949 to 0.9367 and an SE ratio of 0.934, against the 0.90 floor. A NumPy restatement of
+`medoutcon` predicted 0.921 before the run, and the record declared the exception then
+(`accepted_reference_failure` in `tests/studies/mediation_static.py`). Its bias is equivalent.
+
+On S the rows reach `medoutcon` sorted by $Z$. Its `fit_nuisance_v` labels the two outcome curves
+by order of first appearance, and a fold whose first training row has $Z = 1$ swaps them in the
+targeting. The smoke run's fold-parity check refitted the NumPy restatement on `medoutcon`'s own
+folds and matched it within 4e-9, both on sorted rows and on rows as drawn, where the swap fired.
+
+<!-- generated: agreement -->
+Comparator-backed: a paired comparison with `medoutcon` on the same samples. Each row reports estimate equivalence within the declared margin, the RMSE ratio and the coverage difference, and names its comparison kind.
+
+| law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ide` | interventional direct effect, theta(1,0) minus theta(0,0) | -0.000251 | 0.0542 | 1.0210 | 0.0125 | matching implementation | 0.0663 vs 0.0500 **>** | superior |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `iie` | interventional indirect effect, theta(1,1) minus theta(1,0) | 0.000194 | 0.0693 | 1.0596 | 0.0192 | matching implementation | 0.0737 vs 0.0500 **>** | superior |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `ite` | interventional total effect, theta(1,1) minus theta(0,0) | -0.000056 | 0.0157 | 1.0051 | 0.000833 | matching implementation | 0.0081 vs 0.0500 | equivalent |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | 0.000549 | 0.2004 | 1.0068 | -0.0050 | matching implementation | 0.0048 vs 0.0500 | equivalent |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | 0.000298 | 0.0769 | 1.0347 | 0.0083 | matching implementation | 0.0824 vs 0.0500 **>** | equivalent |
+| law S: three baseline covariates, a binary treatment, a binary mediator-outcome confounder Z, a binary and a normal mediator and a binary outcome, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | 0.000492 | 0.2079 | 1.0026 | -0.0025 | matching implementation | 0.0094 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nde` | natural direct effect, theta(1,0) minus theta(0,0) | 0.000046 | 0.0124 | 1.0019 | 0.0017 | matching implementation | 0.0137 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nie` | natural indirect effect, theta(1,1) minus theta(1,0) | -0.000065 | 0.0328 | 1.0093 | 0.000833 | matching implementation | 0.0071 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `nte` | natural total effect, theta(1,1) minus theta(0,0) | -0.000019 | 0.0055 | 1.0020 | -0.000833 | matching implementation | 0.0076 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta00` | mean outcome with treatment set to 0 and the mediators drawn as under treatment 0 | 0.000013 | 0.0056 | 1.0040 | -0.0025 | matching implementation | 0.0028 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta10` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 0 | 0.000060 | 0.0200 | 1.0033 | 0.000833 | matching implementation | 0.0149 vs 0.0500 | equivalent |
+| law S with every Z term removed, so the natural effects are identified, at n = 2,000 | `theta11` | mean outcome with treatment set to 1 and the mediators drawn as under treatment 1 | -0.000006 | 0.0023 | 1.0026 | 0 | matching implementation | 0.0051 vs 0.0500 | equivalent |
+<!-- /generated -->
 
 ## Theory properties
 
@@ -465,13 +507,15 @@ results and checked at the precision printed.
 | --- | --- | --- |
 | `replicates` | 1200 | primary replications |
 | `n` | 2000 | observations per primary replication |
-| `independent_tests_passed` | 12 | truth tests passing |
-| `independent_tests_total` | 12 | truth tests reported |
+| `independent_tests_passed` | 23 | truth tests passing |
+| `independent_tests_total` | 24 | truth tests reported |
+| `paired_tests_passed` | 12 | paired comparisons passing |
+| `paired_tests_total` | 12 | paired comparisons reported |
 | `property_cells_passed` | 231 | property cells passing |
 | `property_cells_total` | 231 | property cells with a verdict |
 | `property_cells_reported` | 46 | reading cells, published with no verdict |
-| `max_standardized_bias` | 0.0274 | largest primary standardized bias |
-| `min_coverage` | 0.9367 | lowest primary coverage |
+| `max_standardized_bias` | 0.0586 | largest primary standardized bias |
+| `min_coverage` | 0.9175 | lowest primary coverage |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:alpha` | 0.0500 | test size |
 | `margin:nominal_coverage` | 0.9500 | nominal interval coverage |
@@ -486,10 +530,10 @@ results and checked at the precision printed.
 | `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound |
 | `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound |
 | `margin:type_i_ceiling` | 0.1000 | type-I upper bound |
-| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. No cell of this study reads it until the comparator runs register |
-| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. No cell of this study reads it until the comparator runs register |
+| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. |
+| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. |
+| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. |
 | `margin:minimum_power` | 0.8000 | power lower bound |
 | `margin:root_n_slope` | -0.5000 | expected root-n slope |
 | `margin:root_n_slope_lower` | -0.6250 | root-n slope lower bound |
@@ -499,6 +543,8 @@ results and checked at the precision printed.
 | `margin:targeting_displacement` | 0.2500 | minimum targeting displacement |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
 | `margin:subject_failures_allowed` | 12 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of replications a cell of R `medoutcon` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 12 | the same bound, in primary replications |
 | `bound:S_ide_standard_error` | 0.0303 | efficient SD of the S direct effect at n = 2,000 |
 | `bound:S_iie_standard_error` | 0.0187 | efficient SD of the S indirect effect at n = 2,000 |
 | `bound:S_ite_standard_error` | 0.0233 | efficient SD of the S total effect at n = 2,000 |
@@ -516,10 +562,10 @@ results and checked at the precision printed.
 | a robustness cell gates bias only | with one nuisance wrong the reported SE is not claimed. With a wrong $h$ the SE of the S indirect effect fell to about half its empirical SD (`S_h1+r1`, coverage 0.677) |
 | a binary treatment, a binary $Z$, two mediators, cross-fitted on ten folds, no weights, clusters or missing outcomes | in-sample fits and three-level treatments read experimental. Natural effects of a continuous outcome have no cell and read experimental, and so do the natural effects as ratios, which have no calibration row. A $Z$ with more than two values is refused |
 | S-cont enters only the calibration family | a continuous outcome's interval is measured with correct nuisances. Its robustness, rate, size and power are not |
-| the `medoutcon` comparison is pending | no paired row checks the estimates against an external implementation yet |
+| `medoutcon` runs with learners matched to the truth cell | the comparison checks the estimates under correct nuisances, not under learners chosen from data |
 
 ## Reproduction
 
-`tests/canonical/mediation_static/regenerate.py` regenerates the study. It runs no reference
-process while the comparator is pending. The engine pilot of
+`tests/canonical/mediation_static/regenerate.py` regenerates the study. With
+`--reference-only` it reruns only the `medoutcon` side on the committed subject rows. The engine pilot of
 `tests/studies/mediation_static_pilot.py` set the consistent family's count before the run.

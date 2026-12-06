@@ -15,8 +15,9 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _option_patience_laws as law
 from tests.studies import canonical_option_patience as study
 from tests.studies import option_patience_pilot as pilot
@@ -56,7 +57,7 @@ def tail() -> float:
 def share_lower(share: float, draws: int) -> float:
     """The two-sided 99% Clopper-Pearson lower limit of a pilot share."""
     hits = round(share * draws)
-    return float(beta.ppf(tail(), hits, draws - hits + 1)) if hits else 0.0
+    return float(beta_quantile(tail(), hits, draws - hits + 1)) if hits else 0.0
 
 
 def sd_lower(sd: float, draws: int) -> float:
@@ -69,7 +70,7 @@ def sd_lower(sd: float, draws: int) -> float:
 def floor_pass_probability(replicates: int, rate: float, floor: float) -> float:
     """P(the exact interval's lower limit is at least ``floor``) at a true share ``rate``."""
     counts = np.arange(1, replicates + 1)
-    passing = counts[beta.ppf(tail(), counts, replicates - counts + 1) >= floor]
+    passing = counts[beta_quantile(tail(), counts, replicates - counts + 1) >= floor]
     return float(binom.sf(int(passing[0]) - 1, replicates, rate)) if passing.size else 0.0
 
 
@@ -243,7 +244,7 @@ class TestTheWholePathLimit:
         limit = law.lc3_truncation_bound() / unit
         assert limit < 0.03
         excluded = round(float(row["exclude_share"]) * draws)
-        share = float(beta.ppf(1.0 - tail(), excluded + 1, draws - excluded))
+        share = float(beta_quantile(1.0 - tail(), excluded + 1, draws - excluded))
         half = norm.ppf(1.0 - tail()) * float(row["conditional_bias_sd"]) / np.sqrt(excluded)
         conditional = (abs(float(row["conditional_bias"])) + half) / float(row["sd"])
         sized = limit + share * conditional

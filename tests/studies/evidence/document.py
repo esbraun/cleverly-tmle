@@ -16,6 +16,7 @@ a reviewer should see requested, not a side effect of producing a CSV.
 from __future__ import annotations
 
 import argparse
+import functools
 import math
 import re
 from collections.abc import Sequence
@@ -238,6 +239,44 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
     return [lead, "", *_table(AGREEMENT_COLUMNS, rows)]
 
 
+#: X132's studies, ``inverse-weight-calibration`` (Part A) and its longitudinal study (Part B),
+#: and the families their gates read: each writes ``gates.csv`` in the same form.
+_IWC_SLUGS = frozenset({"inverse-weight-calibration", "inverse-weight-calibration-longitudinal"})
+_IWC_FAMILIES = frozenset({"inverse_weight", "balance"})
+
+
+@functools.cache
+def _iwc_gates(path: str) -> pd.DataFrame:
+    return pd.read_csv(path).set_index("cell")
+
+
+def _iwc_measured(row: Any, record: StudyRecord) -> str:
+    """The count and the bound the gate reads, from the study's ``gates.csv``.
+
+    A ceiling prints the one-sided 99% Clopper-Pearson upper bound, a floor the lower bound, B1
+    its 99% percentile bootstrap interval, and a reading (no verdict) the two-sided 99%
+    interval of ``properties.csv``.
+    """
+    assert str(row.property) in _IWC_FAMILIES, row.property
+    gates = _iwc_gates(str(record.artifact("gates.csv")))
+    gate = gates.loc[str(row.cell)]
+    if gate["rule"] == "ratio":
+        return (
+            f"SE ratio {render(float(gate['rate']))}, 99% bootstrap interval "
+            f"{_interval(gate['low'], gate['high'])}"
+        )
+    count, replicates = int(gate["rejections"]), int(gate["replicates"])
+    head = f"{count:,} of {replicates:,}, rate {render(float(gate['rate']))}"
+    if gate["rule"] == "ceiling":
+        return f"{head}, 99% upper bound {render(float(gate['high']))}"
+    if gate["rule"] in {"floor", "above"}:
+        return f"{head}, 99% lower bound {render(float(gate['low']))}"
+    return (
+        f"{head}, two-sided 99% interval "
+        f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+    )
+
+
 def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[str]:
     """One row per property cell, with the endpoint its own verdict was read from.
 
@@ -245,6 +284,8 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
     column: a bias-gated cell is judged on its bias interval and a calibration cell on its SE
     ratio, and printing the same column for both would show a number that decided nothing.
     """
+    if record.record_kind == "moments":
+        return _moment_key_table(record)
     frame = data["properties"].sort_values(["property", "cell"])
     rows = []
     for row in frame.itertuples():
@@ -266,11 +307,62 @@ def property_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[s
                 str(row.role),
                 tested,
                 required,
-                measured(row),
+                (
+                    _iwc_measured(row, record)
+                    if record.slug in _IWC_SLUGS
+                    else measured(row) + _ladder_sides(row, data)
+                ),
                 _property_verdict(row),
             )
         )
     return _table(PROPERTY_COLUMNS, rows)
+
+
+def _moment_key_table(record: StudyRecord) -> list[str]:
+    """A moments record's property table (``record_kind="moments"``, X54 (l) plan 5.7): one row
+    per floor key of its committed ``point-floors.csv``, not one per cell. Such a study reads
+    tens of thousands of cells; its ``properties.csv`` holds every one."""
+    table = pd.read_csv(record.artifact("point-floors.csv"), keep_default_na=False)
+    rows = []
+    for row in table.itertuples():
+        shipped = f", shipped {int(float(row.shipped))}" if str(row.shipped) else ""
+        reds = int(row.reds)
+        rows.append(
+            (
+                "`few_cluster_reference`",
+                f"`{row.family}/{row.kind}`",
+                "key",
+                f"every `{row.kind}` cell of the `{row.package_family}` fits on the family's "
+                "ladder: the shipped interval and its IID control",
+                "the key's floor: the smallest count from which every cell at or above it "
+                "passes G1, G2 and both control clauses",
+                f"floor {int(row.floor)} ({row.route}{shipped}); "
+                + (
+                    f"{reds} red cells, each below the floor or an unpowered control"
+                    if reds
+                    else "no red cell"
+                ),
+                "reported" if int(row.unowned) == 0 else "**unowned red**",
+            )
+        )
+    return _table(PROPERTY_COLUMNS, rows)
+
+
+def _ladder_sides(row: Any, data: Any) -> str:
+    """A dose ladder rung's rejections split by the side of ``rho``, counted from the row file.
+
+    The separation rules of ``learner-assessment-dose`` read the rejections with ``rho > 1``
+    only, so the measured column prints the split beside the two-sided rate (review B3, N5).
+    """
+    cell = str(row.cell)
+    if str(row.property) != "dose_ladder" or not cell.endswith(("__top", "__small")):
+        return ""
+    rows = data["property_replicates"]
+    rows = rows.loc[(rows["property"] == "dose_ladder") & (rows["cell"] == cell)]
+    rejected = rows["rejected"].astype(bool)
+    up = int((rejected & (rows["estimate"] > 1.0)).sum())
+    down = int((rejected & (rows["estimate"] < 1.0)).sum())
+    return f"; {up} rejections with rho > 1 and {down} with rho < 1 of {len(rows)}"
 
 
 def _property_verdict(row: Any) -> str:
@@ -350,6 +442,9 @@ def measured(row: Any) -> str:
         The endpoint, named and rendered as a published table cell prints it.
     """
     family = str(row.property)
+    riesz = _riesz_measured(row, family)
+    if riesz is not None:
+        return riesz
     # ``correction_necessity`` names two kinds of cell.  The DR-TMLE kind reads a score, and the
     # kind with a corrected and an uncorrected arm reads the bias of the pair.
     if family in _BIAS_GATED or (family == "correction_necessity" and not _reads_score(row)):
@@ -581,6 +676,13 @@ def measured(row: Any) -> str:
         word = "rejections" if family == "refuter_size" else "detections"
         count = round(float(row.rejection_rate) * int(row.replicates))
         return f"{word} {count} of {int(row.replicates)}"
+    if family == "censored_pit":
+        # survival-calibration-continuous (X131): each verdict reads the Wilson interval of the
+        # cell's rejection count, so the row prints the count and its rate.
+        count = round(float(row.rejection_rate) * int(row.replicates))
+        return (
+            f"rejections {count} of {int(row.replicates)}, rate {render(float(row.rejection_rate))}"
+        )
     if family in {"refuter_size_relative", "refuter_mutation"}:
         # refuter-sampled (X106 H): the cell's rejection count beside the 90% interval of its
         # rate minus the full cell's, which the relative and mutation verdicts read.
@@ -1100,6 +1202,14 @@ def measured(row: Any) -> str:
         # Reported means: an L2 error or its product, or the share of positive-definite
         # oracle Hessians.  No margin reads either.
         return f"mean {render(float(row.mean_estimate))}"
+    if family == "structural_comparison":
+        # ``blip-projection``: StructuralNestedMean beside the projection, reported with no
+        # verdict.  The rows hold no SE-ratio interval, so the bias interval and the point
+        # SE ratio are what a reader compares.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
     if family == "diagnostic":
         # The paired EP-minus-TMLE difference at a fixed basis, reported with no verdict.
         return f"mean difference {_interval(row.bias_ci_lower, row.bias_ci_upper)}"
@@ -1160,6 +1270,102 @@ def measured(row: Any) -> str:
             f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}, "
             f"{mean} {render(float(row.mean_estimate))}"
         )
+    if family in {"dose_coverage", "dose_balance", "dose_oracle", "dose_ladder", "dose_drift"}:
+        # ``learner-assessment-dose`` (X130 Part B): the share of data sets the tool flagged,
+        # with its 99% interval, beside the mean of the reading behind the flag.  The base
+        # fit of a drift data set prints its bias and coverage instead.
+        cell = str(row.cell)
+        if cell.endswith("__base"):
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}"
+            )
+        if cell.endswith("__scaled_top"):
+            return f"mean rho {render(float(row.mean_estimate))}"
+        if cell.endswith("__overfit_refused"):
+            return f"refused on a share {render(float(row.mean_estimate))} of data sets"
+        if family == "dose_drift" or cell.endswith("__drift"):
+            return (
+                f"mean Delta(1/2) {render(float(row.mean_estimate))} SE, mean interval "
+                f"half-width {render(float(row.mean_std_error))} SE"
+            )
+        share = (
+            f"rejection rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+        if family == "dose_ladder":
+            return f"{share}, mean rho {render(float(row.mean_estimate))}"
+        if cell in {"Q-ok__coverage", "Q-drop__coverage", "D1__coverage", "D1-C__coverage"}:
+            return f"{share}, mean p-value {render(float(row.mean_estimate))}"
+        if cell.endswith("__balance") and family != "dose_oracle":
+            return f"{share}, mean largest absolute z {render(float(row.mean_estimate))}"
+        return share
+    if family in {"reassignment_rules", "reassignment_readings", "reassignment_entries"}:
+        # ``learner-assessment-reassignment`` (X130 A3): a rule cell counts its samples toward
+        # the rule, a reading cell counts the samples whose interval lies wholly outside its
+        # band beside the mean reading, and an entry prints its direct simulation's status.
+        cell = str(row.cell)
+        replicates = int(row.replicates)
+        count = round(float(row.rejection_rate) * replicates)
+        if family == "reassignment_entries":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)} "
+                f"({render(float(row.standardized_bias))} SD), coverage "
+                f"{render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        if family == "reassignment_rules":
+            return f"{count} of {replicates} samples"
+        if cell.endswith("__failed_refits"):
+            return f"{count} of {replicates} samples withheld for failed refits"
+        return (
+            f"{count} of {replicates} samples outside the band, mean reading "
+            f"{render(float(row.mean_estimate))}"
+        )
+    if family in _IWC_FAMILIES:
+        # Read only through :func:`_iwc_measured`, which the property table calls for the one
+        # study that declares these families; another study reusing a name must get its own.
+        raise ValueError(
+            f"{family!r} is rendered for {sorted(_IWC_SLUGS)} only; give this study its own branch"
+        )
+    if family.startswith("families_"):
+        # ``learner-assessment-families`` (X130 Part D): a flag cell prints the share of data
+        # sets flagged with its 99% interval; a nuisance-error row prints its mean over the data
+        # sets; a direct-simulation row prints its bias, coverage and SE ratio.
+        cell = str(row.cell)
+        if "__error[" in cell:
+            return f"mean L2 error {render(float(row.mean_estimate))}"
+        if "__calslope[" in cell:
+            return f"mean calibration slope {render(float(row.mean_estimate))}"
+        if family == "families_direct":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        if cell.endswith("__scaled"):
+            return f"share whose rho did not move by 1.25: {render(float(row.mean_estimate))}"
+        return (
+            f"flag rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family.startswith("longitudinal_"):
+        # ``learner-assessment-longitudinal`` (X130 Part C): a direct-simulation row prints its
+        # bias, coverage and SE ratio; every other row prints the share of data sets (or seeds)
+        # flagged, with its 99% interval.
+        if family == "longitudinal_direct":
+            return (
+                f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+                f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+            )
+        return (
+            f"flag rate {render(float(row.rejection_rate))}, 99% interval "
+            f"{_interval(row.rejection_ci_lower, row.rejection_ci_upper)}"
+        )
+    if family == "dose_status":
+        # Each pipeline's direct simulation, reported with no verdict.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"coverage {render(float(row.coverage))}, SE ratio {render(float(row.se_ratio))}"
+        )
     if family == "learner_slow_status":
         # P-slow's direct simulation, reported with no verdict.
         return (
@@ -1172,7 +1378,103 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
         )
+    if family == "slow_g_coverage":
+        # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
+        # published beside it against the rung's limit.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}, "
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}"
+        )
     return f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+
+
+#: The R1 ``riesz_tmle`` families (``riesz-point``, ``riesz-direct``, ``riesz-regimen``,
+#: ``riesz-weak-overlap``) whose endpoints no other family prints. Their
+#: ``interval_calibration``, ``reported`` and ``root_n_and_efficiency`` rows are recognised by
+#: the control-variate ratio only those studies publish.
+_RIESZ_FAMILIES = frozenset(
+    {
+        "union_bias",
+        "regimen_bias",
+        "coverage_floor",
+        "oracle_condition",
+        "paired_separation",
+        "c1_edges",
+        "direct_analytic_se",
+        "unsolved_fits",
+        "diagnostic_response",
+        "ladder_bias",
+        "outcome_limit",
+        "representer_level",
+        "representer_rate",
+    }
+)
+
+
+def _riesz_measured(row: Any, family: str) -> str | None:
+    """The endpoint of an R1 ``riesz_tmle`` cell, or ``None`` for any other study's row."""
+    cv_ratio = getattr(row, "cv_ratio", float("nan"))
+    if family not in _RIESZ_FAMILIES and not (
+        family in {"interval_calibration", "reported", "root_n_and_efficiency"}
+        and pd.notna(cv_ratio)
+    ):
+        return None
+
+    def coverage() -> str:
+        return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+
+    if family in {"union_bias", "regimen_bias"}:
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}"
+        )
+    if family == "coverage_floor":
+        return coverage()
+    if family in {"ladder_bias", "root_n_and_efficiency"}:
+        # ``riesz-direct``: the bias interval gates; the control-variate ratio is the n trend.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}, control-variate SE ratio "
+            f"{render(float(row.cv_ratio))}"
+        )
+    if family == "outcome_limit":
+        return f"mean statistic {render(float(row.mean))} SDs"
+    if family == "representer_level":
+        return f"mean error {render(float(row.mean))}, 99% upper bound {render(float(row.upper))}"
+    if family == "representer_rate":
+        return f"slope {render(float(row.slope))}"
+    if family == "interval_calibration":
+        # The verdict reads the control-variate leg (R1 plan 5.1); the empirical ratio is
+        # printed beside it.
+        return (
+            f"control-variate SE ratio {_interval(row.cv_ci_lower, row.cv_ci_upper)}, "
+            f"{coverage()}, empirical SE ratio {render(float(row.se_ratio))}"
+        )
+    if family == "oracle_condition":
+        return f"variance ratio {render(float(row.mean))}, mean {render(float(row.upper))} SEs"
+    if family == "paired_separation":
+        return (
+            f"absolute bias {_interval(row.raw_bias_lower, row.raw_bias_upper)}, "
+            f"threshold {render(float(row.tau))}, exact limit {render(float(row.limit))}"
+        )
+    if family == "c1_edges":
+        return f"low edge {render(float(row.mean))}, high edge {render(float(row.upper))}"
+    if family == "direct_analytic_se":
+        return f"mean SE ratio {render(float(row.mean))}"
+    if family == "unsolved_fits":
+        return f"unsolved share {render(float(row.mean))}"
+    if family == "diagnostic_response":
+        return (
+            f"firing rate {render(float(row.firing_rate))}, 99% interval "
+            f"{_interval(row.firing_ci_lower, row.firing_ci_upper)}, study statistics "
+            f"{render(float(row.study_firing_rate))}"
+        )
+    # ``reported``: bias, coverage and SE ratio, with no verdict.
+    return (
+        f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, {coverage()}, "
+        f"SE ratio {render(float(row.se_ratio))}"
+    )
 
 
 def _has_exact_efficiency(row: Any) -> bool:
@@ -1290,6 +1592,9 @@ _BIAS_GATED = frozenset(
         # X5: the mediation robustness cells, gated and read, on the bias of each effect.
         "mediation_robustness",
         "mediation_robustness_reading",
+        # X5 (IPSI): the untilted treatment-model control and its readings, on the same bias.
+        "g_targeting_necessity",
+        "g_targeting_necessity_reading",
     }
 )
 

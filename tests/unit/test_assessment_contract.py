@@ -274,6 +274,7 @@ def test_every_diagnostic_operation_covers_every_result_family() -> None:
         "point",
         "longitudinal",
         "structural",
+        "blip",
         "augmented_trial",
         "effect_modification",
         "continuous_survival",

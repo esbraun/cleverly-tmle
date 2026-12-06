@@ -1,0 +1,22 @@
+=== riesz-direct declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/riesz_direct/regenerate.py --output /root/drrun-2 --jobs 4
+commit: 20e63ff9153182bd370a6fbf0dbba57287b1cc9e; upstream 20e63ff9153182bd370a6fbf0dbba57287b1cc9e
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 dcbbb3b1847c53edf32c4161d7382dd111085d86c269ade67bd4839231406a24
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-01T01:04:49+00:00
+note: resumed from /root/.cache/cleverly/runs/riesz-direct/0ed44bd75cbe, reused the Python phase
+finished: 2026-12-01T05:45:24+00:00
+wall seconds: 16835.4
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 2e416d6eb3d0fe81cf244f9f1db80e16c96e7946099048affbe9dfe77ec22c5c
+sha256 performance-tests.csv: 0fe4abae4ea594ff49d6a4f1c1e8c02107b271cfbaef7b57c5bbbbe6968420ea
+sha256 properties.csv: a2514e1ec97bdb73e609a3e5dd1e88f03eed224a5f2bc75336dd75676590c259
+sha256 property-replicates.parquet: 682a54102298776c90e803f23671951c84468aeacd8aca06db726e686a7e5716
+sha256 replicates.parquet: 5b60584a8716dd65e570c4f2106d31bf91775434b3d2cd07fccace23717cd7ef
+sha256 summary.csv: abe3dce6b98a29c0d3bc05fc57aac1517ffee6c6d174e301c8f778e3063a2b3d
+

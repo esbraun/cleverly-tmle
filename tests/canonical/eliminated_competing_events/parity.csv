@@ -1,0 +1,17 @@
+gate,scenario,estimand,quantity,paired_replicates,max_abs_difference,max_replicate,rms,tolerance,passed,graded
+G1,ltmle_time_varying,risk_regimen[never @ t=1],estimate,2800,4.029863664989364e-10,1142,8.776652952863365e-11,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[never @ t=1],std_error,2800,7.806255641895632e-18,620,3.125598442205849e-18,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[never @ t=2],estimate,2800,6.972922239611989e-10,1857,1.3482640197196092e-10,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[never @ t=2],std_error,2800,5.724587470723463e-17,1090,2.8989834143694325e-17,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[always @ t=1],estimate,2800,5.370487388134393e-11,2472,2.772444979481919e-12,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[always @ t=1],std_error,2800,4.683753385137379e-17,916,3.624730098490798e-18,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[always @ t=2],estimate,2800,1.2776839586337019e-09,1309,1.6645322359379332e-10,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[always @ t=2],std_error,2800,3.40741566906555e-09,1580,3.776989183981466e-10,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[continue_if_l2 @ t=2],estimate,2800,8.025666797806252e-10,1542,1.4598302370801976e-10,1e-06,True,True
+G1,ltmle_time_varying,risk_regimen[continue_if_l2 @ t=2],std_error,2800,2.7087496135003164e-10,557,7.421132297587098e-12,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[always vs never @ t=1],estimate,2800,4.0163914555302327e-10,55,8.749063861640414e-11,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[always vs never @ t=1],std_error,2800,5.377642775528102e-17,35,2.871079654611399e-17,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[always vs never @ t=2],estimate,2800,1.2722029124612177e-09,724,2.0052408341336772e-10,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[always vs never @ t=2],std_error,2800,2.8051745787349702e-09,1580,3.111368717117186e-10,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[continue_if_l2 vs never @ t=2],estimate,2800,8.034568774184514e-10,1542,1.8784133216402393e-10,1e-06,True,True
+G1,ltmle_time_varying,ate_regimen[continue_if_l2 vs never @ t=2],std_error,2800,2.149270171558637e-10,557,5.874905615996518e-12,1e-06,True,True

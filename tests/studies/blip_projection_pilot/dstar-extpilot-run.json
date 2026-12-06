@@ -1,0 +1,25 @@
+{
+ "stage": "extpilot",
+ "scenes": [
+  "d_q",
+  "d_g",
+  "d_pi",
+  "d_r"
+ ],
+ "keys": 8000,
+ "failed_keys": 0,
+ "jobs": 2,
+ "seconds": 2957.4,
+ "stops": {
+  "rows": 0,
+  "of": 37,
+  "family_pass": {
+   "bias_positive": 0.8766473109029698,
+   "robustness": 0.6459359471613512
+  }
+ },
+ "head": "39463cf9c2d2e34594718980d23a22ec3d79c04e",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

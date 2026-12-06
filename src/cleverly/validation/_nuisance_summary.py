@@ -26,13 +26,22 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._estimates import without_roadmap
-from .._summary._render import count_text
+from .._summary._render import count_text, pvalue_text
 from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from ._weight_calibration import InverseWeightCalibration, InverseWeightTest
     from .nuisance import ModelFinding, NuisanceDiagnostics, NuisanceModelReport
 
-__all__ = ["model_words", "nuisance_repr", "nuisance_summary", "report_repr"]
+__all__ = [
+    "model_words",
+    "nuisance_repr",
+    "nuisance_summary",
+    "report_repr",
+    "weight_calibration_repr",
+    "weight_calibration_summary",
+    "weight_test_repr",
+]
 
 #: The smallest learner weight the weights table prints, as the old summary did.
 _SMALLEST_WEIGHT = 1e-3
@@ -125,6 +134,7 @@ def _tables(check: NuisanceDiagnostics) -> list[SummaryTable]:
     found = [
         _metric_table(probability, vocabulary.PROBABILITY_COLUMNS, vocabulary.PROBABILITY_TABLE),
         _metric_table(regression, vocabulary.REGRESSION_COLUMNS, vocabulary.REGRESSION_TABLE),
+        None if check.weight_calibration is None else _weight_table(check.weight_calibration),
         _learner_table(check),
         _spread_table(check),
     ]
@@ -145,6 +155,8 @@ def _finding_note(finding: ModelFinding) -> Note:
         )
     elif finding.code == "weak_outcome_model":
         text = texts["weak_outcome_model"].format(r2=f"{numbers['r2']:.3f}")
+    elif finding.code == "inverse_weight_finding":
+        text = _weight_finding_text(finding.model, numbers["level"])  # type: ignore[arg-type]
     else:
         extra = ""
         if math.isfinite(numbers["auc"]):
@@ -194,8 +206,8 @@ def _calibration_note(check: NuisanceDiagnostics) -> Note | None:
             sentences.append(vocabulary.CALIBRATION_OUT_OF_FOLD.format(one=1))
         if regression:
             sentences.append(vocabulary.CALIBRATION_OUT_OF_FOLD_REGRESSION.format(one=1))
-        tested = len(check._calibration_tested)
-        if tested:
+        tested = check._family_size
+        if check._calibration_tested:
             sentences.append(
                 vocabulary.CALIBRATION_RULE.format(
                     level=_level_label(tested),
@@ -257,8 +269,13 @@ def _notes(check: NuisanceDiagnostics) -> list[Note]:
         notes.append(note("collaborative_model", texts["collaborative_model"]))
     if check.treatment_role == "declared_treatment_law":
         notes.append(note("declared_treatment", texts["declared_treatment"]))
-    if check.treatment_omission is not None:
+    if check.representers and check.treatment_omission is not None:
+        notes.append(note("representer_only", texts["representer_only"]))
+    elif check.treatment_omission is not None:
         notes.append(note("classifier_ratio", texts["classifier_ratio"]))
+    notes.extend(representer_notes(check.representers))
+    if check.weight_calibration is not None:
+        notes.extend(_weight_notes(check.weight_calibration, findings=False))
     if is_labelled(check.inference):
         sentences = status_record(check.inference).plain_reason
         if not supplies_inference(check.inference):
@@ -318,6 +335,10 @@ def _details(check: NuisanceDiagnostics) -> list[SummarySection]:
     if check.n_repeats > 1 and check.repeat_spread_omission is not None:
         lines.append(
             omissions["spread"].format(reason=without_roadmap(check.repeat_spread_omission))
+        )
+    if check.weight_calibration_omission is not None:
+        lines.append(
+            omissions["weights"].format(reason=without_roadmap(check.weight_calibration_omission))
         )
     if not lines:
         lines.append(vocabulary.MODEL_NOTHING_OMITTED)
@@ -410,3 +431,324 @@ def report_repr(model: NuisanceModelReport) -> str:
         if value is not None and math.isfinite(value):
             facts.append((label, f"{value:.3f}"))
     return short_repr("NuisanceModelReport", facts)
+
+
+def representer_notes(rows: Any) -> list[Note]:
+    """The notes a Riesz fit's representer rows add to a model check (plan 6.5).
+
+    Parameters
+    ----------
+    rows : tuple of RepresenterRow
+        The check's representer rows.
+
+    Returns
+    -------
+    list of Note
+        Nothing for a fit of another method.
+    """
+    if not rows:
+        return []
+    texts = vocabulary.NOTE_TEXTS
+    largest = max(row.max_abs for row in rows)
+    share = min(row.ess_share for row in rows)
+    notes = [
+        note(
+            "representer",
+            texts["representer"].format(largest=f"{largest:.3g}", share=f"{share:.2f}"),
+        )
+    ]
+    flag = representer_flag(rows)
+    if flag is not None:
+        notes.append(note("representer_flag", flag))
+    return notes
+
+
+def representer_flag(rows: Any) -> str | None:
+    """The one finding a Riesz fit's flagged representer rows add, or ``None``.
+
+    :attr:`NuisanceDiagnostics.findings` lists it, so the reading counts it and the
+    ``representer_flag`` warning prints it.
+
+    Parameters
+    ----------
+    rows : tuple of RepresenterRow
+        The check's representer rows.
+
+    Returns
+    -------
+    str or None
+        A sentence per extreme or unimproved row, or ``None`` when no row is flagged.
+    """
+    sentences = []
+    for row in rows:
+        where = f"member {row.member}, stage {row.stage}" + (
+            f" of regimen {row.regimen}" if row.regimen is not None else ""
+        )
+        if row.extreme:
+            sentences.append(
+                f"The representer of {where} has extreme weights (largest {row.max_abs:.3g}, "
+                f"effective share {row.ess_share:.2f}, one row's share {row.leverage:.2f})."
+            )
+        if row.loss_improved is False:
+            sentences.append(
+                f"The held-out Riesz loss of {where} does not improve on the zero representer "
+                "or the cell column alone, so the learned representer may not fit its functional."
+            )
+    if not sentences:
+        return None
+    return vocabulary.NOTE_TEXTS["representer_flag"].format(sentences=" ".join(sentences))
+
+
+# ------------------------------------------------------------------ inverse-weight calibration
+
+
+def _weight_table(reading: InverseWeightCalibration) -> SummaryTable | None:
+    if not reading.tests:
+        return None
+    columns = vocabulary.WEIGHT_COLUMNS
+    rows = []
+    for test in reading.tests:
+        largest = test.largest
+        rows.append(
+            (
+                Cell(test.name, model_words(test.name)),
+                _number(test.statistic, 2),
+                Cell(test.df, str(test.df)) if test.df else Cell(None, vocabulary.MISSING),
+                Cell(test.p_value, pvalue_text(test.p_value))
+                if math.isfinite(test.p_value)
+                else Cell(None, vocabulary.MISSING),
+                Cell(
+                    test.reference,
+                    vocabulary.MISSING
+                    if test.reference is None
+                    else vocabulary.WEIGHT_REFERENCE_WORDS[test.reference],
+                ),
+                _number(None if largest is None else largest.z, 2),
+                _number(test.chi_square_error, 4),
+                _number(test.chi_square_error_null, 4),
+                _number(test.clipped_share, 3),
+            )
+        )
+    return SummaryTable(("model", *columns.values()), tuple(rows), title=vocabulary.WEIGHT_TABLE)
+
+
+def _weight_finding_text(test: InverseWeightTest, level: float) -> str:
+    if test.contradictions:
+        return vocabulary.WEIGHT_CONTRADICTION.format(
+            model=model_words(test.name), count=count_text(test.contradictions)
+        )
+    largest = test.largest
+    where = (
+        ""
+        if largest is None
+        else vocabulary.WEIGHT_FINDING_WHERE.format(
+            z=f"{largest.z:.2f}", lower=f"{largest.lower:.3g}", upper=f"{largest.upper:.3g}"
+        )
+    )
+    by = (
+        ""
+        if test.reference is None
+        else vocabulary.WEIGHT_BY[test.reference].format(draws=f"{test.draws or 0:,}")
+    )
+    return vocabulary.WEIGHT_FINDING.format(
+        model=model_words(test.name),
+        statistic=f"{test.statistic:.2f}",
+        df=test.df,
+        p=pvalue_text(test.p_value),
+        by=by,
+        level=f"{level:.3g}",
+        where=where,
+    )
+
+
+def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -> list[Note]:
+    from ._weight_calibration import IW_NOT_PSD
+
+    texts = vocabulary.NOTE_TEXTS
+    sentences = [vocabulary.WEIGHT_METHOD.format(one=1, zero=0)]
+    if reading.family_size and reading.tested:
+        sentences.append(
+            vocabulary.WEIGHT_FAMILY.format(
+                level=f"{reading.level:.3g}",
+                family=reading.family_size,
+                models="model" if reading.family_size == 1 else "models",
+            )
+        )
+    if reading.reference == "redraw" and reading.draws is not None:
+        sentences.append(
+            vocabulary.WEIGHT_REDRAW.format(
+                draws=f"{reading.draws:,}",
+                resolution=f"{reading.resolution:.2g}",
+                seed=reading.seed,
+            )
+        )
+    elif reading.reference == "chi_square_clustered":
+        sentences.append(vocabulary.WEIGHT_CHI_SQUARE)
+    elif reading.reference is None and reading.tested:
+        sentences.append(vocabulary.WEIGHT_NO_REFERENCE)
+    if any(test.role == "declared" for test in reading.tests):
+        sentences.append(vocabulary.WEIGHT_DECLARED)
+    for test in reading.tests:
+        if test.omission is None:
+            continue
+        template = (
+            vocabulary.WEIGHT_NOT_PSD if test.omission == IW_NOT_PSD else vocabulary.WEIGHT_UNTESTED
+        )
+        sentences.append(template.format(model=model_words(test.name), reason=test.omission))
+    for test in reading.tests:
+        if math.isfinite(test.clipped_share) and test.clipped_share > 0.0:
+            sentences.append(
+                vocabulary.WEIGHT_CLIPPED.format(
+                    low=f"{test.bound[0]:g}",
+                    high=f"{test.bound[1]:g}",
+                    share=f"{test.clipped_share:.3f}",
+                    model=model_words(test.name),
+                )
+            )
+    sentences.extend(
+        vocabulary.WEIGHT_ABSENT.format(model=model_words("propensity"), reason=reason)
+        for reason in reading.omissions
+    )
+    found = [
+        note("inverse_weight_finding", _weight_finding_text(test, reading.level))
+        for test in reading.tests
+        if findings and test.finding
+    ]
+    return [
+        *found,
+        note("inverse_weight", texts["inverse_weight"].format(sentences=" ".join(sentences))),
+        note(
+            "inverse_weight_cannot_show",
+            texts["inverse_weight_cannot_show"].format(sentences=" ".join(reading.cannot_show)),
+        ),
+    ]
+
+
+def _weight_reading(reading: InverseWeightCalibration) -> str:
+    count = sum(test.finding for test in reading.tests)
+    if not count:
+        return vocabulary.MODEL_READINGS["clear"]
+    return vocabulary.MODEL_READINGS["findings"].format(
+        count=count, findings="finding" if count == 1 else "findings"
+    )
+
+
+def weight_calibration_summary(reading: InverseWeightCalibration, detail: Detail) -> Summary:
+    """The printed summary of an inverse-weight reading.
+
+    Parameters
+    ----------
+    reading : InverseWeightCalibration
+        The reading.
+    detail : {"short", "full"}
+        ``"full"`` adds each member's groups.
+
+    Returns
+    -------
+    Summary
+        The summary.
+    """
+    result = "warning" if reading.passed is False else "descriptive"
+    header = [
+        (vocabulary.MODELS, count_text(len(reading.tests))),
+        (vocabulary.PREDICTIONS, vocabulary.EVALUATION_WORDS[reading.evaluation]),
+        (
+            vocabulary.FAMILY_LEVEL,
+            f"{reading.level:.3g}" if reading.family_size else vocabulary.MISSING,
+        ),
+    ]
+    if reading.n_repeats > 1:
+        header.append(
+            (
+                vocabulary.SPLIT_SHOWN,
+                vocabulary.SPLIT_OF.format(split=reading.reported_repeat, total=reading.n_repeats),
+            )
+        )
+    header.append((vocabulary.RESULT, vocabulary.CHECK_RESULTS[result]))
+    table = _weight_table(reading)
+    lines = [
+        vocabulary.WEIGHT_GROUP_LINE.format(
+            model=model_words(test.name),
+            lower=f"{group.lower:.3g}",
+            upper=f"{group.upper:.3g}",
+            n=count_text(group.n),
+            expected=f"{group.expected:.1f}",
+            observed=f"{group.observed:.1f}",
+            z=f"{group.z:.2f}",
+        )
+        for test in reading.tests
+        for group in test.groups
+    ]
+    return Summary.build(
+        title=vocabulary.INVERSE_WEIGHT_TITLE,
+        header=header,
+        tables=[
+            table
+            if table is not None
+            else SummaryTable(("models",), ((Cell(None, "none reported"),),))
+        ],
+        notes=_merged(_weight_notes(reading)),
+        reading=_weight_reading(reading),
+        sections=(
+            [
+                SummarySection(
+                    vocabulary.WEIGHT_GROUPS, tuple(lines or [vocabulary.WEIGHT_NO_GROUPS])
+                )
+            ]
+            if detail == "full"
+            else ()
+        ),
+    )
+
+
+def weight_calibration_repr(reading: InverseWeightCalibration) -> str:
+    """A one-line repr of an inverse-weight reading.
+
+    Parameters
+    ----------
+    reading : InverseWeightCalibration
+        The reading.
+
+    Returns
+    -------
+    str
+        Such as ``InverseWeightCalibration(2 members, 2 tested, no pass or fail)``.
+    """
+    result = "warning" if reading.passed is False else "descriptive"
+    return short_repr(
+        "InverseWeightCalibration",
+        [
+            ("", f"{len(reading.tests)} members"),
+            ("", f"{len(reading.tested)} tested"),
+            ("", vocabulary.CHECK_RESULTS[result]),
+        ],
+    )
+
+
+def weight_test_repr(test: InverseWeightTest) -> str:
+    """A one-line repr of one inverse-weight member.
+
+    Parameters
+    ----------
+    test : InverseWeightTest
+        The member.
+
+    Returns
+    -------
+    str
+        Such as ``InverseWeightTest(propensity[1], Wald=8.12, df=9, p=0.5222)``.
+    """
+    facts: list[tuple[str, Any]] = [("", test.name)]
+    if math.isfinite(test.statistic):
+        facts.extend(
+            [
+                ("Wald", f"{test.statistic:.2f}"),
+                ("df", test.df),
+                ("p", pvalue_text(test.p_value)),
+            ]
+        )
+    if test.finding:
+        facts.append(("", "finding"))
+    elif test.omission is not None:
+        facts.append(("", "untested" if not test.tested else "no finding"))
+    return short_repr("InverseWeightTest", facts)

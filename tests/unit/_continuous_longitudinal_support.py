@@ -423,3 +423,8 @@ def _law_m_rule(frame: Any) -> Any:
 
 #: Law (M)'s rule in the engine's form: at baseline treat when W1 = 1, then when L = +1.
 law_m_rule = Rule(_law_m_rule, "law M rule", rule_kind="known")
+
+
+def handed(initial: Any) -> Any:
+    """The initial fit a ``walk_node`` spy receives, which the walk may get in a one-item list."""
+    return initial[0] if isinstance(initial, list) else initial

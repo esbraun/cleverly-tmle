@@ -59,14 +59,17 @@ MAP_ROWS: dict[str, str] = {
     "Continuous-time survival and competing risks": "Can I use the exact event times instead of a grid?",
     "Continuous-time longitudinal TMLE": "What if the treatment changes at visits that fall at different times for each person?",
     "DR-TMLE": "The default interval needs both models close to right. Can it hold when one is wrong?",
+    "Riesz-representer TMLE": "Can I learn the weights of the correction directly, without a treatment model?",
     "Adaptive-propensity IPTW": "Can I estimate with treatment weights alone (IPTW), with no outcome model?",
     "Adaptive TMLE for a trial with external data": "Can outside rows, such as a registry, sharpen a small trial's estimate, correcting for how they differ?",
     "Smoothed dose-response curve": "How does the average outcome change across a range of doses?",
     "Static interventional and natural mediation effects": "How much of the effect runs through a later variable (a mediator), and how much does not?",
+    "Incremental mediation effects": "The same, for a change in the odds of treatment rather than a set treatment",
     "Cross-fitting and CV-TMLE": "How are the models trained out of fold, and when are the folds reused?",
     "Nuisance learners": "How do I use my own scikit-learn models?",
     "Targeting and fitting options": "How does the correction step stop, and which other fitting options exist?",
     "Inference, diagnostics, and sensitivity": "How are intervals, bands, diagnostics and sensitivity analyses computed?",
+    "Blip projections": "What is the best linear summary of how each treatment time's effect varies with the history, with no model for the effect?",
     "Survey replicate-weight variances": "My survey publishes replicate weight columns. Can the interval use them?",
 }
 

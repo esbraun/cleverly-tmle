@@ -159,7 +159,7 @@ from the committed results and checked at the precision printed.
 | The ladder rejects often on working pipelines | At $n = 1000$ the subset test rejected on 0.4000 to 0.6200 of the data sets of P-ok and P-par. Read a rejection beside the size of $\rho$ and the other checks, not as a verdict |
 | Drift has no flag | No threshold on $\Delta(1/2)$ separated the slow pipeline from the working one at $n = 1000$, so the check reports the move and leaves the judgement to the user |
 | A learner that settles on the wrong answer does not drift | P-mis is biased and its models are stable, so drift cannot show its bias. The check states this on every record |
-| Point treatment only | The readings run on point-treatment TMLE fits of a yes-or-no or categorical treatment; other fits refuse them |
+| Point treatment only | The study reads point-treatment TMLE fits of a yes-or-no or categorical treatment. A continuous dose and a longitudinal fit have their own studies ([dose](learner-assessment-dose.md), [longitudinal](learner-assessment-longitudinal.md)), and other fits refuse the readings |
 
 ## Reproduction
 

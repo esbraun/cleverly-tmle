@@ -2111,6 +2111,8 @@ def fit_conditional_density(
             target,
             sample_weight[rows][source],
             groups=None if groups is None else np.asarray(groups)[rows][source],
+            # The row of each record: a share refit thins whole rows, not records.
+            units=rows[source],
             warn_unweighted=False,
         )
 

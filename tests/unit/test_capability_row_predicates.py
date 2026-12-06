@@ -26,7 +26,7 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly import ATE, ATT, CausalStudy, PointTreatment
 from cleverly.assessment import (
     POINT_REPLAY_REFIT_CONFIGURATION,
     AssessmentStatus,
@@ -212,6 +212,7 @@ class TestTheTiltRowsReadTheCallsPredicate:
     def test_the_rule_table_is_ordered(self) -> None:
         """The names are the contract the rows read, so the order is pinned by name."""
         assert [name for name, _ in _FIT_WIDE_TILT_RULES] == [
+            "riesz_tmle",
             "longitudinal",
             "adaptive_iptw",
             "replicate_refit",
@@ -407,6 +408,7 @@ class TestTheTruncationRowResolvesEachRequest:
 
     def test_the_rule_table_is_ordered(self) -> None:
         assert [name for name, _ in _TRUNCATION_RULES] == [
+            "direct_representer",
             "observation_axis",
             "incremental",
             "natural_course",
@@ -2299,7 +2301,8 @@ class TestARowAndItsRaiseShareOneRefusal:
             frame,
             design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")),
         )
-        effect = study.identify(ATE())
+        # The Riesz engine fits the ATE, so its row is read on an estimand it refuses.
+        effect = study.identify(ATT() if method == "riesz_tmle" else ATE())
         row = {item.name: item for item in effect.available_methods()}[method]
         assert not row.available
         assert row.refusal is not None
@@ -2311,7 +2314,8 @@ class TestARowAndItsRaiseShareOneRefusal:
         assert error.value.refusal.reason is code
         assert error.value.refusal.alternative == row.refusal.alternative
         assert error.value.refusal.roadmap == row.refusal.roadmap
-        assert str(error.value) == f"method {method!r} cannot estimate ATE: {row.reason}"
+        name = type(effect.estimand).__name__
+        assert str(error.value) == f"method {method!r} cannot estimate {name}: {row.reason}"
         # The nonzero witness: an available method has no refusal.
         available = {item.name: item for item in effect.available_methods()}["tmle"]
         assert available.available and available.refusal is None and available.reason is None

@@ -349,9 +349,13 @@ class AssessmentCapability:
 
 #: The fitted methods each result family declares by default.
 _FAMILY_METHODS: dict[str, tuple[str, ...]] = {
-    "point": ("tmle", "collaborative_tmle", "drtmle"),
-    "longitudinal": ("tmle", "sdr", "ipsi", "gcomp", "ipw", "parametric_gformula"),
+    # A riesz_tmle fit declares the operations its family's methods share; the operations
+    # that read a mechanism or a replay its adapter lacks carry the Riesz records
+    # (:mod:`cleverly.riesz.assessment`, plan 6.2).
+    "point": ("tmle", "collaborative_tmle", "drtmle", "riesz_tmle"),
+    "longitudinal": ("tmle", "sdr", "ipsi", "gcomp", "ipw", "parametric_gformula", "riesz_tmle"),
     "structural": ("snmm",),
+    "blip": ("tmle",),
     AUGMENTED_TRIAL_FAMILY: ("atmle",),
     # DR-TMLE fits a difference-scale projection, and the per-arm outcome-adaptive C-TMLE a
     # point estimate of one (P1 PR 3).
@@ -481,7 +485,7 @@ def _evalue_record(scale: str | None, constant_only: bool) -> Refusal:
 #: The fitted methods that declare a point-treatment operation by default, and the same
 #: methods with AdaptiveIPTW, which declares the operations it supports one by one.
 POINT_METHODS = ("tmle", "collaborative_tmle", "drtmle")
-POINT_METHODS_WITH_IPTW = (*POINT_METHODS, "adaptive_iptw")
+POINT_METHODS_WITH_IPTW = (*POINT_METHODS, "adaptive_iptw", "riesz_tmle")
 
 #: The refusal of ``refute`` on an effect curve (R-curve-refute of the P1 PR 3 plan): the fit
 #: that produced the curve is what a refutation refits.  This is the static row's record; a
@@ -759,6 +763,73 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
             "behavior under a Markov treatment placebo, noise covariates, subsampling, and "
             "bootstrap resampling of the panel"
         ),
+    ),
+    # The projection of each node's blip (X99). Each node is a pooled working-model LTMLE
+    # on its sub-panel, which the result keeps, so each diagnostic reads those fits.
+    _capability(
+        "support",
+        "blip",
+        artifacts=("each node's working-model fit", "bounded cumulative probabilities"),
+        interpretation=(
+            "per node and cell, the cumulative-probability and truncation summary of the "
+            "node's working-model fit"
+        ),
+    ),
+    _capability(
+        "nuisance_models",
+        "blip",
+        artifacts=("each node's nuisance learner diagnostics",),
+        interpretation="the held-out fit of each node's outcome regressions and mechanisms",
+    ),
+    _capability(
+        "score_equations",
+        "blip",
+        artifacts=("each node's stacked working-model scores",),
+        interpretation="every stacked node score of each node's fit, against the fit's tol",
+    ),
+    _capability(
+        "corrections",
+        "blip",
+        artifacts=(),
+        available=False,
+        status=AssessmentStatus.NOT_APPLICABLE,
+        refusal=Refusal(
+            RefusalReason.INVALID_DECLARATION,
+            "a blip projection does not use the point-treatment correction system.",
+        ),
+        interpretation="the correction identities solved by guarded doubly-robust targeting",
+    ),
+    _capability(
+        "truncation_curve",
+        "blip",
+        artifacts=("fitted blip estimator configuration", "outer split", "fit seed"),
+        execution="refit",
+        cost="expensive",
+        requires_arguments=("bounds",),
+        requires_replay="refit_nuisances",
+        interpretation=(
+            "coefficient stability across declared cumulative mechanism bounds, each node "
+            "refitted on the fit's own split and seed"
+        ),
+    ),
+    _capability(
+        "refute",
+        "blip",
+        artifacts=(),
+        available=False,
+        status=AssessmentStatus.UNAVAILABLE,
+        refusal=Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            "no refutation reference is derived for a blip projection; the Markov placebo of "
+            "the node-t treatment, whose reference is zero for every coefficient, is not "
+            "built for this result.",
+            alternative=(
+                "Run result.node_fit(t).refute(...) on the stage-A fit, which refutes the "
+                "regimen cells, not the projection."
+            ),
+            roadmap="X82",
+        ),
+        interpretation="behavior under placebo, noise, and subsampling perturbations",
     ),
     # Adaptive TMLE of a trial with external data (X90). The fit keeps the engine's own
     # record, so each diagnostic reads it; no mechanism bound and no refutation is derived.
@@ -1227,7 +1298,18 @@ def _learners_rows() -> tuple[AssessmentCapability, ...]:
                     "swaps, read through their effect on the estimate"
                 ),
                 methods=POINT_METHODS_WITH_IPTW if family == "point" else None,
-                requires_replay="refit_nuisances" if refusal is None else None,
+                # A continuous-time longitudinal fit's checks read its stored treatment
+                # rows and each refit check refuses itself (X130 R-D2); a mediation
+                # artifact without its estimator, or an ATMLE fit without working models,
+                # still reads calibration and history, and its refit checks refuse (R-D3,
+                # R-D7). An ATMLE refit runs through the learner tools' own adapter.
+                requires_replay=(
+                    "refit_nuisances"
+                    if refusal is None
+                    and family
+                    not in (CONTINUOUS_LONGITUDINAL_FAMILY, "mediation", AUGMENTED_TRIAL_FAMILY)
+                    else None
+                ),
                 # The default checks refit tens of times, and a swap to the default library
                 # costs a Super Learner fit per seed, so a combined report runs them only when
                 # the caller names the checks it pays for.
@@ -1384,6 +1466,25 @@ def _curve_fit_wide_rules(
 
     method = getattr(result, "fitted_method", None)
     tools = curve_tools_refusal(method)
+    if bool(
+        getattr(getattr(result, "fit", None), "data", None) and result.fit.data.has_intermediate
+    ):
+        # A controlled direct effect projection: every held-out tool builds the total effect's
+        # pseudo-outcome, so each row refuses but ``learners``, which reads the producing fit
+        # and builds no curve pseudo-outcome (X130 Part D plan, sec. 1.2.4).
+        from .effect_modification import CDE_CURVE_TOOLS_REFUSAL
+
+        return tuple(
+            row
+            if row.operation == "learners"
+            else replace(
+                row,
+                available=False,
+                status=AssessmentStatus.UNAVAILABLE,
+                refusal=CDE_CURVE_TOOLS_REFUSAL,
+            )
+            for row in rows
+        )
     resolved = []
     for row in rows:
         if row.operation == "truncation_curve" and not _is_ep_curve(result):
@@ -1530,6 +1631,7 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         CONTINUOUS_SURVIVAL_FAMILY,
         CONTINUOUS_LONGITUDINAL_FAMILY,
         "dose_response",
+        "blip",
         "mediation",
     ):
         # The rows read the engine's own record; none of the point-treatment or
@@ -1688,6 +1790,8 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
         else row
         for row in rows
     )
+    if family in ("point", "longitudinal"):
+        rows = _riesz_rows(result, rows)
     from .sensitivity.positivity import refits_reduced_regressions
 
     if refits_reduced_regressions(result):
@@ -1716,6 +1820,36 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
             for row in rows
         )
     return rows
+
+
+def _riesz_rows(
+    result: Any, rows: tuple[AssessmentCapability, ...]
+) -> tuple[AssessmentCapability, ...]:
+    """The support and truncation rows of a ``riesz_tmle`` fit carry the Riesz records.
+
+    A learned representer fits no mechanism, so the support report, which tabulates one,
+    redirects to the representer report; no Riesz fit has a truncation curve (plan 6.2).
+    The calls raise the same records.
+    """
+    from .riesz.assessment import propensity_refusal, truncation_refusal
+
+    records = {
+        "support": propensity_refusal(result),
+        "truncation_curve": truncation_refusal(result),
+    }
+    resolved = []
+    for row in rows:
+        record = records.get(row.operation)
+        if record is None:
+            resolved.append(row)
+            continue
+        status = (
+            AssessmentStatus.NOT_APPLICABLE
+            if record.reason is RefusalReason.API_REDIRECTION
+            else AssessmentStatus.UNAVAILABLE
+        )
+        resolved.append(replace(row, available=False, status=status, refusal=record))
+    return tuple(resolved)
 
 
 class _AbsentReport(Enum):
@@ -2444,9 +2578,13 @@ def replayability(result: Any) -> Replayability:
     if _family(result) == "effect_modification":
         return _curve_replayability(result)
     if _family(result) == "mediation":
-        # A mediation fit keeps its blocks' estimates, each fold's models and the solved
-        # tilts. It keeps no estimator configuration, so nothing refits, retargets or reruns.
-        return Replayability(True, False, False, False, False, ("estimator configuration",))
+        # A mediation fit keeps its blocks' estimates, each fold's models, the solved tilts
+        # and its estimator, so its nuisances refit (MediationResult.refit). Nothing
+        # retargets in place.
+        held = getattr(result, "estimator", None) is not None
+        return Replayability(
+            True, False, False, held, False, () if held else ("estimator configuration",)
+        )
     if _family(result) == "dose_response":
         # A dose-response fit keeps its pairs' estimates, support records, scores and the
         # outcome regression at the observed dose. It keeps no estimator, data or node
@@ -2454,6 +2592,19 @@ def replayability(result: Any) -> Replayability:
         return Replayability(True, False, False, False, False, ("estimator configuration",))
     if _family(result) == "exposure_ranking":
         return _exposure_ranking_replayability(result)
+    if _family(result) == "blip":
+        # A blip projection keeps its settings, its split and its seed, so it refits every
+        # node at another bound or reruns on a changed panel. It retargets nothing.
+        rerun = getattr(result, "estimator", None) is not None
+        return Replayability(
+            True,
+            False,
+            False,
+            rerun,
+            False,
+            () if rerun else ("estimator configuration",),
+            rerun_configuration=rerun,
+        )
     if _family(result) == "structural":
         # A structural fit keeps its settings and its split. It reruns on a changed panel;
         # it stores no targeting state or representer to retarget or evaluate.
@@ -3937,6 +4088,8 @@ class DiagnosticsFacade(_CapabilityFacade):
                 {},
                 lambda: longitudinal_support(self._result),
             )
+        if _family(self._result) == "blip":
+            return _cached(self._result, "diagnostics.support", (), {}, self._result.support_report)
         if _family(self._result) == "mediation":
             from .estimators._mediation_assessment import mediation_support_report
 
@@ -4047,7 +4200,11 @@ class DiagnosticsFacade(_CapabilityFacade):
         NuisanceDiagnostics or LongitudinalNuisanceDiagnostics
             Held-out diagnostics for point or sequential nuisance models. Point-treatment
             reports also retain C-TMLE selection state and pair repeated-split spread with
-            each reported standard error when those artifacts exist.
+            each reported standard error when those artifacts exist. A point TMLE report and
+            a longitudinal one carry the inverse-weight calibration reading
+            (``weight_calibration``), whose findings join the calibration-slope findings in
+            one Bonferroni family; on a longitudinal fit it reads each node's factors and
+            each regimen's cumulative weight.
         """
         self._require("nuisance_models")
 
@@ -4062,6 +4219,8 @@ class DiagnosticsFacade(_CapabilityFacade):
                 from .survival.longitudinal_diagnostics import nuisance_report as longitudinal
 
                 return longitudinal(self._result)
+            if _family(self._result) == "blip":
+                return self._result.nuisance_report()
             if _family(self._result) == "mediation":
                 from .estimators._mediation_assessment import mediation_nuisance_report
 
@@ -4071,7 +4230,11 @@ class DiagnosticsFacade(_CapabilityFacade):
 
                 return dose_nuisance_report(self._result)
             if _family(self._result) == "longitudinal":
-                return _longitudinal_nuisances(self._result)
+                from .validation._weight_longitudinal import attach_longitudinal_weights
+
+                return attach_longitudinal_weights(
+                    self._result, _longitudinal_nuisances(self._result)
+                )
             from .validation.nuisance import nuisance_diagnostics
 
             return nuisance_diagnostics(self._result)
@@ -4241,6 +4404,9 @@ class DiagnosticsFacade(_CapabilityFacade):
                 from .survival.longitudinal_diagnostics import score_report as longitudinal
 
                 return longitudinal(self._result)
+            if _family(self._result) == "blip":
+                # Each node's fit gates its scores on its own tol; ``tolerance`` replaces it.
+                return self._result.score_report(tolerance=tolerance)
             if _family(self._result) == "mediation":
                 from .estimators._mediation_assessment import mediation_score_report
 
@@ -4407,6 +4573,23 @@ class DiagnosticsFacade(_CapabilityFacade):
                     lambda: continuous_truncation_curve(self._result, bounds, estimands=estimands),
                 )
             )
+        if _family(self._result) == "blip":
+            if bounds is None or mechanism:
+                raise CapabilityError(
+                    "a blip projection's truncation curve requires an explicit bounds grid of "
+                    "its one cumulative treatment-and-censoring bound; mechanism=True is a "
+                    "point-treatment option",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            return TruncationCurve(
+                _cached(
+                    self._result,
+                    "diagnostics.truncation_curve",
+                    (bounds,),
+                    {"estimands": estimands, "mechanism": mechanism},
+                    lambda: self._result.truncation_report(bounds, estimands=estimands),
+                )
+            )
         longitudinal = _family(self._result) == "longitudinal"
         if longitudinal and bounds is None:
             raise CapabilityError(
@@ -4500,17 +4683,28 @@ class DiagnosticsFacade(_CapabilityFacade):
 
         You bring the nuisance learners and own their validation; this runs the checks that
         read them. The default checks are the outcome calibration, the overfit gap, the
-        training-size drift and the learner swaps. ``checks=("subsample",)`` adds the
-        subsample ladder, and ``plan_only=True`` counts the refits without running them. No
-        check certifies a learner.
+        training-size drift and the learner swaps. On a continuous dose the defaults add the
+        density coverage tests where the fit stores a dose density and the ratio balance check
+        where it declares a policy. On a cross-fitted, unweighted arm-coded point fit and on a
+        longitudinal fit they add the history test of each estimated binary or categorical
+        mechanism. ``checks=("subsample",)`` adds the subsample ladder,
+        ``checks=("reassignment",)`` adds the reassignment plasmode, which reports a confident
+        fail or nothing (its ``flagged`` is ``True`` or ``None``), and
+        ``plan_only=True`` counts the refits without running them. No check certifies a
+        learner.
 
         Parameters
         ----------
         **kwargs
-            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the four
-            defaults), ``estimand`` (the reported alias to read; the first by default),
-            ``alternatives`` (name to learner for the swaps), ``random_state`` and
-            ``plan_only`` (count the refits without fitting).
+            ``checks`` (a sequence of check names, ``"all"``, or ``None`` for the defaults),
+            ``estimand`` (the reported alias to read; the first by default),
+            ``alternatives`` (name to learner for the swaps), ``n_replicates`` (the draws of
+            the reassignment plasmode, 400 by default), ``reassignment`` (a
+            :class:`~cleverly.validation.ReassignmentLaw`), ``random_state``,
+            ``plan_only`` (count the refits without fitting), ``density_points`` and
+            ``coverage_basis`` (the coverage tests' local points and basis), and
+            ``balance_functions`` (bounded functions added to the balance check's) and
+            ``history_basis`` (the history test's regressors).
 
         Returns
         -------
@@ -4522,8 +4716,8 @@ class DiagnosticsFacade(_CapabilityFacade):
         TypeError
             If an argument is not one the assessment takes.
         CapabilityError
-            If the fit is not a TMLE fit (redirected to its TMLE counterpart), or its family
-            is a later part of X130.
+            If the fit is not a TMLE fit (redirected to its TMLE counterpart), its family is a
+            later part of X130, or it has a sampling design (two-phase or case-control).
         """
         _, kwargs = _single_pass((), kwargs)
         self._bind_arguments("learners", kwargs, partial=False)
@@ -4738,6 +4932,27 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
     chosen = "; ".join(f"{row.role}: {row.chosen}" for row in report.rows)
     where = f"first of {report.n_folds} folds" if report.cross_fitted else "full sample"
     detail = f"{len(report.rows)} selection(s) ({where}); {chosen}"
+    readings = []
+    for reading in report.calibration:
+        if reading.p_value is None:
+            readings.append(f"{reading.curve} curve test withheld")
+        else:
+            verdict = {
+                None: "no verdict",
+                # A non-rejection certifies nothing: the detail names where its evidence is.
+                True: "not rejected; see its scope_sentence and caveats",
+                False: "rejected",
+            }[reading.passed]
+            readings.append(f"{reading.curve} curve p = {reading.p_value:.3g} ({verdict})")
+    detail = f"{detail}; censored PIT: {', '.join(readings)}"
+    # Only a licensed rejection warns: a non-rejection never certifies a curve.
+    if any(reading.passed is False for reading in report.calibration):
+        return AssessmentItem(
+            operation,
+            AssessmentStatus.WARNING,
+            detail,
+            ("inspect result.diagnostics.nuisance_models().calibration",),
+        )
     return AssessmentItem(operation, AssessmentStatus.COMPLETED, detail)
 
 
@@ -5080,6 +5295,8 @@ def _nuisance_item(
         detail = f"{len(finite)} longitudinal nuisance loss value(s) are available"
         if report.omissions:
             detail += f"; {len(report.omissions)} role omission(s) are recorded"
+        if findings:
+            detail += "; " + "; ".join(findings)
         # The note a point-treatment report carries for the same status. The longitudinal
         # report publishes no spread and holds no status, so the note is read off the
         # result here. An interpreter called without a result adds none.
@@ -5313,8 +5530,10 @@ def _learners_item(
 def _refute_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    # Imported here because the validation package imports this module.
+    from .validation._refute_summary import _fail_only_kind
+
     failed = [test.name for test in report.tests if test.passed is False]
-    descriptive = [test.name for test in report.tests if test.passed is None]
     if failed:
         return AssessmentItem(
             "refute",
@@ -5322,13 +5541,31 @@ def _refute_item(
             f"failed tests {failed}; inspect their retained draws",
             tuple(f"inspect result.diagnostics.refute().draws_frame({name!r})" for name in failed),
         )
-    if descriptive:
-        return AssessmentItem(
-            "refute",
-            AssessmentStatus.COMPLETED,
-            f"descriptive tests {descriptive} state no verdict: no registered calibration "
-            "covers this fit; read their statistics and scope sentences",
+    open_tests = [test for test in report.tests if test.passed is None]
+    # A fail-only check reports a confident fail or nothing, so it is never "descriptive" and
+    # never counts toward "all passed".
+    quiet = [test.name for test in open_tests if test.fail_only]
+    withheld = [test for test in open_tests if not test.fail_only and _fail_only_kind(test)]
+    descriptive = [test.name for test in open_tests if not _fail_only_kind(test)]
+    parts = []
+    if quiet:
+        parts.append(
+            f"fail-only tests {quiet} found no reading confidently outside its band; "
+            "they never report a pass"
         )
+    for test in withheld:
+        reason = test.withheld or "no calibration covers this kind of fit"
+        parts.append(
+            f"the {test.name} test reports a confident fail or nothing, and gives neither "
+            f"here because {reason}"
+        )
+    if descriptive:
+        parts.append(
+            f"descriptive tests {descriptive} state no verdict: no registered calibration "
+            "covers this fit; read their statistics and scope sentences"
+        )
+    if parts:
+        return AssessmentItem("refute", AssessmentStatus.COMPLETED, "; ".join(parts))
     return AssessmentItem("refute", AssessmentStatus.PASSED, "all refutation tests passed")
 
 
@@ -5889,6 +6126,126 @@ def _combined_candidate_item(operation: str, items: Mapping[str, AssessmentItem]
     )
 
 
+def _pre_node_learner_item(record: Mapping[str, Any]) -> AssessmentItem:
+    """The nuisance row of one node's pre-node learners: its retention factors and regressions.
+
+    A Super Learner fit that dropped a candidate, or whose ensemble risk is not finite, asks
+    for attention; a learner that is not a Super Learner records no diagnostics.
+    """
+    fits = [
+        (s, role, diagnostics)
+        for s, entry in record.items()
+        for role in ("retention_learners", "competing_learners", "regression_learners")
+        for diagnostics in entry[role]
+    ]
+    problems = [
+        f"{s} {role.split('_')[0]}: "
+        + (
+            f"candidate(s) {list(diagnostics.failed)} failed"
+            if diagnostics.failed
+            else "ensemble risk is not finite"
+        )
+        for s, role, diagnostics in fits
+        if diagnostics.failed or not np.isfinite(diagnostics.ensemble_cv_risk)
+    ]
+    if problems:
+        return AssessmentItem(
+            "nuisance_models",
+            AssessmentStatus.WARNING,
+            "pre-node learners: " + "; ".join(problems),
+            ("inspect result.nuisance_report()",),
+        )
+    detail = (
+        f"{len(fits)} pre-node Super Learner fit(s) are reported"
+        if fits
+        else "the pre-node learners are not Super Learners and record no diagnostics"
+    )
+    return AssessmentItem("nuisance_models", AssessmentStatus.COMPLETED, detail)
+
+
+def _pre_node_support_item(smallest: float, floor: float) -> AssessmentItem:
+    """The support row of one node's retention before it, against the ``g_bounds`` floor."""
+    detail = f"smallest retention before the node {smallest:.3g}"
+    if smallest <= floor * (1.0 + 1e-12):
+        return AssessmentItem(
+            "support",
+            AssessmentStatus.WARNING,
+            f"{detail}, at the g_bounds floor {floor:.3g}: the inverse retention is truncated",
+            ("inspect result.support_report()",),
+        )
+    return AssessmentItem("support", AssessmentStatus.COMPLETED, detail)
+
+
+def _blip_weight_item(result: Any) -> AssessmentItem:
+    """The nuisance row of a blip projection's inverse-weight members, read in one family."""
+    from .validation._weight_calibration import weight_finding
+    from .validation._weight_longitudinal import blip_weight_reading
+
+    reading = blip_weight_reading(result)
+    findings = [weight_finding(test, reading.level) for test in reading.tests if test.finding]
+    if findings:
+        return AssessmentItem(
+            "nuisance_models",
+            AssessmentStatus.WARNING,
+            "; ".join(findings),
+            ("inspect inverse_weight_calibration(result)",),
+        )
+    tested = sum(1 for test in reading.tests if test.tested)
+    return AssessmentItem(
+        "nuisance_models",
+        AssessmentStatus.COMPLETED,
+        f"{tested} inverse-weight member(s) tested in a family of {reading.family_size}, "
+        "no finding",
+    )
+
+
+def _blip_item(
+    operation: str, report: Any, result: Any, arguments: Mapping[str, Any]
+) -> AssessmentItem:
+    """The combined-report row of one blip projection diagnostic.
+
+    The support and nuisance reports hold one node fit's report per declared node, and each
+    is read by the longitudinal interpreter against that node's fit, then combined as the
+    candidates of an exposure ranking are.  A node with a pre-node stage adds a candidate:
+    its retention against the ``g_bounds`` floor for support, its retention and stage-B
+    learners for the nuisance models.  The score report is one frame over every node.
+    """
+    interpret = INTERPRETERS[operation]
+    if operation in ("support", "nuisance_models"):
+        items: dict[str, AssessmentItem] = {}
+        floor = float(result.config.g_bounds[0])
+        for (label, entry), fit in zip(report.items(), result.node_fits, strict=True):
+            if operation == "support":
+                items[label] = interpret(entry["diagnostics"], fit, arguments)
+                if "smallest_retention" in entry:
+                    items[f"{label} pre-node"] = _pre_node_support_item(
+                        float(entry["smallest_retention"]), floor
+                    )
+            else:
+                items[label] = interpret(entry["stage_a"], fit, arguments)
+                if entry["pre_node"]:
+                    items[f"{label} pre-node"] = _pre_node_learner_item(entry["pre_node"])
+        if operation == "nuisance_models":
+            items["inverse weights"] = _blip_weight_item(result)
+        return _combined_candidate_item(operation, items)
+    if operation == "score_equations":
+        payload = _frame_payload(report)
+        scores = np.abs(np.asarray(payload["score"], dtype=float))
+        tolerance = np.asarray(payload["tolerance"], dtype=float)
+        passed = bool(np.all(np.asarray(payload["passed"], dtype=bool)))
+        worst = float(np.max(scores / tolerance)) if scores.size else float("nan")
+        detail = f"{scores.size} score row(s); worst abs(score) / tol = {worst:.3g}"
+        if passed:
+            return AssessmentItem(operation, AssessmentStatus.PASSED, detail)
+        return AssessmentItem(
+            operation,
+            AssessmentStatus.FAILED,
+            detail,
+            ("inspect result.diagnostics.score_equations()",),
+        )
+    return interpret(report, result, arguments)
+
+
 def _interpreted(
     operation: str, report: Any, result: Any, arguments: Mapping[str, Any]
 ) -> AssessmentItem:
@@ -5898,6 +6255,8 @@ def _interpreted(
     operation's interpreter against its own candidate's fit, and the rows are combined.
     """
     interpret = INTERPRETERS[operation]
+    if getattr(result, "assessment_family", None) == "blip":
+        return _blip_item(operation, report, result, arguments)
     if not isinstance(report, CandidateReports):
         return interpret(report, result, arguments)
     return _combined_candidate_item(
@@ -6347,6 +6706,7 @@ _CONTINUOUS_LONGITUDINAL_SENSITIVITY: tuple[AssessmentCapability, ...] = (
 #: The families whose every sensitivity row is declared refused, so no request lifts one.
 _REFUSED_SENSITIVITY_FAMILIES = (
     "structural",
+    "blip",
     AUGMENTED_TRIAL_FAMILY,
     CONTINUOUS_LONGITUDINAL_FAMILY,
     "effect_modification",
@@ -6562,6 +6922,66 @@ def _dose_response_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
     return tuple(rows)
 
 
+#: Why a blip projection has no omitted-variable or marginal bound (X82 part M).
+_BLIP_BOUND_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "the bounds need the linear program solved for a coefficient of the projection rather "
+    "than for a mean.",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X82",
+)
+
+#: Why a blip projection has no E-value.
+_BLIP_EVALUE_REFUSAL = Refusal(
+    RefusalReason.DIFFERENT_ESTIMAND,
+    "a projection coefficient is a difference-scale summary of a conditional effect, not a "
+    "risk ratio.",
+    alternative=NO_ALTERNATIVE,
+)
+
+#: Why a blip projection has no missingness tilt.
+_BLIP_TILT_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "no missingness tilt is derived for a blip projection.",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X82",
+)
+
+#: Why a blip projection has no simulated common cause.
+_BLIP_SIMULATED_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "the replay would have to refit every node's sub-panel at each strength; it is not built.",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X82",
+)
+
+
+def _blip_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
+    """Every sensitivity row of a blip projection, each refused with its record."""
+    records = {
+        "simulated_confounding": _BLIP_SIMULATED_REFUSAL,
+        "evalue": _BLIP_EVALUE_REFUSAL,
+        "missingness": _BLIP_TILT_REFUSAL,
+        "tipping_gamma": _BLIP_TILT_REFUSAL,
+    }
+    return tuple(
+        _capability(
+            row.operation,
+            "blip",
+            artifacts=row.required_artifacts,
+            interpretation=row.interpretation,
+            available=False,
+            status=AssessmentStatus.UNAVAILABLE,
+            refusal=records.get(row.operation, _BLIP_BOUND_REFUSAL),
+        )
+        for row in _STRUCTURAL_SENSITIVITY
+    )
+
+
+#: The sensitivity declarations of a blip projection (X99).
+_BLIP_SENSITIVITY: tuple[AssessmentCapability, ...] = _blip_sensitivity_rows()
+
+
 #: The sensitivity declarations of a dose-response fit.
 _DOSE_RESPONSE_SENSITIVITY: tuple[AssessmentCapability, ...] = _dose_response_sensitivity_rows()
 
@@ -6637,6 +7057,8 @@ def family_simulated_refusal(result: Any) -> Refusal | None:
     family = getattr(result, "assessment_family", None)
     if family == "structural":
         return _STRUCTURAL_SIMULATED_REFUSAL
+    if family == "blip":
+        return _BLIP_SIMULATED_REFUSAL
     if family == "dose_response":
         return _DOSE_RESPONSE_SIMULATED_REFUSAL
     if family == "mediation":
@@ -6717,6 +7139,8 @@ class SensitivityFacade(_CapabilityFacade):
         family = _family(self._result)
         if family == "structural":
             return _STRUCTURAL_SENSITIVITY
+        if family == "blip":
+            return _BLIP_SENSITIVITY
         if family == AUGMENTED_TRIAL_FAMILY:
             return _AUGMENTED_TRIAL_SENSITIVITY
         if family == "effect_modification":

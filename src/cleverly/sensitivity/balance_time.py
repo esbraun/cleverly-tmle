@@ -22,7 +22,10 @@ the units whose status at each target time is known (weighted by treatment and c
 within each arm, among those units against the whole arm (weighted by censoring alone).
 
 The report is a description of the data and the fitted weights, not an estimate: it carries
-no interval.
+no interval. Each per-stratum ``confounding`` and ``censoring`` row of a discrete-time fit with
+an out-of-fold or declared mechanism carries a null band (roadmap X132, Part B): the range of
+its weighted difference when the exposure's labels are redrawn from their fitted law given the
+history, so a difference outside the band is evidence against that law.
 """
 
 from __future__ import annotations
@@ -124,6 +127,19 @@ class TimeBalanceRow:
     person_time_weighted : float
         The stratum's size under the stabilized weights, which the averages weight the weighted
         column by.
+    smd_weighted_se : float, default=nan
+        Under the normal reference, the null-form standard error of ``smd_weighted``; ``nan``
+        otherwise.
+    smd_null_low : float, default=nan
+        The lower end of the row's null band: a weighted difference below it is a finding.
+        ``nan`` on a row with no band.
+    smd_null_high : float, default=nan
+        The upper end of the row's null band.
+    smd_weighted_p : float, default=nan
+        The row's p-value under the null that the exposure follows its fitted law given the
+        history; ``nan`` on a row with no band.
+    finding : bool, default=False
+        Whether ``smd_weighted`` lies strictly outside the band (``p < 0.05 / m``).
     """
 
     diagnostic: str
@@ -148,6 +164,11 @@ class TimeBalanceRow:
     smd_weighted: float
     person_time_unweighted: float
     person_time_weighted: float
+    smd_weighted_se: float = float("nan")
+    smd_null_low: float = float("nan")
+    smd_null_high: float = float("nan")
+    smd_weighted_p: float = float("nan")
+    finding: bool = False
 
 
 #: The columns of :meth:`BalanceOverTime.to_frame`, in order.
@@ -221,6 +242,29 @@ class BalanceOverTime:
         The kind of fit.
     notes : tuple of str
         Further readings of this fit's report, such as the reading of a collaborative fit.
+    band_level : str or None, default=None
+        The level of each null band, ``1 - 0.05 / family_size``, or ``None`` when no band is
+        computed.
+    family_size : int, default=0
+        The per-stratum rows in the Bonferroni family: those with a null law whose stratum
+        expects enough rows in both groups and whose covariate varies in the stratum.
+    band_note : str or None, default=None
+        Why rows carry no band, or what the bands account for.
+    draws : int or None, default=None
+        The redraws of each exposure's labels, or ``None`` when no redraws ran.
+    resolution : float or None, default=None
+        The p-value's resolution ``1 / (draws + 1)`` under redraws.
+    seed : int or None, default=None
+        The seed of the redraws; passing it back as ``random_state=`` replays the bands.
+    reference : {"randomization", "normal_clustered", "normal_large"} or None, default=None
+        The null law of the bands, or ``None`` when no band is computed.
+    min_expected_count : float or None, default=None
+        ``e_min``: the expected count of each group under the fitted law a stratum needs for
+        its rows to join the family, or ``None`` when no row has a null law.
+
+    Attributes
+    ----------
+    findings : tuple of TimeBalanceRow
 
     Examples
     --------
@@ -268,6 +312,19 @@ class BalanceOverTime:
     weighted_data: bool
     family: str
     notes: tuple[str, ...] = field(default=())
+    band_level: str | None = None
+    family_size: int = 0
+    band_note: str | None = None
+    draws: int | None = None
+    resolution: float | None = None
+    seed: int | None = None
+    reference: Literal["randomization", "normal_clustered", "normal_large"] | None = None
+    min_expected_count: float | None = None
+
+    @property
+    def findings(self) -> tuple[TimeBalanceRow, ...]:
+        """The per-stratum rows whose weighted difference lies outside its null band."""
+        return tuple(row for row in self.rows if row.finding)
 
     def to_frame(self, backend: str | None = None) -> Any:
         """Return one row per diagnostic, exposure, stratum, comparison and covariate.
@@ -603,6 +660,12 @@ class _Exposure:
     contrast_words: dict[int, str]
     #: The distance of every row, when it does not follow from the nodes.
     fixed_distance: int | None = None
+    #: ``(n, K)`` the fitted law of the exposure's group given the history, the law the bands
+    #: redraw the group from; ``None`` on a row with no null law (feedback).
+    law: FloatArray | None = None
+    #: ``(n, K)`` each row's bounded weight denominator at each group, so the row's weight at
+    #: group ``a`` is ``1 / denominators[:, a]``; ``None`` with ``law``.
+    denominators: FloatArray | None = None
 
 
 def _moments(values: FloatArray, weights: FloatArray) -> tuple[float, float]:
@@ -776,6 +839,49 @@ def longitudinal_cells(
     bounded_share : float
         The share of weighted rows whose cumulative probability ``g_bounds`` moved.
     """
+    exposures, moved_share = longitudinal_exposures(data, mechanism, g_bounds, feedback=feedback)
+    base = np.asarray(data.weights, dtype=float)
+    rows_out: list[TimeBalanceRow] = []
+    dropped: list[DroppedStrata] = []
+    for exposure in exposures:
+        produced, lost = _cells(exposure, base)
+        rows_out.extend(produced)
+        if lost.strata:
+            dropped.append(lost)
+    return rows_out, dropped, moved_share
+
+
+def longitudinal_exposures(
+    data: LongitudinalData,
+    mechanism: Mechanism,
+    g_bounds: tuple[float, float],
+    *,
+    feedback: bool = True,
+) -> tuple[list[_Exposure], float]:
+    """The comparisons of every diagnostic of a fit over discrete time.
+
+    A function of the data, the mechanism and the bounds rather than of a result, so a test
+    can hand it the true probabilities.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The panel.
+    mechanism : Mechanism
+        The treatment and retention probabilities at each unit's observed history.
+    g_bounds : tuple of float
+        The limits on each cumulative probability.
+    feedback : bool, default=True
+        Whether to compute the feedback rows.
+
+    Returns
+    -------
+    exposures : list of _Exposure
+        Every comparison, confounding first, then feedback, then censoring, each with its
+        null law and per-group denominators (X132 plan B sec. 2.7) where it has one.
+    bounded_share : float
+        The share of weighted rows whose cumulative probability ``g_bounds`` moved.
+    """
     refuse_continuous_nodes(data)
     n, horizon = data.n, data.n_times
     lower, upper = float(g_bounds[0]), float(g_bounds[1])
@@ -900,6 +1006,9 @@ def longitudinal_cells(
             np.prod(numerator_g[:, :node], axis=1) * np.prod(numerator_c[:, : node - 1], axis=1)
         ) * weight
         labels, contrasts = arm_words(node)
+        law = np.nan_to_num(np.asarray(mechanism.treatment_observed[node - 1], dtype=float))
+        earlier_path = np.prod(g[:, : node - 1], axis=1) * prefix_c(node)
+        denominators = np.clip(earlier_path[:, None] * law, lower, upper)
         exposures.append(
             _Exposure(
                 "confounding",
@@ -916,6 +1025,8 @@ def longitudinal_cells(
                 stabilized,
                 covariates_through(node),
                 contrasts,
+                law=law,
+                denominators=denominators,
             )
         )
     if feedback:
@@ -977,6 +1088,9 @@ def longitudinal_cells(
             # The bound applies to the path through A_t; the unit's own censoring outcome at t
             # multiplies in afterwards, so a small 1 - c_t is not clipped away.
             weight = 1.0 / (bounded(prefix_g(node) * prefix_c(node), risk) * floored(own, risk))
+            path = np.clip(prefix_g(node) * prefix_c(node), lower, upper)
+            law = np.column_stack([factor, 1.0 - factor])
+            denominators = path[:, None] * np.maximum(law, OWN_FLOOR)
             share = _frequency(group, np.zeros(n, dtype=np.int64), risk, base)
             stabilized = (
                 np.prod(numerator_g[:, :node], axis=1)
@@ -1000,6 +1114,8 @@ def longitudinal_cells(
                     stabilized,
                     covariates_through(node),
                     {1: f"censored at {when} vs observed"},
+                    law=law,
+                    denominators=denominators,
                 )
             )
             if data.eliminated:
@@ -1013,6 +1129,9 @@ def longitudinal_cells(
                 weight = 1.0 / (
                     bounded(prefix_g(node) * prefix_c(node) * factor, passed) * floored(own, passed)
                 )
+                path = np.clip(prefix_g(node) * prefix_c(node) * factor, lower, upper)
+                law_e = np.column_stack([competing, 1.0 - competing])
+                denominators_e = path[:, None] * np.maximum(law_e, OWN_FLOOR)
                 share = _frequency(group, np.zeros(n, dtype=np.int64), passed, base)
                 stabilized = (
                     np.prod(numerator_g[:, :node], axis=1)
@@ -1036,17 +1155,12 @@ def longitudinal_cells(
                         stabilized,
                         covariates_through(node),
                         {1: f"eliminated event at {when} vs none"},
+                        law=law_e,
+                        denominators=denominators_e,
                     )
                 )
-    rows_out: list[TimeBalanceRow] = []
-    dropped: list[DroppedStrata] = []
-    for exposure in exposures:
-        produced, lost = _cells(exposure, base)
-        rows_out.extend(produced)
-        if lost.strata:
-            dropped.append(lost)
     moved_share = moved / counted if counted else 0.0
-    return rows_out, dropped, float(moved_share)
+    return exposures, float(moved_share)
 
 
 def continuous_cells(
@@ -1219,7 +1333,13 @@ def continuous_cells(
 # ----------------------------------------------------------------------------- the readers
 
 
-def balance_over_time(result: Any, *, threshold: float) -> BalanceOverTime:
+def balance_over_time(
+    result: Any,
+    *,
+    threshold: float,
+    draws: int | None = None,
+    random_state: int | None = None,
+) -> BalanceOverTime:
     """The balance over time of a longitudinal or continuous-time survival fit.
 
     Parameters
@@ -1228,6 +1348,10 @@ def balance_over_time(result: Any, *, threshold: float) -> BalanceOverTime:
         The fit.
     threshold : float
         The size an absolute standardized difference is held against.
+    draws : int or None, default=None
+        The redraws of each exposure's labels; ``0`` gives the differences alone.
+    random_state : int or None, default=None
+        The seed of the redraws.
 
     Returns
     -------
@@ -1237,8 +1361,13 @@ def balance_over_time(result: Any, *, threshold: float) -> BalanceOverTime:
     from ..survival.result import ContinuousSurvivalResult
 
     if isinstance(result, ContinuousSurvivalResult):
+        if draws is not None or random_state is not None:
+            raise ValueError(
+                "draws= and random_state= set the null bands of a discrete-time fit; a "
+                "continuous-time survival fit's balance carries no bands, so leave them out."
+            )
         return _continuous(result, threshold)
-    return _longitudinal(result, threshold)
+    return _longitudinal(result, threshold, draws=draws, random_state=random_state)
 
 
 def _diagnostics_present(rows: Sequence[TimeBalanceRow]) -> tuple[str, ...]:
@@ -1246,14 +1375,29 @@ def _diagnostics_present(rows: Sequence[TimeBalanceRow]) -> tuple[str, ...]:
     return tuple(name for name in DIAGNOSTICS if name in present)
 
 
-def _longitudinal(result: Any, threshold: float) -> BalanceOverTime:
+def _longitudinal(
+    result: Any, threshold: float, *, draws: int | None = None, random_state: int | None = None
+) -> BalanceOverTime:
+    from ..riesz.assessment import regimen_balance_refusal
+
+    refusal = regimen_balance_refusal(result)
+    if refusal is not None:
+        raise CapabilityError.from_refusal(refusal)
     data = result.data
     config = result.config
     mechanism = result.mechanism
     survival = bool(getattr(data, "is_survival", False))
-    rows, dropped, bounded_share = longitudinal_cells(
+    exposures, bounded_share = longitudinal_exposures(
         data, mechanism, tuple(config.g_bounds), feedback=not survival
     )
+    base = np.asarray(data.weights, dtype=float)
+    rows = []
+    dropped = []
+    for exposure in exposures:
+        produced, lost = _cells(exposure, base)
+        rows.extend(produced)
+        if lost.strata:
+            dropped.append(lost)
     omitted: tuple[tuple[str, str], ...] = (
         (("feedback", FEEDBACK_SURVIVAL_REASON),) if survival else ()
     )
@@ -1266,7 +1410,7 @@ def _longitudinal(result: Any, threshold: float) -> BalanceOverTime:
     treatments = tuple(
         dict.fromkeys(row.exposure for row in rows if row.diagnostic == "confounding")
     )
-    return BalanceOverTime(
+    table = BalanceOverTime(
         rows=tuple(rows),
         treatments=treatments,
         diagnostics=_diagnostics_present(rows),
@@ -1281,6 +1425,134 @@ def _longitudinal(result: Any, threshold: float) -> BalanceOverTime:
         weighted_data=bool(np.ptp(np.asarray(data.weights, dtype=float)) > 0.0),
         family="longitudinal",
         notes=tuple(notes),
+    )
+    return _with_time_bands(result, table, exposures, base, draws, random_state)
+
+
+def _no_band_note(reason: str) -> str:
+    text = reason.strip().rstrip(".")
+    return f"No null band is computed: {text[:1].lower()}{text[1:]}."
+
+
+def _band_omissions(
+    result: Any, exposures: Sequence[_Exposure]
+) -> tuple[str | None, dict[int, str]]:
+    """Why the whole call, or each exposure, carries no band (X132 plan B sec. 2.7)."""
+    from ..validation._weight_calibration import IW_FEW_CLUSTERS, IW_MIN_CLUSTERS, IW_SELECTED
+    from ..validation._weight_longitudinal import IW_LONGITUDINAL_IN_SAMPLE
+    from ..validation._weight_refusals import weight_tools_refusal
+    from .balance import WORKING_MECHANISM
+
+    refusal = weight_tools_refusal(result, "the balance tests")
+    if refusal is not None:
+        return refusal.message(), {}
+    if getattr(result, "selection", None) is not None:
+        return f"{IW_SELECTED}, and {WORKING_MECHANISM}", {}
+    cluster = result.data.cluster
+    if cluster is not None and np.unique(np.asarray(cluster)).size < IW_MIN_CLUSTERS:
+        return IW_FEW_CLUSTERS, {}
+    mechanism = result.mechanism
+    folds = getattr(result, "folds", None)
+    in_sample = folds is None or int(getattr(folds, "n_folds", 1)) <= 1
+    known_treatment = set(getattr(mechanism, "known_treatment_nodes", ()))
+    known_censoring = set(getattr(mechanism, "known_censoring_nodes", ()))
+    omitted: dict[int, str] = {}
+    for number, exposure in enumerate(exposures):
+        if exposure.law is None:
+            continue
+        if exposure.diagnostic == "confounding":
+            declared = exposure.exposure_node in known_treatment
+        else:
+            declared = (
+                exposure.exposure.startswith("censoring at")
+                and exposure.exposure_node in known_censoring
+            )
+        if in_sample and not declared:
+            omitted[number] = IW_LONGITUDINAL_IN_SAMPLE
+            continue
+        read = exposure.rows & (exposure.group >= 0)
+        law = exposure.law[read]
+        if law.size and not (
+            np.all(np.isfinite(law))
+            and np.all(law >= 0.0)
+            and np.all(np.abs(law.sum(axis=1) - 1.0) <= 1e-8)
+        ):
+            from .balance import NOT_ON_SIMPLEX
+
+            omitted[number] = NOT_ON_SIMPLEX
+    return None, omitted
+
+
+def _with_time_bands(
+    result: Any,
+    table: BalanceOverTime,
+    exposures: Sequence[_Exposure],
+    base: FloatArray,
+    draws: int | None,
+    random_state: int | None,
+) -> BalanceOverTime:
+    """The table with the null bands of its per-stratum rows (X132 plan B sec. 2.7)."""
+    from dataclasses import replace
+
+    from ..utils.random import resolve_assessment_seed
+    from ._balance_bands import level_text, resolution
+    from ._balance_time_bands import FEEDBACK_NO_BAND, time_bands
+
+    whole, omitted = _band_omissions(result, exposures)
+    if whole is not None:
+        return replace(table, band_note=_no_band_note(whole))
+    if draws == 0:
+        from .balance import NO_DRAWS
+
+        return replace(table, band_note=_no_band_note(NO_DRAWS))
+    cluster = result.data.cluster
+    codes = (
+        None
+        if cluster is None
+        else np.unique(np.asarray(cluster), return_inverse=True)[1].astype(np.int64)
+    )
+    bands = time_bands(
+        exposures,
+        table.rows,
+        base=base,
+        cluster=codes,
+        draws=draws,
+        seed_of=lambda: resolve_assessment_seed(result, random_state),
+        omitted=omitted,
+    )
+    rows = tuple(
+        replace(
+            row,
+            smd_weighted_se=bands.se.get(index, float("nan")),
+            smd_null_low=bands.low.get(index, float("nan")),
+            smd_null_high=bands.high.get(index, float("nan")),
+            smd_weighted_p=bands.p.get(index, float("nan")),
+            finding=bands.finding.get(index, False),
+        )
+        for index, row in enumerate(table.rows)
+    )
+    sentences: list[str] = []
+    if any(row.diagnostic == "feedback" for row in rows):
+        sentences.append(f"{FEEDBACK_NO_BAND[:1].upper()}{FEEDBACK_NO_BAND[1:]}.")
+    reasons: dict[str, list[str]] = {}
+    for number, reason in omitted.items():
+        reasons.setdefault(reason, []).append(exposures[number].exposure)
+    for reason, names in reasons.items():
+        sentences.append(f"{', '.join(names)}: no band, because {reason}.")
+    sentences.extend(bands.notes)
+    if bands.reference is None and bands.family == 0 and not reasons and not bands.se:
+        sentences.append("No row has a null law and enough rows in its stratum for a band.")
+    return replace(
+        table,
+        rows=rows,
+        band_level=None if bands.reference is None else level_text(bands.family),
+        family_size=bands.family,
+        band_note=" ".join(sentences) or None,
+        draws=bands.draws,
+        resolution=resolution(bands.draws),
+        seed=bands.seed,
+        reference=bands.reference,
+        min_expected_count=bands.e_min,
     )
 
 

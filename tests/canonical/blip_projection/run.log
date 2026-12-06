@@ -1,0 +1,21 @@
+=== blip-projection declared run
+command: /home/user/cleverly-tmle/.venv/bin/python tests/canonical/blip_projection/regenerate.py --jobs 4 --output /root/x99-main-merged
+commit: 08459dcfd234cafbb32c5d46989041d6b8d9262b; upstream 08459dcfd234cafbb32c5d46989041d6b8d9262b
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 121, sha256 b34135df0a761c481eb10c93817362c01d7c9d70ae6833c0ed5e35e7552469d6
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-01T13:23:32+00:00
+finished: 2026-12-01T13:24:32+00:00
+wall seconds: 60.5
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 4fb1a56cd3f04169844b0e5ec7d17d3ac74d342b03d19b2301e8599278ef3b36
+sha256 performance-tests.csv: c873a2504de88fb5081f249edd54acc6c02f23c7e40474ac54ae47ac2b6a047b
+sha256 properties.csv: 6c236d69cdd3ce8e17831bb15730c7e396fdc2175f67abc3b179dcbb2959772a
+sha256 property-replicates.parquet: fbfa778afe4db70581322b8ca80a63618ab32325eb1fa9c18b3bbc9c52de781f
+sha256 replicates.parquet: 2184eedfe1c2fc4850dadfcd033cf9686fe73810f064ec9b5ac0c771f85213eb
+sha256 summary.csv: ba8234bba7269ed95ae7dc1a54ebff5f8bf6f42647a483f98e8519cb5288f7de
+

@@ -527,6 +527,21 @@ class TestOptionKeys:
         )
         assert _support._named_axis("splitting", fit, row_key) == "splitting"
 
+    def test_an_option_of_another_method_is_left_to_the_method_axis(self) -> None:
+        # A riesz_tmle fit's nearest row can be a TMLE row: its representer options are not
+        # the row's, and the method axis already says the method differs.
+        row_key = next(row for row in POINT_ROWS if row.id == "T01.binary").key
+        options = dict(row_key.options) | {"representer": "direct", "submodel": "covariate"}
+        fit = replace(row_key, options=tuple(sorted(options.items())))
+        assert _support._named_axis("options", fit, row_key) == (
+            "options (representer='direct' and submodel='covariate')"
+        )
+        other = replace(fit, engine=("riesz_tmle",))
+        assert _support._named_axis("options", other, row_key) == "options"
+        moved = dict(options) | {"stopping": "scaled_var"}
+        other = replace(other, options=tuple(sorted(moved.items())))
+        assert _support._named_axis("options", other, row_key) == "options (stopping='scaled_var')"
+
     @pytest.mark.parametrize("rule", RULES)
     @pytest.mark.parametrize(("bound", "search", "step"), STEPS)
     @pytest.mark.parametrize("iterate", ["last", "best"])

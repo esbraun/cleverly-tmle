@@ -38,6 +38,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.estimators.atmle", "_select"): "A-TMLE's working dictionary, not a learner",
     ("cleverly.estimators.ep", "_nuisances"): "EP's inner TMLE, an engine_fit of the outer store",
     ("cleverly.estimators.ep", "refit"): _CHECK,
+    ("cleverly.estimators.mediation", "refit"): "a mediation refit, which refuses keep_learners",
     ("cleverly.estimators.tmle", "tmle"): _ESTIMATOR,
     ("cleverly.exposure_ranking", "rank_exposures"): "a ranking, which refuses keep_learners",
     ("cleverly.study", "_estimate_mediation"): "a mediation fit, which refuses keep_learners",
@@ -46,6 +47,9 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
     ("cleverly.learners.super_learner", "_fit_one_vs_rest"): _INSIDE,
+    ("cleverly.longitudinal.blip", "_fit_node"): _ESTIMATOR,
+    ("cleverly.longitudinal.blip", "blip_projection"): _ESTIMATOR,
+    ("cleverly.longitudinal.blip", "refit"): _ESTIMATOR,
     ("cleverly.longitudinal.drift", "b"): _DRIFT,
     ("cleverly.longitudinal.drift", "d"): _DRIFT,
     ("cleverly.longitudinal.drift", "e_a"): _DRIFT,
@@ -89,9 +93,14 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.survival.engine", "_fit_propensity"): _CONTINUOUS,
     ("cleverly.survival.longitudinal", "_fit_continuation"): _CONTINUOUS,
     ("cleverly.validation._band_placebo", "prepare"): _CHECK,
+    ("cleverly.validation._density_checks", "coverage_basis"): (
+        "the density coverage test's spline basis, a transformer that a post-fit check fits on "
+        "the covariates and keeps nothing"
+    ),
     ("cleverly.validation._longitudinal_plasmode", "fit"): _CHECK,
     ("cleverly.validation._planned_refits", "_planned"): _CHECK,
     ("cleverly.validation._point_generated", "_frozen_logistic"): _CHECK,
+    ("cleverly.validation._reassignment_test", "reassignment_test"): _CHECK,
     ("cleverly.validation._point_generated", "fit"): _CHECK,
     ("cleverly.validation.refute", "_longitudinal_plasmode_target"): _CHECK,
     ("cleverly.validation.refute", "_generated_outcome_test"): _CHECK,

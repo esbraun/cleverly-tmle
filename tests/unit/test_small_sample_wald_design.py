@@ -25,6 +25,7 @@ from scipy import stats
 
 from cleverly.exceptions import DataError
 from cleverly.inference import Transform, wald_ci
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import small_sample_laws as laws
 from tests.studies import small_sample_wald as study
 from tests.studies import small_sample_wald_properties as props
@@ -632,7 +633,7 @@ def test_the_upper_leg_reads_shown_fits_only() -> None:
     summary = pd.DataFrame([{"property": study.HELDOUT, "cell": "ho_hurdle_ate", **readings}])
     assert props._upper_fails(summary.iloc[0]) and not props._lower_fails(summary.iloc[0])
     # Over all 2,000 fits the upper end would sit inside the band: the leg must not read that.
-    assert stats.beta.ppf(0.995, 1881, 120) < 0.98
+    assert beta_quantile(0.995, 1881, 120) < 0.98
 
 
 @pytest.mark.parametrize(("covers", "passes"), [(1870, False), (1880, True)])

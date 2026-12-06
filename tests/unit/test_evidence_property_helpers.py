@@ -304,3 +304,50 @@ def test_contraction_verdict_budget_truncates_only_the_ladder() -> None:
     assert set(ladder["requested_replicates"]) == {2}
     assert other["replicate"].tolist() == [0, 1, 2]
     assert set(other["requested_replicates"]) == {3}
+
+
+def test_a_reused_wald_quantile_is_the_direct_computation_bit_for_bit() -> None:
+    """``wald_quantiles`` reuses arrays it met before; a reuse must change no bit and alias nothing."""
+    from scipy import stats
+
+    from tests.studies.evidence import inference
+
+    rng = np.random.default_rng(20261202)
+    df = np.concatenate(
+        [np.full(5, np.inf), rng.choice([5.0, 7.3, 30.0, np.nan], 40), rng.uniform(1.0, 60.0, 40)]
+    )
+
+    def direct(values: np.ndarray, alpha: float) -> np.ndarray:
+        level = 1.0 - alpha / 2.0
+        with np.errstate(invalid="ignore"):
+            return np.where(
+                np.isinf(values),
+                stats.norm.ppf(level),
+                stats.t.ppf(level, np.where(np.isinf(values), 1.0, values)),
+            )
+
+    for alpha in (0.05, 0.1, 0.05):
+        first = inference.wald_quantiles(df, alpha=alpha)
+        assert first.tobytes() == direct(df, alpha).tobytes()
+        first[:] = 0.0  # a caller that writes into its copy leaves the kept array alone
+        # An equal array that is another object finds the kept quantiles by value.
+        again = inference.wald_quantiles(df.copy(), alpha=alpha)
+        assert again.tobytes() == direct(df, alpha).tobytes()
+    # The key holds the level and the shape, so another level or shape is computed afresh.
+    assert inference.wald_quantiles(df[:10], alpha=0.2).tobytes() == direct(df[:10], 0.2).tobytes()
+    assert np.shape(inference.wald_quantiles(np.float64(7.0), alpha=0.05)) == ()
+
+
+def test_the_kept_wald_quantiles_stay_within_their_byte_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.studies.evidence import inference
+
+    monkeypatch.setattr(inference, "_WALD_QUANTILES", {})
+    monkeypatch.setattr(inference, "_wald_quantiles_held", 0)
+    monkeypatch.setattr(inference, "_WALD_QUANTILES_BYTES", 10_000)
+    for shift in range(50):
+        inference.wald_quantiles(np.linspace(5.0, 50.0, 200) + shift, alpha=0.05)
+    held = sum(len(key[2]) + value.nbytes for key, value in inference._WALD_QUANTILES.items())
+    assert held == inference._wald_quantiles_held <= 10_000
+    assert 0 < len(inference._WALD_QUANTILES) < 50

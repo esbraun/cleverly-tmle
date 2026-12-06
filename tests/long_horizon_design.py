@@ -34,6 +34,7 @@ from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
+from cleverly.utils.quantiles import beta_quantile
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import long_horizon_sampling_sd as sampling
 from tests.discrete_law_longitudinal_horizon import Law
@@ -1570,14 +1571,15 @@ def _clopper_pearson(
     counts: np.ndarray, trials: int, level: float
 ) -> tuple[np.ndarray, np.ndarray]:
     """The exact two-sided binomial limits of every count, as ``inference.clopper_pearson``."""
-    from scipy.stats import beta
 
     tail = (1.0 - level) / 2.0
     with np.errstate(invalid="ignore"):
-        low = np.where(counts > 0, beta.ppf(tail, np.maximum(counts, 1), trials - counts + 1), 0.0)
+        low = np.where(
+            counts > 0, beta_quantile(tail, np.maximum(counts, 1), trials - counts + 1), 0.0
+        )
         high = np.where(
             counts < trials,
-            beta.ppf(1.0 - tail, counts + 1, np.maximum(trials - counts, 1)),
+            beta_quantile(1.0 - tail, counts + 1, np.maximum(trials - counts, 1)),
             1.0,
         )
     return low, high

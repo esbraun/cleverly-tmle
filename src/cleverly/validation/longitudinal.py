@@ -614,6 +614,9 @@ class LongitudinalNuisanceDiagnostics:
         read off every draw.  Empty on a fit with one draw.
     repeat_spread_omission : str or None
         Machine-readable reason no split-spread row is available.
+    representers : tuple of RepresenterRow
+        On a ``riesz_tmle`` fit, one row per regimen, member and node of the first draw
+        (:mod:`cleverly.riesz.report`). Empty on another fit.
     networks : tuple of NetworkDiagnostics
         On a ``joint_learner=`` fit, what each outer fold's network training did in draw
         ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
@@ -622,6 +625,17 @@ class LongitudinalNuisanceDiagnostics:
         ``reported_repeat`` chose each node's stacked initial
         (:class:`~cleverly.longitudinal.joint.StackRecord`): the network's weight, each
         candidate's held-out risk and constant folds.  Empty otherwise.
+    weight_calibration : InverseWeightCalibration or None
+        The inverse-weight calibration of every factor the fit divides by, per node and
+        cumulative per regimen (:func:`~cleverly.validation.inverse_weight_calibration`),
+        whose tested members share one Bonferroni family with the fit's calibration slopes.
+        ``None`` when the fit carries no reading.
+    weight_calibration_omission : str or None
+        Why ``weight_calibration`` is ``None``: the refusal's text, or ``None``.
+
+    Attributes
+    ----------
+    findings : tuple of str
     """
 
     rows: tuple[LongitudinalNuisanceRow, ...]
@@ -631,8 +645,91 @@ class LongitudinalNuisanceDiagnostics:
     reported_repeat: int = REPORTED_DRAW
     repeat_spread: tuple[RepeatSpreadRow, ...] = ()
     repeat_spread_omission: str | None = None
+    representers: tuple[Any, ...] = ()
     networks: tuple[Any, ...] = ()
     stacks: dict[tuple[str, int], Any] = field(default_factory=dict)
+    weight_calibration: Any = field(default=None, compare=False)
+    weight_calibration_omission: str | None = None
+
+    @property
+    def findings(self) -> tuple[str, ...]:
+        """The inverse-weight members that are findings, one sentence each."""
+        reading = self.weight_calibration
+        if reading is None:
+            return ()
+        from ._weight_calibration import weight_finding
+
+        return tuple(weight_finding(test, reading.level) for test in reading.tests if test.finding)
+
+    def weight_calibration_frame(self, data: Any = None) -> Any:
+        """Return one row per inverse-weight member.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on the reading.
+
+        Returns
+        -------
+        dataframe
+            The reading's :meth:`~cleverly.validation.InverseWeightCalibration.to_frame`.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().to_frame(data)
+
+    def weight_groups_frame(self, name: str, data: Any = None) -> Any:
+        """Return one row per group of one inverse-weight member.
+
+        Parameters
+        ----------
+        name : str
+            The member, such as ``"cumulative (always)"``.
+        data : Any
+            A dataframe or fitted container whose backend to match.
+
+        Returns
+        -------
+        dataframe
+            The member's groups, from the lowest score up.
+
+        Raises
+        ------
+        ValueError
+            When the fit has no inverse-weight reading; the message gives the reason.
+        """
+        return self._weights().groups_frame(name, data)
+
+    def _weights(self) -> Any:
+        if self.weight_calibration is None:
+            raise ValueError(
+                "this fit has no inverse-weight reading: "
+                f"{self.weight_calibration_omission or 'none was built'}"
+            )
+        return self.weight_calibration
+
+    def representer_frame(self, data: Any = None) -> Any:
+        """Return one row per regimen, member and node of a ``riesz_tmle`` fit's representer.
+
+        Parameters
+        ----------
+        data : Any
+            A dataframe or fitted container whose backend to match. ``None`` uses the
+            backend recorded on this object.
+
+        Returns
+        -------
+        dataframe
+            The fields of :class:`~cleverly.riesz.report.RepresenterRow`; no rows on a fit
+            of another method.
+        """
+        from ..riesz.report import representer_frame
+
+        return representer_frame(self.representers, data, self.backend)
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -1438,12 +1535,22 @@ def _competing_row(
 
 
 def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
+    from ..riesz.assessment import strategy
+    from ..riesz.report import REPRESENTER_OMISSION, representer_rows
+
     rows: list[LongitudinalNuisanceRow] = []
     omissions: list[LongitudinalNuisanceOmission] = []
     evaluation: EvaluationBasis = "out_of_fold" if result.folds.n_folds > 1 else "in_sample"
     mechanism = result.mechanism
     fit_masks = result.data.regimen_masks(result.data.treatment)
-    for time in range(1, result.data.n_times + 1):
+    # A direct riesz_tmle fit learns each node's representer without a mechanism, so it
+    # has no treatment or censoring model to report (plan 6.2).
+    learned = strategy(result) == "direct"
+    if learned:
+        omissions.append(LongitudinalNuisanceOmission("treatment", None, REPRESENTER_OMISSION))
+        if result.data.censoring_names:
+            omissions.append(LongitudinalNuisanceOmission("censoring", None, REPRESENTER_OMISSION))
+    for time in range(1, result.data.n_times + 1 if not learned else 1):
         at_risk = fit_masks.uncensored[:, time - 1] & fit_masks.event_free[:, time - 1]
         held = result.data.is_held_node(time)
         declared = time in mechanism.known_treatment_nodes
@@ -1551,6 +1658,11 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
                     result.data.weights,
                     step.learner_diagnostics,
                     mask=mask,
+                    # A cross-fitted regression is tested against its fold's own composed
+                    # target, with one intercept per fold (X130 Part C plan, sec. 2.3); an
+                    # in-sample one keeps the untested slope alone.
+                    folds=result.folds.assignment if evaluation == "out_of_fold" else None,
+                    cluster=result.data.cluster,
                 )
             )
             rows.append(
@@ -1576,6 +1688,7 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         n_repeats=int(result.n_repeats),
         repeat_spread=spread_rows,
         repeat_spread_omission=spread_omission,
+        representers=representer_rows(result),
         networks=_networks(result),
         stacks=_stacks(result),
     )

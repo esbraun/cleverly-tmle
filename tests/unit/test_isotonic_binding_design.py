@@ -17,8 +17,9 @@ import warnings
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom
+from scipy.stats import binom
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import _isotonic_binding_law as law
 from tests.studies import canonical_isotonic_binding as study
 from tests.studies import isotonic_binding_pilot as pilot
@@ -83,7 +84,7 @@ def share_pass(share: float, floor: float, replicates: int) -> float:
     """The exact probability that the 99% Clopper-Pearson lower limit reaches ``floor``."""
     tail = (1.0 - MARGINS.confidence_level) / 2.0
     counts = np.arange(1, replicates + 1)
-    lower = beta.ppf(tail, counts, replicates - counts + 1)
+    lower = beta_quantile(tail, counts, replicates - counts + 1)
     accepted = counts[lower >= floor]
     return float(binom.sf(int(accepted[0]) - 1, replicates, share))
 
@@ -123,7 +124,19 @@ class TestTheDeclaration:
             if record.slug != study.SLUG
             for s in (record.seed, record.resampling_seed)
         }
-        assert not {study.SEED, study.RESAMPLING_SEED, pilot.PILOT_SEED} & seeds
+        assert not {study.SEED, study.RESAMPLING_SEED} & seeds
+        # The pilot's root is shared only where the seed-root register accepts it, with a reason.
+        from tests.unit.test_study_seed_roots import SHARED_ROOTS
+
+        if pilot.PILOT_SEED in seeds:
+            holders = SHARED_ROOTS[pilot.PILOT_SEED].holders
+            assert (pilot.__name__, "PILOT_SEED") in holders
+            others = {
+                record.slug
+                for record in registered()
+                if pilot.PILOT_SEED in (record.seed, record.resampling_seed)
+            }
+            assert others <= {owner for owner, _ in holders}
 
     def test_registered_with_its_committed_run(self) -> None:
         assert study.SLUG in {record.slug for record in registered()}
@@ -238,7 +251,7 @@ class TestTheSizes:
             floor = properties.SHARE_FLOORS[family]
             share = float(row[column])
             count = round(share * int(row["draws"]))
-            lower = float(beta.ppf(0.005, count, int(row["draws"]) - count + 1))
+            lower = float(beta_quantile(0.005, count, int(row["draws"]) - count + 1))
             assert share_pass(lower, floor, properties.REPLICATES) > WITNESS_PASS
 
     def test_the_witnesses_pass_at_the_plan_s_lower_shares(self) -> None:

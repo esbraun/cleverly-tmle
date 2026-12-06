@@ -5,8 +5,8 @@ The status table of ``docs/technical-reference/inference.md`` gives two clustere
 
 ``"few_cluster_plugin"``
     A fit with 3 contributing clusters up to one below its family's floor
-    (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`: 6 for in-sample TMLE, 10 for
-    stacked TMLE and for a fit no floor study measures), in sample or cross-fitted, overall or
+    (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`: 9 for in-sample and stacked
+    TMLE, 10 for a fit no floor study measures), in sample or cross-fitted, overall or
     in a stratum. Every estimate shows its
     interval on a Student t reference with ``J - 2`` degrees of freedom under the
     experimental label. From 10 to 39 such clusters every estimate keeps the same reference
@@ -638,8 +638,11 @@ class TestTheFloorHoldsForTheMeasuredAte:
     def test_at_the_floor_only_the_ate_is_ordinary(self, in_sample_floor_frame: Any) -> None:
         assert_floor_holds_for_the_ate(fit(in_sample_floor_frame, **IN_SAMPLE))
 
-    def test_the_default_floor_clears_the_label(self, floor_frame: Any) -> None:
-        result = fit(floor_frame, **IN_SAMPLE)
+    def test_the_arm_mean_floor_clears_the_label(self) -> None:
+        clusters = POINT_ESTIMAND_FLOORS[("tmle_in_sample", "arm_mean")]
+        frame = make_clustered(n=clusters * 40, cluster_size=40, seed=7)[0]
+        assert sizes(frame) == (clusters, 40, 40)
+        result = fit(frame, **IN_SAMPLE)
         assert {e.inference for e in result.estimates.values()} == {"influence_curve"}
 
     def test_an_arm_mean_read_at_the_ate_floor_fails(
@@ -679,13 +682,33 @@ def fit_arms(clusters: int, **settings: Any) -> Any:
     )
 
 
+@pytest.fixture
+def mechanism_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tables these mechanism tests are written on: an in-sample contrast floor of 6 and the
+    arm-mean entry alone, so a floor below the default exists and the ATT has no entry. The
+    registered values (``few-cluster-point-estimands``) are checked against their study, not
+    here."""
+    monkeypatch.setattr(
+        _inference_status,
+        "CLUSTER_INTERVAL_FLOORS",
+        MappingProxyType({**CLUSTER_INTERVAL_FLOORS, "tmle_in_sample": 6}),
+    )
+    monkeypatch.setattr(
+        _inference_status,
+        "POINT_ESTIMAND_FLOORS",
+        MappingProxyType({("tmle_in_sample", "arm_mean"): DEFAULT_POINT_INTERVAL_CLUSTERS}),
+    )
+
+
 def ship_arm_floor(monkeypatch: pytest.MonkeyPatch, floor: int) -> None:
     """Ship ``floor`` as in-sample TMLE's arm-mean floor. ``estimand_interval_floor`` reads the
     table from its module at each call, so the fit reads the patched entry."""
     monkeypatch.setattr(
         _inference_status,
         "POINT_ESTIMAND_FLOORS",
-        MappingProxyType({**POINT_ESTIMAND_FLOORS, ("tmle_in_sample", "arm_mean"): floor}),
+        MappingProxyType(
+            {**_inference_status.POINT_ESTIMAND_FLOORS, ("tmle_in_sample", "arm_mean"): floor}
+        ),
     )
 
 
@@ -695,7 +718,7 @@ def assert_arm_floor(result: Any, floor: int) -> None:
     fit's t reference."""
     clusters = result.data.n_clusters
     own = {
-        "ate": CLUSTER_INTERVAL_FLOORS["tmle_in_sample"],
+        "ate": _inference_status.CLUSTER_INTERVAL_FLOORS["tmle_in_sample"],
         "ey0": floor,
         "ey1": floor,
         "att": FEW_CLUSTER_THRESHOLD,
@@ -712,6 +735,7 @@ def assert_arm_floor(result: Any, floor: int) -> None:
     assert result.inference_status == "influence_curve"
 
 
+@pytest.mark.usefixtures("mechanism_tables")
 class TestTheArmMeansReadTheirOwnFloor:
     """X54 part (k): a family's arm means read its arm-mean floor
     (:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`). An estimate no study measured,
@@ -756,7 +780,7 @@ class TestTheArmMeansReadTheirOwnFloor:
             tmle_module,
             "estimand_interval_floor",
             lambda family, kind, **_: (
-                CLUSTER_INTERVAL_FLOORS[family],
+                _inference_status.CLUSTER_INTERVAL_FLOORS[family],
                 FEW_CLUSTER_ESTIMAND_STATUS,
                 None,
             ),

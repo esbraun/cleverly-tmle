@@ -80,8 +80,9 @@ import numpy as np
 from scipy.linalg import block_diag
 from scipy.optimize import brentq
 from scipy.signal import fftconvolve
-from scipy.stats import beta, binom, chi2, norm
+from scipy.stats import binom, chi2, norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence.registry import Margins
 
 #: The one-sided 80% level of the pilot's own sampling error in the sizing rules.
@@ -216,7 +217,7 @@ def _first_passing_count(margins: Margins, replicates: int) -> int | None:
     """The smallest covered count whose exact interval's lower end clears the coverage floor."""
     tail = (1.0 - margins.confidence_level) / 2.0
     counts = np.arange(1, replicates + 1)
-    lower = beta.ppf(tail, counts, replicates - counts + 1)
+    lower = beta_quantile(tail, counts, replicates - counts + 1)
     passing = counts[lower >= margins.coverage_floor]
     return int(passing[0]) if passing.size else None
 
@@ -262,11 +263,11 @@ def accepted_counts(margins: Margins, replicates: int) -> tuple[int, int] | None
     counts = np.arange(replicates + 1)
     tail = (1.0 - margins.confidence_level) / 2.0
     lower = np.where(
-        counts > 0, beta.ppf(tail, counts, np.maximum(replicates - counts + 1, 1)), 0.0
+        counts > 0, beta_quantile(tail, counts, np.maximum(replicates - counts + 1, 1)), 0.0
     )
     upper = np.where(
         counts < replicates,
-        beta.ppf(1.0 - tail, counts + 1, np.maximum(replicates - counts, 1)),
+        beta_quantile(1.0 - tail, counts + 1, np.maximum(replicates - counts, 1)),
         1.0,
     )
     inside = counts[(lower >= band_low) & (upper <= band_high)]
@@ -371,7 +372,7 @@ def calibration_pass(
     if one_sided:
         tail = (1.0 - margins.confidence_level) / 2.0
         counts = np.arange(1, replicates + 1)
-        lower = beta.ppf(tail, counts, replicates - counts + 1)
+        lower = beta_quantile(tail, counts, replicates - counts + 1)
         accepted = counts[lower >= margins.calibration_coverage[0]]
         if accepted.size == 0:
             return np.zeros_like(se_pass)
@@ -733,7 +734,7 @@ def primary_replicates(
         The target of clause (d).
     """
     lower = {
-        cell: float(beta.ppf(1.0 - PILOT_LEVEL, count, pilot_replicates - count + 1))
+        cell: float(beta_quantile(1.0 - PILOT_LEVEL, count, pilot_replicates - count + 1))
         if count
         else 0.0
         for cell, count in covered.items()

@@ -87,6 +87,7 @@ from cleverly.inference.cluster import influence_variance
 from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.inference.replicate import replicate_estimates, replicate_variance
 from cleverly.learners import SuperLearner
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import replicate_weight_designs as designs
 from tests.studies import replicate_weight_laws as laws
@@ -1606,7 +1607,7 @@ def g1_pass(replicates: int, coverage: float, withheld_share: float = 0.0) -> fl
     rate = coverage * (1.0 - withheld_share)
     hits = np.arange(replicates + 1)
     # The exact two-sided 99% interval's lower end, as ``clopper_pearson`` computes it.
-    lower = stats.beta.ppf(0.005, hits, replicates - hits + 1)
+    lower = beta_quantile(0.005, hits, replicates - hits + 1)
     lower[0] = 0.0
     floor = Margins().coverage_floor
     return float(stats.binom.pmf(hits, replicates, rate)[lower >= floor].sum())

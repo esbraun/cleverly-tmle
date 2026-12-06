@@ -1,0 +1,233 @@
+{
+ "counts": {
+  "K1": [
+   0,
+   40
+  ],
+  "K2": [
+   0,
+   40
+  ],
+  "K3": [
+   24,
+   40
+  ],
+  "K4": [
+   10,
+   40
+  ],
+  "K5": [
+   0,
+   40
+  ],
+  "K6": [
+   400,
+   400
+  ],
+  "balance P-rdrop": [
+   40,
+   40
+  ],
+  "balance P-rok": [
+   0,
+   40
+  ],
+  "density P-ddrop": [
+   40,
+   40
+  ],
+  "density P-dok": [
+   14,
+   40
+  ],
+  "history P-gSL": [
+   0,
+   40
+  ],
+  "history P-gdrop": [
+   40,
+   40
+  ],
+  "history P-ok": [
+   0,
+   40
+  ],
+  "ladder P-ins": [
+   40,
+   40
+  ],
+  "ladder P-ok-SDR": [
+   0,
+   0
+  ],
+  "ladder P-ok-SL": [
+   28,
+   40
+  ],
+  "oracle balance": [
+   14,
+   400
+  ],
+  "oracle coverage family": [
+   16,
+   400
+  ],
+  "oracle coverage node": [
+   21,
+   400
+  ],
+  "oracle history family": [
+   16,
+   400
+  ],
+  "oracle history node": [
+   16,
+   400
+  ],
+  "scaled P-ins": [
+   0,
+   40
+  ],
+  "scaled P-ok-SDR": [
+   0,
+   0
+  ],
+  "scaled P-ok-SL": [
+   0,
+   40
+  ],
+  "slope P-gSL": [
+   0,
+   40
+  ],
+  "slope P-gdrop": [
+   0,
+   40
+  ],
+  "slope P-ok": [
+   0,
+   40
+  ],
+  "slope P-ok-SDR": [
+   0,
+   40
+  ],
+  "slope P-ok-SDR-SL": [
+   3,
+   400
+  ],
+  "slope P-ok-SL": [
+   1,
+   40
+  ],
+  "slope P-overfit": [
+   40,
+   40
+  ],
+  "slope P-overfit-last": [
+   40,
+   40
+  ]
+ },
+ "direct": {
+  "P-gSL": {
+   "bias": 0.004161114402351451,
+   "coverage": 0.96,
+   "draws": 400.0,
+   "mean": 2.184161114402351,
+   "se_ratio": 1.0476113068741566
+  },
+  "P-gdrop": {
+   "bias": 0.005145320463823211,
+   "coverage": 0.9375,
+   "draws": 400.0,
+   "mean": 2.185145320463823,
+   "se_ratio": 0.9462944084495398
+  },
+  "P-ok": {
+   "bias": 1.0408966818253873e-05,
+   "coverage": 0.945,
+   "draws": 400.0,
+   "mean": 2.180010408966818,
+   "se_ratio": 1.001302245257065
+  },
+  "P-ok-IPSI": {
+   "bias": 0.0021204828885184046,
+   "coverage": 0.955,
+   "draws": 400.0,
+   "mean": 0.32056099688851847,
+   "se_ratio": 1.0299146801777004
+  },
+  "P-ok-SL": {
+   "bias": 0.0007808972668583714,
+   "coverage": 0.92,
+   "draws": 400.0,
+   "mean": 2.180780897266858,
+   "se_ratio": 0.9477429495459992
+  }
+ },
+ "family": {
+  "items": {
+   "G1": 0.9928656062250275,
+   "G10": 0.997635211871672,
+   "G2": 0.9999999999999994,
+   "G3a": 0.995,
+   "G4a": 0.995,
+   "G4s": 0.998918300532816,
+   "G5": 0.9999999999999992,
+   "G6": 0.9928656062250275,
+   "G7": 0.9999999997614115,
+   "G8": 0.998918300532816,
+   "G9": 0.9999999999999994
+  },
+  "product": 0.9715357880490976
+ },
+ "g4s": "no switch: the declared rule keeps P-ok-SDR",
+ "ipsi_truth": {
+  "contrast": 0.31844051400000006,
+  "contrast_se": 0.00015750006195662774,
+  "natural": 1.128057436858976,
+  "natural_se": 0.000643034595947668,
+  "tilted": 1.4464979508589757,
+  "tilted_se": 0.0006353119004610556
+ },
+ "lost_keys": 0,
+ "pilot_cpu_hours": {
+  "balance": 0.0015381270666666403,
+  "balance_oracle": 0.0004770169999864669,
+  "coverage_oracle": 0.01048220838888546,
+  "density": 0.009534541922222042,
+  "direct": 1.9826767133333478,
+  "history": 0.1732753323111097,
+  "history_oracle": 0.002824856444445029,
+  "ladder": 3.4730155167000074,
+  "slope": 0.31110274115555997,
+  "total": 5.964927054322231
+ },
+ "record": "PilotRecord(c3=20, c4=32, g4s_pipeline='P-ok-SDR', g4s_pilot=None, g10=0.997635211871672, separations={'G2': ((40, 40), (0, 40)), 'G5': ((40, 40), (1, 40)), 'G7': ((40, 40), (14, 40)), 'G9': ((40, 40), (0, 40))})",
+ "seconds_per_key": {
+  "balance P-rdrop": 0.07061722250000457,
+  "balance P-rok": 0.06781421349999306,
+  "balance_oracle oracle": 0.0042931529998782025,
+  "coverage_oracle oracle": 0.09433987549996914,
+  "density P-ddrop": 0.46513826049998386,
+  "density P-dok": 0.3929705124999998,
+  "direct P-gSL@1000": 14.966207562500017,
+  "direct P-gdrop@1000": 0.13510364300009314,
+  "direct P-ok-IPSI@1000": 0.22453048650004348,
+  "direct P-ok-SL@1000": 2.3899530690000006,
+  "direct P-ok@1000": 0.1282956589999742,
+  "history P-gSL": 14.986068678499999,
+  "history P-gdrop": 0.33804428150000376,
+  "history P-ok": 0.2706669479998709,
+  "history_oracle oracle": 0.025423708000005263,
+  "ladder P-ins": 30.808509057500032,
+  "ladder P-ok-SL": 281.76288744550067,
+  "slope P-ok-SDR": 0.21560598800000008,
+  "slope P-ok-SDR-SL": 2.486819529500039,
+  "slope P-ok-SL": 2.388841717500007,
+  "slope P-overfit": 0.36798127200000863,
+  "slope P-overfit-last": 0.15862243149999244
+ },
+ "stops": []
+}

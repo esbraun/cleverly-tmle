@@ -89,6 +89,7 @@ from ._nuisance import (
     NuisanceEstimates,
     Propensity,
     cross_fit_companion,
+    design_row_units,
     fit_on_rows,
 )
 from ._strata import companion_stratum_codes
@@ -1198,6 +1199,8 @@ def _foldwise_column(
         raise ValueError("fold_designs needs one design per outer fold")
     target_values = np.asarray(target, dtype=float)
     weights = np.asarray(data.weights, dtype=float)
+    # A sampling design passes each row as the unit a design share thins (X130 Part D, 1.2.7).
+    units = design_row_units(data)
     n = target_values.shape[0]
     mask = np.ones(n, dtype=bool) if fit_mask is None else np.asarray(fit_mask, dtype=bool)
     if constant_folds is not None and task != "classification":
@@ -1227,7 +1230,9 @@ def _foldwise_column(
             if value is not None:
                 file_fit(ConstantFit(value))
                 return index, test, clipped(np.full(n, value, dtype=float)), None, True
-            model = fit_on_rows(learner, matrix, target_values, weights, rows, task, data.cluster)
+            model = fit_on_rows(
+                learner, matrix, target_values, weights, rows, task, data.cluster, units
+            )
         values = clipped(np.asarray(predict_mean(model, matrix, task), dtype=float))
         return index, test, values, getattr(model, "diagnostics_", None), False
 
@@ -1306,6 +1311,7 @@ def _pooled_column(
         clip=clip,
         n_jobs=n_jobs,
         constant_folds=constant_folds,
+        units=design_row_units(data),
     )
     diagnostics.extend(fitted)
     return predictions["values"], (None if elsewhere is None else at_companion["values"])
@@ -1344,6 +1350,7 @@ def _slab_column(
     mask = np.ones(n, dtype=bool) if fit_mask is None else np.asarray(fit_mask, dtype=bool)
     weights = data.weights
     groups = data.cluster
+    units = design_row_units(data)
 
     def clipped(values: FloatArray) -> FloatArray:
         return values if clip is None else np.clip(values, clip[0], clip[1])
@@ -1373,6 +1380,7 @@ def _slab_column(
                 rows,
                 task,
                 groups,
+                units,
             )
         values = clipped(np.asarray(predict_mean(model, matrix[test], task), dtype=float))
         elsewhere = (

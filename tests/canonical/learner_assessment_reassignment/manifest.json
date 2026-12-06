@@ -1,0 +1,100 @@
+{
+  "schema_version": 2,
+  "study": "reassignment plasmode readings",
+  "slug": "learner-assessment-reassignment",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learner-assessment-reassignment",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "d8ec2236cec8ad3350d4f20aa0f9c735525ae671",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.18",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 1000,
+    "scenario_n": {
+      "L2": 4000
+    },
+    "seed": 20271308,
+    "resampling_seed": 20271309,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-learner-assessment-reassignment": 0.01
+    },
+    "scenarios": {
+      "L1": [
+        "ate"
+      ],
+      "L2": [
+        "ate"
+      ]
+    },
+    "primary_pipelines": {
+      "L1": "P-ok2",
+      "L2": "P-ok3"
+    },
+    "l2_slope": 0.5,
+    "folds": 5,
+    "q_bounds": [
+      -30.0,
+      30.0
+    ],
+    "run_commit": "59462249239a7317f53fa21ef53dd88b39996457",
+    "run_rows_sha256": "24afacd44e32c1f478a28344ed5a2b4e56bea7cf07d519a9b7b486a38920b71d",
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learner_assessment_reassignment_record.py": "3957490653e62a14efb553a4896c50d5e2c35f256c3820342a47fef254912c52",
+    "tests/studies/learner_assessment_reassignment_properties.py": "fa1e4d714efb628254acd020ac283736d273d4fcc4a18672b4696dfa0151b89d",
+    "tests/studies/learner_assessment_reassignment.py": "7ad55c61388b7526a63c313866695a9b251c72b8a4a79b2f9558c738ca7004d7",
+    "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+    "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "34206a93293cf5406689cdc7dc44fa32afb6d24383d4709c6c4c44bcdbcac790",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "2e3b600eb2eb4a46b00ccb73ea7aa4eb312d88636951f8875648052f1e19383e",
+    "summary.csv": "60422c7a87b736cf8c5204743cb1993722ca62f78d4fe89dc0898a3228bcdc2c",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "14c083eab308391e19d39f9acf80782bc2abd7e3e76d89780c616ca41a19b77a",
+    "property-replicates.parquet": "384b814fdf911f5ea9e647a8c81c41c06b268a3897d7131af670373cf2c43491",
+    "properties.csv": "29ae464a36de0a5fd1aac54d7ee4c5f65ad09f47eddf5b65aeec47ff432b5368"
+  }
+}

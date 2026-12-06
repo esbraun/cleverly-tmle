@@ -347,12 +347,14 @@ def _check_keep(namespace: dict[str, Any]) -> None:
     # "This page ran all three deferred checks by hand".
     assert deferred == ["benchmark", "simulated_confounding", "marginal_bounds"]
     assert (checks.loc[checks["status"] == "deferred", "next_steps"] != "").all()
+    # "The identify summary's Methods table lists five methods for this question."
     methods = namespace["effect"].available_methods().to_frame()
     assert methods.loc[methods["available"], "method"].tolist() == [
         "tmle",
         "adaptive_iptw",
         "collaborative_tmle",
         "drtmle",
+        "riesz_tmle",
     ]
 
 
@@ -441,7 +443,7 @@ def check(namespace: dict[str, Any]) -> None:
     assessment = namespace["assessment"]
     assert tuple(item.name for item in assessment.attention) == ("nuisance_models",)
     outcome = namespace["nuisance"]["outcome"].metrics
-    half = _critical_value(len(namespace["nuisance"]._calibration_tested))
+    half = _critical_value(namespace["nuisance"]._family_size)
     half *= outcome["calibration_slope_se"]
     assert round(outcome["calibration_slope"], 2) == 0.95
     assert round(outcome["calibration_slope"] - half, 2) == 0.93

@@ -125,6 +125,13 @@ prove a node-level positivity failure. Clipping can also replace every scored ro
 clever covariate constant. `res.diagnostics.support().to_frame()["share_truncated"]` reports the
 effect per regimen and node.
 
+`res.diagnostics.learners()` reads each node's treatment, censoring and regression models
+through their effect on the estimate: per-node calibration slopes, the history test of each
+binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
+share refits that keep whole units across nodes. The "Longitudinal learner checks" part of
+[refutation operations](validation-methods.md#refutation-operations) gives each check's
+remainder, conditions and refusals.
+
 `res.diagnostics.truncation_curve(bounds=...)` repeats this finite-sample choice over an explicit
 grid. A scalar `b` resolves to the cumulative lower-only pair `(b, 1)`. An explicit
 `(lower, upper)` pair keeps both limits. It never uses the point-treatment scalar convention
@@ -2968,14 +2975,15 @@ with hooks needs PyTorch. A hook that closes over an object cloudpickle cannot s
 
 **The causality probe.** The construction needs each head to read only earlier tokens of its own
 unit, and a module built by `module=` can break that. After every fold's training, on up to 16
-training units that include units with an event, censored units and each regimen's followers when
-the fold has them, the probe re-draws at random every token value after each read position and
-flips at random the attention entries whose query or key is after it, on the observed pass and on
-each regimen's pass. It refuses the fit when an output at the position moves by more than
-$10^{-6}$ of its scale or is not finite. It then predicts each unit alone and in a permuted batch
-where the other units' values are replaced by noise, and refuses a module whose output for a unit
-moves by more than $10^{-5}$. The probe is a randomized check, not a proof: a module that leaks
-only for inputs it does not draw passes it.
+training units that include units with an event, censored units, units with a masked token before
+their last token and each regimen's followers when the fold has them, the probe re-draws at random
+every token value after each read position and flips at random the attention entries whose query or
+key is after it, on the observed pass and on each regimen's pass. It refuses the fit when an output
+at the position moves by more than $10^{-6}$ of its scale or is not finite. It then predicts each
+unit alone and in two permuted batches, each replacing by noise the values of the half of the units
+the other keeps, and refuses a module whose output for a unit moves by more than $10^{-5}$. The
+probe is a randomized check, not a proof: a module that leaks only for inputs it does not draw
+passes it.
 
 A network built by `module=`, or trained by your own
 `optimizer=`, `lr_scheduler=`, `train_step=` or `train_fn=`, keeps the support key, because the
@@ -3089,6 +3097,24 @@ $t$ reference at 20 and 30 clusters, and all 8 scored cells pass.
 [Discharge to readmission](../examples/discharge-to-readmission.ipynb) fits a clustered
 two-decision program at 100 teams, and compares its interval with the fit that leaves `cluster=`
 out.
+
+### Replicate-weight designs
+
+A container with `replicates=` (`LongitudinalData.from_frame`, `from_long_panel`,
+`from_time_to_event`, or the `LongitudinalTreatment`, `LongPanel` and binned `TimeToEvent`
+designs) gives its PSU groups to the fit as clusters for the outer split and the support key.
+The variance is the replicate design's, never the cluster rule above.
+
+| part | rule |
+| --- | --- |
+| linearized (default) | each draw's estimates are stamped with the replicate variance of their stored curves before the median over repeats; contrasts, ratios, restricted means, working-model coefficients and competing-risk totals read the same records |
+| refit | in-sample `LTMLE` with parametric roles refits the first draw once per replicate column, on the full fit's split and seed; a refit whose node has no follower under the column's weights, or that raises, withholds the interval of each estimate that reads it (`"replicate_refit_plugin"`) |
+| reference and bands | a Student $t$ reference on the design df, whatever the PSU count, so no default band |
+| centring | a linearized fit warns when an estimate's curve mean exceeds the bound its targeting's stopping rule implies |
+| folds | whole PSUs, dealt within each stratum under `strata=`; a stratified type (BRR, Fay, JKn) without `strata=`, or a declared split that misses the balance, reads experimental ([cross-fitting by whole PSUs](replicate-weights.md#cross-fitting-by-whole-psus)) |
+
+[Replicate weights](replicate-weights.md#longitudinal-and-survival-fits) gives the derivation,
+the conditions and the refusals.
 
 ## The sequentially doubly robust estimator
 
@@ -3717,7 +3743,8 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 
 Two registered studies measure the estimator. The
 [complete-data study](method-evidence/longitudinal-incremental-interventions.md) carries Python
-property evidence. Its `npcausal` 0.1.0 comparator runs at commit `56a5ac11` are pending. The
+property evidence and agrees with R `npcausal` 0.1.0 at commit `56a5ac11` within 1e-6 on every
+paired replicate. The
 [dropout study](method-evidence/longitudinal-incremental-interventions-dropout.md) calibrates
 dropout, survival, weights and clusters against exact truths, with no comparator. This page
 claims no result from either study.

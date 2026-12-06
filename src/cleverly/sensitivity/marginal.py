@@ -435,6 +435,11 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
             "shift, incremental or MSM parameter is a different functional.",
             alternative=NO_ALTERNATIVE,
         )
+    from ..riesz.assessment import marginal_refusal
+
+    riesz = marginal_refusal(result)
+    if riesz is not None:
+        return riesz
     method = getattr(result, "fitted_method", "unknown")
     if method == "adaptive_iptw":
         from ..estimators.iptw import OPERATION_REFUSALS

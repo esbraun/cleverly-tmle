@@ -41,7 +41,6 @@ from cleverly.longitudinal import LTMLE, SDR, DynamicRegimen
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.survival import CoxHazard
-from cleverly.survival import cox as cox_module
 from cleverly.survival import engine as engine_module
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import law_q_tuned as lawq
@@ -515,10 +514,6 @@ def test_the_continuous_time_preview_counts_every_selection(
         made = _cox(next(order))
         return tuple(made(terms) for terms in ("treatment", "main", "interaction"))
 
-    def keep_type(learner: Any) -> Any:
-        # The selection rebuilds a plain CoxHazard; the counting subclass must survive it.
-        return type(learner)(learner.terms, learner.penalty)
-
     study = CausalStudy(
         _continuous_frame(causes),
         design=TimeToEvent(
@@ -538,7 +533,6 @@ def test_the_continuous_time_preview_counts_every_selection(
         settings["treatment_learner"] = support.logistic("treatment_learner")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(engine_module, "default_library", library)
-        patch.setattr(cox_module, "_clone", keep_type)
         found = support.witness(
             lambda: effect.planned_fits(**settings), lambda: effect.estimate(**settings)
         )

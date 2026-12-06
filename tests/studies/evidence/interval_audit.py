@@ -51,6 +51,7 @@ import pandas as pd
 from scipy import stats
 from scipy.special import expit, logit
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import properties as properties_module
 from tests.studies.evidence.manifest import (
     read_row_columns,
@@ -533,6 +534,38 @@ SCREEN_REASONS: dict[str, str] = {
 }
 
 
+#: Property families whose rows hold no interval, by study, and why. Their positive rows carry a
+#: finite placeholder ``std_error`` and an ``estimate`` in ``[0, 1]``, so the screen would read
+#: them as bounded means; it skips them instead, and a neutral row names the reason. A family
+#: whose rows publish no finite ``std_error`` needs no entry: the screen skips such rows already.
+NOT_INTERVALS: dict[tuple[str, str], str] = {
+    ("survival-calibration-continuous", "censored_pit"): (
+        "censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered "
+        "and rejected record the test's rejection, not an interval, so the screen skips them"
+    ),
+    ("inverse-weight-calibration", "inverse_weight"): (
+        "inverse_weight rows hold a test's finding flag in estimate and a placeholder "
+        "std_error of 1; covered and rejected record the test's rejection, not an interval, so "
+        "the screen skips them"
+    ),
+    ("inverse-weight-calibration", "balance"): (
+        "balance rows hold a finding flag (B1: W1's weighted SMD and its null-form SE, read by "
+        "a bootstrap of their SE ratio, not by covered); covered and rejected record the test's "
+        "rejection, not an interval, so the screen skips them"
+    ),
+    ("inverse-weight-calibration-longitudinal", "inverse_weight"): (
+        "inverse_weight rows hold a test's finding flag in estimate and a placeholder "
+        "std_error of 1; covered and rejected record the test's rejection, not an interval, so "
+        "the screen skips them"
+    ),
+    ("inverse-weight-calibration-longitudinal", "balance"): (
+        "balance rows hold a finding flag over time in estimate and a placeholder std_error of "
+        "1; covered and rejected record the test's rejection, not an interval, so the screen "
+        "skips them"
+    ),
+}
+
+
 def bounded_heads() -> frozenset[str]:
     """The parameter heads of a bounded level: the package's mean targets and longitudinal levels.
 
@@ -556,8 +589,8 @@ def bounded_heads() -> frozenset[str]:
 
 def _exact_interval(count: int, total: int, level: float) -> tuple[float, float]:
     tail = (1.0 - level) / 2.0
-    low = 0.0 if count == 0 else float(stats.beta.ppf(tail, count, total - count + 1))
-    high = 1.0 if count == total else float(stats.beta.ppf(1.0 - tail, count + 1, total - count))
+    low = 0.0 if count == 0 else float(beta_quantile(tail, count, total - count + 1))
+    high = 1.0 if count == total else float(beta_quantile(1.0 - tail, count + 1, total - count))
     return low, high
 
 
@@ -789,6 +822,9 @@ def screen_row(
     (:mod:`~tests.studies.evidence.verification`), only those property cells are screened, and
     the verdicts are recomputed on the groups that hold a moved cell: the budget rests on each
     verdict reading its own group alone.  The counts then describe the subset, not the study.
+
+    A moments record (``record_kind="moments"``) commits no per-draw property rows, so only its
+    truth rows are screened.
     """
     slug = record.slug
     if slug in RERUN:
@@ -828,6 +864,8 @@ def screen_row(
     for key, group, kind in _screen_groups(record, heads, committed_rows):
         if stopping_rule and key.endswith(WITNESS_SUFFIX):
             continue
+        if kind == "property" and (slug, key.split("/", 1)[0]) in NOT_INTERVALS:
+            continue
         estimate = group["estimate"].to_numpy(dtype=float)
         truth = group["truth"].to_numpy(dtype=float)
         se = group["std_error"].to_numpy(dtype=float)
@@ -842,7 +880,9 @@ def screen_row(
             continue
         candidates += 1
         inside = (estimate > 0.0) & (estimate < 1.0)
-        with np.errstate(divide="ignore", invalid="ignore"):
+        # An estimate next to 0 makes the logit half-width overflow to an infinite interval,
+        # which covers; the guard keeps that a reading rather than a warning.
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             low, high = logit_interval(
                 np.where(inside, estimate, 0.5), se, alpha=margins.alpha, margin=margin
             )
@@ -894,7 +934,8 @@ def screen_row(
     elif flips:
         disposition, reason = "declared", SCREEN_REASONS.get(slug, "")
     else:
-        disposition, reason = "neutral", ""
+        skipped = [why for (study, _), why in sorted(NOT_INTERVALS.items()) if study == slug]
+        disposition, reason = "neutral", "; ".join(skipped)
     return {
         "study": slug,
         "disposition": disposition,

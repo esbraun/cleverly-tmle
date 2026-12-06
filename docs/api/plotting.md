@@ -123,6 +123,9 @@ time point, or whose rows come from a trial and an external source.
   `cause=` names one. `nodes=` and `horizon=` choose further.
 - A structural nested mean fit draws, in `overlap`, each time point's chance of each treatment
   level, with the margin from 0 and 1 that its positivity summary counts.
+- A blip projection fits one model at each treatment time, so `overlap`, `weights`, `learners`
+  and `calibration` refuse it and name `result.node_fit(t)`, the fit at time `t`, on which each
+  draws.
 - An adaptive fit with external data draws, in `overlap`, each trial patient's chance of
   treatment and each row's chance of being a trial row, with the floor its positivity warning
   checks. Its nuisance report keeps learner names only, so `learners` and `calibration` refuse.
@@ -132,7 +135,12 @@ time point, or whose rows come from a trial and an external source.
   each arm, with the floor drawn. `weights` draws, at each target time, the weight that inverts
   that product for each person under the arm they received, or under the other arm with
   `counterfactual=True`. `learners` draws each hazard's and the treatment model's candidates with
-  the chosen one marked; a cross-fitted fit keeps the first fold's choices.
+  the chosen one marked; a cross-fitted fit keeps the first fold's choices. `calibration` draws
+  the censored PIT histogram of the fitted survival curve and of the censoring curve, one panel
+  each, against the flat line a calibrated curve gives, with the merged low bins shaded and each
+  test's p-value in the subtitle; `calibration(result, horizon=k)` draws instead the predicted
+  risk at `result.horizons[k]` against an observed risk weighted by the fit's censoring curve,
+  per decile of predicted risk. `regimen=` is refused, since the fit has no regimens.
 - On the same fit, `curve` draws each arm's risk, or its cumulative incidence of each cause in one
   column per cause, and their difference below. Each estimate is a point at a time in
   `horizons=`, with its interval and, when the fit holds one, its simultaneous band. Nothing is
@@ -146,12 +154,23 @@ time point, or whose rows come from a trial and an external source.
   hazard and the treatment model, with the chosen one marked; a cross-fitted fit keeps the first
   fold's choices. The fit keeps no per-row treatment probability or weight, so `overlap`,
   `weights`, `balance` and `calibration` refuse it.
+- A `riesz_tmle` fit draws, in `weights`, the size of the Riesz representer that multiplies each
+  stage's residual, with the effective sample size it leaves, stage by stage for a point fit and
+  time point by time point for a fit over time. The representer is the weight the fit stored, so
+  a fit that learned it without a treatment model draws the same quantity as one that built it
+  from that model. Such a fit has no treatment probability, so `overlap` refuses it, and
+  `bootstrap` refuses every `riesz_tmle` fit, which reports no bootstrap.
 - On a time-to-event fit with a grid of check times, `curve(result, measure="rmst")` or
   `"rmtl"` draws the restricted mean at each grid time whose lower risks the fit holds, and the
   restricted means declared in `restricted_horizons=` otherwise. A `RegimeContrast` fit draws the
   differences in one panel. `forest` puts a plan's restricted mean, in time units, in the same
   level panel as its risks, since it groups rows by scale only; read the axis with that in mind.
 
+- `balance` on a point fit whose table has null bands draws each band as a thin line beside the
+  filled marker, multiplied by the sign of the difference so it sits on the absolute scale: a
+  marker outside its line is a finding. Pass the `CovariateBalance` itself so the figure draws
+  that table's bands, with its seed, rather than computing them again
+  ([null bands](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)).
 - `balance` draws a longitudinal, time-to-event or continuous-time survival fit's covariate
   balance over time, which `covariate_balance` computes. At each treatment time it compares the
   covariates recorded so far across the treatment, among units with the same earlier treatments,
@@ -161,7 +180,8 @@ time point, or whose rows come from a trial and an external source.
   across an earlier treatment), `"censoring"`, or a continuous-time fit's `"joint"`. A survival
   fit has no feedback check, because its later covariates exist only for units still free of the
   event, and a continuous-time fit has no groups of earlier treatments, so it draws the default
-  view only.
+  view only. When a discrete-time table carries bands, the figure's notes count the findings of
+  each stratum's null band; the averaged markers carry no band.
 
 A continuous-time fit's truncation curve carries the point-treatment columns, so `sensitivity`
 draws it.

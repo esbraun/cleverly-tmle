@@ -34,6 +34,7 @@ import contextvars
 import logging
 import threading
 import time
+import traceback
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -43,6 +44,7 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray
 from .._warnings import merge, recording
+from ..exceptions import DataError
 from ..utils.parallel import map_parallel
 from . import _targeting as T
 
@@ -67,9 +69,11 @@ OVERFLOW_BOUND: Final = 700.0
 JUMP_BOUND: Final = 1e-8
 #: Whether the walk runs on the event-support grid (a private switch for the benchmark).
 REDUCE_GRID: Final = True
-#: Held while a hazard learner other than the shipped ones predicts, so that no learner is
+#: Held while a hazard learner other than the shipped ones predicts, and across each whole
+#: nuisance fit of a learner the package does not ship (``engine``), so that no such learner is
 #: entered by two threads at once; reentrant, so a learner that itself fits on one thread
-#: does not wait on itself.
+#: does not wait on itself.  A user learner that runs a threaded continuous-time fit of its own
+#: with another user learner inside would wait on itself.
 _LEARNER_LOCK: Final = threading.RLock()
 
 
@@ -78,11 +82,14 @@ def for_blocks(
     work: Callable[[int], Any],
     commit: Callable[[int, Any], None],
     n_jobs: int = 1,
+    *,
+    batch: int | None = None,
 ) -> None:
     """Run ``work(k)`` for every block ``k`` and ``commit(k, result)`` in block order.
 
     With ``n_jobs`` above one the work runs on that many threads through
-    :func:`cleverly.utils.parallel.map_parallel`, ``2 * n_jobs`` blocks at a time, each block in
+    :func:`cleverly.utils.parallel.map_parallel`, ``batch`` blocks at a time (``2 * n_jobs``
+    by default, so no more finished blocks wait than that), each block in
     a copy of the caller's context (so NumPy's error state reaches it) under a warning recorder
     of its own; the batch's warnings and results are merged and committed in block order once
     all of them have finished.  Commits always run on the calling
@@ -99,6 +106,12 @@ def for_blocks(
         Takes each result in block order.
     n_jobs : int
         The threads.
+    batch : int or None
+        The blocks dispatched together; ``None`` takes ``2 * n_jobs``.  It bounds how many
+        finished results wait to be committed.  A caller that keeps every result anyway (the
+        nuisance fits) takes all of them in one batch, so no thread waits at a batch boundary
+        for the slowest of its batch.  A failed block keeps only its exception, its frames
+        cleared, so a batch's failures hold none of their working arrays.
     """
     if n_jobs <= 1 or count <= 1:
         for k in range(count):
@@ -115,14 +128,16 @@ def for_blocks(
                 try:
                     value = work(k)
                 except Exception as error:  # raised in block order below
+                    # Drop the frames' locals (the block's arrays) while the batch finishes.
+                    traceback.clear_frames(error.__traceback__)
                     return False, error, tuple(records)
             return True, value, tuple(records)
 
         return base.copy().run(recorded)
 
-    depth = 2 * n_jobs
+    depth = 2 * n_jobs if batch is None else max(1, int(batch))
     for start in range(0, count, depth):
-        batch = map_parallel(
+        outcomes = map_parallel(
             run,
             list(range(start, min(start + depth, count))),
             n_jobs=n_jobs,
@@ -130,12 +145,12 @@ def for_blocks(
             # backend set around the fit (joblib.parallel_config) must not take them.
             require="sharedmem",
         )
-        for k, (ok, value, records) in enumerate(batch, start):
+        for k, (ok, value, records) in enumerate(outcomes, start):
             merge(records)
             if not ok:
                 raise value
             commit(k, value)
-        del batch, value, records
+        del outcomes, value, records
 
 
 def chunk_size(n: int, causes: int, times: int) -> int:
@@ -392,6 +407,162 @@ class WalkRun:
     replayed: int = 0
 
 
+#: The relative slack of a deep pair's floor on the log scale (:class:`DeepFloor`): far above
+#: the rounding of a zero step, and a factor of about ``exp(-1e-6 * 600)`` on a survival.
+DEEP_LOG_SLACK: Final = 1e-6
+
+
+@dataclass(frozen=True)
+class DeepFloor:
+    r"""The walk's floor of the deep pairs (:func:`~cleverly.survival._targeting.deep_rows`).
+
+    A deep pair's survival at the grid's end underflows, so it takes its own floor on the log
+    scale: a trial is low for it when :math:`\sum_m \log\{1 - d\Lambda(u_m)\}` falls below
+    the initial fit's by more than the relative :data:`DEEP_LOG_SLACK`.  A pair deep at the
+    arm its unit received also keeps the survival at the unit's own observed time, the one the
+    score divides by, at or above the lower of
+    :data:`~cleverly.survival._targeting.WALK_SURVIVAL_FLOOR` and its initial value, so the
+    walk never takes it where the engine would have refused the fit.
+
+    Parameters
+    ----------
+    pairs : ndarray
+        ``(2, n)`` the deep pairs.
+    log_last : ndarray
+        ``(2, n)`` each deep pair's initial log survival at the grid's end, NaN elsewhere.
+    own_index : ndarray or None
+        ``(n,)`` each unit's last walk-grid position at or before its own observed time, ``-1``
+        before the first; ``None`` when no pair is deep at its received arm.
+    own_time : ndarray or None
+        ``(n,)`` the floor on the received arm's survival at ``own_index`` of each unit deep
+        there, NaN for every other unit and for a unit with ``own_index`` of ``-1``; ``None``
+        with ``own_index``.
+    """
+
+    pairs: np.ndarray
+    log_last: FloatArray
+    own_index: IntArray | None
+    own_time: FloatArray | None
+
+    def rows(self, lo: int, hi: int) -> DeepFloor:
+        """The floor of units ``lo:hi``.
+
+        Parameters
+        ----------
+        lo : int
+            The first unit.
+        hi : int
+            One past the last unit.
+
+        Returns
+        -------
+        DeepFloor
+            Views of the units' entries.
+        """
+        return DeepFloor(
+            self.pairs[:, lo:hi],
+            self.log_last[:, lo:hi],
+            None if self.own_index is None else self.own_index[lo:hi],
+            None if self.own_time is None else self.own_time[lo:hi],
+        )
+
+    def low(self, arm: IntArray, jumps: FloatArray, survival: FloatArray) -> np.ndarray:
+        """``(2, c)`` the deep pairs a trial takes below their floor.
+
+        Parameters
+        ----------
+        arm : ndarray
+            ``(c,)`` each unit's received arm.
+        jumps : ndarray
+            ``(2, J, c, M)`` the trial's jumps.
+        survival : ndarray
+            ``(2, c, M)`` their survival.
+
+        Returns
+        -------
+        ndarray
+            The low pairs; every other pair reads ``False``.
+        """
+        low = np.zeros(self.pairs.shape, dtype=bool)
+        arms, units = np.nonzero(self.pairs)
+        if arms.size:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                last = np.log1p(-jumps[arms, :, units, :].sum(axis=1)).sum(axis=-1)
+            # A near-one jump moves its log factor by about an ulp over 1e-8 when the tilt
+            # rounds its denominator, so a step of zero would read low: the slack absorbs it.
+            low[arms, units] = last < self.log_last[arms, units] * (1.0 + DEEP_LOG_SLACK)
+        if self.own_time is not None and self.own_index is not None:
+            rows = np.flatnonzero(np.isfinite(self.own_time))
+            at = survival[arm[rows], rows, self.own_index[rows]]
+            low[arm[rows], rows] |= at < self.own_time[rows]
+        return low
+
+
+def deep_floor(jumps: FloatArray, survival: FloatArray, problem: T.Problem) -> DeepFloor | None:
+    """The :class:`DeepFloor` of one block's initial fit, or ``None`` when no pair is deep.
+
+    Parameters
+    ----------
+    jumps : ndarray
+        ``(2, J, c, M)`` the block's initial jumps.
+    survival : ndarray
+        ``(2, c, M)`` their survival.
+    problem : Problem
+        The block's fixed inputs: the received arm and the at-risk indicator are read.
+
+    Returns
+    -------
+    DeepFloor or None
+        The block's floor.
+    """
+    deep = T.deep_rows(survival)
+    if not deep.any():
+        return None
+    c = deep.shape[1]
+    arms, units = np.nonzero(deep)
+    log_last = np.full(deep.shape, np.nan)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        log_last[arms, units] = np.log1p(-jumps[arms, :, units, :].sum(axis=1)).sum(axis=-1)
+    arm = problem.arm
+    received = deep[arm, np.arange(c)]
+    if not received.any():
+        return DeepFloor(deep, log_last, None, None)
+    # At risk at u_m means T >= u_m, so the indicator is a prefix of each row.
+    own_index = (np.asarray(problem.at_risk) > 0).sum(axis=1) - 1
+    own_time = np.full(c, np.nan)
+    rows = np.flatnonzero(received & (own_index >= 0))
+    own_time[rows] = np.minimum(T.WALK_SURVIVAL_FLOOR, survival[arm[rows], rows, own_index[rows]])
+    return DeepFloor(deep, log_last, own_index, own_time)
+
+
+def _joined(parts: Sequence[DeepFloor | None], sizes: Sequence[int]) -> DeepFloor | None:
+    """The blocks' :class:`DeepFloor` objects as one over every unit, in row order."""
+    if all(part is None for part in parts):
+        return None
+    pairs, logs, index, times = [], [], [], []
+    received = any(part is not None and part.own_index is not None for part in parts)
+    for part, size in zip(parts, sizes, strict=True):
+        if part is None:
+            pairs.append(np.zeros((2, size), dtype=bool))
+            logs.append(np.full((2, size), np.nan))
+        else:
+            pairs.append(part.pairs)
+            logs.append(part.log_last)
+        if received:
+            if part is None or part.own_index is None or part.own_time is None:
+                index.append(np.full(size, -1))
+                times.append(np.full(size, np.nan))
+            else:
+                index.append(part.own_index)
+                times.append(part.own_time)
+    return DeepFloor(
+        np.concatenate(pairs, axis=1),
+        np.concatenate(logs, axis=1),
+        np.concatenate(index) if received else None,
+        np.concatenate(times) if received else None,
+    )
+
+
 def _light(survival: FloatArray, incidence: FloatArray) -> T.Evaluation:
     return T.Evaluation(T._EMPTY, T._EMPTY, T._EMPTY, survival, incidence)
 
@@ -486,9 +657,11 @@ class _Walker:
         floor: float | FloatArray,
         held: np.ndarray | None,
         reach: FloatArray | None,
+        deep: DeepFloor | None = None,
     ) -> tuple[FloatArray, FloatArray, np.ndarray, bool]:
         """One trial on block ``k``: its parts, plug-ins, low pairs and whether it overflowed.
 
+        ``deep`` is the block's :class:`DeepFloor`, ``None`` when no pair of it is deep.
         ``reach`` bounds each pair's ``|direction|`` at the times the walk's grid drops
         (:meth:`reach`), ``None`` when it drops none.  The last value says the dense walk's
         ``exp`` overflowed at a dropped time, which :func:`overflow_probe` answers for when
@@ -498,12 +671,24 @@ class _Walker:
         increment = increment * step
         candidate = T.tilt_jumps(state.jumps, increment)
         del increment
+        if held is not None:
+            # A held pair keeps its current jumps exactly (the tilt of a zero increment rounds
+            # them by an ulp).
+            candidate = np.where(held[:, None, :, None], state.jumps, candidate)
         # A trial step can take a survival to zero, where the score divides 0 by 0; the walk
         # rejects such a trial, so its warning carries nothing.
         with np.errstate(divide="ignore", invalid="ignore"):
             survival, incidence = T.curves(candidate)
             parts, plugins = T.evaluate_rows(state.problem, candidate, survival, incidence)
         low = survival[..., -1] < floor
+        if deep is not None:
+            low |= deep.low(state.problem.arm, candidate, survival)
+        if held is not None:
+            # A held pair stays at its accepted fit, so it is never low on the retry.  Read
+            # against the floor, the pair that sets it (the initial fit's lowest survival, from
+            # another pass's rounding) can sit an ulp below it, which rejected every retry and
+            # stalled the walk at the initial fit.
+            low &= ~held
         del candidate, survival, incidence
         overflowed = False
         if reach is not None:
@@ -583,15 +768,24 @@ class _Walker:
                 if ends.size == 0 and trailing is None:
                     continue
                 before = T._before(state.survival[a])
+                deep = np.nonzero(T.deep_rows(state.survival[a]))
                 shared = np.zeros((c, ends.size))
                 for j in range(J):
                     # conditional_risk's increments, as the dense direction forms them.
                     x = tail[j][None, :] * before * state.jumps[a, j]
                     total = np.cumsum(x[:, ::-1], axis=1)[:, ::-1]
                     del x
-                    shared += total[:, ends] / before[:, ends]
+                    quotient = total[:, ends] / before[:, ends]
                     del total
-                del before
+                    if deep[0].size:
+                        # A deep row's reverse sum and survival underflow together; its
+                        # quotient comes from the recurrence (conditional_risk).
+                        weighted = tail[j][None, :] * state.jumps[a, j][deep]
+                        quotient[deep] = T.tail_ratio(weighted, state.jumps[a], deep)[:, ends]
+                        del weighted
+                    shared += quotient
+                    del quotient
+                del before, deep
                 np.subtract(tops[None, :], shared, out=shared)
                 factor = shared  # (c, runs)
                 factor[np.isnan(factor)] = np.inf
@@ -674,7 +868,9 @@ def run_walk(
         walk's floor, the lower of ``WALK_SURVIVAL_FLOOR`` and the lowest initial survival, it
         would lower the floor of every pair.  Each such pair instead takes its own floor, the
         lower of the others' floor and its own initial survival there, and the others' floor
-        reads the other pairs only.  ``None`` runs the walk with one floor for every pair.
+        reads the other pairs only.  ``None`` runs the walk with one floor for every pair.  A
+        deep pair (:func:`~cleverly.survival._targeting.deep_rows`), found here, takes its own
+        floor on the log scale (:class:`DeepFloor`) whether or not it is in ``own_floor``.
 
     Returns
     -------
@@ -695,19 +891,32 @@ def run_walk(
     started = time.perf_counter()
     parts = np.empty((n, P))
     plugins = np.empty((n, P))
-    lasts: list[tuple[bool, float, FloatArray | None]] = []
+    lasts: list[tuple[bool, float, FloatArray, DeepFloor | None]] = []
     for_blocks(
         len(bounds),
         partial(_initial_rows, walker, parts, plugins, own_floor),
         partial(_collect, lasts),
         n_jobs,
     )
-    undefined = any(nan for nan, _, _ in lasts)
-    lowest = min((smallest for _, smallest, _ in lasts), default=np.inf)
+    undefined = any(nan for nan, _, _, _ in lasts)
+    # A NaN survival, a bounded pair's included, comes from a NaN jump, whose curve is NaN.
+    nan_jump = any(bool(np.isnan(every).any()) for _, _, every, _ in lasts)
+    lowest = min((smallest for _, smallest, _, _ in lasts), default=np.inf)
+    deep = _joined([found for *_, found in lasts], [hi - lo for lo, hi in bounds])
     passes += 1
     _log_pass("initial", 0, started, walker, passes)
     initial = T.summarize(parts, plugins)
     del parts, plugins
+    if not nan_jump and not np.isfinite(initial.influence).all():
+        # Every quotient the score forms is finite where no jump is NaN; a non-finite initial
+        # curve here is a numerical failure, never an estimate to walk from.
+        rows = int(np.sum(~np.isfinite(initial.influence).all(axis=1)))
+        raise DataError(
+            f"The initial efficient influence curve of {rows} "
+            f"{'unit is' if rows == 1 else 'units are'} not finite at the initial hazards, "
+            "though no hazard jump is NaN, so the walk has no score to start from. Check the "
+            "hazard and censoring learners' predictions for overflow."
+        )
     metric = T._metric(np.cov(initial.influence, rowvar=False, bias=True).reshape(P, P), norm)
     # A trial is rejected below the floor, or below the initial fit's own smallest survival
     # when that is lower, so an accepted initial fit is never rejected as a starting point.
@@ -716,10 +925,13 @@ def run_walk(
     if own_floor is not None:
         # A pair the engine bounded keeps its own floor (``own_floor`` above), so the bound
         # lowers no other pair's floor; its NaN survival reads the others' floor.
-        own_lasts = np.concatenate([last for _, _, last in lasts if last is not None], axis=1)
+        own_lasts = np.concatenate([last for _, _, last, _ in lasts], axis=1)
         survival_floor = np.where(
             own_floor, np.fmin(survival_floor, own_lasts), float(survival_floor)
         )
+    if deep is not None:
+        # A deep pair's floor is read on the log scale (DeepFloor), never on this one.
+        survival_floor = np.where(deep.pairs, 0.0, survival_floor)
     light = T.Evaluation(initial.psi, initial.score, initial.influence, T._EMPTY, T._EMPTY)
     evaluation = initial
     del initial
@@ -749,16 +961,18 @@ def run_walk(
         still = [False for _ in sizes]
         for_blocks(
             len(bounds),
-            partial(_trial_rows, walker, v, sizes, survival_floor, tried, retried, lows),
+            partial(_trial_rows, walker, v, sizes, survival_floor, tried, retried, lows, deep),
             partial(_trial_commit, still),
             n_jobs,
         )
         passes += 1
         outcomes = []
         for e in range(len(sizes)):
+            # No name outlives the pass for the trial arrays: a bound name would keep two
+            # (n, P) arrays alive through the next pass and the final one, which the memory
+            # model does not count.
             if lows[e].any():
-                judged = retried[e][0]
-                outcomes.append(Outcome(lows[e], still[e], _length(judged, metric)))
+                outcomes.append(Outcome(lows[e], still[e], _length(retried[e][0], metric)))
             else:
                 outcomes.append(Outcome(None, False, _length(tried[e][0], metric)))
         decision = ladder_decision(
@@ -778,8 +992,7 @@ def run_walk(
         if decision.accepted is not None:
             e = decision.accepted
             held = lows[e].any()
-            chosen = retried[e] if held else tried[e]
-            evaluation = T.summarize(*chosen)
+            evaluation = T.summarize(*(retried[e] if held else tried[e]))
             walker.accepted.append(
                 Accepted(v, sizes[e], np.flatnonzero(lows[e].ravel()) if held else None)
             )
@@ -836,26 +1049,27 @@ def _initial_rows(
     plugins: FloatArray,
     own_floor: np.ndarray | None,
     k: int,
-) -> tuple[bool, float, FloatArray | None]:
-    """Pass 0 on block ``k``: its rows of the initial fit, and whether and how low its
-    survival at the grid's end is (NaN, and the smallest value otherwise), over the pairs
-    without their own floor, with every pair's survival there when some pair has one."""
+) -> tuple[bool, float, FloatArray, DeepFloor | None]:
+    """Pass 0 on block ``k``: its rows of the initial fit, whether and how low its survival
+    at the grid's end is (NaN, and the smallest value otherwise) over the pairs without their
+    own floor or a deep survival, every pair's survival there, and its :class:`DeepFloor`."""
     lo, hi = walker.bounds[k]
     state = walker.fresh(k)
     parts[lo:hi], plugins[lo:hi] = T.evaluate_rows(
         state.problem, state.jumps, state.survival, state.incidence
     )
+    deep = deep_floor(state.jumps, state.survival, state.problem)
     last = state.survival[..., -1]
-    every: FloatArray | None = None
-    if own_floor is not None:
-        every = last.copy()
-        last = last[~own_floor[:, lo:hi]]
+    every = last.copy()
+    if own_floor is not None or deep is not None:
+        own = np.zeros(last.shape, dtype=bool) if own_floor is None else own_floor[:, lo:hi]
+        last = last[~own if deep is None else ~(own | deep.pairs)]
     nan = bool(np.isnan(last).any())
     smallest = float(np.min(last)) if last.size and not nan else np.inf
     walker.keep(k, state)
     # ``last`` is a view: deleted, so it keeps no block's survival through the walk.
     del state, last
-    return nan, smallest, every
+    return nan, smallest, every, deep
 
 
 def _trial_rows(
@@ -866,6 +1080,7 @@ def _trial_rows(
     tried: list[tuple[FloatArray, FloatArray]],
     retried: list[tuple[FloatArray, FloatArray]],
     lows: list[np.ndarray],
+    deep: DeepFloor | None,
     k: int,
 ) -> tuple[list[bool], int]:
     """A step pass on block ``k``: every trial size's rows, with the retry holding low pairs.
@@ -875,18 +1090,21 @@ def _trial_rows(
     lo, hi = walker.bounds[k]
     if not isinstance(floor, float):
         floor = floor[:, lo:hi]
+    own = None if deep is None else deep.rows(lo, hi)
+    if own is not None and not own.pairs.any():
+        own = None
     state = walker.state(k)
     direction = walker.direction(k, state, v)
     reach = walker.reach(k, state, v)
     again_any = [False for _ in sizes]
     probes = 0
     for e, size in enumerate(sizes):
-        p, q, low, over = walker.trial(k, state, direction, size, v, floor, None, reach)
+        p, q, low, over = walker.trial(k, state, direction, size, v, floor, None, reach, own)
         probes += over
         tried[e][0][lo:hi], tried[e][1][lo:hi] = p, q
         if low.any():
             lows[e][:, lo:hi] = low
-            p, q, again, over = walker.trial(k, state, direction, size, v, floor, low, reach)
+            p, q, again, over = walker.trial(k, state, direction, size, v, floor, low, reach, own)
             probes += over
             again_any[e] = bool(again.any())
         retried[e][0][lo:hi], retried[e][1][lo:hi] = p, q

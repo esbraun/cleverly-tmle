@@ -262,6 +262,7 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
     from cleverly.estimators.dose_response import DoseResponseTMLE
     from cleverly.estimators.ep import EPEstimator
     from cleverly.estimators.mediation import MediationTMLE
+    from cleverly.longitudinal.blip import BlipProjection
     from cleverly.longitudinal.structural import StructuralNestedMean
     from cleverly.survival import ContinuousLongitudinalTMLE, ContinuousSurvivalTMLE
 
@@ -275,8 +276,15 @@ def test_every_keeping_estimator_is_covered_or_refused() -> None:
         *LONGITUDINAL,
     }
     # MediationTMLE takes no keep_learners keyword, and its method route refuses the option
-    # (tests/unit/test_mediation_refusals.py).
-    refused = {CTMLE, ContinuousSurvivalTMLE, ContinuousLongitudinalTMLE, MediationTMLE}
+    # (tests/unit/test_mediation_refusals.py). BlipProjection takes no keep_learners keyword
+    # either, and no method routes to it.
+    refused = {
+        CTMLE,
+        ContinuousSurvivalTMLE,
+        ContinuousLongitudinalTMLE,
+        MediationTMLE,
+        BlipProjection,
+    }
     public = {
         value
         for module in (cleverly, cleverly.estimators, cleverly.longitudinal, cleverly.survival)

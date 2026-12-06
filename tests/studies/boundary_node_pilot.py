@@ -33,9 +33,9 @@ from typing import Any, Final
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from cleverly.exceptions import CleverlyError
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import boundary_node_laws as laws
 from tests.studies import boundary_node_ltmle as study
 from tests.studies import boundary_node_properties as properties
@@ -118,11 +118,11 @@ def _lost_rows(
 def exact_interval(successes: int, trials: int, level: float = 0.99) -> tuple[float, float]:
     """The Clopper-Pearson interval of a proportion."""
     tail = (1.0 - level) / 2.0
-    low = 0.0 if successes == 0 else float(stats.beta.ppf(tail, successes, trials - successes + 1))
+    low = 0.0 if successes == 0 else float(beta_quantile(tail, successes, trials - successes + 1))
     high = (
         1.0
         if successes == trials
-        else float(stats.beta.ppf(1 - tail, successes + 1, trials - successes))
+        else float(beta_quantile(1 - tail, successes + 1, trials - successes))
     )
     return low, high
 

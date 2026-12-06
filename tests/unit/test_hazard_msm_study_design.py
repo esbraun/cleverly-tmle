@@ -16,12 +16,13 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.optimize import root
-from scipy.stats import beta, norm
+from scipy.stats import norm
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 from cleverly.datasets import point_survival_truth
 from cleverly.longitudinal import LTMLE
 from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_hazard_msm as study
 from tests.studies import hazard_msm_law as law
 from tests.studies import hazard_msm_pilot as pilot
@@ -604,8 +605,8 @@ def _decreasing() -> tuple[int, int, float, float]:
     rows = FITS_DIFFER.loc[FITS_DIFFER["estimand"] == "largest_decrease"]
     count, total = int((rows["estimate"] > 0.0).sum()), len(rows)
     tail = (1.0 - MARGINS.confidence_level) / 2.0
-    low = float(beta.ppf(tail, count, total - count + 1)) if count else 0.0
-    high = float(beta.ppf(1.0 - tail, count + 1, total - count)) if count < total else 1.0
+    low = float(beta_quantile(tail, count, total - count + 1)) if count else 0.0
+    high = float(beta_quantile(1.0 - tail, count + 1, total - count)) if count < total else 1.0
     return count, total, low, high
 
 

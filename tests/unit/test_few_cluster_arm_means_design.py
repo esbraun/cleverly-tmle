@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cleverly._inference_status import CLUSTER_INTERVAL_FLOORS, FEW_CLUSTER_THRESHOLD
+from cleverly._inference_status import FEW_CLUSTER_THRESHOLD
 from cleverly.exceptions import CapabilityError
 from tests.canonical import property_differential as differential
 from tests.studies import clustered_unequal_laws as laws
@@ -152,8 +152,8 @@ def pilot_floors(monkeypatch):
     """The shipped contrast floors as the pilot read them (:data:`study.PILOT_STACKED_FLOOR`)."""
     monkeypatch.setattr(
         properties,
-        "CLUSTER_INTERVAL_FLOORS",
-        {**CLUSTER_INTERVAL_FLOORS, "tmle_stacked": study.PILOT_STACKED_FLOOR},
+        "CONTRAST_FLOORS",
+        {**properties.CONTRAST_FLOORS, "tmle_stacked": study.PILOT_STACKED_FLOOR},
     )
 
 
@@ -316,7 +316,7 @@ def test_the_floor_starts_at_the_contrast_floor_and_rises_past_the_default():
     summary = _summary()
     found = properties.routes(summary)
     for family, route in found.items():
-        assert route.floor == CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[family]], family
+        assert route.floor == properties.CONTRAST_FLOORS[floor.PACKAGE_FAMILIES[family]], family
         assert route.owners == {}
     red = _name("tmle_in_sample_estimated", "ey0", "unequal_arms", 10)
     route = properties.route(_summary(frozenset({red})), "tmle_in_sample")
@@ -382,7 +382,7 @@ def test_the_transfer_check_owners(monkeypatch):
     that disagrees is a defect suspect; a contrast that is only reported is never read.
     Mutation: reading every red at or above the floor as a defect suspect loses the agreeing
     reds."""
-    shipped = CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
+    shipped = properties.CONTRAST_FLOORS["tmle_stacked"]
     below = _name("tmle_stacked_estimated", "ate", "equal10", 4)
     agrees = _name("tmle_stacked_estimated", "ate", "equal10", shipped)
     differs = _name("tmle_stacked_estimated", "ate", "equal10", 15)
@@ -559,7 +559,7 @@ def test_the_transfer_counterparts_are_the_committed_cells():
         assert not any(study.FITS[study.parse(cell)[0]] == "tmle_stacked" for cell in found)
         with pytest.raises(RuntimeError, match="must register before"):
             properties.transfer_counterparts()
-    assert properties.shipped_floor("tmle_stacked") == CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
+    assert properties.shipped_floor("tmle_stacked") == properties.CONTRAST_FLOORS["tmle_stacked"]
 
 
 def test_every_family_is_sized_from_the_default_floor():

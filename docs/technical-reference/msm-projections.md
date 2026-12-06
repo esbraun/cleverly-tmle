@@ -113,6 +113,14 @@ means rather than a second estimator.
 
 ### The longitudinal projection
 
+`BlipProjection` uses this pass on a sub-panel: at node $t$, the units in the study at $t$ with
+their history $H_t$ as the baseline (`LongitudinalData.from_node`), one cell per level of the node's
+treatment with every later node at its reference, and the same design and weight in every cell. The
+identity link then decouples the level blocks into projections of the blip
+([blip projections](blip-projections.md#identification)). The curve weights each node's residual
+through that node, Section 3.5 of Petersen et al. (2014); their Appendix B prints the weight one
+node late.
+
 The longitudinal MSM projects regimen, horizon, and cause-specific means onto a pooled working
 model. Three things differ, and each is again a place where the obvious generalisation is wrong.
 

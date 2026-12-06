@@ -317,7 +317,7 @@ def test_the_conditional_risk_holds_every_digit_where_the_survival_is_tiny() -> 
         tail = np.cumsum(omega[::-1])[::-1]
         for j in (0, 1):
             exact = np.array([float(x) for x in _exact_quotient(dlam, omega, j)])
-            stable = _targeting.conditional_risk(survival, dlam[j], tail)
+            stable = _targeting.conditional_risk(survival, dlam[j], tail, dlam)
             np.testing.assert_allclose(stable, exact, rtol=1e-12, atol=1e-300)
             assert np.all(stable >= 0.0) and np.all(stable <= omega.sum() * (1 + 1e-12))
             # The cancelling form the engine used before, a difference of cumulative
@@ -969,8 +969,8 @@ def test_a_target_past_one_arms_follow_up_is_refused() -> None:
 @pytest.mark.parametrize(
     ("jump", "bounded", "match"),
     [
-        (0.5, True, "survival falls below"),
-        (0.45, False, "survival falls below"),
+        (0.5, True, "falls below 1e-250 by its own observed time"),
+        (0.45, False, "falls below 1e-250 by its own observed time"),
         (np.inf, False, "infinite hazard jump"),
     ],
 )

@@ -40,6 +40,7 @@ SUMMARY_CLASSES = (
     "ExposureRankingResult",
     "LongitudinalResult",
     "StructuralNestedMeanResult",
+    "BlipProjectionResult",
     "AdaptiveTMLEResult",
     "DoseResponseResult",
     "MediationResult",
@@ -90,6 +91,8 @@ REPR_CLASSES = (
     "MediationSupportReport",
     "MediationScoreReport",
     "CandidateReports",
+    "CensoredPIT",
+    "RiskCalibration",
 )
 
 #: Classes with a ``summary``, ``to_frame`` or ``to_dict`` that no fixture can build, and why.
@@ -177,6 +180,16 @@ def _repr_only() -> dict[str, Any]:
         "MediationScoreReport": mediation.diagnostics.score_equations(),
         "CandidateReports": point_methods.exposure_ranking().diagnostics.support(),
         **conditional.curve_checks(),
+        **_calibration_readings(),
+    }
+
+
+def _calibration_readings() -> dict[str, Any]:
+    """The censored PIT and the time-t risk table of a continuous-time survival fit."""
+    nuisances = _fitted("survival_continuous:single_cause").diagnostics.nuisance_models()
+    return {
+        "CensoredPIT": nuisances.calibration[0],
+        "RiskCalibration": nuisances.risk_calibration[0],
     }
 
 

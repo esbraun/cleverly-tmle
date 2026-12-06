@@ -34,8 +34,9 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.stats import beta, binom
+from scipy.stats import binom
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_crossfit_longitudinal_msm as study
 from tests.studies import crossfit_longitudinal_msm_properties as properties
 from tests.studies.default_band_properties import MINIMUM_CONTROL_POWER, control_power
@@ -92,9 +93,11 @@ FIT_SET_SIZES = {
 def _coverage_power(coverage: float, replicates: int, low: float, high: float) -> float:
     successes = np.arange(replicates + 1)
     tail = (1.0 - Margins().confidence_level) / 2.0
-    lower = np.where(successes > 0, beta.ppf(tail, successes, replicates - successes + 1), 0.0)
+    lower = np.where(successes > 0, beta_quantile(tail, successes, replicates - successes + 1), 0.0)
     upper = np.where(
-        successes < replicates, beta.ppf(1.0 - tail, successes + 1, replicates - successes), 1.0
+        successes < replicates,
+        beta_quantile(1.0 - tail, successes + 1, replicates - successes),
+        1.0,
     )
     inside = (lower >= low) & (upper <= high)
     return float(binom.pmf(successes[inside], replicates, coverage).sum())

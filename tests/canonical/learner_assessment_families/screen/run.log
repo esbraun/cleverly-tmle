@@ -1,0 +1,17 @@
+=== learner-assessment-families screen whole
+command: /root/laf/.venv/bin/python /root/laf/tests/canonical/learner_assessment_families/regenerate.py --screen --output /tmp/laf-screen --jobs 4
+commit: 42ffad197cba0a8e061bf964f94f68578fb6ad96; upstream 42ffad197cba0a8e061bf964f94f68578fb6ad96
+clean tree: True
+cleverly 0.2.10 from /root/laf/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T16:04:57+00:00
+finished: 2026-12-03T16:09:45+00:00
+wall seconds: 288.2
+exit code: 0
+sha256 screen-replicates.csv: aad2abf3847487f81a34552123b567b3382923a31eb782ca763146c4aae9bda2
+sha256 screen-verdicts.json: 87ceec8295e6829339df1ee7bc869d409bc3943070da4e401a752becf428503b
+sha256 screen.json: 92187f8b0014dd1f7f9aaf704d70ac1f0b98fe3ad54ba63ad307c13fe2006284
+

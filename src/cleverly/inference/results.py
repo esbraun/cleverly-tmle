@@ -761,6 +761,7 @@ def smooth_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = replace(estimate, **floors)
@@ -913,6 +914,7 @@ def transform_estimate(
         reference_df=estimate.reference_df,
         support=estimate.support,
         outcome_family=estimate.outcome_family,
+        curve_t_reference=estimate.curve_t_reference,
         rule_widened=estimate.rule_widened,
         # The delta method carries the predictable variation by the same slope as the curve.
         predictable_variance=None
@@ -1450,15 +1452,17 @@ def ratio_contrast(
     policy = shared_policy(estimates, chosen) if rule == "policy_weighted" else None
     node = shared_node(estimates, chosen)
     jackknife = shared_jackknife(estimates, chosen)
+    replicate = shared_replicates(estimates, chosen)
+    refit = None if replicate is None else replicate.covariance
     top, bottom = estimates[numerator], estimates[denominator]
-    if policy is None and node is None and jackknife is None:
+    if policy is None and node is None and jackknife is None and refit is None:
         psi_a, ic_a = top.psi, _reported_curve(top)
         psi_b, ic_b = bottom.psi, _reported_curve(bottom)
     else:
-        # The log-ratio curves are linear in the input curves, so the policy, node and
-        # jackknife gradients ride along.
-        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife)
-        psi_b, ic_b = bottom.psi, _reported_stack(bottom, policy, node, jackknife)
+        # The log-ratio curves are linear in the input curves, so the policy, node,
+        # jackknife and refitted replicate gradients ride along.
+        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife, refit)
+        psi_b, ic_b = bottom.psi, _reported_stack(bottom, policy, node, jackknife, refit)
     if complement:
         psi_a, ic_a = 1.0 - psi_a, -ic_a
         psi_b, ic_b = 1.0 - psi_b, -ic_b
@@ -1477,9 +1481,11 @@ def ratio_contrast(
             f"{view}{numerator}={psi_a:.6g} and {view}{denominator}={psi_b:.6g}"
         ) from None
     carried: dict[str, Any] = {}
-    if policy is not None or node is not None or jackknife is not None:
-        curve, carried = _split_stack(curve, policy, node, jackknife)
+    if policy is not None or node is not None or jackknife is not None or refit is not None:
+        curve, carried = _split_stack(curve, policy, node, jackknife, refit)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
+    # A replicate fit's ratio reads the replicate records, as smooth_contrast's (X2).
+    carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -1495,6 +1501,7 @@ def ratio_contrast(
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),
         outcome_family=shared_family([estimates[key] for key in chosen]),
+        curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     return replace(estimate, **floors)

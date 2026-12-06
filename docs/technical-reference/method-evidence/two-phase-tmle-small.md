@@ -7,8 +7,8 @@ property cell. A study with no property cells is not a validation row, as
 [adding a method row](../../development/method-benchmarking.md#adding-a-method-row) states, so the
 [validation grid](validation-grid.md) does not list it, and it adds no support row.
 
-**No canonical implementation is compared.** The `txshift` comparison is its own pairing study
-(X7 study S3), named by the gated record. A zero-row equivalence artifact records the absence of a
+**No canonical implementation is compared.** The `txshift` comparison (X7 study S3) pairs with
+the gated record's draws at n = 4,000. A zero-row equivalence artifact records the absence of a
 comparator.
 
 ## What was tested

@@ -397,22 +397,37 @@ def calibration(
     probability model and time point: each treatment, censoring and hazard model, and the
     outcome regressions of one regimen, horizon and cause.
 
-    Bins are descriptive: no interval is drawn.
+    A continuous-time survival fit, its ``diagnostics.nuisance_models()`` or one
+    :class:`~cleverly.survival.CensoredPIT` draws the censored PIT histogram of the fitted
+    all-cause survival curve and of the censoring curve, one panel each: each bin's mean mass
+    against the uniform line a calibrated curve gives, the merged low bins shaded, and each
+    curve's test p-value (or why it is withheld) in the subtitle. With ``horizon=`` it draws
+    instead the predicted risk at that target time against the observed risk weighted by the
+    fit's censoring curve, per decile of predicted risk.
+
+    The bins of the probability models and of the risk table are descriptive: no interval is
+    drawn. The censored PIT panels print their test's p-value, which states a verdict only
+    where a registered study licenses it.
 
     Parameters
     ----------
-    source : CurveCalibration or NuisanceModelReport or TMLEResult or LongitudinalResult
-        What to plot. A fit's ``NuisanceDiagnostics`` and a longitudinal fit's
+    source : CurveCalibration or NuisanceModelReport or CensoredPIT or result
+        What to plot: those reports, or a ``TMLEResult``, ``LongitudinalResult`` or
+        ``ContinuousSurvivalResult``. A fit's ``NuisanceDiagnostics``, a longitudinal fit's
+        ``diagnostics.nuisance_models()`` and a continuous-time survival fit's
         ``diagnostics.nuisance_models()`` are accepted too.
     regimen : str or None, default=None
         On a longitudinal fit or its nuisance report, the regimen whose outcome regressions
         are drawn; the first when omitted. The treatment and censoring models serve every
-        regimen and are always drawn.
+        regimen and are always drawn. A continuous-time survival fit has no regimens and
+        refuses it.
     horizon : int or None, default=None
         The horizon of those outcome regressions on a fit with several; the largest when
-        omitted.
+        omitted. On a continuous-time survival fit, the index of the target time
+        (``result.horizons[horizon]``) whose risk table is drawn instead of the PIT panels.
     cause : str or None, default=None
-        Their cause under competing events; the first when omitted.
+        Their cause under competing events; the first when omitted. On a continuous-time
+        survival fit with ``horizon=``, the one cause drawn; every cause when omitted.
     time_label : str, default="Time point"
         Words for a time point on a longitudinal fit's panels.
     title : str, False or None, default=None
@@ -437,8 +452,9 @@ def calibration(
     Returns
     -------
     Figure
-        One panel per probability model (and time point, on a longitudinal fit), or one
-        panel for a curve.
+        One panel per probability model (and time point, on a longitudinal fit), one panel
+        for a curve, and one per fitted curve (or per cause, with ``horizon=``) on a
+        continuous-time survival fit.
 
     Raises
     ------
@@ -447,9 +463,10 @@ def calibration(
         panel.
     CapabilityError
         When the source holds no probability model with a calibration table (a
-        ``ValueError`` subclass, for a point and a longitudinal source alike), or is a
-        continuous-time survival or adaptive TMLE fit, or the latter's nuisance report,
-        which keep no calibration table.
+        ``ValueError`` subclass, for a point and a longitudinal source alike), or is an
+        adaptive TMLE fit or its nuisance report, which keep no calibration table; and on a
+        continuous-time survival fit given ``regimen=``, a ``horizon=`` that is not an index
+        of its target times, or a cause it does not have.
     DataError
         When the regimen, horizon or cause is not in a longitudinal report.
 
@@ -496,8 +513,20 @@ def calibration(
     'Calibration of predicted probabilities'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(source, "calibration")
     if hasattr(source, "bins") and hasattr(source, "slope") and hasattr(source, "intercept"):
         return _curve(source, title or None, ax)
+    from ..survival.diagnostics import CensoredPIT, ContinuousSurvivalNuisances
+    from ..survival.result import ContinuousSurvivalResult
+
+    if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances, CensoredPIT)):
+        from ._continuous import survival_calibration
+
+        return survival_calibration(
+            source, regimen=regimen, horizon=horizon, cause=cause, title=title or None, ax=ax
+        )
     over_time = _longitudinal_report(source)
     if over_time is not None:
         if ax is not None:
@@ -921,6 +950,9 @@ def learners(
     'Learner risks and weights'
     >>> plt.close(fig)
     """
+    from ._core import refuse_blip_projection
+
+    refuse_blip_projection(source, "learners")
     role = None
     from ..longitudinal.estimator import LongitudinalResult
     from ..survival.diagnostics import ContinuousSurvivalNuisances
@@ -1029,7 +1061,6 @@ def _refuse_unread(source: Any, plot: str) -> None:
     from ..estimators.atmle_result import AdaptiveTMLENuisanceReport, AdaptiveTMLEResult
     from ..exceptions import CapabilityError
     from ..exposure_ranking import ExposureRankingResult
-    from ..survival.result import ContinuousSurvivalResult
 
     if isinstance(source, ExposureRankingResult) and not source.keep_fits:
         from ..exposure_ranking import KEEP_FITS_REFUSAL
@@ -1041,13 +1072,6 @@ def _refuse_unread(source: Any, plot: str) -> None:
             "holds one fit per candidate.",
             reason=RefusalReason.API_REDIRECTION,
             alternative=f"Call cleverly.plotting.{plot}(result.fits[candidate]) for one candidate.",
-        )
-    if isinstance(source, ContinuousSurvivalResult) and plot == "calibration":
-        raise CapabilityError(
-            "calibration() draws a nuisance report's calibration table; a continuous-time "
-            "survival fit keeps no nuisance report, only its library selections in "
-            "result.record.",
-            reason=RefusalReason.INVALID_DECLARATION,
         )
     if isinstance(source, (AdaptiveTMLEResult, AdaptiveTMLENuisanceReport)):
         reads, held = (
@@ -1448,6 +1472,8 @@ def bootstrap(
 
     Raises
     ------
+    CapabilityError
+        When the fit is a ``riesz_tmle`` fit, whose engine refuses the bootstrap.
     ValueError
         When a fit holds no bootstrap or withheld its bootstrap intervals, the estimand has
         no replicates, fewer than two replicates are finite, or every replicate is equal.
@@ -1492,6 +1518,11 @@ def bootstrap(
     """
     result = source if hasattr(source, "estimates") else None
     if result is not None:
+        if getattr(result, "fitted_method", None) == "riesz_tmle":
+            from ..riesz._refusals import R_O1
+
+            # The engine refuses n_bootstrap= (R-O1), so the ValueError's advice cannot apply.
+            raise CapabilityError.from_refusal(R_O1)
         if getattr(result, "bootstrap", None) is None:
             raise ValueError("this fit holds no bootstrap replicates; fit with n_bootstrap > 0")
         replicates = result.bootstrap

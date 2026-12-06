@@ -64,6 +64,20 @@ van Houwelingen (1993) and refits it, returning a `HazardSelection` with the los
 A library of more than one member holds `CoxHazard` models only, because the partial likelihoods
 compare only over the same risk sets; a one-member library may hold a `StratifiedNelsonAalen`.
 
+Each member is fitted on an unfitted copy of itself, rebuilt by the scikit-learn convention: its
+class is called with each `__init__` argument read from the attribute of the same name. So a
+subclass of either learner is fitted as that subclass, with its overrides and with any state its
+`__init__` derives. A subclass whose `__init__` takes `*args` or `**kwargs`, or does not store an
+argument under its own name, is refused with a `TypeError` (`tests/unit/test_cox_clone.py`).
+
+`CoxHazard` sets `converged_` when the largest score entry on the standardized scale falls below
+$10^{-10}$ or the Newton step falls below rounding. Near the maximum a small Newton step whose
+predicted gain is below $10^{-13} |\ell|$, about ten times the likelihood's rounding, is taken
+whole rather than halved, since the likelihood cannot check it; halving there crawled to the
+iteration cap at about a thousand events with a spurious `ConvergenceWarning`. After the 100-step
+cap it also accepts a score below $10^{-10}$ per event, because the summed score's rounding
+floor grows with the events (about $10^{-8}$ at 5,000).
+
 On separated data, such as a cause with no events in one arm or a covariate that orders the event
 times, the partial likelihood rises toward a limit it never reaches. `CoxHazard` then stops along
 its Newton path where the Breslow sums still hold full precision. When the infinite-coefficient
@@ -111,12 +125,12 @@ where the true law never is, so the bootstrap delta method's differentiability i
 a bound applied to the refits alone would bootstrap a different estimator.
 
 A NaN jump is walked as before, and an infinite one has no share to keep, so it is refused. A
-pair whose jumps reach
-the bound at $k$ grid times has survival near $\delta^k$, so a pair the model extrapolates at
-many times still meets the underflow refusal, whose message then names the bound and the
-extrapolation. Of the ten fits the registered studies had lost to the old refusal, seven fit
-under the bound and three, with one pair bounded at 27 to 1,141 times, raise on underflow; so
-does the refuter-calibration study's lost size trial
+pair whose jumps reach the bound at $k$ grid times has survival near $\delta^k$, which underflows
+double precision after about 40 such times. [Survivals that underflow](#survivals-that-underflow)
+says how the engine computes such a pair. Of the ten fits the registered studies had lost to the
+old combined-jump refusal, seven fit under the bound. The other three, with one pair bounded at
+27 to 1,141 times, then raised the survival-underflow refusal of that time, and so did the
+refuter-calibration study's lost size trial
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`).
 
 A bounded pair's survival at the grid's end is $\delta$ or less, below the walk's floor of
@@ -132,6 +146,62 @@ bootstrap refit warns of nothing; `result.bootstrap_jump_bounded` counts the ref
 bound acted, and every bootstrap interval's reason names that count when it is nonzero. The
 witnesses are in `tests/unit/test_continuous_survival_jump_bound.py` and
 `tests/unit/test_continuous_survival_blocks.py`.
+
+### Survivals that underflow
+
+An extrapolating hazard fit can take a unit's product-limit survival below $10^{-308}$ at its
+counterfactual arm, or at its received arm after it left follow-up, where double precision
+holds zero. A Cox fit that reads a unit outside its counterfactual arm's covariate range does
+this through the jump bound's factors of $\delta$, though $e^{-\Lambda}$ stays far above the
+range. The survival values then read zero, which is the right value to double precision. The
+quotients of the walk would read $0/0$: the clever covariate's conditional risk
+$H_j(u_k) = \sum_{s > k} W(u_s)\, S(u_{s-1})\, d\Lambda_j(u_s) / S(u_k)$ and the residual
+ratio $\sum_l w\, (dN_l - Y d\Lambda_l) / S$.
+
+A pair whose survival at the grid's end is below $10^{-250}$
+(`cleverly.survival._targeting.SURVIVAL_UNDERFLOW`) is *deep*. On a deep pair the engine computes
+the conditional risk by the backward recurrence
+
+$$
+H_j(u_k) = W(u_{k+1})\, d\Lambda_j(u_{k+1}) + \{1 - d\Lambda(u_{k+1})\}\, H_j(u_{k+1}),
+\qquad H_j(u_M) = 0,
+$$
+
+with $d\Lambda$ the all-cause jump. It is the same sum, because
+$S(u_{s-1}) / S(u_k) = \{1 - d\Lambda(u_{k+1})\}\, S(u_{s-1}) / S(u_{k+1})$, and it holds no
+survival. The factors are the survival's own, so the recurrence and the product limit describe
+one curve. The residual ratio divides only its nonzero entries there: the other arm's unit, and a
+time after the unit left, give zero. Every other pair keeps the expressions above bit for bit, so
+a fit with no deep pair computes what it computed before. This is a change of numerical
+representation; the estimand, the score and the walk are unchanged.
+
+A deep pair takes its own walk floor on the log scale, $\sum_m \log\{1 - d\Lambda(u_m)\}$ at the
+grid's end, so it lowers no other pair's floor. `result.record.survival_underflow_share` is the
+share of (unit, arm) pairs that are deep; it is a reading, and no label depends on it.
+
+The score still divides a nonzero residual by the survival at the arm a unit received while the unit
+is followed, up to its own observed time. When that survival is below $10^{-250}$ the quotient
+cannot be held, and the fit raises a `DataError` that gives the number of such units. A step that
+would take such a survival, on a pair deep at its received arm, below the lower of $10^{-8}$ and its
+initial value holds the pair for that step. A fit that returns a non-finite initial influence curve
+with no NaN jump raises a `DataError` too, rather than walking NaN.
+
+Before this, the engine refused any fit with a deep pair, at either arm, though a counterfactual
+deep pair divides no nonzero residual. The witnesses, which compare each quotient with arithmetic
+in an unbounded exponent range, are in `tests/unit/test_continuous_survival_underflow.py`. Under
+the narrowed refusal every fit the registered studies had recorded as lost to it fits, the two
+withheld bootstrap fits included. A bootstrap fit the records kept could also have lost up to 1%
+of its refits to the old refusal, which its committed rows do not show. The screen of every
+bootstrap fit (`tests/studies/continuous_survival_bootstrap_screen.py`) ran each refit's initial
+pass, where that refusal was raised, and found 120 such refits in 52 fits: the two withheld fits
+and 50 kept ones, each of which lost 1 to 5 refits.
+
+A targeted rerun (`tests/studies/continuous_survival_underflow_rerun.py`) put the recorded
+failures' rows in the six records and refits all 52 bootstrap fits with every refit, so the
+records' accounting covers every fit the change moved. No refit of the 52 failed, and no verdict
+moved. Bootstrap records fit before the held-pair retry fix (#996) may contain rare stalled refits.
+Slice checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not
+claimed to match the current code exactly.
 
 ## The one-step walk
 
@@ -149,7 +219,8 @@ with $N_l$ the counting process of cause $l$ and $Y$ the at-risk indicator. The 
 is the conditional risk of a cause-$j$ event in $(u, t]$ given survival past $u$,
 $\sum_{u < s \le t} S(s^- \mid a, L)\, \Lambda_j(ds \mid a, L) / S(u \mid a, L)$. The engine
 computes it in that form: it sums the incidence increments after $u$, each no larger than
-$S(u)$, and divides by $S(u)$. The difference of two incidences near one loses every digit where
+$S(u)$, and divides by $S(u)$, except on a pair whose survival underflows
+([Survivals that underflow](#survivals-that-underflow)). The difference of two incidences near one loses every digit where
 an extrapolating hazard fit takes the survival to $10^{-20}$; the sum keeps them, which
 `test_the_conditional_risk_holds_every_digit_where_the_survival_is_tiny` in
 `tests/unit/test_continuous_survival.py` checks against exact rational arithmetic.
@@ -188,7 +259,9 @@ still for that step and tries the step again; the pair moves on the next step. T
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
 scale](inference.md#small-sample-scale)). A risk difference uses the difference of the two curves
-on its own scale, and a risk ratio is built on the log scale. The study's committed rows were
+on its own scale, and a risk ratio is built on the log scale. Each reads the normal reference; a
+Student $t$ at the curve's degrees of freedom was measured and did not ship ([a Student $t$
+reference](#a-student-t-reference-measured-not-shipped)). The study's committed rows were
 written under the identity interval of a risk. On the same estimates and standard errors the logit
 interval moves no group's coverage by more than 0.008 and changes no verdict
 (`tests/canonical/interval-audit-screen.csv`).
@@ -290,6 +363,39 @@ never $\hat\pi$ alone, and `weight_floor` records that bound as resolved. `arm` 
 received arm, `0` for the reference arm and `1` for the treated arm. No estimate reads these
 arrays.
 
+### A Student t reference (measured, not shipped)
+
+The study [continuous-time survival early interval](method-evidence/continuous-survival-early-interval.md)
+measured whether every risk and risk difference should take its critical value from a Student
+$t$ with
+
+$$
+\nu = \max\!\left(\frac{2\,(\sum_i u_i^2)^2}{\sum_i (u_i^2 - \overline{u^2})^2},\; 5\right)
+$$
+
+degrees of freedom, where $u_i$ are the centred non-zero terms of the estimate's own influence
+curve (`satterthwaite_df`). The candidate keeps the interval's scale and its standard error and
+widens most where few rows carry the curve, mostly the treated arm's rarer cause at the first
+quartile. It is an empirical widening indexed by sparsity, not derived from the law of the
+studentized estimate.
+
+On 6,000 fits in each of four gated cells, the declared ship rule failed, so the default interval
+keeps the normal reference (`ship-rule.csv`). Over the 24 first-quartile risks and differences,
+the shipped interval's mean $\lvert \hat c - 0.95\rvert$ was 0.0099 (coverage 0.930 to 0.965)
+and the $t$'s 0.0091 (0.941 to 0.977). The rule's debiased mean squared deviation of coverage from
+0.95 read no gain over the shipped interval (shipped minus $t$, $-1.8 \times 10^{-5}$, 99% interval
+$-6.3 \times 10^{-5}$ to $2.8 \times 10^{-5}$, declared gain $1.3 \times 10^{-4}$). The $t$ did
+beat a constant widening of the same average size and a within-cell permutation of its df, so the
+df carries information about where an interval runs short, but not enough to improve on the
+switched default at the first quartile. Its later rows and the ratios and restricted means caused
+no harm, and both controls fired.
+
+`cleverly.survival.result.CURVE_T_RISKS` and `CURVE_T_FUNCTIONALS` hold the two verdicts (both
+false), and `tests/unit/test_continuous_survival_early_interval_design.py` ties them to the
+committed record. With a flag on, the estimate carries `curve_t_reference`, `effective_df` and a
+df column in `summary()`; `tests/unit/test_continuous_survival_early_interval.py` checks that
+candidate against the formula by hand, so a later study can read it again.
+
 ### The full-refit bootstrap
 
 `n_bootstrap=B` on `ContinuousSurvivalTMLE` (at least 2), or on the study route, refits the whole
@@ -349,7 +455,7 @@ bootstrap](method-evidence/continuous-survival-bootstrap.md)
 (`tests/studies/continuous_survival_bootstrap.py`) gates the in-sample fit's percentile interval
 on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
 primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
-inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,198 fits, with
+inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,199 fits, with
 coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
 
 The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
@@ -359,17 +465,17 @@ The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-s
 Wald coverage of 0.937 to 0.951
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
 bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
--0.0034 to +0.0091 of the Wald interval. Two fits were lost to the 1% failure rule, inside the
-declared bound of 32. The study also reports the six first-quartile targets, as the registered
+-0.0034 to +0.0091 of the Wald interval, on the declared run's 3,198 fits. One fit is lost to the
+1% failure rule, inside the declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
 The registered record [continuous-time survival full-refit bootstrap,
 cross-fitted](method-evidence/continuous-survival-bootstrap-cross-fitted.md)
 (`tests/studies/continuous_survival_bootstrap_cross_fitted.py`) reports the default cross-fitted
-fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 998 fits
-the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.046, and every row meets
+fit on all 18 targets, the first quartile included, at 1,000 fits and gates nothing. On 999 fits
+the percentile interval covers 0.927 to 0.960 with SE ratio 0.965 to 1.044, and every row meets
 the primary rule as a reading. The SE half of the calibration rule is not powered at 1,000 fits,
-and both the percentile and Wald intervals mildly undercover the risks of cause 2. Two fits were
+and both the percentile and Wald intervals mildly undercover the risks of cause 2. One fit is
 lost to the 1% failure rule, inside the published bound of 10. Neither study sets a label alone:
 the in-sample label waits on the reading of the theorem's conditions, and the cross-fitted label
 on a theorem.
@@ -448,7 +554,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed` | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice; a cross-fitted fit records the first fold's |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -487,6 +593,18 @@ study's size rule tolerates more than the 17-of-200 rule does (no more than 68 r
 trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
+`result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
+test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). The propensity enters the remainder only
+multiplied by the hazards' errors (Rytgaard, Eriksson and van der Laan 2023, Lemma 1). Each share
+refit of drift reruns the hazard library's and the default propensity's selections on the kept
+units, so drift includes their response, and its 80 refits on a default-library fit take minutes.
+On the law of the [families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with four baseline covariates, the
+history test flagged a propensity fitted on two of the four on all 200 data sets. Its ladder at
+the 0.7 rung gives no verdict: a cross-fitted pipeline with five folds and interaction Cox
+hazards rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5% of data sets, beside the
+subset rule's 0.080 to 0.095 above, which was measured with ten folds and the default learners.
+
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the
 support row, and a censoring model that depends on the arm. Under that model each arm's stored
 censoring survival matches the model's prediction under that arm, recomputed as the product over the
@@ -497,6 +615,105 @@ the model its own fold did not train. `tests/unit/test_continuous_survival_refut
 witnesses and mutation controls of the stored estimator, the refutation and the curve: a refit at
 another seed moves a cross-fitted estimate, an unseeded SAGA treatment learner breaks the replay
 unless the fit seeds it, and the curve and refutation controls listed in the validation reference.
+
+### Calibration of the fitted curves
+
+`result.diagnostics.nuisance_models().calibration` holds two `CensoredPIT` readings, one of the
+all-cause survival curve $\hat S = \prod\{1 - \sum_j d\hat\Lambda_j\}$ and one of the censoring
+curve $\hat S_c$, read off the record with no refit, at each row's received arm and out of fold
+on a cross-fitted fit. `cleverly.survival.diagnostics.censored_pit(result, bins=B)` reads them at
+another bin count $B$ from 2 to 50, and `cleverly.plotting.calibration(result)` draws them. The
+user owns the validation of their learners: the test reads one fit's curves and certifies none.
+
+Each row contributes the uniform distribution on an interval of $[0, 1]$, and a bin's mass is the
+mean over rows of the share of each interval inside it. In the survival run an event row at
+$\tilde T$ contributes $[\hat S(\tilde T), \hat S(\tilde T^-)]$ and a censored row
+$[0, \hat S(\tilde T)]$ (Haider, Hoehn, Davis and Greiner 2020, App. B.5, eqs 21-23, which places
+an event at one point instead of spreading it over the curve's own jump). The censoring run swaps
+the roles: an observed censoring contributes $[\hat S_c(\tilde T), \hat S_c(\tilde T^-)]$ and an
+event row $[0, \hat S_c(\tilde T^-)]$, since its censoring time is at least $\tilde T$; a tie
+counts as an event, as the censoring fit reads it. If the curves are the true ones and censoring
+is independent of the event times given $(A, L)$, every bin's expected mass is its width, whatever
+steps and ties the law has: the event intervals tile $[S(c), 1]$ and the censored interval
+$[0, S(c)]$ for every censoring time $c$. This is Haider et al.'s Theorem B.3 without its strict
+monotonicity, and a censored row with $\hat S(\tilde T) = 0$ is a point mass at 0, so no floor is
+needed. `tests/unit/test_censored_pit.py` checks the claim to $10^{-12}$ by enumerating a finite
+law with steps, ties and an administrative cut, with a mutation control for each step of the
+construction.
+
+The record stores each row's curves at its received arm: `survival_before_time` and
+`survival_through_time` ($\hat S(\tau_i^-)$ and $\hat S(\tau_i)$ with
+$\tau_i = \min(\tilde T_i, u_M)$), `retention_at_time` and `retention_through_time` (the same for
+$\hat S_c$), `risk_at_targets` (each cause's risk at each target time) and `grid_end` ($u_M$).
+The curves stop at $u_M$, the last observed time at or before the last target time or restricted
+horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
+tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
+target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
+($u_M$), the censored share of each run (`censored_share`) and the observed occurrences per bin
+(`events_per_bin`).
+
+The test merges the bins from the lowest up until each group holds 10 observed occurrences (events
+in the survival run, censorings in the censoring run, each counted at its interval's lower end); a
+short top group joins the group below it. With $z_i$ a row's group masses minus the group widths
+over the first $G - 1$ groups, $\hat\Sigma_0 = n^{-1}\sum_i z_i z_i^\top$ and $d = \bar z$, the
+statistic $n\, d^\top \hat\Sigma_0^{+} d$ is read on $\chi^2_r$ with $r$ the rank of
+$\hat\Sigma_0$. The covariance is centred at the null rather than at the bin means. Haider et al.'s
+Pearson statistic is not used: with censored rows the bin vector is not multinomial, and its size
+falls far below the nominal level. Under cross-fitting the bin means are asymptotically normal
+around the fold-weighted calibration of the fitted curves, so the null the test reads is that the
+fitted curves are calibrated. An efficient fit of a correctly specified model makes the test
+conservative; another learner's estimation error can move it either way.
+
+The test is withheld (`p_value=None`) on an in-sample fit, whose curves were fitted on the rows the
+check reads, and when fewer than two groups form. A reading at another bin count prints its p-value
+with `passed=None`.
+
+The registered study [`survival-calibration-continuous`](method-evidence/survival-calibration-continuous.md)
+licenses the rules `censored_pit/survival` and `censored_pit/censoring`. It is Python property
+evidence only: no maintained package computes a censored PIT Wald test, so it has no comparator.
+Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
+covariates per row, and a censoring burden inside its size cells' range: the run's observed
+occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
+to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5% and
+`passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
+its p-value with `passed=None`, and `reason` names how the fit differs.
+
+On correctly specified fitted curves the study measured a rejection rate of 0.007 to 0.015 in each
+run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
+each cell's Wilson upper limit at 0.075. It detected a covariate effect that changes sign over time
+in 0.884 to 0.970 of fits. It rejected an event model that omits an interaction between covariates
+in 0.010 to 0.032 of fits. That rate is below the nominal 5% and far below the power. At 0.032 it
+is still about twice a correctly specified fit's rate.
+
+A rejection is the only verdict read; a non-rejection never certifies a curve. What
+the reading cannot show is printed with every reading:
+
+- it holds only under the estimator's own assumption that censoring is independent of the event
+  times given treatment and baseline covariates;
+- it is global over the covariates, so a curve equal to the law given fewer covariates passes, and
+  an omitted interaction between covariates can leave the curve close to such a law;
+- the more rows are censored, the more mass the curve itself spreads and the less the test can see;
+  with heavy early censoring any curve looks calibrated (Haider et al., footnote 24);
+- calibration is necessary, not sufficient, for the rate the estimator needs.
+
+No source defines a censored PIT of one cause's cumulative incidence, so no per-cause check is
+offered; the all-cause and censoring curves stay well defined under competing risks.
+
+`nuisance_models().risk_calibration` holds, for each target time $t_k$ and cause $j$, a
+`RiskCalibration` table: the rows binned at the deciles of their predicted risk
+$\hat F_j(t_k \mid A_i, L_i)$ (duplicate edges collapse, so tied rows share a bin), each bin's mean
+predicted risk and its IPCW observed risk $n_b^{-1}\sum_{i \in b} \mathbb 1(\tilde T_i \le t_k,
+D_i = j) / \hat S_c(\tilde T_i^- \mid A_i, L_i)$, with the largest weight among the bin's events
+(`largest_weight`) and
+the share of them with $\hat S_c(\tilde T_i^-)$ below the fit's `weight_floor`. The censoring
+curve is clipped, not bounded away from 0, so an event row can have $\hat S_c(\tilde T_i^-) = 0$;
+its weight is infinite, its bin's observed risk is reported as `nan` (undefined) and its
+`largest_weight` as `inf`, and the below-floor share counts it. The weights are
+the event half of those of Mogensen, Ishwaran and Gerds (2012, Section 4.1, eq 3); given $x$, the
+weighted indicator has mean $F_j(t_k \mid x)$ when $\hat S_c$ is the true censoring curve. No source
+gives a variance, so the table is descriptive, and it is biased when the censoring model is wrong
+(Mogensen et al., Section 6.2), which the censoring run tests. `plotting.calibration(result,
+horizon=k)` draws it at `result.horizons[k]`.
 
 ### Covariate balance
 
@@ -578,21 +795,41 @@ keeps blocks up to the budget, or up to three quarters of the memory available u
 less a 15% margin for memory the C library's allocator keeps after freeing block arrays (the
 resident set read 7% to 9% above the predicted arrays at 8,000 to 32,000 units).
 The budget sets how many blocks are kept, so how long the walk runs, and never what it returns.
+
+The nuisance phase's prediction grows linearly in the training rows $n$ times the Cox design's
+width $q$ (`nuisance_bytes`). A Cox fit holds two arrays of the design's shape and two row blocks
+of fixed size while it forms the information as
+$Z^\top \operatorname{diag}(r H) Z - \bar Z^\top \operatorname{diag}(m) \bar Z$, with $r$ the
+rows' relative risks, $m_e$ the events tied at time $t_e$, $\bar Z_e$ the risk set's weighted
+mean there, and $H_i$ the sum of $m_e / S_0(t_e)$ over the event times whose risk set holds row
+$i$, so it never builds an $(n, q, q)$ array. The phase holds the largest job's arrays once per
+thread running, beside each unit's kept predictions. Each of the $V$ folds keeps its fitted
+cause and censoring models from then on, with their baselines' event times and jumps and the
+baseline on the grid, at most $8 V ((J + 1) M + 2 n)$ bytes (`fitted_hazards_bytes`), which every
+phase's prediction counts. With the default library at 20,000 units and
+100 covariates the phase predicts about 0.2 GiB and the whole fit about 0.7 GiB, where an earlier
+$3 \times 8 n q^2$ term predicted 16 GiB and refused the fit on a 13 GiB machine.
+
 Every refit of a result, and so every refutation, assessment replay and truncation curve, uses the
 fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
 
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
-route), each pass runs its blocks on that many threads. Each block writes only its own rows, and
-the off-grid sums and any floating-point signal are taken in row order, at most $2 \times$
-`n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user learner is
-called by one thread at a time, and the threads leave the BLAS thread settings alone. Each thread
-holds one block's working arrays, which the prediction and the budget count. `-1` takes the CPUs
+route), the nuisance fits and each pass's blocks run on that many threads. The nuisance phase runs
+one job per fold and model (each cause's hazard, the censoring hazard, the treatment model), each
+under the package's native thread limit (`cleverly.learners.set_thread_limit`, one thread by
+default) at every `n_jobs`, with its warnings merged in job order. Each block writes only its own
+rows, and the off-grid sums and any floating-point signal are taken in row order, at most
+$2 \times$ `n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user
+learner is called by one thread at a time, in the nuisance fits and in the walk, and the walk's
+threads leave the BLAS thread settings alone. Each thread holds one fit's or one block's working
+arrays, which the prediction and the budget count. `-1` takes the CPUs
 the process may use, capped by a control group's quota.
 
 With `n_bootstrap=` the replicates run on $W$ worker processes, the smaller of `n_jobs` and
 $B$, each walking on one thread, so the walk's threads do not multiply a replicate's arrays. The
-prediction adds a `bootstrap` phase: the fit's result, about $8 n (E + 2Q + p + 9) + 16 B E$ bytes
-for $E$ estimates (`bootstrap_held`), beside $W$ times one replicate's peak, predicted as a fit of
+prediction adds a `bootstrap` phase: the fit's result, about $8 n (E + (J + 2) Q + p + 12) + 16 B E$
+bytes for $E$ estimates and $J$ causes (`bootstrap_held`), the record's readers of the censored PIT
+and the risk table among them, beside $W$ times one replicate's peak, predicted as a fit of
 $n$ training rows on the fit's grid with no band. A resample has at most $n$ distinct units and
 no more distinct times than the fit, so no replicate's peak exceeds it. At the study's design
 ($n = 1{,}000$, two causes, three target times, $M = 719$) that reads about 0.18 GB with one worker
@@ -630,10 +867,18 @@ The prediction counts NumPy arrays the engine and the shipped hazard learners al
 not count a user learner's own allocations, which can only make the check miss a refusal.
 `tests/unit/test_continuous_survival_memory.py` checks that each phase's `tracemalloc` peak stays at
 or below its prediction in fits that keep every block, none or half, with one to three causes, a
-restricted mean or two, cross-fitting, the factual tilt and both variances. The walk's and the final
-pass's predictions stay within 10% of their peaks, and the nuisance phase's within 25% for an
-interaction Cox model on eight covariates. Dropping one term from a phase's prediction falls below
-its peak, and doubling $n$ with no block kept, under the default with a predictable-variation
+restricted mean or two, cross-fitting, the factual tilt and both variances, and at 24 target
+times, where the record's $8 n (J K + 3)$ bytes of censored PIT and risk-table readers exceed the
+final pass's slack. The walk's and the final
+pass's predictions stay within 10% of their peaks. The nuisance phase's prediction bounds what
+the fits add to their inputs, with one to sixty covariates and at the default ten folds with
+three causes; its jobs' term is within 25% of that growth from twenty covariates. A fit at 20,000
+rows and 100 covariates, or 5,000 rows and 300, is not refused under 13 GiB. Dropping one term
+from the walk's or the final pass's prediction falls below its peak, and dropping the Cox design
+arrays, the per-row vectors (with one covariate) or the fitted models' baselines falls below the
+nuisance growth.
+
+Doubling $n$ with no block kept, under the default with a predictable-variation
 buffer smaller than a block, at most multiplies the peak by 2.5. Coarsening the time grid would
 lower $M$ but changes the analysis, so the engine never does it.
 
@@ -683,7 +928,7 @@ rebuilds the first four columns from the code.
 | `band_scale` | `"logit"` | the method | no | the band's scale for a bounded estimate |
 | `variance` | `"switched"` | the method | yes | `"switched"` or `"influence_curve"`; see [the switched variance](#the-switched-variance) |
 | `max_memory_bytes` | `None` | the method | no | the memory budget; see [Memory](#memory) |
-| `n_jobs` | `1` | the method | no | the walk's threads and the bootstrap's worker processes |
+| `n_jobs` | `1` | the method | no | the nuisance fits' and the walk's threads, and the bootstrap's worker processes |
 | `n_bootstrap` | `0` | the method | no | full-refit bootstrap replicates; see [the full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval` | `"percentile"` | the method | no | `"percentile"` or `"bca"` |
 
@@ -706,13 +951,16 @@ rebuilds the first four columns from the code.
 | a fit whose predicted peak memory with no block kept exceeds the memory available or `max_memory_bytes=` | the fit would not fit even rebuilding every block; see [Memory](#memory) |
 | a user hazard learner whose predictions change between calls | a block's hazards are rebuilt from the model on every pass; see [Memory](#memory) |
 | an initial hazard fit with an infinite cause jump | the product-limit survival is not defined there, and the [jump bound](#the-jump-bound) has no share of each cause to keep |
+| an initial hazard fit whose survival at a unit's received arm falls below $10^{-250}$ by the unit's own observed time | the score divides the unit's residual by that survival, which double precision cannot hold there; see [Survivals that underflow](#survivals-that-underflow) |
+| an initial fit whose efficient influence curve is not finite though no hazard jump is NaN | the walk has no score to start from |
 | the bootstrap intervals and band of a fit where more than 1% of the `n_bootstrap=` refits fail | the kept replicates would condition on the resamples that fit; the fit warns, keeps its Wald intervals and sets `bootstrap_status="bootstrap_unstable"`; see [The full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval="bca"` without `n_bootstrap=` | there are no replicates to read |
 | a hazard library of more than one member with a member that is not a `CoxHazard` | the cross-validated partial likelihood compares members over the same risk sets, which a stratified or nonparametric learner does not share ([X6](../roadmap.md#x6-continuous-time-survival-and-competing-risks)) |
 | a hazard library every member of which has a non-finite cross-validated loss | each member's coefficients run to a monotone-likelihood boundary on some training fold; add a penalized member |
 
-The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump and on a
-library with no finite cross-validated loss read the drawn data, not the request, so they raise
+The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
+underflowing received-arm survival, on a non-finite initial curve and on a library with no
+finite cross-validated loss read the drawn data, not the request, so they raise
 `DataError`, and a repeated-sampling study records such
 a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=` or
 `bootstrap_interval=` set wrongly raises `ValueError` at construction. The other rows raise

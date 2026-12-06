@@ -44,9 +44,13 @@ class MediationSupportReport:
     kish : ndarray
         The Kish effective size of the ``g`` and ``h`` part of each block's outcome clever
         covariate, ``1{A = a'} h(a* | M, W) / {h(a' | M, W) g(a* | W)}``; the ``q / r``
-        factor of a confounder is left out.
+        factor of a confounder is left out.  For an incremental block, the ``g`` and ``h``
+        part of its ``b`` tilt column: ``g_delta(A | W) / g(A | W)`` for a shifted block and
+        ``g_delta(A | W) / h(A | M, W)`` for a natural-mediator block.  An
+        incremental block reads both arms, so its ``min_g`` and ``min_h`` are over both.
     bound : float
-        The lower bound the fit applied to ``g``, ``h`` and ``r``.
+        The lower bound the fit applied to ``g``, ``h`` and ``r``; an incremental fit does
+        not truncate ``g``.
     backend : str or None
         The dataframe library :meth:`to_frame` returns by default.
     """
@@ -177,6 +181,8 @@ def mediation_support_report(result: MediationResult) -> MediationSupportReport:
     MediationSupportReport
         One row per block.
     """
+    if result.functional == "incremental":
+        return _incremental_support_report(result)
     view = result.nuisance.oof
     treatment = np.asarray(result.data.treatment, dtype=int)
     bound = float(result.targeting.bound)
@@ -199,6 +205,46 @@ def mediation_support_report(result: MediationResult) -> MediationSupportReport:
         min_g=np.array(min_g),
         min_h=np.array(min_h),
         min_r=np.array(min_r),
+        kish=np.array(kish),
+        bound=bound,
+        backend=result.backend,
+    )
+
+
+def _kish(column: FloatArray) -> float:
+    total = float(np.sum(column))
+    return total**2 / float(np.sum(column**2)) if total > 0 else 0.0
+
+
+def _incremental_support_report(result: MediationResult) -> MediationSupportReport:
+    """The support rows of an incremental fit, one per block, at the initial nuisances."""
+    from ._mediation_targeting import incremental_blocks
+
+    view = result.nuisance.oof
+    treatment = np.asarray(result.data.treatment, dtype=int)
+    rows = np.arange(treatment.size)
+    bound = float(result.targeting.bound)
+    labels = list(result.data.treatment_levels)
+    deltas = [
+        float(factors[1] / factors[0])
+        for factors in (item.factors(labels) for item in result.interventions)
+    ]
+    g1 = view.g[:, 1]
+    h = np.maximum(view.h, bound)
+    min_r = float(np.minimum(view.r, 1.0 - view.r).min()) if result.data.has_confounder else 1.0
+    names = list(result.estimates)[: 1 + 2 * len(deltas)]
+    kish = []
+    for delta, which in incremental_blocks(deltas):
+        gd1 = delta * g1 / (delta * g1 + 1.0 - g1)
+        gd = np.column_stack([1.0 - gd1, gd1])[rows, treatment]
+        column = gd / (view.g[rows, treatment] if which == 1 else h[rows, treatment])
+        kish.append(_kish(column))
+    count = len(names)
+    return MediationSupportReport(
+        names=tuple(names),
+        min_g=np.full(count, float(view.g.min())),
+        min_h=np.full(count, float(view.h.min())),
+        min_r=np.full(count, min_r),
         kish=np.array(kish),
         bound=bound,
         backend=result.backend,

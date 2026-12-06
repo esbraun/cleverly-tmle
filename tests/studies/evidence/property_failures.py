@@ -201,7 +201,9 @@ def raised_after_failures(here: Path, bound: float) -> bool:
     A committed ``property-failures.csv`` shows that the committed property run lost a
     replicate.  A re-run draws the same seeds and meets the same failures, so a bound above
     the one that run applied would buy the pass (rev 3 section 6).  The applied bound is the
-    committed manifest's :data:`PROPERTY_BOUND_KEY`, and 0 when the key is absent.
+    committed manifest's :data:`PROPERTY_BOUND_KEY`. A record whose property run was committed
+    before any manifest (a moments record, whose sharded run writes its accounting and no
+    manifest) applied the bound its committed accounting records; otherwise the bound is 0.
 
     Parameters
     ----------
@@ -223,7 +225,11 @@ def raised_after_failures(here: Path, bound: float) -> bool:
     configuration = (
         (json.loads(manifest.read_text()).get("configuration") or {}) if manifest.exists() else {}
     )
-    return float(bound) > float(configuration.get(PROPERTY_BOUND_KEY, 0.0))
+    applied = configuration.get(PROPERTY_BOUND_KEY)
+    if applied is None and not manifest.exists() and (here / PROPERTY_ACCOUNTING).exists():
+        bounds = pd.read_csv(here / PROPERTY_ACCOUNTING, usecols=["bound"])["bound"].dropna()
+        applied = float(bounds.min()) if len(bounds) else None
+    return float(bound) > float(applied if applied is not None else 0.0)
 
 
 def stamp(rows: pd.DataFrame, records: pd.DataFrame | None) -> pd.DataFrame:

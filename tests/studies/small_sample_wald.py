@@ -62,6 +62,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 from cleverly.estimators import TMLE
 from cleverly.inference import Transform, constant_outcome_cells, wald_ci
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_composite_drtmle as composite
 from tests.studies import canonical_multi_arm_mar_drtmle as multi_arm_mar
@@ -74,6 +75,7 @@ from tests.studies import stratified_alternating_law as alternating
 from tests.studies import stratified_incremental_msm_properties as msm_properties
 from tests.studies import stratified_law as l1
 from tests.studies.evidence import replication
+from tests.studies.evidence.inference import wald_quantiles
 from tests.studies.evidence.properties import SMALL_SAMPLE_COLUMNS, small_sample_columns
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
@@ -199,12 +201,8 @@ def vector_interval(
     psi = np.asarray(psi, dtype=float)
     se = np.asarray(std_error, dtype=float)
     df = np.asarray(df, dtype=float)
+    quantile = wald_quantiles(df, alpha=alpha)
     with np.errstate(invalid="ignore", divide="ignore"):
-        quantile = np.where(
-            np.isinf(df),
-            stats.norm.ppf(1.0 - alpha / 2.0),
-            stats.t.ppf(1.0 - alpha / 2.0, np.where(np.isinf(df), 1.0, df)),
-        )
         if not logit:
             return psi - quantile * se, psi + quantile * se
         a, b = np.asarray(low, dtype=float), np.asarray(high, dtype=float)
@@ -829,7 +827,7 @@ def _lower_limits(replicates: int, level: float = MARGINS.confidence_level) -> n
     counts = np.arange(replicates + 1)
     tail = (1.0 - level) / 2.0
     return np.where(
-        counts > 0, stats.beta.ppf(tail, np.maximum(counts, 1), replicates - counts + 1), 0.0
+        counts > 0, beta_quantile(tail, np.maximum(counts, 1), replicates - counts + 1), 0.0
     )
 
 
@@ -851,7 +849,7 @@ def two_leg_pass(coverage: float, replicates: int = 2_000, withheld: float = 0.0
         covers = np.arange(count + 1)
         upper = np.where(
             covers < count,
-            stats.beta.ppf(1.0 - tail, covers + 1, np.maximum(count - covers, 1)),
+            beta_quantile(1.0 - tail, covers + 1, np.maximum(count - covers, 1)),
             1.0,
         )
         mass = stats.binom.pmf(covers, count, coverage)
@@ -868,7 +866,7 @@ def lower_leg_pass(coverage: float, replicates: int = 2_000, floor: float = NON_
 
 def gain_passes(b: int, c: int, level: float = PAIRED_GAIN_LEVEL) -> bool:
     """Whether the exact conditional one-sided lower bound of ``b / (b + c)`` is above 1/2."""
-    return bool(b > 0 and stats.beta.ppf(1.0 - level, b, c + 1) > 0.5)
+    return bool(b > 0 and beta_quantile(1.0 - level, b, c + 1) > 0.5)
 
 
 def paired_gain_power(

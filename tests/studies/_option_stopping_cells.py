@@ -31,6 +31,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell, replicate_row
 from tests.studies.evidence.property_verdicts import CALIBRATION_CONTROL_KINDS
 from tests.studies.evidence.registry import StudyRecord
@@ -319,11 +320,11 @@ def floor_pass_probability(margins: Any, replicates: int, rate: float, floor: fl
     The two-sided Clopper-Pearson interval at the study's confidence level; its lower limit
     rises with the count, so the gate passes from one count upward.
     """
-    from scipy.stats import beta, binom
+    from scipy.stats import binom
 
     tail = (1.0 - margins.confidence_level) / 2.0
     counts = np.arange(1, replicates + 1)
-    passing = counts[beta.ppf(tail, counts, replicates - counts + 1) >= floor]
+    passing = counts[beta_quantile(tail, counts, replicates - counts + 1) >= floor]
     if passing.size == 0:
         return 0.0
     return float(binom.sf(int(passing[0]) - 1, replicates, rate))
@@ -331,11 +332,11 @@ def floor_pass_probability(margins: Any, replicates: int, rate: float, floor: fl
 
 def ceiling_pass_probability(margins: Any, replicates: int, rate: float, ceiling: float) -> float:
     """P(the exact interval's upper limit is strictly below ``ceiling``) at a true rate ``rate``."""
-    from scipy.stats import beta, binom
+    from scipy.stats import binom
 
     tail = (1.0 - margins.confidence_level) / 2.0
     counts = np.arange(0, replicates)
-    upper = beta.ppf(1.0 - tail, counts + 1, replicates - counts)
+    upper = beta_quantile(1.0 - tail, counts + 1, replicates - counts)
     passing = counts[upper < ceiling]
     if passing.size == 0:
         return 0.0

@@ -54,10 +54,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
 from cleverly.learners import GLM
 from cleverly.longitudinal import ParametricGFormula
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_parametric_gformula as study
 from tests.studies import parametric_gformula_laws as laws
 from tests.studies import parametric_gformula_properties as properties
@@ -1475,7 +1476,7 @@ def test_the_mle_exists_with_probability_at_least_0_999_at_every_rung() -> None:
     for (law, n), (draws, failures) in MLE_PROBE.items():
         assert failures / draws <= 0.001, (law, n)
         if n == study.LADDER[0]:
-            upper = float(beta.ppf(0.95, failures + 1, draws - failures))
+            upper = float(beta_quantile(0.95, failures + 1, draws - failures))
             assert upper <= 0.001, (law, upper)
     assert study.LADDER[0] == 2_000
     assert {n for _, n in MLE_PROBE if n in study.LADDER} == set(study.LADDER)

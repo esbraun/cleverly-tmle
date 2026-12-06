@@ -1,0 +1,326 @@
+# Riesz-representer TMLE
+
+## What this solves
+
+`method="riesz_tmle"` (`RieszTMLEMethod`) estimates a linear functional of a chain of outcome
+regressions, and targets each regression in the chain with the functional's Riesz representer:
+the weight $\alpha$ for which $E[m(W, f)] = E[\alpha(X) f(X)]$ for every regression $f$. A TMLE
+fitted with `method="tmle"` builds that weight from fitted treatment, censoring and missingness
+probabilities. The Riesz engine either builds it the same way (`AnalyticRepresenter`) or learns it
+directly by minimum distance, with no model of any of those probabilities (`DirectRiesz`, the
+default). The governing sources are Balkus, Testa and Hejazi (2026), arXiv:2604.21721v2,
+Theorems 1 and 2, Remark 2 and Algorithm 1, for the nested targeting, and Chernozhukov, Newey and
+Singh (2022), *Econometrica* 90(3), read as arXiv:1809.05224v5, for the direct representer.
+
+```python
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import ATE, CausalStudy, PointTreatment
+
+rng = np.random.default_rng(0)
+n = 600
+w1, w2 = rng.uniform(-1, 1, n), rng.uniform(-1, 1, n)
+a = rng.binomial(1, 1 / (1 + np.exp(-(0.6 * w1 - 0.4 * w2))))
+y = rng.binomial(1, 1 / (1 + np.exp(-(-0.2 + 0.8 * a + w1 * w2))))
+frame = pd.DataFrame({"Y": y, "A": a, "W1": w1, "W2": w2})
+
+study = CausalStudy(
+    frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+)
+result = study.identify(ATE()).estimate(
+    method="riesz_tmle", outcome_learner=LogisticRegression(max_iter=1000), random_state=0
+)
+stage = result.stacks[0][0]
+print(result.strategy, stage.paper_index, result.storage)
+```
+
+The fit prints `direct 1 innermost_first`. It fitted no treatment model: `result.stacks[0]` holds
+one `RieszStageFit` per arm, with the learned representer at the observed state (`alpha`) and at
+the intervention state (`alpha_star`). Pass explicit learners in a fit. The default learner
+library takes 30 to 120 seconds per fit.
+
+## Estimands and storage order
+
+| estimand | stages | stage representer $\alpha_j$ | moment rows $A_j$ | residual rows $R_j$ |
+| --- | --- | --- | --- | --- |
+| point mean of arm $a$, the ATE, risk and odds ratios | 1 per arm | $1(A=a)/g(a \mid W)$ | every row | every row with an outcome |
+| the same with the outcome missing at random | 1 per arm, two factors | $1(C=1)1(A=a)/\{g(a \mid W)\pi(a, W)\}$ | every row | $C = 1$ |
+| modified treatment policy on a scalar dose | 1 per policy | $g^d(A \mid W)/g(A \mid W)$ | every row | every row with an outcome |
+| regimen mean, end-of-study outcome | 1 per node | $1(C_t=0)1(A_t=d_t)/\{g_t(d_t \mid H_t)c_t(H_t)\}$ | uncensored followers through node $t-1$ | followers through node $t$ |
+| contrasts of the rows above | the members' stages | the members' | | |
+
+Identification is the shipped one for each estimand. Stages are stored **innermost first**: stored
+stage $j = 0, \dots, J-1$ is stage $t = J - j$ of Balkus et al., who count outermost first, so
+their prefix product is a suffix product here. Every stage record carries both indices
+(`stage`, `paper_index`) and every result `storage="innermost_first"`. For stored stage $j$,
+
+```text
+omega_observed[j] = alpha[j] * alpha[j+1] * ... * alpha[J-1]
+omega_plugin[j]   = alpha_star[j] * alpha[j+1] * ... * alpha[J-1]
+```
+
+`omega_plugin` changes only the current stage to its intervention state, which line 6 of
+Algorithm 1 leaves implicit (D16). The engine fits each stage's regression on $A_j$, takes the
+representer's moment over $A_j$, and sums the score over $R_j$; the cell factor of the
+representer vanishes on $A_j$ outside $R_j$. Taking the moment over $R_j$ instead returns another
+function: the constant $1/\text{mean}$ on regimen followers.
+
+A custom functional declares the same pieces. Each `FunctionalStage` names its `plugin_map`, the
+evaluations of the stage regression whose weighted sum is the plug-in, its `moment_rows` and
+`residual_rows` ($A_j$ and $R_j$ as functions of the data), and its `residual_source`:
+`"outcome"` for stored stage 0 and `"previous_stage"` for every later one, whose residual reads the
+targeted plug-in of the stage before. `FunctionalStage.check_states()` evaluates every term on the
+data and checks each state and weight before any learner runs. A `NestedFunctional` reports under
+its `parameter_key`, its name by default, and a built-in functional carries the `evidence_id` of
+the registry row behind it. A `ProvidedRepresenter` supplies one array per stage, aligned to the
+data by `row_index`, and `n_stages` counts them; a fit with one is refused until roadmap item R2
+(`implementation_gap`, [scope and refusals](scope-and-refusals.md#riesz-representer-tmle)). Each stored `RieszStageFit` keeps the
+regression at the observed and the intervention states before (`initial_observed`,
+`initial_plugin`) and after (`targeted_observed`, `targeted_plugin`) the fluctuation, and
+`RieszResult.from_fit()` assembles a point result from the shipped result and those records.
+
+## Targeting and the influence curve
+
+Algorithm 1 runs in storage order. For $j = 0, \dots, J-1$, on $R_j$, the default covariate
+submodel updates $\operatorname{logit} Q^*_j = \operatorname{logit} Q_j + \varepsilon_j^\top
+\omega_{\text{observed}}[j]$ and the plug-in $\operatorname{logit} P^*_j = \operatorname{logit}
+Q_j(X^*_j) + \varepsilon_j^\top \omega_{\text{plugin}}[j]$, with no intercept, and passes $P^*_j$
+outward as the next stage's pseudo-outcome $Z_{j+1}$. The members that read one regression (the
+arms of an ATE, the policies of an MTP effect) are fluctuated jointly, one coefficient each, with
+$\varepsilon$ pooled over the folds (D9). `submodel="weighted"` regresses on
+$\operatorname{sign}(\omega)$ with loss weight $w|\omega|$, the shipped weighted form; on a
+regimen it is the intercept update of `LTMLE` (D15). Every stage is targeted once (D2).
+
+Both submodels solve $\sum_{R_j} w\,\omega_{\text{observed}}[j](Z^*_j - Q^*_j) = 0$, so the
+targeted curve
+
+```text
+D = w * ( P*_{J-1} + sum_j omega_observed[j] * 1(R_j) * (Z*_j - Q*_j) - psi* )
+```
+
+has empirical mean zero up to the solver's tolerance, and the reported standard error reads it
+(D5). A residual is set to zero off $R_j$ before it is multiplied. Before each solve the engine
+raises `CleverlyError` (D8) when a column of $\omega$ is non-finite or zero on $R_j$, or when the
+clipped logistic score has no root. A solve that stops at its iteration limit warns as a shipped
+TMLE does and withholds the interval under `riesz_score_unsolved` (D19).
+
+## The direct representer
+
+For stage $j$ and dictionary $b_j$ with $p$ columns, on the moment rows of the outer training
+fold, with weights $w$, the learner solves CNS (3.7):
+
+```text
+s_k   = sqrt( sum w b_k^2 / sum w ),    bt_k = b_k / s_k                (scale, D18)
+M     = sum w bt(X*) / sum w,           G = sum w bt(X) bt(X)' / sum w
+rho   = argmin  rho' G rho - 2 M' rho + 2 r sum_k |rho_k|
+r     = l(n) * c1 * Phi^{-1}(1 - c2 / (2p)) / sqrt(n),    c2 = 0.1
+l(n)  = max(1, ln ln n / ln ln 1000)                                  (Assumption 5, D21)
+alpha = bt(x)' rho,   alpha_star = bt(x*)' rho
+```
+
+The loss reads the functional's intervention map and never a propensity: no array $1/\hat g$
+exists in the fit and no mechanism learner runs. Both $\alpha$ and $\alpha^*$ of a held-out row
+come from that row's outer fold. The solver is coordinate descent with soft thresholding, warm
+started along the $c_1$ grid (D23).
+
+**Penalty scale.** No theory read fixes the scale: every fixed $c_1 > 0$ times $l(n)$ satisfies
+CNS Assumption 5, and the printed $r$ alone is of the order of $\|\hat M - M\|_\infty$, so it
+fails $\varepsilon_n = o(r)$, which $l(n)$ repairs. $l$ is 1 up to 1,000 training rows, 1.09 at
+3,600, 1.17 at 16,000 and 1.36 at $10^6$. The scale is an empirical choice: $c_1$ is chosen from
+$\{5/4, 1, 3/4, 1/2, 3/8, 1/4\}$, a grid that contains CNS's printed grid and three of the four
+values of their replication code, which penalizes half the printed $r$ (D20). The choice is made
+by the held-out Riesz loss on five inner folds of each outer training fold, drawn over cluster
+units, so no row votes on the model that predicts it (D12). Each candidate sequence meets
+Assumption 5, and the selected fit's error is at most the largest candidate's, so it inherits
+their common rate. `DirectRiesz(penalty=c1)` fixes $c_1$.
+
+**Tuning.** The default is the configuration CNS Theorems 1 to 3 analyse: one scalar penalty on
+unit-second-moment columns. `tuning="appendix"` adds CNS Appendix A.1.1's data-driven loadings,
+the $+0.2I$ offset, $c_3 = 0.1$ on the cell column and up to ten reweighting passes, with A.1.2's
+grid $\{5/4, 1, 3/4, 1/2\}$ and the replication code's start (D13, D22). No theorem read covers
+the loadings, so the appendix tuning is experimental.
+
+**Default dictionary.** $b_j = \text{cell}_j \cdot q_j(h)$, where $\text{cell}_j$ is the stage's
+intervention-cell indicator and $q_j$ is the cell column followed by the full tensor product of the
+cosine bases $\{1, \sqrt 2\cos(\pi u), \dots, \sqrt 2\cos(\pi(J-1)u)\}$ of each continuous history
+column after its out-of-fold ECDF transform $u$, crossed with the indicators of the joint levels of
+the categorical columns. Columns are scaled but not centered (D18) and no global constant is added
+(D24), so off-cell rows carry no mass. The terms per column follow
+$J(n) = \max(4, \lfloor n^{1/5} \rfloor)$: 4 up to 3,124 training rows, 5 up to 7,775 and 6 up to
+16,806. Every tensor cosine column is bounded by $2^{d_c/2}$ for every $J$, which CNS
+Assumptions 4 and 8 need; a B-spline tensor scaled to unit second moment is not uniformly bounded.
+
+With $d_c$ continuous columns, $L$ joint categorical levels and $J$ terms, the dictionary has
+$p = 1 + L J^{d_c}$ columns. The fit refuses before any learner when $p$ would exceed 4,096 (R-D4):
+
+| training rows | $J$ | largest $d_c$ at $L = 1$ | at $L = 2$ | at $L = 4$ | at $L = 7$ |
+| --- | --- | --- | --- | --- | --- |
+| up to 3,124 | 4 | 5 | 5 | 4 | 4 |
+| 3,125 to 7,775 | 5 | 5 | 4 | 4 | 3 |
+| 7,776 to 16,806 | 6 | 4 | 4 | 3 | 3 |
+
+The studies reach two continuous columns with two levels, or one continuous column with four
+levels, so $p \le 51$ per stage. A fit within the limit but beyond that dimension ships with the
+same support condition, because the theory below does not depend on $d_c$ beyond the column bound.
+
+**Dictionary kind (Assumption 1).** The fit records which case holds:
+
+| kind | when | Assumption 1 | interval |
+| --- | --- | --- | --- |
+| `sieve` | the default, or a user `Sieve` over a full `Tensor` of `Cosine` factors and joint-level `Indicators` with a schedule that grows without bound | dense, columns bounded uniformly in $p$ | shown |
+| `sieve_unbounded` | the same full tensor of factors not uniformly bounded after scaling, such as `BSpline` | dense, but CNS Assumption 4 fails as $p$ grows | shown, experimental |
+| `saturated` | the full cell-indicator design of an all-categorical history with declared levels | holds exactly | shown, experimental |
+| `fixed` | any other fixed basis, a `Sieve` with an integer size, or a `Sieve` over `Additive`, `Interactions`, `UserBasis` or a partial `Tensor` | not established | withheld: `riesz_fixed_dictionary_plugin` |
+
+**Nested stages.** Each stage learns its own factor $\alpha_t$ by the unconditional problem on
+$A_j$, to which CNS Theorems 1 and 2 apply; the engine forms the products. The rate of the
+product follows from the stage rates by telescoping over a fixed number of bounded factors. A
+cumulative $\omega_t$ learned in one problem is refused (R-D2): its moment needs every dictionary
+element pushed back through the earlier stages, and no rate result for it was read.
+
+## Remainder and the support condition
+
+Remark 2 of Balkus et al. gives $\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$
+with, in storage order, $R = \sum_j E_0[(\omega_n[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$.
+
+On an **analytic** fit $\omega_n - \omega_0$ is a product of mechanism errors and
+$\tilde Q - Q^*$ a regression error: a product of two nuisance errors, never linear in one, so
+the intervals ship as for the shipped engines. On a **direct** fit, write $\bar\alpha_p$ for the
+projection of $\alpha_0$ on the dictionary's span. The part
+$A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$ is linear in the
+regression error while $\bar\alpha_p \ne \alpha_0$. It vanishes exactly on a `saturated`
+dictionary, and is a product of two errors only when $\|\bar\alpha_p - \alpha_0\|$ falls with $p$,
+which needs a dense dictionary. A `fixed` dictionary therefore withholds the interval.
+
+The interval of a direct fit rests on Remark 2 (i) to (iii), with each stage representer's rate
+from CNS Theorem 1 and the variance as in D10. CNS numbering is arXiv v5; the published numbering
+is unchecked. Stage by stage, on the law of $A_j$:
+
+| CNS assumption | content | how the fit meets it |
+| --- | --- | --- |
+| 1 | the dictionary lies in, and spans, the regression class | $L^2(X_j)$; the tensor cosine system is complete |
+| 2 | approximate sparsity of $\alpha_0$ | a smoothness condition on $\alpha_0$, stated |
+| 3 | bounded largest eigenvalue of $E[bb']$; sparse eigenvalues of $\hat G$ | a bounded copula density gives the first; the second is a law condition, stated |
+| 4 | $\sup_k \lvert b_k(X)\rvert \le C$ | by construction: $2^{d_c/2}/\sqrt{\eta f_{\min} \pi_{\min}}$ after scaling |
+| 5 | $\varepsilon_n = o(r)$, $r = o(n^c \varepsilon_n)$, $p \le C n^C$ | $l(n)$, the polynomial schedule and the 4,096-column limit |
+| 6 | $\lVert \hat M - M\rVert_\infty = O_p(\varepsilon_n)$ | from Assumption 8, $\varepsilon_n = \sqrt{\ln p / n}$ |
+| 7 | $\bar\alpha$ has absolutely summable coefficients | a law condition, needed for the variance (D10) |
+| 8 | $\max_k \lvert m(W, b_k)\rvert \le C$ | $m(W, b_k) = b_k(X^*)$, bounded as in 4 |
+| 9 | bounded conditional outcome variance and $\bar\alpha$ | a bounded scaled outcome; positivity, or a bounded density ratio for a policy |
+| 10 | $m(W, \gamma)$ square integrable and the outcome fit consistent at the intervention state | the outcome learner's condition, stated |
+| 11 | the outcome fit's rate | the outcome learner's condition, stated |
+
+Beyond this list the interval needs the approximation-rate product
+$\lVert\bar\alpha_p - \alpha_0\rVert \cdot \lVert\tilde Q_n - Q^*_n\rVert = o_P(n^{-1/2})$ at every
+stage, and Remark 2's stage product $\lVert\alpha_n - \alpha_0\rVert \cdot \lVert Q_n -
+Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With an inconsistent
+regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
+and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
+column scaling are the steps the theorems do not state as printed; the
+[natural-extension verdicts](natural-extension-verdicts.md) record them in part (bd).
+
+## Diagnostics, assessment and persistence
+
+`result.diagnostics.nuisance_models()` reports the outcome regressions as on a TMLE fit, and its
+`representer_frame()` holds one row per member and stage: the largest and 99th-percentile
+$|\omega|$ on the residual rows, the Kish effective sample share, the largest row's share of the
+squared weight, the shares of targeted predictions at a solver bound, and on a direct fit the
+held-out Riesz loss against the zero and cell-only representers, the largest standardized
+held-out moment imbalance, the dictionary and the tuning of each fold. A direct fit fits no
+treatment, censoring or missingness model, so the report has none, and no report or plot
+constructs one. `plotting.weights` draws $|\omega|$ stage by stage, and `covariate_balance` of a
+direct point fit weights each unit by its own arm's learned representer. Its table carries no
+[null band](validation-methods.md#covariate-balance-and-its-null-bands), because no treatment
+mechanism exists to draw treatments from; `band_note` redirects to `representer_frame()`.
+
+[Validation and sensitivity methods](validation-methods.md#riesz-tmle-fits) say which assessment
+operations read a Riesz fit and why the others refuse. A `RieszResult` saves through cloudpickle.
+After loading, a validity check rejects stage records with a type outside the checked set, a
+missing array, stages out of order, products that do not match the stored factors, or scores that
+do not match their stored values. On a regimen fit each regimen's curve is recomputed from its
+stages and compared with the stored curve. On a point fit the estimator's own assembly, run on the
+stages' targeted arrays, rebuilds each draw's estimate and, with one draw, each influence curve,
+and these must equal the stored ones. It runs after cloudpickle has executed the stream,
+so it is not a security boundary: load only files you trust.
+
+## Catalog, refusals and evidence
+
+`effect.available_methods()` names the catalog row each question meets. The rows that ship and
+every refusal record (R-G0 to R-G8, R-D1 to R-D4, R-L1, R-O1 to R-O4, R-X1 to R-X6) are in
+[scope and refusals](scope-and-refusals.md#riesz-representer-tmle). A functional no row matches is
+refused by default (R-G0), and each deferred target names roadmap item R2.
+
+Supported means the estimator and this configuration passed a registered study (`riesz-point`,
+`riesz-direct`, `riesz-regimen` or `riesz-weak-overlap`). The interval assumes nuisance fits that
+meet the rate and product condition above, which you check for your learner with
+`result.diagnostics.nuisance_models()`, the `refute` simulated-outcome and plasmode checks, and
+`CoverageStudy`, as [nuisance learners](nuisance-learners.md) describes. An analytic fit whose
+numbers equal a shipped engine's takes that engine's support row: the covariate point fit equals
+`method="tmle"`, the weighted point fit equals `TMLE(target_weights=True)`, and the weighted
+regimen fit equals `LTMLE`.
+
+The four studies are registered, and each passed every primary verdict and every gated property
+cell, with every control failing as designed.
+
+| study | what it shows | verdict |
+| --- | --- | --- |
+| [`riesz-point`](method-evidence/riesz-point.md) | the arm means, ATE, RR and OR stay unbiased when either the outcome GLM or the representer is wrong, analytic and direct; the interval keeps its coverage floor with a wrong outcome GLM; both representers' intervals are calibrated, the direct SE slightly below the analytic one at n = 2,000; and a direct fit with a wrong outcome GLM stays well below the bias of a dictionary that misses the representer | 124/124 gated cells pass |
+| [`riesz-regimen`](method-evidence/riesz-regimen.md) | the static and dynamic regimen means and the contrast stay unbiased when either the node-2 outcome GLM or the node representers are wrong (the analytic arm), and both representers' intervals are calibrated with both halves right | 53/53 gated cells pass |
+| [`riesz-weak-overlap`](method-evidence/riesz-weak-overlap.md) | the shipped `Tails.extreme` flag fires under severe overlap and stays quiet under moderate overlap, and the interval keeps its coverage floor under moderate overlap | 8/8 gated cells pass |
+| [`riesz-direct`](method-evidence/riesz-direct.md) | beside the `FLEX` sieve outcome fit, the direct fit's ATE on three laws and smooth-policy mean are unbiased at n = 1,000 to 4,000, its interval is calibrated at n = 4,000, its spread and reported SE contract at the root-n rate, and its learned representer's error stays below 0.20 where the default dictionary can approximate the truth | 32/32 gated cells pass |
+
+The correctly specified arms isolate the estimator. The studies fitted GLMs and the `FLEX` sieve
+and record what ran; none certifies a learner. `riesz-regimen` makes no claim that a direct fit
+survives a wrong outcome regression: its D-Qwrong cells are reported with no verdict. The direct
+interval's control-variate SE ratio sits below 1 at these sizes and rises with n, the
+finite-sample shrinkage of a learned representer.
+
+Support rows `RZ01` to `RZ03` cover a cross-fitted, unweighted, unclustered point fit with one
+fold draw, the covariate submodel and the direct representer on the default dictionary and
+tuning: the arm means, ATE, RR and OR of a binary outcome (`riesz-point`, `riesz-direct`,
+`riesz-weak-overlap`), the binary arm mean with the outcome missing at random, and a modified
+treatment policy whose `policy_form` is `single_covering_piece`, on a continuous outcome with
+declared bounds (`riesz-direct`). Each row's condition is the
+support condition above. Rows `RZ04` and `RZ05` cite `riesz-regimen` for a cross-fitted,
+unweighted, unclustered censored two-node regimen fit with one fold draw, the covariate submodel
+and the logistic fluctuation: `RZ04` with the analytic representer, `RZ05` with the direct
+representer on the default dictionary and tuning, each for the regimen means and their contrast.
+A longitudinal Riesz key names the representer, submodel, dictionary, tuning and fluctuation, so
+a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
+exact twin of `LTMLE` and takes the shipped row.
+
+The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
+remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped
+engines), `test_riesz_direct.py`, `test_riesz_nested.py`, `test_riesz_mar.py`,
+`test_riesz_longitudinal.py`, `test_riesz_persistence.py` and `test_riesz_assessment.py`.
+
+## Discrepancies between the sources
+
+| id | between | what differs | decision |
+| --- | --- | --- | --- |
+| D1 | Balkus et al. v1 and v2, Theorem 2 | v1 never defines the outermost $\alpha_1$ | follow v2 |
+| D2 | v1 and v2, Algorithm 1 | v1 never targets $Q_T$ | every stage targeted, innermost first |
+| D3 | v1 and v2, Section 5.2 | v1 writes a cumulative, shifted index | stage factors; the engine forms products |
+| D4 | v1 and v2, Section 5.3 | v1 says mediation fits Theorem 2 | no mediation estimand is added |
+| D5 | paper and RieszCML | RieszCML's standard error reads the untargeted curve | the targeted curve |
+| D6 | Algorithm 1 and RieszCML | RieszCML defaults to the sign-weighted submodel | covariate submodel by default |
+| D7 | roadmap and RieszCML | a missing $\alpha^*$ falls back to $\alpha$ | refused |
+| D8 | roadmap and RieszCML | a degenerate fluctuation warns and sets $\varepsilon = 0$ | `CleverlyError` |
+| D9 | CNS (3.2) and Algorithm 1 | one $\varepsilon$ per fold | pooled per stage group |
+| D10 | CNS Theorem 3 | $\hat V \to V$ needs Assumption 7 | stated in the support condition; no trimming option |
+| D11 | roadmap and arXiv | the roadmap cited v1 | v2 |
+| D12 | CNS A.1.2 | $c_1$ tuned over the outer folds, so a row votes on its own model | five inner folds of each outer training fold |
+| D13 | CNS A.1.1 and code | `b^low` printed as `dim(b)/40`; the code uses `ceiling(p/4)` at $p \le 60$ | the code's rule, appendix tuning only |
+| D14 | references and sources | RieszCML pinned at `45e8d277` | pinned at `892c9b0` |
+| D15 | `LTMLE` and Algorithm 1 | `LTMLE` is an intercept update weighted by the cumulative weight | covariate default; `submodel="weighted"` reproduces `LTMLE` |
+| D16 | Algorithm 1, line 6 | the intervention-state update is implicit | explicit `omega_plugin` |
+| D17 | Algorithm 1, line 8 | averages with $1/n$ | declared mean-one weights |
+| D18 | CNS Section 3 | columns centered and standardized, intercept added | divided by their root mean square, not centered |
+| D19 | shipped engines | an unconverged fluctuation keeps its interval | `riesz_score_unsolved` withholds it |
+| D20 | CNS A.1.1 and code | the code penalizes half the printed $r$ | printed formula, grid widened to six values |
+| D21 | CNS Assumption 5 and A.1.1 | the tuned $r$ fails $\varepsilon_n = o(r)$ | $r$ times $l(n)$ |
+| D22 | CNS Theorems 1 to 3 and A.1.1 | the appendix's loadings have no theorem | scalar penalty by default; loadings experimental |
+| D23 | CNS A.1.1 and code | the text warm starts, the code restarts at zero | warm start; the problem is convex |
+| D24 | CNS (3.3) and A.1.1 | (3.3) adds an unpenalized global constant | none; the cell column carries the constant |

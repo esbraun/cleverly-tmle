@@ -454,6 +454,14 @@ def _feature_sign(
 #: The most sweeps of the coordinate-descent fallback of the lasso.
 _MAX_SWEEPS = 100_000
 
+#: The ratio of the smallest to the largest singular value of a support's Gram block at
+#: or below which its columns count as dependent (the square root of machine epsilon).
+_DEPENDENT = float(np.sqrt(np.finfo(float).eps))
+
+#: The smallest share of a null direction, relative to its largest entry, that marks a
+#: column of a dependent support as one of the dependent columns.
+_DEPENDENT_SHARE = 1e-6
+
 
 def _coordinate_descent(
     gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray
@@ -465,13 +473,14 @@ def _coordinate_descent(
     standardized columns. Every ten sweeps the quadratic is solved exactly on the current
     support with its signs fixed; that point is returned once it meets the optimality
     conditions to the slack of :func:`_slack`, so the result is the exact solution and not
-    an approximation to the descent's own tolerance. Without such a point the last iterate
-    is returned.
+    an approximation to the descent's own tolerance (:func:`_support_solution`, which also
+    handles nearly dependent supports). Without such a point the last iterate is returned.
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
     diagonal = np.diag(gram).copy()
     gradient = gram @ c - linear
+    searched: set[bytes] = set()
     for sweep in range(_MAX_SWEEPS):
         for j in range(c.size):
             rho = diagonal[j] * c[j] - gradient[j]
@@ -481,17 +490,72 @@ def _coordinate_descent(
                 gradient += change * gram[:, j]
                 c[j] = new
         if sweep % 10 == 9:
-            active = np.flatnonzero(c)
-            polished = np.zeros_like(c)
-            if active.size:
-                sub = gram[np.ix_(active, active)]
-                rhs = linear[active] - penalty * np.sign(c[active])
-                polished[active] = np.linalg.lstsq(sub, rhs, rcond=None)[0]
-            consistent = np.all(np.sign(polished[active]) == np.sign(c[active]))
-            if consistent and _optimality(gram, linear, penalty, polished) <= slack:
+            polished = _support_solution(
+                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack, searched
+            )
+            if polished is not None:
                 return polished
             gradient = gram @ c - linear
     return c
+
+
+def _support_solution(
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    signs: FloatArray,
+    active: IntArray,
+    slack: float,
+    searched: set[bytes] | None = None,
+) -> FloatArray | None:
+    """The exact lasso solution with support ``active`` and these signs, if there is one.
+
+    The quadratic is solved on ``active`` with the signs fixed, and the point is returned
+    when its signs agree and it meets the optimality conditions to the slack of
+    :func:`_slack`; otherwise the result is ``None``.
+
+    When the columns of ``active`` are nearly dependent, as two near-duplicate dictionary
+    columns are, the restricted quadratic is nearly flat along the null direction of its
+    Gram block while its linear term generally is not. Its minimizer then lies far along
+    that direction, past the point where a coefficient reaches zero, or does not exist in
+    floating point, so the solution lies on a support without one of the dependent columns.
+    With exactly one such direction, each support without one of its columns is solved, the
+    columns with the largest share of the direction first, and a point is returned only once
+    it meets the conditions; that costs at most one solve per column, and a support and signs
+    already searched in ``searched`` are not searched again. A support with several
+    near-null directions, as in a design with more columns than rows, is left to the descent,
+    since searching its subsets grows factorially with their number. Coordinate descent
+    cannot get there by itself: along a direction of curvature near zero it moves by steps
+    the size of the optimality residual, so it would need far more than :data:`_MAX_SWEEPS`
+    sweeps. Whether the lasso meets such a support at all depends on rounding: on an AMD
+    EPYC runner a near-collinear dictionary sent feature-sign search to the fallback, which
+    then ran all :data:`_MAX_SWEEPS` sweeps, about a second each time, where on an Intel one
+    feature-sign search met the slack.
+    """
+    polished = np.zeros_like(signs)
+    if not active.size:
+        return polished if _optimality(gram, linear, penalty, polished) <= slack else None
+    sub = gram[np.ix_(active, active)]
+    rhs = linear[active] - penalty * signs[active]
+    polished[active], _, _, singular = np.linalg.lstsq(sub, rhs, rcond=None)
+    consistent = np.all(np.sign(polished[active]) == signs[active])
+    if consistent and _optimality(gram, linear, penalty, polished) <= slack:
+        return polished
+    if searched is None or np.count_nonzero(singular <= _DEPENDENT * singular[0]) != 1:
+        return None
+    key = active.tobytes() + signs[active].tobytes()
+    if key in searched:
+        return None
+    searched.add(key)
+    null = np.linalg.svd(sub)[2][-1]
+    share = np.abs(null)
+    for k in np.argsort(-share, kind="stable"):
+        if share[k] <= _DEPENDENT_SHARE * share.max():
+            break
+        found = _support_solution(gram, linear, penalty, signs, np.delete(active, k), slack)
+        if found is not None:
+            return found
+    return None
 
 
 def penalty_grid(
@@ -1569,6 +1633,18 @@ class AdaptiveTMLEFit:
     fitted_learners : FittedLearners or None, default=None
         Each fold's fitted nuisance learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
+    out_of_fold : Nuisances or None, default=None
+        The cross-fitted nuisance values on each row, as the targeting started from (the
+        probabilities within ``probability_bounds``); the learner checks read ``theta``,
+        ``qt``, ``q`` and ``g_delta`` from it.
+    source_raw : ndarray of float or None, default=None
+        ``(n, 2)``: the cross-fitted ``Pi(W, 0)`` and ``Pi(W, 1)`` before
+        ``probability_bounds``; the second column is 1 when the external data are controls
+        only.
+    missingness_raw : ndarray of float or None, default=None
+        The cross-fitted ``P(Delta = 1 | S, W, A)`` at each row's own ``(S, A)`` before the
+        lower bound, when outcomes can be missing; ``out_of_fold.g_delta`` is the bounded value
+        the targeting reads.
     """
 
     estimate: float
@@ -1590,6 +1666,32 @@ class AdaptiveTMLEFit:
     source_probability: FloatArray
     probability_bounds: tuple[float, float]
     fitted_learners: FittedLearners | None = None
+    out_of_fold: Nuisances | None = None
+    source_raw: FloatArray | None = None
+    missingness_raw: FloatArray | None = None
+
+
+@dataclass(frozen=True)
+class Raw:
+    """The nuisance predictions before ``probability_bounds``, on a set of rows.
+
+    Parameters
+    ----------
+    pibar : ndarray of float
+        ``pi(W)``; ``nan`` where not fitted.
+    g : ndarray of float
+        ``g(1 | W)``.
+    source : ndarray of float
+        ``(n, 2)``: ``Pi(W, 0)`` and ``Pi(W, 1)``; the second column is 1 when the external
+        data are controls only.
+    g_delta : ndarray of float or None, default=None
+        ``P(Delta = 1 | S, W, A)`` at the row's own ``(S, A)``, when outcomes can be missing.
+    """
+
+    pibar: FloatArray
+    g: FloatArray
+    source: FloatArray
+    g_delta: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -1612,11 +1714,18 @@ class _Learners:
 
 
 def _fit(
-    learner: Learner, x: FloatArray, y: FloatArray, task: Task, nuisance: str, role: str
+    learner: Learner,
+    x: FloatArray,
+    y: FloatArray,
+    task: Task,
+    nuisance: str,
+    role: str,
+    units: IntArray | None = None,
 ) -> Learner:
+    """Fit one nuisance; ``units`` is each training row's index, the unit a share thins."""
     target = y.astype(int) if task == "classification" else y
     with kept_as(nuisance=nuisance, role=role):
-        return fit_learner(learner, x, target, warn_unweighted=False)
+        return fit_learner(learner, x, target, units=units, warn_unweighted=False)
 
 
 def _predict(model: Learner, x: FloatArray, task: Task) -> FloatArray:
@@ -1632,12 +1741,12 @@ def _nuisances_on(
     controls_only: bool,
     bounds: tuple[float, float],
     with_pibar: bool,
-) -> tuple[Nuisances, FloatArray, FloatArray]:
-    """Fit every nuisance on ``train`` and predict it on ``rows``; also the raw ``pi`` and ``g``.
+) -> tuple[Nuisances, Raw]:
+    """Fit every nuisance on ``train`` and predict it on ``rows``; also the raw values.
 
     The raw values are the predictions before ``bounds``: ``pibar`` (``nan`` without
-    ``with_pibar``) and ``g(1 | W)``.  They are returned for the diagnostics and the
-    stored record only; nothing downstream of the targeting reads them.
+    ``with_pibar``), ``g(1 | W)`` and ``Pi(W, 0)``, ``Pi(W, 1)``.  They are returned for the
+    diagnostics and the stored record only; nothing downstream of the targeting reads them.
     """
     low, high = bounds
     w, a, s = data.w, data.a, data.s
@@ -1648,16 +1757,24 @@ def _nuisances_on(
         return np.column_stack([x, np.broadcast_to(np.asarray(arm, float), (x.shape[0],))])
 
     g_model = _fit(
-        learners.treatment, w[train], a[train], "classification", "g", "treatment_learner"
+        learners.treatment, w[train], a[train], "classification", "g", "treatment_learner", train
     )
     raw_g = _predict(g_model, at, "classification")
     g = np.clip(raw_g, low, high)
     if controls_only:
         controls = train[a[train] == 0.0]
         pi_model = _fit(
-            learners.source, w[controls], s[controls], "classification", "pi", "source_learner"
+            learners.source,
+            w[controls],
+            s[controls],
+            "classification",
+            "pi",
+            "source_learner",
+            controls,
         )
-        source0 = np.clip(_predict(pi_model, at, "classification"), low, high)
+        raw_source0 = _predict(pi_model, at, "classification")
+        raw_source1 = np.ones(rows.size)
+        source0 = np.clip(raw_source0, low, high)
         source1 = np.ones(rows.size)
     else:
         pi_model = _fit(
@@ -1667,12 +1784,15 @@ def _nuisances_on(
             "classification",
             "pi",
             "source_learner",
+            train,
         )
-        source0 = np.clip(_predict(pi_model, with_arm(at, 0.0), "classification"), low, high)
-        source1 = np.clip(_predict(pi_model, with_arm(at, 1.0), "classification"), low, high)
+        raw_source0 = _predict(pi_model, with_arm(at, 0.0), "classification")
+        raw_source1 = _predict(pi_model, with_arm(at, 1.0), "classification")
+        source0 = np.clip(raw_source0, low, high)
+        source1 = np.clip(raw_source1, low, high)
     if with_pibar:
         bar_model = _fit(
-            learners.source, w[train], s[train], "classification", "pibar", "source_learner"
+            learners.source, w[train], s[train], "classification", "pibar", "source_learner", train
         )
         raw_pibar = _predict(bar_model, at, "classification")
     else:
@@ -1681,7 +1801,13 @@ def _nuisances_on(
     own = a[rows]
     if data.observed is None:
         theta_model = _fit(
-            learners.outcome, w[train], data.y[train], outcome_task, "theta", "outcome_learner"
+            learners.outcome,
+            w[train],
+            data.y[train],
+            outcome_task,
+            "theta",
+            "outcome_learner",
+            train,
         )
         qt_model = _fit(
             learners.outcome,
@@ -1690,10 +1816,12 @@ def _nuisances_on(
             outcome_task,
             "qt",
             "outcome_learner",
+            train,
         )
         theta = _predict(theta_model, at, outcome_task)
         qt = _predict(qt_model, with_arm(at, own), outcome_task)
-        return Nuisances(g, theta, source0, source1, qt, pibar), raw_pibar, raw_g
+        raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]))
+        return Nuisances(g, theta, source0, source1, qt, pibar), raw
     if learners.missingness is None:
         raise ValueError("missing outcomes need a missingness learner")
     seen = train[data.observed[train]]
@@ -1715,6 +1843,7 @@ def _nuisances_on(
         outcome_task,
         "q",
         "outcome_learner",
+        seen,
     )
     delta_model = _fit(
         learners.missingness,
@@ -1723,6 +1852,7 @@ def _nuisances_on(
         "classification",
         "delta",
         "missingness_learner",
+        train,
     )
     q = {
         (member, arm): _predict(q_model, design(at, member, arm), outcome_task)
@@ -1734,8 +1864,10 @@ def _nuisances_on(
     theta = g * qt1 + (1.0 - g) * qt0
     qt = np.where(own == 1.0, qt1, qt0)
     q_own = _predict(q_model, design(at, s[rows], own), outcome_task)
-    g_delta = np.clip(_predict(delta_model, design(at, s[rows], own), "classification"), low, 1.0)
-    return Nuisances(g, theta, source0, source1, qt, pibar, q_own, g_delta), raw_pibar, raw_g
+    raw_g_delta = _predict(delta_model, design(at, s[rows], own), "classification")
+    g_delta = np.clip(raw_g_delta, low, 1.0)
+    raw = Raw(raw_pibar, raw_g, np.column_stack([raw_source0, raw_source1]), raw_g_delta)
+    return Nuisances(g, theta, source0, source1, qt, pibar, q_own, g_delta), raw
 
 
 def _stack(pieces: Sequence[tuple[IntArray, Nuisances]], n: int) -> Nuisances:
@@ -2100,11 +2232,18 @@ def _fit_kept(
     inner_folds: int,
     random_state: int,
     outcome_family: Literal["gaussian", "binomial"],
+    working_models: Sequence[WorkingModel] | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit :func:`fit_adaptive_tmle` on inputs :func:`check_adaptive_inputs` already checked.
 
     The study's trial fit runs the check in the prefix it shares with its preview, so it
     enters here and the check runs once per fit.
+
+    ``working_models``, private to the learner tools (X130 Part D plan 3.5), holds a fit's
+    selections: each selection keeps that model's dictionary and selected columns, so
+    :func:`select_working_model` is skipped, and the least-squares refit, the targeting and
+    the inference run with the given models. A refit then targets the fit's own projection
+    ``Psi_{M_w}``.
     """
     y, a, s, w = checked.y, checked.a, checked.s, checked.w
     seen, split = checked.seen, checked.split
@@ -2126,11 +2265,13 @@ def _fit_kept(
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
+    raw_source = np.full((n, 2), np.nan)
+    raw_missingness = None if data.observed is None else np.full(n, np.nan)
     for v in range(split.n_folds):
         held = np.flatnonzero(assignment == v)
         train = every if split.n_folds == 1 else np.flatnonzero(assignment != v)
         with held_out(v, split):
-            values, raw, raw_treatment = _nuisances_on(
+            values, raw = _nuisances_on(
                 data,
                 learners,
                 train,
@@ -2140,8 +2281,11 @@ def _fit_kept(
                 with_pibar=True,
             )
         out_of_fold.append((held, values))
-        raw_pibar[held] = raw
-        raw_g[held] = raw_treatment
+        raw_pibar[held] = raw.pibar
+        raw_g[held] = raw.g
+        raw_source[held] = raw.source
+        if raw_missingness is not None and raw.g_delta is not None:
+            raw_missingness[held] = raw.g_delta
     cross_fitted = _stack(out_of_fold, n)
     seeds = np.random.default_rng(random_state).integers(0, 2**32 - 1, size=split.n_folds + 1)
     selections: list[tuple[int | None, IntArray, Nuisances, IntArray]] = []
@@ -2152,7 +2296,7 @@ def _fit_kept(
                 both = np.flatnonzero((assignment == u) | (assignment == v))
                 train = np.flatnonzero((assignment != u) & (assignment != v))
                 with held_out(u, split), held_out(v, split):
-                    values, _, _ = _nuisances_on(
+                    values, _ = _nuisances_on(
                         data,
                         learners,
                         train,
@@ -2179,18 +2323,27 @@ def _fit_kept(
     units: list[WorkingUnit] = []
     trains: list[WorkingUnit] = []
     models: list[tuple[int | None, WorkingDictionary, Selection, Selection, IntArray, int]] = []
-    for index, (fold, rows, values, evaluation) in enumerate(selections):
-        inner = stratified_partition(
-            data.s[rows],
-            data.y[rows],
-            None if data.observed is None else data.observed[rows],
-            data.family,
-            inner_folds,
-            int(seeds[index]),
-        ).assignment
-        dictionary, effect, bias = _select(
-            data, rows, values, inner, controls_only, basis, random_state, force_arm
+    if working_models is not None and len(working_models) != len(selections):
+        raise ValueError(
+            f"{len(working_models)} frozen working models for {len(selections)} selections"
         )
+    for index, (fold, rows, values, evaluation) in enumerate(selections):
+        if working_models is not None:
+            frozen = working_models[index]
+            dictionary, effect, bias = frozen.dictionary, frozen.effect, frozen.bias
+            inner = np.asarray(frozen.inner)
+        else:
+            inner = stratified_partition(
+                data.s[rows],
+                data.y[rows],
+                None if data.observed is None else data.observed[rows],
+                data.family,
+                inner_folds,
+                int(seeds[index]),
+            ).assignment
+            dictionary, effect, bias = _select(
+                data, rows, values, inner, controls_only, basis, random_state, force_arm
+            )
         units.append(
             _unit(
                 data,
@@ -2209,7 +2362,7 @@ def _fit_kept(
         targeted = _target_cv(units, trains, models, population, data.y.size)
     else:
         targeted = _target_pooled(units, population, data.y.size)
-    return _assemble(
+    assembled = _assemble(
         data,
         targeted,
         models,
@@ -2222,6 +2375,12 @@ def _fit_kept(
         n_external_treated,
         raw_g=raw_g,
         bounds=g_bounds,
+    )
+    return replace(
+        assembled,
+        out_of_fold=cross_fitted,
+        source_raw=raw_source,
+        missingness_raw=raw_missingness,
     )
 
 

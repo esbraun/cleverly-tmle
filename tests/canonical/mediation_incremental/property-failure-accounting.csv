@@ -1,0 +1,13 @@
+property,cell,role,requested,failed,rate,bound,allowed,leg,complete_case,worst_case,imputation,leg_passed,gate_passed,reason
+g_targeting_necessity,S0_te_x0.5__untilted,control,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+g_targeting_necessity,S0_te_x0.5__untilted,control,2000,1,0.0005,0.01,20,bias discriminated on the declared side,0.001601594274774624,0.0015954122695635807,range: j=1 at min,True,True,within bound
+g_targeting_necessity,S0_te_x0.5__untilted,control,2000,1,0.0005,0.01,20,informative-failure witness,3.4018521799382997,0.29964982491245623,replicate 1847: largest absolute standardized value,True,True,within bound
+mediation_robustness,S0_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+mediation_robustness,S0_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,bias discriminated on the declared side,0.004752934199896518,0.004747332193536063,range: j=1 at min,True,True,within bound
+mediation_robustness,S0_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,informative-failure witness,3.6346030783255756,0.5962981490745373,replicate 653: largest absolute standardized value,True,True,within bound
+mediation_robustness,S_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+mediation_robustness,S_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,bias discriminated on the declared side,0.005492016902557033,0.005485321848761339,range: j=1 at min,True,True,within bound
+mediation_robustness,S_g1+p1__te_x2,control,2000,1,0.0005,0.01,20,informative-failure witness,3.3373332708405563,0.2651325662831416,replicate 1303: largest absolute standardized value,True,True,within bound
+mediation_robustness,S_q1+p1__de_x2,control,2000,1,0.0005,0.01,20,failure bound,1.0,20.0,,True,True,within bound
+mediation_robustness,S_q1+p1__de_x2,control,2000,1,0.0005,0.01,20,bias discriminated on the declared side,0.004817870330666083,0.004804294155240649,range: j=0 at min,True,True,within bound
+mediation_robustness,S_q1+p1__de_x2,control,2000,1,0.0005,0.01,20,informative-failure witness,3.3518231790390978,0.2991495747873937,replicate 346: largest absolute standardized value,True,True,within bound

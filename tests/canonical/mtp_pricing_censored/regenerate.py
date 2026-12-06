@@ -6,31 +6,30 @@ describes the guard (a clean tree, ``HEAD`` equal to its upstream, every thread 
 run log and the copy into this directory.  A stopped run resumes from its checkpoints when the
 same command runs again at the same commit with a new empty ``--output``.
 
-The R ``lmtp`` comparator is pending (``STUDY.pending_reference``): the driver starts no
-reference process.  :data:`REFERENCE` names the pinned ``lmtp`` image and the pricing runner,
-which the manifest records as declared sources, a placeholder until the comparator change
-adapts the runner to the censoring columns.
+The R ``lmtp`` comparator's runs were a separate ``--reference-only`` run of the shared driver
+(:mod:`tests.canonical.regenerate`) on the committed subject rows, which this script routes
+there unchanged; a declared run of the whole record runs both sides. :mod:`tests.studies.mtp_pricing_censored_reference` states what it
+pairs.  :data:`REFERENCE` names the pinned ``lmtp`` image, the runner and the censored adapter.
 
 **Red-cell reading** (declared before any run): the module docstring of
 :mod:`tests.studies.canonical_mtp_pricing_censored` holds it.
 """
 
+import sys
 from pathlib import Path
 
 from tests.canonical.declared_run import run
-from tests.canonical.regenerate import Reference
+from tests.canonical.regenerate import Reference, main
 from tests.studies import canonical_mtp_pricing_censored, mtp_pricing_censored_properties
 from tests.studies.evidence.registry import ROOT
 
 REFERENCE = Reference(
     image="cleverly-lmtp-crossfit:1.5.4",
-    runner="mtp_pricing_runner.R",
+    runner="mtp_pricing_censored/run_study.R",
     mount_runner=True,
     extra_files=(
-        "lmtp_mtp_adapter.R",
-        "lmtp_policy_adapter.R",
-        "lmtp_sdr_adapter.R",
         "lmtp_crossfit_adapter.R",
+        "lmtp_mtp_censored_adapter.R",
         "study_harness.R",
     ),
     build_context=ROOT / "tests" / "canonical" / "lmtp_crossfit",
@@ -38,7 +37,10 @@ REFERENCE = Reference(
 )
 
 if __name__ == "__main__":
-    run(
+    # --reference-only (with --reference-prefix for a smoke) goes to the shared driver; every
+    # other run is the declared run form.
+    entry = main if "--reference-only" in sys.argv[1:] else run
+    entry(
         canonical_mtp_pricing_censored,
         mtp_pricing_censored_properties,
         here=Path(__file__).resolve().parent,

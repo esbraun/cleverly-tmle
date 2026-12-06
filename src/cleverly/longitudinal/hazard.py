@@ -1501,6 +1501,7 @@ def fit_hazards(
                         predict_designs=predict,
                         fit_mask=rows,
                         groups=data.cluster,
+                        units=np.arange(data.n, dtype=np.int64),
                         clip=(0.0, 1.0),
                         n_jobs=n_jobs,
                         constant_folds=constant,
@@ -1730,6 +1731,7 @@ def _fit_pooled_hazards(
                     predict_designs=designs,
                     fit_mask=rows.T.reshape(-1),
                     groups=groups,
+                    units=np.tile(np.arange(n, dtype=np.int64), n_times),
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
                 )

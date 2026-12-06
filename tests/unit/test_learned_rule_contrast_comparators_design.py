@@ -17,10 +17,11 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.integrate import quad
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.estimators import TMLE
 from cleverly.interventions import LearnedRule
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import learned_rule_run
 from tests.studies import _learned_rule_contrast_comparators_law as law
 from tests.studies import _learned_rule_split_mean_law as split_mean_law
@@ -473,8 +474,8 @@ def se_ratio_fail(ratio: float, replicates: int, k: float = K) -> float:
 
 def _cp_bounds(replicates: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     hits = np.arange(replicates + 1)
-    lower = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
-    upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    lower = np.where(hits > 0, beta_quantile(0.005, hits, replicates - hits + 1), 0.0)
+    upper = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     return hits, lower, upper
 
 

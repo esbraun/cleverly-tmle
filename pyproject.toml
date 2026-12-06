@@ -53,6 +53,12 @@ all = ["cleverly[pandas,polars,plot]"]
 # PyPI wheel pulls the CUDA runtime, several GB that every CI job would install. The `torch` CI
 # job installs the CPU wheel and runs the `torch`-marked tests.
 torch = ["torch>=2.2"]
+# Study-only tooling: the early-stopped CatBoost member of study blip-projection's Super Learner
+# (`tests/studies/blip_projection.py`). No method imports it. Not in `dev`: catboost caps numpy
+# and pandas below their next major versions, which would hold back the `latest` CI jobs, and it
+# is large. The `study-tests` CI job installs it and runs the `study`-marked tests, and a study
+# runner installs it with `uv sync --extra dev --extra study`.
+study = ["catboost>=1.2"]
 # Floors only. `uv.lock` holds the versions CI builds the site with; an upper bound goes here only
 # when a release is known to break the build, with the failure named beside it.
 docs = [
@@ -130,6 +136,7 @@ addopts = '-ra --strict-markers -m "not slow"'
 markers = [
     "slow: a tutorial notebook's refit cells, run by `pytest -m slow` and the CI slow-tests job",
     "torch: needs the optional `torch` extra; run by `pytest -m torch` and the CI torch job",
+    "study: needs the optional `study` extra; run by `pytest -m study` and the CI study-tests job",
     "verification: a check that recomputes a study's property summary, run on every cell of each budgeted study by the CI verification workflow",
 ]
 # A passing test's `tmp_path` is removed when the test ends; a failing test's stays for

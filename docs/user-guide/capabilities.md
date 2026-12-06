@@ -63,6 +63,7 @@ The trend and learned-rule rows also apply to a treatment that repeats.
 | question you ask | what to ask for | where to read |
 | --- | --- | --- |
 | How much of the effect runs through a later variable (a mediator), and how much does not? | `InterventionalMediation` or `NaturalMediation` on a `MediatedTreatment` design | [direct and indirect effects](mediation.md); [evidence](../technical-reference/method-evidence/mediation-effects.md) |
+| The same, for a change in the odds of treatment rather than a set treatment | `IncrementalMediation` on a `MediatedTreatment` design | [effects of making treatment more or less likely](mediation.md#effects-of-making-treatment-more-or-less-likely); [evidence](../technical-reference/method-evidence/incremental-mediation-effects.md) |
 
 ### Rank candidate exposures
 
@@ -92,6 +93,7 @@ times, with covariates measured between them.
 | The same, with an estimator that stays on target when, at each time, either the outcome model or the treatment model is right | `SDRMethod` | [fit the sequentially doubly robust estimator](longitudinal-estimators.md#fit-the-sequentially-doubly-robust-estimator); [theory](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator) |
 | What do simpler estimators say, beside the targeted one? | `GComputationMethod` (outcome models alone), `IPWMethod` (weights alone) | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines); [theory](../technical-reference/sequential-baselines.md) |
 | What is the effect of each treatment time, and does it vary with a covariate? | `StructuralNestedMean`, a linear model of each time's effect, called directly | [estimate structural blips](longitudinal-estimators.md#estimate-structural-blips); [theory](../technical-reference/structural-dynamic-effects.md) |
+| What is the best linear summary of how each treatment time's effect varies with the history, with no model for the effect? | `BlipProjection`, called directly | [summarize the effect of a node by its history](longitudinal-estimators.md#summarize-the-effect-of-a-node-by-its-history); [theory](../technical-reference/blip-projections.md) |
 | Can I simulate forward from models of every covariate, or fix a continuous dose at each time? | `ParametricGFormulaMethod` | [simulate the parametric g-formula](longitudinal-estimators.md#simulate-the-parametric-g-formula); [theory](../technical-reference/parametric-gformula.md) |
 | What if the odds of treatment were changed at every time? | `IncrementalMean`, `IncrementalEffect` with `IPSIMethod` | [estimate an incremental intervention over time](longitudinal-plans.md#estimate-an-incremental-intervention-over-time); [theory](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time) |
 | The outcome is measured at every time, not only at the end | a design with repeated outcomes; the default method | [repeated outcomes](longitudinal.md#repeated-outcomes); [theory](../technical-reference/longitudinal-tmle.md#repeated-outcomes) |
@@ -131,6 +133,7 @@ readmission, prevents it.
 | --- | --- | --- |
 | Can the data choose which covariates the treatment model uses? | `CollaborativeTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [collaborative TMLE](methods-learners.md#collaborative-tmle); [theory](../technical-reference/collaborative-tmle.md) |
 | The default interval needs both models close to right. Can it hold when one is wrong? | `DRTMLEMethod`, for one treatment decided once; a risk curve has its own row under [time to an event](#time-to-an-event) | [DR-TMLE](methods-learners.md#dr-tmle); [theory](../technical-reference/dr-tmle/index.md) |
+| Can I learn the weights of the correction directly, without a treatment model? | `RieszTMLEMethod`, for one treatment decided once or a treatment plan over time | [weights learned without a treatment model](#weights-learned-without-a-treatment-model); [theory](../technical-reference/riesz-tmle.md) |
 | Can I estimate with treatment weights alone (IPTW), with no outcome model? | `AdaptiveIPTWMethod`, for one treatment decided once | [adaptive-propensity IPTW](methods-learners.md#adaptive-propensity-iptw); [theory](../technical-reference/adaptive-iptw.md) |
 | How do I use my own scikit-learn models? | `outcome_learner=`, `treatment_learner=` and other `ModelSpec` settings | [learner choices](methods-learners.md#learner-choices); [theory](../technical-reference/nuisance-learners.md) |
 | How are the models trained out of fold, and when are the folds reused? | `CrossFitting` | [two fold layers](methods-learners.md#two-fold-layers); [theory](../technical-reference/cv-tmle.md) |
@@ -138,6 +141,45 @@ readmission, prevents it.
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
 | My survey publishes replicate weight columns. Can the interval use them? | `replicates=ReplicateDesign(...)`, `Inference(replicate_variance=)` | [study design](data-design.md#replicate-weight-designs); [theory](../technical-reference/replicate-weights.md) |
 | How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
+
+### Weights learned without a treatment model
+
+`method="riesz_tmle"` fits a point arm mean, an ATE, a risk or odds ratio, and a modified
+treatment policy effect, with the outcome recorded on every row or missing at random. It also
+fits the mean of a fixed or rule-based treatment plan over several time points, and the contrast
+of two plans, with cross-fitting on. `representer=AnalyticRepresenter()` builds the weights from
+the fitted treatment model. The default, `representer=DirectRiesz()`, learns the weights on the
+same effects without a treatment or censoring model. Its four simulation studies have passed. A
+point fit with the default learned weights, cross-fitted and without weights or clusters, reads
+supported for a binary outcome's arm means, ATE and risk and odds ratios, for a binary arm mean
+with missing outcomes, and for a continuous outcome with declared bounds under a smooth policy
+declared as one piece over a declared treatment range, as the [Riesz reference](../technical-reference/riesz-tmle.md#catalog-refusals-and-evidence)
+lists. Over time, a cross-fitted fit at two time points, without weights or clusters, reads
+supported for the plan means and their contrast on a binary outcome with dropout, with either
+kind of weights at their defaults; any other configuration over time reads experimental, except
+the fit with `AnalyticRepresenter()` and `submodel="weighted"`, which matches `LTMLE` exactly
+and reads as `LTMLE` does.
+
+`effect.available_methods()` gives the reason `riesz_tmle` refuses every other effect, and
+[scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
+them. When the
+default weights would need more than 4,096 basis columns at one time point, the fit stops before
+any model and suggests a shorter history, a smaller basis or the analytic weights.
+
+On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
+`method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
+whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate
+without an interval (`tests/unit/test_riesz_parity.py`). Over several time points the analytic
+numbers equal those of `method="tmle"` when `riesz_tmle` is also given `submodel="weighted"`.
+The default `submodel="covariate"` adjusts the same fit along another path, so its estimate
+differs slightly (`tests/unit/test_riesz_longitudinal.py`).
+
+A cross-fitted modified treatment policy effect with a missing outcome has no `method="tmle"`
+numbers to match: `method="tmle"` refuses it, and roadmap
+[X53](../roadmap.md#x53-missing-outcome-cv-tmle-variants) records it as open for want of a
+study. `riesz_tmle` fits it with either representer, because the theory of the missing-outcome
+representer covers it with the policy in place of the arm. No registered study covers that fit,
+so its estimates read experimental.
 
 ### Plotting a result
 
@@ -165,14 +207,17 @@ Do not switch to a similarly named estimand to get around a refusal unless it is
 
 ## What is not implemented
 
-Mediation effects under a change in the odds of treatment, rather than a set treatment, are
-roadmap item [X5](../roadmap.md); the interventional and natural effects of a set treatment ship.
-Learning an estimate's weights directly, without a treatment model (the Riesz representer), is
-roadmap items R1 and R2; `effect.available_methods()` lists `riesz_tmle` as unavailable. Effects
-found from a causal graph alone, front-door adjustment, instrumental variables (a variable that
-moves the treatment and nothing else), and carrying an effect over to another population have no
-roadmap item and are outside the current scope. The EP learner fits no target other than a
-conditional effect and a learned rule ([conditional
+Mediation effects of a treatment with more than two levels under a change in its odds are roadmap
+item [X5](../roadmap.md); the interventional, natural and incremental effects of a binary treatment
+ship.
+Learning an estimate's weights directly, without a treatment model (the Riesz representer), ships
+for the effects in [weights learned without a treatment
+model](#weights-learned-without-a-treatment-model); carrying it to other effects is roadmap item
+[R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion). Effects found from a causal graph
+alone, front-door adjustment, instrumental variables (a variable that moves the treatment and
+nothing else), and carrying an effect over to another population have no roadmap item and are
+outside the current scope. The EP learner fits no target other than a conditional effect and a
+learned rule ([conditional
 effects](../technical-reference/conditional-effects.md)).
 
 ## Extending the package

@@ -757,6 +757,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
                     "bounded_share": float(record.bounded_share),
                     "jump_bound_share": float(record.jump_bound_share),
                     "visit_bound_share": float(record.visit_bound_share),
+                    "survival_underflow_share": float(record.survival_underflow_share),
                     "history_restriction": record.history_restriction,
                     "cross_fitted": bool(record.cross_fitted),
                     "n_folds": int(record.n_folds),

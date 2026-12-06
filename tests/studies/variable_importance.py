@@ -56,6 +56,7 @@ from sklearn.linear_model import LogisticRegression
 
 from cleverly import rank_exposures
 from cleverly.estimators import TMLE
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import variable_importance_law as law_module
 from tests.studies.evidence import replication
@@ -479,8 +480,8 @@ SE_RATIO_BAND = (0.93, 1.07)
 
 def _cp(k: np.ndarray, replicates: int) -> tuple[np.ndarray, np.ndarray]:
     tail = (1.0 - CONFIDENCE) / 2.0
-    low = np.where(k > 0, stats.beta.ppf(tail, k, replicates - k + 1), 0.0)
-    high = np.where(k < replicates, stats.beta.ppf(1 - tail, k + 1, replicates - k), 1.0)
+    low = np.where(k > 0, beta_quantile(tail, k, replicates - k + 1), 0.0)
+    high = np.where(k < replicates, beta_quantile(1 - tail, k + 1, replicates - k), 1.0)
     return low, high
 
 

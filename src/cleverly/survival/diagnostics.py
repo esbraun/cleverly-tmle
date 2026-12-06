@@ -5,30 +5,36 @@
 :class:`~cleverly.survival.ContinuousSurvivalResult`. Each one reads
 :class:`~cleverly.survival.ContinuousSurvivalRecord` and refits nothing.
 ``result.diagnostics.truncation_curve()`` returns :func:`continuous_truncation_curve`, which
-refits the initial hazards from the stored estimator and data.
+refits the initial hazards from the stored estimator and data. :func:`censored_pit` reads the
+censored PIT of the survival and censoring curves at another bin count than the nuisance
+report's.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
 
-from .._refusal import Refusal, RefusalReason
+from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._summary import vocabulary
 from ..exceptions import CapabilityError
+from . import _pit
 from .result import level_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .result import ContinuousSurvivalResult
 
 __all__ = [
+    "CensoredPIT",
     "ContinuousSurvivalNuisances",
     "ContinuousSurvivalScores",
     "ContinuousSurvivalSupport",
     "NuisanceSelection",
+    "RiskCalibration",
+    "censored_pit",
     "continuous_truncation_curve",
     "nuisance_report",
     "score_report",
@@ -188,6 +194,283 @@ class NuisanceSelection:
     chosen: str
 
 
+#: The level at which a licensed censored PIT reading rejects a curve.
+PIT_LEVEL: Final[float] = 0.05
+
+#: Why an in-sample fit's censored PIT shows its bins and withholds the test.
+IN_SAMPLE_TEXT: Final[str] = (
+    "The curves of an in-sample fit were fitted on the rows the check reads, so the held-out "
+    "null of the test does not hold and the histogram reads optimistic. Refit with "
+    "cross_fit=True for the test."
+)
+#: Why a reading at another bin count prints no verdict.
+OTHER_BINS_TEXT: Final[str] = f"the verdict is calibrated at {_pit.DEFAULT_BINS} bins"
+#: Why a result built by hand gives no reading.
+NO_DATA_TEXT: Final[str] = "the result holds no data, so the rows' times and statuses are unknown"
+
+#: What a censored PIT reading cannot show, printed with every reading.
+PIT_CAVEATS: Final[tuple[str, ...]] = (
+    "The test reads only under the estimator's own assumption that censoring is independent "
+    "of the event times given treatment and baseline covariates.",
+    "It tests the fitted curves on [0, last], up to the last target time or restricted "
+    "horizon (grid_end is the last observed time there), and it is global over the "
+    "covariates: a curve equal to the true law given fewer covariates passes.",
+    "The more rows are censored, the more of each row's mass the curve itself spreads and "
+    "the less the test can see; with heavy early censoring any curve looks calibrated "
+    "(Haider et al. 2020, footnote 24). Read the censored share and the events per merged "
+    "group.",
+    "An omitted interaction between covariates can leave the curve close to the law given "
+    "fewer covariates, which this global test passes.",
+    "The null is the calibration of the fitted curves. An efficient, correctly specified "
+    "model's estimation error makes the test conservative, another learner's can move it "
+    "either way, and calibration is necessary, not sufficient, for the rate the estimator "
+    "needs.",
+)
+
+#: What the time-t risk table cannot show, printed with every table.
+RISK_CAVEATS: Final[tuple[str, ...]] = (
+    "Descriptive: no source gives a variance for the binned IPCW observed risk, so the table "
+    "prints no interval and no verdict.",
+    "The observed risk weighs each event by the fit's own censoring curve, the curve the "
+    "censoring run of the censored PIT tests, and it is biased when that curve is wrong "
+    "(Mogensen, Ishwaran and Gerds 2012, Section 6.2).",
+)
+
+
+@dataclass(frozen=True)
+class CensoredPIT:
+    """The censored PIT of one fitted curve: its histogram and the test of its bins.
+
+    Each row spreads unit mass uniformly over an interval of :math:`[0, 1]` read off the
+    fitted curve at its own time (:mod:`cleverly.survival._pit`); under a calibrated curve
+    each bin's expected mass is its width. The low bins are merged until each group holds
+    :data:`~cleverly.survival._pit.MERGE_EVENTS` observed occurrences, and a Wald statistic
+    centred at the null compares the group masses with their widths.
+
+    Parameters
+    ----------
+    curve : {"survival", "censoring"}
+        The all-cause survival curve, whose occurrences are events of any cause, or the
+        censoring curve, whose occurrences are censorings.
+    bins : int
+        The number of equal bins.
+    edges : tuple of float
+        The ``bins + 1`` bin edges.
+    masses : tuple of float
+        Each bin's mean mass over the rows; empty when the result holds no data.
+    events_per_bin : tuple of int
+        The observed occurrences in each bin, counted at the lower end of their intervals.
+    groups : tuple of tuple of int
+        The merged groups as ``(first, stop)`` bin positions, ``stop`` excluded.
+    last : float
+        The last target time or restricted horizon: the curves are tested on
+        :math:`[0, \\text{last}]`.
+    grid_end : float
+        :math:`u_M`, the last observed time at or before ``last``. A row followed past it is
+        read as censored there in both runs.
+    n : int
+        The rows.
+    censored_share : float or None
+        The share of rows censored in this run: censored before ``grid_end`` (for the
+        censoring run, an event before it) or followed past it.
+    events : int or None
+        The run's observed occurrences at or before ``grid_end``.
+    statistic : float or None
+        The Wald statistic, or ``None`` when the test is withheld.
+    df : int or None
+        Its degrees of freedom.
+    p_value : float or None
+        Its p-value.
+    passed : bool or None
+        ``False`` when a licensed rule rejects the curve at the 5% level, ``True`` when it
+        does not, and ``None`` when no verdict is licensed (:attr:`reason` says why).
+    in_sample : bool
+        Whether the curves were fitted on the rows the check reads.
+    reason : str or None
+        Why the test is withheld or prints no verdict.
+    scope_sentence : str or None
+        The interpretation text of a licensed verdict: the covering registry row's sentence,
+        with the study's measured size, power and blind spot. It is like
+        :attr:`~cleverly.validation.RefutationTest.scope_sentence`, except that it is
+        ``None`` when no verdict is licensed, and :attr:`reason` then carries the descriptive
+        line.
+    caveats : tuple of str
+        What the reading cannot show.
+    backend : str or None
+        The dataframe backend of the fit's data, which :meth:`to_frame` returns.
+    """
+
+    curve: str
+    bins: int
+    edges: tuple[float, ...]
+    masses: tuple[float, ...]
+    events_per_bin: tuple[int, ...]
+    groups: tuple[tuple[int, int], ...]
+    last: float
+    grid_end: float
+    n: int
+    censored_share: float | None
+    events: int | None
+    statistic: float | None
+    df: int | None
+    p_value: float | None
+    passed: bool | None
+    in_sample: bool
+    reason: str | None
+    scope_sentence: str | None = None
+    caveats: tuple[str, ...] = PIT_CAVEATS
+    backend: str | None = None
+
+    def __repr__(self) -> str:
+        """One line: the curve, its bins and the test's p-value or that it is withheld."""
+        test = "withheld" if self.p_value is None else f"p = {self.p_value:.3g}"
+        return f"CensoredPIT({self.curve} curve, {self.bins} bins, n = {self.n}, {test})"
+
+    def to_frame(self) -> Any:
+        """The histogram, one row per bin.
+
+        Returns
+        -------
+        DataFrame
+            Each bin's edges, mass, the uniform mass it is compared with, its observed
+            occurrences and its merged group.
+        """
+        from ..utils.frames import emit_frame
+
+        group = np.empty(self.bins, dtype=int)
+        for position, (first, stop) in enumerate(self.groups):
+            group[first:stop] = position
+        held = bool(self.masses)
+        return emit_frame(
+            {
+                "low": np.asarray(self.edges[:-1], dtype=float),
+                "high": np.asarray(self.edges[1:], dtype=float),
+                "mass": np.asarray(self.masses if held else [np.nan] * self.bins),
+                "uniform": np.full(self.bins, 1.0 / self.bins),
+                "events": np.asarray(self.events_per_bin if held else [0] * self.bins),
+                "group": group if self.groups else np.zeros(self.bins, dtype=int),
+            },
+            backend=self.backend,
+        )
+
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the histogram against the uniform line.
+
+        Parameters
+        ----------
+        **kwargs : Any
+            Passed to :func:`cleverly.plotting.calibration`.
+
+        Returns
+        -------
+        Figure
+            One panel.
+        """
+        from ..plotting import calibration
+
+        return calibration(self, **kwargs)
+
+
+@dataclass(frozen=True)
+class RiskCalibration:
+    """Predicted against IPCW observed risk of one cause at one target time, per decile.
+
+    The rows are binned at the deciles of their predicted risk
+    :math:`\\hat F_j(t \\mid A_i, L_i)` (duplicate edges collapse, so tied rows share a bin).
+    A bin's observed risk is :math:`n_b^{-1}\\sum_{i \\in b} 1(\\tilde T_i \\le t, D_i = j) /
+    \\hat G(\\tilde T_i^- \\mid A_i, L_i)`, with :math:`\\hat G` the fit's censoring curve,
+    which estimates the bin's mean risk when that curve is right. Descriptive: it carries no
+    interval and no verdict.
+
+    Parameters
+    ----------
+    horizon : float
+        The target time.
+    cause : str
+        The cause label.
+    low : tuple of float
+        Each bin's smallest predicted risk.
+    high : tuple of float
+        Each bin's largest predicted risk.
+    rows : tuple of int
+        The rows in each bin.
+    predicted : tuple of float
+        Each bin's mean predicted risk.
+    observed : tuple of float
+        Each bin's IPCW observed risk; ``nan`` (undefined) in a bin with an event row at
+        :math:`\\hat G(\\tilde T_i^-) = 0`, whose weight is infinite, which
+        :attr:`below_floor` counts.
+    events : tuple of int
+        Each bin's rows with an event of the cause at or before the target time.
+    largest_weight : tuple of float
+        The largest weight :math:`1 / \\hat G(\\tilde T_i^-)` among those rows, ``nan`` with
+        none and ``inf`` with one at :math:`\\hat G(\\tilde T_i^-) = 0`.
+    below_floor : tuple of float
+        The share of those rows with :math:`\\hat G(\\tilde T_i^-)` below
+        :attr:`weight_floor`, ``nan`` with none.
+    weight_floor : float
+        The fit's floor on :math:`\\hat\\pi(a \\mid L)\\hat S_c(u^- \\mid a, L)`.
+    in_sample : bool
+        Whether the curves were fitted on the rows the table reads.
+    passed : None
+        Always ``None``: the table states no verdict.
+    caveats : tuple of str
+        What the table cannot show.
+    backend : str or None
+        The dataframe backend of the fit's data, which :meth:`to_frame` returns.
+    """
+
+    horizon: float
+    cause: str
+    low: tuple[float, ...]
+    high: tuple[float, ...]
+    rows: tuple[int, ...]
+    predicted: tuple[float, ...]
+    observed: tuple[float, ...]
+    events: tuple[int, ...]
+    largest_weight: tuple[float, ...]
+    below_floor: tuple[float, ...]
+    weight_floor: float
+    in_sample: bool
+    passed: None = None
+    caveats: tuple[str, ...] = RISK_CAVEATS
+    backend: str | None = None
+
+    def __repr__(self) -> str:
+        """One line: the cause, the target time and the number of bins."""
+        return (
+            f"RiskCalibration(cause {self.cause} at t = {self.horizon:.4g}, {len(self.rows)} bins)"
+        )
+
+    def to_frame(self) -> Any:
+        """The table, one row per bin.
+
+        Returns
+        -------
+        DataFrame
+            Each bin's predicted range, rows, mean predicted and observed risk, events,
+            largest weight and share below the floor.
+        """
+        from ..utils.frames import emit_frame
+
+        return emit_frame(
+            {
+                name: np.asarray(getattr(self, name))
+                for name in (
+                    "low",
+                    "high",
+                    "rows",
+                    "predicted",
+                    "observed",
+                    "events",
+                    "largest_weight",
+                    "below_floor",
+                )
+            },
+            backend=self.backend,
+        )
+
+
 @dataclass(frozen=True)
 class ContinuousSurvivalNuisances:
     """The hazard, censoring and treatment selections of a continuous-time survival fit.
@@ -203,12 +486,20 @@ class ContinuousSurvivalNuisances:
         The number of cross-fitting folds, ``1`` for a full-sample fit.
     grid_size : int
         The number of distinct observed times up to the last target.
+    calibration : tuple of CensoredPIT
+        The censored PIT of the all-cause survival curve, then of the censoring curve, at
+        :data:`~cleverly.survival._pit.DEFAULT_BINS` bins (:func:`censored_pit`).
+    risk_calibration : tuple of RiskCalibration
+        The predicted against IPCW observed risk of each cause at each target time, target
+        times first, then causes in cause order; empty when the result holds no data.
     """
 
     rows: tuple[NuisanceSelection, ...]
     cross_fitted: bool
     n_folds: int
     grid_size: int
+    calibration: tuple[CensoredPIT, CensoredPIT]
+    risk_calibration: tuple[RiskCalibration, ...]
 
     #: The battery's row label: this fit has no outcome regression to name.
     check_label: ClassVar[str] = vocabulary.CONTINUOUS_SURVIVAL_NUISANCE_NAME
@@ -335,7 +626,218 @@ def nuisance_report(result: ContinuousSurvivalResult) -> ContinuousSurvivalNuisa
         cross_fitted=bool(record.cross_fitted),
         n_folds=int(record.n_folds),
         grid_size=int(record.grid_size),
+        calibration=_readings(result, _pit.DEFAULT_BINS),
+        risk_calibration=_risk_tables(result),
     )
+
+
+def _last(result: ContinuousSurvivalResult) -> float:
+    """The last target time or restricted horizon, where the fit's grid ends."""
+    return float(max((*result.horizons, *result.restricted_horizons)))
+
+
+def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> CensoredPIT:
+    """One run of the censored PIT on the record's arrays, with its verdict."""
+    from ..validation._interpretation import (
+        CENSORED_PIT_INSTRUMENT,
+        censored_pit_configuration,
+        resolve,
+    )
+
+    record = result.record
+    in_sample = not bool(record.cross_fitted)
+    withheld = CensoredPIT(
+        curve=curve,
+        bins=bins,
+        edges=tuple(float(v) for v in np.linspace(0.0, 1.0, bins + 1)),
+        masses=(),
+        events_per_bin=(),
+        groups=(),
+        last=_last(result),
+        grid_end=float(record.grid_end),
+        n=int(result.n),
+        censored_share=None,
+        events=None,
+        statistic=None,
+        df=None,
+        p_value=None,
+        passed=None,
+        in_sample=in_sample,
+        reason=NO_DATA_TEXT,
+        backend=result.backend,
+    )
+    data = result.data
+    if data is None:
+        return withheld
+    if curve == "survival":
+        before, through = record.survival_before_time, record.survival_through_time
+    else:
+        before, through = record.retention_at_time, record.retention_through_time
+    reading = _pit.pit_reading(
+        np.asarray(before, dtype=float),
+        np.asarray(through, dtype=float),
+        np.asarray(data.time, dtype=float),
+        np.asarray(data.event, dtype=int),
+        float(record.grid_end),
+        curve,  # type: ignore[arg-type]
+        bins,
+    )
+    statistic, df, p_value, reason = (
+        reading.statistic,
+        reading.df,
+        reading.p_value,
+        reading.reason,
+    )
+    passed: bool | None = None
+    scope_sentence: str | None = None
+    if in_sample:
+        statistic = df = p_value = None
+        reason = IN_SAMPLE_TEXT
+    elif p_value is not None:
+        if bins != _pit.DEFAULT_BINS:
+            reason = OTHER_BINS_TEXT
+        else:
+            try:
+                fit = censored_pit_configuration(result, curve)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                fit = None
+            resolution = resolve(CENSORED_PIT_INSTRUMENT, curve, fit)
+            if resolution.licensed:
+                passed = p_value >= PIT_LEVEL
+                scope_sentence = resolution.sentence
+            else:
+                reason = resolution.sentence
+    return replace(
+        withheld,
+        masses=tuple(float(v) for v in reading.masses),
+        events_per_bin=tuple(int(v) for v in reading.events_per_bin),
+        groups=reading.groups,
+        censored_share=1.0 - reading.observed / reading.n,
+        events=reading.observed,
+        statistic=statistic,
+        df=df,
+        p_value=p_value,
+        passed=passed,
+        reason=reason,
+        scope_sentence=scope_sentence,
+    )
+
+
+def _readings(result: ContinuousSurvivalResult, bins: int) -> tuple[CensoredPIT, CensoredPIT]:
+    return (_reading(result, "survival", bins), _reading(result, "censoring", bins))
+
+
+def _risk_tables(result: ContinuousSurvivalResult) -> tuple[RiskCalibration, ...]:
+    """The time-t risk table of each target time and cause, read off the record."""
+    data = result.data
+    if data is None:
+        return ()
+    record = result.record
+    time = np.asarray(data.time, dtype=float)
+    status = np.asarray(data.event, dtype=int)
+    # The record's cause axis follows the event codes in order, as the engine fits them.
+    codes = sorted(int(code) for code in np.unique(status) if code != 0)
+    risk = np.asarray(record.risk_at_targets, dtype=float)
+    retention = np.asarray(record.retention_at_time, dtype=float)
+    tables = []
+    for k, horizon in enumerate(result.horizons):
+        for j, (code, label) in enumerate(zip(codes, result.causes, strict=True)):
+            table = _pit.risk_table(
+                risk[j, :, k],
+                time,
+                status,
+                retention,
+                float(horizon),
+                code,
+                float(record.weight_floor),
+            )
+            tables.append(
+                RiskCalibration(
+                    horizon=float(horizon),
+                    cause=str(label),
+                    low=tuple(float(v) for v in table.low),
+                    high=tuple(float(v) for v in table.high),
+                    rows=tuple(int(v) for v in table.rows),
+                    predicted=tuple(float(v) for v in table.predicted),
+                    observed=tuple(float(v) for v in table.observed),
+                    events=tuple(int(v) for v in table.events),
+                    largest_weight=tuple(float(v) for v in table.largest_weight),
+                    below_floor=tuple(float(v) for v in table.below_floor),
+                    weight_floor=float(record.weight_floor),
+                    in_sample=not bool(record.cross_fitted),
+                    backend=result.backend,
+                )
+            )
+    return tuple(tables)
+
+
+#: Why a longitudinal fit's curves have no censored PIT yet.
+LONGITUDINAL_PIT_REFUSAL: Final = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "a censored PIT of a longitudinal fit's node-wise hazards and censoring is not derived "
+    "yet (Part C of X131).",
+    alternative=NO_ALTERNATIVE,
+    roadmap="X131",
+)
+#: Why a fit with no survival curve has no censored PIT.
+NO_CURVE_REFUSAL: Final = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "a censored PIT reads a fitted survival curve, which this fit does not hold.",
+)
+
+
+def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[CensoredPIT, CensoredPIT]:
+    r"""Read the censored PIT of a continuous-time fit's survival and censoring curves.
+
+    Each row spreads unit mass uniformly over an interval of :math:`[0, 1]` read off the
+    fitted curve at its own time: an event row over the all-cause survival curve's jump at its
+    time, :math:`[\hat S(\tilde T), \hat S(\tilde T^-)]`, and a censored row over
+    :math:`[0, \hat S(\tilde T)]` (Haider et al. 2020, App. B.5). The censoring run swaps the
+    roles. Under calibrated curves, and censoring independent of the event times given
+    treatment and covariates, each bin's expected mass is its width, whatever ties or steps
+    the curves have. A row followed past the grid's end is read as censored there. The curves
+    are those the fit used: out of fold on a cross-fitted fit. No model is refitted.
+
+    ``result.diagnostics.nuisance_models().calibration`` holds the readings at the default
+    bin count. A verdict is printed only at that count and only where the registered study
+    ``survival-calibration-continuous`` covers the fit: a ten-fold cross-fitted fit of at least
+    2,000 rows inside its measured covariate count and observed share. Elsewhere each reading
+    prints its p-value with ``passed=None`` and :attr:`CensoredPIT.reason` names the difference;
+    an in-sample fit withholds the test. ``passed=False`` is a rejection at the 5% level;
+    ``passed=True`` only means the test did not reject, and does not certify the curve. A
+    reading with a verdict carries the study's measured size, power and blind spot in
+    :attr:`CensoredPIT.scope_sentence`.
+
+    Parameters
+    ----------
+    result : ContinuousSurvivalResult
+        A continuous-time survival fit.
+    bins : int, default=10
+        The number of equal bins, from 2 to 50.
+
+    Returns
+    -------
+    tuple of CensoredPIT
+        The survival curve's reading, then the censoring curve's.
+
+    Raises
+    ------
+    CapabilityError
+        On a longitudinal or continuous-time longitudinal fit (``IMPLEMENTATION_GAP``,
+        roadmap X131), on any other fit that holds no survival curve, and on a bin count that
+        is not an integer from 2 to 50 (``INVALID_DECLARATION``).
+    """
+    from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
+    from .result import ContinuousSurvivalResult
+
+    family = getattr(result, "assessment_family", None)
+    if family in ("longitudinal", CONTINUOUS_LONGITUDINAL_FAMILY):
+        raise CapabilityError.from_refusal(LONGITUDINAL_PIT_REFUSAL)
+    if not isinstance(result, ContinuousSurvivalResult):
+        raise CapabilityError.from_refusal(NO_CURVE_REFUSAL)
+    if isinstance(bins, bool) or not isinstance(bins, (int, np.integer)) or not 2 <= bins <= 50:
+        raise _invalid(f"bins is an integer from 2 to 50; got {bins!r}")
+    return _readings(result, int(bins))
 
 
 #: ``mechanism=True`` names a second axis a continuous-time fit does not have.

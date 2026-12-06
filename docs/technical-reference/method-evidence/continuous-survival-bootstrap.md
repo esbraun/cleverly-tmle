@@ -45,23 +45,26 @@ it each percentile limit's distance from the estimate, and should fall below the
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause1 @ t=1.12]` | difference in the risk of cause 1 by t = 1.12 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0018 to 0.0011 | 0.9475 | 1.0059 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause1 @ t=2.32]` | difference in the risk of cause 1 by t = 2.32 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0019 to 0.0011 | 0.9475 | 1.0013 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause2 @ t=1.12]` | difference in the risk of cause 2 by t = 1.12 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000841 to 0.0017 | 0.9456 | 1.0021 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause2 @ t=2.32]` | difference in the risk of cause 2 by t = 2.32 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0014 to 0.0015 | 0.9522 | 1.0015 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause1 @ t=1.12]` | risk of cause 1 by t = 1.12 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000672 to 0.0018 | 0.9484 | 0.9898 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause1 @ t=2.32]` | risk of cause 1 by t = 2.32 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000468 to 0.0020 | 0.9422 | 0.9749 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause2 @ t=1.12]` | risk of cause 2 by t = 1.12 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000599 to 0.000912 | 0.9500 | 0.9957 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause2 @ t=2.32]` | risk of cause 2 by t = 2.32 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000662 to 0.0012 | 0.9459 | 0.9935 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause1 @ t=1.12]` | risk of cause 1 by t = 1.12 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000679 to 0.0011 | 0.9456 | 0.9815 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause1 @ t=2.32]` | risk of cause 1 by t = 2.32 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000725 to 0.0014 | 0.9415 | 0.9964 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause2 @ t=1.12]` | risk of cause 2 by t = 1.12 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000477 to 0.0016 | 0.9468 | 0.9791 | pass |
-| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause2 @ t=2.32]` | risk of cause 2 by t = 2.32 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000911 to 0.0015 | 0.9503 | 0.9969 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause1 @ t=1.12]` | difference in the risk of cause 1 by t = 1.12 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0018 to 0.0011 | 0.9475 | 1.0061 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause1 @ t=2.32]` | difference in the risk of cause 1 by t = 2.32 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0019 to 0.0012 | 0.9475 | 1.0010 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause2 @ t=1.12]` | difference in the risk of cause 2 by t = 1.12 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000851 to 0.0017 | 0.9456 | 1.0021 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `ate_regimen[treated vs control, cause2 @ t=2.32]` | difference in the risk of cause 2 by t = 2.32 between treatment and no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.0015 to 0.0014 | 0.9522 | 1.0012 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause1 @ t=1.12]` | risk of cause 1 by t = 1.12 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000668 to 0.0018 | 0.9484 | 0.9899 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause1 @ t=2.32]` | risk of cause 1 by t = 2.32 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000473 to 0.0020 | 0.9422 | 0.9750 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause2 @ t=1.12]` | risk of cause 2 by t = 1.12 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000593 to 0.000917 | 0.9500 | 0.9958 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[control, cause2 @ t=2.32]` | risk of cause 2 by t = 2.32 under no treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000657 to 0.0012 | 0.9459 | 0.9937 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause1 @ t=1.12]` | risk of cause 1 by t = 1.12 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000674 to 0.0011 | 0.9456 | 0.9816 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause1 @ t=2.32]` | risk of cause 1 by t = 2.32 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000712 to 0.0015 | 0.9415 | 0.9960 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause2 @ t=1.12]` | risk of cause 2 by t = 1.12 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000481 to 0.0016 | 0.9469 | 0.9792 | pass |
+| the base continuous-time competing-risks law; the default Cox libraries and treatment learner, fitted in sample, n = 1,000, 500 bootstrap refits per fit | `cif_regimen[treated, cause2 @ t=2.32]` | risk of cause 2 by t = 2.32 under treatment | `cleverly` ContinuousSurvivalTMLE fitted in sample with n_bootstrap=500: the percentile interval of 500 full refits on resamples of the units, every fold of a refit drawn on its resample's distinct units, with the bootstrap standard error (the SD of the refits) | -0.000925 to 0.0014 | 0.9500 | 0.9966 | pass |
 <!-- /generated -->
 
-All 12 gated rows pass on 3,198 fits. Coverage runs from 0.942 to 0.952, the SE ratio from
+All 12 gated rows pass on 3,199 fits. Coverage runs from 0.942 to 0.952, the SE ratio from
 0.975 to 1.006, and the largest standardized bias is 0.028 SD, at the control arm's risk of
-cause 1 at $t = 2.32$. Each interval below is a 99% interval.
+cause 1 at $t = 2.32$. Each interval below is a 99% interval. The readings below come from
+per-fit intervals of the 3,198 fits of the declared run. The fit a targeted rerun later added is
+not in them, and the 32 kept fits it refitted keep the declared run's readings there (see
+[Failed fits](#failed-fits)).
 
 | reading | result |
 | --- | --- |
@@ -97,17 +100,17 @@ cell that X6 (a2) owns.
 
 ### The jump bound in the refits
 
-The [jump bound](../continuous-time-survival.md#the-jump-bound) acted in at least one refit of 572
-of the 3,198 fits, a mean of 0.70 refits per fit of 500, and in no original fit
+The [jump bound](../continuous-time-survival.md#the-jump-bound) acted in at least one refit of 576
+of the 3,199 fits, a mean of 0.75 refits per fit of 500, and in no original fit
 (`targeting-readings.csv`).
 
 ## Failed fits
 
-Two fits of 3,200 were lost, both to the failure rule: replicate 27 had 9 of its 500 refits fail
-and replicate 2,894 had 34, above the 1% at which the fit withholds every bootstrap interval. The
-study records a withheld bootstrap as a lost fit (`failures.csv`). A loss of 2 is inside the
-declared bound of 1%, 32 fits, and every row passes with the lost fits imputed at their worst case
-(`failure-accounting.csv`).
+The declared run lost two fits of 3,200, both to the failure rule: replicate 27 had 9 of its 500
+refits fail and replicate 2,894 had 34, above the 1% at which the fit withholds every bootstrap
+interval. The study records a withheld bootstrap as a lost fit (`failures.csv`). One fit is lost
+now, inside the declared bound of 1%, 32 fits, and every row passes with it imputed at its worst
+case (`failure-accounting.csv`).
 
 Both refusals are the engine's own, on data the resample drew. Refitted on Linux, replicate 27's
 nine failed refits each drew no treated cause-2 event by the first quartile, $t = 0.46$, so that
@@ -115,7 +118,33 @@ risk's influence curve is zero and the engine refuses the refit. Replicate 2,894
 refused because the initial survival of some unit and arm fell below $10^{-250}$ before the last
 target time, the underflow refusal of an extrapolated hazard
 ([the jump bound](../continuous-time-survival.md#the-jump-bound)). Both refits reproduce the
-committed failure counts.
+committed failure counts. The engine has since narrowed that refusal to a unit whose survival at
+the arm it received underflows by its own observed time ([Survivals that
+underflow](../continuous-time-survival.md#survivals-that-underflow)).
+
+Refitted under the narrowed refusal, replicate 2,894 loses no refit of 500, and a targeted rerun
+put its rows in the record (`tests/studies/continuous_survival_underflow_rerun.py`,
+`manifest.json`). A fit the record kept could also have lost up to 5 of its 500 refits to the same
+refusal. The screen of every bootstrap fit
+(`tests/studies/continuous_survival_bootstrap_screen.py`) found 32 such fits, each with 1 to 5 such
+refits, and the rerun refits them with every refit and replaces their rows, so the record's
+accounting covers every fit the change moved. None of the 33 refitted fits lost a refit, and no
+verdict moved.
+
+The calibration, early-time and paired tables read per-fit intervals that the committed rows do not
+hold, so for those 32 fits they keep the declared run's readings, and the added fit is not in them;
+none of the three carries a verdict.
+
+In `targeting-readings.csv` a kept fit keeps its run time. Its jump-bound counts are corrected by
+the bounded refits among those it had lost (the rerun record's `bootstrap_readings` mode is
+`corrected`). The correction assumes that the fit's other refits are unchanged, which nothing
+committed can show; the rerun checked only that no corrected count fell below zero and that
+replicate 2,894 here and replicate 543 of the cross-fitted study count as many bounded refits as
+the earlier rerun did.
+
+Records fit before the held-pair retry fix (#996) may contain rare stalled bootstrap refits. Slice
+checks found none in about 2,500 refits per bootstrap study, and the inherited fits are not claimed
+to match the current code exactly.
 
 The run's driver exited on a red accounting row, which named no reading. Its gate on the
 calibration rule was removed before the run (#744), and the study's failure-accounting hook went
@@ -162,8 +191,8 @@ from the committed results and checked at the precision printed.
 | `independent_tests_total` | 12 | truth tests reported |
 | `property_cells_total` | 0 | repeated-sampling property cells, none declared |
 | `property_cells_passed` | 0 | of those, passing |
-| `subject_failures` | 2 | primary fits lost to a recordable data failure |
-| `max_standardized_bias` | 0.0280 | largest primary standardized bias |
+| `subject_failures` | 1 | primary fits lost to a recordable data failure |
+| `max_standardized_bias` | 0.0278 | largest primary standardized bias |
 | `min_coverage` | 0.9415 | lowest primary coverage |
 | `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
 | `margin:alpha` | 0.0500 | test size |

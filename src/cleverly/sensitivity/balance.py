@@ -3,13 +3,17 @@
 The standardized mean difference (SMD) of a covariate is the difference between its mean in
 one treatment group and in the other, divided by a standard deviation. Inverse-propensity
 weighting aims to make the groups alike on every covariate, so an SMD that stays large after
-weighting says the treatment model missed something about that covariate. This is a
-description of the data and the fitted weights, not an estimate: it carries no interval.
+weighting says the treatment model missed something about that covariate. On a point TMLE
+fit with an out-of-fold or declared treatment mechanism, each weighted difference is also
+tested against the null that the score is the treatment's probability given the covariates,
+with a null band and a p-value (roadmap X132, :mod:`cleverly.sensitivity._balance_bands`).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import numpy as np
@@ -18,6 +22,18 @@ from .._refusal import RefusalReason
 from .._trial_family import refuse_augmented_trial
 from .._typing import FloatArray
 from ..exceptions import CapabilityError, DataError
+from ..utils.random import resolve_assessment_seed
+from ._balance_bands import (
+    BalanceLayout,
+    Bands,
+    Contrast,
+    check_draws,
+    compute_bands,
+    layout,
+    level_text,
+    resolution,
+    smd,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -65,6 +81,16 @@ class BalanceRow:
         The standardized mean difference before weighting.
     smd_weighted : float
         The standardized mean difference after weighting.
+    smd_weighted_se : float, default=nan
+        The scale of the null band: the standard error of the weighted difference when the
+        score is the treatment's probability, with the within-cluster cross-products on a
+        clustered fit. ``nan`` where no band is computed.
+    smd_null_low : float, default=nan
+        The lower end of the null band: a weighted difference below it is a finding.
+    smd_null_high : float, default=nan
+        The upper end of the null band: a weighted difference above it is a finding.
+    smd_weighted_p : float, default=nan
+        The p-value of the weighted difference against that null.
     """
 
     contrast: str
@@ -76,6 +102,10 @@ class BalanceRow:
     spread: float
     smd_unweighted: float
     smd_weighted: float
+    smd_weighted_se: float = float("nan")
+    smd_null_low: float = float("nan")
+    smd_null_high: float = float("nan")
+    smd_weighted_p: float = float("nan")
 
 
 @dataclass(frozen=True)
@@ -113,10 +143,40 @@ class CovariateBalance:
         Whether the fit's weights read declared treatment probabilities
         (``treatment_probabilities=``) and no treatment model was fitted. A fit with
         ``mechanism_law="sample"`` fits a treatment model, so it is not declared here.
+    representer : bool
+        Whether the weights are a direct ``riesz_tmle`` fit's learned representer: each unit
+        counts as the representer of its own arm's mean, the balancing form of Chernozhukov,
+        Newey and Singh (2022, (3.9)), and no treatment model was fitted.
     n_arms : int
         The treatment's arms.
     threshold : float
         The size an absolute difference is held against.
+    band_level : str or None, default=None
+        The level of each null band, ``1 - 0.05 / family_size`` (such as ``"99.2%"``), or
+        ``None`` when no band is computed.
+    family_size : int, default=0
+        The rows in the Bonferroni family: those with a finite weighted difference, spread
+        and null scale, declared functions included.
+    band_note : str or None, default=None
+        Why the bands are empty or what they account for: the reason a fit carries no band,
+        the rows left out of the family, the clip, and the large-call reference.
+    functions : tuple of str, default=()
+        The names of the declared balance functions, whose rows follow the covariates'.
+    draws : int or None, default=None
+        The treatment redraws of the reference, or ``None`` when no redraws ran.
+    resolution : float or None, default=None
+        The p-value's resolution ``1 / (draws + 1)`` under redraws.
+    seed : int or None, default=None
+        The seed of the redraws; passing it back as ``random_state=`` replays the bands.
+    reference : {"randomization", "normal_clustered", "normal_large"} or None, default=None
+        The null law of the bands: treatment redraws from the score, the normal reference
+        with the within-cluster cross-products on a clustered fit, or the normal reference
+        of a call above the work cap for redraws. ``None`` when no band is computed.
+
+    Attributes
+    ----------
+    findings : tuple of BalanceRow
+    passed : bool or None
     """
 
     rows: tuple[BalanceRow, ...]
@@ -129,8 +189,27 @@ class CovariateBalance:
     estimand: BalanceEstimand = "ate"
     cross_fitted: bool = False
     declared: bool = False
+    representer: bool = False
     n_arms: int = 2
     threshold: float = DEFAULT_THRESHOLD
+    band_level: str | None = None
+    family_size: int = 0
+    band_note: str | None = None
+    functions: tuple[str, ...] = ()
+    draws: int | None = None
+    resolution: float | None = None
+    seed: int | None = None
+    reference: Literal["randomization", "normal_clustered", "normal_large"] | None = None
+
+    @property
+    def findings(self) -> tuple[BalanceRow, ...]:
+        """The rows whose weighted difference lies outside its null band (``p < 0.05 / m``)."""
+        return tuple(row for row in self.rows if _is_finding(self, row))
+
+    @property
+    def passed(self) -> bool | None:
+        """``False`` when a row is a finding, ``None`` otherwise: no table shows balance."""
+        return False if self.findings else None
 
     def to_frame(self, backend: str | None = None) -> Any:
         """Return one row per contrast and covariate.
@@ -145,7 +224,9 @@ class CovariateBalance:
         -------
         dataframe
             The columns ``contrast``, ``covariate``, the four group means, ``spread``,
-            ``smd_unweighted`` and ``smd_weighted``.
+            ``smd_unweighted``, ``smd_weighted``, ``smd_weighted_se``, ``smd_null_low``,
+            ``smd_null_high`` and ``smd_weighted_p``; the last four are missing where no band
+            is computed.
         """
         from ..utils.frames import frame_from_dict
 
@@ -159,6 +240,10 @@ class CovariateBalance:
             "spread",
             "smd_unweighted",
             "smd_weighted",
+            "smd_weighted_se",
+            "smd_null_low",
+            "smd_null_high",
+            "smd_weighted_p",
         )
         return frame_from_dict(
             {name: [getattr(row, name) for row in self.rows] for name in names}, backend=backend
@@ -257,8 +342,19 @@ class CovariateBalance:
                 ("estimand", self.estimand),
                 ("covariates", len({row.covariate for row in self.rows})),
                 ("contrasts", len(self.contrasts)),
+                ("findings", len(self.findings) if self.reference else "no band"),
             ),
         )
+
+
+def _is_finding(balance: CovariateBalance, row: BalanceRow) -> bool:
+    """Whether a row lies strictly outside its null band; the bands agree with ``p < 0.05/m``."""
+    if balance.reference is None:
+        return False
+    low, high, value = row.smd_null_low, row.smd_null_high, row.smd_weighted
+    if not (math.isfinite(value) and not math.isnan(low) and not math.isnan(high)):
+        return False
+    return value < low or value > high
 
 
 def _weighted_moments(values: FloatArray, weights: FloatArray) -> tuple[float, float]:
@@ -300,6 +396,109 @@ def _covariate_columns(data: Any) -> tuple[list[str], FloatArray]:
         names.append(f"{encoding.column} = {encoding.dropped_level}")
         columns.append(1.0 - np.sum([columns[index] for index in kept], axis=0))
     return names, np.column_stack(columns) if columns else np.empty((data.n, 0))
+
+
+def _representer_balance(
+    result: TMLEResult,
+    threshold: float,
+    declared: tuple[list[str], FloatArray] | None = None,
+) -> CovariateBalance:
+    """The balance of a direct ``riesz_tmle`` fit under its learned representer (plan 6.2).
+
+    The representer of arm ``a``'s mean satisfies ``E[alpha_a(X) b(W)] = E[b(W)]`` for every
+    ``b``: weighted by it, arm ``a``'s units have the population's covariate means
+    (Chernozhukov, Newey and Singh 2022, (3.9)). Each unit counts as the representer of its
+    own arm, read from the first draw's stored stage records, which is the inverse
+    probability weight of the shipped balance where the representer is analytic. The
+    engine refuses the ATT and the ATC (R-G1), so only the ATE balance reaches here. The
+    bands are not built: the fit has no treatment mechanism to draw treatments from, and the
+    table carries the redirect of
+    :func:`~cleverly.validation._weight_refusals.weight_tools_refusal`.
+    """
+    from ..validation._weight_refusals import weight_tools_refusal
+
+    data = result.data
+    stages = result.stacks[0]  # type: ignore[attr-defined]
+    treatment = np.asarray(data.treatment, dtype=float)
+    recorded = np.isfinite(treatment)
+    held = treatment[recorded]
+    representer = {float(stage.level): np.asarray(stage.alpha, dtype=float) for stage in stages}
+    arms = tuple(sorted(representer))
+    own = np.zeros(held.shape[0])
+    for arm in arms:
+        mask = held == arm
+        own[mask] = representer[arm][recorded][mask]
+    base = np.asarray(data.weights, dtype=float)[recorded]
+    weighted_by = base * own
+    reference = float(getattr(result.config, "reference_arm", arms[0]))
+    if reference not in arms:
+        reference = arms[0]
+    if declared is None:
+        declared = ([], np.empty((data.n, 0)))
+    names, matrix = _table_columns(data, declared)
+    matrix = matrix[recorded]
+    name = str(data.treatment_name)
+
+    def words(code: float) -> str:
+        return f"{name} = {data.arm_label(code)}"
+
+    refusal = weight_tools_refusal(result, "the balance tests")
+    others = [arm for arm in arms if arm != reference]
+    if len(arms) == 2:
+        comparisons = [
+            (f"{words(others[0])} vs {words(reference)}", held == others[0], held == reference)
+        ]
+    else:
+        comparisons = [(f"{words(arm)} vs the rest", held == arm, held != arm) for arm in arms]
+    variance = np.mean(
+        [
+            [
+                _weighted_moments(matrix[held == arm, index], base[held == arm])[1]
+                for index in range(len(names))
+            ]
+            for arm in arms
+        ],
+        axis=0,
+    )
+    rows: list[BalanceRow] = []
+    for contrast, inside, outside in comparisons:
+        for index, covariate in enumerate(names):
+            column = matrix[:, index]
+            raw = [_weighted_moments(column[mask], base[mask]) for mask in (inside, outside)]
+            weighted = [
+                _weighted_moments(column[mask], weighted_by[mask]) for mask in (inside, outside)
+            ]
+            value = float(variance[index])
+            spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
+            rows.append(
+                BalanceRow(
+                    contrast=contrast,
+                    covariate=covariate,
+                    mean_group=raw[0][0],
+                    mean_rest=raw[1][0],
+                    mean_group_weighted=weighted[0][0],
+                    mean_rest_weighted=weighted[1][0],
+                    spread=spread,
+                    smd_unweighted=(raw[0][0] - raw[1][0]) / spread,
+                    smd_weighted=(weighted[0][0] - weighted[1][0]) / spread,
+                )
+            )
+    return CovariateBalance(
+        rows=tuple(rows),
+        treatment=name,
+        contrasts=tuple(item[0] for item in comparisons),
+        n=int(recorded.sum()),
+        n_repeats=len(result.repeats),
+        limits=None,
+        weighted_data=bool(np.ptp(base) > 0.0),
+        estimand="ate",
+        cross_fitted=True,
+        representer=True,
+        n_arms=len(arms),
+        threshold=threshold,
+        band_note=None if refusal is None else _no_band(refusal.message()),
+        functions=tuple(declared[0]),
+    )
 
 
 def _reported_groups(result: TMLEResult) -> set[str]:
@@ -346,6 +545,9 @@ def covariate_balance(
     *,
     estimand: None = None,
     threshold: float = DEFAULT_THRESHOLD,
+    functions: None = None,
+    draws: None = None,
+    random_state: None = None,
 ) -> BalanceOverTime: ...
 
 
@@ -355,6 +557,9 @@ def covariate_balance(
     *,
     estimand: BalanceEstimand | None = None,
     threshold: float = DEFAULT_THRESHOLD,
+    functions: Mapping[str, Callable[[Any], Any]] | None = None,
+    draws: int | None = None,
+    random_state: int | None = None,
 ) -> CovariateBalance: ...
 
 
@@ -363,6 +568,9 @@ def covariate_balance(
     *,
     estimand: BalanceEstimand | None = None,
     threshold: float = DEFAULT_THRESHOLD,
+    functions: Mapping[str, Callable[[Any], Any]] | None = None,
+    draws: int | None = None,
+    random_state: int | None = None,
 ) -> CovariateBalance | BalanceOverTime:
     """Compute each covariate's standardized mean difference, before and after weighting.
 
@@ -394,9 +602,43 @@ def covariate_balance(
     The propensities are the first cross-fitting repeat's out-of-fold predictions, or the
     in-sample predictions of a fit that was not cross-fitted. A fit whose data declare the
     treatment probabilities (``treatment_probabilities=``) fits no treatment model, and its
-    weights read the declared probabilities. The result is descriptive: it
-    has no interval or test, and a small difference on the covariates listed does not show
-    balance on covariates that were not.
+    weights read the declared probabilities. A direct ``riesz_tmle`` fit fits no treatment
+    model: each unit counts as the data's weight times its own arm's out-of-fold learned
+    Riesz representer, which equals the inverse probability weight where the representer is
+    analytic, and only the ATE is reported. A small difference on the covariates listed does
+    not show balance on covariates that were not.
+
+    **Null bands.** On a point TMLE fit whose treatment mechanism is out of fold or declared,
+    each weighted difference is tested against the null that the score is the treatment's
+    probability given the covariates, so that every unit's treatment is a draw from its
+    score. The reference is the difference's law under that null: ``draws`` redraws of every
+    unit's treatment from the unclipped score, each with the clipped weights, the group
+    means and the spread recomputed. The p-value is
+    ``min(1, 2 min(1 + k_hi, 1 + k_lo) / (B + 1))`` with ``k_hi`` and ``k_lo`` the draws at or
+    above and at or below the observed difference, and a row is a finding when it is below
+    ``0.05 / m`` over the ``m`` rows with a finite difference and scale. The null band
+    (``smd_null_low`` to ``smd_null_high``) is the range of draws that agrees with that rule:
+    a difference strictly outside it is a finding. The band is not centred on 0, because the
+    clip and the ratio of the group means shift it, and it is not a confidence interval for
+    the difference.
+
+    For a declared mechanism the observed treatments are exchangeable with the redraws, so
+    the p-value is exact at any ``draws``. On an out-of-fold learned score the fitted scores
+    are held fixed, which a learned score is not: a learner nearly balances the functions it
+    fits as terms, so the test is conservative on those and informative mainly on other
+    functions; declare them with ``functions=``. A flexible learner's out-of-fold weights
+    can fail the bands on most fits of a law it could represent, which describes those
+    weights, not the law or the learner's quality.
+
+    A call costs about ``6 B n m`` multiply-adds; ``B`` defaults to ``max(2000, 800 m)``,
+    reduced to keep the work within a fixed count (about 30 seconds) but to no fewer than
+    ``200 m``. Below that, and on every clustered fit, the band is normal: centred at the
+    plug-in null mean (the difference with each arm indicator replaced by its score, which is
+    0 without a clip) with the null-form standard error ``smd_weighted_se``, plus the
+    within-cluster cross-products on a clustered fit. Bands are empty, with the reason in
+    ``band_note``, on a non-TMLE fit, an in-sample fitted mechanism, a collaborative C-TMLE
+    working mechanism, a direct ``riesz_tmle`` fit, a mechanism whose rows do not sum to one,
+    and a fit with fewer than 40 clusters.
 
     A fit over time (a longitudinal TMLE or SDR fit, a discrete-time survival fit, or a
     continuous-time survival fit) returns a :class:`BalanceOverTime` instead, following
@@ -407,7 +649,10 @@ def covariate_balance(
     it) and treats leaving the study as one more treatment. A continuous-time survival fit
     has one treatment, so it reports the baseline comparison and, at each target time, the
     units whose status is known. Each row's differences are averaged over the strata of
-    earlier treatments, each counting by its size.
+    earlier treatments, each counting by its size. On a fit with out-of-fold or declared factors,
+    each per-stratum confounding and censoring row carries a null band built the same way, with
+    the exposure's labels redrawn at its own node from their fitted law given the history; feedback
+    rows and the averages carry none (roadmap X132, Part B).
 
     Parameters
     ----------
@@ -420,6 +665,20 @@ def covariate_balance(
         time takes none.
     threshold : float, default=0.1
         The absolute difference the summary and the plot hold each covariate against.
+    functions : mapping of str to callable, or None, default=None
+        Declared balance functions, each a row in every contrast after the covariates. Each
+        callable takes the covariate frame, in the backend of the fit's data (numeric
+        covariates under their names, each categorical covariate as one column of its
+        levels, every row of the data), and returns one finite value per row; it is
+        standardized by its own spread. A point-treatment fit only.
+    draws : int or None, default=None
+        The treatment redraws of the reference. ``None`` chooses them as above; a count forces
+        redraws past the work cap; ``0`` gives the differences with no band. A positive count
+        needs a fit without clusters.
+    random_state : int or None, default=None
+        The seed of the redraws. ``None`` uses the fit's seed, or fresh entropy on an
+        unseeded fit; the seed used is recorded in ``seed``, and passing it back replays the
+        bands.
 
     Returns
     -------
@@ -433,18 +692,23 @@ def covariate_balance(
     CapabilityError
         When the fit estimated no treatment mechanism, reports no estimand weighted by
         the probability of each unit's own arm, is a sequential g-computation fit, which has
-        no weights, or is a fit over time that kept no data.
+        no weights, is a fit over time that kept no data, or is a direct ``riesz_tmle``
+        regimen fit, whose balance under its learned representer is not built.
     DataError
         When the treatment, or a treatment node of a fit over time, is continuous, which has
         no groups to compare, or the fit reports no estimate of ``estimand``.
     ValueError
-        When ``threshold`` is not positive, ``estimand`` is not one of the three, or
-        ``estimand`` is given for a fit over time.
+        When ``threshold`` is not positive, ``estimand`` is not one of the three,
+        ``estimand`` or ``functions`` is given for a fit over time, ``draws`` is negative,
+        positive below ``40 m`` or positive on a clustered fit, or a declared function reads a
+        column the frame does not have, returns the wrong number of values or a value that is
+        not finite.
 
     See Also
     --------
     cleverly.sensitivity.positivity_report : Overlap of the same propensities, as numbers.
     cleverly.plotting.overlap : The propensities' distribution, as a figure.
+    cleverly.plotting.balance : The differences and their null bands, as a figure.
 
     Examples
     --------
@@ -509,10 +773,20 @@ def covariate_balance(
                 "estimand= chooses the point-treatment weights (ate, att, atc); a fit over time "
                 "is weighted by its treatment and censoring models at each node, so leave it out."
             )
+        if functions is not None:
+            raise ValueError(
+                "functions= declares balance functions of a point-treatment fit's covariate "
+                "frame; a fit over time compares the covariates recorded up to each node, so "
+                "leave it out."
+            )
+        draws = check_draws(draws)
         if not float(threshold) > 0.0:
             raise ValueError(f"threshold must be positive; got {threshold!r}")
-        return balance_over_time(result, threshold=float(threshold))
-    if not result.nuisance.fits_treatment:
+        return balance_over_time(
+            result, threshold=float(threshold), draws=draws, random_state=random_state
+        )
+    direct = getattr(result.nuisance, "riesz", None) is not None
+    if not direct and not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     data = result.data
     if data.is_continuous_treatment:
@@ -520,20 +794,29 @@ def covariate_balance(
             f"{data.treatment_name} is continuous, so there are no treatment groups to "
             "compare and the balance has no rows to fill.",
             reason=RefusalReason.DIFFERENT_ESTIMAND,
-            alternative="Check the density ratio of the shift with diagnostics.support().",
+            alternative=(
+                "Read the representer weights with plotting.weights(result) and "
+                "diagnostics.nuisance_models().representer_frame(): a direct Riesz fit has "
+                "no density ratio to check."
+                if direct
+                else "Check the density ratio of the shift with diagnostics.support()."
+            ),
         )
     if not float(threshold) > 0.0:
         raise ValueError(f"threshold must be positive; got {threshold!r}")
     chosen = _choose_estimand(result, estimand)
+    draws = check_draws(draws)
+    declared = _declared_columns(data, functions)
+    if direct:
+        # The engine refuses the ATT and the ATC, so the reported groups leave the ATE only.
+        return _representer_balance(result, float(threshold), declared)
     propensity = result.repeats[0].nuisance.propensity
     config = result.config
     bounds = getattr(config, "g_bounds" if chosen == "ate" else "g_bounds_conditional", None)
     limits = None if bounds is None else (float(bounds[0]), float(bounds[1]))
-    values = (
-        np.asarray(propensity.values, dtype=float)
-        if limits is None
-        else np.asarray(propensity.truncate(limits).values, dtype=float)
-    )
+    raw = np.asarray(propensity.values, dtype=float)
+    truncation = None if limits is None else propensity.truncate(limits)
+    values = raw if truncation is None else np.asarray(truncation.values, dtype=float)
     treatment = np.asarray(data.treatment, dtype=float)
     recorded = np.isfinite(treatment)
     held = treatment[recorded]
@@ -542,78 +825,78 @@ def covariate_balance(
     reference = float(getattr(config, "reference_arm", arms[0]))
     if reference not in arms:
         reference = arms[0]
-
-    def probability_of(arm: float) -> FloatArray:
-        return probabilities[:, propensity.column_for(arm)]
-
-    # The probability of each recorded unit's own arm.
-    own = np.empty(held.shape[0])
-    for arm in arms:
-        mask = held == arm
-        own[mask] = probability_of(arm)[mask]
+    column = {arm: propensity.column_for(arm) for arm in arms}
     base = np.asarray(data.weights, dtype=float)[recorded]
-    names, matrix = _covariate_columns(data)
+    names, matrix = _table_columns(data, declared)
     matrix = matrix[recorded]
     name = str(data.treatment_name)
 
     def words(code: float) -> str:
         return f"{name} = {data.arm_label(code)}"
 
-    # One comparison: the units of the first group, of the second, their weights after the
-    # propensity weighting, and the arms whose variances make the spread.
-    comparisons: list[tuple[str, Any, Any, FloatArray, tuple[float, ...]]] = []
+    every = tuple(range(len(arms)))
+    # One comparison per contrast, by the propensity's column of each arm.
+    comparisons: list[tuple[str, Contrast]] = []
     others = [arm for arm in arms if arm != reference]
     if chosen == "ate":
-        inverse = base / own
         if len(arms) == 2:
             (other,) = others
             comparisons.append(
                 (
                     f"{words(other)} vs {words(reference)}",
-                    held == other,
-                    held == reference,
-                    inverse,
-                    arms,
+                    Contrast(column[other], (column[reference],), None, every),
                 )
             )
         else:
             comparisons.extend(
-                (f"{words(arm)} vs the rest", held == arm, held != arm, inverse, arms)
+                (
+                    f"{words(arm)} vs the rest",
+                    Contrast(column[arm], tuple(j for j in every if j != column[arm]), None, every),
+                )
                 for arm in arms
             )
     else:
         for arm in others:
-            focal = arm if chosen == "att" else reference
-            # The focal arm's units keep their weight; every other unit counts as the odds
-            # of the focal arm against its own.
-            tilted = base * probability_of(focal) / own
-            tilted = np.where(held == focal, base, tilted)
+            # The focal arm's units keep their weight; every other unit counts as the odds of
+            # the focal arm against its own.
+            focal = column[arm if chosen == "att" else reference]
             comparisons.append(
                 (
                     f"{words(arm)} vs {words(reference)}",
-                    held == arm,
-                    held == reference,
-                    tilted,
-                    (focal,),
+                    Contrast(column[arm], (column[reference],), focal, (focal,)),
                 )
             )
+    observed_arm = propensity.columns_for(held).astype(np.int8 if len(arms) < 127 else np.int16)
+    lay = layout(raw[recorded], probabilities, base, matrix, tuple(c for _, c in comparisons))
+    weighted_smd = smd(lay, observed_arm)[0]
+    own = probabilities[np.arange(held.shape[0]), observed_arm]
     variances = {
-        arm: np.asarray(
+        j: np.asarray(
             [
-                _weighted_moments(matrix[held == arm, index], base[held == arm])[1]
+                _weighted_moments(matrix[observed_arm == j, index], base[observed_arm == j])[1]
                 for index in range(len(names))
             ]
         )
-        for arm in arms
+        for j in every
     }
     rows: list[BalanceRow] = []
-    for contrast, inside, outside, weighted_by, spread_arms in comparisons:
-        variance = np.mean([variances[arm] for arm in spread_arms], axis=0)
+    for position, (contrast, spec) in enumerate(comparisons):
+        inside = observed_arm == spec.group
+        outside = np.isin(observed_arm, spec.rest)
+        if spec.focal is None:
+            weighted_by = base / own
+        else:
+            weighted_by = np.where(
+                observed_arm == spec.focal, base, base * probabilities[:, spec.focal] / own
+            )
+        variance = np.mean([variances[j] for j in spec.spread], axis=0)
         for index, covariate in enumerate(names):
-            column = matrix[:, index]
-            raw = [_weighted_moments(column[mask], base[mask]) for mask in (inside, outside)]
+            values_of = matrix[:, index]
+            unweighted = [
+                _weighted_moments(values_of[mask], base[mask]) for mask in (inside, outside)
+            ]
             weighted = [
-                _weighted_moments(column[mask], weighted_by[mask]) for mask in (inside, outside)
+                _weighted_moments(values_of[mask], weighted_by[mask]) for mask in (inside, outside)
             ]
             value = float(variance[index])
             spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
@@ -621,16 +904,17 @@ def covariate_balance(
                 BalanceRow(
                     contrast=contrast,
                     covariate=covariate,
-                    mean_group=raw[0][0],
-                    mean_rest=raw[1][0],
+                    mean_group=unweighted[0][0],
+                    mean_rest=unweighted[1][0],
                     mean_group_weighted=weighted[0][0],
                     mean_rest_weighted=weighted[1][0],
                     spread=spread,
-                    smd_unweighted=(raw[0][0] - raw[1][0]) / spread,
-                    smd_weighted=(weighted[0][0] - weighted[1][0]) / spread,
+                    smd_unweighted=(unweighted[0][0] - unweighted[1][0]) / spread,
+                    smd_weighted=float(weighted_smd[position * len(names) + index]),
                 )
             )
-    return CovariateBalance(
+    declared_mechanism = getattr(config, "treatment_mechanism", None) == "known"
+    table = CovariateBalance(
         rows=tuple(rows),
         treatment=name,
         contrasts=tuple(item[0] for item in comparisons),
@@ -640,10 +924,283 @@ def covariate_balance(
         weighted_data=bool(np.ptp(base) > 0.0),
         estimand=chosen,
         cross_fitted=bool(getattr(config, "cross_fit", False)),
-        declared=getattr(config, "treatment_mechanism", None) == "known",
+        declared=declared_mechanism,
         n_arms=len(arms),
         threshold=float(threshold),
+        functions=tuple(declared[0]),
     )
+    cluster = None if data.cluster is None else np.asarray(data.cluster)[recorded]
+    omission = _band_omission(result, propensity, lay, cluster, draws)
+    if omission is not None:
+        return replace(table, band_note=_no_band(omission))
+    bands = compute_bands(
+        lay,
+        observed_arm,
+        weighted_smd,
+        cluster=cluster,
+        draws=draws,
+        seed_of=lambda: resolve_assessment_seed(result, random_state),
+    )
+    clipped = (
+        0.0
+        if truncation is None or declared_mechanism
+        else float(np.mean(truncation.units[recorded]))
+    )
+    return _with_bands(table, bands, limits, clipped)
+
+
+def _no_band(reason: str) -> str:
+    """The note of a table without bands."""
+    text = reason.strip().rstrip(".")
+    return f"No null band is computed: {text[:1].lower()}{text[1:]}."
+
+
+#: Why a drawn score cannot be used: it is not a distribution over the arms.
+NOT_ON_SIMPLEX: str = (
+    "the treatment mechanism's rows do not sum to one, so treatments cannot be drawn from it"
+)
+
+#: Added to the selected-mechanism reason on a collaborative C-TMLE working mechanism.
+WORKING_MECHANISM: str = "the working mechanism is not meant to balance the covariates it left out"
+
+#: Why a table carries only its differences.
+NO_DRAWS: str = "draws=0 asks for the differences alone"
+
+
+def _band_omission(
+    result: Any,
+    propensity: Any,
+    lay: BalanceLayout,
+    cluster: Any,
+    draws: int | None,
+) -> str | None:
+    """Why a point fit's table carries no band, or ``None`` when it does (X132 plan sec. 2.7)."""
+    from ..validation._weight_calibration import (
+        IW_FEW_CLUSTERS,
+        IW_IN_SAMPLE,
+        IW_MIN_CLUSTERS,
+        IW_SELECTED,
+    )
+    from ..validation._weight_refusals import weight_tools_refusal
+
+    refusal = weight_tools_refusal(result, "the balance tests")
+    if refusal is not None:
+        return refusal.message()
+    if _collaborative_working(result):
+        return f"{IW_SELECTED}, and {WORKING_MECHANISM}"
+    declared = getattr(result.config, "treatment_mechanism", None) == "known"
+    if not declared and result.repeats[0].nuisance.folds.is_single:
+        return IW_IN_SAMPLE
+    if not bool(getattr(propensity, "simplex", True)) or not lay.on_simplex():
+        return NOT_ON_SIMPLEX
+    if cluster is not None and np.unique(cluster).size < IW_MIN_CLUSTERS:
+        return IW_FEW_CLUSTERS
+    if draws == 0:
+        return NO_DRAWS
+    return None
+
+
+def _collaborative_working(result: Any) -> bool:
+    """Whether the propensity is a collaborative C-TMLE working mechanism (not C-TMLE0's)."""
+    from ..estimators.ctmle import CTMLEDerivativeFit
+
+    selection = getattr(result, "ctmle_selection", None)
+    collaborative = getattr(result, "fitted_method", None) == "collaborative_tmle" or (
+        selection is not None
+    )
+    return collaborative and not isinstance(selection, CTMLEDerivativeFit)
+
+
+def _with_bands(
+    table: CovariateBalance, bands: Bands, limits: tuple[float, float] | None, clipped: float
+) -> CovariateBalance:
+    """The table with its band columns, family, reference and note."""
+    rows = tuple(
+        replace(
+            row,
+            smd_weighted_se=float(bands.se[index]),
+            smd_null_low=float(bands.low[index]),
+            smd_null_high=float(bands.high[index]),
+            smd_weighted_p=float(bands.p[index]),
+        )
+        for index, row in enumerate(table.rows)
+    )
+    label = [f"{row.covariate} ({row.contrast})" for row in table.rows]
+    multiple = len(table.contrasts) > 1
+
+    def named(indices: tuple[int, ...]) -> str:
+        return ", ".join(label[i] if multiple else table.rows[i].covariate for i in indices)
+
+    sentences = []
+    if bands.not_finite:
+        sentences.append(
+            f"{named(bands.not_finite)}: no finite difference after weighting, so left out of "
+            "the family."
+        )
+    psd = set(bands.not_psd)
+    scale = tuple(i for i in bands.left_out if i not in psd)
+    if scale:
+        sentences.append(f"{named(scale)}: no null scale, so left out of the family.")
+    if bands.not_psd:
+        from ..validation._weight_calibration import IW_NOT_PSD
+
+        sentences.append(f"{named(bands.not_psd)}: {IW_NOT_PSD}, so no band.")
+    if bands.reference == "normal_large":
+        sentences.append(
+            "This call is above the work cap for redraws, so the band uses the normal "
+            "reference; pass draws= to force redraws (about "
+            f"{_seconds_text(bands.forced_seconds)})."
+        )
+    if bands.reference is not None and clipped > 0.0 and limits is not None:
+        sentences.append(
+            f"The weights are clipped to [{limits[0]:.3g}, {limits[1]:.3g}] for "
+            f"{_percent_text(clipped)} of rows; the band is for the clipped SMD and already "
+            "accounts for the clip."
+        )
+    return replace(
+        table,
+        rows=rows,
+        band_level=None if bands.reference is None else level_text(bands.family),
+        family_size=bands.family,
+        band_note=" ".join(sentences) or None,
+        draws=bands.draws,
+        resolution=resolution(bands.draws),
+        seed=bands.seed,
+        reference=bands.reference,
+    )
+
+
+def _seconds_text(seconds: float | None) -> str:
+    value = float(seconds or 0.0)
+    if value < 120:
+        return f"{max(1, round(value))} s"
+    return f"{round(value / 60)} min"
+
+
+def _percent_text(share: float) -> str:
+    percent = 100.0 * share
+    return f"{percent:.2g}%" if percent < 10 else f"{percent:.0f}%"
+
+
+def _covariate_frame(data: Any) -> tuple[Any, frozenset[str]]:
+    """The covariate frame a declared function reads, and the categoricals it cannot rebuild.
+
+    Numeric covariates keep their retained names; each categorical covariate is one column of
+    level labels, rebuilt from its indicators and its dropped level. A categorical that lost
+    an indicator at construction (a constant or duplicated column) cannot be rebuilt, because
+    its rows would read as the dropped level, so it is left out and named.
+    """
+    from ..utils.frames import frame_from_dict
+
+    names = list(data.covariate_names)
+    position = {name: index for index, name in enumerate(names)}
+    covariates = np.asarray(data.covariates, dtype=float)
+    generated: dict[str, Any] = {}
+    for encoding in data.encodings:
+        for column in encoding.generated:
+            generated[column] = encoding
+    payload: dict[str, Any] = {}
+    unbuildable: set[str] = set()
+    for name in names:
+        encoding = generated.get(name)
+        if encoding is None:
+            payload[name] = covariates[:, position[name]]
+            continue
+        if encoding.column in payload or encoding.column in unbuildable:
+            continue
+        if any(column not in position for column in encoding.generated):
+            unbuildable.add(str(encoding.column))
+            continue
+        levels = [level for level in encoding.levels if level != encoding.dropped_level]
+        labels = [encoding.dropped_level] * data.n
+        for column, level in zip(encoding.generated, levels, strict=True):
+            for row in np.flatnonzero(covariates[:, position[column]] == 1.0):
+                labels[row] = level
+        payload[str(encoding.column)] = labels
+    return frame_from_dict(payload, backend=data.backend), frozenset(unbuildable)
+
+
+def _missing_column(error: Exception) -> bool:
+    return isinstance(error, KeyError) or type(error).__name__ == "ColumnNotFoundError"
+
+
+def _declared_columns(
+    data: Any, functions: Mapping[str, Callable[[Any], Any]] | None
+) -> tuple[list[str], FloatArray]:
+    """The declared balance functions' names and values over every row of the data."""
+    if functions is None:
+        return [], np.empty((data.n, 0))
+    if not isinstance(functions, Mapping):
+        raise ValueError(
+            "functions must map each function's name to a callable of the covariate frame; "
+            f"got {type(functions).__name__}"
+        )
+    frame, unbuildable = _covariate_frame(data)
+    taken = set(_covariate_columns(data)[0])
+    names: list[str] = []
+    columns: list[FloatArray] = []
+    for name, function in functions.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"each function needs a non-empty name; got {name!r}")
+        if name in taken or name in names:
+            raise ValueError(f"functions[{name!r}] has the name of another row of the table")
+        if not callable(function):
+            raise ValueError(f"functions[{name!r}] must be a callable of the covariate frame")
+        try:
+            value = function(frame)
+        except Exception as error:
+            if not _missing_column(error):
+                raise
+            raise ValueError(_missing_text(name, error, data, unbuildable)) from error
+        try:
+            array = np.asarray(value, dtype=float).reshape(-1)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"functions[{name!r}] must return one number per row; got {type(value).__name__}"
+            ) from error
+        if array.shape[0] != data.n:
+            raise ValueError(
+                f"functions[{name!r}] returned {array.shape[0]} values for the data's "
+                f"{data.n} rows; it must return one per row."
+            )
+        if not bool(np.all(np.isfinite(array))):
+            raise ValueError(f"functions[{name!r}] returned a value that is not finite.")
+        names.append(name)
+        columns.append(array)
+    return names, np.column_stack(columns) if columns else np.empty((data.n, 0))
+
+
+def _missing_text(name: str, error: Exception, data: Any, unbuildable: frozenset[str]) -> str:
+    detail = str(error.args[0]) if error.args else str(error)
+    dropped = [column for column in data.dropped_covariates if column == detail] or [
+        column for column in data.dropped_covariates if column in detail
+    ]
+    lost = [column for column in unbuildable if column == detail] or [
+        column for column in unbuildable if column in detail
+    ]
+    if lost:
+        return (
+            f"functions[{name!r}] reads {lost[0]!r}, a categorical covariate that lost an "
+            "indicator when the data were built (a constant or duplicated level), so its "
+            "levels cannot be rebuilt."
+        )
+    if dropped:
+        return (
+            f"functions[{name!r}] reads {dropped[0]!r}, which was dropped when the data were "
+            "built (a constant or duplicated column), so the covariate frame does not have it."
+        )
+    return (
+        f"functions[{name!r}] reads a column the covariate frame does not have ({detail}); "
+        "the frame holds the retained covariates of the adjustment set."
+    )
+
+
+def _table_columns(
+    data: Any, declared: tuple[list[str], FloatArray]
+) -> tuple[list[str], FloatArray]:
+    """The table's rows by column: the covariates, then the declared functions."""
+    names, matrix = _covariate_columns(data)
+    return [*names, *declared[0]], np.column_stack([matrix, declared[1]])
 
 
 def _refuse_sequential(result: Any) -> None:

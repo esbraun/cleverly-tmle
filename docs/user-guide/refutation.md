@@ -76,8 +76,25 @@ long as one fit on a large one.
   in two measured cases it flagged a sound standard error in about 1 data set in 7 or 8, so a flag
   is a reason to look further
   ([refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
+
   A tuple such as `subset_fraction=(0.7, 0.2)` refits at each share and prints the same reading at
-  each one, with no pass or fail on any fit.
+  each one, with no pass or fail on any fit. On a fit over time each refit keeps whole people
+  across every time point. On a two-phase or case-control sample, and on a mediation,
+  continuous-time survival, blip or trial-with-external-data fit, the tuple is refused and
+  `result.diagnostics.learners(checks=("subsample",))` runs the ladder instead, with each refit
+  drawn within the design's strata.
+
+  On a mediation law with 2,000 rows that ladder rejected, at 70%, a pipeline whose standard
+  error was about 11% too small on 50.5% of data sets, and a cross-fitted one on 5.5%, each with
+  $\rho > 1$. On a continuous-time survival law with 1,000 rows and five folds it rejected a
+  cross-fitted pipeline whose standard error matched its spread with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, against 8.0% to 9.5% for the subset
+  rule with ten folds and the default learners
+  ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
+
+  A fit with survey replicate weights refuses both, because no predicted spread is derived for a
+  part of the survey's sampling units. The single share still runs on a sampling design, but its
+  predicted spread treats every row as a draw from one population, which such a sample is not,
+  so it does not account for the design.
 
 ## Read the report
 
@@ -528,6 +545,7 @@ which fits get a pass or fail.
 | `dummy_outcome` | replaces the outcome with noise unrelated to the treatment and covariates | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `simulated_outcome` | replaces the outcome with one whose effect you set | a simulated outcome, except on a continuous fit with no `q_bounds` | 400 |
 | `plasmode` | also resamples the covariates and redraws the treatment | as `simulated_outcome` | 400 |
+| `reassignment` | keeps your rows and outcomes, redraws the treatment from a model of yours, and reports only a confident fail ([learner checks](methods-learners.md#check-your-pipeline-on-your-own-outcomes)) | nothing; a yes-or-no treatment | 400 |
 | `bootstrap_measurement_error` | resamples people and adds declared noise to covariates | `bootstrap_measurement_error=` | 100 |
 | `bootstrap_stability` | resamples people with no noise | nothing | 100 |
 | `future_treatment` | estimates the effect of a later treatment on a control measured before it | `future_treatment_control=` | one fit |
@@ -545,6 +563,7 @@ which fits get a pass or fail.
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
+| `reassignment` | a `ReassignmentLaw`: the treatment model the `reassignment` test draws from, and its imputed effect |
 | `bootstrap_measurement_error`, `measurement_error_rule` | the declared covariate noise, and the rule behind its tail probability |
 | `sample_limit`, `sampling` | refute a random sample of people or clusters |
 | `random_state` | the seed of every draw |
@@ -565,7 +584,10 @@ draws a new treatment history for every unit, so every plan contrast should be a
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
 backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
 fits print their numbers without one. The subset test prints its reading with no pass or fail on
-every longitudinal fit, for the reason given under the subset test above.
+every longitudinal fit, for the reason given under the subset test above, and a tuple of shares
+runs on longitudinal TMLE, sequentially doubly robust and incremental fits. On an incremental fit
+whose tilts are all 1 and whose people are never censored, the estimate is the mean of the
+outcome, and the reading says it reads that mean's standard error.
 The "Longitudinal refutation" part of
 [refutation operations](../technical-reference/validation-methods.md#refutation-operations) lists
 every test.

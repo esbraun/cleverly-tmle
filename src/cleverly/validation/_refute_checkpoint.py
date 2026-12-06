@@ -1,7 +1,8 @@
 """Checkpoints and progress for the long draws of :func:`~cleverly.validation.refute` (X106 G3).
 
-The five opt-in tests with long default draw counts (``dummy_outcome``, ``simulated_outcome``,
-``plasmode``, ``bootstrap_stability`` and ``bootstrap_measurement_error``) run every draw from
+The six opt-in tests with long default draw counts (``dummy_outcome``, ``simulated_outcome``,
+``plasmode``, ``reassignment``, ``bootstrap_stability`` and ``bootstrap_measurement_error``)
+run every draw from
 its own seed descriptor, never from the shared generator of the call. A draw's record is
 therefore a function of the fit, the request, the library versions and its seed alone, so a
 draw stored by an interrupted call is the draw an uninterrupted call computes, and a resume
@@ -39,6 +40,7 @@ CHECKPOINTED_TESTS = (
     "dummy_outcome",
     "simulated_outcome",
     "plasmode",
+    "reassignment",
     "bootstrap_stability",
     "bootstrap_measurement_error",
 )
@@ -83,12 +85,12 @@ class RefutationCheckpoint:
     """Keep each finished draw of the long refutation tests as a file in a directory.
 
     Pass it as ``refute(..., checkpoint=RefutationCheckpoint(directory))``. Each finished draw of
-    ``dummy_outcome``, ``simulated_outcome``, ``plasmode``, ``bootstrap_stability`` and
-    ``bootstrap_measurement_error`` is written as one JSON file, under a temporary name and then
-    renamed, so a call stopped mid-write never reads a partial file. Run the same call again
-    with the same directory and it loads the stored draws, refits only the missing ones, and
-    returns the report an uninterrupted call returns. The placebo, noise and subset tests are
-    not stored.
+    ``dummy_outcome``, ``simulated_outcome``, ``plasmode``, ``reassignment``,
+    ``bootstrap_stability`` and ``bootstrap_measurement_error`` is written as one JSON file,
+    under a temporary name and then renamed, so a call stopped mid-write never reads a partial
+    file. Run the same call again with the same directory and it loads the stored draws, refits
+    only the missing ones, and returns the report an uninterrupted call returns. The placebo,
+    noise and subset tests are not stored.
 
     The directory records the request on first use: the estimator's class and settings, the
     data's fingerprint, the resolved seed and repeat seeds, every estimate and standard error of
@@ -196,12 +198,15 @@ def _write_json(path: Path, payload: Any) -> None:
 def _to_json(test: str, outcome: Any) -> dict[str, Any]:
     from .refute import EmpiricalRefitRecord
 
+    # A reassignment record's nuisance fits are an array, which JSON holds as nested lists.
     fields = {
         field.name: (
             int(value)
             if isinstance(value, np.integer)
             else float(value)
             if isinstance(value, np.floating)
+            else value.tolist()
+            if isinstance(value, np.ndarray)
             else value
         )
         for field in dataclasses.fields(outcome)
@@ -215,8 +220,12 @@ def _from_json(payload: Mapping[str, Any]) -> Any:
     from .refute import EmpiricalRefitRecord
     from .simulation import ReplicationFailure
 
-    cls = EmpiricalRefitRecord if payload["kind"] == "record" else ReplicationFailure
-    return cls(**payload["fields"])
+    if payload["kind"] == "failure":
+        return ReplicationFailure(**payload["fields"])
+    fields = dict(payload["fields"])
+    if fields.get("nuisance") is not None:
+        fields["nuisance"] = np.asarray(fields["nuisance"], dtype=float)
+    return EmpiricalRefitRecord(**fields)
 
 
 # ------------------------------------------------------------------ the request key

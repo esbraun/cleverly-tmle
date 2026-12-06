@@ -1,0 +1,5 @@
+law,source,replicate,fit,cap,converged,passes,reason
+S,gslow|n500|gt0.840,563,gt0.840,8000,False,8000,cap
+S,gslow|n500|gt0.840,920,gt0.840,8000,False,8000,cap
+S,pilot||g2+b3,350,g2+b3,8000,True,6010,
+S,pilot||g1+b1,806,g1+b1,8000,False,8000,cap

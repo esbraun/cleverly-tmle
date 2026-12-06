@@ -53,6 +53,8 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from ..exceptions import DataError
 from ..learners._fitting import seed_unset
+from ._chunked import _LEARNER_LOCK
+from ._memory import CONTINUATION_CELLS
 from .cox import HazardSelection, _clone, select_hazard
 from .engine import PropensitySelection, _fit_propensity, _stratified_folds
 
@@ -506,6 +508,19 @@ class _SoftLogistic:
             return np.full(len(X), self.constant_)
         return np.asarray(self.pipeline_.predict_proba(X)[:, 1], dtype=float)
 
+    def linear_terms(self) -> float | tuple[FloatArray, float]:
+        """The constant prediction, or the logit's weights and intercept on the raw features.
+
+        The pipeline predicts ``expit(((z - mean) / scale) . w + b)``; folding the scaler in
+        gives ``expit(z . (w / scale) + (b - mean . (w / scale)))``, the same in real arithmetic.
+        """
+        if self.constant_ is not None:
+            return float(self.constant_)
+        scaler = self.pipeline_.named_steps["scale"]
+        model = self.pipeline_.named_steps["model"]
+        weights = np.asarray(model.coef_[0], dtype=float) / scaler.scale_
+        return weights, float(model.intercept_[0]) - float(scaler.mean_ @ weights)
+
 
 #: The inverse L1 penalty of the lasso member of the default continuation library.
 CONTINUATION_LASSO_C: Final = 0.1
@@ -551,6 +566,19 @@ class _DefaultContinuation:
 
     def predict(self, X: FloatArray) -> FloatArray:
         return self.model_.predict(X)
+
+    def linear_terms(self) -> float | tuple[FloatArray, float]:
+        """The chosen member's :meth:`_SoftLogistic.linear_terms`."""
+        return self.model_.linear_terms()
+
+
+def _linear_terms(model: Any) -> float | tuple[FloatArray, float] | None:
+    """A cause model's constant or folded logistic terms; ``None`` for any other learner."""
+    if isinstance(model, float):
+        return model
+    if isinstance(model, (_SoftLogistic, _DefaultContinuation)):
+        return model.linear_terms()
+    return None
 
 
 @dataclass
@@ -677,6 +705,8 @@ class ContinuationModel:
         features, rows, cols = self.stack(x, u, self.bins)
         J, c, B = len(self.models), x.shape[0], self.bins.size
         out = np.zeros((J, c, B))
+        if rows.size == 0:  # every visit at or past the last bin: nothing to predict
+            return out
         taken = np.zeros(rows.size)
         for j, model in enumerate(self.models):
             if isinstance(model, float):
@@ -686,6 +716,77 @@ class ContinuationModel:
             value = fraction * (1.0 - taken)
             out[j, rows, cols] = value
             taken = taken + value
+        return out
+
+    def grid_hazards(self, x: FloatArray, u: FloatArray) -> FloatArray:
+        """``(J, c, U, B)`` the bin hazards of every row ``x_i`` after a visit at every ``u_m``.
+
+        :meth:`hazards` on the ``(c U)`` pairs ``(x_i, u_m)``, without stacking them.  When
+        every cause model is a constant or a shipped soft logistic, the logit separates as
+        ``a_i + g_m + e_b + b0`` (``a_i = x_i . w_x`` in one product per block of rows) and the
+        fractions are taken on blocks of at most :data:`~._memory.CONTINUATION_CELLS` cells;
+        otherwise :meth:`hazards` runs on blocks of rows and visit times whose stacked features
+        hold at most that many cells.
+
+        Parameters
+        ----------
+        x : ndarray
+            ``(c, p)`` windows.
+        u : ndarray
+            ``(U,)`` visit times.
+
+        Returns
+        -------
+        ndarray
+            Zero in the bins ending at or before ``u_m``.
+        """
+        from scipy.special import expit
+
+        J, c, U, B = len(self.models), x.shape[0], u.size, self.bins.size
+        out = np.zeros((J, c, U, B))
+        terms = [_linear_terms(model) for model in self.models]
+        if all(term is not None for term in terms):
+            p = x.shape[1]
+            live = self.bins[None, :] > u[:, None]  # (U, B)
+            scores = [
+                None if isinstance(term, float) else x @ term[0][:p]  # type: ignore[index]
+                for term in terms
+            ]
+            step = max(1, CONTINUATION_CELLS // max(U * B, 1))
+            for lo in range(0, c, step):
+                hi = min(c, lo + step)
+                taken = np.zeros((hi - lo, U, B))
+                for j, term in enumerate(terms):
+                    if isinstance(term, float):
+                        fraction = np.full((hi - lo, U, B), term)
+                    else:
+                        weights, intercept = term  # type: ignore[misc]
+                        a = scores[j][lo:hi]  # type: ignore[index]
+                        logit = (
+                            a[:, None, None]
+                            + (u * weights[p])[None, :, None]
+                            + weights[p + 1 :][None, None, :]
+                            + intercept
+                        )
+                        fraction = np.clip(expit(logit), 0.0, 1.0)
+                    value = np.where(live[None], fraction * (1.0 - taken), 0.0)
+                    out[j, lo:hi] = value
+                    taken = taken + value
+            return out
+        # Pairs (row, time) per call: their stacked features hold at most CONTINUATION_CELLS.
+        width = max(1, CONTINUATION_CELLS // max(B * (x.shape[1] + 1 + B), 1))
+        times = max(1, min(U, width))
+        rows = max(1, width // times)
+        for lo in range(0, c, rows):
+            hi = min(c, lo + rows)
+            for t0 in range(0, U, times):
+                t1 = min(U, t0 + times)
+                xr = np.repeat(x[lo:hi], t1 - t0, axis=0)
+                ur = np.tile(u[t0:t1], hi - lo)
+                # A user learner is called on a block thread; it runs one at a time.
+                with _LEARNER_LOCK:
+                    found = self.hazards(xr, ur)
+                out[:, lo:hi, t0:t1] = found.reshape(J, hi - lo, t1 - t0, B)
         return out
 
 

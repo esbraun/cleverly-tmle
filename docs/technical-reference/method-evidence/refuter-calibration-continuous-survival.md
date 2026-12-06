@@ -79,25 +79,26 @@ the detections of a defect. The cell name gives the estimand, then the reading.
 | `refuter_power` | `c2_t2.32__placebo_stale_rows` | control | the cause-2 risk difference at t = 2.32: the placebo t rule, with 35% of rows keeping their treatment | at least 38 detections in 50 trials | detections 50 of 50 | pass |
 | `refuter_power` | `c2_t2.32__subset_double_se` | control | the cause-2 risk difference at t = 2.32: the subset rho rule, at the reported SE doubled | at least 38 detections in 50 trials | detections 48 of 50 | pass |
 | `refuter_power` | `c2_t2.32__subset_half_se` | control | the cause-2 risk difference at t = 2.32: the subset rho rule, at the reported SE halved | at least 38 detections in 50 trials | detections 50 of 50 | pass |
-| `refuter_size` | `c1_t1.12__placebo` | positive | the cause-1 risk difference at t = 1.12: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 28 of 599 | pass |
-| `refuter_size` | `c1_t1.12__subset` | positive | the cause-1 risk difference at t = 1.12: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 57 of 599 | pass |
-| `refuter_size` | `c1_t2.32__placebo` | positive | the cause-1 risk difference at t = 2.32: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 27 of 599 | pass |
-| `refuter_size` | `c1_t2.32__subset` | positive | the cause-1 risk difference at t = 2.32: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 48 of 599 | pass |
-| `refuter_size` | `c2_t1.12__placebo` | positive | the cause-2 risk difference at t = 1.12: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 33 of 599 | pass |
-| `refuter_size` | `c2_t1.12__subset` | positive | the cause-2 risk difference at t = 1.12: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 55 of 599 | pass |
-| `refuter_size` | `c2_t2.32__placebo` | positive | the cause-2 risk difference at t = 2.32: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 33 of 599 | pass |
-| `refuter_size` | `c2_t2.32__subset` | positive | the cause-2 risk difference at t = 2.32: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 52 of 599 | pass |
+| `refuter_size` | `c1_t1.12__placebo` | positive | the cause-1 risk difference at t = 1.12: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 28 of 600 | pass |
+| `refuter_size` | `c1_t1.12__subset` | positive | the cause-1 risk difference at t = 1.12: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 57 of 600 | pass |
+| `refuter_size` | `c1_t2.32__placebo` | positive | the cause-1 risk difference at t = 2.32: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 27 of 600 | pass |
+| `refuter_size` | `c1_t2.32__subset` | positive | the cause-1 risk difference at t = 2.32: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 48 of 600 | pass |
+| `refuter_size` | `c2_t1.12__placebo` | positive | the cause-2 risk difference at t = 1.12: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 34 of 600 | pass |
+| `refuter_size` | `c2_t1.12__subset` | positive | the cause-2 risk difference at t = 1.12: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 55 of 600 | pass |
+| `refuter_size` | `c2_t2.32__placebo` | positive | the cause-2 risk difference at t = 2.32: the placebo t rule against the exact null 0 | no more than 68 rejections in 600 trials | rejections 33 of 600 | pass |
+| `refuter_size` | `c2_t2.32__subset` | positive | the cause-2 risk difference at t = 2.32: the subset rho rule against the fit's standard error | no more than 68 rejections in 600 trials | rejections 52 of 600 | pass |
 <!-- /generated -->
 
 ## Result
 
-All 20 property cells pass. One of the 600 size trials was lost to a recorded fitting failure (a
-subset refit whose initial hazard fit put a combined jump of one or more at one time), under the
-failure bound of 0.01, so each size cell reads 599 trials. The engine now bounds such a jump
-instead of refusing it; refitted under the bound, that trial still fails at the same subset
-refit, on survival underflow after the bound acted, so the count stands.
+All 20 property cells pass, and each size cell reads all 600 trials. The declared run lost trial
+465 at a subset refit whose initial hazard fit put a combined jump of one or more at one time.
+Refitted under the jump bound, that refit failed on survival underflow. Under the narrowed refusal
+([Survivals that underflow](../continuous-time-survival.md#survivals-that-underflow)) the trial
+fits, and a targeted rerun put its rows in the record; it rejects on one placebo cell, and no
+verdict moved (`tests/studies/continuous_survival_underflow_rerun.py`, `manifest.json`).
 
-The placebo cells reject in 28, 27, 33 and 33 trials, rates of 0.045 to 0.055. The subset cells
+The placebo cells reject in 28, 27, 34 and 33 trials, rates of 0.045 to 0.057. The subset cells
 reject in 57, 48, 55 and 52 trials (cause 1 at 1.12 and 2.32, then cause 2), rates of 0.080 to
 0.095. Every subset cell's 99% interval lies above 0.05, so the subset rule rejects 1.6 to 1.9
 times as often as the 0.05 level it targets. It passes because the amended limit tolerates rates up

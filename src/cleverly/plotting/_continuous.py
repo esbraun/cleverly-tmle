@@ -517,3 +517,260 @@ def learners(source: Any) -> Figure:
         )
     _finish(fig, axes, "Hazard and treatment model selection", subtitle, found, owned=True)
     return fig
+
+
+# --------------------------------------------------------------------------- calibration
+
+#: The words of each censored PIT run in a panel title and the subtitle.
+_CURVE_WORDS = {"survival": "All-cause survival curve", "censoring": "Censoring curve"}
+
+
+def _invalid(text: str) -> Exception:
+    from .._refusal import RefusalReason
+    from ..exceptions import CapabilityError
+
+    return CapabilityError(text, reason=RefusalReason.INVALID_DECLARATION)
+
+
+def _pit_words(reading: Any) -> str:
+    """A reading's p-value and verdict, or why its test is withheld, for the subtitle."""
+    name = _CURVE_WORDS[reading.curve]
+    if reading.p_value is None:
+        why = "an in-sample fit" if reading.in_sample else reading.reason
+        return f"{name}: test withheld ({why})"
+    verdict = {None: "no verdict", True: "not rejected", False: "rejected at 5%"}[reading.passed]
+    return f"{name}: p = {reading.p_value:.3g} ({verdict})"
+
+
+def _pit_panel(axis: Any, reading: Any) -> None:
+    """One curve's PIT histogram against the uniform line, the merged groups shaded."""
+    bins = reading.bins
+    edges = np.asarray(reading.edges, dtype=float)
+    masses = np.asarray(reading.masses, dtype=float)
+    for position, (first, stop) in enumerate(reading.groups):
+        if stop - first > 1:
+            axis.axvspan(
+                edges[first],
+                edges[stop],
+                color=_core.CONTEXT,
+                alpha=0.35,
+                linewidth=0.0,
+                zorder=0.5,
+                label="Merged bins" if position == 0 else "_nolegend_",
+                gid="cleverly-merged-group",
+            )
+    bars = axis.bar(
+        edges[:-1],
+        masses,
+        width=1.0 / bins,
+        align="edge",
+        color=_core.PALETTE[0],
+        edgecolor=_core.FACE,
+        linewidth=0.8,
+        zorder=2,
+    )
+    for bar in bars:
+        bar.set_gid("cleverly-pit-bin")
+    # The key reads one bar, since it cannot draw the container.
+    bars.patches[0].set_label("Bin mass")
+    _core.reference_line(axis, 1.0 / bins, label="Uniform (calibrated curve)")
+    top = float(masses.max()) if masses.size else 1.0 / bins
+    axis.set_xlim(0.0, 1.0)
+    axis.set_ylim(0.0, max(top, 1.0 / bins) * 1.3)
+    axis.set_xlabel("Fitted curve at the row's time (PIT)")
+    axis.set_ylabel("Mean mass per row")
+    axis.set_title(
+        _CURVE_WORDS[reading.curve],
+        loc="left",
+        fontsize=_core.LABEL_SIZE,
+        color=_core.INK,
+        pad=4.0,
+    )
+    _core.style_axes(axis, grid="y")
+
+
+def _pit_notes(readings: Sequence[Any]) -> list[str]:
+    first = readings[0]
+    found = [
+        "Each row spreads unit mass uniformly over an interval read off the fitted curve at "
+        "its own time: an event over the curve's jump at its time, a censored row from 0 to "
+        "the curve's value. Under a calibrated curve, and censoring independent of the event "
+        "times given treatment and covariates, every bin's expected mass is its width, drawn "
+        "as the uniform line.",
+        f"The curves are tested up to {first.last:g}, the last target time or restricted "
+        f"horizon; a row followed past {first.grid_end:g}, the last observed time there, is "
+        "read as censored at it.",
+        "The low bins are merged, from the lowest up, until each group holds enough observed "
+        "occurrences for the test; shaded spans are merged groups, and the test compares each "
+        "group's mass with its width.",
+    ]
+    for reading in readings:
+        name = _CURVE_WORDS[reading.curve]
+        if reading.reason is not None:
+            found.append(f"{name}: {reading.reason}")
+        if reading.scope_sentence is not None:
+            found.append(f"{name}: {reading.scope_sentence}")
+        if reading.censored_share is not None:
+            found.append(
+                f"{name}: {reading.censored_share:.0%} of rows are censored in this run and "
+                f"{reading.events} occurrences are observed."
+            )
+    found.extend(first.caveats)
+    return found
+
+
+def _risk_panel(axis: Any, table: Any) -> None:
+    """One cause's predicted against IPCW observed risk per decile of predicted risk."""
+    x = np.asarray(table.predicted, dtype=float)
+    y = np.asarray(table.observed, dtype=float)
+    rows = np.asarray(table.rows, dtype=float)
+    high = max(float(np.nanmax(np.concatenate([x, y]))), 1e-3) * 1.1
+    axis.plot(
+        [0.0, high],
+        [0.0, high],
+        color=_core.REFERENCE,
+        linestyle=(0, (4, 3)),
+        zorder=1,
+        gid=_core.GID_REFERENCE,
+    )
+    axis.scatter(
+        x,
+        y,
+        s=20 + 180 * rows / rows.max(),
+        color=_core.PALETTE[0],
+        edgecolor=_core.FACE,
+        linewidth=0.8,
+        zorder=3,
+        gid="cleverly-risk-bin",
+    )
+    axis.set_xlim(0.0, high)
+    axis.set_ylim(0.0, high)
+    axis.set_xlabel("Mean predicted risk")
+    axis.set_ylabel("IPCW observed risk")
+    axis.set_title(
+        f"Cause {table.cause}" if table.cause != "1" else "Event",
+        loc="left",
+        fontsize=_core.LABEL_SIZE,
+        color=_core.INK,
+        pad=4.0,
+    )
+    _core.style_axes(axis, grid="both")
+
+
+def survival_calibration(
+    source: Any,
+    *,
+    regimen: str | None,
+    horizon: int | None,
+    cause: str | None,
+    title: str | None,
+    ax: Any,
+) -> Figure:
+    """The censored PIT panels of a continuous-time survival fit, or its time-t risk table.
+
+    ``source`` is the fit, its ``nuisance_models()`` report or one
+    :class:`~cleverly.survival.CensoredPIT`. ``horizon=`` is an index into the fit's target
+    times and draws the table at that time, one panel per cause unless ``cause=`` names one.
+    """
+    from ..survival.diagnostics import CensoredPIT
+    from ._diagnostics import _finish
+
+    if regimen is not None:
+        raise _invalid("a continuous-time survival fit has no regimens; drop regimen=")
+    if isinstance(source, CensoredPIT):
+        if horizon is not None or cause is not None:
+            raise _invalid(
+                "a censored PIT reading holds one curve's histogram; pass the fit or its "
+                "nuisance_models() for the time-t risk table"
+            )
+        readings: tuple[Any, ...] = (source,)
+        tables: tuple[Any, ...] = ()
+    else:
+        report = source.diagnostics.nuisance_models() if hasattr(source, "diagnostics") else source
+        readings, tables = tuple(report.calibration), tuple(report.risk_calibration)
+    if horizon is None and cause is not None:
+        raise _invalid("cause= selects in the time-t risk table, which horizon= draws")
+    if horizon is not None:
+        return _risk_figure(tables, horizon, cause, title, ax)
+    for reading in readings:
+        if not reading.masses:
+            # A reading withheld before any row was read (the result holds no data) has no
+            # histogram to draw.
+            raise _invalid(
+                f"{reading.reason}, so the {reading.curve} curve's censored PIT has no "
+                "histogram to draw; plot the fitted result, which holds its data"
+            )
+    count = len(readings)
+    if ax is not None and count > 1:
+        raise ValueError(
+            "ax= takes one panel, but a continuous-time fit draws one per curve; pass one "
+            "CensoredPIT from nuisance_models().calibration"
+        )
+    if count == 1:
+        fig, axis = _core.figure_for(ax, figsize=(5.6, 4.6))
+        axes = [axis]
+    else:
+        fig, axes = _core.new_figure(1, ncols=count, figsize=(10.0, 4.8))
+    for axis, reading in zip(axes, readings, strict=True):
+        _pit_panel(axis, reading)
+    subtitle = "; ".join(_pit_words(reading) for reading in readings)
+    heading = title or "Calibration of the fitted curves"
+    _finish(fig, axes, heading, subtitle, _pit_notes(readings), owned=ax is None)
+    return fig
+
+
+def _risk_figure(
+    tables: tuple[Any, ...], horizon: Any, cause: str | None, title: str | None, ax: Any
+) -> Figure:
+    from ._diagnostics import _finish
+
+    times = list(dict.fromkeys(table.horizon for table in tables))
+    if not times:
+        raise _invalid(
+            "the result holds no data, so it has no time-t risk table to draw; drop horizon="
+        )
+    if isinstance(horizon, bool) or not isinstance(horizon, (int, np.integer)):
+        raise _invalid(
+            f"horizon= is the index of one of the fit's {len(times)} target times; got {horizon!r}"
+        )
+    if not 0 <= int(horizon) < len(times):
+        raise _invalid(
+            f"horizon={horizon!r} is out of range: the fit has {len(times)} target times "
+            f"({', '.join(f'{t:g}' for t in times)}), indexed from 0"
+        )
+    time = times[int(horizon)]
+    chosen = [table for table in tables if table.horizon == time]
+    if cause is not None:
+        chosen = [table for table in chosen if table.cause == str(cause)]
+        if not chosen:
+            held = sorted({table.cause for table in tables})
+            raise _invalid(f"the fit has no cause {cause!r}; it has {held}")
+    if ax is not None and len(chosen) > 1:
+        raise ValueError("ax= takes one panel; name one cause with cause=")
+    if len(chosen) == 1:
+        fig, axis = _core.figure_for(ax, figsize=(5.2, 5.2))
+        axes = [axis]
+    else:
+        fig, axes = _core.new_figure(1, ncols=len(chosen), figsize=(4.2 * len(chosen) + 0.6, 4.8))
+    for axis, table in zip(axes, chosen, strict=True):
+        _risk_panel(axis, table)
+    subtitle = f"Risk by time {time:g}, binned at the deciles of the predicted risk"
+    found = [
+        "Each point is a bin of rows at the deciles of their predicted risk; its area shows "
+        "the rows. The observed risk weighs each event at or before the target time by one "
+        "over the fit's estimated probability of remaining uncensored just before it.",
+        *chosen[0].caveats,
+    ]
+    if any(np.isnan(table.observed).any() for table in chosen):
+        found.append(
+            "A bin with no point holds an event row whose estimated probability of remaining "
+            "uncensored is 0, so its weight is infinite and its observed risk undefined."
+        )
+    if chosen[0].in_sample:
+        found.append(
+            "The curves of an in-sample fit were fitted on the rows the table reads, so it "
+            "reads optimistic."
+        )
+    heading = title or "Predicted against observed risk"
+    _finish(fig, axes, heading, subtitle, found, owned=ax is None)
+    return fig

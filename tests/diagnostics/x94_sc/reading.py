@@ -29,8 +29,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import deep_ltmle_crossfit as study
 from tests.studies import deep_ltmle_crossfit_confirm as confirm
 from tests.studies import deep_ltmle_crossfit_pilot as pilot
@@ -60,9 +60,11 @@ COLUMNS = (
 
 def _exact(covered: int, trials: int) -> tuple[float, float]:
     alpha = 1.0 - LEVEL
-    lower = 0.0 if covered == 0 else float(beta.ppf(alpha / 2, covered, trials - covered + 1))
+    lower = 0.0 if covered == 0 else float(beta_quantile(alpha / 2, covered, trials - covered + 1))
     upper = (
-        1.0 if covered == trials else float(beta.ppf(1 - alpha / 2, covered + 1, trials - covered))
+        1.0
+        if covered == trials
+        else float(beta_quantile(1 - alpha / 2, covered + 1, trials - covered))
     )
     return lower, upper
 

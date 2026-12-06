@@ -26,6 +26,7 @@ import pytest
 from scipy import stats
 
 from cleverly.inference import implied_correlation, mover_ci, skew_widened_ci
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import asymmetric_wald as study
 from tests.studies import asymmetric_wald_laws as heldout
 from tests.studies import asymmetric_wald_properties as props
@@ -546,8 +547,8 @@ def test_the_legs_read_the_first_2000_with_lost_fits_as_misses() -> None:
     rows = synthetic_rows("ho_hurdle_ey1", below=127, early_misses=127, lost=(5, 6, 7, 8))
     readings = pd.Series(props.cell_readings(rows))
     assert readings["leg_survivors"] == 1_996
-    complete = stats.beta.ppf(0.005, 1_869, 128)
-    declared = stats.beta.ppf(0.005, 1_869, 132)
+    complete = beta_quantile(0.005, 1_869, 128)
+    declared = beta_quantile(0.005, 1_869, 132)
     assert readings["leg_complete_ci_lower"] == pytest.approx(complete, rel=1e-9)
     assert readings["lower_leg_ci_lower"] == pytest.approx(declared, rel=1e-9)
     assert complete >= 0.92 > declared

@@ -372,9 +372,12 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
         _holders(
             _module(f"{PILOT}learned_rule_ep_pilot", "PILOT_SEED"),
             _module(f"{PILOT}isotonic_binding_pilot", "PILOT_SEED"),
+            _study("few-cluster-point-estimands", *RESAMPLING),
         ),
         "legacy: isotonic_binding_pilot (2026-11-13) took learned_rule_ep_pilot's root "
-        "(2026-11-05)",
+        "(2026-11-05); auxiliary: few-cluster-point-estimands' RESAMPLING_SEED seeds only its "
+        "bootstrap streams (stream_seed, a one-element spawn key), while both pilots draw from "
+        "two-element spawn keys, so the streams are disjoint",
         reseed={
             f"{PILOT}isotonic_binding_pilot": FilePin(
                 "tests/studies/isotonic_binding_pilot.py",
@@ -424,6 +427,28 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
             _module(f"{PILOT}ctmle_derivative_dr_pilot", "default_rng() in truncation_share"),
         ),
         "auxiliary: truncation_share draws the covariates of a Monte Carlo truncation share",
+    ),
+    20261202: SharedRoot(
+        _holders(
+            _study("learned-weighted-tmle", *RESAMPLING),
+            _study("replicate-weight-ltmle", *SEED),
+            _module(f"{PILOT}few_cluster_learned_rule", "FALLBACK_SEED"),
+        ),
+        "auxiliary: learned-weighted-tmle's RESAMPLING_SEED seeds only its bootstrap streams "
+        "(stream_seed, a one-element spawn key from a label hash), not sample draws; "
+        "replicate-weight-ltmle draws its primary from the two-element spawn keys of "
+        "replicate_seed, so the two streams are disjoint; few_cluster_learned_rule's "
+        "FALLBACK_SEED is default_rng(seed) with no spawn key, the Monte Carlo rows of a learned "
+        "rule's realized value, disjoint from both",
+    ),
+    20261201: SharedRoot(
+        _holders(
+            _study("learned-weighted-tmle", *SEED),
+            _module(f"{PILOT}few_cluster_learned_rule", "REFERENCE_SEED"),
+        ),
+        "auxiliary: few_cluster_learned_rule's REFERENCE_SEED is default_rng(seed) with no spawn "
+        "key, the fixed reference covariates of a learned rule's truth; learned-weighted-tmle "
+        "draws from the two-element spawn keys of replicate_seed, so the streams are disjoint",
     ),
     20268821: SharedRoot(
         _holders(

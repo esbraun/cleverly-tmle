@@ -601,11 +601,12 @@ class TestTheLovePlot:
         )
         drawn = before.get_offsets()[:, 0].copy()
         _close(genuine)
-        import cleverly.sensitivity.balance as module
+        import cleverly.sensitivity._balance_bands as module
 
-        original = module._weighted_moments
-        flipped = lambda values, weights: original(values, 1.0 / weights)  # noqa: E731
-        monkeypatch.setattr(module, "_weighted_moments", flipped)
+        # The weighted difference is computed from the weights of ``_weights``; flip them.
+        original = module._weights
+        flipped = lambda *args: 1.0 / original(*args)  # noqa: E731
+        monkeypatch.setattr(module, "_weights", flipped)
         mutated = plotting.balance(point)
         after = next(
             c for c in mutated.axes[1].collections if c.get_gid() == "cleverly-balance-after"

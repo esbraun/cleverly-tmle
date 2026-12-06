@@ -288,9 +288,25 @@ age                           -0.050             0.001
 Read the `after weighting` column. A gap near zero says the weights balanced that covariate. One
 larger than 0.1 in size, the threshold the summary holds against, says the weights left that
 covariate imbalanced: the treatment model may have missed something about it, or few rows overlap.
-Here `discharge_risk` starts at 0.27 and ends near zero. The check describes the data: it has no
-interval or test, and it ignores covariates you did not adjust for. A treatment decided at several
-times gets a balance over time ([balance over time](#balance-when-treatment-repeats-over-time)).
+Here `discharge_risk` starts at 0.27 and ends near zero. The check ignores covariates you did not
+adjust for. A treatment decided at several times gets a balance over time
+([balance over time](#balance-when-treatment-repeats-over-time)).
+
+On a cross-fitted TMLE fit, or one whose data declare each row's chances, the table adds two
+columns: a null band and a p-value for each gap after weighting (the
+[technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
+lists the fits that get none). The band is the range of gaps the weights would leave if the
+predicted chances were the true ones, found by redrawing every row's treatment from its predicted
+chance many times. A gap outside its band is a finding, a sign that the treatment
+model has not balanced that covariate; the band is not a confidence interval for the gap. The
+quickstart fit is fitted in sample, so its table carries no band and says why.
+
+A cross-fitted
+treatment model nearly balances the covariates it uses as terms, so the test is cautious on them;
+pass `functions=` to test other functions of the covariates, such as a product of two of them.
+The [technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
+gives the reference, the cost and the seed. Pass the balance table to `plotting.balance`, or call
+its `.plot()`, so the figure draws the same bands as the printed table.
 
 When the data declare each row's chances (`treatment_probabilities=`), no treatment model is
 fitted: the weights read the declared chances, and the summary says so. A gap past 0.1 is then a
@@ -314,12 +330,15 @@ rule](../technical-reference/validation-methods.md#calibration-slope-rule) gives
 its standard error.
 
 The report warns only when the slope's interval lies above 0 and excludes 1. The interval's level is
-corrected for testing several models at once: it splits a level of 0.05 over the tested models. A
-finding reads like this line, from a learner whose predictions on the log-odds scale are doubled:
+corrected for testing several models at once: it splits a level of 0.05 over the tested slopes and
+the [inverse-weight tests](#read-an-inverse-weight-finding) together. A yes/no treatment with an
+outcome model gives four tested models, two slopes and one inverse-weight test per arm, so the
+interval is 98.8%. A finding reads like this line, from a cross-fitted learner whose predictions on
+the log-odds scale are doubled:
 
 ```text
 propensity: the out-of-fold predictions are more extreme than the observed rates (calibration
-slope 0.50, 97.5% interval 0.44 to 0.56, AUC 0.756, largest untruncated inverse weight 220).
+slope 0.46, 98.8% interval 0.29 to 0.64, AUC 0.585, largest untruncated inverse weight 10.5).
 Estimation noise can cause this even in a correctly specified model when the signal is weak or
 the model has many covariates. Review the learner before you change the model
 ```
@@ -346,6 +365,56 @@ model, for example predictions that are constant within every fold. `nuisance.su
 each cause under the table, and `nuisance.to_frame()` has no column for it. The
 [calibration-slope study](../technical-reference/method-evidence/calibration-slope-warning.md)
 measures the rule's false-warning rate and its detection rate for a yes/no treatment.
+
+On a fit whose treatment has a dose and a categorical column, such as `["dose", "F"]` fitted by a
+density, the report adds one yes/no model per observed level of the categorical columns. Each is
+named after the density fit that holds it, like `density[cells: F=1]`: the chance of that level
+given the covariates, with its calibration slope read as above. With two levels it reports the second only, because the first level's model
+is its complement and has the same slope.
+
+### Read an inverse-weight finding
+
+TMLE divides by each row's predicted chance of the treatment it got, so a model whose small
+predictions are off gives the wrong weights where they are largest. The same report tests this
+directly. It sorts the rows into about ten groups by their predicted chance, and in each group
+compares how many rows got the treatment with how many the predictions expect, each row counted by
+one over its prediction. A model is calibrated when those counts agree in every group. The test
+adds up the disagreement across the groups into one statistic, run once for each treatment arm,
+for the model of whether the outcome was recorded, and for the model of a targeted intermediate.
+
+Its p-value comes from redrawing every row's treatment from its predicted chance 2,000 times and
+counting how often the redrawn statistic is as large as the observed one. That count is exact
+when you declared the chances yourself; with a learned model it treats the predictions as fixed.
+On a fit with clusters, or where 2,000 redraws would take too long, the p-value comes from a
+chi-square distribution instead, and the report says so. In a pilot at 100,000 rows with some very
+small chances, that version flagged the true chances of one arm 1.28% of the time (intended: 1.25%).
+
+The same doubled learner gives these findings, one per arm:
+
+```text
+propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 65.2 on
+10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
+z 4.93, is in the scores 0.0876 to 0.289. Review the learner before you change the model
+propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 66.3 on
+10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
+z 4.59, is in the scores 0.115 to 0.307. Review the learner before you change the model
+```
+
+The family level is 0.05 split over the four tested models, and the score range names the group
+that moved the statistic most. A p-value of 0.0005 is the smallest 2,000 redraws can give: none of
+them reached the observed statistic. The redraws use the fit's seed, so the same fit prints the
+same p-value. The test catches what the slope cannot: a logistic model that leaves
+out an interaction has a slope of 1 at any sample size, yet its weights can be wrong in the groups
+where the predictions are smallest. Read `nuisance.weight_calibration_frame()` for one row per
+test and `nuisance.weight_groups_frame("propensity[1]")` for its groups, or call
+`cleverly.validation.inverse_weight_calibration(result)`.
+
+No result says a model passed: agreement within groups is necessary for correct weights, not
+enough. A fit without cross-fitting reads its fitted models without a test, because a model read on
+the rows it was fitted to looks better than it is. The test reads the predictions before the cap
+on extreme weights, and says so when the cap moved any row. The [inverse-weight
+calibration](../technical-reference/validation-methods.md#inverse-weight-calibration) gives the
+statistic, its null and the fits it refuses.
 
 ### Other single checks
 
@@ -377,9 +446,13 @@ records it on the returned row.
 On a fit with a cap tuned from the data, `result.diagnostics.tuning()` reports the cap each fold
 chose and how close it sits to the edge cases the [policies guide](policies.md) names. Like
 `influence()`, it is a direct call outside `run_all()`.
+
 `result.diagnostics.learners(checks=...)` checks the prediction models through refits of the
 estimate. The combined report lists it as deferred, because its cost depends on the checks you
 choose ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+It runs on point, longitudinal, blip, trial-with-external-data, continuous-time, mediation and
+effect-curve fits; a curve's checks read the fit it came from
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
 
 ### More on the combined report
 
@@ -478,6 +551,8 @@ confounder and the outcome, and of the treatment and the confounder given the me
 not check the `pseudo_learner` regressions. `covariate_balance` refuses the fit, because its rows
 are weighted by three models together and no balance under those weights is built. The truncation
 curve and the refutation tests are not available for it yet, and the report says so on each row.
+`result.diagnostics.learners(checks=...)` runs on it: a mediation fit keeps its estimator, so its
+nuisance models refit for the learner checks.
 `result.inner_codes` counts, for each correction step, the codes its inner solver recorded, such as
 `singular_hessian` for an ill-conditioned step; a recorded code never ends the fit.
 
@@ -521,6 +596,23 @@ print(over_time.summary())
 per_time = over_time.average(over="history")
 fig = over_time.plot(diagnostic="confounding", view="panels")
 ```
+
+On a cross-fitted fit, each comparison within one group of earlier treatments also gets a null
+band, as a single-time table does. The band is the range the weighted difference takes when each
+person's treatment at that time is redrawn from the fitted chance of it, given their history; a
+difference outside it is a finding, evidence that the fitted treatment or follow-up model does not
+balance that covariate there. The bands sit in `to_frame()` (`smd_null_low`, `smd_null_high`,
+`smd_weighted_p`, `finding`), and the summary counts the findings.
+
+The averaged rows carry no
+band, a group too small to reach a finding is left out, and `draws=0` skips the redraws, which
+take a few seconds on a fit like this one. A clustered fit, or a call too large for the redraws,
+prints each difference's standard error with no band: the normal approximation that would replace
+the redraws is not reliable for weights that multiply over time. The
+[technical reference](../technical-reference/validation-methods.md#covariate-balance-and-its-null-bands)
+gives the rule, and its
+[registered study](../technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md)
+the measured false-finding and detection rates.
 
 The feedback check compares a later covariate across an earlier treatment. After weighting, a
 difference there means the treatment changed the covariate; before weighting it also mixes in
@@ -599,6 +691,12 @@ report = regimes.diagnostics.run_all(
 )
 ```
 
+A blip projection (`BlipProjection`) fits one model at each declared treatment time. Its
+support, model and score reports combine the reports of those fits, and its weight-cap curve
+refits every time on the fit's own split. It has no refutation test or sensitivity analysis yet;
+[blip projections](../technical-reference/blip-projections.md#assessment) gives the reason for
+each.
+
 Refutation tests and sensitivity analyses of a fit over time have sections on their own pages:
 [refutation of a fit over time](refutation.md#refutation-of-a-fit-over-time) and [sensitivity
 analysis of a fit over time](sensitivity.md#sensitivity-analysis-of-a-fit-over-time).
@@ -626,8 +724,11 @@ quality](../technical-reference/validation-methods.md#nuisance-model-quality) li
 A categorical treatment row uses `kind="multinomial probability"` and an empty calibration table.
 The report does not turn the top class's predicted chance into a yes/no calibration for one favoured
 arm. A yes/no row reports `calibration_slope` and `calibration_slope_se`. An outcome or
-pseudo-outcome row with a continuous target reports its linear slope as `regression_slope`. The
-report of a treatment over time applies no calibration rule.
+pseudo-outcome row with a continuous target reports its linear slope as `regression_slope`. On an
+out-of-fold fit each slope is read with one intercept for each fold, and a pseudo-outcome row reads
+it against the target its own fold built. The report of a treatment over time applies no calibration
+rule; `result.diagnostics.learners()` tests these slopes ([checks on treatments over
+time](methods-learners.md#checks-on-treatments-over-time)).
 
 On a collaborative TMLE fit or an outcome-adaptive fit, which choose the treatment model's
 covariates from the data, `nuisance.selection` keeps the whole record of that choice, and
@@ -637,6 +738,15 @@ claims that read a treatment model the fit never estimated: that an AUC below 0.
 excellent, and the calibration-slope finding. The report keeps every other claim it makes about the
 propensity, and [nuisance model
 quality](../technical-reference/validation-methods.md#nuisance-model-quality) states the rule.
+
+A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
+stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
+largest weight, the share of the effective sample size the weights leave and whether the tail
+check flagged them. When the fit learned the representer directly, with no treatment model, the
+report has no treatment or censoring rows, and the checks that read a predicted chance of
+treatment, such as
+the overlap table, stop with an error that says so. [Riesz TMLE
+fits](../technical-reference/validation-methods.md#riesz-tmle-fits) lists each check.
 
 ### Repeated cross-fitting
 

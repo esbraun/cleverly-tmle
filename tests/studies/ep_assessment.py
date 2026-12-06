@@ -59,6 +59,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import ep_cate
 from tests.studies.evidence import replication
@@ -305,7 +306,7 @@ def share_lower(successes: int, trials: int) -> float:
     """The one-sided :data:`CONFIDENCE` Clopper-Pearson lower bound of a share."""
     if successes == 0:
         return 0.0
-    return float(stats.beta.ppf(1.0 - CONFIDENCE, successes, trials - successes + 1))
+    return float(beta_quantile(1.0 - CONFIDENCE, successes, trials - successes + 1))
 
 
 # ---------------------------------------------------------------- the design numbers

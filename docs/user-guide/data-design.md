@@ -520,7 +520,8 @@ times](survival.md) introduces.
 
 `MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
 it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
-treatment changes. [Direct and indirect effects](mediation.md) declares and fits it.
+treatment changes. [Direct and indirect effects](mediation.md) declares and fits it, for a set
+treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`).
 
 ## Change one field of a design
 
@@ -612,6 +613,12 @@ every row's contribution to the estimate, which costs no refit. `"refit"` fits t
 again under each column. Its theory needs regression-model nuisances (a fixed number of
 parameters) fitted in sample and at least 15 degrees of freedom, so it refuses other fits.
 
+The same declaration works on the longitudinal and survival designs (`LongitudinalTreatment`,
+`LongPanel` and a binned `TimeToEvent`), where `LTMLE`, `SDR` and `IPSI` read it. Each replicate
+column must hold one value per person. The refit there runs only on `LTMLE`, in sample, with
+regression models in every role
+([longitudinal fits](../technical-reference/replicate-weights.md#longitudinal-and-survival-fits)).
+
 The two agree when every regression model is right. Choose `"refit"` when you fit in sample with
 regression models that may be wrong, because only the refit counts the uncertainty those models
 add. Keep the default for cross-fitted or machine-learning fits
@@ -622,7 +629,10 @@ of `TMLE` with fixed weights, the outcome model fitted separately in each arm
 (`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
 supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
 cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
-supported in sample on BRR, Fay and JKn. Other replicate fits read experimental
+supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports
+`LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
+yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.
+Other replicate fits read experimental
 ([which fits it covers](../technical-reference/replicate-weights.md#validation)).
 
 With `weights_estimated=True`, a replicate fit reads experimental. Its interval needs each

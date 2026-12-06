@@ -1,0 +1,21 @@
+=== riesz-regimen declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/riesz_regimen/regenerate.py --output /root/rgrun-1 --jobs 4
+commit: a6f56b3a67e09da5cbae24c39c847c940cee85fc; upstream a6f56b3a67e09da5cbae24c39c847c940cee85fc
+clean tree: True
+cleverly 0.2.9 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 08a757c1d652f06d12788c624692e031f902899ed96798532a9d1184303a4775
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-11-30T17:39:37+00:00
+finished: 2026-11-30T20:02:27+00:00
+wall seconds: 8570.2
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: 874fbf8d420090b24f3c6cc1917a8512c90a80aec279164963125f4f6772e232
+sha256 performance-tests.csv: 1cf2a38259bc7c94af3f913dc7e7d0c6f5c8d721ba3cd9867a887fab55b6056a
+sha256 properties.csv: bafd7d731be68a0c73c439b58314c6db410e2025d5ddfcd3fd3872ff73f94312
+sha256 property-replicates.parquet: 21c1557380cbea466d635c82362ec0f38b548b29652f70dd2f9d633dabb85536
+sha256 replicates.parquet: 0bdaad119608010f434fb87c368e06667518cacd057e47e6a413833359abefa5
+sha256 summary.csv: 5a95e9d408c2432811bf182dac475e6fe37a46d98103f329c89e990cfe388229
+

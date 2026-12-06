@@ -677,6 +677,9 @@ def _models_notes(check: LongitudinalNuisanceDiagnostics) -> list[Note]:
                 texts["split_ratio"].format(label=vocabulary.LONGITUDINAL_SPREAD_LABEL),
             )
         )
+    from ._nuisance_summary import representer_notes
+
+    notes.extend(representer_notes(check.representers))
     return notes
 
 
@@ -686,6 +689,12 @@ def _models_details(check: LongitudinalNuisanceDiagnostics) -> list[SummarySecti
         lines.append(
             vocabulary.MODEL_OMISSIONS["spread"].format(
                 reason=without_roadmap(check.repeat_spread_omission)
+            )
+        )
+    if check.weight_calibration_omission is not None:
+        lines.append(
+            vocabulary.MODEL_OMISSIONS["weights"].format(
+                reason=without_roadmap(check.weight_calibration_omission)
             )
         )
     if not lines:
@@ -721,21 +730,40 @@ def models_summary(check: LongitudinalNuisanceDiagnostics, detail: Detail) -> Su
                 vocabulary.SPLIT_OF.format(split=check.reported_repeat, total=check.n_repeats),
             )
         )
-    header.append((vocabulary.RESULT, vocabulary.CHECK_RESULTS["descriptive"]))
+    from ._nuisance_summary import _weight_notes, _weight_table
+
+    reading = check.weight_calibration
+    findings = check.findings
+    result = "warning" if findings else "descriptive"
+    header.append((vocabulary.RESULT, vocabulary.CHECK_RESULTS[result]))
     tables: list[SummaryTable] = []
     if check.rows:
         tables.append(_models_table(check.rows))
     else:
         tables.append(SummaryTable(("models",), ((Cell(None, "none reported"),),)))
+    weights = None if reading is None else _weight_table(reading)
+    if weights is not None:
+        tables.append(weights)
     spread = _spread_table(check)
     if spread is not None:
         tables.append(spread)
+    notes = _models_notes(check)
+    if reading is not None:
+        # The inverse-weight members' findings, family, reference and seed, as a point fit's
+        # model check prints them (X132 Part B, plan 1.1 item 5).
+        notes.extend(_weight_notes(reading))
     return Summary.build(
         title=vocabulary.LONGITUDINAL_MODELS_TITLE,
         header=header,
         tables=tables,
-        notes=_models_notes(check),
-        reading=vocabulary.LONGITUDINAL_MODELS_READING,
+        notes=notes,
+        reading=(
+            vocabulary.MODEL_READINGS["findings"].format(
+                count=len(findings), findings="finding" if len(findings) == 1 else "findings"
+            )
+            if findings
+            else vocabulary.LONGITUDINAL_MODELS_READING
+        ),
         sections=_models_details(check) if detail == "full" else (),
     )
 

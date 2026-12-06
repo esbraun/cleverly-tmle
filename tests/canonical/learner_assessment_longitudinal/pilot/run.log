@@ -1,0 +1,17 @@
+=== learner-assessment-longitudinal pilot whole
+command: /root/lal/.venv/bin/python /root/lal/tests/canonical/learner_assessment_longitudinal/regenerate.py --pilot --output /tmp/lal-pilot --jobs 4
+commit: 712deb2457b34e262d569a342ba06ff1fb94ccd7; upstream 712deb2457b34e262d569a342ba06ff1fb94ccd7
+clean tree: True
+cleverly 0.2.10 from /root/lal/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 36ab497a828b3a3e68701b3eb483dadac9e2a7e118bb487869aa9ea259d1f0b5
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-03T05:01:04+00:00
+finished: 2026-12-03T07:25:50+00:00
+wall seconds: 8686.8
+exit code: 0
+sha256 pilot-replicates.csv: 6c8edc00005ab28e1b4a18bae494c6a3264b1b4d7f881e13a280787463114814
+sha256 pilot-verdicts.json: 784758b4b61e46b6406f085c3b2cfd54052bf668ab9c15d8286599933d3cbaa2
+sha256 pilot.json: b545b47c1b52ccfa71a0b7043cdfafc8d8bcaa486122254bc7d14ec47d21664b
+

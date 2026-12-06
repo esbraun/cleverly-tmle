@@ -25,6 +25,7 @@ from scipy import stats
 
 from cleverly._inference_status import OUT_OF_RANGE_STATUS
 from cleverly.inference import make_estimate
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies.evidence import interval_audit as audit
 from tests.studies.evidence import verification
 from tests.studies.evidence.registry import registered
@@ -125,7 +126,7 @@ class TestTheRule:
 
 def _cp_lower(covered: pd.Series) -> float:
     count, total = int(covered.sum()), len(covered)
-    return float(stats.beta.ppf(0.005, count, total - count + 1))
+    return float(beta_quantile(0.005, count, total - count + 1))
 
 
 def test_the_quoted_stratified_numbers() -> None:
@@ -337,6 +338,22 @@ def test_every_flip_is_audited_or_explained(screen: pd.DataFrame) -> None:
     assert set(audit.SCREEN_REASONS) == explained
     assert set(screen.loc[screen["disposition"] == "audited", "study"]) == set(audit.AUDITS)
     assert set(screen.loc[screen["disposition"] == "rerun", "study"]) == set(audit.RERUN)
+
+
+def test_each_non_interval_family_is_skipped_and_named(
+    screen: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A :data:`~audit.NOT_INTERVALS` family exists, its study's row names the reason, and the
+    entry is what keeps it out: without it the screen reads the family's rows as candidates."""
+    for (slug, family), why in audit.NOT_INTERVALS.items():
+        record = audit.record_for(slug)
+        assert family in record.property_cells, (slug, family)
+        row = screen.loc[screen["study"] == slug].iloc[0]
+        assert why in row.reason, slug
+        # Mutation control: dropping the entry makes the family's rows screen candidates.
+        monkeypatch.setattr(audit, "NOT_INTERVALS", {})
+        assert audit.screen_row(record)["candidate_groups"] > row.candidate_groups, slug
+        monkeypatch.undo()
 
 
 #: The first ``learned-rule-arms`` run's ``conservative_coverage`` rows (commit 8f13a9c), whose

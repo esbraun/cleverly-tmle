@@ -33,6 +33,7 @@ from ..exceptions import DataError
 from ..utils.frames import as_frame, backend_of, column_array, frame_from_dict, is_dataframe
 
 if TYPE_CHECKING:
+    from ..data.replicates import ReplicateDesign
     from .data import LongitudinalData
 
 __all__ = ["NodeRule", "PanelLayout", "each_node"]
@@ -463,6 +464,7 @@ def from_long_panel(
     treatment_probabilities: Mapping[Any, str] | None = None,
     censoring_probabilities: str | None = None,
     mechanism_law: MechanismLaw | None = None,
+    replicates: ReplicateDesign | None = None,
 ) -> LongitudinalData:
     """The body of :meth:`LongitudinalData.from_long_panel`, which documents it."""
     if not is_dataframe(data):
@@ -510,6 +512,10 @@ def from_long_panel(
     ):
         if name is not None:
             roles.append((role, str(name)))
+    if replicates is not None:
+        roles += [("replicates=", name) for name in replicates.columns]
+        if replicates.strata is not None:
+            roles.append(("replicates= strata", replicates.strata))
     probability_columns: list[str] = []
     if treatment_probabilities is not None:
         if not isinstance(treatment_probabilities, Mapping) or not all(
@@ -628,6 +634,20 @@ def from_long_panel(
         payload[weights] = _unit_level(
             panel, column_array(frame, weights), weights, role="weights", first_row=True
         )
+    if replicates is not None:
+        # A replicate weight is a unit's, as its full-sample weight is.
+        for name in replicates.columns:
+            payload[name] = _unit_level(
+                panel, column_array(frame, name), name, role="replicate weight", first_row=True
+            )
+        if replicates.strata is not None:
+            payload[replicates.strata] = _unit_level(
+                panel,
+                column_array(frame, replicates.strata, dtype=object),
+                replicates.strata,
+                role="design strata",
+                first_row=True,
+            )
     y = None
     if outcome is not None:
         y = _unit_level(
@@ -741,6 +761,7 @@ def from_long_panel(
             }
         ),
         mechanism_law=mechanism_law,
+        replicates=replicates,
     )
     layout = PanelLayout(
         unit=unit,

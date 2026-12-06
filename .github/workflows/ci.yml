@@ -99,25 +99,30 @@ jobs:
       CLEVERLY_MEMORY_REPORT: ${{ github.workspace }}/../memory
     strategy:
       fail-fast: false
+      # One JSON row per runner. A pull request runs 3.11 and 3.13, the oldest and the newest
+      # supported interpreters; 3.12, between them, runs on every push to main (Eric,
+      # 2026-12-02: about two runner-hours less per pull request run, with each merge still
+      # tested on all three). `tests-verdict` expects the rows the event ran.
       matrix:
-        include:
-          - {python-version: "3.11", resolution: locked, tier: every, shard: 1, shards: 4}
-          - {python-version: "3.11", resolution: locked, tier: every, shard: 2, shards: 4}
-          - {python-version: "3.11", resolution: locked, tier: every, shard: 3, shards: 4}
-          - {python-version: "3.11", resolution: locked, tier: every, shard: 4, shards: 4}
-          - {python-version: "3.12", resolution: locked, tier: every, shard: 1, shards: 4}
-          - {python-version: "3.12", resolution: locked, tier: every, shard: 2, shards: 4}
-          - {python-version: "3.12", resolution: locked, tier: every, shard: 3, shards: 4}
-          - {python-version: "3.12", resolution: locked, tier: every, shard: 4, shards: 4}
-          - {python-version: "3.13", resolution: latest, tier: every, shard: 1, shards: 4}
-          - {python-version: "3.13", resolution: latest, tier: every, shard: 2, shards: 4}
-          - {python-version: "3.13", resolution: latest, tier: every, shard: 3, shards: 4}
-          - {python-version: "3.13", resolution: latest, tier: every, shard: 4, shards: 4}
-          - {python-version: "3.13", resolution: locked, tier: once, shard: 1, shards: 5}
-          - {python-version: "3.13", resolution: locked, tier: once, shard: 2, shards: 5}
-          - {python-version: "3.13", resolution: locked, tier: once, shard: 3, shards: 5}
-          - {python-version: "3.13", resolution: locked, tier: once, shard: 4, shards: 5}
-          - {python-version: "3.13", resolution: locked, tier: once, shard: 5, shards: 5}
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+            '{"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 1, "shards": 4},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 2, "shards": 4},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 3, "shards": 4},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 4, "shards": 4},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 1, "shards": 4},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 2, "shards": 4},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 3, "shards": 4},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 4, "shards": 4},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 1, "shards": 5},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 2, "shards": 5},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 3, "shards": 5},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 4, "shards": 5},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 5, "shards": 5}',
+            github.event_name != 'pull_request' && ',{"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 1, "shards": 4},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 2, "shards": 4},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 3, "shards": 4},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 4, "shards": 4}' || '')) }}
     steps:
       - uses: actions/checkout@v4
       # The matrix version is threaded through to `uv venv --python`; without that, every
@@ -192,6 +197,26 @@ jobs:
         env:
           CLEVERLY_REQUIRE_TORCH: "1"
 
+  # The `study`-marked tests: the CatBoost member of study blip-projection's Super Learner. The
+  # `study` extra is not in `dev`, because catboost caps numpy and pandas below their next major
+  # versions and would hold back the `latest` jobs, so the `tests` job skips them. This job
+  # installs the locked extra and runs them, and `CLEVERLY_REQUIRE_STUDY=1` turns a missing
+  # install into a failure rather than a skip (`docs/development/contributing.md`).
+  study-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+          extra: dev study
+      - name: Size the worker pool from the cores this job may actually use
+        run: echo "PYTEST_XDIST_AUTO_NUM_WORKERS=$(python -m tests.parallel --workers)" >> "$GITHUB_ENV"
+      - run: pytest -q -n auto --dist loadgroup -m study --basetemp="$RUNNER_TEMP/pytest"
+        env:
+          CLEVERLY_REQUIRE_STUDY: "1"
+
   # One check for branch protection: green only when every shard of every interpreter passed.
   #
   # `!cancelled()` rather than `always()`: the verdict still runs, and fails, when a shard fails,
@@ -204,7 +229,7 @@ jobs:
   tests-verdict:
     name: tests
     if: ${{ !cancelled() }}
-    needs: [tests, torch-tests]
+    needs: [tests, torch-tests, study-tests]
     runs-on: ubuntu-latest
     # The shard and budget checks run first and each runs even when the step before it failed,
     # so a run with a failing test still reports a broken partition or a unit past the budget.
@@ -224,17 +249,19 @@ jobs:
       - name: Every shard of an interpreter collected the same units
         run: >-
           python3 tests/ci_timings.py check timings
-          --expect tests-every@3.11 tests-every@3.12 tests-every@3.13 tests-once@3.13
+          --expect tests-every@3.11 tests-every@3.13 tests-once@3.13
+          ${{ github.event_name != 'pull_request' && 'tests-every@3.12' || '' }}
       # A unit runs on one worker, so it sets the floor of its shard. `tests/ci-budget.json`
       # caps it, and lists each unit allowed past the cap with an owner.
       - name: Every unit kept within the time budget
         if: ${{ !cancelled() }}
         run: python3 tests/ci_timings.py budget timings
-      - name: Every shard passed, and the torch tests
+      - name: Every shard passed, and the torch and study tests
         if: ${{ !cancelled() }}
         run: |
           test "${{ needs.tests.result }}" = success
           test "${{ needs.torch-tests.result }}" = success
+          test "${{ needs.study-tests.result }}" = success
 
   # The slow tier: every tutorial notebook runs whole, refit cells included, and each callback's
   # `check_refits` reads the results. The `tests` job above skips the refit cells, which were
@@ -261,7 +288,9 @@ jobs:
   # fallback) and never as a sample. On one four-core runner it reached 2 hours 8 minutes
   # (about 30,700 CPU-seconds, 9,858 cases, November 2026), so it is split into parts on
   # separate runners. With four parts, each ran 54 to 69 minutes on main (2026-11-25), close to
-  # where the `tests` shards lost their runners, so there are six. `PROPERTY_DIFFERENTIAL_PART`
+  # where the `tests` shards lost their runners. With six, the slowest part still ran 65 minutes
+  # (2026-12-01, about 70,300 CPU-seconds in all), and a run's wall time is its slowest part, so
+  # there are seven: about 40 minutes each once balanced. `PROPERTY_DIFFERENTIAL_PART`
   # selects a part, and `property_differential.parts` assigns each worker group to exactly one
   # part, balanced by the seconds each group took (`tests/ci-durations.json`, scaled estimated
   # work for a group the table lacks), so the parts run every case between them. The part count
@@ -270,7 +299,7 @@ jobs:
   # check: on a pull request that touches none of the paths below its steps are skipped, and
   # `property-differential-verdict` reports the parts as one check named `property-differential`.
   property-differential:
-    name: property-differential (part ${{ matrix.part }} of 6)
+    name: property-differential (part ${{ matrix.part }} of 7)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     # Every part decides the same scope; the verdict reads it to know whether parts must report.
@@ -279,7 +308,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@v4
         with:

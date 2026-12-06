@@ -109,8 +109,9 @@ class TestTheBootstrapBelowTheClusterFloor:
         assert set(flags[FEW_CLUSTER_THRESHOLD].values()) == {(False, False, None)}
 
     @staticmethod
-    def point_at_seven(**settings: Any) -> Any:
-        frame = make_clustered(n=7 * 30, cluster_size=30, seed=7)[0]
+    def point_at_the_floor(**settings: Any) -> Any:
+        """In-sample TMLE at 9 clusters, its family's ATE floor since S-l1 (X54 (l))."""
+        frame = make_clustered(n=9 * 30, cluster_size=30, seed=7)[0]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             return (
@@ -120,13 +121,13 @@ class TestTheBootstrapBelowTheClusterFloor:
             )
 
     def test_an_unmeasured_point_estimate_reads_the_default_floor(self) -> None:
-        """B2: in-sample TMLE at 7 clusters is above its family's floor of 6. Its ATE keeps a
-        percentile CI; ``ey1`` keeps the default floor of 10, so its bootstrap is a range."""
-        result = self.point_at_seven()
-        assert result.data.n_clusters == 7 >= CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
+        """B2: in-sample TMLE at 9 clusters is at its family's floor. Its ATE keeps a
+        percentile CI; ``ey1`` reads its arm-mean floor of 15, so its bootstrap is a range."""
+        result = self.point_at_the_floor()
+        assert result.data.n_clusters == 9 >= CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
         ey1, ate = result["ey1"], result["ate"]
         assert ey1.inference == FEW_CLUSTER_ESTIMAND_STATUS
-        assert (ey1.bootstrap.below_floor, ey1.bootstrap.cluster_floor) == (True, 10)
+        assert (ey1.bootstrap.below_floor, ey1.bootstrap.cluster_floor) == (True, 15)
         assert bootstrap_is_diagnostic(ey1)
         assert "percentile range" in bootstrap_line(ey1)
         assert ate.inference == "influence_curve"
@@ -138,7 +139,7 @@ class TestTheBootstrapBelowTheClusterFloor:
     ) -> None:
         """The mutation: the guard no longer recognizes the status, and ``ey1`` prints a CI."""
         monkeypatch.setattr(inference_results, "ESTIMAND_FLOOR_STATUSES", frozenset())
-        ey1 = self.point_at_seven()["ey1"]
+        ey1 = self.point_at_the_floor()["ey1"]
         assert not ey1.bootstrap.below_floor
         assert "percentile CI" in bootstrap_line(ey1)
 

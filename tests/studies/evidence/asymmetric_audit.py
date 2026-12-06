@@ -200,11 +200,34 @@ CURRENT: dict[str, str] = {
     "point-mtp-tuning": "run under the shipped intervals (X75 S2 declared run at 5d2b0b2)",
     "learner-assessment-point": "run under the shipped intervals (X130 Part A declared run at "
     "27b00fcb)",
+    "learner-assessment-dose": "run under the shipped intervals (X130 Part B declared run at "
+    "b7003652)",
+    "learner-assessment-families": "run under the shipped intervals (X130 Part D declared run "
+    "at f203d7a3)",
+    "learner-assessment-longitudinal": "run under the shipped intervals (X130 Part C declared "
+    "run at b31ed819)",
+    "inverse-weight-calibration": "run under the shipped intervals (X132 Part A declared run at "
+    "9ae9e6bc)",
+    "inverse-weight-calibration-longitudinal": "run under the shipped intervals (X132 Part B "
+    "declared run at 07893b52)",
+    "survival-calibration-continuous": "run under the shipped intervals (X131 Part A rerun at "
+    "3e63b5b1)",
+    "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
+    "primary run at d8ec2236)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
+    "blip-projection": "run under the shipped intervals (X99 declared run at 08459dcf)",
+    "blip-projection-ladder": "run under the shipped intervals (X99 declared run at 08459dcf)",
     "mediation-static": "run under the shipped intervals (X5 PR 1 declared run)",
+    "mediation-incremental": "run under the shipped intervals (X5 PR 2 declared run at 84741ebc)",
+    "mediation-incremental-slow-g": "run under the shipped intervals (X5 PR 2 declared run at "
+    "84741ebc)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
+    "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
+    "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
+    "the study's own reference intervals from the moments)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
+    "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
@@ -216,6 +239,11 @@ CURRENT: dict[str, str] = {
     "cf4e6f22)",
     "case-control-known-prevalence-small": "run under the shipped intervals (X7 S2 declared run "
     "at 914d8b49)",
+    # R1: each row reads the ``riesz_tmle`` estimate's reported interval at its run.
+    "riesz-direct": "run under the shipped intervals (R1 declared run at 20e63ff9)",
+    "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
+    "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
+    "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -247,6 +275,12 @@ BOUND_END_STUDIES = frozenset(
 SENSITIVITY_NOT_BOUND_ENDS: dict[str, str] = {
     "evalue-limit-coverage": "cleverly.sensitivity.evalue maps the ratio interval itself and "
     "forms no bound_limits read",
+    "inverse-weight-calibration": "it reads covariate_balance's null bands "
+    "(cleverly.sensitivity._balance_bands), a test of the fitted score, and forms no "
+    "sensitivity bound",
+    "inverse-weight-calibration-longitudinal": "it reads covariate_balance's null bands over "
+    "time (cleverly.sensitivity._balance_time_bands), a test of the fitted factors, and forms "
+    "no sensitivity bound",
     "missingness-tilt-inference": "the tilt's interval is the targeted fit's own estimate "
     "(cleverly.sensitivity._tilt_targeting), which the estimate recorder logs",
 }

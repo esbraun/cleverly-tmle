@@ -2149,6 +2149,7 @@ def _retention_factor(
             predict_designs=prediction_designs,
             fit_mask=fit_at,
             groups=data.cluster,
+            units=np.arange(data.n, dtype=np.int64),
             clip=(0.0, 1.0),
             n_jobs=n_jobs,
             constant_folds=constant_folds,
@@ -2658,6 +2659,7 @@ def _categorical_node(
             predict_designs=prediction_designs,
             fit_mask=fit_at,
             groups=data.cluster,
+            units=np.arange(data.n, dtype=np.int64),
             clip=(0.0, 1.0),
             classes=classes,
             n_jobs=n_jobs,
@@ -3760,6 +3762,7 @@ def _fit_node_regression(
                 predict_designs=predict_designs,
                 fit_mask=fitted_on,
                 groups=data.cluster,
+                units=np.arange(data.n, dtype=np.int64),
                 clip=clip,
                 n_jobs=n_jobs,
                 # A training fold whose rows hold one class predicts that class.
@@ -5313,6 +5316,9 @@ class FoldRecursionCell:
         deterministic categorical node: below it the later node's regression does not
         condition on this node's arm (:func:`_check_arm_node`).  It changes no other output.
         Empty predicts none.
+    keep_first : bool
+        Whether each fold also returns its untargeted node-1 prediction on every row, training
+        and held-out alike (:attr:`StitchedInitial.fold_first`).  It changes no other output.
     """
 
     plan: Plan
@@ -5321,6 +5327,7 @@ class FoldRecursionCell:
     bounds: Mapping[int, NodeBound] | None = None
     fold_assignments: tuple[FloatArray, ...] = ()
     arm_nodes: frozenset[int] = frozenset()
+    keep_first: bool = False
 
 
 @dataclass(frozen=True)
@@ -5354,6 +5361,11 @@ class StitchedInitial:
         At each of a cell's ``arm_nodes``, every fold's ``(n, K_t)`` predictions at every
         arm on every row, in fold order: what a fold's rule reads on its own training rows
         as well as on the rows it holds out.  Empty otherwise.
+    fold_first : FloatArray or None
+        With :attr:`FoldRecursionCell.keep_first`, the ``(K, n)`` untargeted node-1
+        prediction of each fold's models on every row, in fold order and on the targeting
+        scale.  Fold ``k``'s row is a function of fold ``k``'s training rows alone.  ``None``
+        otherwise.
     """
 
     initial: dict[int, FloatArray]
@@ -5364,6 +5376,7 @@ class StitchedInitial:
     probes: dict[int, FloatArray] = field(default_factory=dict)
     arm_predictions: dict[int, FloatArray] = field(default_factory=dict)
     fold_arm_predictions: dict[int, tuple[FloatArray, ...]] = field(default_factory=dict)
+    fold_first: FloatArray | None = None
 
 
 def stitch_fold_assignments(assignments: Sequence[FloatArray], folds: Folds) -> FloatArray:
@@ -5413,6 +5426,7 @@ _FoldOutputs = dict[
         tuple[SuperLearnerDiagnostics, ...],
         FloatArray | None,
         bool,
+        FloatArray | None,
         FloatArray | None,
         FloatArray | None,
     ],
@@ -5664,6 +5678,9 @@ def _untargeted_recursion_in_fold(
             # Every row, not only the held-out ones: a fold's rule is read on its own
             # training rows too.
             node.arm_predictions,
+            # Every row as well: a caller that regresses the fold's own node-1 values further
+            # back reads them on the fold's training rows.
+            node.initial.copy() if cell.keep_first and node.time == 1 else None,
         )
         for node in nodes
     }
@@ -5817,6 +5834,7 @@ def untargeted_fold_recursions(
         probes: dict[int, FloatArray] = {}
         arm_predictions: dict[int, FloatArray] = {}
         fold_arm_predictions: dict[int, list[FloatArray]] = {}
+        fold_first: list[FloatArray] = []
         for fold, (test, outputs, _) in enumerate(outcomes):
             for time, entry in outputs[position].items():
                 # The probes are the sixth entry of a population-target node and the
@@ -5825,6 +5843,9 @@ def untargeted_fold_recursions(
                 held, target, fold_diagnostics, arms, constant, *rest = entry
                 probe = rest[0] if rest else None
                 every_arm = rest[1] if len(rest) > 1 else None
+                first = rest[2] if len(rest) > 2 else None
+                if first is not None:
+                    fold_first.append(first)
                 if every_arm is not None:
                     fold_arm_predictions.setdefault(time, []).append(every_arm)
                     if time not in arm_predictions:
@@ -5852,6 +5873,7 @@ def untargeted_fold_recursions(
                 fold_arm_predictions={
                     time: tuple(values) for time, values in fold_arm_predictions.items()
                 },
+                fold_first=np.stack(fold_first) if cell.keep_first else None,
             )
         )
     return stitched

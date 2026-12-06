@@ -1,0 +1,24 @@
+=== mediation-incremental-slow-g declared run
+command: /usr/local/bin/python /home/user/cleverly-tmle/tests/canonical/mediation_incremental_slow_g/regenerate.py --output /tmp/x5run/slowg --jobs 4
+commit: 84741ebc63a1de1be062fc54eafdb983ccffd304; upstream 84741ebc63a1de1be062fc54eafdb983ccffd304
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.3; scipy 1.18.1; pandas 3.0.5; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 125, sha256 739c4ad0eb152072e09cb0a5a8a6c45a45c9bef85bd6ba03455f6163797d2c2b
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-02T15:41:31+00:00
+finished: 2026-12-02T16:21:00+00:00
+wall seconds: 2369.0
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: dfc18622d02c83a3ace71a26cb46410d57c99375fdf2f1a97dfb9ceed7e8ea58
+sha256 performance-tests.csv: bcd7c874da5046bc2ce4ffb3baf448a9cdc21862fc6dff4ce282cbda6a7f1c32
+sha256 properties.csv: 3a2e0ce2bc703f893de9556ae3b8161ef992ca02b30df64c4de1f74eb7f39275
+sha256 property-failure-accounting.csv: 1ca8b52126170710a4efc849a52c5a2823380cf358fb131069779a7e7195dfea
+sha256 property-failure-witnesses.parquet: f98957881975ecec59d757bc2a1462f4a9c0f9208e30bc5f00e8a3749c4bf4a5
+sha256 property-failures.csv: 9a461ec56629a021d3d8ab92c101f204ab06964395adf76dc63ebdcf3646cb75
+sha256 property-replicates.parquet: 48603a8499fafb96ef73df5e56072a3fe0fc0a3b413a325612e8511752c70f4c
+sha256 replicates.parquet: 27db33197f4d7fe9f70cea7ef12650667fc6e8523000292a400d1b2b345d5fc2
+sha256 summary.csv: 9cf3226ef18dc1b77eb5345489195238fca4dd995dd350a72d018d50a45ad549
+

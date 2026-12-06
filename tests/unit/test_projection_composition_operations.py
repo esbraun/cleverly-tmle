@@ -180,7 +180,13 @@ def test_the_effect_curve_draws_with_its_band(kind: str) -> None:
 
         with pytest.raises(CapabilityError, match="without the intermediate's selection") as caught:
             plotting.calibration(curve)
-        assert caught.value.refusal == CDE_CURVE_TOOLS_REFUSAL
+        # The facade's row raises the record with the row named before its condition.
+        refusal = caught.value.refusal
+        assert refusal.condition.endswith(CDE_CURVE_TOOLS_REFUSAL.condition)
+        assert (refusal.reason, refusal.roadmap) == (
+            CDE_CURVE_TOOLS_REFUSAL.reason,
+            CDE_CURVE_TOOLS_REFUSAL.roadmap,
+        )
     else:
         assert plotting.calibration(curve).axes
     plt.close("all")
@@ -199,9 +205,17 @@ def test_the_cde_projection_refuses_its_pseudo_outcome_tools(kind: str) -> None:
     assert all(e.support.label == "experimental" for e in result.estimates.values())
     curve = result.effect_curve()
     assert curve.target_sentence.endswith("with the intermediate Z held at 0")
+    rows = {row.operation: row for row in curve.diagnostics.capabilities}
+    # Every row but ``learners``, which reads the producing fit (X130 Part D), refuses.
+    assert rows["learners"].available
+    assert all(
+        row.refusal == CDE_CURVE_TOOLS_REFUSAL for name, row in rows.items() if name != "learners"
+    )
     with pytest.raises(Exception) as caught:
-        curve.diagnostics  # noqa: B018 - the property access is the call
-    assert caught.value.refusal == CDE_CURVE_TOOLS_REFUSAL  # type: ignore[attr-defined]
+        curve.diagnostics.risk_comparison()
+    refusal = caught.value.refusal  # type: ignore[attr-defined]
+    assert refusal.condition.endswith(CDE_CURVE_TOOLS_REFUSAL.condition)
+    assert refusal.roadmap == CDE_CURVE_TOOLS_REFUSAL.roadmap
     score = {"S": result.data.covariates[:, 0]}
     with pytest.raises(Exception) as caught:
         score_assessment(result, result.data, score, scale=curve.scale)

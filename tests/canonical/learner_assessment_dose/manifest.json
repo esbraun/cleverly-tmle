@@ -1,0 +1,140 @@
+{
+  "schema_version": 2,
+  "study": "learner-assessment readings on a dose",
+  "slug": "learner-assessment-dose",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-learner-assessment-dose",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "b70036526f636da9ad55ccceded7622e7641a22f",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 1000,
+    "seed": 20271321,
+    "resampling_seed": 20271322,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-learner-assessment-dose": 0.01
+    },
+    "scenarios": {
+      "D1": [
+        "shift"
+      ]
+    },
+    "law": "D1",
+    "property_n": 1000,
+    "folds": 5,
+    "delta": 0.5,
+    "q_bounds": [
+      -40.0,
+      40.0
+    ],
+    "ladder": [
+      0.7,
+      0.2005
+    ],
+    "ladder_refits": 120,
+    "se_scale": 0.8,
+    "slow_exponent": 0.3,
+    "coverage_sets": {
+      "Q-ok": 200,
+      "Q-drop": 200
+    },
+    "balance_sets": {
+      "Q-ratio-ok": 200,
+      "Q-ratio-mis": 200,
+      "Q-ratio-int": 200
+    },
+    "oracle_sets": {
+      "D1/coverage": 1000,
+      "D1/balance": 1000,
+      "D1-C/coverage": 1000,
+      "D1-C/balance": 1000
+    },
+    "ladder_sets": {
+      "Q-ok": 200,
+      "Q-ins": 200,
+      "Q-ok-C": 200,
+      "Q-ins-C": 200,
+      "Q-ok-M": 200,
+      "Q-ins-M": 200
+    },
+    "drift_sets": {
+      "Q-ok": 200,
+      "Q-slow": 200
+    },
+    "status_draws": {
+      "Q-ok/n1000": 2000,
+      "Q-drop/n1000": 2000,
+      "Q-ratio-ok/n1000": 2000,
+      "Q-ratio-mis/n1000": 2000,
+      "Q-ins/n1000": 2000,
+      "Q-slow/n1000": 2000,
+      "Q-ok-M/n1000": 2000,
+      "Q-ins-M/n1000": 2000,
+      "Q-ok-C/n1000": 2000,
+      "Q-ins-C/n1000": 2000,
+      "Q-slow/n4000": 2000
+    },
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/learner_assessment_dose.py": "b17b87e4bf86a151f832c99422b59c712ccbaa20ae295a81c1f54cddeebf8745",
+    "tests/studies/learner_assessment_dose_properties.py": "5b113a1465e0868bc867e2a57f9c1cdbaaa43ea89109430919ec5307cce3b64b",
+    "tests/studies/_learner_assessment_dose_cells.py": "c63b9fe8989d9c22ff5b43eced9c16313c95be41846f7543884b129cd51beb77",
+    "tests/studies/_learner_assessment_dose_laws.py": "f0a7bc65e1431cbd4cae3eefee72c26a3df501189a57787161bb11357e875814",
+    "tests/studies/_learner_assessment_dose_rules.py": "355defe111c43d658a2d1e5a0a173d30c5e68527b183ba807afeddbcf21ed2a9",
+    "tests/studies/_learner_assessment_cells.py": "ab95aa10b25a8680d12fdfd5f3e111ee20cd5325433353679dc7eedcad485427",
+    "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
+    "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "24bb812be7de5f48311f804643ae764f90727ad16476db95f5c83f90f8bd04cd",
+    "summary.csv": "592f0ed82043bd72a1306b8a90991d63b1627e29af6bf5f5dce633c7f2f657dd",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "6512e9a03e077c5da34c19e3d071cbbe56893ff8e24616fb2e5996464e61301a",
+    "property-replicates.parquet": "063f5b56403e2a87a9bd9c4c170520b655cba01291cbc026f187c6e09429b6fa",
+    "properties.csv": "05760f0280e939cabda5abc406adf9dc350b4a47a0bd4129ce8eafc938b1346b"
+  }
+}

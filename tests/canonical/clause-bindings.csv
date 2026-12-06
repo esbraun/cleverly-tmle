@@ -30,6 +30,14 @@ band-t-reference,simultaneous_coverage,joint coverage below nominal,se_low
 band-t-reference,simultaneous_coverage,joint coverage in calibration band,se_low
 band-t-reference-held-out,simultaneous_coverage,joint coverage below nominal,se_high
 band-t-reference-held-out,simultaneous_coverage,joint coverage in calibration band,se_low
+blip-projection,bias,bias discriminated,pair_collapse
+blip-projection,bias,bias equivalent,none
+blip-projection,double_robustness,bias equivalent,none
+blip-projection,double_robustness,se ratio in union band,positive_diffuse
+blip-projection,interval_calibration,coverage in calibration band,bias
+blip-projection,interval_calibration,se ratio in calibration band,none
+blip-projection,interval_calibration,term dropped se ratio below band,pair_collapse
+blip-projection,simultaneous_coverage,joint coverage in calibration band,se_low
 calibration-slope-warning,power,rejection floor,rejection/0.01
 calibration-slope-warning,warning_rate,false warnings under the ceiling,se_low
 calibration-slope-warning,warning_rate,warnings above the ceiling,se_high
@@ -756,6 +764,15 @@ incremental-interventions,treatment_score_necessity,control below calibration ba
 incremental-interventions,treatment_score_necessity,full curve in efficiency band,se_low
 incremental-interventions,type_i_error,coverage floor,coverage/0.5
 incremental-interventions,type_i_error,rejection ceiling,rejection/0.1
+inverse-weight-calibration,balance,"B1: 99% bootstrap interval of the SE ratio in [0.93, 1.07]",none
+inverse-weight-calibration,balance,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration,balance,floor: 99% lower bound at least (S3c: above) its floor,se_low
+inverse-weight-calibration,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration,inverse_weight,floor: 99% lower bound at least (S3c: above) its floor,se_low
+inverse-weight-calibration-longitudinal,balance,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-longitudinal,balance,floor: 99% lower bound at least its floor,se_low
+inverse-weight-calibration-longitudinal,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-longitudinal,inverse_weight,floor: 99% lower bound at least its floor,se_low
 isotonic-binding,binding_witness,share floor,positive_diffuse
 isotonic-binding,interval_calibration,coverage in calibration band,bias
 isotonic-binding,interval_calibration,noise se ratio below band,se_high
@@ -963,6 +980,48 @@ learned-weighted-tmle,root_n_and_efficiency,se ratio sanity,se_high
 learned-weighted-tmle,root_n_rate,slope in root-n band,contract
 learned-weighted-tmle,type_i_error,coverage floor,coverage/0.5
 learned-weighted-tmle,type_i_error,rejection ceiling,rejection/0.1
+learner-assessment-dose,dose_balance,G4 on Q-ratio-mis__balance,rejection/0.01
+learner-assessment-dose,dose_coverage,G2 on Q-drop__coverage,se_low
+learner-assessment-dose,dose_ladder,G5 on Q-ins__top,se_low
+learner-assessment-dose,dose_ladder,G5' on Q-ok__scaled_top,affine
+learner-assessment-dose,dose_ladder,G6 on Q-ins-C__top,se_low
+learner-assessment-dose,dose_ladder,G9 on Q-ins-M__top,se_high
+learner-assessment-dose,dose_oracle,C3 on D1__balance_right_at_a,se_low
+learner-assessment-dose,dose_oracle,C5 on D1-C__coverage_all_rows,se_low
+learner-assessment-dose,dose_oracle,C6 on D1-C__balance_rows,se_low
+learner-assessment-dose,dose_oracle,G1 on D1__coverage,se_low
+learner-assessment-dose,dose_oracle,G3 on D1__balance,rejection/0.1
+learner-assessment-dose,dose_oracle,G7 on D1-C__coverage,se_low
+learner-assessment-dose,dose_oracle,G8 on D1-C__balance,rejection/0.1
+learner-assessment-families,families_history,G10 on P-gdrop-L1__history,se_low
+learner-assessment-families,families_history,G11a on P-gSL-L1__family,rejection/0.5
+learner-assessment-families,families_history,G2 on P-hdrop__history,se_low
+learner-assessment-families,families_history,G3a on P-hSL__family,rejection/0.5
+learner-assessment-families,families_history,G6 on P-gdrop-CS__history,se_low
+learner-assessment-families,families_history,G7a on P-gSL-CS__family,rejection/0.5
+learner-assessment-families,families_history,K1 on P-hdrop__K1,positive_diffuse
+learner-assessment-families,families_history,K5 on P-gdrop-L1__K5,positive_diffuse
+learner-assessment-families,families_ladder,G4 on P-ins-M__upward,se_low
+learner-assessment-families,families_ladder,G4' on P-ins-M__scaled,rejection/0.01
+learner-assessment-families,families_oracle,G1 on oracle-M__target,se_low
+learner-assessment-families,families_oracle,G5 on oracle-CS__target,se_low
+learner-assessment-families,families_oracle,G8 on oracle-L1__target,se_low
+learner-assessment-longitudinal,longitudinal_balance,G9 on P-rdrop__balance,se_low
+learner-assessment-longitudinal,longitudinal_balance,K5 on P-rdrop__K5,positive_diffuse
+learner-assessment-longitudinal,longitudinal_balance_oracle,G8 on oracle__balance,rejection/0.1
+learner-assessment-longitudinal,longitudinal_balance_oracle,K6 on oracle__K6,se_low
+learner-assessment-longitudinal,longitudinal_coverage_oracle,G6 on oracle__node,se_low
+learner-assessment-longitudinal,longitudinal_density,G7 on P-ddrop__density,se_low
+learner-assessment-longitudinal,longitudinal_density,K4 on P-ddrop__K4,positive_diffuse
+learner-assessment-longitudinal,longitudinal_history,G2 on P-gdrop__history,se_low
+learner-assessment-longitudinal,longitudinal_history,G3a on P-gSL__history,rejection/0.5
+learner-assessment-longitudinal,longitudinal_history_oracle,G1 on oracle__node,se_low
+learner-assessment-longitudinal,longitudinal_ladder,G10 on P-ins__upward,se_low
+learner-assessment-longitudinal,longitudinal_ladder,G10' on P-ins__scaled,rejection/0.01
+learner-assessment-longitudinal,longitudinal_slope,G4a on P-ok-SL__slope,rejection/0.5
+learner-assessment-longitudinal,longitudinal_slope,G4s on P-ok-SDR__slope,rejection/0.1
+learner-assessment-longitudinal,longitudinal_slope,G5 on P-overfit__slope,se_low
+learner-assessment-longitudinal,longitudinal_slope,K3 on P-overfit__K3,dilate/even
 learner-assessment-point,learner_ladder,scaled-SE arithmetic,affine
 learner-assessment-point,learner_ladder,separation of P-ins from P-ok at the top rung,se_high
 long-horizon-categorical-ltmle,categorical_probability_necessity,bias discriminated,pair_collapse
@@ -1336,6 +1395,20 @@ marginal-bound-limit-coverage,interval_calibration,coverage in calibration band,
 marginal-bound-limit-coverage,interval_calibration,se ratio above band,se_low
 marginal-bound-limit-coverage,interval_calibration,se ratio in calibration band,affine
 marginal-bound-limit-coverage,interval_calibration,wrong-gamma coverage below band,pair_collapse
+mediation-incremental,g_targeting_necessity,bias discriminated on the declared side,affine
+mediation-incremental,interval_calibration,coverage in calibration band,bias
+mediation-incremental,interval_calibration,noise se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio below band,se_high
+mediation-incremental,interval_calibration,se ratio in calibration band,affine
+mediation-incremental,mediation_robustness,bias discriminated on the declared side,pair_collapse
+mediation-incremental,mediation_robustness,bias equivalent,bias
+mediation-incremental,power,rejection floor,se_high
+mediation-incremental,targeting_necessity,bias discriminated,bias
+mediation-incremental,targeting_necessity,bias equivalent,bias
+mediation-incremental,targeting_necessity,least displacement over labels,control_concentrated
+mediation-incremental,type_i_error,coverage floor,coverage/0.5
+mediation-incremental,type_i_error,rejection ceiling,rejection/0.1
+mediation-incremental-slow-g,slow_g_coverage,coverage floor,se_low
 mediation-static,interval_calibration,coverage in calibration band,bias
 mediation-static,interval_calibration,noise se ratio below band,se_high
 mediation-static,interval_calibration,se ratio below band,se_high
@@ -1625,6 +1698,12 @@ repeated-crossfit-tmle,root_n_and_efficiency,se ratio sanity,se_high
 repeated-crossfit-tmle,root_n_rate,slope in root-n band,contract
 repeated-crossfit-tmle,type_i_error,coverage floor,coverage/0.5
 repeated-crossfit-tmle,type_i_error,rejection ceiling,rejection/0.1
+replicate-weight-ltmle,replicate_variance,G0 shown se ratio in calibration band,se_high
+replicate-weight-ltmle,replicate_variance,G1 coverage floor,contract
+replicate-weight-ltmle,replicate_variance,G2 bias equivalent,bias
+replicate-weight-ltmle,replicate_variance,paired cluster ic witness se ratio at least 1.1,pair_collapse
+replicate-weight-ltmle,replicate_variance,paired iid control se ratio below 0.8,pair_collapse
+replicate-weight-ltmle,replicate_variance,paired jkn with jk1 constants se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,G0 shown se ratio in calibration band,none
 replicate-weight-tmle,replicate_variance,G1 coverage floor,coverage/0.5
 replicate-weight-tmle,replicate_variance,G2 bias equivalent,bias
@@ -1636,6 +1715,32 @@ replicate-weight-tmle,replicate_variance,paired jkn with jk1 constants se ratio 
 replicate-weight-tmle,replicate_variance,paired linearized under misspecification se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,paired p not recalibrated se ratio above 1.2,pair_collapse
 replicate-weight-tmle,replicate_variance,unweighted bias at least half an sd,pair_collapse
+riesz-direct,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-direct,interval_calibration,control-variate ratio in calibration band,coverage/0.96
+riesz-direct,interval_calibration,coverage in calibration band,none
+riesz-direct,ladder_bias,bias equivalent,bias
+riesz-direct,oracle_condition,oracle condition,extra|oracle|interval_calibration|dl_mar__D-sieve_ate_n4000__declared|scale
+riesz-direct,representer_level,representer level,extra|representer_error_a|root_n_and_efficiency|dl_na__D-sieve_ate_n4000|scale
+riesz-direct,root_n_and_efficiency,bias equivalent,bias
+riesz-direct,root_n_rate,slope in root-n band,none
+riesz-point,coverage_floor,coverage floor,se_low
+riesz-point,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-point,interval_calibration,control-variate ratio in calibration band,affine
+riesz-point,interval_calibration,coverage in calibration band,bias
+riesz-point,oracle_condition,oracle condition,extra|oracle|interval_calibration|A-both_ate_n2000__declared|scale
+riesz-point,paired_separation,control detected,pair_collapse
+riesz-point,paired_separation,raw bias below tau,pair_collapse
+riesz-point,union_bias,bias discriminated,pair_collapse
+riesz-point,union_bias,bias equivalent,bias
+riesz-regimen,interval_calibration,control-variate ratio below the band,pair_collapse
+riesz-regimen,interval_calibration,control-variate ratio in calibration band,affine
+riesz-regimen,interval_calibration,coverage in calibration band,bias
+riesz-regimen,oracle_condition,oracle condition,extra|oracle|interval_calibration|A-both_contrast_n2000__declared|scale
+riesz-regimen,regimen_bias,bias discriminated,pair_collapse
+riesz-regimen,regimen_bias,bias equivalent,bias
+riesz-weak-overlap,coverage_floor,coverage floor,se_low
+riesz-weak-overlap,diagnostic_response,firing rate,extra|tails_extreme|coverage_floor|analytic_moderate|shift
+riesz-weak-overlap,oracle_condition,oracle condition,extra|oracle|coverage_floor|analytic_moderate|scale
 score-assessment,bias,bias discriminated,pair_collapse
 score-assessment,bias,bias equivalent,bias
 score-assessment,interval_calibration,coverage in calibration band,shift/0.7
@@ -1775,6 +1880,8 @@ stochastic-regimes,targeting_necessity,bias equivalent,bias
 stochastic-regimes,targeting_necessity,least displacement over labels,control_concentrated
 stochastic-regimes,type_i_error,coverage floor,coverage/0.5
 stochastic-regimes,type_i_error,rejection ceiling,rejection/0.1
+survival-calibration-continuous,censored_pit,power: Wilson lower at least its floor,se_low
+survival-calibration-continuous,censored_pit,size: Wilson upper at most 0.075,rejection/0.1
 survival-dr-tmle,double_robustness,bias discriminated,pair_collapse
 survival-dr-tmle,double_robustness,bias equivalent,bias
 survival-dr-tmle,double_robustness,se ratio in union band,se/0.05
@@ -1818,6 +1925,14 @@ few-cluster-fold-variance,fold_variance_calibration,deflated variance fails the 
 few-cluster-fold-variance,fold_variance_calibration,median paired iid/cluster se ratio under its ceiling,pair_collapse
 few-cluster-fold-variance,fold_variance_calibration,shown coverage in band,none
 few-cluster-fold-variance,fold_variance_calibration,variance ratio lower end,se/0.05
+tests.studies.blip_projection_properties,bias,bias discriminated,pair_collapse
+tests.studies.blip_projection_properties,bias,bias equivalent,bias
+tests.studies.blip_projection_properties,double_robustness,bias equivalent,bias
+tests.studies.blip_projection_properties,double_robustness,se ratio in union band,se/0.05
+tests.studies.blip_projection_properties,interval_calibration,coverage in calibration band,none
+tests.studies.blip_projection_properties,interval_calibration,se ratio in calibration band,none
+tests.studies.blip_projection_properties,interval_calibration,term dropped se ratio below band,none
+tests.studies.blip_projection_properties,simultaneous_coverage,joint coverage in calibration band,se_low
 tests.studies.longitudinal_sdr_properties,clustered_calibration,coverage in calibration band,shift/0.7
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio below band,se_high
 tests.studies.longitudinal_sdr_properties,clustered_calibration,se ratio in calibration band,se/0.05
@@ -2291,6 +2406,27 @@ case-control-known-prevalence,interval_calibration,noise se ratio below band,se_
 case-control-known-prevalence,interval_calibration,se ratio above band,se_low
 case-control-known-prevalence,interval_calibration,se ratio below band,se_high
 case-control-known-prevalence,interval_calibration,se ratio in calibration band,affine
+learner-assessment-reassignment,reassignment_rules,B1 L2-4000 on L2-4000-P-mis__detect,affine
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok3 on L2-4000-P-ok3__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B2 L2-4000 P-ok4 on L2-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B3 L2-4000 on L2-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,B4 L2-4000 on L2-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,B5 L2-1000 on L2-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G1 L1-1000 on L1-1000-P-mis__detect,se_high
+learner-assessment-reassignment,reassignment_rules,G1 L1-4000 on L1-4000-P-mis__detect,rejection/0.01
+learner-assessment-reassignment,reassignment_rules,G2 L1-1000 on L1-1000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 P-ok4 on L1-4000-P-ok4__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G2 L1-4000 on L1-4000-P-ok2__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-1000 on L1-1000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G3 L1-4000 on L1-4000-P-qg__false_alarm,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-1000 on L1-1000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,G4 L1-4000 on L1-4000-P-mis__keep,se_low
+learner-assessment-reassignment,reassignment_rules,S6 on L1-1000-P-ins__below,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-1000 on L1-1000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L1-4000 on L1-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c1 L2-4000 on L2-4000-P-mis-main__c1,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-1000 on L1-1000-P-qg__plain_fail,se_low
+learner-assessment-reassignment,reassignment_rules,c2 L1-4000 on L1-4000-P-qg__plain_fail,se_low
 two-phase-tmle,design_bias,bias discriminated,control_diffuse
 two-phase-tmle,interval_calibration,coverage in calibration band,shift/0.7
 two-phase-tmle,interval_calibration,noise se ratio below band,se_high

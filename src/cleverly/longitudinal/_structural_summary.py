@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
 
 def _reference_level(result: StructuralNestedMeanResult, time: int) -> str:
-    from .structural import _level_labels
+    from ._blip_features import _level_labels
 
     return str(_level_labels(result.data, time)[0])
 
@@ -73,7 +73,8 @@ def structural_meaning(result: StructuralNestedMeanResult, name: str) -> str:
     str
         The meaning, or the name itself when the summary has no words for it.
     """
-    from .structural import _INTERCEPT, REFERENCE_NAME
+    from ._blip_features import _INTERCEPT
+    from .structural import REFERENCE_NAME
 
     outcome = _outcome(result)
     kind = result.kinds.get(name)

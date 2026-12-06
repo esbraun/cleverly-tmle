@@ -123,10 +123,11 @@ cannot affect a fitted result.
 | `lint` | 3.12 | `ruff check .`, and then `ruff format --check .` |
 | `typecheck` | 3.12 | `mypy` |
 | `docs` | 3.13 | `sphinx-build -W --keep-going -b html docs docs/_build/html` |
-| `tests` | the `every` tier on 3.11, 3.12 and 3.13 in 4 shards each, the `once` tier on 3.13 in 5 | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER` and `CLEVERLY_TEST_SHARD=i/N`. The `tests` check reports every shard together, and fails when two shards of a row collected different tests or a test broke the time budget. It runs both checks even when a test failed |
+| `tests` | the `every` tier on 3.11 and 3.13 in 4 shards each, the `once` tier on 3.13 in 5; a push to `main` adds the `every` tier on 3.12 in 4 shards | `pytest -q -n auto --dist loadgroup` with `CLEVERLY_TEST_TIER` and `CLEVERLY_TEST_SHARD=i/N`. The `tests` check reports every shard together, and fails when two shards of a row collected different tests or a test broke the time budget. It runs both checks even when a test failed |
 | `torch-tests` | 3.13 | installs the CPU wheel of PyTorch, then `pytest -q -n auto --dist loadgroup -m torch` with `CLEVERLY_REQUIRE_TORCH=1`: the tests of the optional `cleverly[torch]` training core, which fail rather than skip without torch. The `tests` check reports it with the shards |
+| `study-tests` | 3.13 | installs the locked `dev` and `study` extras, then `pytest -q -n auto --dist loadgroup -m study` with `CLEVERLY_REQUIRE_STUDY=1`: the tests of the study-only CatBoost learner, which fail rather than skip without the extra. The `tests` check reports it with the shards |
 | `slow-tests` | 3.13 | `pytest -q -n auto --dist loadgroup -m slow`: each tutorial notebook with its refit cells |
-| `property-differential` | 3.13, in 6 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
+| `property-differential` | 3.13, in 7 parts | `pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py` with `PROPERTY_DIFFERENTIAL_PART=i/N`, when the change touches a study, `tests/canonical/`, `src/cleverly`, the dependency pins, or the CI files |
 | `minimal-install` | 3.11 | `python scripts/smoke_backend.py pandas`, and the same for `polars` |
 | `package` | 3.12 | build, strict metadata and archive checks, and two clean artifact installs |
 
@@ -163,7 +164,7 @@ at most one merge behind.
 
 `nox` with no argument runs the `lint`, `typecheck`, `docs`, `tests`, and `slow` sessions, which
 mirror the jobs of the same names. `minimal-install` has no session, because it installs one dataframe
-backend and nothing else, and `torch-tests` has none, because no session installs the extra. The package job builds both distribution formats before it creates clean smoke-test
+backend and nothing else, and `torch-tests` and `study-tests` have none, because no session installs their extras. The package job builds both distribution formats before it creates clean smoke-test
 environments.
 
 A release-bearing pull request changes `src/cleverly/_version.py` to the next unused `0.2.N`

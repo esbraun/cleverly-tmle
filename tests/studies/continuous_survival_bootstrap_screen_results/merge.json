@@ -1,0 +1,37 @@
+{
+ "head": "fc869eb7d235bb6ef1a5e67c3bc6e277ea1c3b1e",
+ "versions": {
+  "python": "3.13.14",
+  "numpy": "2.5.4",
+  "scipy": "1.18.1",
+  "pandas": "3.1.1",
+  "scikit-learn": "1.9.1",
+  "joblib": "1.6.0"
+ },
+ "shards": 10,
+ "fits": 4200,
+ "underflow_refits": 120,
+ "fits_with_underflow_refits": {
+  "continuous-survival-bootstrap": 33,
+  "continuous-survival-bootstrap-cross-fitted": 19
+ },
+ "withheld_fits": [
+  [
+   "continuous-survival-bootstrap",
+   27
+  ],
+  [
+   "continuous-survival-bootstrap",
+   2894
+  ],
+  [
+   "continuous-survival-bootstrap-cross-fitted",
+   171
+  ],
+  [
+   "continuous-survival-bootstrap-cross-fitted",
+   543
+  ]
+ ],
+ "seconds": 328052.5
+}

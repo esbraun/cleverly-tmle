@@ -183,8 +183,45 @@ the repeat run.  For each family:
   falsifies the prediction that targeting is needed there: the prediction is recomputed and the
   necessity claim withdrawn, not the cell relabelled.
 
-The comparator, ``medoutcon``, runs in a later local phase, so the record declares it pending
-and ``equivalence.csv`` has no rows.
+**The comparator run** (X135; TRACKER Study queue item 70; plan 5.5).  ``medoutcon`` at the pinned
+commit runs in a separate reference-only run of the shared driver on the committed subject rows:
+:func:`reference_sample` re-draws each primary replicate of ``S`` and ``S0`` from its seed (no
+subject fit), and R fits the cross-validated TMLE of each contrast with learners matched to the
+truth cell (:mod:`tests.studies.mediation_static_reference`, ``medoutcon_learners.R``): the same
+GLMs for ``g``, ``q`` and ``b``, the true-logit regressions for ``h`` and ``r``, and for ``u`` and
+``v`` least squares on the law's true conditional means of ``medoutcon``'s own pseudo-outcomes
+(its ``u`` is Lemma 1's, a different function from the subject's).  Both estimators are then
+correctly specified on the same draws and differ by design in the folds (``medoutcon`` draws ten
+per contrast), the targeting submodel and the variance (its initial EIF): documented
+differences, not disagreements.  Every replicate of every estimand is paired
+and read under :data:`STUDY`'s margins (``equivalence.csv``: the
+paired mean difference within 0.15 pooled SD, RMSE non-inferiority, and ``medoutcon``'s own bias
+and coverage); no exact gate applies.  The NumPy mirror of ``medoutcon``
+(:func:`~tests.studies.mediation_static_reference.mirror`) predicts the margins.  Two declared
+mutations (:data:`~tests.studies.mediation_static_reference.MUTATION_ENV`, smoke only) show the
+comparison sees a wrong input: ``flipped_treatment`` (every effect row's paired mean difference
+beyond its margin) and ``permuted_mediators`` (the ``iie`` and ``nie`` rows beyond theirs).  On
+``S`` the rows are handed sorted by ``Z``: ``medoutcon``'s ``fit_nuisance_v`` labels its two
+outcome curves by first appearance, and a fold whose first training row has ``Z = 1`` swaps them
+in the targeting (:func:`~tests.studies.mediation_static_reference.label_swap`; with the rows as
+drawn the mirror's S coverage falls to 0.71 to 0.91).  The smoke's ``natural_order`` arm and its
+fold-parity check (R's rows against the mirror refitted on ``medoutcon``'s own folds, within
+``1e-6``, :func:`~tests.studies.mediation_static_reference.fold_parity`) show the swap and its
+removal, and check the R learners.  The comparison speaks to the effects and blocks, not to
+``medoutcon``'s ``u`` and ``v`` fits themselves.  **Declared before the run:** the mirror predicts
+``medoutcon``'s own ``S`` ``iie`` coverage at 0.921 (SE ratio 0.943), whose 99% interval
+narrowly misses the 0.90 floor.  If the run refuses only because ``medoutcon``'s ``S`` ``iie``
+rows are red on coverage (under the independent performance, reference validity and failure
+accounting gates) while every paired row passes, the registration declares
+``accepted_reference_failure`` with that reason (law ``S``'s documented ``iie`` limitation,
+compounded by ``medoutcon``'s initial-EIF variance) and reruns the same declared run to
+finalize.  Any other refusal is a defect suspect diagnosed before registration.
+
+**Result** (2026-12-03, the local study queue, 2,400 of 2,400 replicates, no failed fit): the
+trigger fired as declared.  ``medoutcon``'s own ``S`` iie coverage read 0.9175 (99% interval
+0.8949 to 0.9367); every paired row passed (``S`` ide and iie superior, the rest equivalent).
+:data:`MEDOUTCON_ACCEPTED_FAILURE` records the exception, and the finalizing rerun reproduced
+every ``medoutcon`` row exactly.
 """
 
 from __future__ import annotations
@@ -197,7 +234,9 @@ import pandas as pd
 
 from tests.parallel import STUDY_JOBS
 from tests.studies import _mediation_static_law as law
+from tests.studies import mediation_static_reference as reference_
 from tests.studies.evidence import replication
+from tests.studies.evidence.parity import ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
@@ -665,6 +704,16 @@ PROPERTY_CELLS = {
 
 SCENARIOS = {name: (*BLOCK_LABELS, *law.effect_names(law.LAWS[name])) for name in PRIMARY_LAWS}
 
+#: The trigger declared before the run (module docstring) fired: the run at 6cc330f7 refused
+#: only on ``medoutcon``'s own ``S`` iie coverage, with every paired row passing.
+MEDOUTCON_ACCEPTED_FAILURE = (
+    "medoutcon's own S iie coverage is 0.9175 (99% interval 0.8949 to 0.9367, SE ratio "
+    "0.934) against the 0.90 floor, as the NumPy mirror predicted before the run (0.921): "
+    "law S's documented iie limitation at n = 2,000, compounded by medoutcon's variance "
+    "from the initial rather than the targeted EIF.  Its bias is equivalent (-2.9e-4), and "
+    "every paired row passes (S iie paired difference 6.9% of its margin)"
+)
+
 STUDY = StudyRecord(
     name="static and natural mediation effects",
     slug=SLUG,
@@ -679,12 +728,10 @@ STUDY = StudyRecord(
     nuisance_count=6,
     margins=Margins(),
     implementation="cleverly-mediation-static",
-    reference=None,
-    pending_reference="medoutcon",
-    pending_reason=(
-        "medoutcon runs locally in a later phase (plan X5 5.5); R package downloads are "
-        "blocked on the cloud runners"
-    ),
+    reference="medoutcon",
+    reference_replicates=dict.fromkeys(SCENARIOS, PRIMARY_REPLICATES),
+    reference_scenarios=dict(SCENARIOS),
+    accepted_reference_failure=MEDOUTCON_ACCEPTED_FAILURE,
     comparison="matching implementation",
     failure_bound={"cleverly-mediation-static": FAILURE_BOUND, "medoutcon": FAILURE_BOUND},
     modules=(
@@ -754,6 +801,37 @@ CONFIGURATION = {
     ),
     "fit_seed": "stream_seed(record, '<stream>-fit', law, cell, replicate) % 2**31",
 }
+
+
+#: The comparator's declared environment: no mutation (the smoke's controls set one).
+REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
+#: The comparator's pins, for the manifest's ``generated_with.reference`` block.
+REFERENCE_METADATA = {
+    "medoutcon_version": "0.2.5",
+    "medoutcon_source_commit": "307b576790e52c70d05fef8af00e9a88a2147e06",
+    "sl3_version": "1.4.5",
+    "sl3_source_commit": "4bb008e655592123e11cc0135fa1c52d19d2e37a",
+    "r_base_image": (
+        "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c"
+    ),
+    "reference_construction": (
+        "medoutcon(estimator='tmle', contrast=(a', a*)) once per contrast, ten folds each, "
+        "g_bounds 5 / (sqrt(n) log n); effects as contrast differences of estimates and EIFs; "
+        "learners matched to the truth cell (medoutcon_learners.R); rows with Z handed sorted by "
+        "Z, so no fold triggers fit_nuisance_v's label swap"
+    ),
+    "archive_sha256": "printed by the image build (GitHub archives); recorded in the run log",
+    "reference_learners": "tests/canonical/medoutcon/medoutcon_learners.R",
+}
+
+
+def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
+    """The R ``medoutcon`` input of one paired replicate: the record's draw, as drawn."""
+    frame, reference = draw_scenario(scenario, n, replicate)
+    seed = stream_seed(STUDY, "x135-mutation", scenario, replicate)
+    return ReferenceSample(
+        frame=reference_.columns(frame, reference_.mutation(), seed), truths=reference
+    )
 
 
 def fit_seed(stream: str, name: str, cell: str, replicate: int) -> int:

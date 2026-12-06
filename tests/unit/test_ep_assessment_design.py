@@ -13,9 +13,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import ep_assessment as study
 from tests.studies import ep_assessment_properties as properties
 from tests.studies import ep_cate
@@ -79,7 +79,7 @@ class TestTheReadings:
 
     def test_the_share_bound_is_clopper_pearson(self) -> None:
         assert study.share_lower(90, 100) == pytest.approx(
-            float(stats.beta.ppf(0.01, 90, 11)), rel=1e-12
+            float(beta_quantile(0.01, 90, 11)), rel=1e-12
         )
         assert study.share_lower(0, 100) == 0.0
 

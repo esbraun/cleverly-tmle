@@ -1674,6 +1674,8 @@ def evaluate_joint_density(
                 clip=(0.0, 1.0),
                 classes=classes,
                 n_jobs=n_jobs,
+                # Each row is one unit, so a share refit thins every factor alike.
+                units=np.arange(n, dtype=np.int64),
             )
         cell_probabilities = np.asarray(predicted["cells"], dtype=float)
 
@@ -1827,6 +1829,7 @@ def _mixed_factor(
             clip=(0.0, 1.0),
             classes=classes,
             n_jobs=n_jobs,
+            units=np.arange(n, dtype=np.int64),
         )
     rows = np.arange(n)
     out: dict[Hashable, FloatArray] = {}

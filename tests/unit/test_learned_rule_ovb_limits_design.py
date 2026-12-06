@@ -18,9 +18,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.sensitivity import omitted_variable as ov
+from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation._failures import recordable
 from tests.canonical import learned_rule_run
 from tests.studies import _learned_rule_arms_law as arms
@@ -558,8 +559,8 @@ def family_pass(replicates: int, spreads: list[float]) -> float:
 def coverage_pass(replicates: int, coverage: float = 0.95) -> float:
     """The exact probability that the 99% Clopper-Pearson interval lies in [0.92, 0.98]."""
     hits = np.arange(replicates + 1)
-    lower = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
-    upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    lower = np.where(hits > 0, beta_quantile(0.005, hits, replicates - hits + 1), 0.0)
+    upper = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     inside = (lower >= 0.92) & (upper <= 0.98)
     return float(binom.pmf(hits, replicates, coverage)[inside].sum())
 
@@ -601,7 +602,7 @@ def primary_pass(replicates: int, spread: float, bias: float = 0.0) -> float:
     """
     margins = study.STUDY.margins
     hits = np.arange(replicates + 1)
-    lower = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
+    lower = np.where(hits > 0, beta_quantile(0.005, hits, replicates - hits + 1), 0.0)
     coverage = float(binom.pmf(hits, replicates, 0.95)[lower >= margins.coverage_floor].sum())
     s = spread / np.sqrt(replicates)
     low, high = margins.se_ratio_sanity
@@ -1007,7 +1008,7 @@ def refusal_rate(scenario: str, row: str, refused: int, draws: int) -> float:
     """
     probe = law.REFUSAL_PROBE.get(scenario, {}).get(row.split("_", 1)[0], (0, 0))
     refused, draws = refused + probe[0], draws + probe[1]
-    return float(beta.ppf(0.90, refused + 1, draws - refused)) if refused < draws else 1.0
+    return float(beta_quantile(0.90, refused + 1, draws - refused)) if refused < draws else 1.0
 
 
 def refusal_gate_pass(scenario: str, rate: float) -> float:
@@ -1015,7 +1016,7 @@ def refusal_gate_pass(scenario: str, rate: float) -> float:
     the gate asks the 99% upper bound of the count over all draws to lie below the bound."""
     replicates = properties.PROPERTY_REPLICATES
     hits = np.arange(replicates + 1)
-    upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    upper = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     bound = law.REFUSAL_BOUNDS[scenario]
     return float(binom.pmf(hits, replicates, rate)[upper < bound].sum())
 

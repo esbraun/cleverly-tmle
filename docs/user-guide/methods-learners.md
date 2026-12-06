@@ -21,6 +21,7 @@ that cannot fit, so call it before fitting when method availability matters. The
 | `DRTMLEMethod` | `"drtmle"` | keep the interval valid when the outcome model or the treatment model, but not both, is wrong | [DR-TMLE](#dr-tmle) |
 | `AdaptiveIPTWMethod` | `"adaptive_iptw"` | weight by the treatment model alone, adapted to the outcome | [adaptive-propensity IPTW](#adaptive-propensity-iptw) |
 | `EPMethod` | `"ep"` | a conditional effect curve without choosing a basis | [efficient plug-in learner](#efficient-plug-in-learner) |
+| `RieszTMLEMethod` | `"riesz_tmle"` | learn the weights of the correction directly, without a treatment model | [weights learned without a treatment model](capabilities.md#weights-learned-without-a-treatment-model) |
 
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -260,6 +261,7 @@ workflow.
 | `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
 | `IPWMethod` | `"ipw"` | sequential inverse probability weighting over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
 | `ParametricGFormulaMethod` | `"parametric_gformula"` | the parametric g-formula over time | [simulate the parametric g-formula](longitudinal-estimators.md#simulate-the-parametric-g-formula) |
+| `RieszTMLEMethod` | `"riesz_tmle"` | the mean of a fixed or rule-based plan over time, and the contrast of two, with the correction's weights learned directly | [weights learned without a treatment model](capabilities.md#weights-learned-without-a-treatment-model) |
 
 The three reference estimators fit a longitudinal design or a time-to-event design on a grid of
 check times, and a point-treatment fit refuses them. Over time, `CollaborativeTMLEMethod` and
@@ -451,8 +453,9 @@ treatment learners of a sampling design must accept them
 
 A [mediation fit](mediation.md) reads six slots: `outcome_learner`, `treatment_learner`,
 `intermediate_learner`, `mediated_treatment_learner`, `mediated_intermediate_learner` and
-`pseudo_learner`, which must accept a real-valued target. You pick and validate each of them,
-`pseudo_learner` included; that page says which checks the package runs on them.
+`pseudo_learner`, which must accept a real-valued target. An incremental mediation fit uses
+`pseudo_learner` for four such regressions. You pick and validate each of them, `pseudo_learner`
+included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 
@@ -488,16 +491,17 @@ continuous outcome then needs `q_bounds`.
 Before you report, check your learners on your data with these tools:
 
 - `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
-  training-size drift, learner swaps and the subsample ladder
+  training-size drift, learner swaps, the subsample ladder and the reassignment check
   ([run the learner checks](#run-the-learner-checks)).
 - `result.diagnostics.nuisance_models()` shows each model's error (out of fold on a cross-fitted
-  fit, in sample otherwise), the calibration of the treatment model and the Super Learner's weights
+  fit, in sample otherwise), the calibration of the treatment model and of its inverse weights, and
+  the Super Learner's weights
   ([read a calibration-slope finding](assessment.md#read-a-calibration-slope-finding)).
 - `result.diagnostics.refute(tests=("plasmode",))`, where the fit allows it
   ([which fits](refutation.md#which-fits-take-a-generated-outcome)), simulates data that resample
   your covariates, with a known effect, reruns your analysis on each draw and reports bias, the
   standard-error ratio and coverage. Its simulated outcome follows a simple declared shape, so a
-  learner that fails on your real outcome can still pass it; a failure is the stronger signal
+  learner that fails on your real outcome can still do well on it; a failure is the stronger signal
   ([refutation](refutation.md#check-against-a-known-answer)).
 - `CoverageStudy` runs your analysis on a simulation you write, so you can make it as hard as your
   data ([run a coverage study of your own setup](inference.md#run-a-coverage-study-of-your-own-setup)).
@@ -528,8 +532,14 @@ because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
 runs on a point-treatment TMLE fit of a yes-or-no or categorical treatment, collaborative and
-DR-TMLE included. Other methods refuse it and name the TMLE fit to use instead, and a continuous
-dose refuses it until a later release.
+DR-TMLE included, on a TMLE fit of a continuous dose, alone or as one component of a treatment
+with several columns, and on a longitudinal TMLE, sequentially doubly robust or incremental fit
+([checks on treatments over time](#checks-on-treatments-over-time)). It also runs on mediation,
+continuous-time survival and longitudinal fits, blip projections, trials with external data and
+effect curves, and on two-phase, case-control and survey replicate-weight samples, where each
+refit keeps the same part of every stratum of the design (whole survey sampling units or matched
+sets where the design samples them). Other methods refuse it and name the TMLE fit to use instead
+([refusals](../technical-reference/scope-and-refusals.md)).
 
 ```python
 from cleverly import ModelSpec, TMLEMethod
@@ -548,6 +558,70 @@ gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
 
+On a dose fit two more checks read the treatment model, and they run by default. The density
+check asks whether the fitted dose density is calibrated given the covariates: for each row it
+computes where the observed dose falls in its fitted distribution (a value between 0 and 1, the
+probability integral transform), and a regression of those values on the covariates should find
+nothing. It runs on a cross-fitted fit of the density route (`ratio="density"`). The balance
+check asks whether the policy's estimated density ratio reweights the observed doses into the
+policy's doses: weighted by the ratio, the mean of a function of the dose and the covariates
+should equal its mean at the policy dose. It runs on either route.
+
+```python
+from cleverly import ModifiedTreatmentPolicy
+from cleverly.interventions import Shift
+
+shifted = dose_study.estimate(
+    ModifiedTreatmentPolicy([Shift(0.5, cap=None)]),
+    outcome_learner=LogisticRegression(max_iter=1000),
+    treatment_learner=LogisticRegression(max_iter=1000),
+    ratio="density",
+    random_state=3,
+)
+dose_report = shifted.diagnostics.learners(checks=("density", "ratio_balance"), random_state=0)
+largest_z = dose_report["ratio_balance"].values["max_abs_z"]
+```
+
+Each check keeps its own 5% error rate, and neither says the density or the ratio is right. The
+density check's null is a perfectly calibrated density, which a learned one never is, so at a
+large sample almost every learned density is flagged; a flag says the miscalibration is larger
+than the sample can hide. The balance check reads a finite set of functions, so a ratio can go
+unflagged and still be wrong. Neither refits, so both are free. The package fits no recalibrated
+density or ratio for you: to see whether calibrating your treatment model would move the
+estimate, wrap a calibrated learner yourself and pass it to the swaps.
+
+A second simulation study ran these checks on data sets of 1,000 rows
+([the dose study](../technical-reference/method-evidence/learner-assessment-dose.md)). Given the
+true density and ratio, the checks rejected 4.4% to 5.8% of data sets. When the treatment model
+left out a covariate that drives the dose, the density check flagged that density on every data
+set, and the balance check flagged a classifier ratio fitted without it on every data set (and
+the density-route ratio on 197 of 200).
+
+A flag is about the treatment model, not the estimate. The study's density-route pipeline uses a
+hazard density that cannot represent the true dose exactly. The density check flagged that
+density on 16% of the data sets and the balance check flagged its ratio on 17%, while the
+pipeline's interval covered the truth 97% of the time. So a flag alone is not a reason to change
+the learner; drift and the swaps show whether the estimate moves.
+
+No flag is not a finding that the model is right either: the same inexact density went
+unflagged on 84% of the data sets. At 4,000 rows it was flagged on every data set, because a
+fixed misfit is easier to see in a larger sample. A correctly specified classifier ratio was
+flagged on 5.5%.
+
+The balance check warns when the ratio's estimated tail is heavy. On the density route that
+warning fired on 72% of the same pipeline's fits at 1,000 rows, whose interval still covered the
+truth 97% of the time: there the ratio's tail follows the fitted bins, so the warning says the
+balance test's reference is less reliable, not that your interval is. It fired on none of 600
+classifier-route fits.
+
+The subsample ladder at 70% rejected a pipeline whose standard error was about 11% too small, in
+the direction that shows it ($\rho > 1$), on 106 of 200 data sets, so it can miss a short standard
+error. It also rejected the valid dose pipeline on 41 of 200 data sets, 38 of them with
+$\rho < 1$, where that pipeline's standard error was about 10% longer than its estimates' spread.
+Read the direction. Above 1, the refits scatter more than the reported SE predicts, which is the
+sign of a standard error that is too short. Below 1, they scatter less: the SE may be longer than
+needed, or the estimate's variance may not shrink as $1/m$. That is not the short-SE direction.
+
 `report.summary()` prints each check with what it measured, what it would show if the learners
 were not good enough, and what it cannot show. No check says that a learner is adequate. The
 checks refit the model, so their cost is counted in refits; `plan_only=True` returns that count
@@ -555,19 +629,202 @@ without fitting.
 
 | check | what it reads | refits | what it cannot show |
 | --- | --- | --- | --- |
-| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1) | none | a calibrated model can still be the wrong function of the covariates |
+| `"calibration"` | whether each model's out-of-fold predictions are too extreme or too moderate (a calibration slope of 1), and whether one over each predicted chance is calibrated within groups of that chance ([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)) | none | a calibrated model can still be the wrong function of the covariates |
 | `"overfit_gap"` | the estimate and each model's error with in-sample instead of cross-fitted predictions, or the reverse | 1 | a small gap does not show the cross-fitted estimate is unbiased |
 | `"drift"` | how far the estimate moves when every model trains on a half or a quarter of its rows; a large move means the models are still learning at this sample size | 10 to 80, stopping once the move is measured to 0.05 standard errors, plus 1 when the fit set no `random_state` | a model that settles on the wrong answer does not drift |
 | `"swaps"` | how far the estimate moves when you swap in other learners, against its own spread across seeds | 3 per learner set, plus 3 | which learner is right |
+| `"density"` | on a dose fit, whether the out-of-fold dose density is calibrated given the covariates (a global test, and local tests that say where to look) | none | a miscalibration along a direction the regression does not read, such as an interaction |
+| `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
+| `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window; on a point, mediation or continuous-time survival fit, the same for each estimated yes-or-no treatment, missingness or mediator model given its covariates | none | a miscalibration along a direction the history basis does not read, such as an interaction |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
+| `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus 70 model fits to build the simulation | a pass: it reports a confident fail or nothing |
 
-The first four run by default. `checks="all"` adds the expensive one, the subset ladder of the
-[refutation tests](refutation.md#run-the-default-checks). `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
+The first four run by default, on a dose fit the density and balance checks too, and the history
+test on a fit over time and on each estimated yes-or-no model of a point fit, where they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
+[refutation tests](refutation.md#run-the-default-checks) and the reassignment check. `alternatives=` chooses the swaps. A single learner replaces both nuisance learners, so it must
 suit both tasks (`GLM()` does); a mapping by role swaps each one, as in
 `alternatives={"forest": {"outcome": RandomForestRegressor(), "treatment": RandomForestClassifier()}}`.
 Without it the check swaps to the default library and to `GLM` where they differ from yours. A combined report (`result.assess()`) lists these checks but leaves them unrun until you
 call `learners()` with `checks=`. [Learners as nuisance models](../technical-reference/nuisance-learners.md)
 states what each check assumes and which checks have a flag rule.
+
+### Checks on mediation, survival and point treatment models
+
+On a point-treatment fit the default checks now include the history test of each estimated
+yes-or-no model (the treatment, and missingness or an intermediate variable where the fit has
+one). It asks whether the model is calibrated given every covariate it was given, which the
+calibration slope cannot see when the model leaves a covariate out. On a collaborative fit the
+selected treatment model is read with numbers only, because the estimator chose it. On a
+mediation fit the test reads the treatment model and the models of the treatment and the
+mediator-outcome confounder given the mediators; on a continuous-time survival fit, the
+treatment model.
+
+A simulation study measured these checks at three settings only
+([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
+Each setting has one sample size and one number of covariates: a mediation law with 2,000 rows,
+three covariates and two mediators; a continuous-time survival law with 1,000 rows and four
+baseline covariates; and a point-treatment law with 1,000 rows and six covariates. Given the
+true models, the history test rejected 4.6% to 5.7% of data sets.
+
+- **A model that leaves out a variable it depends on.** On the point law, a treatment model
+  fitted without one covariate the treatment depends on was flagged on all 200 data sets; the calibration slope flagged
+  it on 1%. On the survival law, a treatment model fitted on two of the four covariates was
+  flagged on all 200, and the slope on none. On the mediation law, the model of the treatment
+  given the mediators, fitted without one mediator, was flagged on all 200 at 2,000 rows and on
+  69.5% at 1,000 rows, and the slope flagged it on none.
+- **Adaptive treatment models.** A Super Learner treatment model was flagged on none of 200 data
+  sets on the point and survival laws; its average error against the true model was 0.0755 and
+  0.0505, against 0.0713 and 0.0340 for a correctly specified model. On the mediation law a Super
+  Learner model of the treatment given the mediators had an average error of 0.0461, more than
+  three times the correctly specified model's 0.0128, and the test flagged it on none. That is a
+  rate for a model with that error, not a false-alarm rate.
+- **Correctly specified models** were flagged rarely (none to 1% of data sets): a cross-fitted
+  parametric model reads conservatively.
+
+On a mediation fit, a flag on the model of the treatment or of the confounder given the
+mediators matters only when the outcome model is also wrong, because their errors enter the
+estimate multiplied together ([learner checks on the remaining families](../technical-reference/validation-methods.md#refutation-operations)).
+
+The subsample ladder also runs on these fits. On the mediation law, a pipeline whose outcome
+model was fitted in sample, with a standard error about 11% too small, was rejected with
+$\rho > 1$ on 50.5% of data sets, against 5.5% for the cross-fitted pipeline. A cross-fitted
+Super Learner outcome model, whose standard error matched its spread (ratio 1.03), was rejected
+with $\rho > 1$ on 11%. On the survival law the ladder gives no pass or fail. A cross-fitted
+pipeline with five folds was rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, while
+the [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
+measured 8.0% to 9.5% for the subset rule with ten folds and the default learners. Drift on a
+survival fit reruns the hazard and treatment model selections on each smaller sample and takes
+minutes, so call `learners(plan_only=True)` first to count the refits.
+
+Blip projections, effect curves, trials with external data, continuous-time longitudinal fits
+and two-phase, case-control and replicate-weight samples run the same tools, with their wiring
+checked by exact unit tests and no rate measured. Nothing is measured outside the three laws
+above at their sample sizes and covariate counts, nor for natural or incremental mediation
+effects, more than two competing causes, or a restricted time horizon.
+
+### Checks on treatments over time
+
+On a longitudinal fit the same checks read each time point's models. Calibration reads every
+treatment, censoring and competing-event model, and every regression of the backward recursion,
+and tests one over each time point's predicted chance, and over its running product, within
+groups of that chance, in the same family
+([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)).
+The history test asks whether each yes-or-no or categorical treatment, censoring or
+competing-event model is calibrated given the declared history window: the gap between the
+observed label and its out-of-fold probability is regressed on a fixed spline basis of the
+history, and that fit is compared with the same fit on labels redrawn from the fitted model. On a
+continuous treatment the density and balance checks read each time point. A treatment with a flag
+and a dose at each time point gets both on the density route: the history test reads the flag's
+model and the density checks read the dose's. On the classifier route the flag has no model of its
+own, so the history test skips it and says so.
+
+```python
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly import CausalStudy, LongitudinalTreatment, RegimeMean
+from cleverly.datasets import make_longitudinal
+
+panel, _ = make_longitudinal(n=500, seed=0)
+panel_design = LongitudinalTreatment(
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+    censoring=["C1", "C2"],
+)
+regimes = (
+    CausalStudy(panel, design=panel_design)
+    .identify(RegimeMean({"always": 1, "never": 0}))
+    .estimate(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+        n_folds=5,
+        random_state=3,
+    )
+)
+panel_report = regimes.diagnostics.learners(checks=("calibration", "history"), random_state=0)
+history = panel_report["history"]
+```
+
+None of these checks says a learner is adequate, and a flag is about one model, not the estimate.
+Each error enters a longitudinal estimate's bias as a product of a treatment-model error and a
+regression error, so a flagged treatment model with good regressions can still give a sound
+estimate. The exception is the incremental estimator, whose treatment-model error also enters
+squared. The history test sees what the calibration slope cannot: a treatment model fitted on
+fewer history columns than the treatment depends on. A cross-fitted parametric model reads
+conservatively, and a model wrong only along an interaction of history columns can go
+unflagged.
+
+The history test reads the model given the declared history window. When the data declare a
+`markov_order`, it reads your learner given that restriction and does not test the restriction;
+`history_basis="full"` reads the whole history instead, so a flag there may mean the declared
+restriction fails. A callable `history_basis` replaces the default basis; it must depend on the
+history alone and be fixed before the residuals are seen. The test redraws labels many times,
+so `plan_only=True` prints its estimated time first, and `learners()` warns before a long one.
+
+The regression slopes read different things by estimator. On longitudinal TMLE each slope reads
+one regression step against its own composed target, not the total error at that time point,
+which also carries every later time point's error. A flag at one time point can come from
+overfitting at a later one, so read the later slopes first. On the sequentially doubly robust
+estimator and the incremental estimator each slope reads the regression's own error. On an
+incremental fit whose tilts are all 1 and whose units are never censored, the estimate is the
+mean of the outcome and reads no model, so drift, the overfit gap and the swaps report that they
+did not run.
+
+Training-size drift thins whole people across every time point, so a time point's regression and
+the later regression that built its target train on the same people. Its readings add how much
+each time point's predictions and each regimen's cumulative weight move. The subsample ladder
+runs on these fits too. The [registered study](../technical-reference/method-evidence/learner-assessment-longitudinal.md)
+measures each check on panels of three and two time points, and
+[learners as nuisance models](../technical-reference/nuisance-learners.md) states what each check
+assumes.
+
+### Check your pipeline on your own outcomes
+
+The reassignment check asks whether your analysis, run exactly as you ran it, recovers a known
+effect on data that look like yours. It keeps your rows, covariates and outcomes. It fits a model
+of how your treatment was assigned, draws a new treatment for every row from that model, and fills
+in each row's other outcome from a reference estimate of the effect, so the true effect of the
+simulated data is known exactly. Your analysis then reruns on 400 such draws, and the check reads
+the bias, the standard-error ratio and the coverage of its intervals against that truth.
+
+```python
+plan = tmle.diagnostics.learners(checks=("reassignment",), plan_only=True)
+```
+
+`plan_only=True` counts the refits first, because the check costs about 400 times one fit. Run it
+with `tmle.diagnostics.learners(checks=("reassignment",))`; the check's `flagged` is `True` after a
+confident fail and `None` otherwise.
+
+The check reports a confident fail or nothing. A fail means a reading's whole interval lies
+outside its band, which is strong evidence of a problem with your pipeline on data like yours.
+No fail says nothing about whether your learners are good enough, and the check never reports a
+pass. It can miss a wrong outcome model in two ways. When your own treatment model already fits
+the simulated assignment, the bias reading cannot see the outcome model, and the report says so
+and points to its outcome-only line. A misspecification smaller than about one standard error of
+your estimate is usually not shown confidently, which is common for yes-or-no outcomes at
+moderate sizes.
+
+The check runs on a fit of a yes-or-no treatment with a numeric or yes-or-no outcome, for the
+average effect, the effect on the treated or untreated, an arm's mean, the risk ratio or the odds
+ratio. Other fits refuse it with the reason
+([refutation runs](../technical-reference/scope-and-refusals.md#refutation-runs)).
+
+It can give a confident fail only for the average effect of a standard TMLE fit with
+cross-fitting, at the sizes the registered simulation study measured: 1,000 to 4,000 rows for a
+numeric outcome and 4,000 for a yes-or-no one. The study used six covariates, so a fit is covered
+with at most six at 1,000 rows and at most six per 4,000 rows above that. A larger sample is not
+covered yet, because a working pipeline's small errors can weigh more as the sample grows.
+Elsewhere it prints its readings and says no calibration covers the fit.
+
+`refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
+treatment models it chooses from. In
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
+of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
+to 30 of 30 samples
+([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
 
 ## One network for every time point
 
@@ -652,6 +909,8 @@ the package's inputs and outputs and swaps the body. `train_step=` takes over ea
 to clip the gradients:
 
 ```python
+import torch
+
 from cleverly.learners.torch import TDTransformerModule
 
 

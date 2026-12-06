@@ -76,6 +76,12 @@ ensemble, so each of these is a lever:
   `patience=` bound the training. The default network holds about 18,000 parameters, and
   `keep_optimizer_state=True` keeps about twice that again for the default optimizer.
   `predict_batch_size=` caps how many people one prediction pass holds in memory.
+- **Distinct times, for treatments over time with exact event times.** A
+  `ContinuousLongitudinalTMLE` fit works through each person's record at every distinct event,
+  censoring and visit time, so its run time grows with the number of people times the number
+  of distinct times. Times recorded to the day keep that number bounded by the follow-up in
+  days; times recorded to the second make it grow with the data, and the run time with its
+  square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
 - **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
   summary, so memory grows by one column of per-row numbers for each row of the table, which the
   p-value adjustment reads, rather than by one fit per candidate
@@ -121,6 +127,7 @@ returns.
 | --- | --- | --- |
 | treatments over time | the check before the first model | [over time](longitudinal.md); [memory](../technical-reference/longitudinal-tmle.md#memory) |
 | exact event times | the check, and how much of the data it keeps in memory between passes | [exact event times](survival-exact-times.md#exact-event-times-without-a-grid); [memory](../technical-reference/continuous-time-survival.md#memory) |
+| treatments over time with exact event times, set with `ContinuousLongitudinalTMLE(max_memory_bytes=...)` | the check, and how many blocks of rows it keeps between passes | [memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory) |
 | a targeting curve, which checks how well a score sorts people by their effect | how many of its random draws it holds in memory at once, set by its own `max_memory_bytes=` keyword | [targeting curves](../technical-reference/conditional-effects.md#targeting-curves) |
 
 Each check counts the arrays the fit itself holds. A learner's own working memory is not counted,

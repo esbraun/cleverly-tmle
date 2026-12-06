@@ -1303,6 +1303,142 @@ def test_a_clause_one_red_on_an_ate_law_is_unpowered_at_every_count():
     assert set(gated.owners.values()) == {("X54-estimand-floor", floor.CONTROL_READING)}
 
 
+def _kind_settings() -> dict:
+    settings = {key: value for key, value in ARM.items() if key != "clause_one_laws"}
+    return {**settings, "kind": "regime_mean"}
+
+
+def test_the_arm_mean_floor_is_the_kind_floor_of_the_arm_mean_kind():
+    """X54 (l) 3.2: ``arm_mean_floor`` is ``kind_floor`` with ``kind="arm_mean"``, so the
+    committed S-k and S-k2 floors (``test_the_redeclared_runs_reproduce_the_shipped_floors_and_
+    owners``) are reproduced through it. Clause 1 is gated per kind: a mapping without the kind
+    gates every law, and the arm mean's laws do not reach another kind."""
+    controls = {("ate_law", "ey0", 30): CLAUSE_ONE_ONLY}
+    cells = _arm_cells({("ey1", 10): "positive"}, controls=controls)
+    arm = floor.arm_mean_floor(cells, **ARM)
+    by_kind = floor.kind_floor(
+        cells,
+        **{**_kind_settings(), "kind": "arm_mean"},
+        clause_one_laws={"arm_mean": ("arm_law",)},
+    )
+    assert arm == by_kind
+    assert (arm.floor, arm.route) == (15, "raised: 15")
+    other = floor.kind_floor(cells, **_kind_settings(), clause_one_laws={"arm_mean": ("arm_law",)})
+    assert (other.floor, other.route) == (39, "raised: 39")
+    licensed = floor.kind_floor(
+        cells, **_kind_settings(), clause_one_laws={"regime_mean": ("arm_law",)}
+    )
+    assert licensed == by_kind
+
+
+def test_an_estimate_entry_gates_clause_one_for_that_estimate_only():
+    """X54 (l) S-l1, ``pilot-clause-one.csv``: a kind licensed per estimate gates clause 1 for a
+    ``(law, estimand)`` entry on that estimate alone. A clause-1-only red of ``ey0`` on the
+    licensed law moves no floor when only ``ey1`` is licensed there, and raises it when ``ey0``
+    is; a plain law entry still gates every estimate on that law."""
+    controls = {("arm_law", "ey0", 30): CLAUSE_ONE_ONLY}
+    cells = _arm_cells({}, controls=controls)
+    other = floor.kind_floor(
+        cells, **_kind_settings(), clause_one_laws={"regime_mean": (("arm_law", "ey1"),)}
+    )
+    assert (other.floor, other.route) == (6, "lowered: 6")
+    name = "arm_family/x_known__arm_law__j30__ey0__iid_t_control"
+    assert other.owners[name] == ("X54-estimand-floor", floor.UNPOWERED_READING)
+    for entry in (("arm_law", "ey0"), "arm_law"):
+        gated = floor.kind_floor(
+            cells, **_kind_settings(), clause_one_laws={"regime_mean": (entry,)}
+        )
+        assert (gated.floor, gated.route) == (39, "raised: 39")
+
+
+@pytest.mark.parametrize(
+    ("red", "shipped", "expected", "route"),
+    [
+        ({}, 10, 10, "kept"),
+        ({("ey1", 7): "positive"}, 10, 10, "kept"),
+        ({("ey1", 10): "positive"}, 10, 15, "raised: 15"),
+        ({("ey0", 39): "control"}, 10, 40, "raised: 40"),
+    ],
+)
+def test_a_transfer_key_never_lowers_its_shipped_floor(red, shipped, expected, route):
+    """X54 (l) 5.4: a transfer key reads ``max(shipped, kind_floor)``. With no red it keeps the
+    shipped floor where ``kind_floor`` alone would lower it to the contrast floor; a red below
+    the shipped floor is held, one at or above it raises it."""
+    cells = _arm_cells(red)
+    settings = {**_kind_settings(), "kind": "arm_mean"}
+    settings.pop("anchor")
+    result = floor.transfer_floor(cells, shipped=shipped, **settings)
+    assert (result.floor, result.route) == (expected, route)
+    assert None not in result.owners.values()
+    if not red:
+        assert floor.kind_floor(cells, **{**settings, "anchor": shipped}).floor == 6
+
+
+def test_the_boundary_sizing_matches_the_declared_plan_figures():
+    """X54 (l) 5.0, ``sizing_rev5.txt``: the boundary SDs are the committed arm-mean rows', and
+    at R = 8,000 the largest S-l1 key (1,800 cells) reaches the per-key target over 740 keys,
+    which 6,000 does not."""
+    from tests.studies.few_cluster_arm_means import STUDY
+
+    rows = pd.read_csv(STUDY.artifacts / "properties.csv")
+    ratio_sd, se_sd = floor.boundary_sds(rows)
+    assert round(ratio_sd, 2) == floor.BOUNDARY_RATIO_SD
+    assert round(se_sd, 2) == floor.BOUNDARY_SE_RATIO_SD
+    target = floor.key_target(740)
+    assert target == pytest.approx(0.99932, abs=1e-5)
+    assert floor.boundary_pass_probability(floor.STUDY_REPLICATES) ** 1800 >= target
+    assert floor.boundary_pass_probability(6_000) ** 1800 < target
+    assert floor.worst_case_chance_raises({"a": 1800, "b": 1800}, 8_000) == pytest.approx(
+        2 * (1 - floor.boundary_pass_probability(8_000) ** 1800)
+    )
+    assert (
+        floor.boundary_pass_probability(8_000)
+        < floor.g1_pass_probability(floor.ADEQUATE_COVERAGE, 8_000) + 1e-15
+    )
+
+
+def test_the_predicted_floor_reads_the_jeffreys_upper_end_at_every_count():
+    """X54 (l) 5.0: the smallest ladder count, at least the contrast floor, from which no pilot
+    cell's Jeffreys 99% upper end is below 0.90. A 400-draw cell at 0.85 is red, one at 0.88
+    is not; a red at the top count gives 40; a red below the contrast floor does not matter."""
+    ladder = (6, 8, 10, 15)
+    good, low, edge = (380, 400), (340, 400), (352, 400)
+    cells = {count: [good, good] for count in ladder}
+    assert floor.predicted_floor(cells, ladder=ladder, contrast_floor=6) == 6
+    assert floor.predicted_floor({**cells, 8: [good, low]}, ladder=ladder, contrast_floor=6) == 10
+    assert floor.predicted_floor({**cells, 8: [edge]}, ladder=ladder, contrast_floor=6) == 6
+    assert floor.predicted_floor({**cells, 15: [low]}, ladder=ladder, contrast_floor=6) == 40
+    assert floor.predicted_floor({**cells, 6: [low]}, ladder=ladder, contrast_floor=8) == 8
+    with pytest.raises(ValueError, match="not the ladder"):
+        floor.predicted_floor({6: [good]}, ladder=ladder, contrast_floor=6)
+
+
+def test_the_follow_share_bound_is_the_largest_per_count_minimum():
+    """X54 (l) 1.2 items 2 and 3: per count the smallest per-(regimen, law) 5th percentile, then
+    the largest over the ladder. The mutation that pools regimens reads a higher bound."""
+    rows = []
+    for clusters, low in ((6, 0.20), (10, 0.30)):
+        for value in np.linspace(low, low + 0.4, 101):
+            rows.append(
+                {"clusters": clusters, "regimen": "rule", "law": "a", "follow_share": value}
+            )
+            rows.append(
+                {
+                    "clusters": clusters,
+                    "regimen": "adverse",
+                    "law": "a",
+                    "follow_share": value - 0.1,
+                }
+            )
+    pilot = pd.DataFrame(rows)
+    bound = floor.follow_share_bound(pilot, ladder=(6, 10))
+    assert bound == pytest.approx(0.30 - 0.1 + 0.4 * 0.05)
+    pooled = float(pilot[pilot.clusters == 10].follow_share.quantile(0.05))
+    assert pooled > bound
+    with pytest.raises(ValueError, match="misses the ladder counts"):
+        floor.follow_share_bound(pilot, ladder=(6, 8, 10))
+
+
 def test_the_arm_mean_floor_refuses_an_incomplete_grid():
     """A missing cell must not read as a pass: every arm at every ladder count, and no count off
     the ladder."""
@@ -1321,8 +1457,8 @@ def test_the_arm_mean_floor_refuses_an_incomplete_grid():
 def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
     """X54 (l): ``estimand_floor`` reads an arm mean's floor from its kind's entry in
     ``POINT_ESTIMAND_FLOORS`` or, on the family's measured design,
-    ``LONGITUDINAL_ESTIMAND_FLOORS`` (the registered one first), and 40 for every other estimate.
-    A primary red arm mean at 20 is held below an arm-mean floor of 25, and one at 10 is unowned
+    ``LONGITUDINAL_ESTIMAND_FLOORS`` (the registered one first), and 40 for every other estimate;
+    a point family reads the floors registered before S-l1. A primary red arm mean at 20 is held below an arm-mean floor of 25, and one at 10 is unowned
     at or above a floor of 8. The S-a primary publishes both ``LTMLE`` arm means."""
     target = study_a.LTMLE_TARGET
     key = ("ltmle_in_sample", _inference_status.IN_SAMPLE_LTMLE_DESIGN, "arm_mean_always_never")
@@ -1360,9 +1496,14 @@ def test_the_estimand_floor_reads_the_arm_mean_map(monkeypatch):
         assert read("ltmle_cross_fitted", arm, target) == cross_fitted
     assert read("ltmle_in_sample", "ey_regimen[once]", target) == 40
     assert read("ltmle_in_sample", target, target) == CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
+    # A point family reads the floors registered before S-l1, not the live table.
     for arm in ("ey0", "ey1"):
-        assert read("tmle_in_sample", arm, "ate") == 8
+        assert (
+            read("tmle_in_sample", arm, "ate")
+            == floor.POINT_ARM_MEAN_FLOORS_BEFORE_L["tmle_in_sample"]
+        )
         assert read("tmle_stacked", arm, "ate") == 10
+    assert read("tmle_in_sample", "ate", "ate") == 6
     assert read("tmle_in_sample", "att", "ate") == 40
     settings = {"family": "ltmle_in_sample", "measured": target}
     held = floor.primary_owners(_red("ey_regimen[never]"), clusters=20, **settings)
@@ -1589,6 +1730,14 @@ def declared_outcome(
     return floor.outcomes(routes, decisions)
 
 
+def _after_point_estimands(family: str, kind: str, earlier: int) -> int:
+    """A point floor an earlier study registered, as shipped once ``few-cluster-point-estimands``
+    (X54 (l) S-l1) measured the key again: the larger of the two readings."""
+    from tests.studies import few_cluster_point_estimands as point_estimands
+
+    return max(earlier, point_estimands.registered_floors().get((family, kind), earlier))
+
+
 def test_the_committed_runs_reproduce_the_shipped_floors():
     """M1: once both runs are committed, the floors, the decisions and the outcome read off
     their committed summaries and rows are the shipped ``CLUSTER_INTERVAL_FLOORS`` and (C)
@@ -1607,7 +1756,9 @@ def test_the_committed_runs_reproduce_the_shipped_floors():
     for family, outcome in outcomes.items():
         # A redeclared family's shipped floor is its redeclaring study's outcome.
         if not outcome.route.startswith(floor.REDECLARED):
-            assert CLUSTER_INTERVAL_FLOORS[outcome.family] == outcome.floor
+            assert CLUSTER_INTERVAL_FLOORS[outcome.family] == _after_point_estimands(
+                outcome.family, "ate", outcome.floor
+            )
         assert shipped_status(family, outcome.jackknife) == floor.SHIPPED_JACKKNIFE.get(
             family, "not compared"
         )
@@ -1863,12 +2014,17 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     give the shipped stacked floor and arm-mean floors, every red is held, and
     ``red_cells.CLAIMS`` lists exactly that map."""
     owners, floors = committed_redeclared_owners()
-    assert floors["few-cluster-floor-stacked"] == {
-        "tmle_stacked": CLUSTER_INTERVAL_FLOORS["tmle_stacked"]
-    }
+    stacked = floors["few-cluster-floor-stacked"]
+    assert set(stacked) == {"tmle_stacked"}
+    assert CLUSTER_INTERVAL_FLOORS["tmle_stacked"] == _after_point_estimands(
+        "tmle_stacked", "ate", stacked["tmle_stacked"]
+    )
     for slug in ("few-cluster-arm-means", "few-cluster-arm-means-cross-fitted-ltmle"):
         for family, value in floors[slug].items():
             assert floor.estimand_floor(family, _ARM_OF[family], "") == value, family
+            if not family.startswith("ltmle"):
+                shipped = _inference_status.POINT_ESTIMAND_FLOORS[(family, "arm_mean")]
+                assert shipped == _after_point_estimands(family, "arm_mean", value), family
     for slug, rows in owners.items():
         assert None not in rows.values(), f"{slug}: a red has no owner"
         reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])

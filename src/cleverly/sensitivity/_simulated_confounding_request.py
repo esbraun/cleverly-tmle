@@ -461,6 +461,13 @@ def _refuse_provider(result: Any) -> Refusal | None:
     return None
 
 
+def _refuse_riesz(result: Any) -> Refusal | None:
+    """Refuse a ``riesz_tmle`` fit, whose replay adapter is not built (plan 6.2)."""
+    from ..riesz.assessment import simulated_refusal
+
+    return simulated_refusal(result)
+
+
 #: Every simulated-confounding refusal that depends on neither the requested estimand nor
 #: the strength grid, in the one order the surface and its capability row both use.  The
 #: table is ordered and each rule assumes its predecessors returned ``None``: rule
@@ -468,14 +475,17 @@ def _refuse_provider(result: Any) -> Refusal | None:
 #: that a replay estimator exists.  The names are the introspection contract; a test reads
 #: them to pin the order without respelling a message.
 #:
-#: ``result_type`` sits second because every rule after it reads the result's fields
+#: ``riesz_tmle`` sits first, so a regimen Riesz fit hears that its adapter is not built
+#: rather than the longitudinal stop; it reads ``fitted_method`` only, through ``getattr``.
+#: ``result_type`` sits third because every rule after it reads the result's fields
 #: directly, and :class:`~cleverly.CausalResult` is a public runtime-checkable protocol that
 #: declares ``assessment_family`` and no ``data``.  Ordered any later, the free function
 #: :func:`~cleverly.sensitivity.simulated_confounding` raised ``AttributeError`` on a
 #: conforming object rather than refusing it.  It costs no user-visible reordering: it
-#: returns ``None`` for every real ``TMLEResult``, and ``longitudinal`` still runs first so
+#: returns ``None`` for every real ``TMLEResult``, and ``longitudinal`` still runs before it so
 #: a longitudinal result hears its own missing-law stop rather than a type report.
 _FIT_WIDE_RULES: tuple[tuple[str, Callable[[Any], Refusal | None]], ...] = (
+    ("riesz_tmle", _refuse_riesz),
     ("longitudinal", _refuse_longitudinal),
     ("result_type", _refuse_result_type),
     ("projection", _refuse_projection),

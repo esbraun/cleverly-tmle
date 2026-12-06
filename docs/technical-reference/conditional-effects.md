@@ -637,6 +637,11 @@ shown, as for every in-sample point bootstrap (roadmap
 
 ## Assessing a curve
 
+`result.diagnostics.learners()` on a projection curve, a controlled direct effect curve
+included, reads the fit that produced it (`curve.fit`), and on an EP curve its `nuisance_fit`
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the routing, and no
+rate is measured.
+
 `EffectCurveResult.diagnostics` reads the producing fit for `support()`, `nuisance_models()`
 and `score_equations()`, and refits the producing estimator for four point readings with no
 interval. The out-of-fold refits run on folds of independent units (clusters kept whole), and

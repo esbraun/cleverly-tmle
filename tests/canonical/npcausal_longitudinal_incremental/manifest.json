@@ -1,22 +1,194 @@
 {
-  "comparator": {
-    "declared_sources_sha256": {
-      "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
-      "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
-      "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c951194ab23a299905ddc1bac1c13f4fa786c0f26e7ed812f13cff963693fc12",
-      "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  "schema_version": 2,
+  "study": "longitudinal incremental propensity-score interventions",
+  "slug": "longitudinal-incremental",
+  "generated_with": {
+    "subject": {
+      "cleverly_commit": "f23fc92490269f5256a9d41ec2a015acc04bd4fa",
+      "cleverly_version": "0.1.3",
+      "cleverly_worktree_clean": false,
+      "implementation": "cleverly-ipsi",
+      "numpy": "2.5.4",
+      "pandas": "3.0.6",
+      "python": "3.13.16",
+      "scikit_learn": "1.9.1",
+      "scipy": "1.18.1"
     },
-    "implementation": "npcausal",
-    "metadata": {
+    "reference": {
+      "implementation": "npcausal",
       "npcausal_commit": "56a5ac117a29258b67b94874be662a171b5131f7",
       "r_base_image": "rocker/r-ver:4.5.2@sha256:fd4ccdd3a4a6f7ef805e2daeee2a0fe3bf126bc231f36351223baecf5a595a4c",
-      "reference_adapter": "tests/canonical/npcausal_ipsi_adapter.R",
+      "reference_parameter": "longitudinal incremental odds curve, end-of-study outcome",
       "reference_construction": "npcausal ipsi with fit = 'sl', one call over the full delta grid per fold mode, its fold draw replaced by the Python assignment; SL.cellmeans outcome fits and time-blocked treatment fits; returned ifvals un-recycled",
-      "reference_parameter": "longitudinal incremental odds curve, end-of-study outcome"
-    },
-    "reason": "the npcausal R phase runs on the local study queue (TRACKER item 9a) and registers in a later change; the owner's rule merges the method on its Python evidence",
-    "status": "pending"
+      "reference_adapter": "tests/canonical/npcausal_ipsi_adapter.R",
+      "environment": {
+        "CLEVERLY_X19_MUTATION": "none"
+      },
+      "input_module_sha256": {
+        "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
+        "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
+        "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c97f3ead1ebd763892752873f42d0433cf4f385d20cd3bc732e5c20b5ded541b",
+        "tests/conftest.py": "adc49522e1ef002218997a0c50e16bf9bcf7415fa0fdfb484e3feecbb8f428a7",
+        "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e",
+        "tests/discrete_law_competing.py": "cd24ff5b1177f25206f3b29115e645e63749823f7440117deb267fbd733a7092",
+        "tests/discrete_law_longitudinal.py": "29a16f4302234e3b8b169e33a40de2c6df5ffca789d0d3fe728354e521dc7735",
+        "tests/discrete_law_longitudinal_incremental.py": "a1b01eeea0343037b33a6ce948884241e718f882a309dd35216b8217717df0a5",
+        "tests/discrete_law_longitudinal_ipsi.py": "dae53f966e7f76f686cd527f73ab19c7729bfe450a8ea0fa3027d13dbe5ac22a",
+        "tests/discrete_law_survival.py": "58b8175fb1a2757cb38fdfa3a73e333adf63b4fb08365284e223da38a4e948c8",
+        "tests/incrementals.py": "e86b0702753dc7777da81cd92c683996ab40eed9ab69be6d6317f8b7c0876a22",
+        "tests/longitudinal_ipsi.py": "e0178cef68da828d421c16f68b02e0cc0662e4a82c1f7105ce03501c34677a05",
+        "tests/studies/canonical_incremental_interventions.py": "1ccf7707f4f39e4defc4d6adce1c51beb9b2cae6ac801d349ff044bf125c178d",
+        "tests/studies/canonical_longitudinal_incremental.py": "e99b1d7a989cbbf836595eb60e3e3f02a3f5a07d4763a7e8fd807f55b78dc26f",
+        "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+        "tests/studies/evidence/inference.py": "d41bee2f4b470485fc48e9ce8fe206053fc30da376d463fbee76bc7e2b01ecc4",
+        "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+        "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+        "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+        "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+        "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+        "tests/studies/evidence/simultaneous.py": "e127a51b6de3e6b502755d649f9b1047643bd7692a8f2b858b6c014f4ce03f85",
+        "tests/studies/intervention_study_helpers.py": "b414d2cc21b1212e6670dc4c29bac30f610eba30ef935ac0c7902086fd53fe8f",
+        "tests/studies/longitudinal_incremental_common.py": "ed586da4507db03e220361312974bb2bcd34ecdf34092879291f17cbf1e96ad6",
+        "tests/studies/longitudinal_incremental_properties.py": "0ef4dac0820d998449a8a74eb29747787f4e844f800771c697d3e1581dc9ec18",
+        "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
+      }
+    }
   },
+  "configuration": {
+    "replicates": 1000,
+    "n": 96000,
+    "seed": 20261241,
+    "resampling_seed": 2026124101,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-ipsi": 0.01,
+      "npcausal": 0.01
+    },
+    "scenarios": {
+      "ipsi_folds_2": [
+        "ey_regimen[odds x0.5]",
+        "ey_regimen[natural course]",
+        "ey_regimen[odds x2]",
+        "ate_regimen[odds x0.5 vs natural course]",
+        "ate_regimen[odds x2 vs natural course]"
+      ],
+      "ipsi_folds_5": [
+        "ey_regimen[odds x0.5]",
+        "ey_regimen[natural course]",
+        "ey_regimen[odds x2]",
+        "ate_regimen[odds x0.5 vs natural course]",
+        "ate_regimen[odds x2 vs natural course]"
+      ]
+    },
+    "reference_scenarios": {
+      "ipsi_folds_2": [
+        "ey_regimen[odds x0.5]",
+        "ey_regimen[natural course]",
+        "ey_regimen[odds x2]",
+        "ate_regimen[odds x0.5 vs natural course]",
+        "ate_regimen[odds x2 vs natural course]"
+      ],
+      "ipsi_folds_5": [
+        "ey_regimen[odds x0.5]",
+        "ey_regimen[natural course]",
+        "ey_regimen[odds x2]",
+        "ate_regimen[odds x0.5 vs natural course]",
+        "ate_regimen[odds x2 vs natural course]"
+      ]
+    },
+    "construction": "IPSI one-step, training-fold recursion, pooled mean (Kennedy 2019)",
+    "reference_construction": "npcausal ipsi with injected folds",
+    "n_folds": {
+      "ipsi_folds_2": 2,
+      "ipsi_folds_5": 5
+    },
+    "learners": "CellMeans at every slot",
+    "g_bounds": [
+      0.01,
+      1.0
+    ],
+    "q_bounds": [
+      -8.0,
+      17.0
+    ],
+    "deltas": {
+      "odds x0.5": 0.5,
+      "natural course": 1.0,
+      "odds x2": 2.0
+    },
+    "reference": "natural course",
+    "pairing_gate": 1e-10,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
+    "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
+    "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c951194ab23a299905ddc1bac1c13f4fa786c0f26e7ed812f13cff963693fc12",
+    "tests/conftest.py": "139b7eb55e16cd474d4b45cbe645ed7a01c80832b07b78b4bc45e03ed1c73a50",
+    "tests/discrete_law.py": "c713584f4beb1016d6f7f50a538992dcd2a50fe271cd8537228a94e4a5feb834",
+    "tests/discrete_law_competing.py": "cd24ff5b1177f25206f3b29115e645e63749823f7440117deb267fbd733a7092",
+    "tests/discrete_law_longitudinal.py": "39c27bffaafbd8f3aabfe7a5524db21764f7628cb591ceef9efe1af30807e4ad",
+    "tests/discrete_law_longitudinal_incremental.py": "a1b01eeea0343037b33a6ce948884241e718f882a309dd35216b8217717df0a5",
+    "tests/discrete_law_longitudinal_ipsi.py": "dae53f966e7f76f686cd527f73ab19c7729bfe450a8ea0fa3027d13dbe5ac22a",
+    "tests/discrete_law_survival.py": "58b8175fb1a2757cb38fdfa3a73e333adf63b4fb08365284e223da38a4e948c8",
+    "tests/incrementals.py": "e86b0702753dc7777da81cd92c683996ab40eed9ab69be6d6317f8b7c0876a22",
+    "tests/longitudinal_ipsi.py": "e0178cef68da828d421c16f68b02e0cc0662e4a82c1f7105ce03501c34677a05",
+    "tests/studies/canonical_incremental_interventions.py": "55a20c842e57531a135c4f9922fab15c83fb153a71e0576e8ae1c0f36e1a9833",
+    "tests/studies/canonical_longitudinal_incremental.py": "7dea62e91043e8537ef7455fab8c796a379bed1bf4186a25f6289a1257cd9fb4",
+    "tests/studies/evidence/comparison.py": "cda1befd03a8b7509c8e1310bd911501dc2fd11c91b64451ba2b19476b689d6b",
+    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
+    "tests/studies/evidence/properties.py": "47031348a18c7f610dd2e47441ed50d6a05bf120bceace63bfe93e6c7c7611ab",
+    "tests/studies/evidence/property_verdicts.py": "14e0e3daaea0a8fde5cedca2e5b3002ca50ac6f82b2355e7573853b57c5e8287",
+    "tests/studies/evidence/schema.py": "0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/evidence/simultaneous.py": "7e48abff2bed12a031533271754509a59ae714aa893adfa4ec42e1cfad380e15",
+    "tests/studies/intervention_study_helpers.py": "3c4d854f59b8924fff325b9f1aed7d4e6942475e241569eb960e6348a5edbefb",
+    "tests/studies/longitudinal_incremental_common.py": "ed586da4507db03e220361312974bb2bcd34ecdf34092879291f17cbf1e96ad6",
+    "tests/studies/longitudinal_incremental_properties.py": "1c639f71928cbfc497dd443fea530fbe5f7f6283a967ef27b2c448c95f6b4b3d",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
+  },
+  "reference_sha256": {
+    "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
+    "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c97f3ead1ebd763892752873f42d0433cf4f385d20cd3bc732e5c20b5ded541b",
+    "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
+  },
+  "sha256": {
+    "replicates.parquet": "124abde4b39f59f0229ed0e47d3e3115cdead6ba599eeaeb465d504733b8e351",
+    "summary.csv": "fcc60f2fda1d360d7e32b63751e27acf90b4b18edf1797f7189f5d69d1db7cdb",
+    "equivalence.csv": "468efe11df7a619948119ae361d65df4085735add6d2eae81e9b35b6696cbd98",
+    "performance-tests.csv": "5fd4b72747c779c9887acac9319d9bbd62b8a6a7abf898e87b09b9afee50146b",
+    "property-replicates.parquet": "821234b083d7671d6f93a2bf3ee5daa15b3626a1a237fdd4465ac2660afbabbf",
+    "properties.csv": "af9bcb20d2f77816a7460c0e21b623a5a3ca44e7090f3be6190902f37ac75e2a",
+    "parity.csv": "ba7253df65a131557cfdf8974631ccd527eccf08776f1c15dfbaad86dfda18b9",
+    "parity-replicates.csv": "ac27915741c0b4b6dc390bd0fba883ee625e5a909a116dbf0de7d667f03b784e"
+  },
+  "generation_mode": "targeted_band_rerun",
   "composite": {
     "analysis": {
       "cells": [
@@ -1537,134 +1709,5 @@
         "scipy": "1.18.1"
       }
     }
-  },
-  "configuration": {
-    "construction": "IPSI one-step, training-fold recursion, pooled mean (Kennedy 2019)",
-    "deltas": {
-      "natural course": 1.0,
-      "odds x0.5": 0.5,
-      "odds x2": 2.0
-    },
-    "failure_bound": {
-      "cleverly-ipsi": 0.01,
-      "npcausal": 0.01
-    },
-    "g_bounds": [
-      0.01,
-      1.0
-    ],
-    "learners": "CellMeans at every slot",
-    "margins": {
-      "alpha": 0.05,
-      "bootstrap_replicates": 10000,
-      "calibration_coverage_band": [
-        0.92,
-        0.98
-      ],
-      "calibration_excess_noninferiority_margin": 0.05,
-      "calibration_se_ratio_band": [
-        0.93,
-        1.07
-      ],
-      "confidence_level": 0.99,
-      "coverage_difference_noninferiority_margin": -0.025,
-      "coverage_floor": 0.9,
-      "over_coverage_ceiling": 0.99,
-      "paired_difference_margin_sd": 0.15,
-      "rmse_ratio_noninferiority_margin": 1.1,
-      "se_ratio_sanity_band": [
-        0.8,
-        1.2
-      ],
-      "standardized_bias_margin": 0.25,
-      "type_i_margin": 0.05
-    },
-    "n": 96000,
-    "n_folds": {
-      "ipsi_folds_2": 2,
-      "ipsi_folds_5": 5
-    },
-    "pairing_gate": 1e-10,
-    "publication_policy": "gated",
-    "q_bounds": [
-      -8.0,
-      17.0
-    ],
-    "reference": "natural course",
-    "reference_construction": "npcausal ipsi with injected folds",
-    "replicates": 1000,
-    "resampling_seed": 2026124101,
-    "scenarios": {
-      "ipsi_folds_2": [
-        "ey_regimen[odds x0.5]",
-        "ey_regimen[natural course]",
-        "ey_regimen[odds x2]",
-        "ate_regimen[odds x0.5 vs natural course]",
-        "ate_regimen[odds x2 vs natural course]"
-      ],
-      "ipsi_folds_5": [
-        "ey_regimen[odds x0.5]",
-        "ey_regimen[natural course]",
-        "ey_regimen[odds x2]",
-        "ate_regimen[odds x0.5 vs natural course]",
-        "ate_regimen[odds x2 vs natural course]"
-      ]
-    },
-    "seed": 20261241
-  },
-  "generated_with": {
-    "reference": null,
-    "subject": {
-      "cleverly_commit": "f23fc92490269f5256a9d41ec2a015acc04bd4fa",
-      "cleverly_version": "0.1.3",
-      "cleverly_worktree_clean": false,
-      "implementation": "cleverly-ipsi",
-      "numpy": "2.5.4",
-      "pandas": "3.0.6",
-      "python": "3.13.16",
-      "scikit_learn": "1.9.1",
-      "scipy": "1.18.1"
-    }
-  },
-  "generation_mode": "targeted_band_rerun",
-  "reference_sha256": {},
-  "schema_version": 2,
-  "sha256": {
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "a84ecf51fd27241c0df204a52588af391e1c3ddb88500a693a75286711f31c17",
-    "properties.csv": "af9bcb20d2f77816a7460c0e21b623a5a3ca44e7090f3be6190902f37ac75e2a",
-    "property-replicates.parquet": "821234b083d7671d6f93a2bf3ee5daa15b3626a1a237fdd4465ac2660afbabbf",
-    "replicates.parquet": "acdc291749393c453caaff8c58b4025054d9a76da830b337a376f587238263f6",
-    "summary.csv": "cb042fd9fed8d03e2bb07799e61a3abe1aa6363df8ccfcd5aab32b0139a7ecab"
-  },
-  "slug": "longitudinal-incremental",
-  "study": "longitudinal incremental propensity-score interventions",
-  "study_module_sha256": {
-    "tests/canonical/npcausal_incremental/Dockerfile": "f790996d3833b584d564202862591e9e66ad340b3639380fe964a6c8195cdc43",
-    "tests/canonical/npcausal_ipsi_adapter.R": "c49f04c6e071da499e3523c8223721d3c6328f9a63bb75468c3836510646c9ea",
-    "tests/canonical/npcausal_longitudinal_incremental/run_study.R": "c951194ab23a299905ddc1bac1c13f4fa786c0f26e7ed812f13cff963693fc12",
-    "tests/conftest.py": "139b7eb55e16cd474d4b45cbe645ed7a01c80832b07b78b4bc45e03ed1c73a50",
-    "tests/discrete_law.py": "c713584f4beb1016d6f7f50a538992dcd2a50fe271cd8537228a94e4a5feb834",
-    "tests/discrete_law_competing.py": "cd24ff5b1177f25206f3b29115e645e63749823f7440117deb267fbd733a7092",
-    "tests/discrete_law_longitudinal.py": "39c27bffaafbd8f3aabfe7a5524db21764f7628cb591ceef9efe1af30807e4ad",
-    "tests/discrete_law_longitudinal_incremental.py": "a1b01eeea0343037b33a6ce948884241e718f882a309dd35216b8217717df0a5",
-    "tests/discrete_law_longitudinal_ipsi.py": "dae53f966e7f76f686cd527f73ab19c7729bfe450a8ea0fa3027d13dbe5ac22a",
-    "tests/discrete_law_survival.py": "58b8175fb1a2757cb38fdfa3a73e333adf63b4fb08365284e223da38a4e948c8",
-    "tests/incrementals.py": "e86b0702753dc7777da81cd92c683996ab40eed9ab69be6d6317f8b7c0876a22",
-    "tests/longitudinal_ipsi.py": "e0178cef68da828d421c16f68b02e0cc0662e4a82c1f7105ce03501c34677a05",
-    "tests/studies/canonical_incremental_interventions.py": "55a20c842e57531a135c4f9922fab15c83fb153a71e0576e8ae1c0f36e1a9833",
-    "tests/studies/canonical_longitudinal_incremental.py": "7dea62e91043e8537ef7455fab8c796a379bed1bf4186a25f6289a1257cd9fb4",
-    "tests/studies/evidence/comparison.py": "cda1befd03a8b7509c8e1310bd911501dc2fd11c91b64451ba2b19476b689d6b",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
-    "tests/studies/evidence/performance.py": "571183d18985b44bb432488961cde3e586eaf0483a99755e82b9e6fe0306bf00",
-    "tests/studies/evidence/properties.py": "47031348a18c7f610dd2e47441ed50d6a05bf120bceace63bfe93e6c7c7611ab",
-    "tests/studies/evidence/property_verdicts.py": "14e0e3daaea0a8fde5cedca2e5b3002ca50ac6f82b2355e7573853b57c5e8287",
-    "tests/studies/evidence/schema.py": "0bd947501cc19c2abbbc78826079faf42043806a283889d6e2abe6e325b09c1e",
-    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "tests/studies/evidence/simultaneous.py": "7e48abff2bed12a031533271754509a59ae714aa893adfa4ec42e1cfad380e15",
-    "tests/studies/intervention_study_helpers.py": "3c4d854f59b8924fff325b9f1aed7d4e6942475e241569eb960e6348a5edbefb",
-    "tests/studies/longitudinal_incremental_common.py": "ed586da4507db03e220361312974bb2bcd34ecdf34092879291f17cbf1e96ad6",
-    "tests/studies/longitudinal_incremental_properties.py": "1c639f71928cbfc497dd443fea530fbe5f7f6283a967ef27b2c448c95f6b4b3d",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd"
   }
 }

@@ -110,7 +110,7 @@ def test_a_ladder_gives_no_verdict_and_names_itself() -> None:
     assert "gives no verdict" in test.scope_sentence
     assert "The ladder refits at each fraction" in test.scope_sentence
     # The ladder states its own rates, not the 20-refit scalar's.
-    assert "43% to 50%" in test.evidence
+    assert "12% to 50%" in test.evidence
     assert "1 data set in 7 or 8" not in test.evidence
     assert "0.025 to 0.07" not in test.scope_sentence
     # Control: the scalar default on the same point fit gives no verdict for its own reason
@@ -422,6 +422,23 @@ def test_overfit_gap_is_small_for_a_glm_and_large_for_one_neighbour(glm: Any) ->
     assert large.values["estimate_in_sample"] != large.values["estimate_cross_fitted"]
 
 
+def test_the_overfit_gap_reads_the_skip_form_and_draws_nothing(
+    glm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gap reads only slope metrics, so both of its nuisance readings take the skip form
+    (``weight_reading=False``): no inverse-weight redraw on the fit or on its refit."""
+    from cleverly.validation import _weight_calibration as iw
+
+    draws: list[int] = []
+    shipped = iw._member_draws
+    monkeypatch.setattr(
+        iw, "_member_draws", lambda lay, b, rng: draws.append(b) or shipped(lay, b, rng)
+    )
+    check = learner_assessment(glm, checks=("overfit_gap",))["overfit_gap"]
+    assert check.values, check
+    assert draws == []
+
+
 def test_a_swap_to_the_same_learner_matches_the_baseline(glm: Any) -> None:
     swaps = learner_assessment(
         glm,
@@ -507,13 +524,26 @@ def test_calibration_sums_over_clusters_and_widens_with_the_family() -> None:
     # The clustered fit folds by cluster, so the slopes differ a little; ten rows sharing
     # their score make the cluster sandwich well over the row one.
     assert clusters["outcome_slope_se"] > 1.5 * rows["outcome_slope_se"]
-    # The interval is the slope plus or minus the Bonferroni value for the tested family.
+    # The interval is the slope plus or minus the Bonferroni value for the tested family,
+    # which counts the two slopes and the two arms' inverse-weight members (X132): 120
+    # clusters clear the 40-cluster floor, so both members are in the family.
     tested = [key[: -len("_slope")] for key in clusters if key.endswith("_slope")]
-    assert len(tested) == 2
+    members = [key[: -len("_iw_wald")] for key in clusters if key.endswith("_iw_wald")]
+    assert len(tested) == 2 and members == ["propensity[0]", "propensity[1]"]
+    family = len(tested) + len(members)
+    assert checks["clusters"].reading.startswith(f"{family} tested model(s)")
     for name in tested:
         slope, se = clusters[f"{name}_slope"], clusters[f"{name}_slope_se"]
-        half = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        half = stats.norm.ppf(1.0 - 0.05 / (2 * family)) * se
         assert f"interval {slope - half:.3f} to {slope + half:.3f}" in checks["clusters"].reading
+        # Mutation control: the slopes' count alone gives a narrower interval, not printed.
+        narrow = stats.norm.ppf(1.0 - 0.05 / (2 * len(tested))) * se
+        assert f"interval {slope - narrow:.3f} " not in checks["clusters"].reading
+    for name in members:
+        assert f"{name} inverse weights: Wald" in checks["clusters"].reading
+        # A clustered fit keeps the chi-square reference: no redraws.
+        assert np.isnan(clusters[f"{name}_iw_draws"])
+        assert "by the chi-square reference" in checks["clusters"].reading
     assert _critical_value(2) > _critical_value(1) == pytest.approx(stats.norm.ppf(0.975))
 
 
@@ -564,31 +594,11 @@ def test_a_refused_subsample_check_reads_refused_and_runs_nothing(
     assert "not read: subsample refused" in item.detail
 
 
-def test_a_continuous_dose_is_refused_until_part_b() -> None:
-    # A dose's mechanism is a density or a ratio, whose checks are Part B, so a point fit of a
-    # shift refuses learners() and the ladder with the X130 gap, and its capability row agrees.
-    from tests.unit._capability_sweep_support import KINDS
-
-    fit = KINDS["shift"].build()
-    estimand = next(iter(fit.estimates))
-    with pytest.raises(CapabilityError) as caught:
-        fit.diagnostics.learners()
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "Part B" in str(caught.value)
-    row = fit.diagnostics.capability("learners")
-    assert not row.available and row.refusal.roadmap == "X130"
-    with pytest.raises(CapabilityError) as ladder:
-        refute(
-            fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
-        )
-    assert "Part B" in str(ladder.value)
-
-
-@pytest.mark.parametrize("kind", ["ltmle", "continuous_survival"])
-def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
-    # Part C (longitudinal) and Part D (here continuous survival) add the ladder with their own
-    # tests; until then a tuple subset_fraction raises the X130 gap before any refit.
+@pytest.mark.parametrize("kind", ["continuous_survival"])
+def test_refute_redirects_the_ladder_of_a_part_d_family(kind: str) -> None:
+    # X130 Part D reads the ladder of these families in learners(), which keeps each unit's
+    # fold label; refute's tuple subset_fraction redirects there before any refit. Part C's
+    # longitudinal fits run it (tests/unit/test_learner_assessment_longitudinal.py, T10).
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS[kind].build()
@@ -597,10 +607,9 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
         refute(
             fit, estimand=estimand, tests=("subset",), subset_fraction=(0.7, 0.3), n_replicates=3
         )
-    assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert caught.value.refusal.roadmap == "X130"
-    assert "the learner tools for" in str(caught.value)
-    # The scalar subset test is not refused for an X130 reason on either family. The sweep's
+    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
+    assert "diagnostics.learners(checks=('subsample',))" in str(caught.value)
+    # The scalar subset test is not refused for an X130 reason. The sweep's
     # small survival fit may still refuse it for a data reason (an arm loses a cause's events
     # in a subsample), which is not this row's refusal.
     try:
@@ -608,6 +617,103 @@ def test_the_ladder_is_refused_on_later_part_families(kind: str) -> None:
     except CapabilityError as scalar:
         assert kind == "continuous_survival"
         assert scalar.refusal.roadmap != "X130"
+
+
+def _replicate_fit(route: str) -> Any:
+    """A point TMLE fit with JK1 replicate weights over 16 PSUs, read by ``route``.
+
+    Sixteen PSUs give the 15 degrees of freedom the refit route needs in sample.
+    """
+    from cleverly import ReplicateDesign
+    from cleverly.data import CausalData
+    from cleverly.estimators import TMLE
+    from cleverly.learners import GLM
+
+    psus, per = 16, 12
+    rng = np.random.default_rng(5)
+    psu = np.repeat(np.arange(psus), per)
+    w1 = rng.normal(size=psu.size) + rng.normal(size=psus)[psu]
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-0.4 * w1)))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.2 + 0.6 * a + 0.5 * w1))))
+    wt = rng.uniform(1.0, 3.0, psu.size)
+    frame = pd.DataFrame({"y": y, "a": a, "w1": w1, "wt": wt})
+    for g in range(psus):
+        frame[f"jk{g}"] = wt * np.where(psu == g, 0.0, psus / (psus - 1))
+    data = CausalData.from_frame(
+        frame,
+        outcome="y",
+        treatment="a",
+        covariates=["w1"],
+        weights="wt",
+        replicates=ReplicateDesign(columns=tuple(f"jk{g}" for g in range(psus)), type="JK1"),
+    )
+    estimator = TMLE(
+        outcome_learner=GLM(family="binomial"),
+        treatment_learner=GLM(family="binomial"),
+        cross_fit=False,
+        random_state=0,
+        replicate_variance=route,
+        estimands=["ate"],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data).single()
+
+
+@pytest.fixture(scope="module", params=["linearized", "refit"])
+def replicate_fit(request: pytest.FixtureRequest) -> Any:
+    return _replicate_fit(request.param)
+
+
+def test_a_replicate_weight_fit_runs_the_learner_tools_on_whole_psus(
+    replicate_fit: Any,
+) -> None:
+    # X130 Part D: the share refits thin whole PSUs, the replicate columns of a kept PSU still
+    # describe it, and a refit-route fit's refits read the linearized variance. The ladder
+    # refuses as a check status (R-D9), and refute redirects nothing: it refuses with R-D9 too.
+    from cleverly.validation import _learner_families as families
+    from cleverly.validation._learner_refusals import learner_tools_refusal
+
+    assert replicate_fit.data.replicates is not None
+    assert learner_tools_refusal(replicate_fit, "learners()") is None
+    assert replicate_fit.diagnostics.capability("learners").available
+    report = replicate_fit.diagnostics.learners(checks=("calibration", "subsample"), random_state=0)
+    by = {check.name: check for check in report.checks}
+    assert by["calibration"].status == "ran"
+    assert by["subsample"].status == "refused"
+    assert by["subsample"].reading == families.REPLICATE_LADDER_REFUSAL
+    request = {"estimand": "ate", "tests": ("subset",), "subset_fraction": (0.7, 0.3)}
+    for call in (refute, planned_refits):
+        with pytest.raises(CapabilityError) as other:
+            call(replicate_fit, n_replicates=3, **request)
+        assert other.value.refusal.roadmap == "X130"
+    design = families.design_thinning(replicate_fit.data)
+    assert design is not None and design.kind == "replicate"
+    # Sixteen PSUs of twelve rows: the design unit is the PSU, not the row.
+    assert int(design.groups.max()) + 1 == 16
+
+
+def test_a_replicate_weight_fit_plans_its_refits_on_the_linearized_route(
+    replicate_fit: Any,
+) -> None:
+    from cleverly.validation._learner_assessment import _base_estimator
+
+    planned = learner_assessment(replicate_fit, checks=("drift", "swaps"), plan_only=True)
+    assert planned.planned_refits > 0
+    # A refit-route fit would refit every replicate column inside each refit.
+    assert _base_estimator(replicate_fit).replicate_variance == "linearized"
+
+
+def test_learners_run_on_a_blip_projection() -> None:
+    # X130 Part D reaches the blip family: the row is available and calibration reads every
+    # node fit (tests/unit/test_learner_assessment_families.py covers the checks).
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["blip_projection"].build()
+    row = fit.diagnostics.capability("learners")
+    assert row.available
+    report = fit.diagnostics.learners(checks=("calibration",))
+    assert report.checks[0].name == "calibration"
 
 
 def test_the_plot_draws_the_drift_ladder() -> None:
@@ -831,3 +937,62 @@ def test_a_band_reading_has_three_places() -> None:
     assert _band_sentence(sentence, outside) == "the bias lies outside its equivalence band"
     below = reading(-0.56, -0.36)
     assert _band_place(below) == "outside"
+
+
+def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
+    """A one-policy contrast reports no estimate, and the checks name that, not an IndexError."""
+    from cleverly import ModifiedTreatmentPolicyEffect
+    from cleverly.interventions import Shift
+
+    rng = np.random.default_rng(4)
+    frame = pd.DataFrame({"W": rng.standard_normal(200)})
+    frame["A"] = 0.5 * frame["W"] + rng.standard_normal(200)
+    frame["Y"] = frame["A"] + frame["W"] + rng.standard_normal(200)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W",), treatment_kind="continuous"
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.estimate(
+            ModifiedTreatmentPolicyEffect([Shift(0.5, cap=None)]),
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            ratio="density",
+            q_bounds=(-20.0, 20.0),
+            random_state=3,
+        )
+    assert not result.estimates
+    with pytest.raises(ValueError, match="the fit reports no estimate"):
+        result.diagnostics.learners(checks=("calibration",))
+
+
+def test_a_rung_s_interval_off_1_names_its_direction() -> None:
+    # Review B3 (S3): a rung below 1 is not the short-SE direction, and the reading says so.
+    from types import SimpleNamespace
+
+    from cleverly.validation import _learner_assessment as la
+
+    def reading(lower: float, upper: float) -> str:
+        key = "rho at fraction 0.7 (700 units)"
+        extras = {key: (lower + upper) / 2, key + ", 95% lower": lower, key + ", 95% upper": upper}
+        test = SimpleNamespace(
+            passed=None,
+            withheld="a subsample ladder is a reading and gives no verdict",
+            rung="L1",
+            detail="detail",
+            name="subset",
+            extras=extras,
+            scope_sentence="It cannot indicate bias.",
+        )
+        return la._opt_in_reading(test)
+
+    assert la._RHO_BELOW in reading(0.80, 0.95)
+    assert la._RHO_ABOVE not in reading(0.80, 0.95)
+    assert la._RHO_ABOVE in reading(1.05, 1.30)
+    assert la._RHO_BELOW not in reading(1.05, 1.30)
+    straddles = reading(0.90, 1.10)
+    assert la._RHO_ABOVE not in straddles and la._RHO_BELOW not in straddles
+    assert "not the direction of a short standard error" in la._RHO_BELOW

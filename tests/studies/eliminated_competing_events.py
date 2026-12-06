@@ -49,10 +49,17 @@ implementation and X32b's clause shares (``PRIMARY_CLAUSE_SHARE`` for coverage a
 double-robustness family, which witnesses the prevented-cause factor and the targeting step,
 and the calibration family.
 
-**Comparator.** None in this record.  R ``lmtp`` with the composite censoring column (censoring
-or death) is the matching implementation of the time-varying scenarios; its runner and its runs
-come in a later change on the local queue, which declares it (roadmap X91).  The method merges
-on its Python evidence.
+**Comparator.** R ``lmtp`` 1.5.4 TMLE, run reference-only on the committed subject rows on the
+local queue (roadmap X91): all 2,800 replicates paired, every G1 row within ``1e-6`` (largest
+estimate difference 1.3e-9, standard error 3.4e-9).  ``lmtp`` has no ``eliminate=``; the prevented cause enters it as the
+composite censoring column (censoring or death), which under the order censoring, death,
+relapse is the same g-formula.  It pairs ``ltmle_time_varying`` alone, every replicate, under
+the exact parity gate G1 (estimate and standard error within ``1e-6``); the inputs, why the two
+sides compute one number, and the declared mutation controls are in
+:mod:`tests.studies.eliminated_competing_reference`.  ``ltmle_time_varying_crossfit`` is not
+paired: ``cleverly`` pools its fluctuation over the folds and ``lmtp`` fits it on each training
+fold, two different estimators.  ``hazard_held_baseline`` is not paired: ``lmtp`` has no hazard
+TMLE.  The method merged on its Python evidence.
 
 The red-cell readings are declared in ``tests/canonical/eliminated_competing_events/regenerate.py``.
 """
@@ -68,8 +75,16 @@ from cleverly.longitudinal import LTMLE, SequentialGComputation
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities
 from tests.parallel import STUDY_JOBS
 from tests.studies import eliminated_competing_law as law
+from tests.studies import eliminated_competing_reference as reference_
+from tests.studies.canonical_ltmle_crossfit import (
+    LMTP_SOURCE_COMMIT,
+    LMTP_TARBALL_SHA256,
+    LMTP_VERSION,
+    R_BASE_IMAGE,
+)
 from tests.studies.canonical_point_survival_hazard import initial_estimates
 from tests.studies.evidence import replication
+from tests.studies.evidence.parity import ParityCell, ParityDeclaration, ReferenceSample
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
@@ -133,8 +148,13 @@ STUDY = StudyRecord(
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),
     implementation="cleverly-eliminated-ltmle",
-    reference=None,
-    failure_bound={"cleverly-eliminated-ltmle": FAILURE_BOUND},
+    reference="lmtp",
+    comparison="matching implementation",
+    # Every replicate of the one-fold time-varying scenario is paired: the run is cheap
+    # (saturated cell means), and G1 reads each.
+    reference_replicates={LTMLE_TV: PRIMARY_REPLICATES},
+    reference_scenarios={LTMLE_TV: law.TV_ESTIMANDS},
+    failure_bound={"cleverly-eliminated-ltmle": FAILURE_BOUND, "lmtp": FAILURE_BOUND},
     efficiency_bounds=EFFICIENCY_SD,
     modules=(
         "tests/studies/eliminated_competing_events.py",
@@ -159,6 +179,26 @@ STUDY = StudyRecord(
     runner_module="tests.studies.eliminated_competing_events",
     properties_module="tests.studies.eliminated_competing_events_properties",
     property_cells=PROPERTY_CELLS,
+)
+
+#: The comparator's declared environment: no mutation (the smoke's controls set one).
+REFERENCE_ENVIRONMENT = reference_.ENVIRONMENT
+#: The comparator's pins, for the manifest's ``generated_with.reference`` block.
+REFERENCE_METADATA = {
+    "lmtp_version": LMTP_VERSION,
+    "lmtp_source_commit": LMTP_SOURCE_COMMIT,
+    "lmtp_tarball_sha256": LMTP_TARBALL_SHA256,
+    "r_base_image": R_BASE_IMAGE,
+    "reference_construction": (
+        "lmtp TMLE, one fold, compete=NULL, censoring column 1{C_t = 1, D_t = 0}; supplied "
+        "saturated per-node ratios; saturated cell-mean outcome regressions "
+        "(lmtp_saturated_learner.R)"
+    ),
+}
+#: G1 on every paired estimand: with saturated nuisances both sides compute the empirical
+#: g-formula and one influence curve (see :mod:`tests.studies.eliminated_competing_reference`).
+PARITY = ParityDeclaration(
+    cells=tuple(ParityCell("G1", LTMLE_TV, name) for name in law.TV_ESTIMANDS)
 )
 
 CONFIGURATION = {
@@ -243,6 +283,13 @@ def initials(result: Any, frame: pd.DataFrame, scenario: str) -> dict[str, float
         return initial_estimates(result, names)
     plug_in = untargeted(frame, scenario)
     return {name: float(plug_in[name].psi) for name in names}
+
+
+def reference_sample(scenario: str, n: int, replicate: int) -> ReferenceSample:
+    """The R ``lmtp`` input of one paired replicate, from this record's seed stream."""
+    if scenario != LTMLE_TV:
+        raise KeyError(f"the lmtp comparator pairs {LTMLE_TV} only, not {scenario!r}")
+    return reference_.sample(STUDY, scenario, n, replicate)
 
 
 def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:

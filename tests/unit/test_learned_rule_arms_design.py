@@ -13,8 +13,9 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.stats import beta, norm
+from scipy.stats import norm
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import learned_rule_run
 from tests.studies import _learned_rule_arms_law as law
 from tests.studies import learned_rule_arms as study
@@ -577,7 +578,7 @@ def floor_pass(
     """The predictive probability that the exact 99% interval's lower bound is at or above
     ``floor``."""
     hits = _predicted(coverage, replicates, pilot)
-    lower = np.where(hits > 0, beta.ppf(0.005, hits, replicates - hits + 1), 0.0)
+    lower = np.where(hits > 0, beta_quantile(0.005, hits, replicates - hits + 1), 0.0)
     return float(np.sum(_W * (lower >= floor)))
 
 
@@ -587,7 +588,7 @@ def ceiling_pass(
     """The predictive probability that the exact 99% interval's upper bound is below
     ``ceiling``."""
     hits = _predicted(coverage, replicates, pilot)
-    upper = np.where(hits < replicates, beta.ppf(0.995, hits + 1, replicates - hits), 1.0)
+    upper = np.where(hits < replicates, beta_quantile(0.995, hits + 1, replicates - hits), 1.0)
     return float(np.sum(_W * (upper < ceiling)))
 
 

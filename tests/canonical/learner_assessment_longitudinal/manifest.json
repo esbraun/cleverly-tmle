@@ -1,0 +1,211 @@
+{
+  "composite": {
+    "carried_property_rows_sha256": "b41bf7cfab507d33ae25f29e67b57a8b2a70b74f15e997609c99e8fa9f8e1d7d",
+    "composite_property_csv_sha256": "ddc8d278a005b2eba60dc02c1915708dda64c53fad46f76907f2e5cf7be07e92",
+    "plan_sha256": "869bc7fa8ad3f21329ae8ba879f21c2571248a8548c94121abcdfde6c30659e9",
+    "record": "family_regen/record.json",
+    "record_sha256": "2b60a1481583b9af743d19341b659ff0822ae8f97cc89033cc4a05490ee0df23",
+    "sidecar": "family_regen/slope-readings.parquet",
+    "sidecar_sha256": "0e43d6521faa08a0199ac0f4e8f24c85f9eed6e4af253b53ccb5b7bb6ffb82e8"
+  },
+  "configuration": {
+    "counts": {
+      "balance/P-rdrop": 200,
+      "balance/P-rok": 200,
+      "balance_oracle/oracle": 4000,
+      "coverage_oracle/oracle": 1000,
+      "density/P-ddrop": 200,
+      "density/P-dok": 200,
+      "drift/P-ok": 200,
+      "drift/P-slow": 200,
+      "history/P-gSL": 200,
+      "history/P-gdrop": 200,
+      "history/P-ok": 200,
+      "history_oracle/oracle": 1000,
+      "ladder/P-ins": 200,
+      "ladder/P-ok": 200,
+      "ladder/P-ok-SDR": 100,
+      "ladder/P-ok-SL": 200,
+      "slope/P-ok-SDR": 4000,
+      "slope/P-ok-SDR-SL": 200,
+      "slope/P-ok-SL": 200,
+      "slope/P-overfit": 200,
+      "slope/P-overfit-last": 200,
+      "witness/T4c": 200,
+      "witness/T5a bernoulli": 2000,
+      "witness/T5a indicator only": 2000,
+      "witness/T5a three levels": 2000,
+      "witness/T5c default": 60,
+      "witness/T5c intercept": 60,
+      "witness/T5c own input": 60,
+      "witness/T5e": 100,
+      "witness/T5g": 60,
+      "witness/T5i continuous": 200,
+      "witness/T5i indicator": 200
+    },
+    "direct": {
+      "P-ddrop/n1000": 2000,
+      "P-dok/n1000": 2000,
+      "P-gSL/n1000": 2000,
+      "P-gdrop-IPSI/n1000": 2000,
+      "P-gdrop/n1000": 2000,
+      "P-ins/n1000": 2000,
+      "P-ok-IPSI/n1000": 2000,
+      "P-ok-SDR-SL/n1000": 2000,
+      "P-ok-SDR/n1000": 2000,
+      "P-ok-SL/n1000": 2000,
+      "P-ok/n1000": 2000,
+      "P-overfit-last/n1000": 2000,
+      "P-overfit/n1000": 2000,
+      "P-rdrop/n1000": 2000,
+      "P-rok/n1000": 2000,
+      "P-slow/n1000": 2000,
+      "P-slow/n4000": 2000
+    },
+    "failure_bound": {
+      "cleverly-learner-assessment-longitudinal": 0.01
+    },
+    "ipsi_delta": 2.0,
+    "ladder": [
+      0.7
+    ],
+    "ladder_refits": 120,
+    "lc_nodes": 3,
+    "lm_nodes": 2,
+    "lm_shift": 0.5,
+    "margins": {
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "calibration_excess_noninferiority_margin": 0.05,
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "confidence_level": 0.99,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "standardized_bias_margin": 0.25,
+      "type_i_margin": 0.05
+    },
+    "n": 1000,
+    "property_failure_bound": 0.0,
+    "publication_policy": "reporting",
+    "replicates": 1000,
+    "resampling_seed": 20271332,
+    "scenarios": {
+      "LC": [
+        "always_vs_never"
+      ]
+    },
+    "se_scale": 0.8,
+    "seed": 20271331
+  },
+  "generated_with": {
+    "reference": null,
+    "shards": [
+      {
+        "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        },
+        "seconds": 12503.2,
+        "shard": "1/4"
+      },
+      {
+        "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        },
+        "seconds": 2585.2,
+        "shard": "2/4"
+      },
+      {
+        "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        },
+        "seconds": 10510.2,
+        "shard": "3/4"
+      },
+      {
+        "commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.237.2 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        },
+        "seconds": 11997.0,
+        "shard": "4/4"
+      }
+    ],
+    "subject": {
+      "cleverly_commit": "b31ed81962b4768f24c2f6f9409c872517e3b11b",
+      "cleverly_version": "0.2.10",
+      "cleverly_worktree_clean": true,
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e",
+      "implementation": "cleverly-learner-assessment-longitudinal",
+      "joblib": "1.6.0",
+      "numpy": "2.5.5",
+      "pandas": "3.1.2",
+      "python": "3.13.14",
+      "scikit_learn": "1.9.1",
+      "scipy": "1.18.1"
+    }
+  },
+  "generation_mode": "targeted_family_regeneration",
+  "reference_sha256": {},
+  "schema_version": 2,
+  "sha256": {
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "d7a1e57e14c984228371edaa00a504a6103f7b3a5b5de4acdde3eea4d3b3292a",
+    "printed.csv": "2a22082314ddc54f7b4b3b5d7f4f0bb3f8e4be1075ae8fec20f1e20772ce32c3",
+    "properties.csv": "e54e629b83bbfdbcee971c68a6ae3258a5d2db20e2400af79d3f0caca783f1c2",
+    "property-replicates.parquet": "373daa45f00b8e5acffd85401a02ce5a91677c9f7b0efac50e86a4634bf52297",
+    "replicates.parquet": "4223ec4ec1c3a826275c28873c5550ee684b15d471c8a7e0b6195dbf97807f3e",
+    "summary.csv": "f99d4ed5bfc1c482ee90b3e1b244506087853a36f00ab6e76d2ff6fb5b13c3eb"
+  },
+  "slug": "learner-assessment-longitudinal",
+  "study": "learner-assessment readings on longitudinal fits",
+  "study_module_sha256": {
+    "tests/studies/_learner_assessment_longitudinal_cells.py": "aaaffeca347a1e48fb140e043d4c103ff0ed4058d841c9736df2175950473a92",
+    "tests/studies/_learner_assessment_longitudinal_laws.py": "281a93e981380384665022c6fd483116ac20688971a8b3e0e292d88ab70665b2",
+    "tests/studies/_learner_assessment_longitudinal_rules.py": "82ca7f8e280da9d50bce3542a724b136f651e158eeb2a11709a744a228efd9a1",
+    "tests/studies/_learner_assessment_longitudinal_witnesses.py": "9dc52cfae14d449b8cd90eeefe1ed92a4844588226a3869b51391d7bf703ae51",
+    "tests/studies/_learner_assessment_rules.py": "3a94566e3864ff52a7644b29540e9f71254a5680895c8540931f52f27e2306c8",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
+    "tests/studies/learner_assessment_longitudinal.py": "8362fc27d1464fc6bab31877cff032de64af7d08fbd6b6b6e29293d231ccd37b",
+    "tests/studies/learner_assessment_longitudinal_properties.py": "1d12659752c55c6d5cc7419a2ea6aa23d514b0925a64921464fd3263802cab89"
+  }
+}

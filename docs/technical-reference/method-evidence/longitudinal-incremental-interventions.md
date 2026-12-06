@@ -5,11 +5,9 @@ This study validates `IPSI` in `cleverly.longitudinal`. `IPSI` is the one-step e
 [incremental interventions over time](../longitudinal-tmle.md#incremental-interventions-over-time)
 section states the estimator, its conditions and its exact-law evidence.
 
-The evidence label is **Python property evidence, with comparator runs pending**. The study
-declares R `npcausal` 0.1.0 at commit `56a5ac11` as its comparator. The comparator runs have not
-registered, so this page publishes no paired verdict.
-[Comparator runs pending](../../development/method-benchmarking.md#comparator-runs-pending) states
-the rule. The [dropout study](longitudinal-incremental-interventions-dropout.md) measures the same
+The study record sets `reference="npcausal"`, R `npcausal` 0.1.0 at commit `56a5ac11`, so the
+page publishes a paired row for each estimand. Its runs were reference-only on the committed
+subject rows, and every exactness witness passes. The [dropout study](longitudinal-incremental-interventions-dropout.md) measures the same
 estimator under dropout, survival outcomes, weights and clusters.
 
 ## What was compared
@@ -24,7 +22,7 @@ course. The one-fold fit is not a primary scenario. `npcausal` 0.1.0 cannot fit 
 its training rows are empty at `nsplits = 1`. The one-fold fit is the calibration label
 `contrast_x2_in_sample` instead.
 
-| setting | `cleverly` | R `npcausal` (declared, pending) |
+| setting | `cleverly` | R `npcausal` |
 | --- | --- | --- |
 | datasets | 1,000 samples of 96,000 rows per scenario | the identical rows |
 | nuisance fits | saturated cell means (`CellMeans`) at every slot | `SL.cellmeans` in `tests/canonical/npcausal_ipsi_adapter.R` |
@@ -47,33 +45,51 @@ pre-declaration checks. They are not paired verdicts.
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | three-node law with a continuous outcome, two folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | `cleverly` `IPSI`, one-step over time | -0.000593 to -0.000138 | 0.9470 | 1.0251 | pass |
+| three-node law with a continuous outcome, two folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | R `npcausal` | -0.000593 to -0.000138 | 0.9470 | 1.0251 | pass |
 | three-node law with a continuous outcome, two folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | `cleverly` `IPSI`, one-step over time | 0.000137 to 0.000632 | 0.9440 | 0.9934 | pass |
+| three-node law with a continuous outcome, two folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | R `npcausal` | 0.000137 to 0.000632 | 0.9440 | 0.9934 | pass |
 | three-node law with a continuous outcome, two folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | `cleverly` `IPSI`, one-step over time | -0.000693 to 0.000554 | 0.9490 | 1.0030 | pass |
+| three-node law with a continuous outcome, two folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | R `npcausal` | -0.000693 to 0.000554 | 0.9490 | 1.0030 | pass |
 | three-node law with a continuous outcome, two folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | `cleverly` `IPSI`, one-step over time | -0.0010 to 0.000176 | 0.9490 | 1.0012 | pass |
+| three-node law with a continuous outcome, two folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | R `npcausal` | -0.0010 to 0.000176 | 0.9490 | 1.0012 | pass |
 | three-node law with a continuous outcome, two folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | `cleverly` `IPSI`, one-step over time | -0.000297 to 0.000928 | 0.9530 | 1.0119 | pass |
+| three-node law with a continuous outcome, two folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | R `npcausal` | -0.000297 to 0.000928 | 0.9530 | 1.0119 | pass |
 | three-node law with a continuous outcome, five folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | `cleverly` `IPSI`, one-step over time | -0.000533 to -0.000063 | 0.9600 | 0.9935 | pass |
+| three-node law with a continuous outcome, five folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | R `npcausal` | -0.000533 to -0.000063 | 0.9600 | 0.9935 | pass |
 | three-node law with a continuous outcome, five folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | `cleverly` `IPSI`, one-step over time | -0.000010 to 0.000469 | 0.9530 | 1.0282 | pass |
+| three-node law with a continuous outcome, five folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | R `npcausal` | -0.000010 to 0.000469 | 0.9530 | 1.0282 | pass |
 | three-node law with a continuous outcome, five folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | `cleverly` `IPSI`, one-step over time | -0.000348 to 0.000903 | 0.9350 | 1.0001 | pass |
+| three-node law with a continuous outcome, five folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | R `npcausal` | -0.000348 to 0.000903 | 0.9350 | 1.0001 | pass |
 | three-node law with a continuous outcome, five folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | `cleverly` `IPSI`, one-step over time | -0.000629 to 0.000589 | 0.9450 | 1.0041 | pass |
+| three-node law with a continuous outcome, five folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | R `npcausal` | -0.000629 to 0.000589 | 0.9450 | 1.0041 | pass |
 | three-node law with a continuous outcome, five folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | `cleverly` `IPSI`, one-step over time | -0.000122 to 0.0011 | 0.9480 | 0.9859 | pass |
+| three-node law with a continuous outcome, five folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | R `npcausal` | -0.000122 to 0.0011 | 0.9480 | 0.9859 | pass |
 <!-- /generated -->
 
 ## Agreement with the canonical implementation
 
-**Python property evidence, with comparator runs pending.** This section holds no paired table,
-because the comparator study has not run. `equivalence.csv` records no row.
+Every scenario is an exactness witness. Each of the 10 estimands pairs 1,000 fits with R `npcausal`
+0.1.0 `ipsi()` at commit `56a5ac11`, which reads the subject's fold assignment. The largest gap is
+1.9e-14 in the estimate and 9.4e-16 in the standard error, against a gate of 1e-6 (`parity.csv`).
+The record declared before the run that a gap above 1e-10 would read as a red paired row; none
+does.
 
-| item | state |
-| --- | --- |
-| comparator | R `npcausal` 0.1.0 `ipsi()` at commit `56a5ac11`, on a digest-pinned R 4.5.2 image |
-| reason pending | the `npcausal` R phase runs on the local study queue and registers in a later change |
-| paired cell of the grid | 0/0 external comparisons, with the pending label |
-| declared margins | the paired margins in the measured table below. No cell reads them yet |
-| what the later run adds | five paired tests for each scenario, read against the default `Margins()` |
+<!-- generated: agreement -->
+Comparator-backed: a paired comparison with `npcausal` on the same samples. Each row reports estimate equivalence within the declared margin, the RMSE ratio and the coverage difference, and names its comparison kind.
 
-The owner's rule applies: a method merges on its Python evidence, and the comparator study
-follows ([Theory and comparators](../../architecture-invariants.md#theory-and-comparators)). When
-the run registers, the paired block and the paired counts replace this section.
+| law | estimand | what was compared | paired difference | share of margin used | RMSE ratio bound | coverage difference | comparison kind | calibration resolution | result |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| three-node law with a continuous outcome, two folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | 4.665e-16 | 1.116e-12 | 1.0000 | 0 | matching implementation | 8.727e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, two folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | 5.886e-16 | 1.293e-12 | 1.0000 | 0 | matching implementation | 6.140e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, two folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | -4.521e-16 | 3.944e-13 | 1.0000 | 0 | matching implementation | 3.630e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, two folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | -3.419e-17 | 3.047e-14 | 1.0000 | 0 | matching implementation | 3.864e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, two folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | 1.048e-16 | 9.304e-14 | 1.0000 | 0 | matching implementation | 3.642e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, five folds | `ate_regimen[odds x0.5 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by 0.5" against "leave the observed treatment mechanism unchanged" | 5.445e-16 | 1.262e-12 | 1.0000 | 0 | matching implementation | 6.750e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, five folds | `ate_regimen[odds x2 vs natural course]` | difference in mean outcome between the plans "multiply the treatment odds by two" against "leave the observed treatment mechanism unchanged" | 4.304e-16 | 9.791e-13 | 1.0000 | 0 | matching implementation | 8.082e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, five folds | `ey_regimen[natural course]` | mean outcome under the plan leave the observed treatment mechanism unchanged | -5.969e-16 | 5.192e-13 | 1.0000 | 0 | matching implementation | 2.987e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, five folds | `ey_regimen[odds x0.5]` | mean outcome under the plan multiply the treatment odds by 0.5 | 1.288e-16 | 1.151e-13 | 1.0000 | 0 | matching implementation | 4.641e-14 vs 0.0500 | equivalent |
+| three-node law with a continuous outcome, five folds | `ey_regimen[odds x2]` | mean outcome under the plan multiply the treatment odds by two | -1.332e-17 | 1.153e-14 | 1.0000 | 0 | matching implementation | 6.273e-14 vs 0.0500 | equivalent |
+<!-- /generated -->
 
 ## Theory properties
 
@@ -204,8 +220,10 @@ from the committed results and checked at the precision printed.
 | --- | --- | --- |
 | `replicates` | 1000 | primary replications |
 | `n` | 96000 | observations per primary replication |
-| `independent_tests_passed` | 10 | truth tests passing |
-| `independent_tests_total` | 10 | truth tests reported |
+| `independent_tests_passed` | 20 | truth tests passing |
+| `independent_tests_total` | 20 | truth tests reported |
+| `paired_tests_passed` | 10 | paired comparisons passing |
+| `paired_tests_total` | 10 | paired comparisons reported |
 | `property_cells_passed` | 36 | property cells passing |
 | `property_cells_total` | 36 | property cells reported |
 | `max_standardized_bias` | 0.1311 | largest primary standardized bias |
@@ -224,10 +242,10 @@ from the committed results and checked at the precision printed.
 | `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound |
 | `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound |
 | `margin:type_i_ceiling` | 0.1000 | type-I upper bound |
-| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. No cell of this study reads it until the comparator runs register |
-| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell of this study reads it until the comparator runs register |
-| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. No cell of this study reads it until the comparator runs register |
+| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. |
+| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. |
+| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. |
 | `margin:minimum_power` | 0.8000 | minimum power lower bound |
 | `margin:root_n_slope` | -0.5000 | expected root-n slope |
 | `margin:root_n_slope_lower` | -0.6250 | root-n slope lower bound |
@@ -236,6 +254,8 @@ from the committed results and checked at the precision printed.
 | `margin:shrunken_se_factor` | 0.7000 | negative-control SE multiplier |
 | `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
 | `margin:subject_failures_allowed` | 10 | the same bound, in primary replications |
+| `margin:reference_failure_bound` | 0.0100 | declared share of replications a cell of R `npcausal` may lose to a recordable fitting failure |
+| `margin:reference_failures_allowed` | 10 | the same bound, in primary replications |
 | `margin:efficiency_ratio_lower` | 0.9000 | exact-EIF ratio lower bound |
 | `margin:efficiency_ratio_upper` | 1.1000 | exact-EIF ratio upper bound |
 | `margin:targeting_displacement` | 0.2500 | minimum targeting displacement |
@@ -251,7 +271,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | one law family with three nodes | the evidence covers law `A` and its variants `A0`, `Aw` and `Ax`, with plans fixed before the run |
 | saturated cell means at every slot | the study does not test a flexible learner. The exact pairing and the sizing rest on cell means |
-| the `npcausal` comparison is pending | the page publishes no paired verdict. Only the pairing gates G1 and G2 compare the two sides |
+| the `npcausal` comparison holds one set of nuisance fits, cell means on the same folds | it checks the arithmetic of the estimator, not its behaviour under other learners |
 | two and five folds, and one fold in one calibration label | the default of ten folds is not tested |
 | finite-sample bias is sized, not removed | at n = 8,000 the standardized bias reads 0.27 and 0.35. The primary rows pass at the sizes above, and smaller sizes are not claimed |
 | the estimator is not doubly robust | the positive robustness cells hold the mechanism correct. The constant-mechanism cell is reported only |
@@ -260,7 +280,8 @@ from the committed results and checked at the precision printed.
 
 ## Reproduction
 
-`tests/canonical/npcausal_longitudinal_incremental/regenerate.py` regenerates the study. It runs no
-reference process while the comparator is pending. The pairing gates need Docker and the
+`tests/canonical/npcausal_longitudinal_incremental/regenerate.py` regenerates the study. With
+`--reference-only` it reruns only the `npcausal` side on the committed subject rows. The pairing
+gates need Docker and the
 `cleverly-npcausal:0.1.0-56a5ac1` image. Run them with
 `python -m tests.canonical.npcausal_longitudinal_incremental.gates`.

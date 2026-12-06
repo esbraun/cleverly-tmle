@@ -302,7 +302,10 @@ def test_the_fitted_routes_report_their_nuisance_error(family: str) -> None:
 
 def test_the_primary_rows_carry_the_nuisance_error() -> None:
     record = dataclasses.replace(
-        study.STUDY, scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]}
+        study.STUDY,
+        scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]},
+        reference_scenarios={},
+        reference_replicates={},
     )
     phase = study.draw_and_fit(replicates=1, n=1000, n_jobs=1, record=record)
     rows = phase.rows.set_index("estimand")
@@ -342,7 +345,7 @@ def test_the_cells() -> None:
     assert set(study.EFFICIENCY_BOUNDS) == set(study.CALIBRATION_LABELS)
     assert study.STUDY.publication_policy == "gated"
     assert study.STUDY.bias_row_families == frozenset({study.BIAS})
-    assert study.STUDY.pending_reference == "txshift" and study.STUDY.reference is None
+    assert study.STUDY.reference == "txshift" and study.STUDY.pending_reference is None
     every = [cell for family in law.FAMILIES for cell in properties._family_cells(family)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
     assert sorted(every) == sorted(declared)
@@ -509,7 +512,10 @@ def test_an_unsolved_tilt_costs_its_replicate_and_the_run_goes_on(
     )
     monkeypatch.setattr(study, "stream_seed", lambda *key: pilot.fit_seed(key[-2], draws[key[-1]]))
     record = dataclasses.replace(
-        study.STUDY, scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]}
+        study.STUDY,
+        scenarios={"case_cohort": study.STUDY.scenarios["case_cohort"]},
+        reference_scenarios={},
+        reference_replicates={},
     )
     if mutation:
         monkeypatch.setattr(
@@ -729,10 +735,10 @@ def test_the_gated_record_declares_the_txshift_sources() -> None:
 
     reference = regenerate.REFERENCE
     assert reference.runner_root is not None and reference.build_context is not None
-    assert reference.runner == "txshift/run_txshift.R" and reference.image.endswith(":0.3.8")
+    assert reference.runner == "txshift/run_txshift.R" and reference.image.endswith(":0.4.0")
     for path in (reference.runner_root / reference.runner, reference.build_context / "Dockerfile"):
         assert path.exists(), path
-    assert "txshift" in study.STUDY.pending_reason and "S3" in study.STUDY.pending_reason
+    assert study.STUDY.reference == "txshift"
 
 
 def test_no_configuration_key_is_one_the_record_owns() -> None:

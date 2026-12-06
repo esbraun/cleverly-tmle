@@ -79,6 +79,7 @@ as given. A categorical treatment's route is unchanged.
 | the pseudo-outcome regression of the earlier nodes | the outcome learner | `_SequentialEstimator._pseudo_learner` |
 | the `DRTMLE` reduced regressions | the outcome learner for the reduced outcome and the mechanism residual, the treatment learner for the reduced treatment | `src/cleverly/estimators/drtmle.py` |
 | the `SDR` and `IPSI` pseudo-outcome regression, with the outcome slot empty too | the default ensemble with no clip, because a transformed pseudo-outcome leaves $[0, 1]$ | `SDR._pseudo_learner`, `IPSI._pseudo_learner` |
+| the pre-node stage of `BlipProjection`: the retention before a declared node, and the regressions of the projection's terms | `censoring_learner` fits the full panel's retention, falling back to the treatment learner; `pseudo_learner` fits each term scaled into $[0, 1]$ by its fold's own range, falling back to the outcome learner, and to the default ensemble when both are empty. The package does not clip a stage-B prediction; the targeting clips it before the logit | `_prefix_stage` and `fit` in `src/cleverly/longitudinal/blip.py`; `src/cleverly/longitudinal/_prefix.py` |
 | a regression of `StructuralNestedMean` | the outcome learner, and when that slot is empty too, the default ensemble with no clip; its classifications keep the clip | `src/cleverly/longitudinal/structural.py` |
 | every learner of `SequentialGComputation`, `SequentialIPW` and `ParametricGFormula` | a main-terms `GLM`, as R `ltmle`'s `SL.library="glm"` | `_Baseline` in `src/cleverly/longitudinal/estimator.py`; `src/cleverly/longitudinal/gformula.py` |
 
@@ -344,25 +345,72 @@ repeated-sampling claim.
 The user brings the nuisance learners and owns their validation. The package keeps no list of
 certified or failed learners, and a support label never reads the learner beyond the family rules
 below. `result.diagnostics.learners()` (`src/cleverly/validation/_learner_assessment.py`) is the
-tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment; a continuous dose waits for Part B of X130. A fit of another method is refused with its TMLE
-counterpart named, and the families that X130's later parts cover (longitudinal, augmented
-trials, effect modification, continuous-time survival and longitudinal, dose response and
-mediation) are refused as an implementation gap. Each check reads the learners through
+tool for that validation on a point-treatment `TMLE`, `CTMLE` or `DRTMLE` fit of an arm-coded treatment, on a point `TMLE` fit of a continuous dose, alone or as a component of a vector treatment, and on a longitudinal `LTMLE`, `SDR` or `IPSI` fit ([refutation operations](validation-methods.md#refutation-operations), "Longitudinal learner checks"). A fit of another method is refused with its TMLE
+counterpart named, and dose response, which a later part of X130 covers, is refused as an
+implementation gap.
+
+X130 Part D reaches a mediation fit (static or incremental), a continuous-time
+survival fit, a continuous-time longitudinal fit (calibration and a per-visit history test of the
+treatment mechanism only; its refit checks wait for roadmap X105 (d)), a blip projection, and a
+projection effect curve, whose checks read `curve.fit` (a controlled direct effect curve too,
+whose other diagnostics refuse); an EP curve's checks read its
+`nuisance_fit`. It also reaches an augmented trial, whose refits hold the fit's working models, and
+two-phase, case-control and replicate-weight samples, whose shares are drawn within the design's
+strata (whole PSUs or matched sets where the design samples them); the replicate-weight ladder
+refuses. On a point fit, `checks=None` adds the history test of each estimated binary
+mechanism, and on `CTMLE` the selected propensity is read with numbers only
+(`src/cleverly/validation/_learner_families.py`, pinned by
+`tests/unit/test_learner_assessment_families.py`;
+[learner checks on the remaining families](validation-methods.md#refutation-operations)).
+Each check reads the learners through
 their effect on the estimate, in units of the fit's standard error, and states what it cannot
 show. None returns a verdict that a learner is adequate.
 
 The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
 on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
 ladder rejected at the 0.7 rung on 40% and 46% of data sets from two pipelines known to work, so
-its rejection is not a test at its nominal size, and no check gives a verdict on a learner.
+its rejection is not a test at its nominal size, and no check gives a verdict on a learner. The
+registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
+confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their level on the
+true density and ratio and detect a mechanism fitted without a confounder, and that the ladder
+separates an in-sample pipeline from a cross-fitted one on a scalar dose, a clustered dose and a
+dose with missing outcomes.
+The registered [learner-assessment study on longitudinal fits](method-evidence/learner-assessment-longitudinal.md)
+confirms, at $n = 1000$, that the history test, the per-node coverage test and the balance check
+hold their level on the true mechanisms, densities and ratios, that each detects a nuisance
+fitted without a variable it depends on and the regression slopes an overfitted regression, and
+that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
+pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
+
+The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
+measures the history test at three laws: static mediation at $n = 2000$ with three covariates
+and two mediators, continuous-time survival at $n = 1000$ with four baseline covariates, and a
+point fit at $n = 1000$ with six covariates. On the true mechanisms it rejected on 4.6% to 5.7%
+of 1,000 data sets. It flagged a mechanism fitted without a variable it depends on in all 200
+data sets of each law, where the calibration slope flagged at most 1%, and on 69.5% of the
+mediation data sets at $n = 1000$. On mediation the ladder rejected an in-sample pipeline with
+$\rho > 1$ on 50.5% of data sets against 5.5% for a cross-fitted one; the continuous-time survival
+ladder gives no verdict. Nothing outside those laws, sizes and covariate counts is measured.
+
+On that study, a flag reads the treatment model, not the estimate: a hazard density that
+cannot represent the true dose was flagged on 16% of data sets while its pipeline's
+interval covered 97% of the time, and it went unflagged on the other 84%, so no flag is not a
+finding either. The ladder caught an SE about 11% short, with $\rho > 1$, on 106 of 200 data sets,
+and rejected the valid pipeline on 41, 38 of them with $\rho < 1$. A rung below 1 says the refits
+scatter less than the SE predicts: the SE may be long, or the variance may not shrink as $1/m$.
+It is not the short-SE direction, which is $\rho > 1$.
 
 | check | measures | flag rule | blind to |
 | --- | --- | --- | --- |
-| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold | a Bonferroni interval over the tested models that lies above 0 and excludes 1, or lies wholly below 0 | a calibrated learner that is the wrong function of the covariates, or too slow |
+| `calibration` | the calibration slope of each out-of-fold nuisance, with one intercept per fold, and the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) of each treatment, response and intermediate score: a binned moment of $D/s - 1$ on groups of the score, a Wald statistic with its null variance referred to redraws of the level's indicator from the score (the chi-square reference on a clustered fit or above the redraw cap; above the cap its member-level rate at 0.0125 was 0.0128 on a heavy-tailed law at $n = 10^5$ in the pilot) | one Bonferroni family over the slopes and the inverse-weight members: a slope interval that lies above 0 and excludes 1, or lies wholly below 0; an inverse-weight p-value below $0.05/K$ | a calibrated learner that is the wrong function of the covariates, or too slow; opposite miscalibrations in two folds |
 | `overfit_gap` | one refit with the other evaluation (in sample if the fit is cross-fitted, and the reverse): the estimate gap and each nuisance's in-sample to out-of-fold risk ratio | none; descriptive | bias of the cross-fitted estimate |
 | `drift` | $\Delta(f)$, the mean change of the estimate when every learner trains on a random share $f \in \{1/2, 1/4\}$ of its training rows, on the fit's own folds and seeds. Draws start at 5 per share and stop at a 95% half-width of 0.05 SE or 40 draws | none; a reading: $\Delta(1/2)$ and $\Delta(1/4)$ with their 95% intervals, and the extrapolation | a learner that converges to the wrong function |
 | `swaps` | the shift and SE ratio of each alternative learner set over 3 seeds, against the fit's own set at the same seeds | none; descriptive | which learner is right |
+| `density` | on a dose fit, the global and local coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 3 and Alg. 1) | the global Monte Carlo p-value at most 0.05, Bonferroni over the factors of a vector dose | a miscalibration the basis does not span, such as an interaction; [the dose checks](validation-methods.md#refutation-operations) |
+| `ratio_balance` | on a dose fit, the balance identity $E[r(A, W) h(A, W)] = E[h(d(A, W), W)]$ of each policy component over bounded functions $h$ | a moment beyond the Bonferroni-$t$ critical value | a ratio wrong only along functions outside the set |
+| `history` | on a longitudinal fit, and on the estimated binary mechanisms of point, mediation, continuous-time survival and augmented-trial fits, the residual of each estimated binary or categorical mechanism projected on a fixed basis of its history window, $S = n^{-1} \sum_k \lVert Q^\top e_k \rVert^2$, against labels redrawn from the fitted mechanism held fixed | the Monte Carlo p-value at most $0.05/k$ over the $k$ node models, with $M + 1 = \max(200, \lceil 20k/0.05 \rceil)$ redraws and a sequential stop at 20 strict exceedances | a miscalibration the basis does not span, such as an interaction; a cross-fitted parametric mechanism in the directions its model spans; [longitudinal learner checks](validation-methods.md#refutation-operations) and [the remaining families](validation-methods.md#refutation-operations) |
 | `subsample` | the `subset` refutation at fraction 0.7 and a small fraction $b/n$, $b = \max(200, \lceil n^{2/3} \rceil)$ when $4b \le n$, 120 draws each | none: a ladder is a reading, because the scatter ratio varies across data sets enough that a valid pipeline is often rejected; each rung's ratio, interval and p-value are printed | bias |
+| `reassignment` | the `reassignment` refutation, 400 draws: bias, SE ratio and coverage of the pipeline on its own rows with a treatment drawn from a cross-fitted propensity model of the real one, against the exact truth | fail-only: inside the registered study's scope, a reading wholly outside its band, with an interval widened by the withheld variance, is a confident fail and sets `flagged`; otherwise `flagged` is `None`, never `False` | the outcome model when the generated propensity is one the fit's own propensity model already fits; structure no candidate propensity model can represent |
 
 Under a power-law remainder $R(m) \propto m^{-b}$ with $b \le 1$, the vanishing part of the
 remainder at $n$ is at least $\Delta(1/2)$, so a $\Delta(1/2)$ interval wholly beyond 0.1 SE
@@ -370,23 +418,60 @@ suggests that part is at least 0.1 SE. The check gives no verdict. The interval 
 the data and folds, so it reads this data set's drift, whose sign can differ from the trend across
 data sets, and a fit whose SE is too small moves it beyond 0.1 SE more readily. The reading also
 prints the extrapolation $\Delta(1/2)/(\sqrt{2}-1)$, the remainder at the rate $n^{-1/2}$.
-Clustered fits subsample clusters.
+
+Clustered fits subsample clusters. On a longitudinal fit every learner fit of one share refit
+keeps the same panel units, so a node's regression and the later regression that composed its
+target train on the same units. On a dose fit, the density, atom, cell-model and
+classifier-route fits draw whole units, each kept with probability $f$ by a key that depends on
+the seed and the unit alone, so every fit of one refit keeps or drops a unit alike. On a clustered
+dose fit the same keys are drawn per cluster, so each fit keeps or drops a whole cluster alike
+([the dose checks](validation-methods.md#refutation-operations)). The other fits of a clustered
+refit keep $\lceil f G \rceil$ of the $G$ clusters each sees.
 
 The drift was planned as a flag at $\tau = 0.1$ SE, with its rates to be fixed by the X130 study on
 a slow pipeline and an adequate one. At every declared setting of the slow pipeline, the flag
 fired on 61% to 75% of 200 data sets, short of the 87% the plan required, and up to a third of
 the flags were on the side opposite to the trend. No flag rate could be stated, so the check ships
 as a reading. The X130 study records how $\Delta(1/2)$ spreads on the slow
-and adequate pipelines. A learned plasmode, which would refit the pipeline on draws from a law
-learned from the data, was withdrawn from this part: a pilot showed it reading a misspecified
-pipeline as adequate on a binary-outcome law, and X130 plans its redesign.
+and adequate pipelines.
+
+The `reassignment` check is opt-in (`checks="all"` or by name) and runs on a fit of a binary
+treatment with a continuous or binary outcome. It refits the pipeline on the fit's own rows and
+outcomes with a new treatment and an imputed other arm, so its truth is exact, and it reports a
+confident fail or nothing ([refutation operations](validation-methods.md#refutation-operations), "The reassignment plasmode").
+
+An earlier learned plasmode, which drew the outcome from a fitted law too, was withdrawn after a
+pilot read a misspecified pipeline as adequate on a binary-outcome law. The reassignment design
+keeps the real outcomes so that a misspecified outcome model keeps its error where the generated
+propensity has structure the fit's propensity model misses. A pilot separated a misspecified
+pipeline from valid ones for both outcome types (`tests/canonical/reassignment_pilot`). The
+[registered study](method-evidence/learner-assessment-reassignment.md) gave no false fail in any
+valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
+license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
+`flagged` is `None`.
+
+On a continuous-time survival fit, which `learners()` refuses, the analyst checks the hazard and
+censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
+of the all-cause survival curve and of the censoring curve the fit used, out of fold on a
+cross-fitted fit, with a Wald test of the bin masses
+([calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)).
+It reads one fit's curves and refits nothing. The registered
+[study](method-evidence/survival-calibration-continuous.md) licenses its verdict on ten-fold
+cross-fitted fits inside the scope it measured; any other reading prints its p-value with
+`passed=None`. A rejection says the fitted curves are miscalibrated; a non-rejection does not
+certify a learner, because the test is global over the covariates and blind to heavy early
+censoring. `risk_calibration` sets the predicted risk at each target time beside an IPCW observed
+risk, descriptively.
 
 ## What the checks do not establish
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,
 owns their validation, and checks them with the library's tools: the [nuisance model
-quality](validation-methods.md#nuisance-model-quality) report, the generated-outcome and plasmode
-refutations, and `CoverageStudy` on a law like the data. The unit tests above establish that each
+quality](validation-methods.md#nuisance-model-quality) report with its [inverse-weight
+calibration](validation-methods.md#inverse-weight-calibration), the generated-outcome and plasmode
+refutations, and `CoverageStudy` on a law like the data. No check reports that a learner passed: the
+inverse-weight calibration reads `passed` as `False` or `None`, because calibration within groups of
+the score is a necessary condition only. The unit tests above establish that each
 learner the library ships computes what its construction states. The studies measure estimators on
 their own laws with their own learners, and a learner failure one of them measured is stated beside
 the method as information. Neither kind certifies a learner on a user's law, because the rate
@@ -400,6 +485,10 @@ a declared marker; the parametric score a stacked variance needs, as on the `G29
 g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.
+
+The censored PIT of a continuous-time fit tests calibration only: an omitted interaction between
+covariates can leave the curves close to the law given fewer covariates, which it passes, and
+calibration is necessary, not sufficient, for the rate below.
 
 No check shows that a learner meets the rate an influence-curve interval needs: that the product
 of the $L_2(P_0)$ errors of the outcome regression and the treatment mechanism is $o_P(n^{-1/2})$.

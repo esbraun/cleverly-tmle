@@ -73,8 +73,8 @@ from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.exceptions import CapabilityError, InSampleLearnerWarning, Refusal
 from cleverly.interventions import Incremental, ModifiedPolicy, Shift, Static
-from cleverly.learners import make_folds
-from cleverly.longitudinal import LTMLE
+from cleverly.learners import GLM, make_folds
+from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.msm import MSM
 from cleverly.sensitivity import ConfounderStrengthGrid, omitted_variable
 from tests import discrete_law, discrete_law_composite, discrete_law_mar, regimes
@@ -89,6 +89,7 @@ from tests.conftest import (
 from tests.unit import _known_mechanism_support as known_mechanism
 from tests.unit import _learned_rule_support as learned_rule_support
 from tests.unit import _mtp_route_kinds as mtp_route_kinds
+from tests.unit import _riesz_kinds as riesz_kinds
 from tests.unit import _tuned_sweep_kinds as tuned_kinds
 from tests.unit._direct_effect_support import COVARIATES as CDE_COVARIATES
 from tests.unit._direct_effect_support import cde_frame
@@ -1248,7 +1249,10 @@ def _replicate_frame(
     weights = np.random.default_rng(0).uniform(1.0, 2.0, n)
     frame["wt"] = weights
     frame["st"] = stratum
-    if kind == "JKn":
+    if kind == "JK1":
+        J = 2 * n_strata
+        multipliers = np.column_stack([np.where(psu == g, 0.0, J / (J - 1)) for g in range(J)])
+    elif kind == "JKn":
         multipliers = np.column_stack(
             [
                 np.where(psu == g, 0.0, np.where(stratum == g // 2, 2.0, 1.0))
@@ -1318,6 +1322,78 @@ def fit_replicate_brr_repeats() -> Any:
     """A BRR fit cross-fitted on two folds over two splits: the median rule carries the record."""
     estimator = TMLE(**linear_in_sample(cross_fit=True, n_folds=2, repeats=2))
     return _replicate_fit(estimator, make_binary_outcome(n=400, seed=17)[0], "BRR", strata="st")
+
+
+def _replicate_longitudinal(estimator: Any, kind: str, *, strata: str | None = None) -> Any:
+    """``estimator`` on ``make_longitudinal(400, 12)`` under a replicate design of ``kind`` (X2)."""
+    frame, _ = make_longitudinal(n=400, seed=12)
+    frame, design = _replicate_frame(frame, kind, strata=strata)
+    data = LongitudinalData.from_frame(
+        frame, weights="wt", replicates=design, **LONGITUDINAL_COLUMNS
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(data)
+
+
+def fit_replicate_ltmle_jk1() -> Any:
+    """The in-sample two-node regime fit under 32 JK1 deletions, linearized (X2 PR 2)."""
+    return _replicate_longitudinal(
+        LTMLE({"always": 1, "never": 0}, **_longitudinal_settings()), "JK1"
+    )
+
+
+def fit_replicate_ltmle_refit() -> Any:
+    """The same fit under 16 BRR half-samples with the replicate refit, one refit per column."""
+    estimator = LTMLE(
+        {"always": 1, "never": 0}, replicate_variance="refit", **_longitudinal_settings()
+    )
+    return _replicate_longitudinal(estimator, "BRR")
+
+
+def fit_replicate_sdr_brr() -> Any:
+    """SDR of two static regimens under BRR with its design strata, two PSU-balanced folds."""
+    from cleverly.longitudinal import SDR
+
+    settings = _longitudinal_settings(n_folds=2, outcome_learner=LinearRegression())
+    return _replicate_longitudinal(
+        SDR({"always": 1, "never": 0}, reference="never", **settings), "BRR", strata="st"
+    )
+
+
+def fit_replicate_ipsi_brr() -> Any:
+    """IPSI of two odds tilts under BRR, in sample."""
+    from cleverly.longitudinal import IPSI
+
+    settings = _longitudinal_settings(outcome_learner=LinearRegression())
+    return _replicate_longitudinal(IPSI([Incremental(1.0), Incremental(2.0)], **settings), "BRR")
+
+
+def fit_replicate_survival_brr() -> Any:
+    """The two-arm binned survival curve of ``make_point_survival(600, 3)`` under BRR."""
+    frame, _ = make_point_survival(n=600, seed=3, n_times=4)
+    frame, design = _replicate_frame(frame, "BRR")
+    study = CausalStudy(
+        frame,
+        design=TimeToEvent(
+            time="time",
+            event="event",
+            treatment="A",
+            baseline=["W1", "W2"],
+            weights="wt",
+            replicates=design,
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0")).estimate(
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=LogisticRegression(max_iter=1000, random_state=0),
+            censoring_learner=LogisticRegression(max_iter=1000, random_state=0),
+            random_state=5,
+            simultaneous=False,
+            **IN_SAMPLE,
+        )
 
 
 def fit_replicate_drtmle_known() -> Any:
@@ -1792,6 +1868,54 @@ def fit_snmm() -> Any:
         )
 
 
+def fit_blip_projection() -> Any:
+    """A two-node blip projection of ``make_longitudinal(300, 0)``, two folds."""
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+        )
+
+
+def fit_blip_projection_censored() -> Any:
+    """:func:`fit_blip_projection` with censoring, so node 2 runs its pre-node stage."""
+    from cleverly.learners import GLM
+    from cleverly.longitudinal import BlipProjection
+
+    frame, _ = make_longitudinal(n=300, seed=0, censoring=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return BlipProjection(
+            features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            pseudo_learner=GLM(family="gaussian"),
+            n_folds=2,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        )
+
+
 def fit_dose_response() -> Any:
     """A two-fold kernel-smoothed dose-response curve of a binary outcome, three doses."""
     from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
@@ -2074,12 +2198,12 @@ def fit_few_clusters() -> Any:
 
 
 def fit_floor_mixed_tmle() -> Any:
-    """In-sample TMLE at its family's floor, 6 clusters: mixed estimate statuses (X54 B1).
+    """In-sample TMLE at its family's floor, 9 clusters: mixed estimate statuses (X54 B1).
 
-    The ATE reads the family floor and keeps ``"influence_curve"``; the arm means keep the
-    default floor of 10 and take ``"few_cluster_estimand_plugin"``.
+    The ATE reads the family floor (9 since S-l1, X54 (l)) and keeps ``"influence_curve"``; the
+    arm means read their floor of 15 and take ``"few_cluster_estimand_plugin"``.
     """
-    frame, _ = make_clustered(n=6 * 30, cluster_size=30, seed=7)
+    frame, _ = make_clustered(n=9 * 30, cluster_size=30, seed=7)
     return (
         TMLE(**linear_in_sample(estimands=("ate", "ey1", "ey0")))
         .fit(frame, outcome="Y", treatment="A", id="cluster")
@@ -3556,6 +3680,38 @@ _BOUND = (*_PLUGIN_BOUND, "evalue")
 #: Every row of an arm-indexed ATE fit with complete outcomes and two or more covariates.
 _ARM = (*_LIVE, *_BOUND, "benchmark")
 
+#: The rows each riesz_tmle kind answers. The ATE's E-value needs a derived risk ratio, which
+#: no Riesz fit reports, and a ratio fit's bound rows refuse as a TMLE ratio fit's do. A
+#: declared dictionary reads the covariates benchmark drops, so benchmark refuses it.
+_RIESZ_ANALYTIC_ATE = (*_READ, "refute", *_PLUGIN_BOUND, "benchmark")
+_RIESZ_DIRECT_ATE = ("nuisance_models", "score_equations", "refute", *_PLUGIN_BOUND, "benchmark")
+_RIESZ_DECLARED = ("nuisance_models", "score_equations", "refute", *_PLUGIN_BOUND)
+_RIESZ_RATIO = ("nuisance_models", "score_equations", "refute", "evalue")
+_RIESZ_ANALYTIC_READ = (*_READ, "refute")
+_RIESZ_DIRECT_READ = ("nuisance_models", "score_equations", "refute")
+_RIESZ_ROWS: dict[str, tuple[str, ...]] = {
+    "analytic-ate": _RIESZ_ANALYTIC_ATE,
+    "analytic-ate-weighted": _RIESZ_ANALYTIC_ATE,
+    "direct-ate": _RIESZ_DIRECT_ATE,
+    "direct-rr": _RIESZ_RATIO,
+    "direct-or": _RIESZ_RATIO,
+    "analytic-mar": _RIESZ_ANALYTIC_ATE,
+    "direct-mar": _RIESZ_DIRECT_ATE,
+    "analytic-mtp": _RIESZ_ANALYTIC_READ,
+    "direct-mtp": _RIESZ_DIRECT_READ,
+    "direct-saturated": _RIESZ_DECLARED,
+    "direct-fixed-dictionary": _RIESZ_DECLARED,
+    "direct-appendix-tuning": _RIESZ_DIRECT_ATE,
+    "direct-repeats": _RIESZ_DIRECT_ATE,
+    "analytic-clustered-point": _RIESZ_ANALYTIC_ATE,
+    "analytic-regimen": _RIESZ_ANALYTIC_READ,
+    "analytic-regimen-weighted": _RIESZ_ANALYTIC_READ,
+    "direct-regimen-dynamic": _RIESZ_DIRECT_READ,
+    "direct-contrast": _RIESZ_DIRECT_READ,
+    "analytic-regimen-repeats": _RIESZ_ANALYTIC_READ,
+    "analytic-clustered-regimen": _RIESZ_ANALYTIC_READ,
+}
+
 #: Each study-route kind of X123 and the engine kind whose rows it must answer alike.
 STUDY_TWINS: dict[str, str] = {
     "study_ltmle_bca": "ltmle_bca",
@@ -3591,6 +3747,11 @@ KINDS: dict[str, Kind] = {
         fit_replicate_jkn_missing, "marginal_bounds", *_LIVE, *_TILT, *_BOUND
     ),
     "replicate_brr_repeats": _kind(fit_replicate_brr_repeats, *_READ),
+    "replicate_ltmle_jk1": _kind(fit_replicate_ltmle_jk1, *_READ, *_POINT),
+    "replicate_ltmle_refit": _kind(fit_replicate_ltmle_refit, *_READ, "refute"),
+    "replicate_sdr_brr": _kind(fit_replicate_sdr_brr, "nuisance_models", "support", *_POINT),
+    "replicate_ipsi_brr": _kind(fit_replicate_ipsi_brr, "nuisance_models", "support", *_POINT),
+    "replicate_survival_brr": _kind(fit_replicate_survival_brr, *_READ, *_POINT),
     "replicate_drtmle_known": _kind(
         fit_replicate_drtmle_known, "marginal_bounds", *_LIVE, "corrections"
     ),
@@ -4132,6 +4293,21 @@ KINDS: dict[str, Kind] = {
     "curve_without_fit": _kind(fit_curve_without_fit, arguments=_CURVE_ARGUMENTS),
     # The structural rows redirect to the fit-time record; refute reruns the estimator.
     "snmm": _kind(fit_snmm, "refute"),
+    # Each node's working-model fit answers the read rows; the curve refits every node at a
+    # bound. Refutation and sensitivity are refused (X82 part M).
+    "blip_projection": _kind(
+        fit_blip_projection,
+        *_READ,
+        "truncation_curve",
+        arguments={"truncation_curve": {"bounds": (0.02,)}},
+    ),
+    # The same rows with a pre-node stage at node 2.
+    "blip_projection_censored": _kind(
+        fit_blip_projection_censored,
+        *_READ,
+        "truncation_curve",
+        arguments={"truncation_curve": {"bounds": (0.02,)}},
+    ),
     # No refutation or sensitivity analysis is implemented for a dose-response curve.
     "dose_response": _kind(fit_dose_response, *_READ),
     "dose_response_study": _kind(fit_dose_response_study, *_READ),
@@ -4151,6 +4327,14 @@ KINDS: dict[str, Kind] = {
     "exposure_ranking_mixed": _kind(fit_exposure_ranking_mixed, "marginal_bounds", *_LIVE, *_BOUND),
     # keep_fits=False keeps no fit, so every row refuses with KEEP_FITS_REFUSAL.
     "exposure_ranking_no_fits": _kind(fit_exposure_ranking_no_fits),
+    # R1 (plan 6.2): riesz_tmle fits. An analytic fit reads its mechanism, so support runs;
+    # a direct fit fits none, so support redirects to the representer report. Truncation,
+    # simulated confounding, the tilt and the marginal bounds are refused on every Riesz
+    # fit (R2, or no mechanism under direct). The bound rows read the stored representer.
+    **{
+        f"riesz:{name}": _kind(fit, *_RIESZ_ROWS[name])
+        for name, fit in {**riesz_kinds.POINT, **riesz_kinds.REGIMEN}.items()
+    },
 }
 
 
@@ -4509,6 +4693,28 @@ _RAISED = "{} reads available, and its call raised "
 #: M0 to M6 of the RM23 plan, M8 for the benchmark row the sweep found, M9 for the
 #: simulated-confounding row, and M10 for the five omitted-variable rows. M0 wraps every
 #: seam and changes nothing, so a failure there is the wrapping and not a defect.
+#: The Riesz kinds M1 reaches: a missing outcome or a regimen, whose tilt refuses through a
+#: Riesz record.
+RIESZ_TILT_KINDS = (
+    "riesz:analytic-mar",
+    "riesz:direct-mar",
+    "riesz:analytic-regimen",
+    "riesz:analytic-regimen-weighted",
+    "riesz:analytic-regimen-repeats",
+    "riesz:analytic-clustered-regimen",
+    "riesz:direct-regimen-dynamic",
+    "riesz:direct-contrast",
+)
+#: The Riesz kinds M3 reaches: each reports a policy or regimen mean first.
+RIESZ_PLACEBO_KINDS = (
+    "riesz:analytic-mtp",
+    "riesz:direct-mtp",
+    "riesz:analytic-regimen",
+    "riesz:analytic-regimen-weighted",
+    "riesz:analytic-regimen-repeats",
+    "riesz:direct-regimen-dynamic",
+)
+
 MUTATIONS: dict[str, Mutation] = {
     "M0": Mutation("every seam wrapped and unchanged", _passthrough, frozenset(), ""),
     "M1": Mutation(
@@ -4536,10 +4742,14 @@ MUTATIONS: dict[str, Mutation] = {
                 # The refit replicate rule (F28) came after RM23 too.
                 "replicate_brr_refit",
                 *OPTIMAL_RULE_KINDS,
+                # The Riesz kinds with a missingness model or a regimen: the tilt refuses
+                # them through the Riesz records, which the pre-RM23 rule does not read.
+                *RIESZ_TILT_KINDS,
             )
         ),
         _RAISED.format("missingness")
-        + "(missingness_tilt |this fit reports the refitted replicate variance)",
+        + "(missingness_tilt |the tilt retargets|this fit reports the refitted replicate "
+        + "variance)",
     ),
     "M2": Mutation(
         "the truncation row ignores the predicate",
@@ -4594,6 +4804,11 @@ MUTATIONS: dict[str, Mutation] = {
                 "ltmle_jackknife",
                 "ltmle_jackknife_cross_fitted",
                 "ltmle_jackknife_refit_withheld",
+                # The longitudinal replicate fits report their regimen means first (X2).
+                "replicate_ltmle_jk1",
+                "replicate_ltmle_refit",
+                "replicate_sdr_brr",
+                "replicate_ipsi_brr",
                 "ltmle_bca",
                 "study_ltmle_bca",
                 "study_ltmle_jackknife",
@@ -4619,6 +4834,8 @@ MUTATIONS: dict[str, Mutation] = {
                 "separable",
                 # Every policy fit reports its policy means first (X82 part C).
                 *mtp_route_kinds.FITS,
+                # The Riesz policy and regimen kinds report a mean first, with no fixed null.
+                *RIESZ_PLACEBO_KINDS,
                 "shift+tuned",
                 "shift+tuned+strata",
                 "shift+tuned+missing",
@@ -4725,6 +4942,9 @@ MUTATIONS: dict[str, Mutation] = {
                 "learned_rule_known",
                 "learned_rule_contrast_study",
                 "learned_rule_natural_course",
+                # C6: the sweep drops W1, which a declared Riesz dictionary reads by name.
+                "riesz:direct-fixed-dictionary",
+                "riesz:direct-saturated",
                 # X104: candidate X2 adjusts for one covariate, so its benchmark row reads
                 # available and its call refuses; the run's call refuses with it.
                 "exposure_ranking_mixed",
@@ -4744,7 +4964,8 @@ MUTATIONS: dict[str, Mutation] = {
         + "|benchmark declined: .*this fit's learned rules read"
         + "|benchmark declined: .*would still divide by the declared mechanism"
         + "|benchmark declined: .*this fit's data declares the mechanism known"
-        + "|benchmark declined: .*the declared basis of the modifiers reads them)",
+        + "|benchmark declined: .*the declared basis of the modifiers reads them"
+        + "|benchmark declined: .*the declared Riesz dictionary reads them)",
     ),
     "M9": Mutation(
         "the simulated-confounding row ignores the predicate",
@@ -4761,7 +4982,16 @@ MUTATIONS: dict[str, Mutation] = {
         # The single-ratio kinds of Fix-15 report only a risk or odds ratio, so this rule
         # alone refuses them too.
         frozenset(
-            {"natural_course_study", "natural_course", "rr+missing", "par+missing", "rr", "or"}
+            {
+                "natural_course_study",
+                "natural_course",
+                "rr+missing",
+                "par+missing",
+                "rr",
+                "or",
+                "riesz:direct-rr",
+                "riesz:direct-or",
+            }
         ),
         _RAISED.format("omitted_confounding") + "the omitted-variable bound applies",
     ),

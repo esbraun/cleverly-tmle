@@ -20,6 +20,7 @@ import numpy as np
 from scipy import stats
 
 from ..inference.delta import two_sided_pvalue
+from ..utils.quantiles import beta_quantile
 
 __all__ = [
     "DEFAULT_BAND_REPLICATES",
@@ -198,7 +199,14 @@ def subset_reference_sd(std_error: float, n: int, m: int) -> float:
     return float(std_error) * float(np.sqrt((n / m - 1.0) * n / (n - 1.0)))
 
 
-def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int) -> SubsetReading:
+def subset_reading(
+    values: Sequence[float],
+    *,
+    std_error: float,
+    n: int,
+    m: int,
+    reference_sd: float | None = None,
+) -> SubsetReading:
     """Compute the scatter ratio and its two-sided chi-squared probability.
 
     Parameters
@@ -211,6 +219,10 @@ def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int)
         Number of sampling units (clusters on a clustered fit).
     m : int
         Number of units each subset drew.
+    reference_sd : float or None
+        The reference SD of ``psi_subset - psi_full`` in place of Part A's
+        ``SE sqrt((n/m - 1) n/(n - 1))``: the per-stratum reference of a stratified draw
+        (X130 Part D plan, sec. 2.5).
 
     Returns
     -------
@@ -226,7 +238,10 @@ def subset_reading(values: Sequence[float], *, std_error: float, n: int, m: int)
     if m >= n or not np.isfinite(std_error) or std_error <= 0:
         nan = float("nan")
         return SubsetReading(nan, nan, nan, nan, spread)
-    reference = subset_reference_sd(std_error, n, m)
+    reference = subset_reference_sd(std_error, n, m) if reference_sd is None else reference_sd
+    if not reference > 0:
+        nan = float("nan")
+        return SubsetReading(nan, nan, nan, nan, spread)
     rho = spread / reference
     statistic = (r - 1) * rho**2
     low = stats.chi2.cdf(statistic, r - 1)
@@ -326,6 +341,12 @@ class BandReading:
         The equivalence band.
     inside : bool
         Whether the interval lies inside the band.
+    carries_verdict : bool or None
+        Whether the test that read it may give a verdict from it. ``None`` where the test
+        records no answer per reading, as every test but ``reassignment`` does.
+    note : str
+        Why the reading carries no verdict, or what its verdict cannot see. Empty when the
+        test records nothing.
     """
 
     name: Literal["bias", "se_ratio", "coverage"]
@@ -334,6 +355,8 @@ class BandReading:
     upper: float
     band: tuple[float, float]
     inside: bool
+    carries_verdict: bool | None = None
+    note: str = ""
 
 
 def band_readings(
@@ -343,6 +366,9 @@ def band_readings(
     bands: EquivalenceBands,
     *,
     truth_variance: float = 0.0,
+    withheld_variance: float = 0.0,
+    jitter_variance: float = 0.0,
+    jitter_seed: int | None = None,
     critical: float = 1.959963984540054,
 ) -> tuple[BandReading, BandReading, BandReading]:
     r"""Compute the three equivalence readings of an exact-reference report.
@@ -357,6 +383,17 @@ def band_readings(
         The bands to judge against.
     truth_variance : float
         The Monte Carlo variance of ``truth``. Zero for an exact truth.
+    withheld_variance : float
+        The variance between samples that draws conditional on one sample do not show,
+        ``U_n`` of the reassignment test (X130 A3). It widens the bias interval and enters
+        the denominator of the standard-error ratio, ``sqrt(s^2 + U_n)``. Zero for a test
+        whose draws are unconditional.
+    jitter_variance : float
+        The variance ``J_n`` by which each draw's truth is jittered in the coverage count:
+        draw ``r`` is covered when :math:`|\psi_r - T - \sqrt{J_n} Z_r| \le 1.96\,se_r`.
+        Zero counts against ``truth`` itself.
+    jitter_seed : int or None
+        Seed of the normal draws ``Z_r``. Required when ``jitter_variance`` is positive.
     critical : float
         The normal critical value of the coverage reading and of the nominal intervals.
 
@@ -374,6 +411,11 @@ def band_readings(
         :math:`\log \overline{se} - \tfrac12 \log \overline{(\psi_r - \bar\psi)^2}`,
         from the joint sample moments. Coverage is the two-sided Clopper-Pearson interval of
         the share of draws with :math:`|\psi_r - T| \le 1.96\sqrt{se_r^2 + V_T}`.
+
+        With a withheld variance :math:`U`, the bias half-width is
+        :math:`1.96\sqrt{s^2/R + V_T + U}`, and the ratio and both ends of its interval are
+        multiplied by :math:`s/\sqrt{s^2 + U}`. With the withheld and jitter variances at
+        zero the readings are the ones above, bit for bit.
     """
     psi = np.asarray(estimates, dtype=float)
     se = np.asarray(std_errors, dtype=float)
@@ -383,9 +425,13 @@ def band_readings(
     sd = float(psi.std(ddof=1))
     if sd <= 0:
         raise ValueError("the draws do not vary, so the equivalence readings are undefined")
+    if withheld_variance < 0.0 or jitter_variance < 0.0:
+        raise ValueError("the withheld and jitter variances must be nonnegative")
+    if jitter_variance > 0.0 and jitter_seed is None:
+        raise ValueError("a coverage jitter needs jitter_seed")
 
     bias = float(psi.mean() - truth)
-    half = critical * float(np.sqrt(sd**2 / r + truth_variance))
+    half = critical * float(np.sqrt(sd**2 / r + truth_variance + withheld_variance))
     bias_reading = BandReading(
         "bias",
         bias / sd,
@@ -402,6 +448,11 @@ def band_readings(
     influence = (se - m) / m - (d2 - v) / (2.0 * v)
     s_log = float(influence.std(ddof=1)) / np.sqrt(r)
     low, high = ratio * np.exp(-critical * s_log), ratio * np.exp(critical * s_log)
+    if withheld_variance > 0.0:
+        # The reference spread is sqrt(s^2 + U); U is a fixed plug-in, so the delta-method
+        # interval of the log ratio keeps its width.
+        shrink = sd / float(np.sqrt(sd**2 + withheld_variance))
+        ratio, low, high = ratio * shrink, low * shrink, high * shrink
     ratio_reading = BandReading(
         "se_ratio",
         float(ratio),
@@ -411,10 +462,15 @@ def band_readings(
         bool(bands.se_ratio[0] <= low and high <= bands.se_ratio[1]),
     )
 
-    # A Monte Carlo truth adds its variance to each interval's, in quadrature.
-    hits = int(np.count_nonzero(np.abs(psi - truth) <= critical * np.sqrt(se**2 + truth_variance)))
-    cp_low = 0.0 if hits == 0 else float(stats.beta.ppf(0.025, hits, r - hits + 1))
-    cp_high = 1.0 if hits == r else float(stats.beta.ppf(0.975, hits + 1, r - hits))
+    # A Monte Carlo truth adds its variance to each interval's, in quadrature. A jittered
+    # truth moves the centre of each draw's comparison by its own normal draw.
+    centre = np.full(r, float(truth))
+    if jitter_variance > 0.0:
+        z = np.random.default_rng(jitter_seed).standard_normal(r)
+        centre = centre + float(np.sqrt(jitter_variance)) * z
+    hits = int(np.count_nonzero(np.abs(psi - centre) <= critical * np.sqrt(se**2 + truth_variance)))
+    cp_low = 0.0 if hits == 0 else float(beta_quantile(0.025, hits, r - hits + 1))
+    cp_high = 1.0 if hits == r else float(beta_quantile(0.975, hits + 1, r - hits))
     coverage_reading = BandReading(
         "coverage",
         hits / r,

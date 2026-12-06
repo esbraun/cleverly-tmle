@@ -316,7 +316,8 @@ def node_weights(
     ------
     CapabilityError
         When the result is a g-computation or parametric g-formula fit, which divides by no
-        treatment mechanism.
+        treatment mechanism, or a direct ``riesz_tmle`` fit, which fits none:
+        :func:`cleverly.plotting.weights` draws its representer.
     DataError
         When the regimen, cause, horizon or repeat is not in the result.
 
@@ -418,6 +419,9 @@ def _resolve(
             reason=RefusalReason.API_REDIRECTION,
             alternative="Fit SequentialIPW or LTMLE for weights.",
         )
+    from ..riesz.assessment import refuse_propensity
+
+    refuse_propensity(result)
     repeats = result.repeats
     if isinstance(repeat, bool) or not isinstance(repeat, int) or not 1 <= repeat <= len(repeats):
         raise DataError(f"repeat must be an integer from 1 to {len(repeats)}; got {repeat!r}")

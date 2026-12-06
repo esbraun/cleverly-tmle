@@ -20,11 +20,12 @@ import pytest
 from scipy import integrate
 from scipy.optimize import brentq
 from scipy.special import expit, logit
-from scipy.stats import beta, norm
+from scipy.stats import norm
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.dose_response import equivalent_kernel, pair_name
 from cleverly.learners.density import _equal_mass_edges, default_density_bins
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import dose_response as study
 from tests.studies import dose_response_law as law
 from tests.studies import dose_response_pilot as pilot
@@ -427,7 +428,9 @@ CALIBRATION_ARM = f"{properties.CALIBRATION_CELL}"
 
 def _lower(count: int, draws: int) -> float:
     """The one-sided 80% lower Clopper-Pearson bound of a pilot rate."""
-    return float(beta.ppf(1.0 - sizing.PILOT_LEVEL, count, draws - count + 1)) if count else 0.0
+    return (
+        float(beta_quantile(1.0 - sizing.PILOT_LEVEL, count, draws - count + 1)) if count else 0.0
+    )
 
 
 def _calibration_pilot() -> tuple[float, float, int, pd.DataFrame]:

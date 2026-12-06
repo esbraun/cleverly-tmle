@@ -21,6 +21,7 @@ inside the function, so the estimate classes can import this module without a cy
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -56,8 +57,12 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "POLICY_BREAKPOINT_REASON",
+    "POLICY_UNBOUNDED_REASON",
+    "POLICY_UNCHECKED_REASON",
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
+    "RIESZ_OPTION_VALUES",
     "SOFT_QUALIFIERS",
     "T_BAND_OPTION",
     "UNCLASSIFIED",
@@ -75,7 +80,9 @@ __all__ = [
     "adaptive_nuisance",
     "adaptive_nuisance_shortfall",
     "band_shape",
+    "blip_key",
     "classify",
+    "classify_blip_fit",
     "classify_key",
     "classify_longitudinal_fit",
     "classify_point_fit",
@@ -96,6 +103,8 @@ __all__ = [
     "recording_directory",
     "regimen_kinds",
     "registered_rows",
+    "riesz_options",
+    "riesz_policy_form",
     "structural_key",
     "support_for",
 ]
@@ -666,9 +675,9 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
 
     Parameters
     ----------
-    estimator : TMLE
-        The estimator.
-    data : CausalData
+    estimator : TMLE or LTMLE or SDR or IPSI
+        The estimator; a longitudinal one cross-fits when ``n_folds > 1``.
+    data : CausalData or LongitudinalData
         The prepared data.
 
     Returns
@@ -677,7 +686,11 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
         ``True`` in either case.
     """
     rw = getattr(data, "replicates", None)
-    if rw is None or not getattr(estimator, "cross_fit", False):
+    # A longitudinal estimator cross-fits when it draws more than one fold.
+    cross_fit = getattr(estimator, "cross_fit", None)
+    if cross_fit is None:
+        cross_fit = int(getattr(estimator, "n_folds", 1)) > 1
+    if rw is None or not cross_fit:
         return False
     if rw.strata is None:
         return rw.type in _STRATIFIED_REPLICATE_TYPES
@@ -1224,14 +1237,17 @@ def _adaptive_qualifiers(
 def _point_nuisance_learners(estimator: Any, data: Any) -> list[Any]:
     """The learners a point fit uses: outcome, then treatment, missingness and intermediate.
 
-    The treatment learner is not used when the data declare the treatment probabilities. The
+    The treatment learner is not used when the data declare the treatment probabilities, or by
+    a direct Riesz fit. The
     missingness learner falls back to the treatment learner, as the estimator resolves it, and
     is used only with a missing outcome or treatment. The ``t``-tier reader reads this list;
     the Donsker gate reads :func:`_in_sample_learners`, which adds the reduced regressions.
     """
     used = [estimator.outcome_learner]
     treatment = getattr(estimator, "treatment_learner", None)
-    if getattr(data, "known_treatment", None) is None:
+    # A direct Riesz fit learns its representer by minimum distance and fits no mechanism.
+    direct = getattr(getattr(estimator, "representer", None), "kind", None) == "direct"
+    if getattr(data, "known_treatment", None) is None and not direct:
         used.append(treatment)
     if getattr(data, "has_missing_outcome", False) or getattr(data, "has_missing_treatment", False):
         missingness = getattr(estimator, "missingness_learner", None)
@@ -1748,7 +1764,10 @@ def point_key(
         # learner families decide. Only this scheme keys them, so the rows of the cross-fitted
         # learned-rule studies, whose outcome learner is a Pipeline, keep matching their fits.
         options |= in_sample_learned_rule_learners(estimator, data)
-    if str(estimator._axis) == "policy":
+    direct_riesz = method == "riesz_tmle" and estimator.representer.kind == "direct"
+    if str(estimator._axis) == "policy" and not direct_riesz:
+        # A direct Riesz fit learns its representer without a ratio route or a density, so
+        # its key names neither; its policy_form option says what its label reads.
         # The policy density ratio changes the clever covariate, so a classifier fit never
         # matches a row whose study fitted the density route.
         # A ratio left unset reads the route it resolves to on this data.
@@ -1808,6 +1827,9 @@ def point_key(
         # A prevalence declared with a standard error adds its term to the curve, which no
         # case-control cell measured, so a row of an exact prevalence never covers it.
         options["prevalence"] = "estimated" if case_control.prevalence_se > 0.0 else "declared"
+
+    if method == "riesz_tmle":
+        options |= riesz_options(**estimator.support_options(data))
 
     key = SupportKey(
         kind="point",
@@ -2058,6 +2080,9 @@ def longitudinal_key(
                 # A declared node read in the weighted sample is an estimated factor of its own
                 # construction (``mechanism_law="sample"``), as on the point key.
                 *(("tilted_mechanism",) if tilts_node_declarations(data) else ()),
+                # Karim's (C2) balance is not met as stated, so no replicate row covers the fit
+                # (X2), as on the point key.
+                *(("unbalanced_psu_folds",) if unbalanced_psu_folds(estimator, data) else ()),
             )
         ),
         options=(
@@ -2094,6 +2119,19 @@ def longitudinal_key(
                 if getattr(estimator, "cluster_variance", "influence_curve") == "jackknife"
                 else ()
             ),
+            # A replicate design replaces the variance of every estimate (X2): its type and
+            # route are what a replicate row measured, as on the point key.
+            *(
+                (
+                    ("replicate_type", data.replicates.type),
+                    (
+                        "replicate_variance",
+                        getattr(estimator, "replicate_variance", "linearized"),
+                    ),
+                )
+                if getattr(data, "replicates", None) is not None
+                else ()
+            ),
             # The Deep LTMLE joint construction (X94 part (c)): one network per fold supplies
             # the initial fit and the mechanism. The value names the path, not the learner class.
             *(
@@ -2108,6 +2146,18 @@ def longitudinal_key(
                 (("joint_initial", "stack"),)
                 if getattr(estimator, "joint_learner", None) is not None
                 and getattr(estimator, "joint_initial", "network") == "stack"
+                else ()
+            ),
+            # A Riesz regimen fit keyed on the ``riesz_tmle`` engine names its representer,
+            # submodel, dictionary and tuning, as a point fit does, and its fluctuation link,
+            # so a row of one configuration never covers another (R1 plan 6.4). The analytic
+            # weighted twin keys the shipped ``tmle`` engine and carries none of them.
+            *(
+                (
+                    *riesz_options(**estimator.support_options(data)).items(),
+                    ("fluctuation", estimator.fluctuation),
+                )
+                if engine == ("riesz_tmle",)
                 else ()
             ),
         ),
@@ -2210,6 +2260,85 @@ def structural_key(
         "outcome": _learner_type(estimator.outcome_learner),
         "treatment": _learner_type(estimator.treatment_learner),
         "regression": _learner_type(estimator.regression_learner),
+    }
+    return key, learners
+
+
+def blip_key(
+    estimator: Any,
+    data: Any,
+    *,
+    cross_fitted: bool,
+    nodes: tuple[int, ...],
+    covariate_features: bool,
+    pre_node_censoring: bool,
+) -> tuple[SupportKey, dict[str, type | None]]:
+    """The key and the learner classes of a blip projection fit.
+
+    The key reads the axes of a longitudinal key. The engine is ``("blip_tmle",)``, and the
+    family holds the outcome kind and the flag ``blip_projection``. The options hold the
+    declared nodes, whether a feature reads a time-varying covariate, and whether a unit is
+    censored before a declared node: that selects the pre-node targeting stage, a different
+    estimator of the projection's moments, which ``missing`` does not say.
+
+    Parameters
+    ----------
+    estimator : BlipProjection
+        The estimator. It is read and never modified.
+    data : LongitudinalData
+        The prepared panel.
+    cross_fitted : bool
+        Whether the outer split holds more than one fold.
+    nodes : tuple of int
+        The declared nodes, counted from one.
+    covariate_features : bool
+        Whether a feature reads a time-varying covariate.
+    pre_node_censoring : bool
+        Whether a unit is censored before a declared node.
+
+    Returns
+    -------
+    tuple of SupportKey and dict
+        The key, and the learner class per nuisance role (``None`` for a default learner).
+    """
+    from .longitudinal.estimator import _known_nodes, outcome_kind
+
+    levels = tuple(
+        kind if kind != "categorical" else str(len(node))
+        for kind, node in (
+            (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
+        )
+    )
+    key = SupportKey(
+        kind="longitudinal",
+        engine=("blip_tmle",),
+        family=frozenset((outcome_kind(data), "blip_projection")),
+        outcome=_outcome(data, estimator.q_bounds),
+        missing=(
+            ("censoring", "eliminated")
+            if getattr(data, "eliminated", ())
+            else ("censoring",)
+            if data.has_censoring
+            else ("complete",)
+        ),
+        treatment=levels,
+        weighting=_weighting(data),
+        splitting=("cross_fitted",) if cross_fitted else ("in_sample",),
+        dependence="",
+        qualifiers=frozenset(_known_nodes(data)),
+        options=(
+            ("nodes", tuple(int(node) for node in nodes)),
+            ("covariate_features", bool(covariate_features)),
+            ("pre_node_censoring", bool(pre_node_censoring)),
+            ("markov_order", getattr(data, "markov_order", None) is not None),
+        ),
+    )
+    key = _with_dependence(key, data)
+    learners = {
+        "outcome": _learner_type(estimator.outcome_learner),
+        "pseudo": _learner_type(estimator.pseudo_learner),
+        "treatment": _learner_type(estimator.treatment_learner),
+        "censoring": _learner_type(estimator.censoring_learner),
     }
     return key, learners
 
@@ -2317,6 +2446,163 @@ class SupportRow:
         return all(
             learners.get(role) is cls for role, cls in (self.stacked_score_learners or {}).items()
         )
+
+
+# ------------------------------------------------------------------ the Riesz options
+
+#: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
+#: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
+#: (``"none"`` off the direct route) and ``tuning`` its penalty tuning (direct keys only).
+#: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
+RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
+    "representer": ("analytic", "direct", "provided", "custom"),
+    "submodel": ("covariate", "weighted"),
+    "dictionary": ("sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "tuning": ("theorem", "appendix"),
+    "policy_form": ("single_covering_piece", "other"),
+}
+
+#: Why a direct representer of an uncapped ``Shift`` or ``Scale`` is experimental.
+POLICY_UNBOUNDED_REASON: Final[str] = (
+    "the ratio is not shown bounded (Remark 2 (i), CNS Assumption 9): no bounded support is "
+    "mapped into itself"
+)
+
+#: Why a direct representer of a capped or piecewise map is experimental.
+POLICY_BREAKPOINT_REASON: Final[str] = (
+    "the ratio can jump at a cap or a breakpoint, outside the approximation-rate condition"
+)
+
+#: Why a direct representer of a map whose image of the support is unknown is experimental.
+POLICY_UNCHECKED_REASON: Final[str] = (
+    "the policy's map of the support cannot be checked, so the ratio bound is not established"
+)
+
+
+def _finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and bool(math.isfinite(value))
+    )
+
+
+def _policy_form_reason(policy: Any, support: Any) -> str | None:
+    """Why one policy is not a single covering piece, or ``None`` when it is."""
+    from .interventions.policy import ModifiedPolicy, Piecewise, Scale, Shift
+
+    if isinstance(policy, (Shift, Scale)):
+        return POLICY_UNBOUNDED_REASON if policy.cap is None else POLICY_BREAKPOINT_REASON
+    if isinstance(policy, Piecewise):
+        return POLICY_BREAKPOINT_REASON
+    if (
+        not isinstance(policy, ModifiedPolicy)
+        or policy.randomizer is not None
+        or not isinstance(policy.pieces, tuple)
+    ):
+        return POLICY_UNCHECKED_REASON
+    if len(policy.pieces) != 1:
+        return POLICY_BREAKPOINT_REASON
+    (piece,) = policy.pieces
+    if piece.is_identity or piece.to_atom is not None:
+        return POLICY_BREAKPOINT_REASON
+    if support is None or not (_finite_number(support.lower) and _finite_number(support.upper)):
+        return POLICY_UNCHECKED_REASON
+    if callable(piece.lower) or callable(piece.upper):
+        return POLICY_UNCHECKED_REASON
+    if piece.lower > support.lower or piece.upper < support.upper:
+        return POLICY_UNCHECKED_REASON
+    return None
+
+
+def riesz_policy_form(
+    policies: Sequence[Any], support: Any
+) -> tuple[Literal["single_covering_piece", "other"], tuple[str, ...]]:
+    """The ``policy_form`` of a point MTP fit with a direct representer, and why.
+
+    The form is ``"single_covering_piece"`` when every policy is a ``ModifiedPolicy`` of one
+    ``Piece`` with no randomizer, the piece is not an identity piece and has no ``to_atom``, a
+    ``Support`` with finite numeric bounds is declared, and the piece's bounds are numbers (not
+    callables) that cover it.
+    That is the form whose density ratio Remark 2 (i) and CNS Assumption 9 can bound, given the
+    declared smoothness of the map (Díaz et al. 2023, Assumption 4), which no object can show.
+
+    Parameters
+    ----------
+    policies : sequence of policy
+        The declared policies.
+    support : Support or None
+        The data's declared ``treatment_support=``.
+
+    Returns
+    -------
+    tuple of str and tuple of str
+        The form, and the distinct reasons, in first-seen order, that make it ``"other"``.
+    """
+    reasons = _unique(
+        reason
+        for reason in (_policy_form_reason(policy, support) for policy in policies)
+        if reason is not None
+    )
+    return ("other" if reasons else "single_covering_piece"), reasons
+
+
+def riesz_options(
+    *,
+    representer: str,
+    submodel: str,
+    dictionary: str = "none",
+    tuning: str | None = None,
+    policy_form: str | None = None,
+) -> dict[str, str]:
+    """The options of a ``riesz_tmle`` support key.
+
+    Parameters
+    ----------
+    representer : {"analytic", "direct", "provided", "custom"}
+        The representer strategy; ``"custom"`` for a custom nested functional.
+    submodel : {"covariate", "weighted"}
+        The fluctuation submodel.
+    dictionary : str, default "none"
+        The dictionary kind of a direct representer, and ``"none"`` for every other one.
+    tuning : {"theorem", "appendix"} or None, default None
+        The penalty tuning of a direct representer, and ``None`` for every other one.
+    policy_form : {"single_covering_piece", "other"} or None, default None
+        The :func:`riesz_policy_form` of a point MTP fit with a direct representer, and
+        ``None`` for every other fit. A shipped TMLE key and an analytic Riesz key never carry
+        it, so a row that covers them keeps covering them (:meth:`SupportKey.differing_axes`).
+
+    Returns
+    -------
+    dict of str to str
+        The option names and values.
+
+    Raises
+    ------
+    ValueError
+        When a value is outside :data:`RIESZ_OPTION_VALUES`, or an option is given or missing
+        against the representer.
+    """
+    direct = representer == "direct"
+    if direct != (dictionary != "none") or direct != (tuning is not None):
+        raise ValueError(
+            "a direct representer's key names its dictionary kind and tuning, and no other "
+            f"key does; got representer={representer!r}, dictionary={dictionary!r}, "
+            f"tuning={tuning!r}"
+        )
+    if policy_form is not None and not direct:
+        raise ValueError("only a direct representer's point MTP key names its policy_form")
+    options = {"representer": representer, "submodel": submodel, "dictionary": dictionary}
+    if tuning is not None:
+        options["tuning"] = tuning
+    if policy_form is not None:
+        options["policy_form"] = policy_form
+    for name, value in options.items():
+        if value not in RIESZ_OPTION_VALUES[name]:
+            raise ValueError(
+                f"riesz_tmle option {name}={value!r} is not one of {RIESZ_OPTION_VALUES[name]}"
+            )
+    return options
 
 
 def registered_rows() -> tuple[SupportRow, ...]:
@@ -2438,23 +2724,28 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     ``None`` or a word, and its bare name otherwise (a value the fit lacks, a float, a tuple or
     a class name), so the reason never holds a full stop, a comma or a parenthesis inside the
     parentheses, and :func:`cleverly._summary._estimates.plain_support_reason` can still split
-    it.
+    it. When the estimation method differs too, an option the row's method does not have is
+    left out: it belongs to the fit's method, which the method axis already names, and the
+    axis reads its bare name when no other option differs.
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
     if axis != "options":
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)
+    other_method = key.engine != row_key.engine
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
         if name in mine and name in theirs and mine[name] == theirs[name]:
+            continue
+        if other_method and name not in theirs:
             continue
         value = mine.get(name)
         plain = isinstance(value, (bool, int, type(None))) or (
             isinstance(value, str) and value.isidentifier()
         )
         named.append(f"{name}={value!r}" if name in mine and plain else name)
-    return f"options ({' and '.join(named)})"
+    return f"options ({' and '.join(named)})" if named else axis
 
 
 def _sentence(text: str) -> str:
@@ -2648,7 +2939,29 @@ def classify(
         The row or the nearest row, with the key and the conditions.
     """
     key, learners = point_key(estimator, data, estimands)
+    shipped = _analytic_riesz_twin(key)
+    if shipped is not None:
+        # The analytic Riesz fit computes the shipped TMLE's arrays (T-PAR-P, T-PAR-PW), so it
+        # takes the row of that TMLE fit's key and keeps its own key.
+        return replace(classify_key(shipped, learners, conditions), key=key)
     return classify_key(key, learners, conditions)
+
+
+def _analytic_riesz_twin(key: SupportKey) -> SupportKey | None:
+    """The shipped TMLE key an analytic point Riesz key reproduces, or ``None``.
+
+    The covariate submodel is the shipped default fluctuation and the weighted submodel is
+    ``target_weights=True``, which the key already carries, so the twin drops the Riesz
+    options and names the ``tmle`` engine.
+    """
+    options = dict(key.options)
+    if key.engine != ("riesz_tmle",) or options.get("representer") != "analytic":
+        return None
+    return replace(
+        key,
+        engine=("tmle",),
+        options=tuple(item for item in key.options if item[0] not in RIESZ_OPTION_VALUES),
+    )
 
 
 def band_shape(
@@ -3060,6 +3373,66 @@ def classify_longitudinal_fit(
             separable_first=separable_first,
         )
         classification = classify_key(key, learners)
+    except Exception as error:
+        directory = recording_directory()
+        if directory is not None:
+            _record_error(directory, source, error)
+        return None
+    record_fit(classification, source=source)
+    return classification
+
+
+def classify_blip_fit(
+    estimator: Any,
+    data: Any,
+    *,
+    source: str,
+    cross_fitted: bool,
+    nodes: tuple[int, ...],
+    covariate_features: bool,
+    pre_node_censoring: bool,
+) -> Classification | None:
+    """Classify a blip projection fit before any learner is fitted.
+
+    Only the rows of the blip estimator are searched, so a nearest row is always a ``G66`` row.
+    A classifier failure never reaches the caller, as in
+    :func:`classify_point_fit`.
+
+    Parameters
+    ----------
+    estimator : BlipProjection
+        The estimator.
+    data : LongitudinalData
+        The prepared panel.
+    source : str
+        The entry point.
+    cross_fitted : bool
+        Whether the outer split holds more than one fold.
+    nodes : tuple of int
+        The declared nodes, counted from one.
+    covariate_features : bool
+        Whether a feature reads a time-varying covariate.
+    pre_node_censoring : bool
+        Whether a unit is censored before a declared node.
+
+    Returns
+    -------
+    Classification or None
+        The classification, to pass to :func:`record_fit` with the finished result.
+    """
+    try:
+        key, learners = blip_key(
+            estimator,
+            data,
+            cross_fitted=cross_fitted,
+            nodes=nodes,
+            covariate_features=covariate_features,
+            pre_node_censoring=pre_node_censoring,
+        )
+        # Only a row of the blip estimator is near: a row of another engine differs in nearly
+        # every option, and naming them would point the reader at keywords this fit lacks.
+        own = [row for row in registered_rows() if row.key.engine == key.engine]
+        classification = classify_key(key, learners, rows=own)
     except Exception as error:
         directory = recording_directory()
         if directory is not None:

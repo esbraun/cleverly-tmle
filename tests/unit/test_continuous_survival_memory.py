@@ -11,6 +11,8 @@ controls drop one term from a phase's prediction, which must then fall below the
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
@@ -23,7 +25,7 @@ import pandas as pd
 import pytest
 
 from cleverly import CausalStudy, RegimeContrast, TimeToEvent
-from cleverly.exceptions import DataError, MethodConfigurationError
+from cleverly.exceptions import CleverlyError, DataError, MethodConfigurationError
 from cleverly.survival import (
     ContinuousSurvivalTMLE,
     CoxHazard,
@@ -62,7 +64,7 @@ def _data(n: int, causes: int, seed: int = 1, covariates: int = 1) -> Continuous
     return ContinuousSurvivalData(t, d, a, w, names, None, "pandas")
 
 
-def _estimator(**extra: Any) -> ContinuousSurvivalTMLE:
+def _estimator(horizons: tuple[float, ...] = (1.0, 2.0), **extra: Any) -> ContinuousSurvivalTMLE:
     settings: dict[str, Any] = {
         "cross_fit": False,
         "n_folds": 3,
@@ -73,7 +75,7 @@ def _estimator(**extra: Any) -> ContinuousSurvivalTMLE:
         "tol": 1e-3,
     }
     settings.update(extra)
-    return ContinuousSurvivalTMLE((1.0, 2.0), **settings)
+    return ContinuousSurvivalTMLE(horizons, **settings)
 
 
 def _quiet(call: Callable[[], Any]) -> Any:
@@ -93,6 +95,10 @@ class Measured:
     blocks: int
     resident: int
     result: Any
+    #: Traced bytes, over the fit's start, held when the nuisance fits begin: the data the fit
+    #: builds first (its design, times, folds), which the prediction counts among its fixed
+    #: arrays rather than its nuisance term.
+    inputs: int = 0
 
 
 #: The prediction's phase that bounds each measured window.
@@ -208,6 +214,30 @@ def _measure(
         finally:
             switch("estimates", None)
 
+    fits = engine.for_blocks
+
+    def traced_fits(
+        count: int, work: Any, commit: Any, n_jobs: int = 1, *, batch: int | None = None
+    ) -> Any:
+        seen.setdefault("inputs", tracemalloc.get_traced_memory()[0] - base[0])
+        return fits(count, work, commit, n_jobs, batch=batch)
+
+    # A fit on every few rows first: the one-time allocations a process makes during its first
+    # fit (lazy imports, module caches) persist, and are no phase's working memory.  The slice
+    # only warms the code; a refusal on it (a stratum or arm the slice misses) changes nothing.
+    rows = slice(None, None, max(1, data.time.shape[0] // 400))
+    with contextlib.suppress(CleverlyError):
+        _quiet(
+            lambda: estimator.fit_data(
+                dataclasses.replace(
+                    data,
+                    time=data.time[rows],
+                    event=data.event[rows],
+                    treatment=data.treatment[rows],
+                    baseline=data.baseline[rows],
+                )
+            )
+        )
     forced = resident
     started = not tracemalloc.is_tracing()
     with pytest.MonkeyPatch.context() as patch:
@@ -215,6 +245,7 @@ def _measure(
         patch.setattr(engine, "InitialHazards", traced_hazards)
         patch.setattr(_chunked, "run_walk", traced_walk)
         patch.setattr(engine, "build_estimates", traced_build)
+        patch.setattr(engine, "for_blocks", traced_fits)
         if started:
             tracemalloc.start()
         try:
@@ -233,6 +264,7 @@ def _measure(
         seen["blocks"],
         seen["resident"],
         result,
+        seen.get("inputs", 0),
     )
 
 
@@ -248,8 +280,8 @@ def _terms(measured: Measured) -> dict[str, int]:
         # full grid, (2, J, b, M), which outweighs the spread.
         spread = 16 * J * min(n, predictable_rows(J, shape["rows"], M)) * M
     return {
-        # The hazard fits' (n_train, d, d) arrays.
-        "nuisance": _memory.COX_FIT * shape["train_size"] * shape["design_width"] ** 2,
+        # The widest Cox fit's (n_train, d) design arrays.
+        "nuisance": _memory.COX_FIT * shape["train_size"] * shape["design_width"],
         # One block's working arrays on the full grid: its jumps, combined jump and survival.
         "initial": 16 * J * c * M + 48 * c * M + 2 * J * c * M,
         # The kept blocks, or with none kept one block's state and a trial's arrays.
@@ -288,6 +320,8 @@ FIXTURES: dict[str, tuple[int, dict[str, Any], float | None]] = {
         {"cross_fit": True, "restricted_horizons": (2.0,)},
         0.0,
     ),
+    # The library's default ten folds: thirty fitted models' baselines stay through every phase.
+    "three causes, ten folds, no block kept": (3, {"cross_fit": True, "n_folds": 10}, 0.0),
 }
 
 
@@ -339,17 +373,132 @@ def test_each_phase_stays_below_its_prediction_on_threads(resident: float) -> No
     assert single["initial"] == measured.predicted["initial"]
 
 
-def test_the_nuisance_phase_bounds_wide_cox_fits() -> None:
-    """DR1, R7: the interaction Cox model on eight covariates and the treatment selection."""
-    data = _data(N, 1, covariates=8)
-    estimator = _estimator(hazard_library=[CoxHazard("interaction")])
+@pytest.mark.parametrize(
+    ("covariates", "terms", "causes", "extra"),
+    [
+        (1, "treatment", 1, {"cross_fit": False}),
+        (1, "main", 1, {"cross_fit": False}),
+        (8, "interaction", 1, {"cross_fit": False}),
+        (60, "interaction", 1, {"cross_fit": False}),
+        (20, "interaction", 1, {"cross_fit": True}),
+        # The library's default folds with several causes: thirty fitted models' baselines.
+        (1, "treatment", 3, {"cross_fit": True, "n_folds": 10}),
+    ],
+)
+def test_the_nuisance_phase_bounds_wide_cox_fits(
+    covariates: int, terms: str, causes: int, extra: dict[str, Any]
+) -> None:
+    """DR1, R7, X139: the Cox fits, the treatment selection and the hazards' scales.
+
+    What the nuisance window allocates beyond the data the fit builds first is bounded by the
+    nuisance term and the fitted models it keeps, and the term is within a quarter of it once the
+    Cox design dominates.
+    """
+    data = _data(N, causes, covariates=covariates)
+    library = [CoxHazard(terms)]  # type: ignore[arg-type]
+    estimator = _estimator(hazard_library=library, censoring_library=library, **extra)
     measured = _measure(estimator, data, resident=0.0)
-    assert measured.shape["design_width"] == 17
+    shape = measured.shape
     assert measured.result.record.steps >= 1
     peak, predicted = measured.peaks["nuisance"], measured.predicted["nuisance"]
-    assert peak <= predicted <= 1.25 * peak
-    # Mutation control: without the Cox fits' (n, d, d) arrays the prediction misses the peak.
-    assert predicted - _terms(measured)["nuisance"] < peak
+    assert peak <= predicted
+    term = _memory.nuisance_bytes(
+        train_size=shape["train_size"],
+        covariates=shape["covariates"],
+        design_width=shape["design_width"],
+        jobs=1,
+        units=shape["n"],
+        causes=shape["causes"],
+    )
+    fitted = _memory.fitted_hazards_bytes(
+        folds=shape["folds"],
+        causes=shape["causes"],
+        times=shape["times"],
+        train_size=shape["train_size"],
+    )
+    budget = term + fitted
+    grown = peak - measured.inputs
+    assert measured.inputs > 0
+    assert grown <= budget
+    # Mutation control: without the fitted models' baselines the ten-fold, three-cause fit
+    # outgrows the term.
+    if shape["folds"] * (shape["causes"] + 1) >= 30:
+        assert term < grown
+    if covariates >= 20:
+        # The Cox design dominates; at narrower designs the per-row vectors, counted at their
+        # largest, take the slack.  The fitted models' baselines are all held only at the
+        # phase's end, after its peak, so the tightness reads the jobs' term.
+        assert term <= 1.25 * grown
+        # Mutation controls: without the Cox fit's (n, d) design arrays the term misses what
+        # the window grew by, and the (n, d, d) arrays the guard modelled before X139
+        # overshoot it many times.
+        assert budget - _terms(measured)["nuisance"] < grown
+        quadratic = 3 * 8 * shape["train_size"] * shape["design_width"] ** 2
+        assert quadratic > 4 * grown
+    else:
+        # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
+        # within 2.25 times the growth, and with one covariate it misses the growth without them
+        # wherever the fitted models' allowance is smaller than those vectors.  With ten folds of
+        # three causes the baselines leave more slack than the vectors, and the growth varies by
+        # about 150 kB between identical runs (1.13 to 1.32 MB measured, on 3.12 and 3.13), so it
+        # can fall below the 1.15 MB the budget leaves without them.  That case's control is the
+        # baselines' one above.
+        assert term <= 2.25 * grown
+        vectors = 24 * 8 * shape["train_size"]
+        if covariates == 1 and fitted < vectors:
+            assert budget - vectors < grown
+
+
+@pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])
+def test_wide_default_fits_are_not_refused_far_before_their_need(n: int, covariates: int) -> None:
+    """X139: the default library at these sizes needs a few GiB and fits a 13 GiB budget.
+
+    The guard modelled three ``(n, d, d)`` arrays per Cox fit, which predicted 16 to 37 GiB here
+    and refused the fit (mutation control). The prediction is computed alone, without a fit.
+    """
+    folds = np.arange(n) % 10
+    times = n // 2
+    weights = np.zeros((1, times))
+    weights[0, -1] = 1.0
+    shape = ContinuousSurvivalTMLE([1.0])._memory_shape(n, 1, times, weights, covariates, folds)
+    budget = 13 * 2**30
+    estimate = _memory.peak_bytes(**shape)
+    assert estimate.bytes <= budget
+    _memory.check_memory(estimate, budget)
+    d = shape["design_width"]
+    assert d == 2 * covariates + 1
+    old = (
+        estimate.phases["nuisance"]
+        - _memory.nuisance_bytes(
+            train_size=shape["train_size"],
+            covariates=covariates,
+            design_width=d,
+            jobs=min(shape["n_jobs"], shape["folds"] * 3),
+            units=n,
+            causes=1,
+        )
+        + 3 * 8 * shape["train_size"] * d**2
+    )
+    assert old > budget
+
+
+def test_the_record_s_readers_are_counted_at_many_target_times() -> None:
+    """The ``(J, n, K)`` risks and per-unit curves the censored PIT reads, at 24 target times.
+
+    At two target times ``FIXED`` absorbs them.  Here they outweigh the final pass's slack, so
+    the prediction without :func:`~cleverly.survival._memory.record_readers` (mutation control)
+    falls below the measured peak, while the prediction with it bounds every phase.
+    """
+    horizons = tuple(float(t) for t in np.round(np.linspace(0.1, 2.0, 24), 3))
+    estimator = _estimator(horizons, variance="influence_curve")
+    measured = _measure(estimator, _data(4_000, 2), resident=0.0)
+    assert measured.result.record.risk_at_targets.shape == (2, 4_000, 24)
+    assert measured.result.record.steps >= 2
+    for window, phase in _windows(measured):
+        assert measured.peaks[window] <= measured.predicted[phase], window
+    readers = _memory.record_readers(4_000, 2, measured.shape["rows"])
+    assert readers == 8 * 4_000 * (2 * 24 + 3)
+    assert measured.predicted["off_grid"] - readers < measured.peaks["final"]
 
 
 def test_the_exact_overflow_check_stays_within_the_walk_s_prediction(

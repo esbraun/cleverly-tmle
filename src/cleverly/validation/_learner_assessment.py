@@ -17,8 +17,24 @@ inadequate, and what it cannot show. None of them says that a learner is adequat
   function.
 - **Learner swaps** refit with alternative learner sets at three seeds each, and the fit's own
   learners at the same seeds as the fold-noise baseline.
+- **Density coverage tests** (a continuous dose, X130 Part B) read the out-of-fold dose density:
+  the global and local coverage tests of Zhao et al. (2021) on the probability integral
+  transform, regressed on the full adjustment set. No refit.
+- **Ratio balance** (a policy on a continuous dose, X130 Part B) reads each policy component's
+  out-of-fold density ratio against the identity ``E[r h(A, W)] = E[h(d(A, W), W)]`` over
+  bounded functions. No refit.
+- **History test** (a longitudinal fit, X130 Part C) regresses each binary or categorical node
+  mechanism's out-of-fold residual on a fixed basis of the node's history, against labels
+  redrawn from the fitted mechanism. No refit.
 
-The opt-in check, the subsample ladder, runs through :func:`~cleverly.validation.refute`.
+On a longitudinal fit every check reads the pipeline per node; the longitudinal pieces live in
+:mod:`cleverly.validation._learner_longitudinal`.
+
+The pure statistics of the two dose checks live in :mod:`cleverly.validation._density_checks`.
+The opt-in checks, the subsample ladder and the reassignment plasmode, run through
+:func:`~cleverly.validation.refute`. The reassignment check reports a confident fail or
+nothing: its ``flagged`` is ``True`` after a confident fail and ``None`` otherwise, never
+``False``.
 """
 
 from __future__ import annotations
@@ -26,7 +42,8 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -35,7 +52,7 @@ from scipy.stats import t as student_t
 
 from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
 from ..exceptions import CapabilityError
-from ..learners._training_share import _TrainingShare
+from ..learners._training_share import _TrainingShare, padding_record
 from ..utils.frames import frame_from_dict
 from ..utils.random import resolve_assessment_seed
 from .simulation import ReplicationFailure
@@ -72,11 +89,26 @@ DRIFT_TAU: Final = 0.1
 #: Seeds per learner set of the swaps, the fit's own set included as the baseline.
 SWAP_SEEDS: Final = 3
 
-#: The checks ``learners()`` runs when ``checks=None``.
+#: The checks ``learners()`` runs when ``checks=None``, on every fit.
 DEFAULT_CHECKS: Final = ("calibration", "overfit_gap", "drift", "swaps")
 
-#: Every check ``learners()`` knows, in report order.
-ALL_CHECKS: Final = (*DEFAULT_CHECKS, "subsample")
+#: The dose checks ``checks=None`` adds on a fit of a continuous dose where each applies:
+#: ``"density"`` where the fit stores a dose density, ``"ratio_balance"`` where it declares a
+#: policy. Neither refits.
+DOSE_CHECKS: Final = ("density", "ratio_balance")
+
+#: The check ``checks=None`` adds on a longitudinal fit with an estimated binary or categorical
+#: node mechanism. It does not refit.
+HISTORY_CHECK: Final = "history"
+
+#: Every check ``learners()`` knows, in report order. ``checks="all"`` runs the default checks,
+#: the dose and history checks that apply, ``"subsample"`` and ``"reassignment"``.
+ALL_CHECKS: Final = (*DEFAULT_CHECKS, *DOSE_CHECKS, HISTORY_CHECK, "subsample", "reassignment")
+
+#: The order the root seed is split in. A check that joins draws after the ones before it, so
+#: they keep their seeds: the dose checks after Part A's, then the history test, then the
+#: reassignment check.
+_SEED_ORDER: Final = (*DEFAULT_CHECKS, "subsample", *DOSE_CHECKS, HISTORY_CHECK, "reassignment")
 
 #: The blind-spot sentence every drift reading prints.
 DRIFT_BLIND_SPOT: Final = (
@@ -94,8 +126,9 @@ class LearnerCheck:
     Parameters
     ----------
     name : str
-        The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``
-        or ``"subsample"``.
+        The check: ``"calibration"``, ``"overfit_gap"``, ``"drift"``, ``"swaps"``,
+        ``"density"``, ``"ratio_balance"``, ``"history"``, ``"subsample"`` or
+        ``"reassignment"``.
     status : {"ran", "planned", "refused", "failed"}
         Whether it ran, was only planned (``plan_only=True`` or an opt-in check not asked
         for), was refused on this fit, or failed in every refit.
@@ -112,7 +145,9 @@ class LearnerCheck:
     values : dict of str to float
         Its numbers, by name, for :meth:`LearnerAssessment.to_frame`.
     flagged : bool or None
-        Whether the check met its stated flag rule; ``None`` for a descriptive check.
+        Whether the check met its stated flag rule; ``None`` for a descriptive check. The
+        fail-only ``reassignment`` check is ``True`` after a confident fail and ``None``
+        otherwise, never ``False``, which would read as a learner that passed.
     detail : tuple of str
         More lines for ``summary(detail="full")``.
     """
@@ -158,6 +193,9 @@ class LearnerAssessment:
         drawn and recorded here. Passing it again repeats the readings.
     backend : str or None
         The dataframe library :meth:`to_frame` returns by default: the fit's.
+    route : str or None
+        On a conditional effect curve, the first line of the reading: which fit the checks read
+        in its place (X130 Part D plan, sec. 1.2.4). ``None`` on any other fit.
     """
 
     estimand: str
@@ -169,6 +207,7 @@ class LearnerAssessment:
     log_scale: bool = False
     random_state: int | None = None
     backend: str | None = None
+    route: str | None = None
 
     def __getitem__(self, name: str) -> LearnerCheck:
         """The check of this name.
@@ -254,7 +293,8 @@ class LearnerAssessment:
         table = SummaryTable(
             ("check", "status", "flagged", "refits"), rows, title=vocabulary.LEARNER_TABLE_TITLE
         )
-        notes = [
+        notes = [note("learner_route", self.route)] if self.route else []
+        notes += [
             note(
                 f"learner_{check.name}",
                 " ".join(
@@ -297,7 +337,12 @@ class LearnerAssessment:
         )
 
     def plot(self, **kwargs: Any) -> Any:
-        """Draw the drift ladder, when drift ran.
+        """Draw the drift ladder, the PIT histogram of each density, and the history p-values.
+
+        The density check records a PIT histogram for every dose or node density it read,
+        tested or not (an in-sample, weighted or few-cluster fit draws it with no test); each
+        gets a panel after the drift ladder. When the history test ran, a last panel draws each
+        node model's Bonferroni-adjusted p-value against 0.05.
 
         Parameters
         ----------
@@ -312,22 +357,50 @@ class LearnerAssessment:
         import matplotlib.pyplot as plt
 
         drift = next((c for c in self.checks if c.name == "drift" and c.status == "ran"), None)
-        fig, ax = plt.subplots(**kwargs)
-        if drift is None:
-            ax.text(0.5, 0.5, "drift did not run", ha="center")
-            ax.set_axis_off()
+        histograms = _pit_histograms(self)
+        history = _history_pvalues(self)
+        panels = (drift is not None) + len(histograms) + bool(history)
+        if panels <= 1 and not histograms:
+            fig, ax = plt.subplots(**kwargs)
+            axes = [ax]
+        else:
+            fig, grid = plt.subplots(1, panels, squeeze=False, **kwargs)
+            axes = list(grid[0])
+        if history:
+            ax = axes.pop()
+            names = list(history)
+            ax.barh(range(len(names)), [history[name] for name in names])
+            ax.set_yticks(range(len(names)), names)
+            ax.axvline(0.05, color="grey", linestyle=":", linewidth=0.8)
+            ax.set_xlim(0.0, 1.0)
+            ax.set_xlabel("adjusted p-value")
+            ax.set_title("History test")
+        if drift is None and not histograms:
+            if history:
+                return fig
+            axes[0].text(0.5, 0.5, "drift did not run", ha="center")
+            axes[0].set_axis_off()
             return fig
-        shares = [1.0, *DRIFT_SHARES]
-        deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
-        widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
-        ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
-        ax.axhline(0.0, color="grey", linewidth=0.8)
-        for sign in (1.0, -1.0):
-            ax.axhline(sign * DRIFT_TAU, color="grey", linestyle=":", linewidth=0.8)
-        ax.set_xscale("log", base=2)
-        ax.set_xlabel("training share f")
-        ax.set_ylabel("Delta(f) / SE")
-        ax.set_title("Training-size drift")
+        if drift is not None:
+            ax = axes.pop(0)
+            shares = [1.0, *DRIFT_SHARES]
+            deltas = [0.0] + [drift.values[f"delta_{s:g}"] for s in DRIFT_SHARES]
+            widths = [0.0] + [drift.values[f"halfwidth_{s:g}"] for s in DRIFT_SHARES]
+            ax.errorbar(shares, deltas, yerr=widths, fmt="o-", capsize=4)
+            ax.axhline(0.0, color="grey", linewidth=0.8)
+            for sign in (1.0, -1.0):
+                ax.axhline(sign * DRIFT_TAU, color="grey", linestyle=":", linewidth=0.8)
+            ax.set_xscale("log", base=2)
+            ax.set_xlabel("training share f")
+            ax.set_ylabel("Delta(f) / SE")
+            ax.set_title("Training-size drift")
+        for ax, (name, shares_) in zip(axes, histograms.items(), strict=True):
+            edges = np.linspace(0.0, 1.0, len(shares_) + 1)
+            ax.bar(edges[:-1], shares_, width=np.diff(edges), align="edge", edgecolor="white")
+            ax.axhline(1.0 / len(shares_), color="grey", linestyle=":", linewidth=0.8)
+            ax.set_xlabel("PIT value")
+            ax.set_ylabel("share of rows")
+            ax.set_title(f"PIT of {name}")
         return fig
 
     def __repr__(self) -> str:
@@ -345,6 +418,33 @@ class LearnerAssessment:
 
     def _repr_html_(self) -> str:
         return self.summary().as_html()
+
+
+def _history_pvalues(assessment: LearnerAssessment) -> dict[str, float]:
+    """The adjusted p-value of each node model the history test read, by name."""
+    history = next(
+        (c for c in assessment.checks if c.name == HISTORY_CHECK and c.status == "ran"), None
+    )
+    if history is None:
+        return {}
+    return {
+        key.removeprefix("history_adjusted[")[:-1]: float(value)
+        for key, value in history.values.items()
+        if key.startswith("history_adjusted[")
+    }
+
+
+def _pit_histograms(assessment: LearnerAssessment) -> dict[str, list[float]]:
+    """The PIT histogram shares the density check recorded, by density name."""
+    density = next((c for c in assessment.checks if c.name == "density"), None)
+    if density is None:
+        return {}
+    found: dict[str, dict[int, float]] = {}
+    for key, value in density.values.items():
+        if key.startswith("pit_bin_") and key.endswith("]"):
+            index, name = key.removeprefix("pit_bin_").split("[", 1)
+            found.setdefault(name[:-1], {})[int(index)] = float(value)
+    return {name: [bins[k] for k in sorted(bins)] for name, bins in found.items()}
 
 
 # ------------------------------------------------------------------ refit machinery
@@ -367,14 +467,48 @@ _SECONDARY_ROLES: Final[tuple[tuple[str, _Task, str], ...]] = (
 
 
 def _base_estimator(result: Any) -> Any:
+    from . import _learner_families as families
     from .refute import _bandless
 
-    return _bandless(result)
+    if families.is_continuous_survival(result):
+        return families.cs_estimator(result)
+    if families.is_blip(result):
+        estimator = copy.copy(result.estimator)
+        estimator.simultaneous = False
+        return estimator
+    if families.is_augmented_trial(result):
+        return families.ATMLERefitter(result)
+    estimator = _bandless(result)
+    if getattr(estimator, "replicate_variance", None) == "refit":
+        # Every refit reads only its point estimate against the fit's linearized design SE,
+        # which the linearized route computes without the replicate refits (plan 1.2.7).
+        estimator = copy.copy(estimator)
+        estimator.replicate_variance = "linearized"
+    return estimator
 
 
 def _shared_estimator(result: Any, share: float, seed: int) -> Any:
     """A copy of the fit's estimator whose role learners train on ``share`` of their rows."""
     from ..learners.super_learner import resolve_learner
+    from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        shared = longitudinal.shared_estimator(result, share, seed)
+        panel_design = families.design_thinning(result.data)
+        if panel_design is not None:
+            # A replicate panel: each panel unit maps to its PSU (plan 1.2.7).
+            _design_share(shared, panel_design, share, seed, 5)
+        return shared
+
+    if families.is_mediation(result):
+        return families.mediation_shared_estimator(result, share, seed)
+    if families.is_continuous_survival(result):
+        return families.cs_shared_estimator(result, share, seed)
+    if families.is_blip(result):
+        return families.blip_shared_estimator(result, share, seed)
+    if families.is_augmented_trial(result):
+        return families.atmle_shared_estimator(result, share, seed)
 
     estimator = copy.copy(_base_estimator(result))
     outcome_task: _Task = "classification" if result.data.family == "binomial" else "regression"
@@ -421,7 +555,56 @@ def _shared_estimator(result: Any, share: float, seed: int) -> Any:
             )
             for entry in candidates
         )
+    from . import _learner_families as families
+
+    design = families.design_thinning(result.data)
+    if design is not None:
+        _design_share(estimator, design, share, seed, folds)
     return estimator
+
+
+#: The two-phase design roles a share wraps beside the fit's roles (plan 1.2.7).
+_DESIGN_ROLES: Final[tuple[tuple[str, _Task], ...]] = (
+    ("sampling_learner", "classification"),
+    ("phase_one_learner", "regression"),
+)
+
+
+def _design_share(estimator: Any, design: Any, share: float, seed: int, folds: int) -> None:
+    """Make every share of ``estimator`` keep whole design units within the design strata.
+
+    Each role fit of a design passes its rows as ``units``; the share maps them to the design
+    unit (``unit_groups``) and keeps ``floor(share n_s)`` units of each stratum (plan 1.2.7).
+    A two-phase fit's sampling and phase-one learners are wrapped too, and a replicate fit's
+    refits read the linearized design SE (plan 3.3).
+    """
+    from ..learners.super_learner import resolve_learner
+
+    if design.kind == "two_phase":
+        for attr, task in _DESIGN_ROLES:
+            if not hasattr(estimator, attr):
+                continue
+            setattr(
+                estimator,
+                attr,
+                _TrainingShare(
+                    resolve_learner(getattr(estimator, attr), task=task, n_folds=folds),
+                    share=share,
+                    seed=seed,
+                    classification=task == "classification",
+                ),
+            )
+    for wrapped in vars(estimator).values():
+        if isinstance(wrapped, _TrainingShare):
+            wrapped.unit_groups = design.groups
+            wrapped.unit_strata = design.strata
+    candidates = getattr(estimator, "treatment_candidates", None) or ()
+    for entry in candidates:
+        if isinstance(entry, _TrainingShare):
+            entry.unit_groups = design.groups
+            entry.unit_strata = design.strata
+    if getattr(estimator, "replicate_variance", None) == "refit":
+        estimator.replicate_variance = "linearized"
 
 
 def _precomputed_refusal(result: Any) -> str | None:
@@ -483,6 +666,17 @@ def _fit_seed(result: Any) -> int | None:
 
 
 def _frozen_options(result: Any) -> dict[str, Any]:
+    from . import _learner_families as families
+
+    if families.is_mediation(result):
+        # One split, reused, so a refit on the fit's rows repeats the fit.
+        return {"frozen_folds": result.nuisance.folds}
+    if families.is_continuous_survival(result):
+        return families.cs_frozen_options(result)
+    if families.is_blip(result):
+        return families.blip_frozen_options(result)
+    if families.is_augmented_trial(result):
+        return {}
     repeats = getattr(result, "repeats", None) or ()
     if not repeats:
         return {}
@@ -532,6 +726,23 @@ def _point(estimate: Any) -> float:
     return float(estimate.inference_value)
 
 
+def _unit_se(result: Any, estimand: str) -> float:
+    """The SE every refit reading is measured in: the fit's linearized design SE (plan 2.7).
+
+    Every refit runs the linearized route, so on a ``replicate_variance="refit"`` fit, whose
+    reported variance is the refitted replicate variance, the unit is the linearized replicate
+    variance of the fit's own curve, the variance a share-1 refit reproduces. Any other fit's
+    ``plugin_std_error`` is that SE already.
+    """
+    estimate = result[estimand]
+    record = getattr(estimate, "replicate", None)
+    if record is not None and record.route == "refit":
+        from ..inference.replicate import with_linearized
+
+        return float(with_linearized(estimate, record.design).plugin_std_error)
+    return float(estimate.plugin_std_error)
+
+
 def _value(refitted: Any, estimand: str) -> tuple[float, float] | None:
     """The refit's estimate and SE, both on the inference scale."""
     estimate = refitted[estimand]
@@ -543,6 +754,24 @@ def _value(refitted: Any, estimand: str) -> tuple[float, float] | None:
 
 def _predictions(refitted: Any) -> dict[str, np.ndarray]:
     """The first draw's out-of-fold predictions, per nuisance."""
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(refitted):
+        return longitudinal.predictions(refitted)
+    from . import _learner_families as families
+
+    if families.is_mediation(refitted):
+        return families.mediation_predictions(refitted)
+    if families.is_continuous_survival(refitted):
+        return families.cs_predictions(refitted)
+    if families.is_augmented_trial(refitted):
+        return families.atmle_predictions(refitted)
+    if families.is_blip(refitted):
+        return {
+            f"node {node.time}: {name}": values
+            for node, fit in zip(refitted.config.nodes, refitted.node_fits, strict=True)
+            for name, values in longitudinal.predictions(fit).items()
+        }
     nuisance = refitted.nuisance
     found: dict[str, np.ndarray] = {}
     outcome = getattr(nuisance, "outcome", None)
@@ -556,33 +785,195 @@ def _predictions(refitted: Any) -> dict[str, np.ndarray]:
             found[f"propensity[{arm:g}]"] = np.asarray(nuisance.propensity.arm(arm), dtype=float)
     if getattr(nuisance, "missingness", None) is not None:
         found["missingness"] = np.asarray(nuisance.missingness, dtype=float).reshape(-1)
+    if getattr(nuisance, "treatment_observation", None) is not None:
+        found["treatment_observation"] = np.asarray(
+            nuisance.treatment_observation, dtype=float
+        ).reshape(-1)
+    if getattr(nuisance, "intermediate", None) is not None:
+        found["intermediate"] = np.asarray(nuisance.intermediate, dtype=float).reshape(-1)
+    data = getattr(refitted, "data", None)
+    if data is not None and not bool(getattr(data, "has_arms", True)):
+        found.update(_dose_predictions(data, nuisance))
+    return found
+
+
+def _log_positive(values: Any) -> np.ndarray:
+    """``log`` of positive values, ``NaN`` elsewhere (a zero ratio off a component's rows)."""
+    array = np.asarray(values, dtype=float).reshape(-1)
+    out = np.full(array.shape, np.nan)
+    positive = array > 0
+    out[positive] = np.log(array[positive])
+    return out
+
+
+def component_label(policies: Any, component: int) -> str:
+    """The report label of one policy component: the policy's name, with its branch if any."""
+    names = tuple(policies.names)
+    if policies.n_components == len(names):
+        return str(names[component])
+    mixing = getattr(policies, "mixing", None)
+    if mixing is not None:
+        owner = int(np.argmax(np.asarray(mixing)[:, component] > 0))
+        return f"{names[owner]} [component {component}]"
+    return f"component {component}"
+
+
+def _dose_predictions(data: Any, nuisance: Any) -> dict[str, np.ndarray]:
+    """The log density at the observed dose and each component's log ratio, on a dose fit.
+
+    Read on the log scale, so the largest ratios do not dominate the RMS change; a zero ratio
+    (the rows off a fold-average component) reads ``NaN`` and is skipped.
+    """
+    found: dict[str, np.ndarray] = {}
+    density = getattr(nuisance, "density", None)
+    if density is not None and data.treatment_kind == "continuous":
+        found["log density"] = _log_positive(density.density_at(data.treatment))
+    policies = getattr(nuisance, "policies", None)
+    if policies is None:
+        return found
+    joint = getattr(policies, "joint", None)
+    components = getattr(data, "treatment_components", None)
+    if joint is not None and components is not None:
+        for k, name in enumerate(data.component_names):
+            factor = joint.densities.get(name)
+            if factor is not None:
+                found[f"log density[{name}]"] = _log_positive(
+                    factor.density_at(np.asarray(components, dtype=float)[:, k])
+                )
+    ratio = np.asarray(policies.ratio, dtype=float)
+    for c in range(ratio.shape[1]):
+        found[f"log ratio[{component_label(policies, c)}]"] = _log_positive(ratio[:, c])
     return found
 
 
 # ------------------------------------------------------------------ the checks
 
 
-def _calibration_check(result: Any) -> LearnerCheck:
-    from .nuisance import _calibration_parts, _critical_value, nuisance_diagnostics
+def _reference_words(member: Any) -> str:
+    """How a member's p-value was computed, as the check's line prints it."""
+    if member.reference is None:
+        return ""
+    return vocabulary.WEIGHT_BY[member.reference].format(draws=f"{member.draws or 0:,}")
 
-    report = nuisance_diagnostics(result)
-    tested = report._calibration_tested
-    values: dict[str, float] = {}
+
+def _is_family_fit(result: Any) -> bool:
+    """A mediation, continuous-time or augmented-trial fit, whose report is its family's own."""
+    from . import _learner_families as families
+
+    return bool(
+        families.is_mediation(result)
+        or families.is_continuous_survival(result)
+        or families.is_continuous_longitudinal(result)
+        or families.is_augmented_trial(result)
+    )
+
+
+def _nuisance_report(result: Any) -> Any:
+    """The fit's nuisance report: the point fit's slopes and risks, or a family fit's own.
+
+    A point fit's report skips the inverse-weight reading (it builds the members' eligibility,
+    so the family size stays right, and runs no statistic, draw or seed resolution); the
+    calibration check reads the members from the cached facade answer instead.
+    """
+    from . import _learner_families as families
+    from .nuisance import _nuisance_diagnostics
+
+    if families.is_mediation(result):
+        from ..estimators._mediation_assessment import mediation_nuisance_report
+
+        return mediation_nuisance_report(result)
+    if families.is_continuous_survival(result):
+        return families.cs_propensity_report(result)
+    if families.is_continuous_longitudinal(result):
+        return families.cl_propensity_report(result)
+    if families.is_augmented_trial(result):
+        return families.atmle_nuisance_report(result)
+    return _nuisance_diagnostics(result, weight_reading=False)
+
+
+def _has_slope(model: Any) -> bool:
+    slope = model.metrics.get("calibration_slope")
+    se = model.metrics.get("calibration_slope_se")
+    return slope is not None and se is not None and bool(np.isfinite(slope) and np.isfinite(se))
+
+
+def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck:
+    from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
+    from .nuisance import _calibration_parts, _critical_value
+
+    names: list[str]
+    members: tuple[Any, ...] = ()
+    pseudo_lines: list[str] = []
+    if longitudinal.is_longitudinal(result):
+        # The members are read from the cached facade answer (X132 Part B), as a point fit's
+        # are, so this check and nuisance_models() print the same redraw p-values; they join
+        # the tested slopes in one family.
+        cached = result.diagnostics.nuisance_models()
+        tested_list, names = longitudinal.calibration_reports(result, cached)
+        tested = tuple(tested_list)
+        evaluation = "in_sample" if longitudinal.in_sample(result) else "out_of_fold"
+        reading_ = cached.weight_calibration
+        members = () if reading_ is None else reading_.tests
+        family = len(tested) if reading_ is None else reading_.family_size
+    elif families.is_blip(result):
+        from ._weight_longitudinal import blip_weight_reading
+
+        tested_list, names, pseudo_lines = families.blip_calibration_reports(result)
+        tested = tuple(tested_list)
+        evaluation = (
+            "in_sample"
+            if all(longitudinal.in_sample(fit) for fit in result.node_fits)
+            else "out_of_fold"
+        )
+        # The node fits' members and the pre-node retention's join the slopes in one family
+        # (X132 Part B), so the retention is tested here, as members.
+        reading_ = blip_weight_reading(result)
+        members = reading_.tests
+        family = reading_.family_size
+        pseudo_lines = [
+            families.BLIP_RETENTION_MEMBERS if line == families.BLIP_RETENTION_OMISSION else line
+            for line in pseudo_lines
+        ]
+    else:
+        # A point fit reads the cached facade answer, so this check, run_all and
+        # validate_result share one reading and print the same redraw p-values, on an
+        # unseeded fit too. A family fit carries no inverse-weight reading (X132 Part C).
+        family_fit = _is_family_fit(result)
+        report = _nuisance_report(result) if family_fit else result.diagnostics.nuisance_models()
+        tested = report._calibration_tested
+        if families.is_mediation(result):
+            # The static pseudo-regressions' tested slopes join the family (plan 2.3).
+            pseudo, pseudo_lines = families.mediation_pseudo_reports(result)
+            tested = (*tested, *(model for model in pseudo if _has_slope(model)))
+        elif families.is_continuous_survival(result):
+            pseudo_lines = [families.CS_HAZARD_OMISSION, families.CS_REMAINDER]
+        elif families.is_continuous_longitudinal(result):
+            pseudo_lines = [families.CL_INTENSITY_OMISSION]
+        names = [model.name for model in tested]
+        evaluation = report.evaluation
+        if family_fit:
+            family = len(tested)
+        else:
+            family = report._family_size
+            reading_ = report.weight_calibration
+            members = () if reading_ is None else reading_.tests
+    values: dict[str, float] = {"family_size": float(family)}
     lines: list[str] = []
     found = False
-    for model in tested:
+    for model, display in zip(tested, names, strict=True):
         slope = float(model.metrics["calibration_slope"])
         se = float(model.metrics["calibration_slope_se"])
-        half = _critical_value(len(tested)) * se
-        values[f"{model.name}_slope"] = slope
-        values[f"{model.name}_slope_se"] = se
-        parts = _calibration_parts(model, len(tested))
+        half = _critical_value(family) * se
+        values[f"{display}_slope"] = slope
+        values[f"{display}_slope_se"] = se
+        parts = _calibration_parts(model, family)
         # The shared rule gates at 0 for the propensity's low-AUC note; here an interval
         # wholly below 0, predictions that move against what they predict, is a finding too.
         reversed_ = slope + half < 0.0
         found = found or parts is not None or reversed_
         lines.append(
-            f"{model.name}: slope {slope:.3f} (interval {slope - half:.3f} to {slope + half:.3f})"
+            f"{display}: slope {slope:.3f} (interval {slope - half:.3f} to {slope + half:.3f})"
             + (
                 " - a finding"
                 if parts is not None
@@ -591,34 +982,68 @@ def _calibration_check(result: Any) -> LearnerCheck:
                 else ""
             )
         )
-    if not tested:
+    for member in members:
+        if not member.tested:
+            continue
+        values[f"{member.name}_iw_wald"] = member.statistic
+        values[f"{member.name}_iw_df"] = float(member.df)
+        values[f"{member.name}_iw_p"] = member.p_value
+        values[f"{member.name}_iw_draws"] = (
+            float("nan") if member.draws is None else float(member.draws)
+        )
+        found = found or member.finding
+        lines.append(
+            f"{member.name} inverse weights: "
+            + (
+                f"Wald {member.statistic:.1f} on {member.df} groups, "
+                f"p {member.p_value:.2g}{_reference_words(member)}"
+                if member.omission is None
+                else f"no statistic ({member.omission})"
+            )
+            + (" - a finding" if member.finding else "")
+        )
+    if not family:
         reading = (
             "No model was tested: the predictions are in sample, or no model carries a slope."
-            if report.evaluation == "in_sample"
+            if evaluation == "in_sample"
             else "No model carries a tested slope."
         )
     else:
-        reading = f"{len(tested)} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
+        reading = f"{family} tested model(s), Bonferroni family: " + "; ".join(lines) + "."
+    detail: tuple[str, ...] = ()
+    if pseudo_lines:
+        reading += " " + " ".join(pseudo_lines)
+    if longitudinal.is_longitudinal(result):
+        alias = estimand if estimand is not None else longitudinal.default_estimand(result)
+        reading += " " + " ".join(longitudinal.calibration_lines(result, alias))
+        detail = tuple(longitudinal.stagewise_lines(result))
     return LearnerCheck(
         name="calibration",
         status="ran",
         measured=(
-            "The calibration slope of each out-of-fold model: a recalibration of the "
-            "label or outcome on the prediction with one intercept per fold."
+            "The calibration slope of each out-of-fold model, a recalibration of the label or "
+            "outcome on the prediction with one intercept per fold, and the inverse-weight "
+            "calibration of each score the estimator divides by, a Wald test of the binned "
+            "moments of the level's indicator over the score, referred to redraws of the "
+            "indicator from the score (the chi-square reference on a clustered fit or above "
+            "the redraw cap), all in one Bonferroni family."
         ),
         reading=reading,
         would_show=(
             "A slope whose interval excludes 1 and lies above 0 says the predictions are more "
             "extreme or more moderate than the outcomes they predict; one wholly below 0 says "
             "they move against them. An interval that reaches 0 shows no detectable signal and "
-            "is no finding."
+            "is no finding. An inverse-weight finding says one over the score is not "
+            "calibrated within groups of the score, weighted where the weights are largest."
         ),
         cannot_show=(
-            "A slope of 1 is necessary, not sufficient: a learner can be calibrated and still "
-            "be the wrong function of the covariates, or too slow for the estimator's rate."
+            "A slope of 1 and calibrated inverse weights are necessary, not sufficient: a "
+            "learner can be calibrated and still be the wrong function of the covariates, or "
+            "too slow for the estimator's rate."
         ),
         values=values,
-        flagged=found if tested else None,
+        flagged=found if family else None,
+        detail=detail,
     )
 
 
@@ -632,16 +1057,167 @@ def _risk(report: Any) -> dict[str, float]:
     return risks
 
 
+def _fit_risks(result: Any) -> dict[str, float]:
+    """Each nuisance model's loss; a blip projection's by node."""
+    from . import _learner_families as families
+
+    if families.is_blip(result):
+        from . import _learner_longitudinal as longitudinal
+
+        return {
+            f"node {node.time}: {name}": value
+            for node, fit in zip(result.config.nodes, result.node_fits, strict=True)
+            for name, value in longitudinal.risks(fit).items()
+        }
+    return _risk(_nuisance_report(result))
+
+
+_GAP_WOULD_SHOW: Final = (
+    "A large gap says the in-sample version of this pipeline depends on how the learners "
+    "fit their own training rows, the empirical-process (Donsker) failure that an "
+    "in-sample fit needs to rule out."
+)
+_GAP_CANNOT_SHOW: Final = (
+    "No verdict: a small gap does not show that the cross-fitted estimate is unbiased."
+)
+
+
+def _longitudinal_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
+    """The overfit gap on a longitudinal fit: one refit at the other fold count, its per-node
+    risk ratios, and R-C6 for a refit the estimator refuses before any learner."""
+    from . import _learner_longitudinal as longitudinal
+
+    estimator, other = longitudinal.gap_estimator(result)
+    measured = (
+        f"One {other} refit with the same learners: the estimate gap (in sample minus "
+        "cross-fitted) in units of the fit's SE, and each node model's in-sample to "
+        "out-of-fold risk ratio."
+    )
+    refusal = longitudinal.preflight(estimator, result.data)
+    if refusal is not None:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {refusal}",
+            would_show=_GAP_WOULD_SHOW,
+            cannot_show=_GAP_CANNOT_SHOW,
+        )
+    if plan_only:
+        return LearnerCheck(
+            name="overfit_gap",
+            status="planned",
+            measured=f"One {other} refit with the same learners.",
+            reading=f"Plans 1 refit ({other}, n_folds={estimator.n_folds}).",
+            would_show="",
+            cannot_show="",
+            refits=1,
+            values={"refit_folds": float(estimator.n_folds)},
+        )
+    repeats = getattr(result, "repeats", None) or ()
+    options = {"frozen_seeds": [repeats[0].seed]} if repeats and repeats[0].seed is not None else {}
+    fit_seed = _fit_seed(result)
+    refitted = _refit(
+        result, estimator, seed=seed if fit_seed is None else fit_seed, options=options, replicate=0
+    )
+    if isinstance(refitted, ReplicationFailure):
+        return LearnerCheck(
+            name="overfit_gap",
+            status="failed",
+            measured=measured,
+            reading=f"The {other} refit failed: {refitted.error_type}: {refitted.message}",
+            would_show=_GAP_WOULD_SHOW,
+            cannot_show=_GAP_CANNOT_SHOW,
+            refits=1,
+        )
+    original = result[estimand]
+    se = _unit_se(result, estimand)
+    in_sample = longitudinal.in_sample(result)
+    other_value = float(refitted[estimand].psi)
+    psi_in, psi_cf = (
+        (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
+    )
+    point_other = _point(refitted[estimand])
+    point_in, point_cf = (
+        (_point(original), point_other) if in_sample else (point_other, _point(original))
+    )
+    gap = (point_in - point_cf) / se
+    risk_first, risk_second = longitudinal.risks(result), longitudinal.risks(refitted)
+    risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
+    values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
+    ratios: list[tuple[float, str]] = []
+    for name in risk_cf:
+        if name in risk_in and risk_cf[name] > 0:
+            ratio = risk_in[name] / risk_cf[name]
+            values[f"{name}_risk_ratio"] = ratio
+            ratios.append((ratio, name))
+    ratios.sort(key=lambda item: abs(math.log(item[0])) if item[0] > 0 else math.inf, reverse=True)
+    reading = f"Estimate gap {gap:+.2f} SE (in sample {psi_in:.4g}, cross-fitted {psi_cf:.4g})."
+    if ratios:
+        reading += (
+            " The five risk ratios farthest from 1 (in sample to out of fold): "
+            + ", ".join(f"{name} {ratio:.3f}" for ratio, name in ratios[:5])
+            + "."
+        )
+    return LearnerCheck(
+        name="overfit_gap",
+        status="ran",
+        measured=measured,
+        reading=reading,
+        would_show=_GAP_WOULD_SHOW,
+        cannot_show=_GAP_CANNOT_SHOW,
+        refits=1,
+        values=values,
+        detail=tuple(f"{name}: risk ratio {ratio:.4f}" for ratio, name in ratios),
+    )
+
+
 def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -> LearnerCheck:
     from ..learners.crossfit import resolve_n_folds
-    from .nuisance import nuisance_diagnostics
+    from . import _learner_longitudinal as longitudinal
 
+    if longitudinal.is_longitudinal(result):
+        return _longitudinal_gap_check(result, estimand, seed, plan_only)
+    from . import _learner_families as families
+
+    if families.is_augmented_trial(result) and result.fit.form == "cv":
+        return LearnerCheck(
+            name="overfit_gap",
+            status="refused",
+            measured="One in-sample refit with the same learners.",
+            reading=families.ATMLE_CV_GAP,
+            would_show="",
+            cannot_show="",
+        )
+    if families.is_continuous_survival(result):
+        text = families.cs_gap_refusal(result)
+        if text is not None:
+            return LearnerCheck(
+                name="overfit_gap",
+                status="refused",
+                measured="One in-sample refit with the same learners.",
+                reading=text,
+                would_show="",
+                cannot_show="",
+            )
     estimator = copy.copy(_base_estimator(result))
-    in_sample = bool(result.nuisance.folds.is_single)
-    if in_sample:
+    in_sample = _is_in_sample(result)
+    from . import _learner_families as families
+
+    if families.is_blip(result):
+        # A blip projection's split is its n_folds alone: one fold is in sample.
+        estimator.n_folds = (
+            resolve_n_folds(5, result.data.n, cluster=result.data.cluster) if (in_sample) else 1
+        )
+        other = "cross-fitted" if in_sample else "in-sample"
+    elif families.is_augmented_trial(result):
+        estimator.single = not in_sample
+        other = "cross-fitted" if in_sample else "in-sample"
+    elif in_sample:
         estimator.cross_fit = True
         if getattr(estimator, "n_folds", None) is None:
-            estimator.n_folds = resolve_n_folds(5, result.data.n)
+            # A cluster is atomic, so the refit's folds are capped at the cluster count.
+            estimator.n_folds = resolve_n_folds(5, result.data.n, cluster=result.data.cluster)
         other = "cross-fitted"
     else:
         estimator.cross_fit = False
@@ -665,6 +1241,18 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         if scale_refusal is not None and getattr(estimator, "cross_fit", False)
         else None
     )
+    refusal_text = None if refusal is None else f"Refused before any refit: {refusal.message()}"
+    if refusal is None:
+        # Any other refusal the estimator meets before its first learner on the other mode
+        # (the X53 refusal of a cross-fitted dose fit with missing outcomes, an in-sample-only
+        # missing treatment): the chain refit() and replayability read.
+        configuration = getattr(estimator, "_refit_configuration_refusal", None)
+        refusal = None if configuration is None else configuration(result.data)
+        if refusal is not None:
+            refusal_text = (
+                f"Refused before any refit: the {other} refit is refused by the estimator: "
+                f"{refusal.message()}"
+            )
     if plan_only and refusal is None:
         return LearnerCheck(
             name="overfit_gap",
@@ -704,7 +1292,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
             name="overfit_gap",
             status="refused",
             measured=measured,
-            reading=f"Refused before any refit: {refusal.message()}",
+            reading=str(refusal_text),
             would_show=would_show,
             cannot_show=cannot_show,
         )
@@ -721,7 +1309,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         )
     original = result[estimand]
     other_value = float(refitted[estimand].psi)
-    se = float(original.plugin_std_error)
+    se = _unit_se(result, estimand)
     psi_in, psi_cf = (
         (float(original.psi), other_value) if in_sample else (other_value, float(original.psi))
     )
@@ -731,8 +1319,7 @@ def _overfit_gap_check(result: Any, estimand: str, seed: int, plan_only: bool) -
         (_point(original), point_other) if in_sample else (point_other, _point(original))
     )
     gap = (point_in - point_cf) / se
-    first, second = nuisance_diagnostics(result), nuisance_diagnostics(refitted)
-    risk_first, risk_second = _risk(first), _risk(second)
+    risk_first, risk_second = _fit_risks(result), _fit_risks(refitted)
     risk_in, risk_cf = (risk_first, risk_second) if in_sample else (risk_second, risk_first)
     values = {"gap_se": gap, "estimate_in_sample": psi_in, "estimate_cross_fitted": psi_cf}
     ratios = []
@@ -807,6 +1394,33 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         "this data set's drift, whose sign can differ from the trend across data sets, and a "
         "short SE moves the interval beyond 0.1 SE more readily."
     )
+    from . import _learner_families as families
+
+    design = families.design_thinning(result.data)
+    # A share at which some design stratum keeps no unit runs no refit (plan 1.2.7).
+    omitted = {} if design is None else families.design_preflight(design, DRIFT_SHARES)
+    shares = tuple(share for share in DRIFT_SHARES if share not in omitted)
+    omission = (
+        "; ".join(omitted.values())
+        + (
+            "; drift reads share "
+            + ", ".join(str(Fraction(x).limit_denominator(64)) for x in shares)
+            + " only."
+            if shares
+            else "."
+        )
+        if omitted
+        else ""
+    )
+    if not shares:
+        return LearnerCheck(
+            name="drift",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {omission}",
+            would_show=would_show,
+            cannot_show=DRIFT_BLIND_SPOT,
+        )
     if plan_only:
         unseeded = _fit_seed(result) is None
         return LearnerCheck(
@@ -814,21 +1428,23 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             status="planned",
             measured=measured,
             reading=(
-                f"Plans {2 * DRIFT_START_DRAWS} to {2 * DRIFT_MAX_DRAWS} refits, stopping when "
-                f"the Delta(1/2) interval is {DRIFT_TARGET_WIDTH} SE wide or less"
+                f"Plans {len(shares) * DRIFT_START_DRAWS} to {len(shares) * DRIFT_MAX_DRAWS} "
+                f"refits, stopping when the Delta({shares[0]:g}) interval is "
+                f"{DRIFT_TARGET_WIDTH} SE wide or less"
                 + (
                     ", plus 1 reference refit, since the fit set no random_state."
                     if unseeded
                     else "."
                 )
+                + (f" {omission}" if omission else "")
             ),
             would_show=would_show,
             cannot_show=DRIFT_BLIND_SPOT,
             # An unseeded fit adds one full-share reference refit.
-            refits=2 * DRIFT_MAX_DRAWS + unseeded,
+            refits=len(shares) * DRIFT_MAX_DRAWS + unseeded,
         )
     original = result[estimand]
-    psi1, se = _point(original), float(original.plugin_std_error)
+    psi1, se = _point(original), _unit_se(result, estimand)
     options = _frozen_options(result)
     rng = np.random.default_rng(seed)
     # Every share refit repeats the fit's own draws, so only the share draw varies. An unseeded
@@ -857,6 +1473,7 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     draws: dict[float, list[float]] = {share: [] for share in DRIFT_SHARES}
     movement: dict[float, dict[str, list[float]]] = {share: {} for share in DRIFT_SHARES}
     failures: list[ReplicationFailure] = []
+    thinned: list[bool] = []
     refits = 0
 
     def run(share: float, count: int) -> None:
@@ -864,7 +1481,11 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         for _ in range(count):
             share_seed = int(rng.integers(0, 2**31 - 1))
             estimator = _shared_estimator(result, share, share_seed)
-            refitted = _refit(result, estimator, seed=refit_seed, options=options, replicate=refits)
+            with padding_record() as record:
+                refitted = _refit(
+                    result, estimator, seed=refit_seed, options=options, replicate=refits
+                )
+            thinned.extend(record)
             refits += 1
             if isinstance(refitted, ReplicationFailure):
                 failures.append(refitted)
@@ -884,26 +1505,28 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             for name, predicted in _predictions(refitted).items():
                 base = base_predictions.get(name)
                 if base is not None and base.shape == predicted.shape:
-                    movement[share].setdefault(name, []).append(
-                        float(np.sqrt(np.mean((predicted - base) ** 2)))
-                    )
+                    both = np.isfinite(predicted) & np.isfinite(base)
+                    if both.any():
+                        movement[share].setdefault(name, []).append(
+                            float(np.sqrt(np.mean((predicted[both] - base[both]) ** 2)))
+                        )
 
-    for share in DRIFT_SHARES:
+    for share in shares:
         run(share, DRIFT_START_DRAWS)
     while True:
-        half_draws = draws[0.5]
+        half_draws = draws[shares[0]]
         if len(half_draws) >= 2:
             _, half, _ = _interval(half_draws, psi1 / se)
             if half <= DRIFT_TARGET_WIDTH:
                 break
         if (
-            all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in DRIFT_SHARES)
-            or refits >= 2 * DRIFT_MAX_DRAWS
+            all(len(draws[share]) + 0 >= DRIFT_MAX_DRAWS for share in shares)
+            or refits >= len(shares) * DRIFT_MAX_DRAWS
         ):
             break
-        for share in DRIFT_SHARES:
+        for share in shares:
             run(share, min(DRIFT_START_DRAWS, DRIFT_MAX_DRAWS - len(draws[share])))
-    if any(len(draws[share]) < 2 for share in DRIFT_SHARES):
+    if any(len(draws[share]) < 2 for share in shares):
         return LearnerCheck(
             name="drift",
             status="failed",
@@ -918,20 +1541,39 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             refits=refits + reference_refits,
         )
     values: dict[str, float] = {}
-    for share in DRIFT_SHARES:
+    for share in shares:
         delta, half, sd = _interval(draws[share], psi1 / se)
         values[f"delta_{share:g}"] = delta
         values[f"halfwidth_{share:g}"] = half
         values[f"draws_{share:g}"] = float(len(draws[share]))
         values[f"draw_sd_{share:g}"] = sd
+    if "delta_0.5" not in values:
+        # Only a smaller share ran; the preflight omitted 1/2, which floor rounding never does
+        # while it keeps 1/4, so this branch is unreachable and kept as hardening.
+        return LearnerCheck(
+            name="drift",
+            status="refused",
+            measured=measured,
+            reading=f"Refused before any refit: {omission}",
+            would_show=would_show,
+            cannot_show=DRIFT_BLIND_SPOT,
+            refits=refits,
+        )
     delta_half, hw = values["delta_0.5"], values["halfwidth_0.5"]
-    delta_quarter, hw_quarter = values["delta_0.25"], values["halfwidth_0.25"]
+    quarter = "delta_0.25" in values
+    delta_quarter = values.get("delta_0.25", float("nan"))
+    hw_quarter = values.get("halfwidth_0.25", float("nan"))
     values["extrapolated_remainder_b_half"] = delta_half / (math.sqrt(2.0) - 1.0)
     reading = (
         f"Delta(1/2) = {delta_half:+.3f} SE (95% half-width {hw:.3f}, "
-        f"{len(draws[0.5])} draws), Delta(1/4) = {delta_quarter:+.3f} SE (half-width "
-        f"{hw_quarter:.3f}, {len(draws[0.25])} draws). "
-        f"At a rate n^-1/2 the remainder at this n would be about "
+        f"{len(draws[0.5])} draws)"
+        + (
+            f", Delta(1/4) = {delta_quarter:+.3f} SE (half-width "
+            f"{hw_quarter:.3f}, {len(draws[0.25])} draws). "
+            if quarter
+            else f". {omission} "
+        )
+        + f"At a rate n^-1/2 the remainder at this n would be about "
         f"{values['extrapolated_remainder_b_half']:+.2f} SE; this extrapolation overstates it "
         "for a faster rate and understates it for a slower one. "
         "The interval is conditional on the data and folds: it reads this data set's drift, "
@@ -951,12 +1593,12 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
     )
     # A drift differs from zero when its interval excludes 0; a zero-width interval (the share
     # draws did not vary) excludes it whenever the drift is nonzero.
-    if abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
+    if quarter and abs(delta_half) > hw and abs(delta_quarter) > hw_quarter:
         rate, sentence = implied_rate(delta_quarter / delta_half)
         if rate is not None:
             values["implied_rate_b"] = rate
         detail.append(sentence)
-    for share in DRIFT_SHARES:
+    for share in shares:
         moved = ", ".join(
             f"{name} {np.mean(values_):.3g}" for name, values_ in movement[share].items()
         )
@@ -970,7 +1612,17 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             "DRTMLE: the share applies to the outcome and treatment learners; the secondary "
             "regressions rerun on all rows as part of the targeting."
         )
-    if result.nuisance.folds.is_single:
+    from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
+
+    if families.is_continuous_survival(result):
+        detail.append(families.CS_DRIFT_SELECTION_LINE)
+    if longitudinal.is_longitudinal(result):
+        detail.extend(longitudinal.drift_lines(result, thinned))
+        values["padded_share_fits"] = float(sum(thinned))
+        values["unit_thinned_share_fits"] = float(len(thinned))
+        thinned = []
+    if _is_in_sample(result):
         detail.append(
             "In sample: the training rows are the evaluation rows, so the drift mixes the "
             "remainder with the change of the in-sample empirical-process term. Read the "
@@ -978,6 +1630,38 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         )
     if failures:
         detail.append(f"{len(failures)} of {refits} share refits failed.")
+    if design is not None:
+        detail.extend(design.lines)
+        detail.extend(
+            f"The realized share: {families.realized_share_line(design, share)}."
+            for share in shares
+        )
+        thinned = []
+    if thinned and families.is_augmented_trial(result):
+        detail.append(
+            families.ATMLE_SHARE_LINE
+            + (
+                f" {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
+                if any(thinned)
+                else ""
+            )
+        )
+        values["padded_share_fits"] = float(sum(thinned))
+        values["unit_thinned_share_fits"] = float(len(thinned))
+        thinned = []
+    if thinned:
+        detail.append(
+            "The dose mechanism's fits drew whole units (whole clusters on a clustered fit), "
+            "each kept with probability f, so every fit of one refit keeps or drops a unit "
+            "alike"
+            + (
+                f"; {sum(thinned)} of {len(thinned)} share fits were padded to keep a class."
+                if any(thinned)
+                else "."
+            )
+        )
+        values["padded_share_fits"] = float(sum(thinned))
+        values["unit_thinned_share_fits"] = float(len(thinned))
     if reference_refits:
         detail.append(
             "The fit was not seeded, so no refit repeats it: the reference is one full-share "
@@ -994,6 +1678,23 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
         values=values,
         detail=tuple(detail),
     )
+
+
+def _is_in_sample(result: Any) -> bool:
+    """Whether the fit's nuisances were fitted in sample."""
+    from . import _learner_longitudinal as longitudinal
+
+    if longitudinal.is_longitudinal(result):
+        return longitudinal.in_sample(result)
+    from . import _learner_families as families
+
+    if families.is_continuous_survival(result):
+        return not bool(result.record.cross_fitted)
+    if families.is_blip(result):
+        return bool(result.folds.is_single)
+    if families.is_augmented_trial(result):
+        return bool(result.fit.folds.is_single)
+    return bool(result.nuisance.folds.is_single)
 
 
 def _same_learner(left: Any, right: Any) -> bool:
@@ -1020,9 +1721,18 @@ def _default_alternatives(estimator: Any) -> dict[str, Any]:
 
 
 def _swapped_estimator(result: Any, learner: Any) -> Any:
+    from . import _learner_families as families
+
     estimator = copy.copy(_base_estimator(result))
     choices = learner if isinstance(learner, Mapping) else None
-    for attr in ("outcome_learner", "treatment_learner"):
+    roles = (
+        tuple(attr for attr, _ in families.MEDIATION_ROLES)
+        if families.is_mediation(result)
+        else tuple(attr for attr, _ in families.ATMLE_ROLES)
+        if families.is_augmented_trial(result) and choices is not None
+        else ("outcome_learner", "treatment_learner")
+    )
+    for attr in roles:
         if not hasattr(estimator, attr):
             continue
         if choices is None:
@@ -1032,10 +1742,73 @@ def _swapped_estimator(result: Any, learner: Any) -> Any:
     return estimator
 
 
+#: The declarations only one policy-ratio route reads, by the route that ignores them.
+_UNREAD_ON_ROUTE: Final = {"classifier": "bin_design", "density": "policy_steps"}
+
+
+def _treatment_alternative(learner: Any) -> Any:
+    """The treatment learner an alternative sets, or ``None`` when it leaves the fit's."""
+    if isinstance(learner, Mapping):
+        return learner.get("treatment_learner", learner.get("treatment"))
+    return learner
+
+
+def _route_refusal(estimator: Any, data: Any) -> Any:
+    """The estimator's refusal of its policy-ratio route on ``data``, or ``None``.
+
+    On a route the user requested, the route is resolved again with the swapped learner, so a
+    setting only the other route reads is refused as the estimator refuses it; a resolved route
+    is returned as recorded and refuses nothing.
+    """
+    from ..exceptions import CleverlyError
+
+    route = getattr(estimator, "ratio_route", None)
+    if route is None or not getattr(estimator, "policies", None):
+        return None
+    try:
+        route(data)
+    except CleverlyError as error:
+        return error.refusal
+    return None
+
+
+def _route_sentences(result: Any, chosen: Mapping[str, Any]) -> list[str]:
+    """The route the swaps refit on, and each alternative declaration that route ignores.
+
+    A swap reads "this learner in the fit's pipeline", so it refits on the fit's resolved
+    policy-ratio route (X130 Part B plan, sec. 2.1); a declaration only the other route reads
+    is named rather than silently ignored.
+    """
+    route = getattr(getattr(result, "config", None), "ratio_route", None)
+    if route is None:
+        return []
+    lines = [f"The swaps refit on the fit's policy-ratio route, {route.describe()}."]
+    unread = _UNREAD_ON_ROUTE.get(str(route.route))
+    for name, learner in chosen.items():
+        treatment = _treatment_alternative(learner)
+        if unread is not None and getattr(treatment, unread, None) is not None:
+            lines.append(
+                f"{name} declares {unread}={getattr(treatment, unread)!r}, which the "
+                f"{route.route} route does not read."
+            )
+    return lines
+
+
 def _swaps_check(
     result: Any, estimand: str, seed: int, alternatives: Mapping[str, Any] | None, plan_only: bool
 ) -> LearnerCheck:
-    chosen = dict(_default_alternatives(result.estimator) if alternatives is None else alternatives)
+    from . import _learner_families as families
+
+    is_survival = families.is_continuous_survival(result)
+    mediation_defaults = alternatives is None and families.is_mediation(result)
+    if alternatives is not None:
+        chosen = dict(alternatives)
+    elif is_survival:
+        chosen = families.cs_default_alternatives()
+    elif mediation_defaults:
+        chosen = families.mediation_default_alternatives(result.estimator)
+    else:
+        chosen = _default_alternatives(result.estimator)
     refits_planned = SWAP_SEEDS * (len(chosen) + 1)
     measured = (
         f"Learner swaps: each alternative learner set refit at {SWAP_SEEDS} seeds, and the fit's "
@@ -1061,15 +1834,46 @@ def _swaps_check(
             cannot_show=cannot_show,
             refits=refits_planned if plan_only else 0,
         )
-    original = result[estimand]
-    se = float(original.plugin_std_error)
+    from . import _learner_longitudinal as longitudinal
+
+    se = _unit_se(result, estimand)
     seeds = [int(s) for s in np.random.default_rng(seed).integers(0, 2**31 - 1, size=SWAP_SEEDS)]
     sets = {"baseline": _base_estimator(result)}
-    sets.update({name: _swapped_estimator(result, learner) for name, learner in chosen.items()})
+    refused: dict[str, str] = {}
+    serves: dict[str, list[str]] = {}
+    if longitudinal.is_longitudinal(result):
+        for name, learner in chosen.items():
+            sets[name], serves[name] = longitudinal.swapped_estimator(result, learner)
+            # A swap the estimator refuses before its first learner (an explicit pseudo
+            # learner on a hazard fit without covariates after baseline) is reported with the
+            # estimator's text, not refitted.
+            text = longitudinal.preflight(sets[name], result.data)
+            if text is not None:
+                refused[name] = text
+    elif is_survival:
+        for name, learner in chosen.items():
+            sets[name], text = families.cs_swapped_estimator(result, learner)
+            if text is not None:
+                refused[name] = text
+    else:
+        sets.update({name: _swapped_estimator(result, learner) for name, learner in chosen.items()})
     estimates: dict[str, list[tuple[float, float]]] = {name: [] for name in sets}
     failures: dict[str, list[str]] = {name: [] for name in sets}
+    for name in chosen:
+        if name in refused:
+            continue
+        # An alternative the estimator refuses before its first learner (a bin_design learner
+        # on a requested classifier route) is reported with the estimator's text, not refitted.
+        check = getattr(sets[name], "_refit_configuration_refusal", None)
+        found = None if check is None else check(result.data)
+        if found is None:
+            found = _route_refusal(sets[name], result.data)
+        if found is not None:
+            refused[name] = found.message()
     refits = 0
     for name, estimator in sets.items():
+        if name in refused:
+            continue
         for replicate, child in enumerate(seeds):
             refitted = _refit(result, estimator, seed=child, options={}, replicate=replicate)
             refits += 1
@@ -1091,6 +1895,9 @@ def _swaps_check(
         lines.append(f"Baseline seed spread {base_spread:.3f} SE.")
         for name in chosen:
             got = estimates[name]
+            if name in refused:
+                lines.append(f"{name}: refused by the estimator: {refused[name]}")
+                continue
             if not got:
                 lines.append(
                     f"{name}: every refit failed ({failures[name][0] if failures[name] else ''})."
@@ -1100,9 +1907,16 @@ def _swaps_check(
             ratio = float(np.mean([s for _, s in got])) / se
             values[f"{name}_shift_se"] = shift
             values[f"{name}_se_ratio"] = ratio
-            lines.append(f"{name}: shift {shift:+.3f} SE, SE ratio {ratio:.3f}.")
+            lines.append(
+                f"{name}: shift {shift:+.3f} SE, SE ratio {ratio:.3f}"
+                + (f" ({'; '.join(serves[name])})" if serves.get(name) else "")
+                + "."
+            )
     else:
         lines.append("Every baseline refit failed.")
+    lines.extend(_route_sentences(result, chosen))
+    if mediation_defaults:
+        lines.append(families.MEDIATION_DEFAULT_SWAPS_LINE)
     return LearnerCheck(
         name="swaps",
         status="ran" if base else "failed",
@@ -1115,9 +1929,676 @@ def _swaps_check(
     )
 
 
+# ------------------------------------------------------------------ the dose checks
+
+#: What the coverage tests cannot show (X130 Part B plan, sec. 2.2.2).
+COVERAGE_CANNOT_SHOW: Final = (
+    "A density can pass and still be wrong in a direction this regression cannot see (an "
+    "interaction), and the test's null is exact calibration of the fitted density, which a "
+    "learned density never meets: at a large n almost any learned density is rejected, and at "
+    "a small n a poor one may pass. A rejection says the fitted density is miscalibrated given "
+    "the covariates by more than this n can hide; whether that moves the estimate is what "
+    "drift and the swaps read."
+)
+
+#: What the balance check cannot show (plan sec. 2.3).
+BALANCE_CANNOT_SHOW: Final = (
+    "Balance on finitely many functions is necessary only: a ratio can balance every function "
+    "here and still be wrong. A failure says which function the ratio does not balance; "
+    "whether that moves the estimate is what drift and the swaps read."
+)
+
+#: R-B3: an in-sample density.
+COVERAGE_IN_SAMPLE: Final = (
+    "Refused: the density was fitted in sample, on the rows it would be tested on, so its PIT "
+    "values are not uniform even when the density is right ([10] sec. 3.1 takes each forecast "
+    "as issued before its observation). The PIT histogram is drawn with no test; cross-fit the "
+    "fit to test it."
+)
+
+#: R-B4: a classifier-route fit stores no density.
+COVERAGE_CLASSIFIER: Final = (
+    "Refused: the fit estimated each policy's density ratio by classification "
+    "(ratio='classifier') and fitted no dose density, so there is no conditional distribution "
+    "to transform. The ratio balance check reads the ratio."
+)
+
+#: R-B5: a fit with no policy.
+BALANCE_NO_POLICY: Final = (
+    "Refused: the fit declares no modified treatment policy, so it has no density ratio to "
+    "balance. The coverage tests read the fitted density."
+)
+
+#: R-B6: too few clusters, with ``{clusters}`` filled in.
+COVERAGE_FEW_CLUSTERS: Final = (
+    "Refused: on a clustered fit the coverage test reads one row per cluster, so that its Monte "
+    "Carlo null holds, and {clusters} clusters are fewer than the 100 it needs. The PIT "
+    "histogram of every row is drawn with no test."
+)
+
+#: R-B7: a weighted fit (an implementation gap, roadmap X130).
+COVERAGE_WEIGHTED: Final = (
+    "Refused: a weighted fit's density describes the weighted law, and the coverage test's null "
+    "treats each row as one draw from the law the density describes; no derivation here covers "
+    "observation weights. The PIT histogram is drawn with the weights."
+)
+
+#: R-B8: a density check requested by name on an arm-coded fit.
+DOSE_CHECK_ARMS: Final = (
+    "Refused: the treatment is arm-coded, so its mechanism is a probability per arm, which the "
+    "calibration check reads; the density checks read a fitted dose density or ratio."
+)
+
+#: R-B10: a vector dose factor with declared atoms.
+COVERAGE_VECTOR_ATOMS: Final = (
+    "Refused: this dose component has declared atoms, and the fit keeps only the continuous "
+    "part of its factor (fitted on the rows off the atoms), so the probability of each atom "
+    "given the other components and covariates, which the transform needs, is not stored. The "
+    "other factors are tested."
+)
+
+#: The tail-index warning, with ``{index}`` filled in (plan sec. 2.3).
+BALANCE_TAIL_WARNING: Final = (
+    "The ratio's estimated tail index is {index}, near or below 2, where its second moment "
+    "would be infinite. The balance test's normal reference is then unreliable, so a flag and "
+    "the absence of one both carry less weight here, and the fit's interval may be unreliable "
+    "too."
+)
+#: The warning on the density route, where the ratio is read from a fitted binned density
+#: (review B3, S5): the dose study's supplement measured it on most fits of a valid pipeline.
+BALANCE_TAIL_WARNING_DENSITY: Final = (
+    "The ratio's estimated tail index is {index}, near or below 2, where its second moment "
+    "would be infinite. On the density route the estimated ratio's tail follows the fitted "
+    "bins and can be heavier than the true ratio's: a registered study measured this warning "
+    "on most fits of a valid density-route pipeline whose interval covered at its nominal "
+    "rate, so it is not a reading on the fit's interval. The balance test's normal reference "
+    "is still less reliable, so a flag and the absence of one both carry less weight here."
+)
+
+
+def _indicator_flags(matrix: np.ndarray) -> list[bool]:
+    """Which columns are 0/1 indicators (binary covariates and one-hot categorical columns)."""
+    return [
+        bool(np.isin(np.unique(matrix[:, j]), (0.0, 1.0)).all()) for j in range(matrix.shape[1])
+    ]
+
+
+def _one_hot(
+    codes: np.ndarray, name: str, levels: Sequence[Any]
+) -> tuple[list[str], list[np.ndarray]]:
+    """Indicators of each observed level but the first."""
+    present = np.unique(codes[np.isfinite(codes)])
+    names, columns = [], []
+    for code in present[1:]:
+        label = levels[int(code)] if int(code) < len(levels) else code
+        names.append(f"{name}={label}")
+        columns.append((codes == code).astype(float))
+    return names, columns
+
+
+@dataclass(frozen=True)
+class _DoseDensity:
+    """One dose density the coverage tests read, with its full conditioning set."""
+
+    name: str
+    density: Any
+    dose: np.ndarray
+    x: np.ndarray
+    x_names: tuple[str, ...]
+    refusal: str | None = None
+
+
+def _regressors(data: Any, position: int | None) -> tuple[np.ndarray, tuple[str, ...]]:
+    """The full conditioning set of a dose factor: every adjustment covariate, and on a vector
+    the categorical components and the earlier doses the chain rule conditions it on."""
+    covariates = np.asarray(data.covariates, dtype=float)
+    names = list(data.covariate_names)
+    columns = [covariates[:, j] for j in range(covariates.shape[1])]
+    if position is not None:
+        components = np.asarray(data.treatment_components, dtype=float)
+        for k, levels in enumerate(data.component_levels):
+            if levels:
+                more_names, more = _one_hot(components[:, k], data.component_names[k], levels)
+                names += more_names
+                columns += more
+        for k in range(position):
+            if not data.component_levels[k]:
+                names.append(data.component_names[k])
+                columns.append(components[:, k])
+    matrix = np.column_stack(columns) if columns else np.zeros((data.n, 0))
+    return matrix, tuple(names)
+
+
+def _dose_densities(result: Any) -> list[_DoseDensity]:
+    """The dose densities a fit stores: the scalar density, or each dose factor of a vector."""
+    data, nuisance = result.data, result.nuisance
+    if data.treatment_kind == "continuous":
+        density = getattr(nuisance, "density", None)
+        if density is None:
+            return []
+        x, names = _regressors(data, None)
+        return [_DoseDensity(data.treatment_name, density, np.asarray(data.treatment), x, names)]
+    policies = getattr(nuisance, "policies", None)
+    joint = None if policies is None else getattr(policies, "joint", None)
+    if joint is None:
+        return []
+    atoms = data.component_atoms
+    components = np.asarray(data.treatment_components, dtype=float)
+    found = []
+    for position, name in enumerate(data.component_names):
+        if data.component_levels[position]:
+            continue
+        x, names = _regressors(data, position)
+        found.append(
+            _DoseDensity(
+                name,
+                joint.densities.get(name),
+                components[:, position],
+                x,
+                names,
+                COVERAGE_VECTOR_ATOMS if atoms.get(name) else None,
+            )
+        )
+    return found
+
+
+def _pit_of(entry: _DoseDensity, rng: np.random.Generator) -> np.ndarray:
+    from ..learners.density import MixedDensity
+    from ._density_checks import mixed_pit, pit
+
+    if isinstance(entry.density, MixedDensity):
+        return mixed_pit(entry.density, entry.dose, rng.random(entry.dose.size))
+    return pit(entry.density, entry.dose)
+
+
+def _histogram_values(name: str, u: np.ndarray, weights: np.ndarray | None) -> dict[str, float]:
+    from ._density_checks import PIT_BINS
+
+    counts, _ = np.histogram(u, bins=PIT_BINS, range=(0.0, 1.0), weights=weights)
+    total = float(counts.sum()) or 1.0
+    return {f"pit_bin_{k}[{name}]": float(c) / total for k, c in enumerate(counts)}
+
+
+def _density_check(
+    result: Any,
+    seed: int,
+    plan_only: bool,
+    *,
+    points: Any = None,
+    basis: Any = None,
+) -> LearnerCheck:
+    """The global and local coverage tests of every stored dose density (plan sec. 2.2)."""
+    from ._density_checks import (
+        COVERAGE_LEVEL,
+        COVERAGE_MIN_CLUSTERS,
+        coverage_test,
+        one_row_per_cluster,
+    )
+
+    measured = (
+        "Coverage tests of the out-of-fold dose density (Zhao et al. 2021, Alg. 1 and 3): the "
+        "probability integral transform u = F(A | x) at each row, and a regression of "
+        "1{u < alpha} on a fixed spline basis of every adjustment covariate (and, on a vector, "
+        "the treatment components the factor conditions on), at alpha = 0.1, ..., 0.9, against "
+        "a null of uniforms independent of the covariates (199 draws)."
+    )
+    would_show = (
+        "A global p-value at or below 0.05 says the fitted density's coverage differs from the "
+        "nominal one along the covariates, including a density fitted on fewer covariates than "
+        "the treatment depends on, which a uniform PIT histogram cannot show. The local tests "
+        "say where to look."
+    )
+
+    def refused(reading: str, values: Mapping[str, float] | None = None) -> LearnerCheck:
+        return LearnerCheck(
+            name="density",
+            status="refused",
+            measured=measured,
+            reading=reading,
+            would_show=would_show,
+            cannot_show=COVERAGE_CANNOT_SHOW,
+            values=dict(values or {}),
+        )
+
+    data = result.data
+    if bool(getattr(data, "has_arms", True)):
+        return refused(DOSE_CHECK_ARMS)
+    entries = _dose_densities(result)
+    if not entries:
+        return refused(COVERAGE_CLASSIFIER)
+    rng = np.random.default_rng(seed)
+    if plan_only:
+        return LearnerCheck(
+            name="density",
+            status="planned",
+            measured=measured,
+            reading=f"Plans the coverage tests of {len(entries)} dose density(ies); no refit.",
+            would_show=would_show,
+            cannot_show=COVERAGE_CANNOT_SHOW,
+        )
+    testable = [entry for entry in entries if entry.refusal is None and entry.density is not None]
+    weighted = bool(getattr(data, "is_weighted", False))
+    # One PIT per density, so the histogram and the tests read the same randomized values.
+    pits = {entry.name: _pit_of(entry, rng) for entry in testable}
+    picture: dict[str, float] = {}
+    for name, u in pits.items():
+        picture.update(_histogram_values(name, u, np.asarray(data.weights) if weighted else None))
+    if weighted:
+        return refused(COVERAGE_WEIGHTED, picture)
+    if result.nuisance.folds.is_single:
+        return refused(COVERAGE_IN_SAMPLE, picture)
+    cluster = getattr(data, "cluster", None)
+    if cluster is not None:
+        clusters = len(np.unique(np.asarray(cluster)))
+        if clusters < COVERAGE_MIN_CLUSTERS:
+            return refused(COVERAGE_FEW_CLUSTERS.format(clusters=clusters), picture)
+    values: dict[str, float] = dict(picture)
+    lines: list[str] = []
+    detail: list[str] = []
+    pvalues: list[float] = []
+    for entry in entries:
+        if entry.refusal is not None or entry.density is None:
+            lines.append(f"{entry.name}: {entry.refusal or 'no stored density.'}")
+            continue
+        u = pits[entry.name]
+        x = entry.x
+        rows = None if cluster is None else one_row_per_cluster(cluster, rng)
+        if rows is not None:
+            u, x = u[rows], x[rows]
+        flags = _indicator_flags(x)
+        at = None
+        if points is not None:
+            at = _points_frame(points, entry.x_names)
+        test = coverage_test(u, x, flags, rng, points=at, basis=basis)
+        pvalues.append(test.pvalue)
+        values[f"coverage_statistic[{entry.name}]"] = test.statistic
+        values[f"coverage_pvalue[{entry.name}]"] = test.pvalue
+        local = "; ".join(
+            f"point {j + 1}: T = {t_value:.4g}, adjusted p = {p_value:.3g}"
+            for j, (t_value, p_value) in enumerate(test.local)
+        )
+        for j, (_, p_value) in enumerate(test.local):
+            values[f"local_pvalue_{j + 1}[{entry.name}]"] = p_value
+        lines.append(
+            f"{entry.name}: S = {test.statistic:.4g}, p = {test.pvalue:.3g} on {test.rows} "
+            f"rows{' (one per cluster)' if rows is not None else ''}"
+        )
+        detail.append(
+            f"{entry.name}: regressors {', '.join(entry.x_names) or '(none)'}; basis "
+            f"{test.basis} ({test.columns} columns). Local tests, Bonferroni over the points, "
+            f"where to look and never a flag: {local}. PIT histogram (10 bins): "
+            f"{', '.join(str(c) for c in test.histogram)}."
+        )
+    tested = len(pvalues)
+    threshold = COVERAGE_LEVEL / max(tested, 1)
+    flagged = bool(tested and min(pvalues) <= threshold)
+    reading = (
+        ("Bonferroni over the tested factors. " if tested > 1 else "")
+        + "; ".join(lines)
+        + ". The coverage tests keep their own 5% family, apart from the balance check's."
+    )
+    if getattr(data, "treatment_covariate_names", None) is not None:
+        reading += (
+            " The fit declares treatment_covariates, so its interval needs the treatment's law "
+            "given the covariates to depend on them only through the declared columns; the test "
+            "regresses on every adjustment covariate, so a rejection can also mean that the "
+            "declared restriction fails."
+        )
+    repeats = getattr(result, "repeats", None) or ()
+    if len(repeats) > 1:
+        detail.append("A repeated fit is read on its first draw.")
+    return LearnerCheck(
+        name="density",
+        status="ran" if tested else "refused",
+        measured=measured,
+        reading=reading,
+        would_show=would_show,
+        cannot_show=COVERAGE_CANNOT_SHOW,
+        values=values,
+        flagged=flagged if tested else None,
+        detail=tuple(detail),
+    )
+
+
+def _points_frame(points: Any, names: Sequence[str]) -> np.ndarray:
+    """``density_points=`` as rows of the regressor set: a frame with its columns, or an array."""
+    from ..utils.frames import as_frame, column_array, is_dataframe
+
+    if not is_dataframe(points):
+        matrix = np.asarray(points, dtype=float)
+        matrix = matrix.reshape(1, -1) if matrix.ndim == 1 else matrix
+        if matrix.shape[1] != len(names):
+            raise ValueError(
+                f"density_points has {matrix.shape[1]} columns; the regressor set has "
+                f"{len(names)}: {list(names)}"
+            )
+        return matrix
+    frame = as_frame(points)
+    missing = [name for name in names if name not in frame.columns]
+    if missing:
+        raise ValueError(f"density_points lacks the regressor column(s) {missing}")
+    return np.column_stack([column_array(frame, name) for name in names])
+
+
+def _balance_inputs(
+    result: Any, functions: Mapping[str, Any] | None
+) -> list[tuple[str, np.ndarray, Any, np.ndarray | None]]:
+    """``(component, ratio, columns, rows)`` for each policy component of a dose fit."""
+    from ._density_checks import BalanceColumns, balance_columns
+
+    data = result.data
+    policies = result.nuisance.policies
+    ratio = np.asarray(policies.ratio, dtype=float)
+    shifted = np.asarray(policies.shifted, dtype=float)
+    rows = getattr(policies, "component_rows", None)
+    covariates = np.asarray(data.covariates, dtype=float)
+    flags = _indicator_flags(covariates)
+    out = []
+    for c in range(ratio.shape[1]):
+        label = component_label(policies, c)
+        if data.treatment_components is None:
+            observed_dose = np.asarray(data.treatment, dtype=float)
+            assigned_dose = shifted[:, c]
+            doses = {data.treatment_name: (observed_dose, assigned_dose)}
+            categorical: dict[str, tuple[np.ndarray, np.ndarray, bool]] = {}
+            observed_matrix, assigned_matrix = observed_dose, assigned_dose
+        else:
+            observed_matrix = np.asarray(data.treatment_components, dtype=float)
+            assigned_matrix = shifted[:, c, :]
+            doses, categorical = {}, {}
+            for k, name in enumerate(data.component_names):
+                levels = data.component_levels[k]
+                if not levels:
+                    doses[name] = (observed_matrix[:, k], assigned_matrix[:, k])
+                    continue
+                present = np.unique(observed_matrix[:, k])
+                for code in present[1:]:
+                    label_k = levels[int(code)] if int(code) < len(levels) else code
+                    categorical[f"{name}={label_k}"] = (
+                        (observed_matrix[:, k] == code).astype(float),
+                        (assigned_matrix[:, k] == code).astype(float),
+                        True,
+                    )
+        columns = balance_columns(doses, covariates, data.covariate_names, flags, categorical)
+        if functions:
+            extra_names, left, right = list(columns.names), [columns.left], [columns.right]
+            for name, function in functions.items():
+                at_left = np.asarray(
+                    function(observed_matrix, covariates, data.treatment_components), dtype=float
+                ).reshape(-1)
+                at_right = np.asarray(
+                    function(
+                        assigned_matrix,
+                        covariates,
+                        None if data.treatment_components is None else assigned_matrix,
+                    ),
+                    dtype=float,
+                ).reshape(-1)
+                if at_left.size != data.n or at_right.size != data.n:
+                    raise ValueError(f"balance function {name!r} must return one value per row")
+                if not (np.isfinite(at_left).all() and np.isfinite(at_right).all()):
+                    raise ValueError(f"balance function {name!r} returned a non-finite value")
+                extra_names.append(str(name))
+                left.append(at_left[:, None])
+                right.append(at_right[:, None])
+            columns = BalanceColumns(tuple(extra_names), np.hstack(left), np.hstack(right))
+        out.append((label, ratio[:, c], columns, None if rows is None else np.asarray(rows)[:, c]))
+    return out
+
+
+def _balance_check(
+    result: Any, plan_only: bool, *, functions: Mapping[str, Any] | None = None
+) -> LearnerCheck:
+    """The balance identity of each policy component's out-of-fold ratio (plan sec. 2.3)."""
+    from ._density_checks import BALANCE_LEVEL, BALANCE_TAIL_INDEX, balance_test
+
+    measured = (
+        "Ratio balance: for each policy component d and bounded function h, the mean of "
+        "r(A, W) h(A, W) - h(d(A, W), W) over the rows the component reads, which is zero for "
+        "the true ratio. The functions are 1, tanh of the standardized dose and its square, "
+        "each bounded covariate transform X_j (and, on a vector, the other treatment "
+        "components, read at the policy's value on the right side), and their products with "
+        "the dose's tanh; a sandwich SE over rows or clusters, and a Bonferroni critical value "
+        "on Student's t."
+    )
+    would_show = (
+        "A moment beyond the critical value says the estimated ratio does not reweight the "
+        "observed treatment to the policy's along that function, such as a ratio fitted on "
+        "fewer covariates than the treatment depends on."
+    )
+
+    def refused(reading: str) -> LearnerCheck:
+        return LearnerCheck(
+            name="ratio_balance",
+            status="refused",
+            measured=measured,
+            reading=reading,
+            would_show=would_show,
+            cannot_show=BALANCE_CANNOT_SHOW,
+        )
+
+    data = result.data
+    if bool(getattr(data, "has_arms", True)):
+        return refused(DOSE_CHECK_ARMS)
+    if getattr(result.nuisance, "policies", None) is None:
+        return refused(BALANCE_NO_POLICY)
+    if plan_only:
+        return LearnerCheck(
+            name="ratio_balance",
+            status="planned",
+            measured=measured,
+            reading="Plans the balance moments of every policy component; no refit.",
+            would_show=would_show,
+            cannot_show=BALANCE_CANNOT_SHOW,
+        )
+    components = _balance_inputs(result, functions)
+    weighted = bool(getattr(data, "is_weighted", False))
+    test = balance_test(
+        components,
+        weights=np.asarray(data.weights, dtype=float) if weighted else None,
+        cluster=getattr(data, "cluster", None),
+        level=BALANCE_LEVEL,
+    )
+    z = test.z
+    worst = int(np.argmax(np.abs(z))) if z.size else 0
+    values: dict[str, float] = {
+        "max_abs_z": float(np.abs(z).max(initial=0.0)),
+        "critical": test.critical,
+        "moments": float(z.size),
+        "units": float(test.units),
+    }
+    lines = [
+        f"{z.size} moments over {len(components)} component(s) and {test.units} "
+        f"{'clusters' if getattr(data, 'cluster', None) is not None else 'rows'}; largest "
+        f"|z| = {values['max_abs_z']:.2f} ({test.names[worst] if z.size else 'none'}) against "
+        f"the Bonferroni-t critical value {test.critical:.2f}."
+    ]
+    beyond = [
+        f"{name} (z = {value:+.2f})"
+        for name, value in zip(test.names, z, strict=True)
+        if abs(value) > test.critical
+    ]
+    if beyond:
+        lines.append("Beyond it: " + "; ".join(beyond) + ".")
+    warnings_: list[str] = []
+    route = getattr(getattr(getattr(result, "config", None), "ratio_route", None), "route", None)
+    tail_warning = BALANCE_TAIL_WARNING_DENSITY if str(route) == "density" else BALANCE_TAIL_WARNING
+    for name, index in test.tail_index.items():
+        if index is None:
+            lines.append(
+                f"{name}: the tail index was not computed (too few positive ratios, or a tie "
+                "at the threshold order statistic)."
+            )
+            continue
+        values[f"tail_index[{name}]"] = index
+        if index < BALANCE_TAIL_INDEX:
+            warnings_.append(f"{name}: " + tail_warning.format(index=f"{index:.2f}"))
+    lines.extend(warnings_)
+    lines.append("The balance check keeps its own 5% family, apart from the coverage tests'.")
+    if data.treatment_components is not None and getattr(result.nuisance.policies, "joint", None):
+        lines.append(
+            "The check balances the unbounded estimated ratio; the estimate bounds the "
+            "categorical factor by g_bounds."
+        )
+    cannot_show = BALANCE_CANNOT_SHOW
+    if getattr(data, "treatment_covariate_names", None) is not None:
+        cannot_show += (
+            " The fit declares treatment_covariates, so a failure on an omitted covariate can "
+            "mean that the declared restriction fails."
+        )
+    detail = tuple(
+        f"{name}: mean {mean:+.4g}, SE {se:.4g}, z {value:+.2f}"
+        for name, mean, se, value in zip(test.names, test.means, test.std_errors, z, strict=True)
+    )
+    return LearnerCheck(
+        name="ratio_balance",
+        status="ran",
+        measured=measured,
+        reading=" ".join(lines),
+        would_show=would_show,
+        cannot_show=cannot_show,
+        values=values,
+        flagged=test.flagged,
+        detail=detail,
+    )
+
+
+#: What the history test measures (X130 Part C plan, sec. 2.4).
+_HISTORY_MEASURED: Final = (
+    "History test of each binary or categorical node mechanism: the out-of-fold residual of "
+    "each non-reference level, projected on a fixed spline basis of the node's history window "
+    "(S = (1/n) sum (P_B e)^2), against labels redrawn from the fitted mechanism held fixed, a "
+    "plug-in redraw null with no refit, exact only for a true mechanism fixed apart from the "
+    "labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for k node models, stopped once 20 "
+    "redraws strictly exceed S."
+)
+_HISTORY_WOULD_SHOW: Final = (
+    "An adjusted p-value at or below 0.05 says the node's mechanism is miscalibrated given the "
+    "history window by more than this n can hide, against a plug-in redraw reference, including "
+    "a propensity fitted on fewer history columns than the treatment depends on, which the "
+    "calibration slope cannot see."
+)
+#: What the history test measures on a point fit (X130 Part D plan, sec. 1.2.9 and 2.2).
+_POINT_HISTORY_MEASURED: Final = (
+    "History test of each estimated binary or categorical mechanism (propensity, missingness, "
+    "intermediate): the out-of-fold residual of each non-reference level, before any bound, "
+    "projected on a fixed spline basis of the mechanism's declared covariates (the propensity's "
+    "treatment covariates; (A, W) for missingness and the intermediate), against labels redrawn "
+    "from the fitted mechanism held fixed, a plug-in redraw null with no refit, exact only for a "
+    "true mechanism fixed apart from the labels. M + 1 = max(200, ceil(20 k / 0.05)) redraws for "
+    "k mechanisms, stopped once 20 redraws strictly exceed S."
+)
+#: What the history test measures on an ATMLE fit (X130 Part D plan, sec. 1.2.5).
+_ATMLE_HISTORY_MEASURED: Final = (
+    "History test of each binary ATMLE mechanism: the out-of-fold residual of g(1 | W) on W, "
+    "pi(W) = P(S = 1 | W) on W, Pi(W, A) on (W, A) (Pi(W, 0) on the control rows with W when "
+    "the external data are controls only) and, with missing outcomes, P(Delta = 1 | S, W, A) on "
+    "(S, W, A), before any bound, projected on a fixed spline basis of its window, against "
+    "labels redrawn from the fitted mechanism held fixed. M + 1 = max(200, ceil(20 k / 0.05)) "
+    "redraws for k mechanisms, stopped once 20 redraws strictly exceed S."
+)
+#: What the history test measures on a mediation fit (X130 Part D plan, sec. 1.2.1 and 2.2).
+_MEDIATION_HISTORY_MEASURED: Final = (
+    "History test of each binary or categorical mediation mechanism: the out-of-fold residual "
+    "of g(a | W), h(a | M, W) and, with a confounder Z, q(1 | a, W) and r(1 | a, M, W), before "
+    "any bound, projected on a fixed spline basis of its window (W, (M, W), (A, W) and "
+    "(A, M, W)), against labels redrawn from the fitted mechanism held fixed, a plug-in redraw "
+    "null with no refit, exact only for a true mechanism fixed apart from the labels. "
+    "M + 1 = max(200, ceil(20 k / 0.05)) redraws for k mechanisms, stopped once 20 redraws "
+    "strictly exceed S."
+)
+#: What the history test measures on a continuous-survival fit (X130 Part D plan, 1.2.2).
+_CS_HISTORY_MEASURED: Final = (
+    "History test of the treatment mechanism pi(1 | L): its out-of-fold residual, as fitted "
+    "(the engine never bounds pi alone), projected on a fixed spline basis of the baseline "
+    "covariates, against arms redrawn from the fitted mechanism held fixed, a plug-in redraw "
+    "null with no refit, a family of one (M + 1 = 400), stopped once 20 redraws strictly "
+    "exceed S."
+)
+_POINT_HISTORY_WOULD_SHOW: Final = (
+    "An adjusted p-value at or below 0.05 says the mechanism is miscalibrated given its declared "
+    "covariates by more than this n can hide, against a plug-in redraw reference, including a "
+    "propensity fitted on fewer covariates than the treatment depends on, which the calibration "
+    "slope cannot see."
+)
+#: What the history test cannot show on a point fit: Part C's text with "node" replaced by
+#: "mechanism" (plan sec. 2.2).
+_POINT_HISTORY_CANNOT_SHOW: Final = (
+    "A mechanism can go unflagged and still be wrong in a direction this basis cannot see, "
+    "such as an interaction of covariates. A cross-fitted parametric mechanism reads "
+    "conservatively here and cannot be flagged in the directions its own model spans. A "
+    "learned mechanism never meets the null exactly: at a large n almost any learned mechanism "
+    "is flagged, and at a small n a poor one may go unflagged. A flag says the mechanism is "
+    "miscalibrated given its covariates by more than this n can hide. Whether that moves the "
+    "estimate depends on the outcome regression as well; drift and the swaps read the "
+    "estimate's response."
+)
+_DENSITY_MEASURED_NODES: Final = (
+    "Coverage tests of each continuous node's out-of-fold density (Zhao et al. 2021, Alg. 3) on "
+    "its rows at risk: the probability integral transform regressed on a fixed spline basis of "
+    "the node's history window (and, at a mixed node, the components the chain rule conditions "
+    "on), against uniforms redrawn independently, M by the family rule of the history test."
+)
+_DENSITY_WOULD_SHOW: Final = (
+    "A p-value at or below the family threshold says the node's fitted density is "
+    "miscalibrated along its history, including a density fitted on fewer history columns "
+    "than the dose depends on."
+)
+_BALANCE_MEASURED_NODES: Final = (
+    "Ratio balance per continuous policy node: for each bounded function h of the dose and the "
+    "node's history window, the mean over the rows at risk of r_t h(A_t, H_t) - "
+    "h(d_t(A_t, H_t), H_t), which is zero for the true ratio; a sandwich SE over units or "
+    "clusters, and a Bonferroni critical value on Student's t over every moment of every node."
+)
+_BALANCE_WOULD_SHOW: Final = (
+    "A moment beyond the critical value says the node's estimated ratio does not reweight the "
+    "observed dose to the policy's along that function, such as a ratio fitted on fewer history "
+    "columns than the dose depends on."
+)
+
+
+def _dose_checks_apply(result: Any) -> tuple[str, ...]:
+    """The dose checks ``checks=None`` adds: each where the fit stores what it reads."""
+    data = getattr(result, "data", None)
+    if data is None or bool(getattr(data, "has_arms", True)):
+        return ()
+    found = []
+    if _dose_densities(result):
+        found.append("density")
+    if getattr(result.nuisance, "policies", None) is not None:
+        found.append("ratio_balance")
+    return tuple(found)
+
+
+#: What a ladder rung's interval says when it lies wholly above or wholly below 1.
+_RHO_ABOVE: Final = (
+    "Above 1, the refits scatter more than the reported SE predicts: the direction of a "
+    "standard error that is too short, when the estimate's variance shrinks as 1/m."
+)
+_RHO_BELOW: Final = (
+    "Below 1, the refits scatter less than the reported SE predicts: the SE may be longer than "
+    "needed, or the estimate's variance may not shrink as 1/m. This is not the direction of a "
+    "short standard error."
+)
+
+
 def _opt_in_reading(test: Any) -> str:
     """The refutation test's numbers and its verdict, as the check's reading."""
-    if test.passed is None:
+    if getattr(test, "fail_only", False):
+        from ._reassignment_test import FAIL_ONLY_SENTENCE
+
+        verdict = (
+            "A reading is confidently outside its band: a confident fail"
+            if test.passed is False
+            else FAIL_ONLY_SENTENCE.rstrip(".")
+        )
+    elif test.passed is None and test.name == "reassignment":
+        # A fail-only check whose verdict is withheld: it never had a pass to give.
+        from .._summary.vocabulary import EVIDENCE_WORDS
+
+        reason = test.withheld or "no calibration covers this kind of fit"
+        verdict = "This check " + EVIDENCE_WORDS["fail_only_withheld"].format(reason=reason)
+    elif test.passed is None:
         verdict = "No verdict"
         if test.withheld:
             verdict += f": {test.withheld}"
@@ -1145,12 +2626,16 @@ def _opt_in_reading(test: Any) -> str:
                     else " (small step)"
                 )
             pvalue = extras.get(key + ", p-value")
+            lower, upper = extras[key + ", 95% lower"], extras[key + ", 95% upper"]
             parts.append(
-                f"{label}: {extras[key]:.3f} (95% interval {extras[key + ', 95% lower']:.3f} to "
-                f"{extras[key + ', 95% upper']:.3f}"
+                f"{label}: {extras[key]:.3f} (95% interval {lower:.3f} to {upper:.3f}"
                 + (f", p = {pvalue:.3g}" if pvalue is not None else "")
                 + ")."
             )
+            if lower > 1:
+                parts.append(_RHO_ABOVE)
+            elif upper < 1:
+                parts.append(_RHO_BELOW)
         if len(rungs) == 1:
             parts.append(
                 "These data hold too few units for a small step, so the ladder gives no "
@@ -1180,70 +2665,408 @@ def _subsample_planned(refits: int, reading: str) -> LearnerCheck:
     )
 
 
+def _reassignment_planned(refits: int, reading: str) -> LearnerCheck:
+    return LearnerCheck(
+        name="reassignment",
+        status="planned",
+        measured=(
+            "The reassignment plasmode: your pipeline refit on your own rows with a new "
+            "treatment drawn from a propensity model fitted to yours and the other arm's "
+            "outcome filled in from a reference effect, with the bias, SE ratio and coverage "
+            "read against the exact truth."
+        ),
+        reading=reading,
+        would_show=(
+            "A reading wholly outside its band is a confident fail: strong evidence of a "
+            "problem of this pipeline on a law like your data."
+        ),
+        cannot_show=(
+            "It never reports a pass: a reading inside or near its band says nothing about "
+            "whether your learners are adequate."
+        ),
+        refits=refits,
+    )
+
+
 def learner_assessment(
     result: Any,
     checks: Sequence[str] | str | None = None,
     *,
     estimand: str | None = None,
     alternatives: Mapping[str, Any] | None = None,
+    n_replicates: int | None = None,
+    reassignment: Any = None,
     random_state: int | None = None,
     plan_only: bool = False,
+    density_points: Any = None,
+    coverage_basis: Any = None,
+    balance_functions: Mapping[str, Any] | None = None,
+    history_basis: Any = None,
 ) -> LearnerAssessment:
     """Run the learner checks; see :meth:`~cleverly.assessment.DiagnosticsFacade.learners`.
 
     Parameters
     ----------
-    result : TMLEResult
-        A point fit.
+    result : TMLEResult or LongitudinalResult
+        A point or longitudinal fit.
     checks : sequence of str, str or None
-        The checks, ``"all"``, or ``None`` for the cheap and moderate ones.
+        The checks, ``"all"``, or ``None`` for the cheap and moderate ones (on a continuous
+        dose or node, with the dose checks that apply; on a longitudinal fit with an estimated
+        binary or categorical node mechanism, and on a cross-fitted, unweighted arm-coded point
+        fit with an estimated propensity, missingness or intermediate mechanism, with
+        ``"history"``). ``"all"`` is ``None``'s
+        checks and ``"subsample"``.
     estimand : str or None
-        The reported alias the checks read. ``None`` reads the first.
+        The reported alias the checks read. ``None`` reads the first; on an IPSI fit, the first
+        whose tilt is not all at ``delta = 1``.
     alternatives : mapping or None
         Name to learner (or role to learner mapping) for the swaps. ``None`` swaps to the
         library default and to ``GLM`` where they differ from the fit's.
+    n_replicates : int or None
+        The draws of the reassignment check. ``None`` is 400.
+    reassignment : ReassignmentLaw or None
+        The law of the reassignment check. ``None`` is ``ReassignmentLaw()``.
     random_state : int or None
         Root seed of the checks' draws. ``None`` uses the fit's own seed, or draws one for an
         unseeded fit; the assessment records it either way.
     plan_only : bool
         Return the planned refits without fitting.
+    density_points : DataFrame, array_like or None
+        The local coverage tests' evaluation points, as rows of the regressor set. Needs the
+        ``"density"`` check.
+    coverage_basis : callable or None
+        A basis ``x -> B(x)`` of the coverage regressions in place of the default splines. It
+        must depend on ``x`` alone and be fixed before the PIT values are seen, or the null is
+        no longer exact. Needs the ``"density"`` check.
+    balance_functions : mapping of str to callable or None
+        Bounded functions ``(dose, covariates, components) -> (n,)`` added to the default
+        balance functions (on a longitudinal fit ``(dose, history, node) -> (n_t,)`` on the
+        node's rows at risk). Needs the ``"ratio_balance"`` check.
+    history_basis : {"full"}, callable or None
+        The history test's regressors. ``None`` reads the window the data declare (the full
+        history, or the ``markov_order`` window); ``"full"`` reads the full history even under
+        ``markov_order``; a callable ``H -> B(H)``, fixed before the residuals are seen, replaces
+        the default basis of the window. Needs the ``"history"`` check.
 
     Returns
     -------
     LearnerAssessment
         The checks.
     """
+    from . import _learner_families as families
+    from . import _learner_longitudinal as longitudinal
     from ._learner_refusals import learner_tools_refusal
 
     refusal = learner_tools_refusal(result, "diagnostics.learners()")
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
+    routed = families.curve_route(result)
+    if routed is not None:
+        # A conditional effect curve: the checks read the fit whose nuisances it read.
+        fit, line = routed
+        report = learner_assessment(
+            fit,
+            checks,
+            estimand=families.curve_estimand(fit) if estimand is None else estimand,
+            alternatives=alternatives,
+            random_state=random_state,
+            plan_only=plan_only,
+            density_points=density_points,
+            coverage_basis=coverage_basis,
+            balance_functions=balance_functions,
+            history_basis=history_basis,
+        )
+        return replace(report, route=line.format(name=report.estimand))
+    is_longitudinal = longitudinal.is_longitudinal(result)
+    is_mediation = families.is_mediation(result)
+    is_survival = families.is_continuous_survival(result)
+    is_cl = families.is_continuous_longitudinal(result)
+    is_blip = families.is_blip(result)
+    is_atmle = families.is_augmented_trial(result)
+    applies = (
+        ((HISTORY_CHECK,) if not result.fit.folds.is_single else ())
+        if is_atmle
+        else ((HISTORY_CHECK,) if result.record.cross_fitted else ())
+        if is_cl
+        else ((HISTORY_CHECK,) if families.blip_history_applies(result) else ())
+        if is_blip
+        else (
+            *longitudinal.dose_checks_apply(result),
+            *((HISTORY_CHECK,) if longitudinal.history_applies(result) else ()),
+        )
+        if is_longitudinal
+        else ((HISTORY_CHECK,) if families.mediation_history_applies(result) else ())
+        if is_mediation
+        else ((HISTORY_CHECK,) if result.record.cross_fitted else ())
+        if is_survival
+        else (
+            *_dose_checks_apply(result),
+            *((HISTORY_CHECK,) if families.point_history_applies(result) else ()),
+        )
+    )
     if checks is None:
-        requested: tuple[str, ...] = DEFAULT_CHECKS
+        requested: tuple[str, ...] = (*DEFAULT_CHECKS, *applies)
     elif isinstance(checks, str):
-        requested = ALL_CHECKS if checks == "all" else (checks,)
+        # "all" adds the expensive checks; a dose check that does not apply stays out, and is
+        # refused with its reason only when it is requested by name.
+        everything = (*DEFAULT_CHECKS, *applies, "subsample", "reassignment")
+        requested = everything if checks == "all" else (checks,)
     else:
         requested = tuple(checks)
     unknown = [name for name in requested if name not in ALL_CHECKS]
     if unknown:
         raise ValueError(f"unknown learner check(s) {unknown}; choose from {list(ALL_CHECKS)}")
+    for keyword, value, check in (
+        ("density_points", density_points, "density"),
+        ("coverage_basis", coverage_basis, "density"),
+        ("balance_functions", balance_functions, "ratio_balance"),
+        ("history_basis", history_basis, HISTORY_CHECK),
+    ):
+        if value is not None and check not in requested:
+            raise ValueError(f"{keyword} applies to the {check!r} check, which was not requested")
     aliases = list(result.estimates)
+    if not aliases:
+        # Every check reads the learners through their effect on an estimate, so a fit that
+        # reports none (such as a one-policy contrast, which has no second policy to compare)
+        # has nothing for them to read.
+        raise ValueError(
+            "the fit reports no estimate, so the learner checks have no estimate to read; "
+            "request an estimand the fit reports, for example the policy means of "
+            "ModifiedTreatmentPolicy in place of a one-policy ModifiedTreatmentPolicyEffect"
+        )
+    if history_basis is not None and not (history_basis == "full" or callable(history_basis)):
+        raise ValueError(f"history_basis must be 'full', a callable or None; got {history_basis!r}")
+    if history_basis == "full" and not (is_longitudinal or is_blip):
+        raise ValueError(
+            "history_basis='full' reads a longitudinal node's full history; a point fit's "
+            "mechanisms read their declared covariates, so pass a callable or None"
+        )
     if estimand is None:
-        estimand = aliases[0]
+        estimand = (
+            longitudinal.default_estimand(result)
+            if is_longitudinal
+            else families.mediation_default_estimand(result)
+            if is_mediation
+            else families.cs_default_estimand(result)
+            if is_survival
+            else aliases[0]
+        )
     elif estimand not in result.estimates:
         raise KeyError(f"the fit reports no estimand {estimand!r}; it reports {aliases}")
     # An explicit seed wins, ``None`` inherits the fit's own, and an unseeded fit draws one
     # that the assessment records, as ``refute`` does.
     seed = resolve_assessment_seed(result, random_state)
-    seeds = np.random.default_rng(seed).integers(0, 2**31 - 1, size=len(ALL_CHECKS))
-    seed_of = {name: int(value) for name, value in zip(ALL_CHECKS, seeds, strict=True)}
+    seeds = np.random.default_rng(seed).integers(0, 2**31 - 1, size=len(_SEED_ORDER))
+    seed_of = {name: int(value) for name, value in zip(_SEED_ORDER, seeds, strict=True)}
     found: list[LearnerCheck] = []
     precomputed = _precomputed_refusal(result)
     for name in ALL_CHECKS:
         if name not in requested:
             continue
+        status = (
+            longitudinal.refit_refusal(result, name, estimand)
+            if is_longitudinal and name in ("overfit_gap", "drift", "swaps", "subsample")
+            else None
+        )
         if name == "calibration":
-            found.append(_calibration_check(result))
+            found.append(_calibration_check(result, estimand))
+        elif is_cl and name == HISTORY_CHECK:
+            found.append(
+                families.cl_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    would_show=_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif is_atmle and name == HISTORY_CHECK:
+            found.append(
+                families.atmle_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_ATMLE_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif (
+            is_atmle
+            and name in ("overfit_gap", "drift", "swaps", "subsample")
+            and not families.atmle_has_working_models(result)
+        ):
+            # R-D7: no working models to hold, so no frozen refit.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.NO_STORED_ESTIMATOR,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
+        elif is_blip and name == HISTORY_CHECK:
+            found.append(
+                families.blip_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_HISTORY_MEASURED,
+                    would_show=_HISTORY_WOULD_SHOW,
+                    cannot_show=longitudinal.HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif (
+            is_mediation
+            and name in ("overfit_gap", "drift", "swaps", "subsample")
+            and getattr(result, "estimator", None) is None
+        ):
+            # R-D3: a mediation artifact written before its estimator was stored.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.NO_STORED_ESTIMATOR,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
+        elif is_cl and name in ("overfit_gap", "drift", "swaps", "subsample"):
+            # R-D2: every refit check needs the node-pass replay X105 (d) plans.
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=families.CL_REFIT_REFUSAL,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
+        elif name == HISTORY_CHECK and is_mediation:
+            found.append(
+                families.mediation_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_MEDIATION_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == HISTORY_CHECK and is_survival:
+            found.append(
+                families.cs_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_CS_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == "subsample" and is_survival:
+            found.append(
+                families.cs_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
+                )
+            )
+        elif name == "subsample" and families.design_thinning(result.data) is not None:
+            found.append(
+                families.design_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
+                )
+            )
+        elif name == "subsample" and (is_mediation or is_blip or is_atmle):
+            found.append(
+                families.mediation_ladder_check(
+                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
+                )
+            )
+        elif name == HISTORY_CHECK and not is_longitudinal:
+            found.append(
+                families.point_history_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_POINT_HISTORY_MEASURED,
+                    would_show=_POINT_HISTORY_WOULD_SHOW,
+                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
+                )
+            )
+        elif name == HISTORY_CHECK:
+            found.append(
+                longitudinal.history_check(
+                    result,
+                    estimand,
+                    seed_of[name],
+                    plan_only,
+                    basis=history_basis,
+                    measured=_HISTORY_MEASURED,
+                    would_show=_HISTORY_WOULD_SHOW,
+                )
+            )
+        elif name == "density" and is_longitudinal:
+            found.append(
+                longitudinal.density_check(
+                    result,
+                    seed_of[name],
+                    plan_only,
+                    basis=coverage_basis,
+                    measured=_DENSITY_MEASURED_NODES,
+                    would_show=_DENSITY_WOULD_SHOW,
+                )
+            )
+        elif name == "ratio_balance" and is_longitudinal:
+            found.append(
+                longitudinal.balance_check(
+                    result,
+                    plan_only,
+                    functions=balance_functions,
+                    measured=_BALANCE_MEASURED_NODES,
+                    would_show=_BALANCE_WOULD_SHOW,
+                )
+            )
+        elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl or is_blip or is_atmle):
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="",
+                    reading="Refused: this fit has no continuous dose.",
+                    would_show="",
+                    # A refused single-fit check names what it cannot show, as Part C's do.
+                    cannot_show=COVERAGE_CANNOT_SHOW if name == "density" else BALANCE_CANNOT_SHOW,
+                )
+            )
+        elif name == "density":
+            found.append(
+                _density_check(
+                    result, seed_of[name], plan_only, points=density_points, basis=coverage_basis
+                )
+            )
+        elif name == "ratio_balance":
+            found.append(_balance_check(result, plan_only, functions=balance_functions))
+        elif status is not None:
+            found.append(
+                LearnerCheck(
+                    name=name,
+                    status="refused",
+                    measured="Refits of the fit.",
+                    reading=status,
+                    would_show="",
+                    cannot_show="",
+                )
+            )
         elif precomputed is not None:
             found.append(
                 LearnerCheck(
@@ -1261,10 +3084,41 @@ def learner_assessment(
             found.append(_drift_check(result, estimand, seed_of[name], plan_only))
         elif name == "swaps":
             found.append(_swaps_check(result, estimand, seed_of[name], alternatives, plan_only))
-        else:
+        elif name == "subsample":
             found.append(
                 _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
             )
+        else:
+            found.append(
+                _reassignment_check(
+                    result,
+                    estimand=estimand,
+                    seed=seed_of[name],
+                    plan_only=plan_only,
+                    n_replicates=n_replicates,
+                    law=reassignment,
+                )
+            )
+    if is_atmle:
+        # Every ATMLE refit holds the fit's working models (plan 1.2.5).
+        found = [
+            replace(check, reading=f"{check.reading} {families.ATMLE_FROZEN_LINE}")
+            if check.name in ("overfit_gap", "drift", "swaps", "subsample")
+            and check.status in ("ran", "planned", "failed")
+            else check
+            for check in found
+        ]
+    remainder = families.family_remainder(result)
+    if remainder is not None:
+        # Every reading of a family names its remainder (plan sec. 2.1), unless the check
+        # states its own; a refused check read nothing, so it carries none.
+        stated = families.check_remainders()
+        found = [
+            replace(check, reading=f"{check.reading} {remainder}")
+            if check.status != "refused" and not any(text in check.reading for text in stated)
+            else check
+            for check in found
+        ]
     original = result[estimand]
     return LearnerAssessment(
         estimand=estimand,
@@ -1318,13 +3172,86 @@ def _subsample_check(result: Any, *, estimand: str, seed: int, plan_only: bool) 
     report = refute(result, random_state=seed, **request)
     test = report.tests[0]
     base = _subsample_planned(planned, "")
+    from . import _learner_longitudinal as longitudinal
+
+    reading = _opt_in_reading(test)
+    if longitudinal.is_longitudinal(result):
+        line = longitudinal.ladder_line(result, estimand)
+        if line is not None:
+            reading += " " + line
+        if longitudinal.variant(result) == "SurvivalCTMLE":
+            reading += (
+                " The collaborative fit reports no standard error, so the ladder reads its "
+                "plug-in spread and makes no separation claim."
+            )
     return LearnerCheck(
         name="subsample",
         status="ran",
         measured=base.measured,
-        reading=_opt_in_reading(test),
+        reading=reading,
         would_show=base.would_show,
         cannot_show=base.cannot_show,
         refits=planned,
         flagged=None if getattr(test, "passed", None) is None else not bool(test.passed),
+    )
+
+
+def _reassignment_check(
+    result: Any,
+    *,
+    estimand: str,
+    seed: int,
+    plan_only: bool,
+    n_replicates: int | None,
+    law: Any,
+) -> LearnerCheck:
+    """The reassignment plasmode, through :func:`~cleverly.validation.refute`."""
+    from ._planned_refits import planned_refits
+    from .refute import DEFAULT_OUTCOME_REPLICATES, refute, refute_refusal
+
+    request: dict[str, Any] = {
+        "estimand": estimand,
+        "tests": ("reassignment",),
+        "reassignment": law,
+        "n_replicates": DEFAULT_OUTCOME_REPLICATES if n_replicates is None else int(n_replicates),
+    }
+    base = _reassignment_planned(0, "")
+    refusal = refute_refusal(result, **request)
+    if refusal is not None:
+        return LearnerCheck(
+            name="reassignment",
+            status="refused",
+            measured=base.measured,
+            reading=f"Refused before any refit: {refusal.message()}",
+            would_show=base.would_show,
+            cannot_show=base.cannot_show,
+        )
+    plan = planned_refits(result, **request)
+    planned = int(plan.total_refits)
+    preparation = int(plan.tests[0].preparation)
+    plans = (
+        f"Plans {planned} refits and {preparation} learner fits to build the law "
+        "(the propensity selection and the reference effect)."
+    )
+    if plan_only:
+        return _reassignment_planned(planned, plans)
+    report = refute(result, random_state=seed, **request)
+    test = report.tests[0]
+    values: dict[str, float] = {}
+    for item in test.readings:
+        values[f"reassignment_{item.name}"] = float(item.estimate)
+        values[f"reassignment_{item.name}_lower"] = float(item.lower)
+        values[f"reassignment_{item.name}_upper"] = float(item.upper)
+    return LearnerCheck(
+        name="reassignment",
+        status="ran",
+        measured=base.measured,
+        reading=f"{plans.replace('Plans', 'Ran', 1)} {_opt_in_reading(test)}",
+        would_show=base.would_show,
+        cannot_show=base.cannot_show,
+        refits=planned,
+        values=values,
+        # Fail-only: a confident fail flags, and nothing else does; never False.
+        flagged=True if test.passed is False else None,
+        detail=tuple(f"{label}: {value:.4g}" for label, value in test.extras),
     )

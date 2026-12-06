@@ -208,6 +208,10 @@ class FitConfiguration:
         censored (a longitudinal fit). A continuous-time survival fit leaves it ``False``:
         censoring is part of that family's every law. Until X129 PR 4 only the learner
         fingerprints kept a missing-outcome fit off a row whose cells recorded every outcome.
+    observed_share : float or None
+        On a censored PIT reading (:func:`censored_pit_configuration`), the run's observed
+        occurrences at or before the grid's end over ``n``: the events of any cause in the
+        survival run, the censorings in the censoring run. ``None`` on every other reading.
     """
 
     method: str
@@ -236,6 +240,7 @@ class FitConfiguration:
     strength: float | None = None
     in_sample_adaptive: bool = False
     coarsened: bool = False
+    observed_share: float | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -627,6 +632,69 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
     )
 
 
+#: The instrument of the censored PIT readings of a continuous-time survival fit's survival
+#: and censoring curves (X131), with one rule per curve: ``"survival"`` and ``"censoring"``.
+#: Its rows in :data:`VERDICT_EVIDENCE` come from the registered study
+#: ``survival-calibration-continuous``; a reading outside their scope is descriptive.
+CENSORED_PIT_INSTRUMENT: Final[str] = "censored_pit"
+#: The estimand kind a censored PIT reading records: it reads a curve, not an estimand.
+CENSORED_PIT_KIND: Final[str] = "continuous:censored_pit"
+
+
+def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
+    """Read the scope axes of a continuous-time survival fit for one censored PIT run.
+
+    The reading has no estimand, so the configuration is the fit's own: its method, learners,
+    cross-fitting, size, covariates and causes, with the estimand kind
+    :data:`CENSORED_PIT_KIND`, the inference tag ``"censored_pit"`` and no variance rule. Its
+    burden axis is :attr:`FitConfiguration.observed_share`, the run's observed occurrences at
+    or before the grid's end over ``n``. The event count is left ``None``: the observed share
+    alone bounds the censoring burden.
+
+    Parameters
+    ----------
+    result : ContinuousSurvivalResult
+        The fit, with its stored estimator and data.
+    curve : {"survival", "censoring"}
+        The run: the all-cause survival curve, whose occurrences are events of any cause, or
+        the censoring curve, whose occurrences are censorings.
+
+    Returns
+    -------
+    FitConfiguration
+        The scope axes as the fit records them.
+    """
+    estimator = result.estimator
+    data = result.data
+    record = result.record
+    n = int(result.n)
+    T = np.asarray(data.time, dtype=float)
+    D = np.asarray(data.event, dtype=int)
+    occurred = D > 0 if curve == "survival" else D == 0
+    return FitConfiguration(
+        method="ContinuousSurvivalTMLE",
+        estimand_kind=CENSORED_PIT_KIND,
+        outcome_family="survival" if len(result.causes) == 1 else "competing_risks",
+        treatment_kind="discrete",
+        learners=continuous_survival_learners(estimator, n),
+        in_sample_adaptive=not record.cross_fitted
+        and not donsker((*estimator.hazard_library, *estimator.censoring_library)),
+        cross_fitting=f"folds={record.n_folds}" if record.cross_fitted else "off",
+        inference=CENSORED_PIT_INSTRUMENT,
+        known_mechanism=False,
+        n=n,
+        covariates_per_row=float(np.asarray(data.baseline).shape[1]) / max(1, n),
+        min_event_count=None,
+        clusters=None,
+        arms=2,
+        nodes=None,
+        causes=len(result.causes),
+        variance=None,
+        coarsened=False,
+        observed_share=float(np.mean(occurred & (float(record.grid_end) >= T))),
+    )
+
+
 def _frozen(values: Iterable[Any] | None) -> frozenset[Any] | None:
     return None if values is None else frozenset(values)
 
@@ -665,8 +733,9 @@ class CalibrationScope:
         The covered values of the known-mechanism declaration.
     arms : frozenset of int or None
         The covered treatment level counts.
-    replicates : frozenset of int or None
-        The covered replicate counts R. A row calibrated at one R covers no other.
+    replicates : frozenset of int or None, or None
+        The covered replicate counts R. A row calibrated at one R covers no other. ``None``
+        inside the set stands for a reading that is not about a replicate count.
     nodes : frozenset of int or None, or None
         The covered treatment node counts ``T``. ``None`` inside the set stands for a
         point-treatment fit, which has no node count, so a point row holds
@@ -690,9 +759,10 @@ class CalibrationScope:
     event_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.event_share`, both ends
         included. A fit that records no event share lies outside a restricted range.
-    variances : frozenset of str or None
+    variances : frozenset of str or None, or None
         The covered variance rules of a continuous-time survival fit
-        (:attr:`FitConfiguration.variance`).
+        (:attr:`FitConfiguration.variance`). ``None`` inside the set stands for a reading
+        with no variance rule, such as a censored PIT reading.
     rule_learners : frozenset of str or None
         The covered rule learners (:attr:`FitConfiguration.rule_learner`).
     weighted : frozenset of bool or None
@@ -702,6 +772,9 @@ class CalibrationScope:
     strength_max : float or None
         The largest covered bias multiplier (:attr:`FitConfiguration.strength`). A fit that
         records no strength lies outside a restricted bound.
+    observed_share_range : tuple of float or None
+        The covered range ``(low, high)`` of :attr:`FitConfiguration.observed_share`, both
+        ends included. A fit that records no observed share lies outside a restricted range.
     """
 
     methods: frozenset[str] | None = None
@@ -714,7 +787,7 @@ class CalibrationScope:
     inference: frozenset[str] | None = None
     known_mechanism: frozenset[bool] | None = None
     arms: frozenset[int] | None = None
-    replicates: frozenset[int] | None = None
+    replicates: frozenset[int | None] | None = None
     nodes: frozenset[int | None] | None = None
     n_min: int = 0
     n_max: int | None = None
@@ -724,11 +797,12 @@ class CalibrationScope:
     placebo_draws: frozenset[str] | None = None
     causes: frozenset[int] | None = None
     event_share_range: tuple[float, float] | None = None
-    variances: frozenset[str] | None = None
+    variances: frozenset[str | None] | None = None
     rule_learners: frozenset[str] | None = None
     weighted: frozenset[bool] | None = None
     targeting_schemes: frozenset[str] | None = None
     strength_max: float | None = None
+    observed_share_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -834,6 +908,10 @@ class CalibrationScope:
             fit.event_share, self.event_share_range
         ):
             found.append(f"event share {fit.event_share!r}")
+        if self.observed_share_range is not None and not _within(
+            fit.observed_share, self.observed_share_range
+        ):
+            found.append(f"observed share {fit.observed_share!r}")
         if self.strength_max is not None and (
             fit.strength is None or fit.strength > self.strength_max * (1.0 + 1e-9)
         ):
@@ -897,12 +975,22 @@ class CalibrationScope:
                 parts.append(f"{label} {sorted(map(str, values))}")
         if not self.in_sample_adaptive:
             parts.append("in-sample learners in the Donsker classes")
-        if not self.coarsened:
+        if not self.coarsened and not _censored_family(self):
             parts.append("no missing or censored data")
         if self.n_min:
             parts.append(f"n >= {self.n_min}")
         if self.n_max is not None:
             parts.append(f"n <= {self.n_max}")
+        if self.covariates_per_row_max is not None:
+            parts.append(f"covariates per row <= {self.covariates_per_row_max:.4g}")
+        if self.causes is not None:
+            parts.append(f"causes {sorted(self.causes)}")
+        for label, bounds in (
+            ("event share", self.event_share_range),
+            ("observed share", self.observed_share_range),
+        ):
+            if bounds is not None:
+                parts.append(f"{label} {bounds[0]:.4g} to {bounds[1]:.4g}")
         return "; ".join(parts) if parts else "every configuration"
 
 
@@ -1532,6 +1620,92 @@ def _continuous_survival_rows() -> tuple[VerdictEvidence, ...]:
     return tuple(rows)
 
 
+#: The registered study of the censored PIT of a continuous-time survival fit's curves (X131).
+_CENSORED_PIT_STUDY = "survival-calibration-continuous"
+
+#: Its declared gates (X131 plan rev 8, section 5), shared by both rules.
+_CENSORED_PIT_THEORY = (
+    "X131 plan rev 8, sections 2 and 5. The interval form of the PIT is exact for any law; the "
+    "Wald reference is asymptotic, so its size is measured, not proved. Size: 3,000 fits per "
+    "law, the 95% Wilson upper limit of the rejection rate at most 0.075, on fitted curves "
+    "and, as study-level gates, on the true curves. Power: 1,000 fits per law, the Wilson "
+    "lower limit at least 0.75. A mutation control that drops the censored rows' spreading "
+    "rejects on all 500 fits of each run. Python property evidence only: no maintained "
+    "package computes a censored PIT Wald test, so the study has no comparator."
+)
+
+#: Each rule: its passing size and power cells, the observed-share range of the size cells'
+#: fits (each run's occurrences at or before the grid's end over ``n``, rounded outward to
+#: :data:`EVENT_SHARE_STEP`), and the sentence. The cells and ranges are those of the
+#: committed run (``tests/canonical/survival_calibration_continuous``);
+#: ``tests/unit/test_survival_calibration_continuous_registry.py`` recomputes them.
+_CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, float], str]]] = {
+    "survival": (
+        ("F1", "F2", "F3", "D1", "D4"),
+        (0.1725, 0.5705),
+        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
+        "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, 10 "
+        "bins, events of any cause at or before the grid's end in 17% to 57% of the rows. The "
+        "study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 to "
+        "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
+        "88% to 94% of fits. It rejected an event model that omits an interaction between "
+        "covariates in only 1% to 3% of fits: this global test does not see that error.",
+    ),
+    "censoring": (
+        ("F1", "F2", "F3", "D3", "D6"),
+        (0.236, 0.6375),
+        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
+        "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
+        "models, 10 bins, censorings at or before the grid's end in 24% to 64% of the rows. The "
+        "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
+        "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
+        "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
+        "the curve close to the law given fewer covariates, which this global test passes.",
+    ),
+}
+
+
+def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the X131 study's passing size and power cells license.
+
+    Each rule covers ten-fold cross-fitted fits at ``n >= 2000`` with the study's covariate
+    count per row and observed share. An in-sample fit is outside the scope, and its reading
+    withholds the test before the registry is asked (:mod:`cleverly.survival.diagnostics`).
+    """
+    rows: list[VerdictEvidence] = []
+    for curve, (cells, shares, sentence) in _CENSORED_PIT_READINGS.items():
+        rows.append(
+            VerdictEvidence(
+                instrument=CENSORED_PIT_INSTRUMENT,
+                rule=curve,
+                rung="L2",
+                theory=_CENSORED_PIT_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({"ContinuousSurvivalTMLE"}),
+                    estimand_kinds=frozenset({CENSORED_PIT_KIND}),
+                    outcome_families=frozenset({"survival", "competing_risks"}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    in_sample_adaptive=False,
+                    coarsened=False,
+                    cross_fitting=frozenset({"folds=10"}),
+                    inference=frozenset({CENSORED_PIT_INSTRUMENT}),
+                    known_mechanism=frozenset({False}),
+                    arms=frozenset({2}),
+                    replicates=frozenset({None}),
+                    nodes=frozenset({None}),
+                    n_min=2000,
+                    covariates_per_row_max=0.0015,
+                    causes=frozenset({1, 2}),
+                    observed_share_range=shares,
+                    variances=frozenset({None}),
+                ),
+                sentence=sentence,
+                study=(_CENSORED_PIT_STUDY, *(f"{cell}/{curve}" for cell in cells)),
+            )
+        )
+    return tuple(rows)
+
+
 #: The saturated logistic learner of the X82 SG omitted-variable cells: a logistic regression on
 #: every pairwise product of its inputs, practically unpenalized.
 _SG_SATURATED = (
@@ -2099,6 +2273,116 @@ _PLASMODE_SCOPE = CalibrationScope(clusters_min=1)
 
 #: Rows that license a verdict. A row with ``exact=False`` is added by the registered study
 #: that measured its size and power, in the pull request that registers the study.
+#: The X130 A3 registered study of the reassignment refutation
+#: (``learner-assessment-reassignment``, rows committed in
+#: ``tests/canonical/learner_assessment_reassignment/run``): per outcome family, its size cells
+#: (valid pipelines' false-alarm gates), its power cells (P-mis's detection and keep gates) and
+#: the scope they cover. Every cell ran six covariates, so no row admits more covariates at a size
+#: than the cells of that size ran: the continuous family's rows are one from 1,000 to 4,000 rows
+#: with at most six covariates per 4,000 rows, and one at 1,000 rows with six. Binary detection
+#: ran at ``n = 4000`` only, so a binary outcome is covered there; the event-count bound is the
+#: smallest count over the power cell's samples, which lies above the size cells' smallest.
+_REASSIGNMENT_STUDY: Final[dict[str, dict[str, Any]]] = {
+    "gaussian": {
+        "family": "gaussian",
+        "cells": (
+            "L1-1000-P-ok2",
+            "L1-1000-P-qg",
+            "L1-4000-P-ok2",
+            "L1-4000-P-ok4",
+            "L1-4000-P-qg",
+            "L1-1000-P-mis",
+            "L1-4000-P-mis",
+        ),
+        "n_min": 1_000,
+        "n_max": 4_000,
+        "covariates_per_row_max": 0.0015,
+        "min_event_count_min": None,
+    },
+    "gaussian at 1,000": {
+        "family": "gaussian",
+        "cells": ("L1-1000-P-ok2", "L1-1000-P-qg", "L1-1000-P-mis"),
+        "n_min": 1_000,
+        "n_max": 1_000,
+        "covariates_per_row_max": 0.006,
+        "min_event_count_min": None,
+    },
+    "binomial": {
+        "family": "binomial",
+        "cells": ("L2-4000-P-ok3", "L2-4000-P-ok4", "L2-4000-P-qg", "L2-4000-P-mis"),
+        "n_min": 4_000,
+        "n_max": 4_000,
+        "covariates_per_row_max": 0.0015,
+        "min_event_count_min": 565,
+    },
+}
+
+_REASSIGNMENT_THEORY = (
+    "X130 plan A3, sections 2.3 and 6. The truth of the reassignment law is an exact finite sum, "
+    "but the bias and standard-error-ratio intervals add the withheld variance U_n, a "
+    "first-order plug-in that is conservative, so the false-fail rate is measured, not proved. "
+    "The registered study measured it at 400 draws per sample: no false alarm in any of the 80 "
+    "to 120 samples of each valid pipeline's gated arm, at n = 1000 and 4000 on the continuous "
+    "law and at n = 1000 and 4000 on the binary law, and P-mis detected in at least 27 of 30 "
+    "where binary detection was measured, n = 4000. The scope stops at the largest n each "
+    "family's cells ran: a valid pipeline's product of nuisance errors can grow with n in SD "
+    "units, so the false-fail rate at a larger n is unmeasured. Every cell ran six covariates, "
+    "and no row admits more covariates at a size than the cells of that size ran. The "
+    "standard-error ratio's "
+    "power cell is the in-sample P-ins of the continuous law (S6) for both families. A "
+    "confident fail is the only verdict; the rule never states a pass."
+)
+
+_REASSIGNMENT_SENTENCES = {
+    "bias_band": "standardized bias",
+    "se_ratio_band": "standard-error ratio",
+    "coverage_band": "95% interval coverage",
+}
+
+
+def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows the X130 A3 study licenses: a confident fail of each reading, per scope row."""
+    rows = []
+    for measured in _REASSIGNMENT_STUDY.values():
+        family = measured["family"]
+        for rule, label in _REASSIGNMENT_SENTENCES.items():
+            cells = measured["cells"] + (("L1-1000-P-ins",) if rule == "se_ratio_band" else ())
+            rows.append(
+                VerdictEvidence(
+                    instrument="reassignment",
+                    rule=rule,
+                    rung="L2",
+                    theory=_REASSIGNMENT_THEORY,
+                    scope=CalibrationScope(
+                        methods=frozenset({"TMLE"}),
+                        estimand_kinds=frozenset({"ate"}),
+                        outcome_families=frozenset({family}),
+                        treatment_kinds=frozenset({"discrete"}),
+                        in_sample_adaptive=False,
+                        coarsened=False,
+                        cross_fitting=frozenset({"folds=5"}),
+                        inference=frozenset({"influence_curve"}),
+                        known_mechanism=frozenset({False}),
+                        arms=frozenset({2}),
+                        replicates=frozenset({400}),
+                        nodes=frozenset({None}),
+                        n_min=measured["n_min"],
+                        n_max=measured["n_max"],
+                        covariates_per_row_max=measured["covariates_per_row_max"],
+                        min_event_count_min=measured["min_event_count_min"],
+                        weighted=frozenset({False}),
+                        targeting_schemes=frozenset({"pooled"}),
+                    ),
+                    sentence=(
+                        f"On the reassignment law named here, a {label} wholly outside its band "
+                        "is a confident fail; a reading inside or near it states nothing."
+                    ),
+                    study=("learner-assessment-reassignment", *cells),
+                )
+            )
+    return tuple(rows)
+
+
 VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     VerdictEvidence(
         instrument="generated_outcome",
@@ -2197,10 +2481,12 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_point_rows(),
     *_band_rows(),
     *_continuous_survival_rows(),
+    *_censored_pit_rows(),
     *_sg_rows(),
     *_lr_rows(),
     *_sh_rows(),
     *_tilt_rows(),
+    *_reassignment_rows(),
 )
 
 
@@ -2342,6 +2628,15 @@ PLAIN_NONE = "No study covers this test."
 _PLAIN_FAMILIES = {"gaussian": "continuous", "binomial": "binary", "survival": "survival"}
 
 
+def _censored_family(scope: CalibrationScope) -> bool:
+    """Whether the scope covers only continuous-time survival fits, where every law censors.
+
+    That family records ``coarsened=False`` by convention (:attr:`FitConfiguration.coarsened`),
+    so a scope of it never says "no missing or censored data".
+    """
+    return scope.methods is not None and bool(scope.methods) and scope.methods <= _SHARE_METHODS
+
+
 def _plain_cross_fitting(value: str) -> str:
     if value == "off":
         return "no out-of-fold predictions"
@@ -2353,6 +2648,8 @@ def _plain_cross_fitting(value: str) -> str:
 def _plain_inference(value: str) -> str:
     if value == "influence_curve":
         return "an interval"
+    if value == CENSORED_PIT_INSTRUMENT:
+        return "a censored PIT reading"
     try:
         shown = supplies_inference(value)
     except KeyError:
@@ -2396,7 +2693,7 @@ def plain_scope(scope: CalibrationScope) -> str:
         parts.append(f"a {_either(scope.treatment_kinds)} treatment")
     if not scope.in_sample_adaptive:
         parts.append("learners in the Donsker classes when fitted in sample")
-    if not scope.coarsened:
+    if not scope.coarsened and not _censored_family(scope):
         parts.append("no missing or censored data")
     if scope.cross_fitting is not None:
         parts.append(_either(_plain_cross_fitting(value) for value in scope.cross_fitting))
@@ -2496,6 +2793,10 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         fit.event_share, scope.event_share_range
     ):
         found.append("a target time outside the measured share of events")
+    if scope.observed_share_range is not None and not _within(
+        fit.observed_share, scope.observed_share_range
+    ):
+        found.append("a share of observed events or censorings outside the measured range")
     if scope.strength_max is not None and (
         fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
     ):
@@ -2522,16 +2823,22 @@ class CalibrationCell:
     event_shares : tuple of float, optional
         The smallest and largest event share the cell's trials recorded, for a cell whose
         trials draw their event share. ``None`` when the cell records none.
+    observed_shares : tuple of float, optional
+        The smallest and largest observed share
+        (:attr:`FitConfiguration.observed_share`) the cell's fits recorded, for a censored
+        PIT cell. ``None`` when the cell records none.
     """
 
     kind: Literal["size", "power"]
     passed: bool
     configuration: FitConfiguration = field(repr=False)
     event_shares: tuple[float, float] | None = None
+    observed_shares: tuple[float, float] | None = None
 
 
-#: The grid a row's event-share range is printed on. A row rounds its range outward to it, so
-#: containment allows the range to pass the size trials' shares by less than one step.
+#: The grid a row's event-share or observed-share range is printed on. A row rounds its range
+#: outward to it, so containment allows the range to pass the size trials' shares by less than
+#: one step.
 EVENT_SHARE_STEP: Final[float] = 1e-4
 
 #: Methods whose rows must restrict the variance rule, the cause count and the event share,
@@ -2651,22 +2958,32 @@ def check_scope_containment(
 def _share_axis_problems(
     row: VerdictEvidence, kind: str, passing: list[CalibrationCell]
 ) -> list[str]:
-    """The variance-rule, cause-count and event-share violations of one kind's cells.
+    """The variance-rule, cause-count and share violations of one kind's cells.
 
-    A row whose methods include a :data:`_SHARE_METHODS` method must restrict all three. The
-    variance rules and cause counts must each be ones a passing cell ran. The event-share range
-    is read against the size cells alone: the size cells fix the false-alarm rate across the
+    A row whose methods include a :data:`_SHARE_METHODS` method must restrict the variance
+    rules, the cause counts and its share: the event-share range on an estimator row, the
+    observed-share range on a censored PIT row (estimand kinds
+    ``{"continuous:censored_pit"}``). The
+    variance rules and cause counts must each be ones a passing cell ran. Both share ranges are
+    read against the size cells alone: the size cells fix the false-alarm rate across the
     shares a fit can have, while a power cell may run a law of its own (the X101 placebo power
-    law), whose shares its page states as a limitation.
+    law), whose shares its page states as a limitation. For a censored PIT row the observed
+    share bounds the censoring burden under which the size was measured; a rejection is the
+    only verdict read, and a non-rejection never certifies a curve.
     """
     scope = row.scope
     label = f"{row.instrument}/{row.rule}"
     problems: list[str] = []
+    pit = scope.estimand_kinds == frozenset({CENSORED_PIT_KIND})
     if scope.methods is not None and scope.methods & _SHARE_METHODS:
         for axis, covered in (
             ("variances", scope.variances),
             ("causes", scope.causes),
-            ("event_share_range", scope.event_share_range),
+            (
+                ("observed_share_range", scope.observed_share_range)
+                if pit
+                else ("event_share_range", scope.event_share_range)
+            ),
         ):
             if covered is None:
                 problems.append(f"{label}: axis {axis} is unrestricted")
@@ -2686,4 +3003,14 @@ def _share_axis_problems(
                 high >= max(s[1] for s in shares) + EVENT_SHARE_STEP
             ):
                 problems.append(f"{label}: event-share range outside the size cells' shares")
+    if kind == "size" and scope.observed_share_range is not None:
+        observed = [c.observed_shares for c in passing if c.observed_shares is not None]
+        if len(observed) < len(passing):
+            problems.append(f"{label}: a passing size cell records no observed shares")
+        elif observed:
+            low, high = scope.observed_share_range
+            if low <= min(s[0] for s in observed) - EVENT_SHARE_STEP or (
+                high >= max(s[1] for s in observed) + EVENT_SHARE_STEP
+            ):
+                problems.append(f"{label}: observed-share range outside the size cells' shares")
     return problems

@@ -4418,6 +4418,7 @@ class PolicySet:
         *,
         propensity: FloatArray | None = None,
         reference: str | None = None,
+        mechanism: bool = True,
     ) -> PolicySet:
         """Evaluate every policy against the data and the estimated mechanism.
 
@@ -4441,6 +4442,11 @@ class PolicySet:
             ``(n, K)`` fitted treatment probabilities, on a categorical treatment.
         reference : str or None
             Label of the policy contrasts are taken against. ``None`` uses the first.
+        mechanism : bool
+            ``False`` evaluates the doses of a continuous treatment's policies, with every
+            check that reads no density, and leaves :attr:`ratio` and :attr:`ratio_at` NaN:
+            the direct Riesz engine learns the representer without a density and fills
+            them. Every other caller reads the mechanism.
 
         Returns
         -------
@@ -4461,7 +4467,7 @@ class PolicySet:
         )
         everyone = recorded_dose_rows(data)
         if data.is_continuous_treatment:
-            if density is None:
+            if density is None and mechanism:
                 raise ValueError("a continuous treatment's policies need its density")
             built = _continuous_components(declared, data, density, frame, everyone)
         else:
@@ -5545,11 +5551,11 @@ def _mixing(count: int, components: Sequence[tuple[int, float]]) -> FloatArray:
 def _continuous_components(
     policies: tuple[object, ...],
     data: CausalData,
-    density: ConditionalDensity | MixedDensity,
+    density: ConditionalDensity | MixedDensity | None,
     frame: FrameSource,
     rows: BoolArray,
 ) -> _Components:
-    """The component arrays on a continuous treatment."""
+    """The component arrays on a continuous treatment; NaN ratios without a density."""
     a = np.asarray(data.treatment, dtype=float).reshape(-1)
     for policy in policies:
         check_continuous_policy(
@@ -5570,16 +5576,21 @@ def _continuous_components(
             labels.append(str(getattr(policy, "name", "")))
             branches.append(branch)
     shifted = np.column_stack([branch.assign(a, frame) for branch in branches])
-    ratio = np.column_stack([branch_ratio(branch, a, frame, density) for branch in branches])
-    ratio_at = np.stack(
-        [
-            np.column_stack(
-                [branch_ratio(branch, shifted[:, s], frame, density) for branch in branches]
-            )
-            for s in range(len(branches))
-        ],
-        axis=1,
-    )
+    count = len(branches)
+    if density is None:
+        ratio = np.full((a.shape[0], count), np.nan)
+        ratio_at = np.full((a.shape[0], count, count), np.nan)
+    else:
+        ratio = np.column_stack([branch_ratio(branch, a, frame, density) for branch in branches])
+        ratio_at = np.stack(
+            [
+                np.column_stack(
+                    [branch_ratio(branch, shifted[:, s], frame, density) for branch in branches]
+                )
+                for s in range(count)
+            ],
+            axis=1,
+        )
     resolution = density.continuous if isinstance(density, MixedDensity) else density
     for column, (label, branch) in enumerate(zip(labels, branches, strict=True)):
         # The natural course is *meant* to move nobody -- it is the reference the

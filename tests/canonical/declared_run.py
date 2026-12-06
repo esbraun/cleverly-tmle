@@ -42,11 +42,11 @@ from types import ModuleType
 from typing import Any
 
 from tests.canonical.regenerate import (
-    ARTIFACT_NAMES,
     OPTIONAL_ARTIFACT_NAMES,
     PROPERTY_FAILURE_FILES,
     RUN_NOTES,
     Reference,
+    artifact_names_of,
 )
 from tests.canonical.regenerate import main as regenerate
 from tests.diagnostics.rm18_shared import THREAD_VARIABLES, note, refusals, run_log
@@ -108,7 +108,7 @@ def publish_run(
     # A study's property artifacts, such as ``cells.csv``, are part of its record too. The SL
     # and SD runs of ``refuter-calibration-longitudinal`` lost theirs before this line read them.
     names = (
-        *ARTIFACT_NAMES,
+        *artifact_names_of(study.STUDY),
         *study.STUDY.extra_artifacts,
         *study.STUDY.property_artifacts,
         *RECORD_FILES,

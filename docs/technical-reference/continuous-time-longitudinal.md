@@ -100,9 +100,33 @@ $$
 Z^p_k(u) = \frac{1}{S_k(u)} \sum_{w > u} S_k(w^-) \sum_e v^p_e(w)\, dE_e(w),
 $$
 
-with $Z^p_k(u) = v^p_v(u)$ where $S_k(u) = 0$ (the guard: a row that exits at $u$ scores the
-same for any value there, and the guard makes the visit term vanish term by term). Node $k$'s
-part of the efficient influence curve is
+with $Z^p_k(u) = v^p_v(u)$ where $S_k(u) = 0$ because of a certain exit (the guard: a row that
+exits at $u$ scores the same for any value there, and the guard makes the visit term vanish term
+by term). A cell is read as following a certain exit when some factor $1 - \sum_e dE_e$ at or
+before it is at most $2^{-48}$. A scheduled visit's factor is exactly zero at the initial fit, and
+the walk's tilt leaves a rounding residue of at most about $10^{-14}$ there.
+
+The quotient can also read zero over zero where $S_k$ underflows with every factor positive: a
+fitted hazard that drives a segment's survival below $10^{-308}$. There the guard would read the
+visit value for a conditional risk it has nothing to do with, and a subnormal survival keeps the
+quotient finite with few digits. On a cell whose survival is below $10^{-250}$ with no certain exit
+at or before it, the engine therefore computes the value by the backward recurrence
+
+$$
+Z^p_k(u_m) = g_{m+1} + f_{m+1}\, Z^p_k(u_{m+1}), \qquad
+g = \sum_e v^p_e\, dE_e, \quad f = 1 - \sum_e dE_e,
+$$
+
+which is the same sum, because $S_k(w^-)/S_k(u_m) = f_{m+1}\, S_k(w^-)/S_k(u_{m+1})$, and which
+holds no survival. The continuation's clever covariate in the bins takes the same recurrence over
+the bins, which can underflow only with 18 or more target times. Every other cell keeps the
+quotient, bit for bit. No part of the score divides by $S_k$: the clever covariate's weight is
+the floored slot weight below, not the survival, so no fit is refused on underflow.
+`result.record.survival_underflow_share` is the share of node rows whose initial survival has
+such a cell. The witnesses, with the exact values of each and a mutation control per part of the
+recurrence and of the certain-exit rule, are in `tests/unit/test_continuous_longitudinal_underflow.py`.
+
+Node $k$'s part of the efficient influence curve is
 
 $$
 \sum_u h_k(u) \sum_e \{v^p_e(u) - Z^p_k(u)\}\{dN_e(u) - Y_k(u)\, dE_e(u)\}
@@ -229,6 +253,14 @@ The diagnostics read `record` and refit nothing:
 `cleverly.survival.longitudinal_diagnostics`, and `tests/unit/test_continuous_longitudinal.py`
 checks each against the record.
 
+`result.diagnostics.learners()` runs the calibration slope and a per-visit history test of the
+treatment mechanism on the units deciding at each visit, with no refit; it reads
+`record.treatment_rows`, the decision-visit rows of the treatment model at the largest cap with
+each row's out-of-fold probability of treatment
+([learner checks on the remaining families](validation-methods.md#refutation-operations)). Its refit checks wait for roadmap X105 (d),
+and no rate is measured. The treatment mechanism's place in this estimator's remainder is not
+read, so the readings name the nuisances and claim no product form.
+
 ## What is refused
 
 | request | refusal |
@@ -242,6 +274,8 @@ checks each against the record.
 | no event of a cause by the first target time among the units following some regime at baseline | `DataError`, as the baseline engine |
 | a user learner for any nuisance with `cross_fit=False` | `MethodConfigurationError`: Lemma S8 of Rytgaard et al. (2022) needs nuisances of bounded variation, which a user learner fitted in sample does not guarantee |
 | a cap $K^*_r < 1$ while some unit visits before the last target time | `DataError` naming the regime, the fold and the count |
+| an initial cause or visit hazard fit with an infinite jump | `DataError`, as the baseline engine: the product-limit survival is not defined there, and the jumps after it read $\infty - \infty$. The visit hazard is read before the scheduled-visit bound, so an infinite visit jump at the grid's last time, which that bound used to clip, is refused too |
+| an initial pass whose score is not finite while no hazard jump or continuation hazard is NaN | `DataError` naming the regime and the count of node rows: a learner returned a non-finite prediction, a treatment probability or a censoring hazard, which reach the slot weight. A NaN hazard jump is walked, not refused, as the baseline engine walks it |
 | `refute()` and the truncation curve (`continuous_truncation_curve()`) | `CapabilityError`, implementation gap, roadmap [X105](../roadmap.md#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) part (d): no adapter replays a node pass. `validate()` and `assess()` run, and their refutation and truncation-curve items name this refusal |
 | a sensitivity analysis, through `sensitivity` or `evalue()` | `CapabilityError`, inference gap: an E-value reads one point exposure's risk ratio, and a sustained regime is not one. The sensitivity rows of `assess()` name this refusal |
 | `score_equations(tolerance=...)` | `CapabilityError`, invalid declaration: the node walks stop at $s_n / N$, and the report gates on $s_n$ |
@@ -249,7 +283,40 @@ checks each against the record.
 
 The fit warns (`UserWarning`) when fewer than 30 units follow a regime at every decision visit
 and are at risk at the last target time, and when the estimated share past the cap exceeds
-0.05. A predicted peak above `max_memory_bytes` refuses before any learner.
+0.05.
+
+## Cost and memory
+
+A pass costs about one evaluation per row and grid time: about $1.65\,n M$ cells per regime,
+with $M$ the grid of distinct event, censoring and visit times, at a few microseconds per cell on
+one thread. On times recorded to the day $M$ is bounded by the follow-up in days, so the cost
+grows linearly in $n$; on continuous times $M$ grows with $n$ and the cost is quadratic. No
+exact walk over fewer cells is known: the product-limit survival does not separate over the grid
+and the tilt puts the clever covariate in the exponent.
+
+A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
+only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
+for every memory budget and every `n_jobs`, which run the blocks on threads
+(`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
+than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
+of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the
+direction, the tilt's increment and the candidate) or keeps some of its blocks between passes and
+rebuilds the rest, replaying the accepted steps on each rebuilt block, and evaluates four trial
+steps per pass so that a rebuild serves more than one step.
+
+Before any learner the fit predicts two peaks, every node walked whole and every node streamed
+with no block kept (`longitudinal_memory`), and refuses when even the streamed peak exceeds
+`max_memory_bytes`. Otherwise it walks whole when that fits the budget, or the free memory where
+no budget is given, and keeps as many blocks as fit beside the streamed peak. The prediction
+counts every node's per-row inputs, the continuation fit's stacked design, the observed-history
+censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
+plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
+and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
+`test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
+peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and
+`test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept block. A learner's
+own working memory is not counted.
 
 ## Evidence
 

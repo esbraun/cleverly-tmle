@@ -219,6 +219,13 @@ CLUSTER_REFUSAL = Refusal(
     alternative="Fit LTMLE(survival_model='hazard') for a clustered panel.",
     roadmap="X51",
 )
+REPLICATES_REFUSAL = Refusal(
+    RefusalReason.IMPLEMENTATION_GAP,
+    "SurvivalCTMLE does not take a replicate-weight design (replicates=). The collaborative "
+    "search has no design-based variance, as it has no clustered one.",
+    alternative="Fit LTMLE(survival_model='hazard') on the same design.",
+    roadmap="X51",
+)
 SURVIVAL_MODEL_REFUSAL = Refusal(
     RefusalReason.API_REDIRECTION,
     "SurvivalCTMLE targets the event hazard, the per-horizon fluctuation (16) of the source, "
@@ -414,6 +421,8 @@ def survival_design_refusal(data: LongitudinalData, regimens: Any) -> Refusal | 
             return ARMS_REFUSAL
     if data.known_mechanisms is not None:
         return KNOWN_REFUSAL
+    if data.replicates is not None:
+        return REPLICATES_REFUSAL
     if data.cluster is not None:
         return CLUSTER_REFUSAL
     return None

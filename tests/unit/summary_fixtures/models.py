@@ -13,8 +13,10 @@ import warnings
 from dataclasses import replace
 from typing import Any
 
+from scipy.stats import chi2
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly._summary._estimates import without_roadmap
 from cleverly.datasets import make_binary_outcome, make_linear_ate
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.validation.nuisance import NUISANCE_CLASSIFIER_RATIO, NuisanceDiagnostics
@@ -22,7 +24,7 @@ from cleverly.validation.nuisance import NUISANCE_CLASSIFIER_RATIO, NuisanceDiag
 from . import Case
 from ._check_fidelity import read_models
 
-__all__ = ["FIXTURES"]
+__all__ = ["FIXTURES", "planted_weight_finding"]
 
 
 def _logistic() -> LogisticRegression:
@@ -107,8 +109,23 @@ def _with(check: NuisanceDiagnostics, name: str, **changes: Any) -> NuisanceDiag
     return replace(check, models=models)
 
 
+def planted_weight_finding(check: NuisanceDiagnostics) -> NuisanceDiagnostics:
+    """``check`` with its first tested inverse-weight member made a finding (X132).
+
+    The statistic is raised to 40 on the member's own degrees of freedom and the p-value is
+    the chi-square tail there, so every printed number stays the member's.
+    """
+    reading = check.weight_calibration
+    assert reading is not None
+    first = reading.tested[0]
+    planted = replace(first, statistic=40.0, p_value=float(chi2.sf(40.0, first.df)), finding=True)
+    tests = tuple(planted if test is first else test for test in reading.tests)
+    return replace(check, weight_calibration=replace(reading, tests=tests))
+
+
 def findings() -> NuisanceDiagnostics:
-    """A check with separation, a mean-only library and a planted calibration slope."""
+    """A check with separation, a mean-only library, a planted calibration slope and a planted
+    inverse-weight finding."""
     check = cross_fitted()
     propensity = check["propensity"]
     outcome = check["outcome"]
@@ -118,10 +135,12 @@ def findings() -> NuisanceDiagnostics:
         metrics={**propensity.metrics, "auc": 0.95},
         learner_weights={"mean": 0.9, "glm": 0.1},
     )
-    return _with(
-        check,
-        "outcome",
-        metrics={**outcome.metrics, "calibration_slope": 0.4, "calibration_slope_se": 0.05},
+    return planted_weight_finding(
+        _with(
+            check,
+            "outcome",
+            metrics={**outcome.metrics, "calibration_slope": 0.4, "calibration_slope_se": 0.05},
+        )
     )
 
 
@@ -182,7 +201,40 @@ def missing_parts() -> NuisanceDiagnostics:
 
 def none() -> NuisanceDiagnostics:
     """A check with no model, which a check built by hand can be."""
-    return replace(in_sample(), models=())
+    return replace(in_sample(), models=(), weight_calibration=None)
+
+
+@functools.cache
+def riesz_direct() -> NuisanceDiagnostics:
+    """A direct Riesz fit: an outcome model, no treatment model, and the representer rows."""
+    from tests.unit import _riesz_kinds
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _riesz_kinds.fit_direct_ate().diagnostics.nuisance_models()
+
+
+def riesz_flagged() -> NuisanceDiagnostics:
+    """The direct Riesz check with one stage's tail check flagged, as a heavy tail would."""
+    check = riesz_direct()
+    first, *rest = check.representers
+    return replace(check, representers=(replace(first, extreme=True), *rest))
+
+
+def read_riesz_models(check: NuisanceDiagnostics, text: str) -> None:
+    """The model tables as :func:`read_models` reads them, and the representer note's numbers."""
+    read_models(check, text)
+    largest = max(row.max_abs for row in check.representers)
+    share = min(row.ess_share for row in check.representers)
+    flat = " ".join(text.split())
+    assert f"its largest weight is {largest:.3g}" in flat, flat
+    assert f"effective sample share {share:.2f}" in flat, flat
+
+
+def _quoted_refusal(check: NuisanceDiagnostics) -> tuple[str, ...]:
+    """The refusal of the inverse-weight reading, which the full detail quotes as raised."""
+    reason = check.weight_calibration_omission
+    return () if reason is None else (without_roadmap(reason),)
 
 
 def _models(build: Any) -> Case:
@@ -202,4 +254,6 @@ FIXTURES = {
     "models_classifier_ratio": _models(classifier_ratio),
     "models_missing_parts": _models(missing_parts),
     "models_none": _models(none),
+    "models_riesz_direct": Case(riesz_direct, fidelity=read_riesz_models, quoted=_quoted_refusal),
+    "models_riesz_flagged": Case(riesz_flagged, fidelity=read_riesz_models, quoted=_quoted_refusal),
 }

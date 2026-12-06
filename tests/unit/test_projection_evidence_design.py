@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import conditional_projection as cp
 from tests.studies import point_reading, repeated_sizing
 from tests.studies import projection_evidence as study
@@ -171,7 +172,7 @@ def test_a_correct_band_passes_at_2400_and_the_pointwise_control_fails_there() -
     # The pointwise control passes when the 99% exact upper end of its coverage is below 0.95.
     proj_joint, _ = numbers()["proj_band"]
     counts = np.arange(study.BAND_R)
-    upper = stats.beta.ppf(0.995, counts + 1, study.BAND_R - counts)
+    upper = beta_quantile(0.995, counts + 1, study.BAND_R - counts)
     largest = int(counts[upper < 1.0 - margins.alpha].max())
     assert float(stats.binom.cdf(largest, study.BAND_R, proj_joint)) > 0.9999
 

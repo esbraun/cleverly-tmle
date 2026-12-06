@@ -67,7 +67,17 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import pairwise
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, NoReturn, TypeAlias
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Final,
+    Literal,
+    NamedTuple,
+    NoReturn,
+    TypeAlias,
+    cast,
+)
 
 import numpy as np
 from sklearn.base import clone
@@ -177,6 +187,7 @@ from ..inference.cluster_jackknife import (
     IPSI_JACKKNIFE_CONSTRUCTION,
     JACKKNIFE_TRUNCATION_REFUSAL,
     SDR_JACKKNIFE_CONSTRUCTION,
+    RefitRoute,
     jackknife_estimates,
     jackknife_fit,
     jackknife_fold_refusal,
@@ -214,6 +225,21 @@ from ..inference.multiplier import (
     simultaneous_bands,
 )
 from ..inference.policy import PolicyCovariance
+from ..inference.replicate import BOOTSTRAP_REFUSAL as REPLICATE_BOOTSTRAP_REFUSAL
+from ..inference.replicate import (
+    CROSS_FIT_REFIT_REFUSAL,
+    REFIT_LIMIT_REFUSAL,
+    REFIT_WITHOUT_REPLICATES_REFUSAL,
+    REPLICATE_VARIANCES,
+    baseline_refusal,
+    centring_message,
+    jackknife_beside_replicates,
+    refit_estimates,
+    refit_fit,
+    replicate_estimates,
+    uncentred_estimates,
+)
+from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WEIGHTED_REFUSAL
 from ..inference.results import (
     RatioKind,
     _named_draw,
@@ -270,6 +296,7 @@ from ..learners.crossfit import (
     SplitPlan,
     _fresh_seed,
     check_integrity,
+    psu_balanced_folds,
     random_partition,
 )
 from ..learners.glm import GLM
@@ -472,6 +499,9 @@ NO_ISOTONIC_REPEAT_BANDS = (
     "source gives the projection of the limits of a median band, so the fit reports pointwise "
     "intervals only."
 )
+
+#: The engines that read a replicate design (X2); the sequential baselines are redirected.
+_REPLICATE_ENGINES: Final[frozenset[str]] = frozenset({"tmle", "sdr", "ipsi"})
 
 #: The :class:`LTMLE` settings that :class:`SDR` refuses, through
 #: :func:`~cleverly.methods.sdr_no_fluctuation_refusal`.
@@ -3434,9 +3464,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     f"cif_regimen[{_index(regimen.label, cause, horizon, True)}]"
                     for cause in self.config.causes
                 ]
-                if self.n_repeats > 1:
+                if self.n_repeats > 1 or self.data.replicates is not None:
                     # The sum in every draw, combined by the median rule: the total of the
-                    # median incidences is not a median of anything.
+                    # median incidences is not a median of anything.  A replicate design's
+                    # total reads the replicate records, or the refit stack, through the
+                    # same derived-estimate route, never the PSU cluster variance (X2).
                     combined = self._linear(
                         dict.fromkeys(names, 1.0), name="incidence_total", scale="level"
                     )
@@ -3636,12 +3668,16 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ),
             )
         if not self.data.reports_curve:
+            # A riesz_tmle fit refuses a panel of outcome columns (R-X4), so it is not offered.
+            riesz = self.fitted_method == "riesz_tmle"
             raise CapabilityError(
                 f"this fit has one end-of-study outcome ({self.data.outcome_name!r}), so "
                 "its report is a number and not a curve.",
                 reason=RefusalReason.DIFFERENT_ESTIMAND,
                 alternative=(
-                    "Pass one outcome column per time point, outcome=[...], to estimate a "
+                    "result.to_frame() is the report for this fit."
+                    if riesz
+                    else "Pass one outcome column per time point, outcome=[...], to estimate a "
                     "cumulative risk at every horizon. result.to_frame() is the report for "
                     "this fit."
                 ),
@@ -4031,6 +4067,7 @@ def _run_recursion(
     parametric: bool = True,
     gformula: GFormulaSettings | None = None,
     node_bounds: dict[str | None, dict[int, NodeBound]] | None = None,
+    fold_first: bool = False,
     joint: Mapping[tuple[str, int], StitchedInitial] | None = None,
 ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
     """Run the backward recursion over every reported cell, and file the fits by key.
@@ -4104,6 +4141,9 @@ def _run_recursion(
         On a TMLE fit, the resolved bound of each bounded node, by cause (``None`` is the
         one cause of a fit without competing risks) and one-based node.  Only a TMLE fit
         reads it.
+    fold_first : bool
+        On a cross-fitted working-model fit, keep each fold's untargeted first-node values
+        (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`).
     joint : mapping or None
         On a ``joint_learner=`` fit, the stitched initial fit of each ``(regimen label,
         horizon)``, which the pooled fluctuation targets in place of the fold recursions.
@@ -4216,7 +4256,10 @@ def _run_recursion(
     # risk sets, which are questions about a regimen and are the same questions whether or
     # not a working model summarises it.
     msm_fits = tuple(
-        fit_regimens_msm(data, plans, mechanism, msm, cause=cause, **recursion) for cause in causes
+        fit_regimens_msm(
+            data, plans, mechanism, msm, cause=cause, keep_first=fold_first, **recursion
+        )
+        for cause in causes
     )
     return {
         _fit_key(fit.regimen.label, fit.cause, fit.horizon, data.reports_curve): _with_node_ratio(
@@ -5639,6 +5682,107 @@ def _parameter_status(
 _WARNED_NAMES = 10
 
 
+#: Relative size, against the curve's largest entry, below which an exactly centred curve's
+#: mean counts as zero: a sum of n floating-point terms (X2, plan-pr2 2.8).
+_EXACT_CENTRING: Final[float] = 1e-10
+
+
+def _longitudinal_centring_warning(result: LongitudinalResult) -> str | None:
+    r"""The fit warning of a longitudinal replicate fit whose stamped curve is not the estimate's.
+
+    The replicate operator reads each curve uncentred, so its mean :math:`t_0` must be the
+    score the targeting left. On an iterated-mean targeted fit the regimen curve is
+    :math:`w(\hat Q_1-\hat\psi)+w\sum_t H_t(Z_t-\hat Q^*_t)`, whose plug-in part averages
+    to zero, so :math:`t_0=\sum_t\bar\epsilon_t`, the sum of the node scores. Under the
+    shipped relative rule a converged node has :math:`|\bar\epsilon_t|\le\mathrm{tol}\,s_t`
+    with :math:`s_t` its score scale, on the targeting scale, so the regimen bound is the
+    outcome range times :math:`\sum_t\mathrm{tol}\,s_t`. A contrast or any other estimate
+    whose curve is an exact linear combination of the regimen curves takes the bound its
+    combination implies (:func:`~cleverly.inference.replicate.uncentred_estimates`).
+
+    Left unchecked: the refit route (``replicate_variance="refit"``, whose variance reads the
+    refitted estimates and no curve), a repeated fit, a declared stopping rule, a node that
+    did not converge, the hazard path, a fold-average plan (its curve sums per-fold
+    Hájek-centred terms), a population-target tuned cap (its tuning term has no node
+    threshold), and the coefficients of a regimen working model (``msm=``), which have no
+    regimen index to map them to their fits. A sequentially doubly
+    robust or incremental fit solves no fluctuation, and its curves are centred exactly by
+    construction, so each is checked against zero.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        A fit with ``replicates=``.
+
+    Returns
+    -------
+    str or None
+        The message naming each estimate over its bound.
+    """
+    if result.data.replicates is None or result.n_repeats != 1:
+        return None
+    if getattr(result.estimator, "replicate_variance", None) == "refit":
+        return None
+    if result.fitted_method in ("sdr", "ipsi"):
+        flagged = [
+            name
+            for name, estimate in result.estimates.items()
+            if estimate.influence_curve is not None
+            and np.all(np.isfinite(estimate.influence_curve))
+            and abs(float(np.mean(estimate.influence_curve)))
+            > _EXACT_CENTRING * max(float(np.max(np.abs(estimate.influence_curve))), 1e-300)
+        ]
+        return centring_message(flagged)
+    tol = getattr(result.estimator, "tol", None)
+    if tol is None:
+        return None
+    span = float(result.scaler.range)
+    index = result.parameter_index or {}
+    gradients: dict[str, Mapping[int, float]] = {}
+    thresholds: list[float] = []
+    for fit in result.repeats[0].fits.values():
+        steps = fit.steps
+        if (
+            fit.hazard is not None
+            or fit.tuning_term is not None
+            or not steps
+            or any(
+                step.fluctuation is None
+                or step.fold_epsilon
+                or not step.fluctuation.converged
+                or step.fluctuation.stopping != "relative"
+                or step.fluctuation.score_scale is None
+                for step in steps
+            )
+        ):
+            continue
+        # The reported estimate of this regimen, horizon and cause: its curve is the
+        # regimen curve on the outcome's scale, so its mean is that curve's t0.
+        names = [
+            name
+            for name, (label, cause, horizon) in index.items()
+            if label == fit.regimen.label and cause == fit.cause and horizon == fit.horizon
+        ]
+        if len(names) != 1:
+            continue
+        bound = span * sum(
+            float(tol) * float(np.sum(np.asarray(step.fluctuation.score_scale, dtype=float)))
+            for step in steps
+            if step.fluctuation is not None and step.fluctuation.score_scale is not None
+        )
+        gradients[names[0]] = {len(thresholds): 1.0}
+        thresholds.append(bound)
+    if not gradients:
+        return None
+    curves = {
+        name: estimate.influence_curve
+        for name, estimate in result.estimates.items()
+        if estimate.influence_curve is not None
+    }
+    flagged = list(uncentred_estimates(curves, gradients, np.asarray(thresholds, dtype=float)))
+    return centring_message(flagged)
+
+
 def _warn_parameter_statuses(
     estimates: Mapping[str, ParameterEstimate], boundary_reach: str | None = None
 ) -> None:
@@ -5892,6 +6036,10 @@ class _SequentialEstimator:
     #: The variance of a clustered fit, ``"influence_curve"`` or ``"jackknife"``. Only
     #: :class:`LTMLE` takes it.
     cluster_variance: str = "influence_curve"
+    #: The variance of a fit on data with a replicate design, ``"linearized"`` or ``"refit"``
+    #: (:mod:`cleverly.inference.replicate`). :class:`LTMLE`, :class:`SDR` and :class:`IPSI`
+    #: take it; only :class:`LTMLE` takes ``"refit"``.
+    replicate_variance: str = "linearized"
     #: The memory budget of the J2d guard and the traced-memory limit of a multi-node hazard
     #: path fit, ``None`` for the memory available and the fixed limit.  :class:`LTMLE`,
     #: :class:`SDR` and :class:`IPSI` take it.
@@ -5928,6 +6076,10 @@ class _SequentialEstimator:
     _frozen_folds: tuple[Folds, ...] | None = None
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
     _frozen_seeds: tuple[int, ...] | None = None
+    #: Whether a cross-fitted working-model fit keeps each fold's untargeted first-node
+    #: values (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`), which
+    #: :class:`~cleverly.longitudinal.BlipProjection` regresses further back.
+    _fold_first: bool = False
 
     def __init__(
         self,
@@ -6096,9 +6248,17 @@ class _SequentialEstimator:
                 f"cluster_variance must be one of {list(CLUSTER_VARIANCES)}; got "
                 f"{self.cluster_variance!r}"
             )
+        if self.replicate_variance not in REPLICATE_VARIANCES:
+            raise ValueError(
+                f"replicate_variance must be one of {list(REPLICATE_VARIANCES)}; got "
+                f"{self.replicate_variance!r}"
+            )
         # Before the policy-weighted refusals: two variances for one interval is the first
-        # thing wrong with that request.
-        refusal = self._jackknife_configuration_refusal()
+        # thing wrong with that request. The replicate rows own the settings a refit route
+        # shares with them, so they run first (X2, plan 1.1 "Order").
+        refusal = self._replicate_configuration_refusal() or self._jackknife_configuration_refusal(
+            self._refit_route()
+        )
         if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
         self._validate_variance()
@@ -6112,25 +6272,86 @@ class _SequentialEstimator:
                 "result.contrast()."
             )
 
-    def _jackknife_configuration_refusal(self) -> Refusal | None:
-        """The R5 refusal ``cluster_variance="jackknife"`` meets in the configuration alone.
+    def _refit_route(self) -> RefitRoute | None:
+        """The refit variance this configuration asks for, which the route checks speak for.
+
+        ``"jackknife"`` under ``cluster_variance="jackknife"``, ``"refit"`` under
+        ``replicate_variance="refit"``, and ``None`` otherwise.
+        """
+        if self.cluster_variance == "jackknife":
+            return "jackknife"
+        if self.replicate_variance == "refit":
+            return "refit"
+        return None
+
+    def _replicate_configuration_refusal(self, replicates: bool = False) -> Refusal | None:
+        """The refusals a replicate design or its refit meets at construction, before the route.
+
+        A second refit variance, ``n_bootstrap``, ``variance="policy_weighted"``, a refit on
+        an engine other than LTMLE, and a cross-fitted refit each own a row of the replicate
+        refusal table, checked in that order before the route checks, so the route's own
+        two-variance check is not reached under ``"refit"``. With ``replicates`` (the
+        preflight, on data with a replicate design) the linearized route meets the same rows,
+        except the two refit rows.
+
+        Parameters
+        ----------
+        replicates : bool, default=False
+            Whether the data declare a replicate design; at construction they are unknown.
 
         Returns
         -------
         Refusal or None
-            The refusal, or ``None`` under the default variance and for a configuration the
-            jackknife covers.
+            The refusal, or ``None``.
         """
-        if self.cluster_variance != "jackknife":
+        refit = self.replicate_variance == "refit"
+        if not (refit or replicates):
+            return None
+        if self.cluster_variance == "jackknife":
+            return jackknife_beside_replicates()
+        if self.n_bootstrap:
+            return REPLICATE_BOOTSTRAP_REFUSAL
+        if self.variance == "policy_weighted":
+            return REPLICATE_POLICY_WEIGHTED_REFUSAL
+        if refit and getattr(self, "_support_engine", (self._estimator,))[0] != "tmle":
+            # The engine refusal does not depend on any setting, so it comes before the
+            # cross-fit row: setting n_folds=1 would only meet it next.
+            return self._jackknife_configuration_refusal("refit")
+        if refit and self.n_folds > 1:
+            return CROSS_FIT_REFIT_REFUSAL
+        return None
+
+    def _jackknife_configuration_refusal(self, route: RefitRoute | None) -> Refusal | None:
+        """The R5 refusal a refit variance meets in the configuration alone.
+
+        Both routes read the same construction checks, each text naming its own keyword. The
+        jackknife route also reads its two-variance check; under ``"refit"`` the replicate
+        rows (:meth:`_replicate_configuration_refusal`) own those settings.
+
+        Parameters
+        ----------
+        route : {"jackknife", "refit"} or None
+            The refit variance asked for (:meth:`_refit_route`).
+
+        Returns
+        -------
+        Refusal or None
+            The refusal, or ``None`` without a refit variance and for a configuration the
+            refit covers.
+        """
+        if route is None:
             return None
         engine = getattr(self, "_support_engine", (self._estimator,))[0]
         if engine != "tmle":
             names = {"sdr": SDR_JACKKNIFE_CONSTRUCTION, "ipsi": IPSI_JACKKNIFE_CONSTRUCTION}
-            return jackknife_learner_refusal(names.get(engine, f"the {engine} construction"))
+            return jackknife_learner_refusal(names.get(engine, f"the {engine} construction"), route)
         if self.repeats != 1:
             return jackknife_learner_refusal(
-                "a repeated split, whose median over splits no leave-one-out refit reproduces"
+                "a repeated split, whose median over splits no leave-one-out refit reproduces",
+                route,
             )
+        if route == "refit":
+            return None
         if self.variance != "influence_curve" or self.n_bootstrap:
             other = "n_bootstrap" if self.n_bootstrap else f"variance={self.variance!r}"
             return Refusal(
@@ -6144,8 +6365,10 @@ class _SequentialEstimator:
             )
         return None
 
-    def _jackknife_data_refusal(self, data: LongitudinalData, learned: object) -> Refusal | None:
-        """The R5 refusal ``cluster_variance="jackknife"`` meets on ``data``, before any learner.
+    def _jackknife_data_refusal(
+        self, data: LongitudinalData, learned: object, route: RefitRoute | None = None
+    ) -> Refusal | None:
+        """The R5 refusal a refit variance meets on ``data``, before any learner.
 
         Parameters
         ----------
@@ -6153,35 +6376,42 @@ class _SequentialEstimator:
             The prepared data.
         learned : object
             The learned regimen, or ``None``.
+        route : {"jackknife", "refit"} or None, default=None
+            The refit variance asked for (:meth:`_refit_route`).
 
         Returns
         -------
         Refusal or None
-            The refusal, or ``None`` when the jackknife covers the fit.
+            The refusal, or ``None`` when the refit covers the fit.
         """
-        if self.cluster_variance != "jackknife":
+        if route is None:
             return None
-        if data.cluster is None:
+        if route == "jackknife" and data.cluster is None:
             return Refusal(
                 RefusalReason.INVALID_DECLARATION,
                 "cluster_variance='jackknife' leaves out one cluster at a time, and the data "
                 "declare no clusters.",
                 alternative="Pass id= to the fit, or use the default cluster variance.",
             )
+        if route == "refit" and data.replicates is None:
+            return REFIT_WITHOUT_REPLICATES_REFUSAL
         if self.joint_learner is not None:
-            return replace(
-                jackknife_learner_refusal("the Deep LTMLE joint learner's network"),
-                alternative=(
-                    "Use the default cluster variance (cluster_variance='influence_curve')."
-                ),
-            )
+            refusal = jackknife_learner_refusal("the Deep LTMLE joint learner's network", route)
+            if route == "jackknife":
+                return replace(
+                    refusal,
+                    alternative=(
+                        "Use the default cluster variance (cluster_variance='influence_curve')."
+                    ),
+                )
+            return refusal
         if learned is not None:
             return jackknife_learner_refusal(
-                "a learned regimen, which every refit would learn again"
+                "a learned regimen, which every refit would learn again", route
             )
         if data.has_continuous_node:
             return jackknife_learner_refusal(
-                "a continuous treatment node, whose density-ratio nuisance is not a GLM"
+                "a continuous treatment node, whose density-ratio nuisance is not a GLM", route
             )
         known = set(_known_factors(data))
         decisions = [
@@ -6190,6 +6420,10 @@ class _SequentialEstimator:
             if not data.is_held_node(time)
         ]
         roles: list[tuple[str, Any]] = [("outcome", self.outcome_learner)]
+        pseudo = getattr(self, "pseudo_learner", None)
+        if pseudo is not None:
+            # Every node before the horizon fits the pseudo learner (_pseudo_learner).
+            roles.append(("pseudo-outcome", pseudo))
         if any(name not in known for name in decisions):
             roles.append(("treatment", self.treatment_learner))
         if data.censoring_names and any(name not in known for name in data.censoring_names):
@@ -6199,8 +6433,130 @@ class _SequentialEstimator:
         for role, learner in roles:
             if not jackknife_learner(learner):
                 name = "the default library" if learner is None else type(learner).__name__
-                return jackknife_learner_refusal(f"the {role} learner {name}")
+                return jackknife_learner_refusal(f"the {role} learner {name}", route)
         return None
+
+    def _replicate_refit(
+        self,
+        data: LongitudinalData,
+        estimates: dict[str, ParameterEstimate],
+        draw: tuple[Folds, int | None],
+        classification: Classification | None,
+        fits: Mapping[str, RegimenFit] | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """The estimates with the refitted replicate variance (``replicate_variance="refit"``).
+
+        Refits the whole estimator once per replicate weight column, on every unit under that
+        column's weights (:meth:`LongitudinalData.with_replicate_weights
+        <cleverly.longitudinal.LongitudinalData.with_replicate_weights>`), on the full fit's
+        split and seed. A refit that raises is recorded with its error, never ignored, and a
+        :class:`~cleverly.exceptions.DataWarning` names the columns whose refit failed. No
+        replicate is dropped, and no df floor applies: the longitudinal jackknife ships, and
+        only the point TMLE's measured family refusal sets one (X2, plan 1.1).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared data of the full fit, with ``replicates``.
+        estimates : dict of str to ParameterEstimate
+            The full fit's estimates.
+        draw : tuple of Folds and int or None
+            The full fit's split and seed.
+        classification : Classification or None
+            The fit's support classification.
+        fits : Mapping of str to RegimenFit or None, default=None
+            The full fit's regimen fits, whose node followers each refit must weight.
+
+        Returns
+        -------
+        dict of str to ParameterEstimate
+            :func:`~cleverly.inference.replicate.refit_estimates` of the refits.
+        """
+        rw = data.replicates
+        assert rw is not None
+        folds, seed = draw
+        refitter = copy.copy(self)
+        refitter.keep_learners = False
+        refitter.replicate_variance = "linearized"
+        refitter.simultaneous = False
+        refitter.n_jobs = 1
+
+        # Each node's followers in the full fit.  A replicate that gives none of them weight
+        # leaves that node's regression with no data under the regimen, and the GLM would
+        # extrapolate to the regimen arm and return a finite value: that refit fails instead.
+        followers = [
+            (label, step.time, step.trained_on)
+            for label, fit in (fits or {}).items()
+            for step in fit.steps
+        ]
+
+        def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+            mass = rw.multipliers[:, r] * data.weights
+            for label, time, rows in followers:
+                if rows.any() and not np.any(mass[rows] > 0):
+                    return r, None, f"no follower of {label!r} has replicate weight at node {time}"
+            try:
+                with _suppressed(), not_kept("replicate refit"):
+                    result = refitter.refit(
+                        data.with_replicate_weights(r),
+                        frozen_folds=(folds,),
+                        frozen_seeds=(seed,),
+                    )
+            except KeepingError:
+                raise  # a defect in cleverly, never a failed refit
+            except Exception as error:  # recorded on the estimate, never ignored
+                return r, None, f"{type(error).__name__}: {str(error)[:80]}"
+            return r, dict(result.estimates), ""
+
+        refits = map_parallel(one, list(range(rw.n_replicates)), n_jobs=self.n_jobs)
+        out = refit_estimates(
+            estimates,
+            refits,
+            rw,
+            support_of=lambda status, df: _support_of(
+                classification, cast(InferenceStatus, status), df
+            ),
+            floor=None,
+        )
+        failed = sorted(
+            {
+                code
+                for item in out.values()
+                if item.replicate is not None
+                for code in item.replicate.failed_replicates
+            }
+        )
+        if failed:
+            _warn(
+                "replicate_variance='refit': the refit under replicate column(s) "
+                f"{[rw.columns[code] for code in failed]} raised or withheld an estimate, so the "
+                "estimates that read it withhold their interval (status "
+                "'replicate_refit_plugin'). result[name].replicate.failures says what happened.",
+                DataWarning,
+                stacklevel=3,
+            )
+        return out
+
+    def _replicate_data_refusal(self, data: LongitudinalData) -> Refusal | None:
+        """The refusals a replicate design meets on ``data``, before any learner.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared data.
+
+        Returns
+        -------
+        Refusal or None
+            The redirection of a sequential baseline, which is no TMLE estimator, or a
+            replicate row of :meth:`_replicate_configuration_refusal`; ``None`` without a
+            replicate design.
+        """
+        if data.replicates is None:
+            return None
+        if self._estimator not in _REPLICATE_ENGINES:
+            return baseline_refusal(type(self).__name__)
+        return self._replicate_configuration_refusal(replicates=True)
 
     def _jackknife(
         self,
@@ -6514,6 +6870,36 @@ class _SequentialEstimator:
         if self.joint_learner is not None:
             refuse_joint_plans(plans)
 
+    def _recursion(
+        self,
+        data: LongitudinalData,
+        plans: Sequence[Plan],
+        mechanism: Mechanism,
+        **settings: Any,
+    ) -> tuple[dict[str, RegimenFit], tuple[MSMRegimenFit, ...]]:
+        """One draw's backward recursion over every reported cell: :func:`_run_recursion`.
+
+        The Riesz engine's longitudinal adapter replaces it with its own targeting of the same
+        untargeted recursion (:mod:`cleverly.riesz.longitudinal`).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        plans : sequence of Plan
+            The resolved plans.
+        mechanism : Mechanism
+            The draw's fitted mechanism.
+        **settings : Any
+            The keyword arguments of :func:`_run_recursion`.
+
+        Returns
+        -------
+        tuple of dict and tuple
+            The fits by key, and the working-model fits.
+        """
+        return _run_recursion(data, plans, mechanism, **settings)
+
     def _fit_mechanism(
         self,
         data: LongitudinalData,
@@ -6595,6 +6981,30 @@ class _SequentialEstimator:
             ``True`` here.
         """
         return True
+
+    def _fits_pseudo_regression(self, data: LongitudinalData) -> bool:
+        """Whether a fit of ``data`` regresses a pseudo-outcome before the horizon.
+
+        The predicate :func:`~cleverly.longitudinal.hazard.refuse_hazard_design` reads (H6): a
+        ``survival_model="hazard"`` fit of a design without covariates measured after baseline
+        regresses only the event indicator at each node, so it fits no pseudo regression and
+        refuses an explicit ``pseudo_learner``. Every other fit regresses one.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        bool
+            Whether the pseudo learner is fitted.
+        """
+        if getattr(self, "survival_model", None) != "hazard":
+            return True
+        from .hazard_backward import later_covariates
+
+        return bool(later_covariates(data))
 
     def _pseudo_learner(self, seed: int | None) -> Learner:
         """The learner of every node before the horizon, resolved at ``seed``."""
@@ -7062,6 +7472,25 @@ class _SequentialEstimator:
             node_bounds=declared_bounds,
             variance=self.variance,
         )
+        rw = prepared.replicates
+        if rw is not None and self.replicate_variance == "linearized":
+            # Each draw's estimates read the replicate variance before the median, so the
+            # median over splits reads each split's own, and the band reads the stamped
+            # curves (X2).
+            def stamp(items: Mapping[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
+                return replicate_estimates(
+                    items,
+                    rw,
+                    support_of=lambda status, df: _support_of(
+                        classification, cast(InferenceStatus, status), df
+                    ),
+                )
+
+            repeats = tuple(
+                replace(repeat, estimates=stamp(repeat.estimates)) for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = stamp(unprojected)
         # Each parameter takes the precedent of its draws' statuses before the median, so
         # a parameter that withholds inference in any draw withholds it in the report.  The
         # stored draws keep their own statuses.
@@ -7070,6 +7499,12 @@ class _SequentialEstimator:
             if not repeated
             else median_estimates(with_precedent_status([r.estimates for r in repeats]))
         )
+        if rw is not None and self.replicate_variance == "refit":
+            estimates = self._replicate_refit(
+                prepared, dict(estimates), draws[0], classification, repeats[0].fits
+            )
+        # After the replicate variance, so no warning reads a status the PSU groups gave the
+        # cluster rule (X2).
         _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
@@ -7085,6 +7520,15 @@ class _SequentialEstimator:
             if any(estimate.jackknife is not None for estimate in estimates.values()):
                 # The multiplier draws read the influence curves, which do not carry the
                 # jackknife variance, so no band matches the pointwise intervals.
+                bands = None
+            elif (
+                moves
+                and unprojected is not None
+                and rw is not None
+                and (self.replicate_variance == "refit")
+            ):
+                # The refit covariance holds the reported (projected) levels only, so no
+                # band is built at the unprojected ones (X2).
                 bands = None
             elif repeated and self.isotonic:
                 # Each draw projects its levels, and the median of non-decreasing curves is
@@ -7117,6 +7561,9 @@ class _SequentialEstimator:
             repeats=repeats,
             estimator=self._refit_template(),
         )
+        centring = _longitudinal_centring_warning(result)
+        if centring is not None:
+            _warn(centring, UserWarning, stacklevel=3)
         first = outcomes[0]
         if (
             not repeated
@@ -7320,7 +7767,9 @@ class _SequentialEstimator:
                 )
         if self.ratio == "classifier" and not preview:
             self._warn_dose_clusters(prepared)
-        refusal = self._jackknife_data_refusal(prepared, learned)
+        refusal = self._replicate_data_refusal(prepared) or self._jackknife_data_refusal(
+            prepared, learned, self._refit_route()
+        )
         if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
         if learned is not None:
@@ -7924,11 +8373,59 @@ class _SequentialEstimator:
             )
         if self.n_bootstrap:
             self._plan_bootstrap(state, plans, unresolved, builder)
+        if self.replicate_variance == "refit" and prepared.replicates is not None:
+            self._plan_replicate_refit(state, plans, unresolved, builder)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
             builder.note(_memory_guard.preview_note(state.memory))
         return builder.build(fold_state)
+
+    def _plan_replicate_refit(
+        self,
+        state: _Preflight,
+        plans: tuple[Any, ...],
+        unresolved: tuple[Any, ...],
+        builder: PlanBuilder,
+    ) -> None:
+        """The fits of :meth:`_replicate_refit`, one refit per replicate column, as an upper bound.
+
+        Each refit fits the first draw again on every unit under one column's weights, on the
+        full fit's split and seed. It is counted at the full fit's outer folds, the learners'
+        nominal inner folds and no constant-fold skip, and its minimum is zero because a refit
+        whose node has no follower under the column's weights fails before any learner (X2).
+        """
+        prepared = state.prepared
+        rw = prepared.replicates
+        assert rw is not None
+        refits = int(rw.n_replicates)
+        folds = state.draws[0][0]
+        learners = self._plan_learners(prepared, self.random_state)
+        nominal = FitCounter(
+            weights=prepared.weights, groups=prepared.cluster, seed_fixed=False, nominal=True
+        )
+        self._plan_draw(
+            state,
+            plans,
+            unresolved,
+            folds,
+            learners,
+            nominal,
+            builder,
+            replicates=refits,
+            label="replicate-weight refit",
+        )
+        if state.tuned_folds is not None:
+            per = 0 if folds.is_single else folds.n_folds
+            count = plan_tuned_fits(state.regimens, prepared, folds, nominal_folds=per)
+            builder.add(
+                "tuner",
+                "tuned cap fitted on every row at risk and per fold, per replicate-weight refit",
+                _tuner_label(state.regimens),
+                count.scaled(refits),
+                upper="replicate-weight refits are counted at their nominal folds",
+                min_fits=0,
+            )
 
     def _plan_jackknife(
         self,
@@ -8809,7 +9306,7 @@ class _SequentialEstimator:
                 }
                 msm_fits = ()
             else:
-                fits, msm_fits = _run_recursion(
+                fits, msm_fits = self._recursion(
                     prepared,
                     plans,
                     mechanism,
@@ -8827,6 +9324,7 @@ class _SequentialEstimator:
                     normalization=self._normalization(),
                     parametric=parametric,
                     gformula=self._gformula_settings(prepared),
+                    fold_first=self._fold_first,
                     joint=None if joint is None else joint.stitched,
                 )
         parametric = self._simulated_parametric(parametric, fits)
@@ -10195,9 +10693,11 @@ class _SequentialEstimator:
         """One unstratified draw of the outer split at ``seed``, or the in-sample single fold.
 
         The split reads ``n``, the seed and, with ``id=``, the cluster labels, and nothing
-        else.  With ``id=`` the draw is grouped: every cluster lands whole in one fold, so a
-        validation fold shares no cluster with its training complement.  It used to be stratified on
-        the first treatment node, which made the assignment a function of the treatment
+        else.  On a replicate design with design strata, whole PSU groups are dealt within
+        strata (:func:`~cleverly.learners.crossfit.psu_balanced_folds`).  With ``id=`` the draw
+        is grouped: every cluster lands whole in one fold, so a validation fold shares no
+        cluster with its training complement.  It used to be stratified on the first
+        treatment node, which made the assignment a function of the treatment
         the fit then conditions on; what that stratification bought -- every training
         complement carrying every first-node arm -- is now *checked* on the realized draw
         by :func:`~cleverly.longitudinal.sequential.preflight_mechanism_support`, before
@@ -10205,6 +10705,18 @@ class _SequentialEstimator:
         """
         if self.n_folds <= 1:
             return Folds.single(data.n)
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            # Whole PSU groups dealt within design strata, V = min(n_folds, min_h n_h), which
+            # meets Karim's (C2) balance (X2), as on the point fit.
+            assert data.cluster is not None
+            return psu_balanced_folds(
+                data.cluster,
+                rw.strata,
+                self.n_folds,
+                _fresh_seed() if seed is None else int(seed),
+                positive=rw.positive,
+            )
         return random_partition(
             data.n,
             self.n_folds,
@@ -10525,6 +11037,16 @@ class LTMLE(_SequentialEstimator):
         :class:`~cleverly.exceptions.CapabilityError` before any learner. The fit costs one
         refit per cluster and builds no simultaneous band. The option is experimental until
         its validation study is registered.
+    replicate_variance : {"linearized", "refit"}, default="linearized"
+        The variance on data with a replicate design (``replicates=`` on the container,
+        :mod:`cleverly.data.replicates`). ``"linearized"`` replicates each estimate's influence
+        curve under every replicate weight column and reads it with a Student t reference on
+        the design df (:mod:`cleverly.inference.replicate`). ``"refit"`` refits the whole
+        estimator once per column and reads the replicate variance of the refits; it needs
+        ``n_folds=1``, GLM nuisances or a declared mechanism, ``repeats=1``, the default
+        ``variance``, no bootstrap, no learned regimen and no continuous node, and anything
+        else raises :class:`~cleverly.exceptions.CapabilityError` before any learner. Data
+        without replicates read neither.
     max_memory_bytes : int or None
         The memory budget, in bytes, that two guards read before any learner.  The memory
         guard of ``LTMLE``, ``SDR`` and ``IPSI`` predicts the peak of the whole call from the
@@ -10622,6 +11144,7 @@ class LTMLE(_SequentialEstimator):
         node_bounds: Mapping[Any, Any] | None = None,
         variance: str = "influence_curve",
         cluster_variance: str = "influence_curve",
+        replicate_variance: str = "linearized",
         max_memory_bytes: int | None = None,
         restricted_horizons: Sequence[float] = (),
         **refused: Any,
@@ -10637,6 +11160,7 @@ class LTMLE(_SequentialEstimator):
         self.joint_initial = joint_initial
         self.node_bounds = node_bounds
         self.cluster_variance = cluster_variance
+        self.replicate_variance = replicate_variance
         self.alpha = alpha
         self.max_iter = max_iter
         self.tol = tol
@@ -10858,6 +11382,11 @@ class SDR(_SequentialEstimator):
         Restriction times :math:`\tau`, as for :class:`LTMLE`.  Each adds every regimen's
         restricted means and their differences, read from the SDR risks at the grid times
         below :math:`\tau`, which by linearity is the SDR estimate of the restricted mean.
+    replicate_variance : {"linearized", "refit"}, default="linearized"
+        The variance on data with a replicate design (:mod:`cleverly.data.replicates`).
+        ``"linearized"`` replicates each estimate's influence curve under every replicate
+        weight column (:mod:`cleverly.inference.replicate`). ``"refit"`` is refused: the
+        recursion has no stacked estimating equations to refit.
     **refused : Any
         ``alpha``, ``max_iter``, ``tol``, ``stopping``, ``step_bound``, ``step_search`` and
         ``iterate``, which raise :class:`MethodConfigurationError` because the estimator fits no
@@ -10934,8 +11463,10 @@ class SDR(_SequentialEstimator):
         variance: str = "influence_curve",
         max_memory_bytes: int | None = None,
         restricted_horizons: Sequence[float] = (),
+        replicate_variance: str = "linearized",
         **refused: Any,
     ) -> None:
+        self.replicate_variance = replicate_variance
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
         if "joint_learner" in refused or "joint_initial" in refused:
@@ -11165,6 +11696,11 @@ class IPSI(_SequentialEstimator):
         mechanism.
     max_memory_bytes : int or None
         The budget of the memory guard, as for :class:`SDR`.
+    replicate_variance : {"linearized", "refit"}, default="linearized"
+        The variance on data with a replicate design (:mod:`cleverly.data.replicates`).
+        ``"linearized"`` replicates each estimate's influence curve under every replicate
+        weight column (:mod:`cleverly.inference.replicate`). ``"refit"`` is refused: the
+        recursion has no stacked estimating equations to refit.
     **refused : Any
         ``alpha``, ``max_iter``, ``tol``, ``stopping``, ``step_bound``, ``step_search``,
         ``iterate``, ``targeting`` and ``fluctuation``, which raise
@@ -11242,8 +11778,10 @@ class IPSI(_SequentialEstimator):
         repeats: int = 1,
         variance: str = "influence_curve",
         max_memory_bytes: int | None = None,
+        replicate_variance: str = "linearized",
         **refused: Any,
     ) -> None:
+        self.replicate_variance = replicate_variance
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         if variance == "policy_weighted":
             raise CapabilityError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
@@ -12866,6 +13404,12 @@ def _refit_bound(
         raise RuntimeError(
             f"longitudinal replay at bounds {bounds} omitted reported parameters {missing}"
         )
+    if result.data.replicates is not None:
+        # Each re-targeted point reads the linearized replicate variance of its own curve, as
+        # the fit's estimates do (X2); the refit route refuses the curve before any replay.
+        replayed = replicate_estimates(
+            {name: replayed[name] for name in result.estimates}, result.data.replicates
+        )
     return _BoundReplay(
         estimates={
             name: _with_support_of(replayed[name], result.estimates[name])
@@ -13058,8 +13602,13 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
         The refusal of a collaborative (``SurvivalCTMLE``) or drift-corrected
         (``SurvivalDRTMLE``) fit, whose replay would rerun a step no study measures, or of
         a g-computation or g-formula fit, which reads no treatment mechanism. ``None``
-        when the method admits a curve.
+        when the method admits a curve. A ``riesz_tmle`` fit carries the Riesz record
+        (plan 6.2): its replay would rerun the shipped recursion, not its own targeting.
     """
+    if getattr(result, "fitted_method", None) == "riesz_tmle":
+        from ..riesz.assessment import truncation_refusal
+
+        return truncation_refusal(result)
     if getattr(result, "selection", None) is not None:
         from .collaborative import TRUNCATION_REFUSAL
 
@@ -13071,6 +13620,9 @@ def longitudinal_truncation_refusal(result: Any) -> Refusal | None:
     estimator = getattr(result.config, "estimator", None)
     if jackknife_fit(result):
         return JACKKNIFE_TRUNCATION_REFUSAL
+    if refit_fit(result):
+        # The refitted replicate variance holds the fitted bounds only (X2, F28).
+        return REFIT_LIMIT_REFUSAL
     if estimator == "gcomp":
         return GCOMP_TRUNCATION_REFUSAL
     if estimator == "parametric_gformula":

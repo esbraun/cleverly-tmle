@@ -32,7 +32,7 @@ conservative for the finite-population parameter (Rao 1994, p. 36). `fpc=` is re
 | what it computes | each replicate column applied to each row's contribution $\mathrm{IC}_i$ to the estimate, $t_r=\frac1n\sum_im_{ri}\mathrm{IC}_i$ with $m_{ri}=w_{ri}/w_i$ | the whole in-sample `TMLE` refitted once per column on the weights $m_rw$, under the same seed |
 | what it reads | the estimate's influence curve, built from the fitted nuisances | the stacked estimating equations of the nuisance GLMs, the targeting steps and the plug-in means |
 | fits | one | $R+1$ |
-| reaches | every TMLE-family target, contrast, band and sensitivity reader that reads the influence curve | in-sample `TMLE` with GLM learners or a declared mechanism, at a design df of at least `REPLICATE_DF_FLOOR` (15) |
+| reaches | every TMLE-family target, contrast, band and sensitivity reader that reads the influence curve, on point treatments and on `LTMLE`, `SDR` and `IPSI` | in-sample `TMLE` with GLM learners or a declared mechanism, at a design df of at least `REPLICATE_DF_FLOOR` (15); in-sample `LTMLE` with parametric roles, with no df floor ([longitudinal fits](#longitudinal-and-survival-fits)) |
 
 For a linear statistic and a mean-zero curve, BRR with a fully balanced Hadamard, Fay at any
 $\rho$ and JKn give exactly the with-replacement stratified variance over PSU totals, and JK1
@@ -82,12 +82,56 @@ smallest stratum's groups, or spread a stratum's groups unevenly. Whole-PSU fold
 held-out PSU independent of the nuisances fitted without it, so the interval ships, but
 `cleverly._support.unbalanced_psu_folds` marks the fit and its rows read experimental.
 
+## Longitudinal and survival fits
+
+`LongitudinalData.from_frame`, `from_long_panel` and `from_time_to_event` take `replicates=`, as
+do the `LongitudinalTreatment`, `LongPanel` and binned `TimeToEvent` designs. Every replicate
+column must be constant within a unit, since the unit is the sampled row. The PSU groups become
+the fit's clusters for its folds and its support key, never for its variance.
+
+`LTMLE`, `SDR` and `IPSI` read the linearized variance from their own stored curves: regimen
+means, contrasts, ratios, restricted means, working-model coefficients, competing-risk totals,
+the hazard path and separable effects. A repeated fit stamps each draw's estimates before the
+median, so the median over splits reads each split's own replicate variance. The refit reaches
+in-sample `LTMLE` whose every role is a parametric model. Each refit fits the first draw again on
+every unit under one column's weights, on the full fit's split and seed. A refit whose node has
+no follower under the column's weights fails before any learner, since the GLM would otherwise
+extrapolate to the regimen arm. A failed refit withholds the interval of each estimate that reads
+it and is never dropped. `planned_fits()` and the memory guard count one refit per column.
+
+No df floor applies to the longitudinal refit. The point-TMLE floor rests on the point
+jackknife's measured shortfall, and [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
+found the in-sample LTMLE delete-one-cluster jackknife non-inferior to the influence-curve
+interval at 4 to 19 clusters, on one node and by deletion.
+
+An iterated-mean targeted curve has mean $t_0=\sum_t\bar\epsilon_t$, the sum of the node scores
+the targeting left, which the replicate operator reads uncentred. A converged node under the
+relative stopping rule bounds $|\bar\epsilon_t|$ by `tol` times its score scale, so each
+regimen's $|t_0|$ is bounded by the outcome range times $\sum_t\mathrm{tol}\,s_t$, and an estimate
+whose curve is a linear combination of regimen curves takes the bound of that combination. A
+linearized fit over its bound warns. `SDR` and `IPSI` curves are centred by construction and are
+checked against zero. The refit route, a repeated fit, the hazard path, a fold-average plan, a
+population-target tuned cap, a declared stopping rule and working-model coefficients are not
+checked.
+
+A replicate fit takes a Student t reference on the design df whatever its PSU count, so it builds
+no simultaneous band, as for any t reference. An isotonic survival curve projects its levels as
+usual, and the band it would build at the unprojected levels reads the same records.
+
+The sequential baselines (`SequentialGComputation`, `SequentialIPW`, `ParametricGFormula` and
+`StructuralNestedMean`) are not TMLE estimators, so a replicate design redirects
+them to `LTMLE`, `SDR` or `IPSI` (`api_redirection`). `SurvivalDRTMLE` (X62), `SurvivalCTMLE`
+(X51), learned regimens (X11), the `SDR` and `IPSI` refit and a cross-fitted refit refuse with
+their own rows in [scope and refusals](scope-and-refusals.md).
+
 ## What each interval rests on
 
 | claim | basis | kind |
 | --- | --- | --- |
 | linearized: the point TMLE ATE, cross-fitted by whole PSUs balanced within strata, with uncalibrated BRR, Fay, JK1 or JKn weights | the linear identity makes the replicate variance equal Karim's eq. (3); Karim (2026), Theorems 1 and 2 under (C1) to (C4) | first-hand theorem, with an exact identity |
 | linearized: the same, in sample, with fixed-dimensional parametric nuisances | Karim (2026), Section 4, "Scope" | first-hand |
+| linearized: `LTMLE`, `SDR` and `IPSI` targets and contrasts | the linear identity applied to each stored curve, which the centring check ties to the targeting's stopping rule, and each estimator's asymptotic linearity with the unit as the sampled row | natural extension (linearity, a cluster as the unit) |
+| refit: in-sample parametric-role `LTMLE` | the one-step expansion of the sequential estimating equations under replicate weights, as for the point refit; Krewski and Rao (1981), Theorems 3.3 to 3.5, for a smooth function of means | natural extension |
 | linearized: other TMLE-family targets, engines and contrasts | the linear identity applied to each estimator's curve, and that estimator's asymptotic linearity | natural extension (linearity, the delta method, a cluster as the unit) |
 | linearized: folds that miss (C2)'s balance | whole-PSU folds still make each held-out PSU independent of its nuisances | natural extension without the balance clause; experimental |
 | linearized: the Rao-Wu bootstrap | its non-MSE form is unbiased for the linear variance over bootstrap draws (Kolenikov 2010, Section 3.3, eq. 13, for the weights; Section 3.4 for the linear case), and a Monte Carlo term of relative variance about $2/R$, derived here rather than read | natural extension (linearity) |
@@ -135,6 +179,24 @@ condition. Every other composition reads experimental, including the bootstrap a
 whose design df is below the floor. The R `survey` comparison of the variance arithmetic is
 pending.
 
+The registered study [`replicate-weight-ltmle`](method-evidence/replicate-weight-ltmle.md)
+measured in-sample `LTMLE` of two binary treatment nodes and a binary end-of-study outcome, with
+correctly specified logistic node models, on one survey law at 31 strata of two PSUs. Its 7 gated
+rows passed over 5,600 draws: the linearized and the refitted route on BRR and JKn, and an IID
+control, a cluster witness and the JKn mutation, each failing its paired positive as declared.
+The refitted BRR route withheld 95 of 5,600 draws, where a half-sample separated a node's
+logistic fit, inside the allowance S1's rule gives.
+
+The support rows `G67` cover the linearized
+and the refitted route on BRR and JKn, in sample, with fixed weights, no censoring, two binary
+treatment nodes, a binary end-of-study outcome, static regimens and a design df at or above
+`REPLICATE_DF_FLOOR`. The rows reach design df 15 to 30, which the study did not measure, because
+the replicate tier starts at the point study's floor and the `LTMLE` refit has none of its own.
+At two PSUs per stratum the linearized JKn equals the linearized BRR exactly, so JKn at three or
+more PSUs per stratum rests on the exact tests. `SDR`, `IPSI`, the other types, cross-fitting,
+censoring, more nodes, other outcomes, dynamic or stochastic regimens, survival and repeated
+outcomes read experimental. An R comparison is pending.
+
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
@@ -165,6 +227,10 @@ its own, which the replicate variance does not remove, so its interval is withhe
 The declarations and compositions the package refuses with replicate weights, each with its
 reason code, are listed in [scope and refusals](scope-and-refusals.md). The fold-evaluated
 average, the bootstrap, the targeting curve and the bootstrap refutations are among them, because
-each reads the rows as independent or draws its own resamples.
+each reads the rows as independent or draws its own resamples. The learner checks
+(`diagnostics.learners()`) run: each share refit trains the nuisances on whole PSUs, the same
+share of every declared stratum, and computes the estimate and its linearized variance on every
+row, so it never uses the replicate columns. The subsample ladder is refused (R-D9), because no reference is derived for a
+subsample of PSUs ([checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)).
 Successive-difference and ACS replicates are refused too: Ash (2014, Theorem 1) gives their
 factors for systematic samples, and Sections 1 and 2.1 give no consistency result.

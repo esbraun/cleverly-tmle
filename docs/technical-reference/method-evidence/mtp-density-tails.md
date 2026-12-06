@@ -11,7 +11,7 @@ default route is read on `longitudinal-mtp`'s continuous law.
 estimand, the influence curve and both routes.
 
 No canonical implementation is compared. R `lmtp` fits the classifier ratio with its own
-learners and has no binned density route, and `txshift` fits a parametric density, so neither
+learners and has no binned density route, and `txshift` fits its density with HAL or `sl3` (or takes one supplied), so neither
 reads the representation this study tests. The independent evidence is the closed-form laws, the
 exact influence curve, and the unit witnesses of `tests/unit/test_density_reconstruction.py` and
 `tests/unit/test_classifier_policy_steps.py`.

@@ -714,6 +714,13 @@ def _bootstrap_design(
     """Resolve and draw one bootstrap design without changing inference draw order."""
     if n_replicates < 1:
         raise ValueError(f"n_replicates must be positive; got {n_replicates}")
+    if getattr(data, "replicates", None) is not None:
+        # Every draw would refuse to repeat a unit of the design (X2), so each would be
+        # dropped as failed: the replicate design's own refusal is the reason.
+        from ..exceptions import CapabilityError
+        from .replicate import BOOTSTRAP_REFUSAL
+
+        raise CapabilityError.from_refusal(BOOTSTRAP_REFUSAL)
     if resampling not in ("auto", "iid", "cluster"):
         raise ValueError("resampling must be 'auto', 'iid', or 'cluster'")
     use_clusters = data.cluster is not None if resampling == "auto" else resampling == "cluster"

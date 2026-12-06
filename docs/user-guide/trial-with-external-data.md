@@ -100,6 +100,12 @@ one simulated design with 3,200 rows, flexible learners covered close to 95%. Ma
 did too in the default form but fell short in the faster pooled form, and the study records them as
 a side measurement rather than a test, so one design cannot clear them in general.
 
+`result.diagnostics.learners()` runs the learner checks on this fit. Each refit keeps the working
+model the fit selected, so it reads how the estimate responds to the learners for the same
+target, and it keeps the same share of the trial and of the external rows. No study has measured
+these checks on this method
+([checks on mediation, survival and point treatment models](methods-learners.md#checks-on-mediation-survival-and-point-treatment-models)).
+
 In the printed summary, read the estimate and its interval first. For a continuous outcome such
 as `score`, the interval uses a t distribution, with its degrees of freedom in the `df` column,
 and it can stretch further on one side for a skewed outcome. So it need not be centred on the

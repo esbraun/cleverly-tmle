@@ -21,9 +21,30 @@ at :math:`u`.  The value after :math:`t` with no exit yet is
     Z^p_k(t) = \sum_{t < u \le \tau} \frac{S_k(u^-)}{S_k(t)} \sum_e v^p_e(u)\, dE_e(u),
 
 summed without cancellation as :func:`~cleverly.survival._targeting.conditional_risk` sums it.
-Where :math:`S_k(u) = 0` (a certain visit) the "none" outcome has probability zero and the
-engine sets :math:`Z_k(u) = v^p_v(u)` (the guard), so the visit term is zero there.  The clever
-covariate of exit :math:`e` is :math:`c^p_e(u) = v^p_e(u) - Z^p_k(u)`.
+Where :math:`S_k(u) = 0` because of a certain exit (a scheduled visit) the "none" outcome has
+probability zero and the engine sets :math:`Z_k(u) = v^p_v(u)` (the guard), so the visit term is
+zero there.  The clever covariate of exit :math:`e` is :math:`c^p_e(u) = v^p_e(u) - Z^p_k(u)`.
+
+**Survivals that underflow.**  The quotient also reads zero over zero where :math:`S_k`
+underflows without a certain exit: a fitted hazard that drives a segment's survival below
+:math:`10^{-308}` with every factor positive.  The guard would then substitute the visit value
+for a conditional risk it has nothing to do with, and a subnormal :math:`S_k` keeps the quotient
+finite with few digits.  On such a *deep* cell, one whose survival is below
+:data:`~cleverly.survival._targeting.SURVIVAL_UNDERFLOW` with no certain exit at or before it
+(:func:`underflow_cells`), the value comes from the backward recurrence
+
+.. math::
+
+    Z^p_k(u_m) = g_{m+1} + f_{m+1}\, Z^p_k(u_{m+1}), \qquad
+    g = \sum_e v^p_e\, dE_e, \quad f = 1 - \sum_e dE_e,
+
+the same sum, since :math:`S_k(w^-) / S_k(u_m) = f_{m+1}\, S_k(w^-) / S_k(u_{m+1})`, with no
+survival in it (:func:`~cleverly.survival._targeting.tail_ratio`).  The bins' quotient in the
+continuation's direction takes the same recurrence over the bins.  A cell is *certain* when an
+exit factor at or before it is at most :data:`CERTAIN_EXIT`; every other cell keeps the
+expression above, bit for bit.  No consumer divides by :math:`S_k`: the score weights the
+clever covariate by the floored slot weight, not by the survival, so no fit is refused on
+underflow.
 
 **Scores.**  A row's part of :math:`P_n D^p` at node :math:`k` is
 
@@ -53,7 +74,15 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray
 from ._chunked import for_blocks
-from ._targeting import MIN_STEP, _after, _before, _metric, tilt_jumps
+from ._targeting import (
+    MIN_STEP,
+    SURVIVAL_UNDERFLOW,
+    _after,
+    _before,
+    _metric,
+    tail_ratio,
+    tilt_jumps,
+)
 
 __all__ = ["NodeProblem", "NodeWalk", "node_rows", "soft_outcome", "walk_node"]
 
@@ -61,6 +90,16 @@ _LOG = logging.getLogger(__name__)
 
 #: The (target, row, time) cells of one block's temporaries.
 NODE_CELLS: Final = 2**21
+#: An exit factor :math:`1 - \sum_e dE_e` at or below this marks a certain exit, after which
+#: the guard :math:`Z = v_v` stands and the underflow recurrence does not apply.  A scheduled
+#: visit's factor is exactly zero at the initial fit, but each step of the walk's tilt leaves a
+#: rounding residue of either sign: about 4e-16 at most after one step, 2e-15 after 10, 8e-15
+#: after 100 and 6e-14 after 500 (in 1e5 cells of three causes; the share above this bound is 0
+#: after 10 steps, 0.7% after 100 and 13% after 500).  A misread residue moves the estimate by
+#: the residue's order, since every cell after a certain exit is unreachable.  The bound is far
+#: below the death bound's factor of about ``JUMP_BOUND`` (1e-8), so a bounded cell is not
+#: certain.
+CERTAIN_EXIT: Final = 2.0**-48
 
 
 @dataclass(frozen=True)
@@ -214,12 +253,84 @@ class _Parts:
     """One block's curves at one state, what the score, the direction and the outcome read."""
 
     survival: FloatArray  # (c, M)
-    values: FloatArray  # (P, c, M) Z^p_k(u), with the guard
+    values: FloatArray  # (P, c, M) Z^p_k(u): the guard after a certain exit, recurrence if deep
     visit_value: FloatArray  # (P, c, M) v^p_v(u)
     start: FloatArray  # (c, P) Z^p_k(s_k)
     incidence: FloatArray | None  # (P, c, U) F^nu_p(u)
     nu: FloatArray | None  # (J, c, U, B)
     bin_survival: FloatArray | None  # (c, U, B)
+
+
+def underflow_cells(
+    survival: FloatArray, jumps: FloatArray
+) -> tuple[tuple[IntArray, ...], np.ndarray]:
+    """The rows with a deep cell, and their deep cells.
+
+    A cell is deep when its survival is below :data:`SURVIVAL_UNDERFLOW` and no exit factor at
+    or before it is at most :data:`CERTAIN_EXIT` (module docstring).  Only rows whose survival
+    at the last time is below the threshold can hold one, so only their factors are formed.
+
+    Parameters
+    ----------
+    survival : ndarray
+        ``(..., M)`` the product-limit survival of ``jumps``.
+    jumps : ndarray
+        ``(K, ..., M)`` the jumps whose sum each factor takes, summed in order as the survival
+        sums them.
+
+    Returns
+    -------
+    rows : tuple of ndarray
+        The rows with a deep cell, as :func:`numpy.nonzero` gives them over the leading axes.
+    deep : ndarray
+        ``(d, M)`` booleans, the deep cells of those rows.
+    """
+    M = survival.shape[-1]
+    # A NaN survival compares False, so a NaN row is never deep.
+    index = np.nonzero(survival[..., -1] < SURVIVAL_UNDERFLOW)
+    if not index[0].size:
+        return index, np.zeros((0, M), dtype=bool)
+    factor = jumps[0][index]
+    for k in range(1, jumps.shape[0]):
+        factor += jumps[k][index]
+    np.subtract(1.0, factor, out=factor)
+    certain = np.maximum.accumulate(factor <= CERTAIN_EXIT, axis=-1)
+    deep = (survival[index] < SURVIVAL_UNDERFLOW) & ~certain
+    keep = deep.any(axis=-1)
+    return tuple(i[keep] for i in index), deep[keep]
+
+
+def underflow_rows(exits: FloatArray) -> int:
+    """The number of rows whose exits hold a deep cell (:func:`underflow_cells`).
+
+    Parameters
+    ----------
+    exits : ndarray
+        ``(E, c, M)`` the multinomial exit cells.
+
+    Returns
+    -------
+    int
+        The rows.
+    """
+    survival = np.cumprod(1.0 - exits.sum(axis=0), axis=-1)
+    return int(underflow_cells(survival, exits)[0][0].size)
+
+
+def _recurrence(
+    stacked: FloatArray, jumps: FloatArray, rows: tuple[IntArray, ...], targets: int
+) -> FloatArray:
+    """``(targets * d, M)`` the quotients :math:`G(u_{m+1})` of stacked numerators.
+
+    ``stacked`` holds each target's ``(d, M)`` numerator terms one under the other; the rows'
+    factors are gathered once per target, tiled.  Written over ``stacked``.
+    """
+    tiled = tuple(np.tile(i, targets) for i in rows)
+    out = tail_ratio(stacked, jumps, tiled)
+    # Z(u_m) = G(u_{m+1}), and nothing follows the last time.
+    out[:, :-1] = out[:, 1:]
+    out[:, -1] = 0.0
+    return out
 
 
 def _mask(problem: NodeProblem, M: int) -> FloatArray:
@@ -267,6 +378,20 @@ def node_curves(problem: NodeProblem, state: NodeState) -> _Parts:
             z = _after(weighted) / survival
             # The guard: where the segment's survival is zero, Z = v_v.
             values[p] = np.where(survival > 0, z, visit_value[p])
+    rows, deep = underflow_cells(survival, exits)
+    d = deep.shape[0]
+    if d:
+        # Deep cells take the recurrence; every other cell keeps the value above.
+        (index,) = rows
+        stacked = np.empty((P * d, M))
+        for p in range(P):
+            gain = exits[problem.cause[p]][index] * mask[p][None, :]
+            if problem.has_visit:
+                gain = gain + visit_value[p][index] * exits[-1][index]
+            stacked[p * d : (p + 1) * d] = gain
+        quotient = _recurrence(stacked, exits, rows, P)
+        for p in range(P):
+            values[p][index] = np.where(deep, quotient[p * d : (p + 1) * d], values[p][index])
     return _Parts(survival, values, visit_value, start, incidence, nu, bin_survival)
 
 
@@ -364,11 +489,23 @@ def node_direction(
     before = _before(parts.bin_survival)
     direction = np.zeros_like(lam)
     bins = np.arange(B)
+    # The bins' deep cells (module docstring) take the recurrence over the bins.
+    cells, deep = underflow_cells(parts.bin_survival, lam)
+    d = deep.shape[0]
+    quotient = None
+    if d:
+        stacked = np.empty((P * d, B))
+        for p in range(P):
+            inside = (bins <= problem.tau_bin[p]).astype(float)
+            stacked[p * d : (p + 1) * d] = lam[problem.cause[p]][cells] * inside[None, :]
+        quotient = _recurrence(stacked, lam, cells, P)
     with np.errstate(divide="ignore", invalid="ignore"):
         for p in range(P):
             inside = (bins <= problem.tau_bin[p]).astype(float)
             later = _after(before * lam[problem.cause[p]] * inside[None, None, :])
             rest = np.where(parts.bin_survival > 0, later / parts.bin_survival, 0.0)
+            if quotient is not None:
+                rest[cells] = np.where(deep, quotient[p * d : (p + 1) * d], rest[cells])
             direction -= v[p] * (h * rest)[None]
             direction[problem.cause[p]] += v[p] * h * inside[None, None, :]
     return out, direction
@@ -458,14 +595,49 @@ def node_rows(problem: NodeProblem, state: NodeState) -> tuple[FloatArray, Float
     return node_scores(problem, state, parts), parts.start
 
 
-def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
-    E, c, M = state.exits.shape
-    width = problem.n_targets * M * max(E, 1)
-    if state.continuation is not None:
-        J, _, U, B = state.continuation.shape
-        width = max(width, problem.n_targets * U * B * J)
+def node_bounds(
+    c: int, targets: int, exits: int, times: int, continuation: tuple[int, int, int] | None
+) -> list[tuple[int, int]]:
+    """The row blocks of a node: they depend on the node's sizes only.
+
+    A block holds ``NODE_CELLS // width`` rows, ``width`` the larger of a row's (target, exit,
+    time) cells and its (target, cause, visit time, bin) cells.  The engine builds, walks and
+    commits a node's rows on these blocks whether it keeps them or rebuilds them, so a row's
+    numbers never depend on the memory budget, the kept blocks or ``n_jobs`` (X139 B2).
+
+    Parameters
+    ----------
+    c : int
+        Rows.
+    targets : int
+        Targets ``P``.
+    exits : int
+        Exits ``E``.
+    times : int
+        Grid times ``M``.
+    continuation : tuple of int or None
+        ``(J, U, B)`` at a node with a visit exit.
+
+    Returns
+    -------
+    list of tuple of int
+        The ``[lo, hi)`` ranges in row order.
+    """
+    width = targets * times * max(exits, 1)
+    if continuation is not None:
+        J, U, B = continuation
+        width = max(width, targets * U * B * J)
     size = max(1, NODE_CELLS // max(width, 1))
     return [(lo, min(lo + size, c)) for lo in range(0, c, size)]
+
+
+def _blocks(problem: NodeProblem, state: NodeState) -> list[tuple[int, int]]:
+    E, c, M = state.exits.shape
+    shape = None
+    if state.continuation is not None:
+        J, _, U, B = state.continuation.shape
+        shape = (J, U, B)
+    return node_bounds(c, problem.n_targets, E, M, shape)
 
 
 def _block_state(state: NodeState, lo: int, hi: int) -> NodeState:
@@ -479,8 +651,9 @@ class NodeWalk:
 
     Parameters
     ----------
-    state : NodeState
-        The final fit.
+    state : NodeState or None
+        The final fit; ``None`` once the engine has read it (its arrays are the size of the
+        node's grid, and nothing after the node's soft outcome reads them).
     parts : ndarray
         ``(c, P)`` each row's score part at the final fit.
     start : ndarray
@@ -495,9 +668,12 @@ class NodeWalk:
         ``(P,)`` each target's final :math:`|P_n D^p_k| / \\hat\\sigma_p`.
     history : list of float
         The largest standardized node score after each accepted step.
+    nan_input : bool
+        Whether the initial fit's exits or continuation held a NaN (a NaN hazard jump is
+        walked, not refused; ``longitudinal._check_finite`` reads this).
     """
 
-    state: NodeState
+    state: NodeState | None
     parts: FloatArray
     start: FloatArray
     steps: int = 0
@@ -505,6 +681,7 @@ class NodeWalk:
     converged: bool = True
     standardized: FloatArray = field(default_factory=lambda: np.zeros(0))
     history: list[float] = field(default_factory=list)
+    nan_input: bool = False
 
 
 def _evaluate(problem: NodeProblem, state: NodeState, n_jobs: int) -> tuple[FloatArray, FloatArray]:
@@ -567,7 +744,7 @@ def score_of(problem: NodeProblem, parts: FloatArray) -> FloatArray:
 
 def walk_node(
     problem: NodeProblem,
-    initial: NodeState,
+    initial: NodeState | list[NodeState],
     *,
     sigma: FloatArray,
     covariance: FloatArray,
@@ -590,8 +767,9 @@ def walk_node(
     ----------
     problem : NodeProblem
         The node.
-    initial : NodeState
-        The initial fit.
+    initial : NodeState or list of NodeState
+        The initial fit.  A one-element list hands it over: the walk empties the list and can
+        free the fit after its first accepted step even when a wrapper holds its arguments.
     sigma : ndarray
         ``(P,)`` the initial whole-curve standard deviations.
     covariance : ndarray
@@ -616,7 +794,13 @@ def walk_node(
     """
     sigma = np.where(sigma > 0, sigma, 1.0)
     metric = _metric(covariance, norm)  # type: ignore[arg-type]
-    state = initial
+    # Hold no more node-sized arrays than the walk needs (X139 B6): the caller hands over the
+    # initial fit (in a list, so a wrapper that holds its arguments does not keep it), a
+    # rejected candidate goes before the next is tilted, and the last direction
+    # before the next is found, so at most four are alive (the fit, the direction, the tilt's
+    # increment and the candidate).
+    state = initial.pop() if isinstance(initial, list) else initial
+    del initial
     parts, start = _evaluate(problem, state, n_jobs)
     score = score_of(problem, parts)
     statistic = float(np.max(np.abs(score) / sigma)) if score.size else 0.0
@@ -633,6 +817,7 @@ def walk_node(
             converged = True
             break
         v = weighted / length
+        exits_dir = lam_dir = candidate = None
         exits_dir, lam_dir = _direction(problem, state, v, n_jobs)
         while step >= MIN_STEP and halvings < 2 * max_steps:
             with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -645,6 +830,7 @@ def walk_node(
                 steps += 1
                 step = min(2.0 * step, initial_step)
                 break
+            del candidate, trial_parts, trial_start
             step /= 2.0
             halvings += 1
         else:

@@ -40,7 +40,8 @@ alone. Raising :math:`\beta` alone reaches 4 SE on the cause-2 difference at the
 :math:`5 \times 10^{-13}` for units with :math:`X_1 = 1` and :math:`X_3` just below 1, below
 the survival floor of :math:`10^{-12}` the engine refused at when this design was set, so almost
 every fit would have raised. The engine now refuses only below
-:data:`~cleverly.survival.engine.SURVIVAL_UNDERFLOW` (:math:`10^{-250}`), since X6 part A
+:data:`~cleverly.survival.engine.SURVIVAL_UNDERFLOW` (:math:`10^{-250}`), and then only for a
+unit's survival at the arm it received by its own observed time, since X6 part A
 computes the clever covariate without cancellation, so that reason no longer binds; the
 registered coefficients stand until the design is revisited. The design test checks both facts
 from the exact law.

@@ -39,6 +39,7 @@ that reading adds.
    cleverly.estimators.DoseResponseTMLE
    cleverly.InterventionalMediation
    cleverly.NaturalMediation
+   cleverly.IncrementalMediation
    cleverly.estimators.MediationTMLE
    cleverly.ConditionalContrast
    cleverly.ControlledDirectEffect

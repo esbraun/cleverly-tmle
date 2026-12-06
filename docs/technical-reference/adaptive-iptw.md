@@ -427,7 +427,7 @@ result on thirteen fits, two of them over repeated splits.
 | `estimate`, `estimates`, `influence_curves`, `to_frame`, `summary`, `save`, `load`, `inference_status` | supported |
 | `covariance`, `contrast` | supported on one split. Refused on a fit with `repeats > 1`: a coordinatewise median keeps no identity across estimands ([Repeated splits](#repeated-splits)) |
 | `nuisance`, `fluctuations` | supported. The outcome accessors raise a named `CapabilityError`: the fit has no outcome regression |
-| `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted" |
+| `diagnostics.support`, `nuisance_models`, `score_equations` | supported. The outcome row reads "not fitted". The model check carries no [inverse-weight calibration](validation-methods.md#inverse-weight-calibration): the test covers TMLE estimators, so the reading is omitted with an `api_redirection` that names TMLE, and `inverse_weight_calibration()` raises it. `covariate_balance` prints its differences with empty [null bands](validation-methods.md#covariate-balance-and-its-null-bands) and the same text as `band_note` |
 | `sensitivity.evalue` | supported on a fit that reports inference, including the risk ratio derived from an ATE or odds ratio on a binary outcome. Refused on a fit with an estimated mechanism |
 | `validate` | refused: `api_redirection` to `diagnostics.nuisance_models` |
 | `diagnostics.truncation_curve` | supported on the treatment axis, and on the observation axis of a missing-data fit, priced as refitting work. Each point is the fit at that bound, and the curve is descriptive ([Truncation curve](#truncation-curve)) |

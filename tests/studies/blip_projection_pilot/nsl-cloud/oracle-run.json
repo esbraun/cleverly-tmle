@@ -1,0 +1,11 @@
+{
+ "stage": "extpilot",
+ "scene": "n_sl",
+ "fit": "law_n_oracle",
+ "jobs": 3,
+ "seconds": 224.4,
+ "head": "98a79ce443b3773938da601358deb7c628bc8d75",
+ "python": "3.13.14",
+ "n_learners": "study_super_learner",
+ "learned_folds": 5
+}

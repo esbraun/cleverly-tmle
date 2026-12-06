@@ -62,6 +62,7 @@ from scipy.optimize import brentq
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.estimators import TMLE
+from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_tmle
 from tests.studies.evidence import replication
@@ -331,8 +332,8 @@ def _tau_bound(y: np.ndarray, v: np.ndarray, level: float = 0.80) -> tuple[float
 
 
 def _cp_ok(k: np.ndarray, replicates: int, low: float = 0.92, high: float = 0.98) -> np.ndarray:
-    lower = np.where(k > 0, stats.beta.ppf(0.005, k, replicates - k + 1), 0.0)
-    upper = np.where(k < replicates, stats.beta.ppf(0.995, k + 1, replicates - k), 1.0)
+    lower = np.where(k > 0, beta_quantile(0.005, k, replicates - k + 1), 0.0)
+    upper = np.where(k < replicates, beta_quantile(0.995, k + 1, replicates - k), 1.0)
     return np.asarray((lower >= low) & (upper <= high))
 
 

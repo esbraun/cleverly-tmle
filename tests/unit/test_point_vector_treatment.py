@@ -513,6 +513,9 @@ def _arguments(
         "contrast": ((lambda v: v[1] - v[0], names[:2]), {}),
         "ratio": ((names[1], names[0]), {}),
         "save": ((tmp_path / "result.joblib",), {}),
+        # X130 Part B (T5): the learner checks that read the dose mechanism, with drift's draws
+        # fixed at 5 by the test, so both readings draw the same share subsamples.
+        "learners": ((), {"checks": ("drift", "density", "ratio_balance"), "random_state": 3}),
     }
 
 
@@ -720,6 +723,16 @@ _DECLARED_DIFFERENTLY = {
         "each call draws a new figure, and matplotlib numbers its windows in order; the "
         "drawn estimates are compared below"
     ),
+    "diagnostics.nuisance_models": (
+        "on the density route the vector reports its categorical factor's per-cell calibration "
+        "(X130 Part B), a model the scalar reading, with F a covariate, does not have; the "
+        "models both readings report are compared below"
+    ),
+    "diagnostics.learners": (
+        "on the density route drift counts the unit-thinned fits of the dose mechanism, and the "
+        "vector fits its categorical factor's cell model besides the dose's density; every "
+        "other number is compared below"
+    ),
     "diagnostics.support": (
         "a cap holds the top dose of 'random' on the vector, a piece on D; the vector's "
         "min_density is the joint density of (D, F), the scalar's that of D given F"
@@ -732,10 +745,58 @@ def _observed_dose(result: Any) -> np.ndarray:
     return np.asarray(result.data.treatment_components, dtype=float)[:, 0]
 
 
+def _matched_columns(ours: np.ndarray, theirs: np.ndarray) -> bool:
+    """Whether each column of ``ours`` equals a distinct column of ``theirs``."""
+    if ours.shape != theirs.shape:
+        return False
+    free = list(range(theirs.shape[1]))
+    for j in range(ours.shape[1]):
+        match = next((k for k in free if np.allclose(ours[:, j], theirs[:, k], atol=1e-12)), None)
+        if match is None:
+            return False
+        free.remove(match)
+    return True
+
+
+def _same_learner_columns(vector: Any, scalar: Any) -> None:
+    """The dose checks build the same columns on both readings (X130 Part B, T5).
+
+    The dose's regressor set holds ``F`` on both: a covariate of the scalar reading, an
+    earlier component's indicator on the vector. The balance functions read ``F`` on the
+    right side at the policy's value, which is ``F`` itself here. Witness: with the vector's
+    ``F`` moved by the policy, the right sides differ.
+    """
+    from types import SimpleNamespace
+
+    from cleverly.validation import _learner_assessment as la
+
+    ours_x, _ = la._regressors(vector.data, 0)
+    theirs_x, _ = la._regressors(scalar.data, None)
+    assert _matched_columns(ours_x, theirs_x)
+    ours, theirs = la._balance_inputs(vector, None), la._balance_inputs(scalar, None)
+    assert len(ours) == len(theirs)
+    for (_, ratio, columns, _), (_, other_ratio, other, _) in zip(ours, theirs, strict=True):
+        np.testing.assert_allclose(ratio, other_ratio, atol=1e-12)
+        assert _matched_columns(columns.left, other.left)
+        assert _matched_columns(columns.right, other.right)
+    policies = vector.nuisance.policies
+    shifted = np.array(policies.shifted, dtype=float)
+    shifted[:, :, 1] = 1.0 - shifted[:, :, 1]
+    moved = SimpleNamespace(
+        data=vector.data,
+        nuisance=SimpleNamespace(policies=replace(policies, shifted=shifted)),
+    )
+    witness = la._balance_inputs(moved, None)
+    assert not any(
+        _matched_columns(mine[2].right, other[2].right)
+        for mine, other in zip(witness, theirs, strict=True)
+    )
+
+
 @pytest.mark.usefixtures("exact_grid_law")
 @pytest.mark.parametrize("ratio", ["classifier", "density"])
 def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
-    ratio: str, tmp_path: Path
+    ratio: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each public member of the vector result equals the member of its scalar reading.
 
@@ -746,6 +807,10 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
     scalar read of the vector, such as a digest of its ``NaN`` treatment slot or a cap
     record left empty, changes a number here.
     """
+    from cleverly.validation import _learner_assessment
+
+    monkeypatch.setattr(_learner_assessment, "DRIFT_START_DRAWS", 5)
+    monkeypatch.setattr(_learner_assessment, "DRIFT_MAX_DRAWS", 5)
     vector, scalar = _sample_fits(ratio)
     subjects = {
         "result": (vector, scalar),
@@ -773,6 +838,33 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
                 compared += 1
     assert compared >= 30
     # The members declared differently, on what the two readings share.
+    ours_models = {m.name: m for m in vector.diagnostics.nuisance_models().models}
+    their_models = {m.name: m for m in scalar.diagnostics.nuisance_models().models}
+    shared = sorted(set(ours_models) & set(their_models))
+    assert shared
+    for name in shared:
+        _same(ours_models[name].metrics, their_models[name].metrics, f"nuisance_models[{name}]")
+    extra = set(ours_models) - set(their_models)
+    assert all(name.startswith("density[cells: ") for name in extra), extra
+    _same_learner_columns(vector, scalar)
+    learner_options = _arguments(vector, "diagnostics", tmp_path)["learners"][1]
+    ours_checks = vector.diagnostics.learners(**learner_options)
+    their_checks = scalar.diagnostics.learners(**learner_options)
+    for check in ("drift", "density", "ratio_balance"):
+        ours_values = dict(ours_checks[check].values)
+        their_values = dict(their_checks[check].values)
+        if check == "drift":
+            # Both routes thin units. On the density route the vector's cell model is one more
+            # unit-thinned fit beside each fit of the dose's factor, so the count doubles; the
+            # classifier route fits no cell model.
+            fits = "unit_thinned_share_fits"
+            ours_fits, their_fits = ours_values.pop(fits, 0), their_values.pop(fits, 0)
+            assert their_fits > 0
+            assert ours_fits == (2 if ratio == "density" else 1) * their_fits
+        assert set(ours_values) == set(their_values), check
+        for key in ours_values:
+            _same(ours_values[key], their_values[key], f"diagnostics.learners[{check}][{key}]")
+        assert ours_checks[check].flagged == their_checks[check].flagged
     for name, estimate in vector.estimates.items():
         reference = scalar.estimates[name]
         assert estimate.psi == pytest.approx(reference.psi, abs=1e-12)

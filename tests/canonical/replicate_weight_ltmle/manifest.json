@@ -1,0 +1,191 @@
+{
+  "schema_version": 2,
+  "study": "Survey replicate-weight variances of LTMLE",
+  "slug": "replicate-weight-ltmle",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "5a7d66098bb5ed67041966f003d41d228ce41c1f",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2480,
+    "seed": 20261202,
+    "resampling_seed": 2026120201,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "l31_linearized_brr": [
+        "ey_regimen[always]",
+        "ey_regimen[never]",
+        "ate_regimen[always vs never]"
+      ]
+    },
+    "estimator": "LTMLE",
+    "law": {
+      "c_v": 1.5,
+      "c_s": 1.0,
+      "gamma": 0.8,
+      "strata": 31,
+      "psus_per_stratum": 2,
+      "units_per_psu": 200,
+      "sampled_per_psu": 40,
+      "truths": {
+        "ey_regimen[always]": 0.5724212821354184,
+        "ey_regimen[never]": 0.6447861137813254,
+        "ate_regimen[always vs never]": -0.07236483164590701
+      }
+    },
+    "fit": "in sample (n_folds=1); BinaryCellLogistic at every node; reference 'never'",
+    "cells": {
+      "L31": {
+        "strata": 31,
+        "psus_per_stratum": 2,
+        "n": 2480,
+        "design_df": 31,
+        "arms": {
+          "linearized_brr": "positive",
+          "linearized_jkn": "positive",
+          "refit_brr": "positive",
+          "refit_jkn": "positive",
+          "iid_control": "control",
+          "cluster_ic_witness": "control",
+          "jkn_with_jk1_constants": "control"
+        },
+        "replicates": 5600
+      }
+    },
+    "controls": {
+      "iid_control": [
+        "linearized_brr",
+        "below",
+        0.8
+      ],
+      "cluster_ic_witness": [
+        "linearized_brr",
+        "at_least",
+        1.1
+      ],
+      "jkn_with_jk1_constants": [
+        "linearized_jkn",
+        "above",
+        1.2
+      ]
+    },
+    "identities": {
+      "rows": {
+        "linearized_jkn": "linearized_brr"
+      },
+      "reason": "two PSUs per stratum: BRR and JKn give one variance of a linear curve",
+      "arithmetic_witnesses": [
+        "jkn_with_jk1_constants"
+      ],
+      "constant_evidence": "linearized_jkn rests on linearized_brr's number; that the JKn constants are read is shown by the arithmetic witness jkn_with_jk1_constants, exact on every draw"
+    },
+    "sized_arms": [
+      "linearized_brr",
+      "refit_brr",
+      "refit_jkn"
+    ],
+    "withheld_rate": 0.015,
+    "expected_withheld_share": {
+      "refit_brr": 0.0125,
+      "refit_jkn": 0.0
+    },
+    "arm_target": 0.9,
+    "pilot_draws": 4000,
+    "pilot_refit_draws": 400,
+    "pilot_dir": "tests/canonical/replicate_weight_ltmle/pilot",
+    "extend_confidence": 0.99,
+    "pilot_extension_cap": 2,
+    "pilot_coverage_screen": 0.92,
+    "pilot_bias_screen": 0.125,
+    "pilot_read": true,
+    "pilot_files": {
+      "pilot-controls.csv": "44bee418ce90e0c0510282bb354b0b8e9475ce5626979d04fa72b81da738d91e",
+      "pilot-decision.csv": "dd6180c49f49e33941de828624bd7eabdaae76c63fb4deb7ed923bd0fcd9d3df",
+      "pilot-reading.csv": "777aeb4cab6d0cef432fa519fb9d73ec6299f17eb920094b60fec8daf9359698",
+      "pilot-rows.csv.gz": "203b15a132d56152527ba12e98ff3d3c9910219ec9c49781eece206748093ce9"
+    },
+    "red_reading": {
+      "g0": "a red G0 row is a finite-sample red only when the 99% interval of its SE ratio meets [c4(31) (1 - a), c4(31) (1 + a)] = [0.967, 1.017] with a = 0.025 (S1's fit allowance form; at R = 5,600 the interval's half-width is about 0.025, so a chance red still meets this band), the upper end of its exact coverage interval is at or above 0.95, and the diagnosis finds no defect; it then goes to reporting with an owner row in the roadmap's Red-cell owners table. A red interval wholly outside that band, or one whose diagnosis finds a defect, is a defect suspect: the defect is fixed in this row and the study rerun under a new declaration",
+      "refit": "a red (R) arm with a green linearized_brr row, and no defect found, withdraws that type's (R) support row and keeps the refit route experimental for it",
+      "identity": "linearized_jkn equals linearized_brr by the linear identity on two PSUs per stratum, so its verdict is linearized_brr's; a difference between them is a defect",
+      "control": "a red control, or any other red row, is a defect suspect",
+      "withheld": "an (R) arm whose withheld draws exceed its declared allowance (106 of 5,600 for refit_brr at the 1.25% expected share; S1's withheld_allowance rule) is red and a defect suspect, whatever its G0 reading",
+      "frozen": "no margin, sample size, replicate count, law, lever, learner, seed, threshold, reference, allowance or fold count moves after a verdict is seen"
+    },
+    "primary_replicates": 1000,
+    "budget_cpu_hours": 6.0,
+    "reference": "none at this declaration: an R comparator follows in a later, non-blocking X2 PR",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/replicate_weight_ltmle.py": "35894ac129def9c971e9dc861c5402400292c58502b4667f66719a5fb60887ca",
+    "tests/studies/replicate_weight_ltmle_properties.py": "55cd1ff2bf0a6c2dc726e1a133ea249c2075b9172b1d39411bac58fd365460a0",
+    "tests/studies/replicate_weight_laws.py": "b525621aed5efc03271a8f13f0dc8859b63a7141f02bcfbe8049b79f379f8df0",
+    "tests/studies/replicate_weight_designs.py": "904a11bc6161bfb5ee5eaa4bf98d06430a00eaa38aeaf67f5af4f4c5230e5f16",
+    "tests/studies/replicate_weight_tmle.py": "d84415ca3b37dbcdb6a780e72906a4f3104e0a660dce20995e5ba6e6bdc51ccc",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "src/cleverly/data/replicates.py": "dc36371195fad5c744bf3c848b99e5bd2235b0c8f2389a9253bcbc76051f3c83",
+    "src/cleverly/inference/replicate.py": "cece20b4cede2d2cb6c38a394d8a80e08d8f2d6202eab468147c110b3f40236a",
+    "src/cleverly/inference/cluster.py": "b0fcdc39b44113f341577b378762058ccec81bc070ef21e4ca3fa3fb4713f64d",
+    "src/cleverly/inference/multiplier.py": "d637da30c938a63c01874f82744796f4fb3c19ccb771fa8a78a215804aa33fe3",
+    "src/cleverly/longitudinal/estimator.py": "afdda09329466460a2931ff7cb1bac7cf8b2313deecdab2efab2e85c785c616b",
+    "src/cleverly/longitudinal/sequential.py": "0dcab3f3d1c3526b1dc7594a33c7c4a616c08f4518285535b8d315c96a648bba",
+    "src/cleverly/longitudinal/data.py": "b71a52b118471f620bfd98cb9a563daad6dc83005d3923db3fdfa90f67550762",
+    "src/cleverly/learners/glm.py": "5e45e82d34cec54a2b66b754492ee2c4f39a356c5d87a803f52d171956cda01f",
+    "tests/studies/evidence/inference.py": "ab9243949aae0afa06f847e19ef016f1ed0ce222d1dc50a0fdb30ce9c1b8da27",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "2dae02fc93085d20e20f954b148f1e4c0f5dd4d173f56c7e958ec89b13950490",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "5ed19d2b7d47a2b0c99391a469f4033c80a1643239865d0ea15f12e4ef73ee49",
+    "summary.csv": "cfbb36c47cf748938d6a85b2c981f0fa36b667ceba9a096da96caff9e47b85e0",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "8bcd93f9c0f98d84f580d459e6c1a30f01b72232ed7260d1f736fd651d723c98",
+    "property-replicates.parquet": "9dc2e4d733de2e711feaca0da7d3c8e0baf0e6a91ef611d7ddda300d7e6c16c9",
+    "properties.csv": "9a4f881895cc4779640c08a5341c40f7d7e2d8f2bfaed1f7c3ee23d93f42aff0"
+  }
+}

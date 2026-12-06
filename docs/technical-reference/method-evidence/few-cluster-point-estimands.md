@@ -1,0 +1,366 @@
+# The clustered interval floors of the other point estimates
+
+This study sets the clustered interval floor of every other estimate a point-treatment fit
+reports: the ATT and ATC, the risk ratio and odds ratio, the observed-treatment mean and the
+attributable risk and fraction, working-model and projection coefficients, regime, shift, tilt
+and incremental-propensity means and contrasts, learned-rule means and contrasts, three-arm means
+and contrasts, and the stratum versions of the binary-treatment estimates. A floor is the
+smallest positive-mass cluster count from which an estimate's interval on $t_{J-2}$ carries no
+experimental label ([few clusters](../inference.md#few-clusters)). Each estimate kind of each
+point floor family is read by the rule declared before the run, and the ATE and arm means are
+measured again on the study's laws. It is part (l) of X54, study S-l1.
+
+No other implementation computes these intervals at these counts, so the study has no comparator.
+The publication policy is `reporting`. The floors it ships are the entries of
+`POINT_ESTIMAND_FLOORS`, raised to the family's ATE floor where a kind measured lower, and the
+ATE floors of `CLUSTER_INTERVAL_FLOORS`:
+
+| kind | in-sample `TMLE` | stacked `TMLE` | fold-evaluated `TMLE` | `DRTMLE`, declared mechanism |
+| --- | --- | --- | --- | --- |
+| `ate` (the family floor) | 9 | 9 | 8 | 9 |
+| `arm_mean` | 15 | 15 | 8 | 15 |
+| `arms3_contrast` | 15 | 10 | 8 | 10 |
+| `arms3_mean` | 20 | 15 | 10 | 10 |
+| `arms3_or` | 9 | 9 | none (40) | 10 |
+| `arms3_rr` | 9 | 9 | none (40) | 10 |
+| `atc` | 15 | 15 | 8 | none (40) |
+| `att` | 15 | 15 | 8 | none (40) |
+| `cate_projection` | 30 | 30 | none (40) | 20 |
+| `ey_obs` | 9 | 9 | 8 | 9 |
+| `ipsi_contrast` | 9 | 9 | 8 | none (40) |
+| `ipsi_mean` | 40 | 40 | 40 | none (40) |
+| `known_regime_mean` | 15 | 9 | 9 | none (40) |
+| `learned_rule_contrast_natural` | 40 | 40 | 40 | none (40) |
+| `learned_rule_contrast_static` | 40 | 39 | 30 | none (40) |
+| `learned_rule_mean` | 40 | 40 | 39 | none (40) |
+| `log_crr_projection` | 9 | 10 | none (40) | none (40) |
+| `msm_identity` | 40 | 40 | none (40) | none (40) |
+| `msm_log` | 30 | 20 | none (40) | none (40) |
+| `msm_logit` | 30 | 15 | none (40) | none (40) |
+| `natural_course_mean` | 9 | 9 | 8 | none (40) |
+| `or` | 9 | 10 | none (40) | 15 |
+| `paf` | 9 | 10 | 40 | 10 |
+| `par` | 9 | 10 | 8 | 9 |
+| `regime_contrast` | 15 | 9 | 8 | none (40) |
+| `regime_mean` | 30 | 30 | 20 | none (40) |
+| `rr` | 9 | 9 | none (40) | 9 |
+| `shift_contrast` | 20 | 9 | 8 | none (40) |
+| `shift_mean` | 9 | 9 | 8 | none (40) |
+| `stratum_arm_mean` | 30 | 30 | none (40) | 15 |
+| `stratum_atc` | 30 | 20 | none (40) | none (40) |
+| `stratum_ate` | 15 | 10 | none (40) | 15 |
+| `stratum_att` | 30 | 20 | none (40) | none (40) |
+| `stratum_ey_obs` | 9 | 10 | none (40) | 10 |
+| `stratum_or` | 9 | 9 | none (40) | 15 |
+| `stratum_paf` | 9 | 9 | none (40) | 15 |
+| `stratum_par` | 15 | 15 | none (40) | 15 |
+| `stratum_rr` | 9 | 9 | none (40) | 15 |
+| `tilt_contrast` | 15 | 15 | 10 | none (40) |
+| `tilt_mean` | 40 | 40 | 40 | none (40) |
+
+"none (40)" marks a kind the family's fits do not report on any measured law; it reads
+`unmeasured_estimand_plugin` below 40 clusters. A magnitude outside the measured range (a regime
+or learned rule whose follow share is below the declared bound, a shift beyond the declared
+ratio) also reads 40.
+
+| part | what it is | status |
+| --- | --- | --- |
+| primary | stacked `TMLE` with an estimated mechanism at 10 clusters of `unequal_share`, 3,000 replications: the ATT | the accuracy table below |
+| property family `few_cluster_reference` | 736 draw keys and 22,680 estimate cells at 8,000 draws each: each estimate's shipped interval, its IID control and the reported references | the key table below; the cells are in `properties.csv` |
+| comparator runs | none | no other implementation computes these intervals |
+
+## What raised the shipped floors
+
+Three ATE floors and two arm-mean floors rise. The in-sample and stacked ATE floors were 6 from
+[`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) and
+[`few-cluster-floor-stacked`](few-cluster-floor-stacked.md). On this study's `unequal_share` law
+the in-sample ATE covers 0.886 to 0.904 over every draw at 6 to 8 clusters, so its floor rises to
+9. The stacked ATE covers 0.897 to 0.907 there at 6 clusters, and at 7 and 8 the IID control of
+the five-covariate stacked fit on `unequal_arms` reads a paired-ratio upper end just above 0.80,
+so its floor rises to 9 too. The `DRTMLE` ATE floor was 8: at 8 clusters of `equal10_share` the
+positive's SE-ratio upper end is 4.93, far above the 1.20 ceiling, on heavy-tailed standard
+errors, so it rises to 9. The in-sample and stacked arm means were 10 from
+[`few-cluster-arm-means`](few-cluster-arm-means.md) and rise to 15 on the same laws. The label
+keys on the fit, not the law, so each raise applies to every fit of the family.
+
+## What was fitted
+
+The laws are binary-outcome laws with an equal-size and an unequal-size version of each role:
+the ATE and arm-mean laws of part (k), share laws for the regime, learned-rule and three-arm
+kinds, strata laws, cluster-randomized laws, and dose laws for the shift kinds. Each kind is
+fitted on the laws its role needs. The fits are in-sample, stacked and fold-evaluated `TMLE`
+with the mechanism declared or a main-terms GLM, and cross-fitted `DRTMLE` with a declared
+mechanism. The fold-evaluated family refuses every estimand at unequal total mass, so it runs on
+the equal laws only. The laws, ladders, cells and seeds are in
+`tests/studies/few_cluster_point_estimands.py` and `tests/studies/few_cluster_point_laws.py`,
+and `tests/unit/test_few_cluster_point_estimands_design.py` recomputes them. A learned-rule
+estimand's truth is the value of the rule the fit learned, computed per draw.
+
+**`DRTMLE` positivity.** `DRTMLE` truncates the propensity at 0.01 and 0.99, and that bound also
+truncates its reduced regressions. A draw whose exact propensity of any arm lies outside the
+bound is replaced, for the `DRTMLE` fits only, by a draw from a declared sub-stream, at most 50
+times. 726 draws were replaced, each recorded in `property-replacements.csv`. The `DRTMLE` floors
+therefore hold for data whose propensities lie inside the bound; outside it the interval is not
+measured.
+
+## Accuracy against known truth
+
+<!-- generated: accuracy -->
+| law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 clusters of size uniform on 2 to 18, the size in the outcome, on the share law, whose cluster latent moves the treated arm's outcome against the untreated arm's, a stacked TMLE with the propensity estimated and grouped folds, the shipped report (a withheld interval counts as a miss) | `att` | average effect on the treated | `cleverly` | 0.0131 to 0.0419 | 0.9170 | 1.0058 | pass |
+<!-- /generated -->
+
+## Agreement with the canonical implementation
+
+None claimed. No canonical implementation is compared, because no other implementation computes
+these intervals at these counts. [0/0 external comparisons; the row rests on the other two columns]
+
+## Theory properties
+
+One row per floor key: the key's floor, its route and its red cells. Every cell is in the
+committed `properties.csv`.
+
+<!-- generated: properties -->
+| property | cell | role | what was tested | what must hold | measured | result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `few_cluster_reference` | `drtmle_known/arm_mean` | key | every `arm_mean` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (kept, shipped 15); 16 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/arms3_contrast` | key | every `arms3_contrast` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 9 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/arms3_mean` | key | every `arms3_mean` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 17 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/arms3_or` | key | every `arms3_or` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 9 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/arms3_rr` | key | every `arms3_rr` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 8 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/ate` | key | every `ate` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9, shipped 8); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/cate_projection` | key | every `cate_projection` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 62 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/ey_obs` | key | every `ey_obs` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 19 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/or` | key | every `or` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 5 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/paf` | key | every `paf` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 9 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/par` | key | every `par` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 7 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/rr` | key | every `rr` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 7 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_arm_mean` | key | every `stratum_arm_mean` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 39 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_ate` | key | every `stratum_ate` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 16 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_ey_obs` | key | every `stratum_ey_obs` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 27 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_or` | key | every `stratum_or` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 15 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_paf` | key | every `stratum_paf` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 14 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_par` | key | every `stratum_par` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 15 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `drtmle_known/stratum_rr` | key | every `stratum_rr` cell of the `drtmle_cross_fitted_known_mechanism` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 14 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/arm_mean` | key | every `arm_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept, shipped 8); 14 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/arms3_contrast` | key | every `arms3_contrast` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 2 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/arms3_mean` | key | every `arms3_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 17 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/atc` | key | every `atc` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/ate` | key | every `ate` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept, shipped 8); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/att` | key | every `att` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/ey_obs` | key | every `ey_obs` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 28 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/ipsi_contrast` | key | every `ipsi_contrast` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/ipsi_mean` | key | every `ipsi_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 106 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/known_regime_mean` | key | every `known_regime_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 5 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/learned_rule_contrast_natural` | key | every `learned_rule_contrast_natural` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 39 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/learned_rule_contrast_static` | key | every `learned_rule_contrast_static` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 31 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/learned_rule_mean` | key | every `learned_rule_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 39 (raised: 39); 47 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/natural_course_mean` | key | every `natural_course_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/paf` | key | every `paf` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 30 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/par` | key | every `par` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 6 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/regime_contrast` | key | every `regime_contrast` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 64 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/regime_mean` | key | every `regime_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 199 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/shift_contrast` | key | every `shift_contrast` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); 10 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/shift_mean` | key | every `shift_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/tilt_contrast` | key | every `tilt_contrast` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 7 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_fold_evaluated/tilt_mean` | key | every `tilt_mean` cell of the `tmle_fold_evaluated` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 41 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/arm_mean` | key | every `arm_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15, shipped 10); 53 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/arms3_contrast` | key | every `arms3_contrast` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 18 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/arms3_mean` | key | every `arms3_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 62 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/arms3_or` | key | every `arms3_or` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_in_sample/arms3_rr` | key | every `arms3_rr` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_in_sample/atc` | key | every `atc` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 18 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/ate` | key | every `ate` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9, shipped 6); 6 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/att` | key | every `att` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 11 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/cate_projection` | key | every `cate_projection` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 168 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/ey_obs` | key | every `ey_obs` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); 50 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/ipsi_contrast` | key | every `ipsi_contrast` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 6 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/ipsi_mean` | key | every `ipsi_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 166 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/known_regime_mean` | key | every `known_regime_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 20 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/learned_rule_contrast_natural` | key | every `learned_rule_contrast_natural` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 146 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/learned_rule_contrast_static` | key | every `learned_rule_contrast_static` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 126 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/learned_rule_mean` | key | every `learned_rule_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 124 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 135 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/msm_identity` | key | every `msm_identity` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 427 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/msm_log` | key | every `msm_log` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 346 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/msm_logit` | key | every `msm_logit` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 316 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/natural_course_mean` | key | every `natural_course_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 15 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/or` | key | every `or` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); 1 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/paf` | key | every `paf` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_in_sample/par` | key | every `par` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); 1 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/regime_contrast` | key | every `regime_contrast` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 245 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/regime_mean` | key | every `regime_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 665 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/rr` | key | every `rr` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_in_sample/shift_contrast` | key | every `shift_contrast` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 39 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/shift_mean` | key | every `shift_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 2 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_arm_mean` | key | every `stratum_arm_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 139 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_atc` | key | every `stratum_atc` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 63 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_ate` | key | every `stratum_ate` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 40 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_att` | key | every `stratum_att` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 66 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_ey_obs` | key | every `stratum_ey_obs` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 80 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_or` | key | every `stratum_or` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 1 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_paf` | key | every `stratum_paf` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 9 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_par` | key | every `stratum_par` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 20 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/stratum_rr` | key | every `stratum_rr` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 6 (kept); no red cell | reported |
+| `few_cluster_reference` | `tmle_in_sample/tilt_contrast` | key | every `tilt_contrast` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 12 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_in_sample/tilt_mean` | key | every `tilt_mean` cell of the `tmle_in_sample` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 100 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/arm_mean` | key | every `arm_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15, shipped 10); 87 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/arms3_contrast` | key | every `arms3_contrast` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 9 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/arms3_mean` | key | every `arms3_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 52 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/arms3_or` | key | every `arms3_or` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/arms3_rr` | key | every `arms3_rr` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/atc` | key | every `atc` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 39 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/ate` | key | every `ate` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9, shipped 6); 13 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/att` | key | every `att` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 63 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/cate_projection` | key | every `cate_projection` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 143 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/ey_obs` | key | every `ey_obs` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 70 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/ipsi_contrast` | key | every `ipsi_contrast` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/ipsi_mean` | key | every `ipsi_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 166 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/known_regime_mean` | key | every `known_regime_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/learned_rule_contrast_natural` | key | every `learned_rule_contrast_natural` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 109 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/learned_rule_contrast_static` | key | every `learned_rule_contrast_static` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 39 (raised: 39); 70 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/learned_rule_mean` | key | every `learned_rule_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 112 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/log_crr_projection` | key | every `log_crr_projection` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 142 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/msm_identity` | key | every `msm_identity` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 375 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/msm_log` | key | every `msm_log` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 349 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/msm_logit` | key | every `msm_logit` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 295 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/natural_course_mean` | key | every `natural_course_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 16 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/or` | key | every `or` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 17 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/paf` | key | every `paf` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 23 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/par` | key | every `par` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 26 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/regime_contrast` | key | every `regime_contrast` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 216 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/regime_mean` | key | every `regime_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 628 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/rr` | key | every `rr` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 13 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/shift_contrast` | key | every `shift_contrast` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 9 (raised: 9); 25 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/shift_mean` | key | every `shift_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 1 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_arm_mean` | key | every `stratum_arm_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 30 (raised: 30); 117 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_atc` | key | every `stratum_atc` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 39 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_ate` | key | every `stratum_ate` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 19 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_att` | key | every `stratum_att` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 20 (raised: 20); 45 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_ey_obs` | key | every `stratum_ey_obs` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 10 (raised: 10); 82 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_or` | key | every `stratum_or` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_paf` | key | every `stratum_paf` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 8 (raised: 8); 7 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_par` | key | every `stratum_par` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 16 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/stratum_rr` | key | every `stratum_rr` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 7 (raised: 7); 4 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/tilt_contrast` | key | every `tilt_contrast` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 15 (raised: 15); 24 red cells, each below the floor or an unpowered control | reported |
+| `few_cluster_reference` | `tmle_stacked/tilt_mean` | key | every `tilt_mean` cell of the `tmle_stacked` fits on the family's ladder: the shipped interval and its IID control | the key's floor: the smallest count from which every cell at or above it passes G1, G2 and both control clauses | floor 40 (raised: 40); 93 red cells, each below the floor or an unpowered control | reported |
+<!-- /generated -->
+
+| clause | rows | what it reads |
+| --- | --- | --- |
+| coverage floor | `t_reference` | the exact 99% lower end of coverage over every requested draw, a withheld or lost draw a miss, at least 0.90 |
+| bias equivalent | `t_reference` | the 99% interval of the bias inside 0.25 empirical SDs |
+| paired iid/cluster se ratio under its ceiling | `iid_t_control` | the exact 99% upper end of the paired IID-to-cluster SE ratio below 0.80, gated on the laws that license it for the estimate |
+| paired positive se ratio at most the sanity ceiling | `iid_t_control` | the upper end of the positive's shown-only SE ratio at most 1.20 |
+
+## The declared route
+
+`tests/unit/test_few_cluster_point_estimands_record.py` recomputes each key's floor from the
+committed summary and failure accounting and checks the package tables against it. A new key's
+floor is the smallest ladder count, at least its family's contrast floor, from which every count
+passes on every law of the key. A key the package shipped before (the ATE and the arm means) keeps
+its shipped floor unless a cell at or above it is red, and then rises to the next count from which
+every cell passes. A cell whose lost fits exceed 1% of its draws is red in every role. A red IID
+control whose only failing condition is the first clause, on a law that does not license that
+clause for the estimate, reads `control unpowered by law` and moves no floor.
+
+**Licensing of the first clause.** The first control clause can only fail where the IID SE
+understates the cluster SE, which needs cluster dependence in the estimate. Before the run, the
+pilot read each estimate's paired ratio on each law, and a law licenses the clause for an estimate
+when the ratio is at most 0.70 at every pilot count.
+
+Every key needs a licensed law of each size
+type. Six keys reached one by raising the law's cluster latent one or two declared steps, and
+those step-law cells join the run for that key only. For 13 keys no step licensed one size type
+(`terminal`): `DRTMLE` `stratum_ate`, `stratum_paf`, `stratum_par` and `stratum_ey_obs`;
+`shift_contrast` and `learned_rule_contrast_natural` in each `TMLE` family; and `stratum_ey_obs`
+in the in-sample and stacked families. On those keys the first clause is reported on that size
+type, and the floor rests on the positives and the second clause. Working-model and projection
+slopes and the three-arm middle arm license no law at all, structurally: they carry almost no
+cluster dependence, so their IID control has nothing to detect.
+
+## Heavy-tailed standard errors
+
+In 1,624 cells the positive arm's standard error has a sample kurtosis above 20: near-singular
+fits at 6 to 10 clusters give rare SEs far above the mean. There neither the bootstrap nor the
+delta method holds the level of the SE-ratio intervals, so the control-clause readings of those
+cells are unreliable. The rule is unchanged for them, and every such cell that is red lies below
+its key's floor.
+
+## Reported readings
+
+These readings carry no verdict.
+
+- 4,829 fits were lost: a GLM with a singular information matrix or a fitted probability at
+  separation (2,739), a fit that did not report the estimate (1,966, every one a fold-evaluated
+  attributable fraction), and cross-fitted folds with one outcome class or one treated cluster. 781 cells
+  exceeded their failure bound and read red in every role, each below its key's floor.
+- The fits took 919 CPU-hours across 96 shards.
+- In the primary, one of the 3,000 draws (replicate 1241) has an arm with one outcome value, so
+  the package withholds its interval. That draw is published as the interval at the point and
+  counts as a miss in the primary's coverage of 0.917. No primary fit was lost.
+- The committed record holds the summary of every cell, the additive moments of each cell's
+  errors and standard errors, and the per-draw rows of replicates 0 to 99 only. The fast suite
+  recomputes coverage and bias from the moments and checks the bootstrap ratio ends against the
+  delta method. On 146 working-model and projection slopes at 6 to 10 clusters, and one `DRTMLE`
+  arm-mean control, the two ends differ by more than 0.005; each lies below its key's floor and
+  reads the same verdict both ways.
+
+## Red-cell route
+
+The study is registered under `reporting`. The red-cell readings and the route were declared
+before the run. The [red-cell ledger](red-cells.md) holds the study by key: each key with a red
+cell, owned by `X54-estimand-floor`, with its count.
+
+## Measured values
+
+Names beginning `margin:` are thresholds declared before the run. Everything else is measured
+from the committed results and checked at the precision printed.
+
+| quantity | value | source |
+| --- | --- | --- |
+| `replicates` | 3000 | primary replications |
+| `n` | 100 | rows per primary replication |
+| `independent_tests_passed` | 1 | truth tests passing |
+| `independent_tests_total` | 1 | truth tests reported |
+| `property_cells_passed` | 37181 | gated property cells passing |
+| `property_cells_total` | 45360 | gated property cells reported |
+| `max_standardized_bias` | 0.0896 | largest primary standardized bias |
+| `min_coverage` | 0.9170 | lowest primary coverage |
+| `margin:confidence_level` | 0.9900 | Monte Carlo confidence level |
+| `margin:alpha` | 0.0500 | test size |
+| `margin:nominal_coverage` | 0.9500 | nominal interval coverage |
+| `margin:standardized_bias` | 0.2500 | standardized-bias margin |
+| `margin:coverage_floor` | 0.9000 | primary coverage floor |
+| `margin:se_ratio_sanity_lower` | 0.8000 | primary SE-ratio lower screen |
+| `margin:se_ratio_sanity_upper` | 1.2000 | primary SE-ratio upper screen |
+| `margin:bootstrap_replicates` | 10000 | bootstrap replications of each cell's interval for a mean difference or gain. No cell of this study reads it |
+| `margin:over_coverage_ceiling` | 0.9900 | descriptive overcoverage threshold |
+| `margin:calibration_se_ratio_lower` | 0.9300 | calibration SE-ratio lower bound. No cell of this study reads it |
+| `margin:calibration_se_ratio_upper` | 1.0700 | calibration SE-ratio upper bound. No cell of this study reads it |
+| `margin:calibration_coverage_lower` | 0.9200 | calibration coverage lower bound. No cell of this study reads it |
+| `margin:calibration_coverage_upper` | 0.9800 | calibration coverage upper bound. No cell of this study reads it |
+| `margin:type_i_ceiling` | 0.1000 | type-I upper bound. No cell of this study reads it |
+| `margin:paired_difference` | 0.1500 | paired similarity margin in pooled SDs. No cell of this study reads it |
+| `margin:rmse_noninferiority` | 1.1000 | RMSE-ratio noninferiority bound. No cell of this study reads it |
+| `margin:coverage_noninferiority` | -0.0250 | coverage-difference noninferiority bound. No cell of this study reads it |
+| `margin:calibration_noninferiority` | 0.0500 | calibration-excess noninferiority bound. No cell of this study reads it |
+| `margin:minimum_power` | 0.8000 | minimum power lower bound. No cell of this study reads it |
+| `margin:root_n_slope` | -0.5000 | expected root-n slope. No cell of this study reads it |
+| `margin:root_n_slope_lower` | -0.6250 | root-n slope lower bound. No cell of this study reads it |
+| `margin:root_n_slope_upper` | -0.3750 | root-n slope upper bound. No cell of this study reads it |
+| `margin:excluded_slope` | -0.2500 | slower rate the interval must exclude. No cell of this study reads it |
+| `margin:subject_failure_bound` | 0.0100 | declared share of replications a cell may lose to a recordable fitting failure |
+| `margin:subject_failures_allowed` | 30 | the same bound, in primary replications |
+
+## Limitations
+
+- **Measured magnitudes.** A regime, learned rule or shift outside the measured range, a working
+  model with more terms, a fourth arm or a policy tuned on the data reads 40 clusters.
+- **Parametric learners.** Every nuisance is a main-terms GLM or the law's own mechanism.
+- **Binary outcomes, no weights.** The laws have binary outcomes, two size types and no sampling
+  weights.
+- **`DRTMLE` inside its bound.** The `DRTMLE` floors were measured on draws whose propensities lie
+  inside 0.01 and 0.99.
+- **No comparator.** No other implementation computes these intervals at these counts.

@@ -39,6 +39,7 @@ from sklearn.linear_model import LogisticRegression
 from cleverly._support import (
     Classification,
     SupportKey,
+    blip_key,
     classify,
     classify_key,
     longitudinal_key,
@@ -167,6 +168,7 @@ def capture(run: Callable[[], Any]) -> Observed:
     """
     longitudinal = importlib.import_module("cleverly.longitudinal.estimator")
     structural = importlib.import_module("cleverly.longitudinal.structural")
+    blip = importlib.import_module("cleverly.longitudinal.blip")
     point = importlib.import_module("cleverly.estimators.tmle")
 
     def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
@@ -176,6 +178,10 @@ def capture(run: Callable[[], Any]) -> Observed:
     def at_structural(estimator: Any, data: Any, **settings: Any) -> None:
         settings.pop("source", None)
         raise _Reached(Observed(*structural_key(estimator, data, **settings)))
+
+    def at_blip(estimator: Any, data: Any, **settings: Any) -> None:
+        settings.pop("source", None)
+        raise _Reached(Observed(*blip_key(estimator, data, **settings)))
 
     def at_point(
         estimator: Any, data: Any, estimands: Any, *, source: str = "", conditions: Any = ()
@@ -187,6 +193,7 @@ def capture(run: Callable[[], Any]) -> Observed:
         with (
             mock.patch.object(longitudinal, "classify_longitudinal_fit", at_longitudinal),
             mock.patch.object(structural, "classify_structural_fit", at_structural),
+            mock.patch.object(blip, "classify_blip_fit", at_blip),
             mock.patch.object(point, "classify_point_fit", at_point),
         ):
             try:
@@ -1898,6 +1905,26 @@ def _long_cases() -> tuple[RowCase, ...]:
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
 
+    # The blip projection (X99): the fit of each gated scene, on a small draw of its law.
+    for row, scene in (
+        ("G66.end_of_study.two_nodes", "p_cf"),
+        ("G66.end_of_study.categorical", "k_cf"),
+        ("G66.end_of_study.three_nodes", "s_cf"),
+        ("G66.pre_node_censoring.three_nodes", "q_cf"),
+        ("G66.pre_node_censoring.two_nodes", "n_sl"),
+        ("G66.survival", "v_cf"),
+    ):
+        observed(
+            row,
+            "blip-projection",
+            scene,
+            "blip_projection.py:1017",
+            lambda study, scene=scene: study.laws.draw(study.SCENES[scene].law, 400, 0),
+            lambda study, frame, scene=scene: study.run_fit(
+                study.FITS[scene], study.SCENES[scene].law, frame, 0
+            ),
+        )
+
     # The IS and cross-fitted fits of ``SDR``: the runner's scenarios and the property cells.
     sdr = "canonical_longitudinal_sdr.py:362"
     sdr_slug = "longitudinal-sdr"
@@ -3065,6 +3092,35 @@ def _replicate_weight_cases() -> tuple[RowCase, ...]:
     return tuple(cases)
 
 
+def _replicate_weight_long_cases() -> tuple[RowCase, ...]:
+    """The cases of ``replicate-weight-ltmle`` (X2 S2): one per ``G67`` row.
+
+    Each runs the study's own fit (:func:`tests.studies.replicate_weight_ltmle._fit`) on a draw
+    of the L31 layout, read through the row's replicate type and route.
+    """
+    module, slug = "replicate_weight_ltmle", "replicate-weight-ltmle"
+
+    def fit(kind: str, refit: bool) -> Callable[[Any, Any], Any]:
+        def run(study: Any, frame: Any) -> Any:
+            built = study.build_designs(frame)
+            return study._fit(study.longitudinal_data(built, kind), 0, refit=refit)
+
+        return run
+
+    def case(route: str, kind: str) -> RowCase:
+        return _observed(
+            f"G67.{route}_in_sample_{kind.lower()}",
+            slug,
+            "L31",
+            f"{module}.py:532",
+            module,
+            lambda study: study.draw(study.CELLS["L31"], study.draw_seed("L31", 0)),
+            fit(kind, route == "refit"),
+        )
+
+    return tuple(case(route, kind) for route in ("linearized", "refit") for kind in ("BRR", "JKn"))
+
+
 def _hazard_multinode_cases() -> tuple[RowCase, ...]:
     """The cases of ``hazard-multinode`` (X70 part (a)): ``G62``.
 
@@ -3990,6 +4046,116 @@ def _x76_isotonic_cases() -> tuple[RowCase, ...]:
     )
 
 
+# ----------------------------------------------------------------------------- R1: riesz_tmle
+
+
+def _riesz_smooth_fit(study: Any, frame: pd.DataFrame) -> Any:
+    """``riesz_study_tools.fit_dose`` with P-smooth alone, the policy ``RZ03`` covers.
+
+    The study fits P-smooth beside P-cap in one fit, whose key reads ``policy_form="other"``
+    for the cap; every other setting is the study's.
+    """
+    from cleverly.interventions import Support
+    from cleverly.riesz.engine import RieszTMLE
+    from tests.studies import _riesz_flex as flex
+    from tests.studies import _riesz_laws as laws
+    from tests.studies import riesz_study_tools as tools
+
+    arm = study.ARMS["D-sieve"]
+    return (
+        RieszTMLE(
+            representer=tools.representer_of(arm),
+            outcome_learner=flex.declared(tools.training_size(len(frame)), binary=False),
+            policies=[tools.smooth_policy()],
+            q_bounds=laws.DOSE_Q_BOUNDS,
+            n_folds=tools.N_FOLDS,
+            random_state=0,
+        )
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W3"],
+            treatment_kind="continuous",
+            treatment_support=Support(0.0, 1.0),
+        )
+        .single()
+    )
+
+
+def _riesz_cases() -> tuple[RowCase, ...]:
+    """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
+
+    ``RZ01`` to ``RZ03`` stand for direct point fits, ``RZ04`` and ``RZ05`` for the analytic and
+    direct regimen fits.
+
+    Each runs the study's own fit of a gated direct cell on a draw of its law, up to the
+    classifier.
+    """
+    tools = "riesz_study_tools.py"
+    return (
+        _observed(
+            "RZ01",
+            "riesz-point",
+            "interval_calibration/D-both_ate_n2000__declared",
+            f"{tools}:320",
+            "riesz_point",
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: _study("riesz_study_tools").fit_arm(
+                study.ARMS["D-both"], frame, 0
+            ),
+        ),
+        _observed(
+            "RZ01",
+            "riesz-direct",
+            "interval_calibration/dl_point__D-sieve_ate_n4000__declared",
+            "riesz_direct.py:259",
+            "riesz_direct",
+            lambda study: study.draw("dl_point", 400, 0),
+            lambda study, frame: study.fit("dl_point", "D-sieve", frame, 0),
+        ),
+        _observed(
+            "RZ01",
+            "riesz-weak-overlap",
+            "coverage_floor/direct_moderate",
+            "riesz_weak_overlap.py:179",
+            "riesz_weak_overlap",
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: study.fit("direct", frame, 0),
+        ),
+        _observed(
+            "RZ02",
+            "riesz-direct",
+            "interval_calibration/dl_mar__D-sieve_ate_n4000__declared",
+            "riesz_direct.py:259",
+            "riesz_direct",
+            lambda study: study.draw("dl_mar", 400, 0),
+            lambda study, frame: study.fit("dl_mar", "D-sieve", frame, 0),
+        ),
+        _observed(
+            "RZ03",
+            "riesz-direct",
+            "interval_calibration/dl_mtp__D-sieve_smooth_n4000__declared",
+            f"{tools}:363",
+            "riesz_direct",
+            lambda study: study.draw("dl_mtp", 400, 0),
+            _riesz_smooth_fit,
+        ),
+        *(
+            _observed(
+                row,
+                "riesz-regimen",
+                f"interval_calibration/{arm}_contrast_n2000__declared",
+                "riesz_regimen.py:316",
+                "riesz_regimen",
+                lambda study: study.draw_from_seed(study.SCENARIO, 1_000, 0)[0],
+                lambda study, frame, arm=arm: study.fit_arm(study.ARMS[arm], frame, 0),
+            )
+            for row, arm in (("RZ04", "A-both"), ("RZ05", "D-both"))
+        ),
+    )
+
+
 #: The point-treatment cases: ordinary TMLE, DR-TMLE and C-TMLE.
 CASES: tuple[RowCase, ...] = (
     *_t_cases(),
@@ -4025,6 +4191,7 @@ CASES: tuple[RowCase, ...] = (
     *_hazard_mtp_cases(),
     *_known_sample_weights_cases(),
     *_replicate_weight_cases(),
+    *_replicate_weight_long_cases(),
     *_hazard_multinode_cases(),
     *_hazard_time_varying_cases(),
     *_hazard_time_varying_multinode_cases(),
@@ -4049,4 +4216,5 @@ CASES: tuple[RowCase, ...] = (
     *_case_control_cases(),
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
+    *_riesz_cases(),
 )

@@ -23,6 +23,7 @@ studies declare neither, so each has a page and no grid row:
 - [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [collaborative TMLE of a risk curve](survival-ctmle.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time survival switched variance](continuous-survival-variance.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
+- [continuous-time survival early interval](continuous-survival-early-interval.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap](continuous-survival-bootstrap.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
 - [continuous-time survival full-refit bootstrap, cross-fitted](continuous-survival-bootstrap-cross-fitted.md): no property cell and no comparator in its record; published under the `reporting` policy.
 - [continuous-time longitudinal TMLE](continuous-time-longitudinal.md): no property cell and no comparator in its record; published under the `gated` policy; the reason is recorded in `GATED_OFF_GRID` in `tests/unit/test_method_evidence.py`.
@@ -103,6 +104,7 @@ few-cluster-floor-cross-fitted-ltmle
 few-cluster-floor-stacked
 few-cluster-floor-tmle
 few-cluster-fold-variance
+few-cluster-point-estimands
 ```
 
 ```{toctree}
@@ -153,6 +155,16 @@ adaptive-tmle-trial
 ```
 
 ```{toctree}
+:caption: Riesz-representer TMLE
+:maxdepth: 1
+
+riesz-direct
+riesz-point
+riesz-regimen
+riesz-weak-overlap
+```
+
+```{toctree}
 :caption: Policies, incremental interventions and dose-response
 :maxdepth: 1
 
@@ -160,6 +172,8 @@ categorical-incremental
 continuous-modified-treatment-policies
 dose-response
 dose-response-npcausal
+incremental-mediation-effects
+incremental-mediation-effects-slow-g
 incremental-propensity-interventions
 longitudinal-incremental-interventions
 longitudinal-incremental-interventions-dropout
@@ -185,6 +199,8 @@ vector-modified-treatment-policies
 :caption: Learned rules, conditional effects and scores
 :maxdepth: 1
 
+blip-projection
+blip-projection-ladder
 conditional-projection
 ep-assessment
 ep-cate
@@ -236,6 +252,7 @@ ordinary-weighted-end-of-study-longitudinal-tmle
 parametric-gformula
 repeated-outcome-longitudinal-tmle
 repeated-outcome-sdr
+replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
 structural-nested-mean
@@ -248,6 +265,7 @@ structural-nested-mean
 continuous-survival-bootstrap
 continuous-survival-bootstrap-cross-fitted
 continuous-survival-causes
+continuous-survival-early-interval
 continuous-survival-functionals
 continuous-survival-variance
 continuous-time-longitudinal
@@ -308,8 +326,14 @@ variable-importance
 
 calibration-slope-warning
 evalue-limit-coverage
+inverse-weight-calibration
+inverse-weight-calibration-longitudinal
 learned-rule-ovb-limits
+learner-assessment-dose
+learner-assessment-families
+learner-assessment-longitudinal
 learner-assessment-point
+learner-assessment-reassignment
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error
@@ -320,4 +344,5 @@ refuter-calibration-continuous-survival
 refuter-calibration-longitudinal
 refuter-calibration-point
 refuter-sampled
+survival-calibration-continuous
 ```

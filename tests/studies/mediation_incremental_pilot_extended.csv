@@ -1,0 +1,19 @@
+law,cell,label,draws,refused,mean
+S,q1,de_ipsi[odds x0.5],4000,0,0.0500883
+S,q1,ie_ipsi[odds x0.5],4000,0,0.032829
+S,q1,te_ipsi[odds x0.5],4000,0,0.120137
+S,q1,de_ipsi[odds x2],4000,0,-0.116319
+S,q1,ie_ipsi[odds x2],4000,0,0.0465108
+S,q1,te_ipsi[odds x2],4000,0,-0.146793
+S,q1+h1,de_ipsi[odds x0.5],4000,0,0.0663768
+S,q1+h1,ie_ipsi[odds x0.5],4000,0,0.0471118
+S,q1+h1,te_ipsi[odds x0.5],4000,0,0.120862
+S,q1+h1,de_ipsi[odds x2],4000,0,-0.122717
+S,q1+h1,ie_ipsi[odds x2],4000,0,0.0351726
+S,q1+h1,te_ipsi[odds x2],4000,0,-0.140266
+S,q2,de_ipsi[odds x0.5],4000,0,-0.0610486
+S,q2,ie_ipsi[odds x0.5],4000,0,-0.0341923
+S,q2,te_ipsi[odds x0.5],4000,0,-0.162537
+S,q2,de_ipsi[odds x2],4000,0,0.0742968
+S,q2,ie_ipsi[odds x2],4000,0,-0.0194377
+S,q2,te_ipsi[odds x2],4000,0,0.142378
