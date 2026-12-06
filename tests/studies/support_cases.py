@@ -4083,6 +4083,26 @@ def _riesz_smooth_fit(study: Any, frame: pd.DataFrame) -> Any:
     )
 
 
+def _deep_ltmle_stack_cases() -> tuple[RowCase, ...]:
+    """The case of ``deep-ltmle-stack`` (X94 part D): ``G68``.
+
+    It runs the study's own ``JS`` arm, the stacked joint initial, on a draw of its law up to
+    the classifier.
+    """
+    module = "deep_ltmle_stack"
+    return (
+        _observed(
+            "G68",
+            "deep-ltmle-stack",
+            "risk_always_t5__stacked_initial",
+            f"{module}.py:401",
+            module,
+            lambda study: study.draw_from_seed(study.SCENARIO, 400, 0)[0],
+            lambda study, frame: study.fit_arm("JS", frame, 0),
+        ),
+    )
+
+
 def _riesz_cases() -> tuple[RowCase, ...]:
     """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
 
@@ -4217,4 +4237,5 @@ CASES: tuple[RowCase, ...] = (
     *_x76_markov_cases(),
     *_x76_isotonic_cases(),
     *_riesz_cases(),
+    *_deep_ltmle_stack_cases(),
 )

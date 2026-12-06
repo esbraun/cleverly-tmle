@@ -2870,6 +2870,14 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         ),
     ),
     "G29.g1": ("X45-finite-sample: coverage 0.9305 to 0.9552, SE ratio 0.9259 to 1.0000",),
+    "G68": (
+        "X94-stack-conservative-se: coverage 0.9548 to 0.9712, SE ratio 1.0277 to 1.0903",
+        "X94-stack-conservative-se: coverage 0.9520 to 0.9689, SE ratio 1.0234 to 1.0858",
+        "X94-stack-learner-remainder: bias 0.0044 to 0.0066, margin 0.0063",
+        "X94-stack-learner-remainder: bias 0.0026 to 0.0058, coverage 0.9530, SE ratio 1.0182",
+        "X94-stack-learner-remainder: bias 0.0036 to 0.0079, coverage 0.9350, SE ratio 0.9760",
+        "X94-stack-learner-remainder: bias 0.0015 to 0.0041, coverage 0.9440, SE ratio 1.0271",
+    ),
     "G40.tau2": (
         "mtp-pricing-learned-density: coverage 0.9445 to 0.9683, SE ratio 0.9878 to 1.0786",
     ),
@@ -8178,6 +8186,48 @@ def _x76_markov_rows() -> tuple[SupportRow, ...]:
     )
 
 
+def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
+    """The stacked Deep LTMLE initial of ``deep-ltmle-stack`` (X94 part D): ``G68``.
+
+    It covers ``LTMLE(joint_learner=..., joint_initial="stack")``, cross-fitted, on a censored
+    five-node survival fit of static regimens, as :func:`cleverly._support.longitudinal_key`
+    keys it with the options ``("joint_learner", "deep_ltmle")`` and
+    ``("joint_initial", "stack")``. A joint fit with the network's initial alone keys no
+    ``joint_initial`` option, matches no row and stays experimental.
+    """
+    targets = ("risk_always_t3", "risk_never_t3", "ate_t3", "risk_always_t5", "risk_never_t5")
+    base = long_row(
+        "G68",
+        ["deep-ltmle-stack"],
+        outcome_kind="survival",
+        treatment=("2",) * 5,
+        splitting=("cross_fitted",),
+        kinds=_LONG_WALD,
+        cells=[
+            f"{family}/{target}__stacked_initial"
+            for family in ("interval_calibration", "standardized_bias")
+            for target in (*targets, "ate_t5")
+        ],
+        limits=[
+            "Measured on one censored five-node survival law at n = 2,000 with five outer "
+            "folds, the always-treat and never-treat regimens at horizons 3 and 5, the network "
+            "TDTransformer.full_path_ensemble() and a degree-2 quasibinomial recursion on the "
+            "baseline and the node's own covariate. The network and the recursion are the "
+            "analyst's, and the study validates the stacked construction, not either learner.",
+            "The interval is conservative at the always-treat risks: its standard error is up "
+            "to about 6% above the spread of the estimates, from the estimated mechanism. The "
+            "same fits with the true mechanism declared are calibrated.",
+            "The risk difference by node 5 carries a learner-remainder bias of 0.22 empirical "
+            "SDs at n = 2,000, from the network the stack selected; the fit with the true "
+            "mechanism declared is unbiased on the same draws.",
+            "A joint fit with the network's initial alone (joint_initial='network') matches no "
+            "row and reads experimental.",
+        ],
+    )
+    joint = (("joint_learner", "deep_ltmle"), ("joint_initial", "stack"))
+    return (replace(base, key=replace(base.key, options=(*base.key.options, *joint))),)
+
+
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and its node count is the length of the treatment axis. The row ``G47`` of the
 #: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
@@ -8207,6 +8257,7 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
         *_x76_markov_rows(),
         *_blip_rows(),
         *_riesz_regimen_rows(),
+        *_deep_ltmle_stack_rows(),
     )
 )
 
