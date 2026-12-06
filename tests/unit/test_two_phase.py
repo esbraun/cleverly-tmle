@@ -1181,6 +1181,19 @@ class TestRefits:
             result.diagnostics.refute(estimand="ate", tests=["placebo"], n_replicates=2)
         _assert_refusal(caught.value, two_phase.PLACEBO_REFUSAL)
 
+    def test_placebo_permutes_among_phase_two_rows(self) -> None:
+        """X172-F2: the case-control placebo now permutes the whole column; the two-phase
+        placebo still permutes only the recorded codes and keeps every phase-one fill."""
+        from cleverly.validation.refute import _permuted_treatment
+
+        data = _glm_fit().data
+        treatment = np.asarray(data.treatment, dtype=float)
+        phase_two = np.asarray(data.two_phase.phase_two, dtype=bool)
+        placebo = _permuted_treatment(data, np.random.default_rng(0))
+        np.testing.assert_array_equal(placebo[~phase_two], treatment[~phase_two])
+        assert sorted(placebo[phase_two]) == sorted(treatment[phase_two])
+        assert not np.array_equal(placebo, treatment)
+
     @pytest.mark.parametrize(
         ("test", "refusal"),
         [

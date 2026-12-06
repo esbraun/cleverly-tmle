@@ -601,18 +601,82 @@ class TestRefusals:
             )
 
 
-class TestRefutations:
-    """The placebo and subset draws keep the design's counts."""
+def _placebo_law_gap(
+    covariate: np.ndarray,
+    outcome: np.ndarray,
+    treatment: np.ndarray,
+    weight: np.ndarray,
+    groups: list[np.ndarray],
+) -> float:
+    """The largest ``|E_w[Y | A', W] - E_w[Y | W]|`` under the exact placebo law.
 
-    def test_placebo_permutes_within_strata(self) -> None:
+    Every permutation of ``treatment`` within each of ``groups`` is enumerated; each row of each
+    permuted sample carries its design weight, and the pooled law is the target-population law of
+    ``(W, Y, A')`` that the placebo refit estimates. A null placebo makes ``A'`` independent of
+    ``(W, Y)`` under that law, so the gap is exactly 0.
+    """
+    mass: dict[tuple[float, float], list[float]] = {}
+    for orders in itertools.product(*(itertools.permutations(group) for group in groups)):
+        placebo = treatment.copy()
+        for group, order in zip(groups, orders, strict=True):
+            placebo[group] = treatment[list(order)]
+        for row in range(len(outcome)):
+            cell = mass.setdefault((float(covariate[row]), float(placebo[row])), [0.0, 0.0])
+            cell[0] += weight[row] * outcome[row]
+            cell[1] += weight[row]
+    gap = 0.0
+    for (level, _), (numerator, denominator) in mass.items():
+        rows = covariate == level
+        marginal = float(np.sum(weight[rows] * outcome[rows]) / np.sum(weight[rows]))
+        gap = max(gap, abs(numerator / denominator - marginal))
+    return gap
+
+
+class TestRefutations:
+    """The placebo is a null on both case-control designs (X172-F2); the subset draw keeps the
+    design's counts."""
+
+    def test_placebo_law_is_null_on_design_one(self) -> None:
+        # Seven rows, three cases; the covariate predicts both the treatment and the outcome.
+        covariate = np.array([1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+        outcome = np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+        treatment = np.array([1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+        # Design I weights read only the outcome: q0 / P(case) and (1 - q0) / P(control).
+        weight = np.where(outcome == 1.0, 0.1 / (3 / 7), 0.9 / (4 / 7))
+        whole = [np.arange(7)]
+        assert _placebo_law_gap(covariate, outcome, treatment, weight, whole) < 1e-12
+        # Mutation control: the within-outcome permutation the placebo used to draw keeps
+        # P(A' | Y) = P(A | Y), the crude association.
+        strata = [np.flatnonzero(outcome == 1.0), np.flatnonzero(outcome == 0.0)]
+        assert _placebo_law_gap(covariate, outcome, treatment, weight, strata) > 1e-3
+
+    def test_placebo_law_is_null_on_design_two(self) -> None:
+        # Two matched sets of one case and two controls; the covariate goes beyond the matching
+        # variable, which is constant here.
+        covariate = np.array([1.0, 0.0, 0.0, 0.0, 1.0, 1.0])
+        outcome = np.array([1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+        treatment = np.array([1.0, 1.0, 0.0, 0.0, 0.0, 1.0])
+        # Design II weights read the outcome (and the matching level, constant here).
+        weight = np.where(outcome == 1.0, 0.1, 0.45)
+        whole = [np.arange(6)]
+        assert _placebo_law_gap(covariate, outcome, treatment, weight, whole) < 1e-12
+        # Mutation control: within-set permutation leaks through the unit's own treatment.
+        sets = [np.arange(3), np.arange(3, 6)]
+        assert _placebo_law_gap(covariate, outcome, treatment, weight, sets) > 1e-3
+
+    def test_placebo_permutes_the_whole_column(self) -> None:
         from cleverly.validation.refute import _permuted_treatment
 
         data = _fit().data
-        placebo = _permuted_treatment(data, np.random.default_rng(0))
+        treatment = np.asarray(data.treatment, dtype=float)
         case = np.asarray(data.outcome) == 1.0
-        for stratum in (case, ~case):
-            assert sorted(placebo[stratum]) == sorted(np.asarray(data.treatment)[stratum])
-        assert not np.array_equal(placebo, np.asarray(data.treatment))
+        case_totals = set()
+        for seed in range(5):
+            placebo = _permuted_treatment(data, np.random.default_rng(seed))
+            assert sorted(placebo) == sorted(treatment)
+            case_totals.add(float(placebo[case].sum()))
+        # A within-outcome permutation would hold the cases' treated count fixed on every draw.
+        assert len(case_totals) > 1
 
     def test_subset_keeps_the_case_share(self) -> None:
         from cleverly.validation.refute import _subset_draw
