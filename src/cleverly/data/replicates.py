@@ -196,8 +196,8 @@ _JK1_PATTERN: Final[str] = (
 
 _HALF_SAMPLE_PATTERN: Final[str] = (
     "type='{type}' builds each replicate from half-samples: in every design stratum it {verb} "
-    "half of the PSU groups. Column {col} {verb} {d} of the {g} deleted groups{where}. Columns that "
-    "delete one PSU each are a jackknife: declare type='JK1' or 'JKn'. Otherwise declare the "
+    "half of the PSU groups. Column {col} {verb} {d} of the {g} deleted groups{where}. Columns "
+    "that delete one PSU each are a jackknife: declare type='JK1' or 'JKn'. Otherwise declare the "
     "type the agency documents, or type='other' with scale=, rscales= and degf=."
 )
 
@@ -688,15 +688,15 @@ def check_type_pattern(
             if hit.size != 1:
                 raise _refuse(_JK1_PATTERN.format(col=name, d=int(hit.size), g=int(live.size)))
         return
-    deleted = np.unique(codes[zeroed.any(axis=1)])
+    deleted = [int(group) for group in np.unique(codes[zeroed.any(axis=1)])]
+    blocks: dict[int | None, list[int]] = {}
     if strata is None:
-        blocks = {None: deleted}
+        blocks[None] = deleted
     else:
         stratum = np.asarray(strata).reshape(-1)
-        blocks = {}
         for group in deleted:
-            h = int(stratum[positive & (codes == group)][0])
-            blocks.setdefault(h, []).append(group)
+            label = int(stratum[positive & (codes == group)][0])
+            blocks.setdefault(label, []).append(group)
     for r, name in enumerate(design.columns):
         hit = np.unique(codes[zeroed[:, r]])
         for h, members in blocks.items():
@@ -705,7 +705,11 @@ def check_type_pattern(
                 where = "" if h is None else f" of stratum {h}"
                 raise _refuse(
                     _HALF_SAMPLE_PATTERN.format(
-                        type=design.type, verb="deletes", col=name, d=d, g=len(members),
+                        type=design.type,
+                        verb="deletes",
+                        col=name,
+                        d=d,
+                        g=len(members),
                         where=where,
                     )
                 )

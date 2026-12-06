@@ -787,7 +787,7 @@ def test_t8e_mutation_without_the_check_the_variance_collapses(
 ) -> None:
     """The witness: with the check removed, JK1 columns read as BRR give the JK1 variance over
     R - 1, the anti-conservative interval X151-F2 found."""
-    psu, stratum, curve = _paired(L=4)
+    psu, _stratum, curve = _paired(L=4)
     jk1 = replicate_variance(curve, _resolve(_jk1(psu), "JK1", cluster=psu))
     monkeypatch.setattr(replicates_module, "check_type_pattern", lambda *args: None)
     as_brr = replicate_variance(curve, _resolve(_jk1(psu), "BRR", cluster=psu))
