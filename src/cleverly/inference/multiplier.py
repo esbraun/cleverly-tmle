@@ -368,6 +368,7 @@ __all__ = [
     "BandScale",
     "SimultaneousBands",
     "band_member",
+    "check_band_draws",
     "check_band_reference",
     "constant_arm_band_refusal",
     "constant_arm_members",
@@ -682,7 +683,14 @@ def multiplier_critical_value(
         column of ``influence_curves`` and its standard error by the same nonzero factor
         leaves it unchanged, so a band built on a delta-method transform of an estimand
         reads the same critical value.
+
+    Raises
+    ------
+    ValueError
+        If the curves and standard errors disagree in shape, or as :func:`check_band_draws`
+        refuses ``alpha`` and ``n_replicates``.
     """
+    check_band_draws(n_replicates, alpha)
     ic = np.asarray(influence_curves, dtype=float)
     if ic.ndim != 2:
         raise ValueError(f"expected an (n, m) influence-curve matrix; got shape {ic.shape}")
@@ -852,9 +860,10 @@ def simultaneous_bands(
     Raises
     ------
     ValueError
-        If ``estimates`` is empty, or if the influence curves have different lengths, or
-        if ``band_scale`` is not ``"logit"`` or ``"identity"``, or if ``band_reference`` is
-        not ``"normal"`` or ``"t"``.
+        If ``estimates`` is empty, or if the influence curves have different lengths or hold
+        a non-finite value, or if ``band_scale`` is not ``"logit"`` or ``"identity"``, or if
+        ``band_reference`` is not ``"normal"`` or ``"t"``, or as :func:`check_band_draws`
+        refuses ``alpha`` and ``n_replicates``.
     ValueError
         If ``cluster`` has a different length from the influence curves, or if ``kind``
         is not a supported multiplier, when two or more estimates are banded.
@@ -882,6 +891,7 @@ def simultaneous_bands(
         holds one code per row: draws per row would ignore the correlation the standard
         errors read.
     """
+    check_band_draws(n_replicates, alpha)
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(estimates)
@@ -1306,6 +1316,19 @@ def _checked_items(
     lengths = {estimate.influence_curve.shape[0] for _, estimate in items}
     if len(lengths) != 1:
         raise ValueError(f"influence curves have inconsistent lengths: {lengths}")
+    # A non-finite curve has no standard error to draw against: under two-point multipliers
+    # its member would drop out of the max-t statistic without a word, and under normal ones
+    # it would make every critical value nan.
+    broken = [
+        name
+        for name, estimate in items
+        if not np.all(np.isfinite(np.asarray(estimate.influence_curve, dtype=float)))
+    ]
+    if broken:
+        raise ValueError(
+            f"simultaneous_bands() cannot band {broken}: their influence curves hold nan or "
+            "inf values. Band the other estimates without them."
+        )
     return items
 
 
@@ -1337,6 +1360,45 @@ def _check_band_scale(band_scale: str) -> None:
     """Refuse a band scale this module does not build."""
     if band_scale not in _BAND_SCALES:
         raise ValueError(f"band_scale must be 'logit' or 'identity'; got {band_scale!r}")
+
+
+def check_band_draws(
+    n_replicates: int, alpha: float, *, draws: str = "n_replicates", level: str = "alpha"
+) -> None:
+    """Refuse a band level outside (0, 1) or too few draws to estimate its quantile.
+
+    The critical value is the ``1 - alpha`` quantile of ``n_replicates`` max-t draws. Below
+    ``ceil(1 / alpha)`` draws that quantile is not an interior order statistic: it falls on
+    or beyond the largest draw, so it reads the draws' range rather than their tail.
+
+    Parameters
+    ----------
+    n_replicates : int
+        Multiplier draws.
+    alpha : float
+        Joint significance level.
+    draws : str, default="n_replicates"
+        The draw count's name in the caller's signature, for the message.
+    level : str, default="alpha"
+        The level's name in the caller's signature, for the message.
+
+    Raises
+    ------
+    ValueError
+        If ``alpha`` is outside (0, 1), or ``n_replicates`` is not an integer of at least
+        ``ceil(1 / alpha)``.
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError(f"{level} must lie in (0, 1); got {alpha!r}")
+    if isinstance(n_replicates, bool) or not isinstance(n_replicates, (int, np.integer)):
+        raise ValueError(f"{draws} must be an integer; got {n_replicates!r}")
+    floor = math.ceil(1.0 / alpha - 1e-9)
+    if n_replicates < floor:
+        raise ValueError(
+            f"{draws}={n_replicates} draws cannot estimate the {1.0 - alpha:g} quantile of "
+            f"the max-t statistic at {level}={alpha:g}: it needs at least {floor} draws "
+            f"(ceil(1 / {level})), and the default is {DEFAULT_N_REPLICATES:,}"
+        )
 
 
 def check_band_reference(band_reference: str) -> None:
@@ -1535,6 +1597,7 @@ def median_bands(
     CapabilityError
         As :func:`simultaneous_bands` raises.
     """
+    check_band_draws(n_replicates, alpha)
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
     items = _checked_items(combined)

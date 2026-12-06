@@ -501,6 +501,9 @@ $S_j=A_j-N_j\hat\psi$, with $A_j=\sum_{i\in j}\phi_i$ and $N_j$ the row count of
 point estimate is $\sum_j A_j/\sum_j N_j$, a ratio of two cluster means. The variance above is
 the delta-method variance of that ratio at $\mu_I$, so it holds at unequal sizes. A weighted fit
 replaces $N_j$ by the weight mass of the cluster.
+A cluster of zero weight mass has $S_j=0$. It stays in the sum and in $m$, the survey domain
+convention, so the variance reads every cluster of the data. The degrees of freedom under
+[few clusters](#few-clusters) count only the clusters of positive mass.
 
 At equal sizes the term $-N_j\hat\psi$ shifts
 every total by one constant, and the centered variance removes it. A study at equal sizes cannot
@@ -1300,7 +1303,8 @@ The BCa limits are those of DiCiccio and Efron (1996), with the nonparametric ac
 their display (6.6) read from the influence curve ([references](../references.md)). The bias correction is
 $z_0 = \Phi^{-1}(\#\{\psi^*_b < \hat\psi\} / B)$, with a draw equal to $\hat\psi$ counted as one
 half. The acceleration is $\hat a = \sum_i D_i^3 / \bigl(6 (\sum_i D_i^2)^{3/2}\bigr)$, with $D_i$
-the centred influence curve of the estimate, summed within each cluster under a cluster bootstrap.
+the centred influence curve of the estimate. Under a cluster bootstrap the curve is summed within
+each cluster first, and $D_i$ is the centred cluster total; on a mean-zero curve the two orders agree.
 That is the skewness of the curve over $6\sqrt n$.
 
 Each limit is read at the level $\Phi\bigl(z_0 + (z_0 + z_q) / (1 - \hat a (z_0 + z_q))\bigr)$ for

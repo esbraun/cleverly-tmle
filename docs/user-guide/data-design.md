@@ -625,8 +625,10 @@ add. Keep the default for cross-fitted or machine-learning fits
 ([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
 
 The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
-of `TMLE` with fixed weights, the outcome model fitted separately in each arm
-(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
+of `TMLE` with a continuous outcome, fixed weights, the outcome model fitted separately in each
+arm (`outcome_by_arm=True`) and at least 15 design degrees of freedom. An in-sample fit is
+supported on an unbounded continuous outcome, and a cross-fitted fit on a continuous outcome
+with declared bounds (`q_bounds`). A binary outcome reads experimental. The default variance is
 supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
 cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
 supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports

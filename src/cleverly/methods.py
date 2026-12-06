@@ -40,6 +40,7 @@ from .inference.multiplier import (
     BandReference,
     BandScale,
     MultiplierKind,
+    check_band_draws,
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
@@ -1007,6 +1008,12 @@ class Inference:
     replicate_variance: ReplicateRoute = "linearized"
 
     def __post_init__(self) -> None:
+        try:
+            check_band_draws(self.n_multiplier, self.alpha, draws="n_multiplier")
+        except ValueError as error:
+            raise MethodConfigurationError(
+                str(error), reason=RefusalReason.INVALID_DECLARATION
+            ) from None
         if self.bootstrap_interval not in ("percentile", "bca"):
             raise MethodConfigurationError(
                 "bootstrap_interval must be 'percentile' or 'bca'; got "

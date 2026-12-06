@@ -989,7 +989,7 @@ class TestSimultaneousBands:
                 np.ones(2),
                 n=10,
                 kind="uniform",
-                n_replicates=10,  # type: ignore[arg-type]
+                n_replicates=20,  # type: ignore[arg-type]
             )
 
     def test_clustering_widens_the_bands(self) -> None:
@@ -1688,3 +1688,98 @@ class TestTheSelectorStrategyPartition:
         self, strategy: str
     ) -> None:
         assert is_selector_strategy(strategy) == (strategy not in ("oat", "derivative"))
+
+
+class TestTheHelpersRefuseMalformedInputsByName:
+    """X149-F2, X149-F4 and X163-F3: helper inputs that used to crash or mislead are refused."""
+
+    @staticmethod
+    def _pair() -> dict[str, ParameterEstimate]:
+        rng = np.random.default_rng(3)
+        first, second = rng.normal(size=200), rng.normal(size=200)
+        return {
+            "a": make_estimate("a", 0.2, first - first.mean(), n=200, rule_widened=False),
+            "b": make_estimate("b", 0.4, second - second.mean(), n=200, rule_widened=False),
+        }
+
+    @pytest.mark.parametrize(
+        ("settings", "match"),
+        [
+            ({"n_replicates": 0}, "n_replicates=0 draws"),
+            ({"n_replicates": 1}, "n_replicates=1 draws"),
+            ({"n_replicates": 19}, "at least 20 draws"),
+            ({"n_replicates": 99, "alpha": 0.01}, "at least 100 draws"),
+            ({"n_replicates": 20.5}, "must be an integer"),
+            ({"alpha": 0.0}, "alpha must lie in"),
+            ({"alpha": 1.2}, "alpha must lie in"),
+        ],
+    )
+    def test_band_draws_and_level_are_checked_first(self, settings, match) -> None:
+        with pytest.raises(ValueError, match=match):
+            simultaneous_bands(self._pair(), random_state=0, **settings)
+        curves = np.column_stack([e.influence_curve for e in self._pair().values()])
+        options = {"alpha": 0.05, "n_replicates": 10_000} | settings
+        with pytest.raises(ValueError, match=match):
+            multiplier_critical_value(
+                curves, np.ones(2), n=200, kind="mammen", random_state=0, **options
+            )
+
+    def test_the_smallest_accepted_count_reads_an_interior_quantile(self) -> None:
+        band = simultaneous_bands(self._pair(), random_state=0, n_replicates=20)
+        assert np.isfinite(band.critical_value)
+
+    def test_median_bands_check_the_draws(self) -> None:
+        from cleverly.inference.multiplier import median_bands
+
+        pair = self._pair()
+        with pytest.raises(ValueError, match="n_replicates=0 draws"):
+            median_bands([pair, pair], pair, n_replicates=0)
+
+    def test_estimators_refuse_the_draws_at_construction(self) -> None:
+        from cleverly.estimators import TMLE
+        from cleverly.exceptions import MethodConfigurationError
+        from cleverly.methods import Inference
+
+        with pytest.raises(ValueError, match="n_multiplier=0 draws"):
+            TMLE(n_multiplier=0)
+        with pytest.raises(ValueError, match="at least 10 draws"):
+            TMLE(n_multiplier=5, alpha_sig=0.1)
+        with pytest.raises(MethodConfigurationError, match="n_multiplier=5 draws"):
+            Inference(n_multiplier=5)
+
+    def test_a_band_member_with_a_non_finite_curve_is_refused(self) -> None:
+        pair = self._pair()
+        curve = pair["b"].influence_curve.copy()
+        curve[3] = np.nan
+        pair["b"] = make_estimate("b", 0.4, curve, n=200, rule_widened=False)
+        for kind in ("mammen", "normal"):
+            with pytest.raises(ValueError, match=r"cannot band \['b'\]"):
+                simultaneous_bands(pair, random_state=0, kind=kind)
+
+    def test_a_negative_margin_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="margin must be a non-negative"):
+            wald_ci(1.0, 0.5, margin=-1.0)
+        assert wald_ci(1.0, 0.5, margin=0.25)[1] == pytest.approx(1.0 + 0.5 * 1.959964 + 0.25)
+
+    def test_delta_method_refuses_curves_of_different_lengths(self) -> None:
+        with pytest.raises(ValueError, match=r"share one length; got lengths \[3, 4\]"):
+            delta_method(lambda p: p[0] - p[1], [1.0, 2.0], [np.zeros(3), np.zeros(4)])
+
+    def test_delta_method_refuses_a_function_that_returns_an_array(self) -> None:
+        with pytest.raises(ValueError, match=r"single number; got an array of shape \(2,\)"):
+            delta_method(lambda p: p * 2.0, [1.0, 2.0], [np.ones(3), np.ones(3)])
+        value, _ = delta_method(lambda p: np.array([p[0] - p[1]]), [1.0, 2.0], [np.ones(3)] * 2)
+        assert value == -1.0
+
+    def test_median_estimates_warns_about_a_name_only_later_repeats_carry(self) -> None:
+        pair = self._pair()
+        with pytest.warns(UserWarning, match="^b was estimated in some"):
+            combined = median_estimates([{"a": pair["a"]}, pair, pair])
+        assert list(combined) == ["a"]
+
+    def test_a_bare_string_of_names_is_refused(self) -> None:
+        from cleverly.inference.results import select_estimates
+
+        with pytest.raises(TypeError, match=r"Pass \['a'\] for one parameter"):
+            select_estimates(self._pair(), "a")
+        assert select_estimates(self._pair(), ["a"]) == ("a",)

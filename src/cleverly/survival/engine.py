@@ -41,7 +41,12 @@ from ..exceptions import (
     MethodConfigurationError,
     PositivityWarning,
 )
-from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_REPLICATES
+from ..inference.multiplier import (
+    DEFAULT_BAND_SCALE,
+    DEFAULT_KIND,
+    DEFAULT_N_REPLICATES,
+    check_band_draws,
+)
 from ..learners._fitting import seed_unset
 from ..learners._threads import thread_limit
 from ..provenance import build as provenance_build
@@ -697,6 +702,7 @@ class ContinuousSurvivalTMLE:
         self.max_iter = int(max_iter)
         self.step_size = float(step_size)
         self.tol = tol
+        check_band_draws(int(n_multiplier), float(alpha), draws="n_multiplier")
         self.alpha = float(alpha)
         self.random_state = random_state
         self.run_id = run_id

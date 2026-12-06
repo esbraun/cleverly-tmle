@@ -96,6 +96,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
     band_member,
+    check_band_draws,
     check_band_reference,
     simultaneous_bands,
 )
@@ -935,6 +936,7 @@ class BlipProjection:
             _validate_learner(learner, name)
         if not 0.0 < alpha_sig < 0.5:
             raise ValueError(f"alpha_sig must lie in (0, 0.5); got {alpha_sig}")
+        check_band_draws(n_multiplier, alpha_sig, draws="n_multiplier", level="alpha_sig")
         if n_folds < 1:
             raise ValueError(f"n_folds must be at least 1; got {n_folds}")
         check_band_reference(band_reference)
