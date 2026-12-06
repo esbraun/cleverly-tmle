@@ -27,8 +27,9 @@ from typing import Any, Final
 import numpy as np
 
 from .._typing import FloatArray, IntArray
+from ._pit import path_intervals
 
-__all__ = ["CLOCKS", "Clock", "longitudinal_clocks"]
+__all__ = ["CLOCKS", "Clock", "continuous_longitudinal_clocks", "longitudinal_clocks"]
 
 #: The clocks each family reports, in order. A clock the fit does not model is present and
 #: withheld with its reason.
@@ -43,6 +44,16 @@ NO_HAZARD_TEXT: Final[str] = "the fit models no event hazard"
 NOT_TIME_TO_EVENT_TEXT: Final[str] = "the outcome is not a time to event"
 #: Why the censoring clock of a fit that models no censoring is withheld.
 NO_CENSORING_MODEL_TEXT: Final[str] = "no censoring model was fitted"
+#: Why the visit clock of a continuous-time fit with a visit cap of 0 is withheld.
+NO_VISIT_TEXT: Final[str] = "no visit is modelled before the last target time"
+#: Why a continuous-time fit's clocks are withheld when its record keeps no paths.
+NO_PATHS_TEXT: Final[str] = "the fit's record keeps no clock paths, or the result holds no data"
+#: The window note every continuous-time reading carries.
+WINDOW_TEXT: Final[str] = (
+    "the hazards read the window of the last visit; a per-step rejection can be a window too "
+    "short, an omitted covariate or a form error, and past the visit cap the window is the "
+    "cap's"
+)
 #: Why the censoring clock of a fit whose data hold no censoring is withheld.
 NO_CENSORED_TEXT: Final[str] = "no unit is censored"
 #: The note a collaboratively selected censoring model carries on its readings.
@@ -66,15 +77,14 @@ class Clock:
     ----------
     name : {"survival", "censoring", "visit"}
         The clock.
-    hazards : ndarray
-        ``(r, S)`` each path's discrete hazard at each step, at its own history. A path is a
-        unit, or one gap of a recurrent clock.
-    at_risk : ndarray
-        ``(r, S)`` bool, whether the path is at risk at each step.
-    last : ndarray
-        ``(r,)`` the last step each path reached (``-1`` before its first step).
+    before : ndarray
+        ``(r,)`` each path's product of :math:`1 - \\hat\\lambda` over the steps it survived
+        before its last one (:func:`~cleverly.survival._pit.path_intervals`). A path is a unit,
+        or one gap of a recurrent clock.
+    through : ndarray
+        ``(r,)`` the product through its last step.
     fired : ndarray
-        ``(r,)`` bool, whether the path fired at ``last``.
+        ``(r,)`` bool, whether the path fired at its last step.
     group : ndarray
         ``(r,)`` each path's unit, or its cluster when the fit's units are clustered: the
         unit sums of both readings group by it.
@@ -101,9 +111,8 @@ class Clock:
     """
 
     name: str
-    hazards: FloatArray
-    at_risk: np.ndarray
-    last: IntArray
+    before: FloatArray
+    through: FloatArray
     fired: np.ndarray
     group: IntArray
     weight: FloatArray
@@ -266,11 +275,11 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
         residual, rows_history, step_group, step_weight = _steps(
             at_risk, hazards, fires, history, group, weight
         )
+        before, through, _ = path_intervals(hazards, at_risk, last, fired)
         clocks["survival"] = Clock(
             name="survival",
-            hazards=hazards,
-            at_risk=at_risk,
-            last=last,
+            before=before,
+            through=through,
             fired=fired,
             group=group,
             weight=weight,
@@ -319,11 +328,11 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
         censoring_notes = notes
         if type(getattr(result, "estimator", None)).__name__ == "SurvivalCTMLE":
             censoring_notes = (*notes, COLLABORATIVE_CENSORING_TEXT)
+        before, through, _ = path_intervals(hazards, at_risk, last, fired)
         clocks["censoring"] = Clock(
             name="censoring",
-            hazards=hazards,
-            at_risk=at_risk,
-            last=last,
+            before=before,
+            through=through,
             fired=fired,
             group=group,
             weight=weight,
@@ -337,3 +346,112 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
             notes=censoring_notes,
         )
     return clocks
+
+
+def _visit_history(
+    data: Any, coded: IntArray, visits: IntArray, cap: int
+) -> tuple[FloatArray, tuple[str, ...], IntArray]:
+    """``(q, p)`` the full observed history at each given visit, up to the cap.
+
+    The columns are the visit count, its time, the baseline covariates, then for each visit
+    ``j = 0..cap`` its covariates and its coded treatment, 0 after the visit read.
+    """
+    visits = np.asarray(visits, dtype=int)
+    k = np.asarray(data.visit_index, dtype=int)[visits]
+    unit = np.asarray(data.unit, dtype=int)[visits]
+    baseline = np.asarray(data.baseline, dtype=float).reshape(int(data.n), -1)[unit]
+    covariates = np.asarray(data.covariates, dtype=float)
+    covariates = covariates.reshape(covariates.shape[0], -1)
+    width = covariates.shape[1]
+    baseline_names = tuple(data.baseline_names)
+    covariate_names = tuple(data.time_varying_names)
+    if len(covariate_names) != width:
+        covariate_names = tuple(f"L{i + 1}" for i in range(width))
+    if len(baseline_names) != baseline.shape[1]:
+        baseline_names = tuple(f"W{i + 1}" for i in range(baseline.shape[1]))
+    blocks = []
+    names = ["step", "time", *baseline_names]
+    measured = [0, 0, *([0] * baseline.shape[1])]
+    for j in range(cap + 1):
+        shown = k >= j
+        source = np.where(shown, visits - (k - j), visits)
+        values = np.where(shown[:, None], np.nan_to_num(covariates[source], nan=0.0), 0.0)
+        treated = np.where(shown, np.asarray(coded, dtype=float)[source], 0.0)
+        blocks.append(np.column_stack([values, treated]))
+        names.extend([*(f"{name}@{j}" for name in covariate_names), f"A@{j}"])
+        measured.extend([j] * (width + 1))
+    history = np.column_stack(
+        [
+            k.astype(float),
+            np.asarray(data.visit_time, dtype=float)[visits],
+            baseline,
+            *blocks,
+        ]
+    )
+    return history, tuple(names), np.asarray(measured, dtype=int)
+
+
+def continuous_longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
+    """The three clocks of a ``continuous_longitudinal`` fit, or why each is withheld.
+
+    Reads ``record.clocks``, the paths the fit kept at its largest visit cap
+    (:class:`~cleverly.survival.longitudinal.ClockRows`), and builds each segment's full
+    observed history from the result's data, up to the cap.
+
+    Parameters
+    ----------
+    result : ContinuousLongitudinalResult
+        A continuous-time longitudinal fit.
+
+    Returns
+    -------
+    dict
+        ``"survival"``, ``"censoring"`` and ``"visit"``, each a :class:`Clock` or the reason
+        it is withheld.
+    """
+    rows = getattr(result.record, "clocks", None)
+    data = result.data
+    names = CLOCKS["continuous_longitudinal"]
+    if rows is None or data is None:
+        return dict.fromkeys(names, NO_PATHS_TEXT)
+    n = int(data.n)
+    weight = (
+        np.ones(n) if data._weight is None else np.asarray(data._weight, dtype=float).reshape(n)
+    )
+    notes = (WINDOW_TEXT,)
+    if len(set(getattr(result.record, "caps", ()) or ())) > 1:
+        notes = (
+            *notes,
+            f"the regimes' visit caps differ; the readings describe the largest cap's "
+            f"({rows.cap}) fits, which only the regimes at that cap used",
+        )
+    out: dict[str, Clock | str] = {}
+    for name in names:
+        paths = getattr(rows, name)
+        if name == "visit" and paths is None:
+            out[name] = NO_VISIT_TEXT
+            continue
+        if name == "censoring" and not np.any(np.asarray(data.event) == 0):
+            out[name] = NO_CENSORED_TEXT
+            continue
+        history, history_names, measured = _visit_history(
+            data, rows.coded, paths.step_visit, int(rows.cap)
+        )
+        step_unit = np.asarray(data.unit, dtype=int)[paths.step_visit]
+        out[name] = Clock(
+            name=name,
+            before=np.asarray(paths.before, dtype=float),
+            through=np.asarray(paths.through, dtype=float),
+            fired=np.asarray(paths.fired, dtype=bool),
+            group=np.asarray(paths.unit, dtype=int),
+            weight=weight[np.asarray(paths.unit, dtype=int)],
+            residual=np.asarray(paths.step_residual, dtype=float),
+            history=history,
+            history_names=history_names,
+            history_step=measured,
+            step_group=step_unit,
+            step_weight=weight[step_unit],
+            last_step=float(result.horizons[-1]) if hasattr(result, "horizons") else float("nan"),
+            notes=notes,
+        )
+    return out

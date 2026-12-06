@@ -1349,14 +1349,11 @@ def _path_pit(result: Any, curve: str, clock: Any, bins: int) -> CensoredPIT:
     )
     if isinstance(clock, str):
         return withheld
-    before, through, status = _pit.path_intervals(
-        clock.hazards, clock.at_risk, clock.last, clock.fired
-    )
     reading = _pit.pit_reading(
-        before,
-        through,
-        np.zeros_like(before),
-        status,
+        clock.before,
+        clock.through,
+        np.zeros_like(clock.before),
+        clock.fired.astype(int),
         1.0,
         "survival",
         bins,
