@@ -7440,7 +7440,7 @@ class _SequentialEstimator:
             self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
         self._warn_on_at_risk_positivity(
-            repeats, at_risk_threshold(bounds[0], prepared.n), bool(prepared.eliminated)
+            repeats, at_risk_threshold(bounds[0], prepared.effective_n), bool(prepared.eliminated)
         )
 
         config = LongitudinalConfig(
@@ -10188,7 +10188,8 @@ class _SequentialEstimator:
         take.  This reads every unit at risk at the node (:func:`at_risk_positivity`), as
         the point family's positivity warning reads every unit: a node where more than 5% of
         them have a probability of the plan's treatment, or of staying uncensored, below
-        the lower bound is a node where the data hold almost no followers like them.  On a
+        ``lower`` (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`) is a node
+        where the data hold almost no followers like them.  On a
         repeated fit the share is the largest over the draws.
         """
         found: dict[tuple[str, int, str], tuple[float, bool]] = {}

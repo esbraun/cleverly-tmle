@@ -365,3 +365,34 @@ def test_the_threshold_is_the_point_familys_automatic_bound_when_larger() -> Non
     shares = result.diagnostics.support().to_frame()
     row = shares[(shares["regimen"] == "always") & (shares["time"] == 2)]
     assert float(row["share_at_risk_below_bound"].iloc[0]) > 0.2
+
+
+def test_a_weighted_fit_reads_the_threshold_at_its_effective_sample_size() -> None:
+    """As in the point family, the automatic term is resolved at the Kish effective size.
+
+    The weights are independent of everything, so the declared probabilities hold in the
+    population they restore (``mechanism_law="target"``).
+    """
+    frame = _known_frame()
+    small = frame["a2_1"] < 0.01
+    frame.loc[small, "a2_1"] = 0.02  # above the bound at n = 3000, below it at n_eff ~ 700
+    frame.loc[small, "a2_0"] = 1 - 0.02
+    frame["stay2"] = np.where(frame["stay2"] < 0.01, 0.5, frame["stay2"])
+    frame["wt"] = np.random.default_rng(5).lognormal(0.0, 1.2, len(frame))
+    unweighted, quiet = _known_fit(frame, {"always": 1, "never": 0}, "never")
+    assert not quiet
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        weighted = LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            n_folds=1,
+            random_state=0,
+            outcome_learner=LogisticRegression(max_iter=1000),
+            pseudo_learner=LinearRegression(),
+        ).fit(frame, weights="wt", mechanism_law="target", **SPEC)
+    assert weighted.data.effective_n < 1000
+    assert [w for w in caught if MESSAGE in str(w.message)]
+    shares = weighted.diagnostics.support().to_frame()
+    row = shares[(shares["regimen"] == "always") & (shares["time"] == 2)]
+    assert float(row["share_at_risk_below_bound"].iloc[0]) > 0.1

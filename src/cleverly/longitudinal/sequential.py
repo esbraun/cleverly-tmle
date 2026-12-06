@@ -890,22 +890,24 @@ def _skips_positivity(fit: RegimenFit, time: int) -> bool:
     return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
 
 
-def at_risk_threshold(lower: float, n: int) -> float:
+def at_risk_threshold(lower: float, n: float) -> float:
     """The probability below which :func:`at_risk_positivity` counts a unit's plan factor.
 
     The larger of the fit's lower ``g_bounds`` limit and ``5 / (sqrt(n) log n)``, the
     automatic bound the point family's positivity warning reads
     (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  The longitudinal default limit is
     the fixed 0.01 of R ``ltmle``, and a penalized logistic fit floors a separated arm's
-    probability just above it (0.012 for scikit-learn's default on a deterministic node),
-    so the fixed limit alone would miss the violation the point family reports.
+    probability just above it (about 0.012 for scikit-learn's default on a deterministic
+    node of 2000 units), so the fixed limit alone would miss the violation the point family
+    reports.  As in the point family, ``n`` is the Kish effective sample size, which equals
+    the number of units when the weights are constant.
 
     Parameters
     ----------
     lower : float
         The lower ``g_bounds`` limit.
-    n : int
-        The number of units.
+    n : float
+        The Kish effective sample size.
 
     Returns
     -------
@@ -919,13 +921,13 @@ def at_risk_threshold(lower: float, n: int) -> float:
 def at_risk_positivity(
     fit: RegimenFit, mechanism: Mechanism, lower: float
 ) -> tuple[AtRiskPositivity, ...] | None:
-    """The share of units at risk at each node whose plan factor is below ``lower``.
+    """The share of units at risk at each node whose plan factor is below a threshold.
 
     A unit at risk at node :math:`t` is observed there and has followed the plan through
     :math:`t - 1` (``step.at_risk``).  Its node factor is the probability of the plan's
     treatment at :math:`t`, :math:`g_t(d_t \\mid H_t)`, times the probability of staying
-    uncensored after it.  A factor below the lower ``g_bounds`` limit means that, had the
-    unit followed the plan, its weight would have been clipped.  The followers alone cannot
+    uncensored after it.  A factor below ``lower`` (:func:`at_risk_threshold`) means the
+    data hold almost no followers like the unit.  The followers alone cannot
     show that: a unit follows the plan by taking an arm it was likely to take, so the units
     whose plan arm is nearly impossible are the ones that stop following, and only the rows
     at risk see them.  The factors are read off the mechanism, never divided out of the
@@ -945,7 +947,7 @@ def at_risk_positivity(
     mechanism : Mechanism
         The mechanism the fit divided by: out of fold on a cross-fitted fit.
     lower : float
-        The lower ``g_bounds`` limit.
+        The threshold, :func:`at_risk_threshold` of the lower ``g_bounds`` limit.
 
     Returns
     -------

@@ -135,12 +135,13 @@ That is a unit observed at the node that followed the plan through the node befo
 the share of them whose node factor is below a threshold: the probability of the plan's own arm,
 or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
 lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
-reads, with $n$ the number of units.
+reads, with $n$ the Kish effective sample size, the number of units when the weights are
+constant. Neither factor is divided out of the cumulative product, so an exact zero is counted.
+A depth-driven cumulative below the bound does not raise it.
 
-A penalized logistic fit floors a separated arm's probability
-just above the fixed 0.01 (about 0.012 for scikit-learn's default), so the limit alone would miss it. Neither factor is
-divided out of the cumulative product, so an exact zero is counted. A depth-driven cumulative
-below the bound does not raise it.
+The automatic term matters for a penalized logistic fit, which floors a separated arm's
+probability just above the fixed 0.01: about 0.012 for scikit-learn's default on a
+deterministic node of 2,000 units. The limit alone would miss it.
 
 Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks

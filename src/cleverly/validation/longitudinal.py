@@ -157,8 +157,8 @@ class LongitudinalStageRow:
     #: On an IPSI fit, the node's tilt diagnostics; ``None`` on every other fit.
     ipsi: IPSINodeRow | None = None
     #: The share of the units at risk at the node whose probability of the plan's
-    #: treatment, or of staying uncensored, is below the lower bound
-    #: (:func:`~cleverly.longitudinal.sequential.at_risk_positivity`), the larger of the
+    #: treatment, or of staying uncensored, is below the threshold of
+    #: :func:`~cleverly.longitudinal.sequential.at_risk_threshold`, the larger of the
     #: two.  ``None`` where the check does not apply: a policy, tilt or shift node, a hazard
     #: fit and a fit with no backward recursion.
     share_at_risk_below_bound: float | None = None
@@ -259,11 +259,13 @@ class LongitudinalDiagnostics:
 
     ``share_at_risk_below_bound`` reads every unit at risk at the node, not only the
     followers: the share whose probability of the plan's treatment there, or of staying
-    uncensored after it, is below the lower ``g_bounds`` limit, the larger of the two.
+    uncensored after it, is below the larger of the lower ``g_bounds`` limit and the point
+    family's automatic bound ``5 / (sqrt(n) log n)`` at the effective sample size n
+    (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`), the larger share of the two.
     A follower took an arm it was likely to take, so ``share_truncated`` cannot see a node
     where many units had almost no chance of following the plan; this column can, and a fit
     warns when it passes 5%.  It counts units, unweighted, as the point family's positivity
-    check does, and it moves with the lower bound, so a very small bound silences it.  It
+    check does.  It
     is ``nan`` at a policy, tilt or shift node, on a hazard fit and on a fit with no
     backward recursion.
 
@@ -924,7 +926,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         if data.node_kind(time) != "mixed"
     )
     rows = []
-    lower = at_risk_threshold(float(result.config.g_bounds[0]), result.data.n)
+    lower = at_risk_threshold(float(result.config.g_bounds[0]), result.data.effective_n)
     # Read off the fit's own fields rather than the key it is filed under: on a curve fit
     # that key is the regimen *and* the horizon, and a ``regimen`` column carrying both would
     # be the one column here nobody could group by.
