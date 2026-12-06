@@ -381,15 +381,19 @@ class SuperLearner(BaseEstimator):
             seed = int(seed.integers(2**32))
         library = [(name, seed_unset(estimator, seed)) for name, estimator in library]
 
-        cv_predictions = self._cross_validate(
+        cv_predictions, errors = self._cross_validate(
             x, target, weights, library, folds, resolved_task, groups=groups
         )
 
         usable: BoolArray = np.asarray(~np.isnan(cv_predictions).any(axis=0), dtype=bool)
-        failed = tuple(name for name, ok in zip(names, usable, strict=True) if not ok)
+        failed = tuple(
+            f"{name} ({errors.get(index, 'no prediction')})"
+            for index, (name, ok) in enumerate(zip(names, usable, strict=True))
+            if not ok
+        )
         if failed:
             _warn(
-                f"dropping learner(s) {list(failed)} from the ensemble: fitting raised",
+                f"dropping learner(s) from the ensemble, as fitting raised: {'; '.join(failed)}",
                 UserWarning,
                 stacklevel=2,
             )
@@ -516,21 +520,23 @@ class SuperLearner(BaseEstimator):
         folds: Folds,
         task: Task,
         groups: IntArray | None = None,
-    ) -> FloatArray:
-        """Out-of-fold predictions, one column per candidate.
+    ) -> tuple[FloatArray, dict[int, str]]:
+        """Out-of-fold predictions, one column per candidate, and why a candidate failed.
 
         A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
-        so its own inner folds can keep a cluster together.
+        so its own inner folds can keep a cluster together. A candidate that raises on a fold
+        gets a column of NaN and, by its index, the first error's type, first line and fold. A
+        ``MemoryError`` is raised, never read as a failed candidate.
         """
         jobs = [
-            (index, train, test, estimator)
+            (fold, index, train, test, estimator)
             for index, (_, estimator) in enumerate(library)
-            for train, test in folds
+            for fold, (train, test) in enumerate(folds)
         ]
 
         def run(
-            index: int, train: IntArray, test: IntArray, estimator: Learner
-        ) -> tuple[int, IntArray, FloatArray | None]:
+            fold: int, index: int, train: IntArray, test: IntArray, estimator: Learner
+        ) -> tuple[int, IntArray, FloatArray | str]:
             try:
                 model = fit_learner(
                     estimator,
@@ -542,18 +548,21 @@ class SuperLearner(BaseEstimator):
                     check_groups=False,
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
-            except KeepingError:
-                raise  # a defect in cleverly, never a failed candidate
-            except Exception:
-                return index, test, None
+            except (KeepingError, MemoryError):
+                raise  # a defect in cleverly, or the machine's limit: never a failed candidate
+            except Exception as error:  # a candidate that cannot fit this fold is dropped
+                first = (str(error).strip().splitlines() or [""])[0]
+                return index, test, f"{type(error).__name__}: {first} (fold {fold})"
 
         predictions = np.full((x.shape[0], len(library)), np.nan)
+        errors: dict[int, str] = {}
         for index, test, values in map_parallel(run, jobs, n_jobs=self.n_jobs):
-            if values is None:
+            if isinstance(values, str):
                 predictions[:, index] = np.nan
+                errors.setdefault(index, values)
             else:
                 predictions[test, index] = values
-        return predictions
+        return predictions, errors
 
     def _combine(
         self,

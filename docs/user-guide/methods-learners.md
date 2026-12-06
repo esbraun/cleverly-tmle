@@ -991,8 +991,9 @@ lists every key and fold label, and the fits that refuse the option.
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance
   fit that predicts it. Default 10.
-- `learner_folds` defines internal model-selection folds for learners such as a Super Learner.
-  Default 5.
+- `learner_folds` sets the folds the default Super Learner uses to score its candidates inside
+  each training set. Default 5, and at least 2. A `SuperLearner` you pass yourself keeps its own
+  `n_folds` (default 10).
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
