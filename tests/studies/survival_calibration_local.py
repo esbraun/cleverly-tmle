@@ -100,6 +100,7 @@ from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 N: Final[int] = part_a.N
+PRIMARY_N: Final[int] = N
 N_FOLDS: Final[int] = part_a.N_FOLDS
 BINS: Final[int] = _pit.DEFAULT_BINS
 LEVEL: Final[float] = survival_diagnostics.LOCAL_LEVEL
