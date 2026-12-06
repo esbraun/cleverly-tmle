@@ -1696,9 +1696,9 @@ def test_an_unseeded_stratified_draw_leaves_the_global_generator_alone(cluster: 
     n = 120
     stratify = np.arange(n) % 2
     groups = np.arange(n) // 4 if cluster else None
-    np.random.seed(7)
-    before = np.random.get_state()
+    np.random.seed(7)  # noqa: NPY002 - the global generator is the subject
+    before = np.random.get_state()  # noqa: NPY002
     make_folds(n, 5, stratify=stratify, cluster=groups, random_state=None)
-    after = np.random.get_state()
+    after = np.random.get_state()  # noqa: NPY002
     assert before[2] == after[2]
     assert np.array_equal(before[1], after[1])
