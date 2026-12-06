@@ -3746,8 +3746,9 @@ class RieszTargeting:
         same score equation and is the shipped LTMLE update.
     kind : {"logistic", "linear"}, default="logistic"
         The fluctuation's link on the outcome's bounded scale.
-    alpha : float, default=0.9995
-        The bound that keeps the logistic submodel's predictions inside ``[1 - alpha, alpha]``.
+    submodel_alpha : float, default=0.9995
+        The bound that keeps the logistic submodel's predictions inside
+        ``[1 - submodel_alpha, submodel_alpha]``, named as on :class:`Targeting`.
     max_iter : int, default=20
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
@@ -3771,7 +3772,7 @@ class RieszTargeting:
 
     submodel: Literal["covariate", "weighted"] = "covariate"
     kind: Literal["logistic", "linear"] = "logistic"
-    alpha: float = 0.9995
+    submodel_alpha: float = 0.9995
     max_iter: int = 20
     tol: float = 1e-10
     q_bounds: tuple[float, float] | None = None
@@ -3785,9 +3786,9 @@ class RieszTargeting:
             raise MethodConfigurationError(
                 f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
             )
-        if not 0.5 < float(self.alpha) < 1.0:
+        if not 0.5 < float(self.submodel_alpha) < 1.0:
             raise MethodConfigurationError(
-                f"submodel alpha must lie inside (0.5, 1); got {self.alpha!r}"
+                f"submodel_alpha must lie inside (0.5, 1); got {self.submodel_alpha!r}"
             )
         if (
             isinstance(self.max_iter, bool)
@@ -3807,7 +3808,7 @@ RIESZ_TARGETING_SHORTCUTS: Mapping[str, str] = MappingProxyType(
     {
         "submodel": "submodel",
         "fluctuation": "kind",
-        "submodel_alpha": "alpha",
+        "submodel_alpha": "submodel_alpha",
         "max_iter": "max_iter",
         "tol": "tol",
         "q_bounds": "q_bounds",
@@ -4062,7 +4063,7 @@ class RieszTMLEMethod:
             "representer": self.representer,
             "submodel": self.targeting.submodel,
             "fluctuation": self.targeting.kind,
-            "alpha": self.targeting.alpha,
+            "alpha": self.targeting.submodel_alpha,
             "max_iter": self.targeting.max_iter,
             "tol": self.targeting.tol,
             "q_bounds": self.targeting.q_bounds,
