@@ -1454,6 +1454,15 @@ ENGINE_ONLY: Mapping[str, Refusal] = {
             "with TDTransformer from cleverly.learners.torch."
         ),
     ),
+    "joint_initial": Refusal(
+        RefusalReason.API_REDIRECTION,
+        'joint_initial="stack" chooses how the joint_learner= fit forms each initial sequential '
+        "mean, so it exists only beside joint_learner=, which no method object carries.",
+        alternative=(
+            "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer(), "
+            'joint_initial="stack").fit(frame, ...).'
+        ),
+    ),
     "restricted_horizons": Refusal(
         RefusalReason.API_REDIRECTION,
         "restricted_horizons= declares restricted means, which are targets of the estimand, not "

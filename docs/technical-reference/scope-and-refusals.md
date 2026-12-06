@@ -820,6 +820,7 @@ settings stand, such as the in-sample point-TMLE cluster jackknife and the polic
 | `restricted_horizons=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | restricted means are targets of the estimand, not a method setting. The alternative declares them on the estimand, `RegimeMean(regimens, horizons=..., restricted_horizons=(tau,))` or `RegimeContrast(..., restricted_horizons=(tau,))`, then reads `result.rmst(arm, tau)` or `result.rmtl(arm, tau, cause)` |
 | `tilt=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `invalid_declaration` | `tilt="factual"` is a mutation control that loses double robustness |
 | `joint_learner=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | no method object carries the [Deep LTMLE joint learner](longitudinal-tmle.md#the-deep-ltmle-joint-learner), whose fits read experimental unless `joint_initial="stack"` matches row `G68`. The alternative fits the estimator, `LTMLE(regimens, joint_learner=TDTransformer())` |
+| `joint_initial=` in `with_overrides` or `estimate()` | method configuration | `MethodConfigurationError`, `api_redirection` | it chooses how a `joint_learner=` fit forms its initial fit, and no method object carries `joint_learner=`. The alternative fits the estimator, `LTMLE(regimens, joint_learner=TDTransformer(), joint_initial="stack")` |
 
 ### Kept fold learners
 
