@@ -165,7 +165,14 @@ def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summar
             )
         )
     notes.extend(_bootstrap_notes(result))
-    notes.extend(_warning_notes(result.fit_warnings))
+    # The not-converged note above restates the fit's walk warning; every other recorded
+    # warning prints as its note.
+    kept = [
+        item
+        for item in result.fit_warnings
+        if record.converged or not item.message.startswith("The targeting walk stopped")
+    ]
+    notes.extend(_warning_notes(kept))
     sections = []
     if detail == "full":
         lines = vocabulary.CONTINUOUS_TARGETING_LINES

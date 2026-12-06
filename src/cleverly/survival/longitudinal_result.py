@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY, replay_refusal
 from .._refusal import RefusalReason
 from .._support import Support
@@ -434,6 +434,10 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self)
 
     @property
     def initial_estimates(self) -> dict[str, float]:

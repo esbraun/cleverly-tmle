@@ -83,7 +83,14 @@ def continuous_longitudinal_summary(result: Any, *, detail: str = "short") -> Su
                 ),
             )
         )
-    notes.extend(_warning_notes(result.fit_warnings))
+    # The not-converged note above restates the fit's walk warning; every other recorded
+    # warning prints as its note.
+    kept = [
+        item
+        for item in result.fit_warnings
+        if record.converged or not item.message.startswith("A node walk stopped on its step cap")
+    ]
+    notes.extend(_warning_notes(kept))
     sections = []
     if detail == "full":
         lines = vocabulary.CONTINUOUS_LONGITUDINAL_TARGETING_LINES

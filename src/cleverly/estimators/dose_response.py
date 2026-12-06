@@ -629,7 +629,8 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
             Columns ``bandwidth``, ``dose`` and ``stratum`` (on a fit with strata), then the
             columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
             (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
-            ``p_value`` and the support reason columns), then ``band_lower``,
+            ``p_value``, the scale, interval-scale, inference-status and support reason
+            columns), then ``band_lower``,
             ``band_upper``, ``rows``, ``kish`` and ``low_support``.
         """
         stratified = any(cell.stratum is not None for cell in self.pair_support)

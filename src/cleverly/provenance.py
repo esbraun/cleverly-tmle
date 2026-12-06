@@ -163,7 +163,14 @@ def design_fingerprint(data: Any) -> str:
 def _digest_fields(hasher: Any, path: str, value: Any, *, seen: set[int]) -> None:
     if isinstance(value, np.ndarray):
         hasher.update(path.encode())
-        hasher.update(fingerprint_array(value).encode())
+        if value.dtype.kind in "OUS":
+            # An object array's bytes are pointers, which move between runs: digest the
+            # labels it holds (unit ids from a long panel, for one) by their text.
+            hasher.update(f"{value.dtype}{value.shape}".encode())
+            labels = [repr(item) for item in value.ravel().tolist()]
+            hasher.update("\x1f".join(labels).encode())
+        else:
+            hasher.update(fingerprint_array(value).encode())
         return
     if value is None or isinstance(value, (str, bytes, int, float, bool, np.generic)):
         return
@@ -249,19 +256,29 @@ def learner_versions(*settings: Any) -> dict[str, str]:
         note(value)
         if inspect.isclass(value) or inspect.isroutine(value):
             return
+        # Recording versions never fails a fit: an object that refuses to describe itself
+        # is skipped.
+        try:
+            children = _children(value, depth)
+        except Exception:
+            return
+        for child in children:
+            walk(child, depth + 1)
+
+    def _children(value: Any, depth: int) -> list[Any]:
         get_params = getattr(value, "get_params", None)
         if callable(get_params):
             try:
                 params = get_params(deep=False)
             except TypeError:
                 params = get_params()
-            walk(params, depth + 1)
-        elif dataclasses.is_dataclass(value):
-            for item in dataclasses.fields(value):
-                walk(getattr(value, item.name, None), depth + 1)
-        elif depth == 0 and hasattr(value, "__dict__"):
+            return [params]
+        if dataclasses.is_dataclass(value):
+            return [getattr(value, item.name, None) for item in dataclasses.fields(value)]
+        if depth == 0 and hasattr(value, "__dict__"):
             # A settings object such as an estimator: its attributes hold its learners.
-            walk(dict(vars(value)), depth + 1)
+            return [dict(vars(value))]
+        return []
 
     for item in settings:
         walk(item, 0)

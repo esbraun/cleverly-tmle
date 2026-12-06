@@ -1231,8 +1231,9 @@ def make_folds(
         Cluster codes; every row of a cluster lands in the same fold.
     random_state : int, Generator, or None
         Seed or generator.  The split is deterministic given an integer seed, so a fit
-        is reproducible.  ``None`` draws a fresh seed for an unstratified split, which
-        the returned :attr:`Folds.origin` records.
+        is reproducible.  ``None`` draws a fresh seed from the operating system's entropy,
+        so the global NumPy generator is untouched; an unstratified split records it in
+        the returned :attr:`Folds.origin`.
 
     Returns
     -------

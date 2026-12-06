@@ -83,12 +83,19 @@ def _adaptive() -> Any:
     return atmle()
 
 
+def _continuous_survival() -> Any:
+    from tests.unit.summary_fixtures.survival_continuous import single_cause
+
+    return single_cause()
+
+
 FAMILIES = {
     "point": _point,
     "dose_response": _dose,
     "mediation": _mediation,
     "longitudinal": _longitudinal,
     "adaptive": _adaptive,
+    "continuous_survival": _continuous_survival,
 }
 
 

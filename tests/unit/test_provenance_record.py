@@ -183,13 +183,19 @@ def test_a_fit_records_its_learners_library(library: type) -> None:
 
 
 def _fitted_families() -> dict[str, Callable[[], Any]]:
-    from tests.unit.summary_fixtures import longitudinal, survival_continuous
+    from tests.unit.summary_fixtures import (
+        longitudinal,
+        longitudinal_records,
+        survival_continuous,
+    )
     from tests.unit.test_assessment_cache_keys import FAMILIES
 
     return {
         **FAMILIES,
         "longitudinal_rule": longitudinal.rule,
         "continuous_survival": survival_continuous.single_cause,
+        "blip": longitudinal_records.blip_projection,
+        "structural": longitudinal_records.snmm,
     }
 
 
@@ -200,3 +206,63 @@ def test_every_family_records_a_design_digest(family: str) -> None:
         result = _fitted_families()[family]()
     assert result.provenance.design_fingerprint is not None
     assert "sklearn" in result.provenance.package_versions
+
+
+def _long_panel() -> Any:
+    import pandas as pd
+
+    rng = np.random.default_rng(4)
+    units = [f"u{index:03d}" for index in range(60)]
+    rows = []
+    for unit in units:
+        outcome = float(rng.normal())
+        baseline = float(rng.normal())
+        for time in (1, 2):
+            rows.append(
+                {
+                    "id": unit,
+                    "t": time,
+                    "W": baseline,
+                    "L": float(rng.normal()),
+                    "A": int(rng.integers(0, 2)),
+                    "Y": outcome,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_a_long_panel_digests_the_same_on_every_build() -> None:
+    """Unit ids are an object array, whose bytes are pointers; the digest reads their text."""
+    from cleverly.longitudinal import LongitudinalData
+
+    frame = _long_panel()
+
+    def build() -> Any:
+        return LongitudinalData.from_long_panel(
+            frame.copy(),
+            unit="id",
+            time="t",
+            treatment="A",
+            baseline=["W"],
+            time_varying=["L"],
+            outcome="Y",
+        )
+
+    first, second = build(), build()
+    assert design_fingerprint(first) == design_fingerprint(second)
+    renamed = frame.assign(id=frame["id"].str.replace("u", "v"))
+    other = LongitudinalData.from_long_panel(
+        renamed, unit="id", time="t", treatment="A", baseline=["W"], time_varying=["L"], outcome="Y"
+    )
+    assert design_fingerprint(other) != design_fingerprint(first)
+
+
+def test_a_learner_that_refuses_to_describe_itself_does_not_fail_the_record() -> None:
+    class Refusing:
+        @property
+        def get_params(self) -> Any:
+            raise RuntimeError("no parameters here")
+
+    holder = types.SimpleNamespace(outcome=Refusing(), other=LinearRegression())
+    versions = learner_versions(holder)
+    assert "sklearn" in versions

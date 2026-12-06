@@ -247,3 +247,23 @@ def test_a_continuous_time_fit_records_and_prints_its_warning() -> None:
         result = sweep.fit_continuous_longitudinal()
     (record,) = [item for item in result.fit_warnings if "fewer than 30" in item.message]
     assert " ".join(record.message.split())[:60] in " ".join(str(result.summary()).split())
+
+
+def test_a_stopped_walk_prints_once_as_its_note() -> None:
+    """The not-converged note restates the walk warning, so the record does not print twice;
+    another recorded warning still prints."""
+    from dataclasses import replace
+
+    from tests.unit.summary_fixtures.survival_continuous import stopped_early
+
+    stopped = _warnings.FitWarning(
+        "ConvergenceWarning", "The targeting walk stopped after 9 steps without reaching it."
+    )
+    other = _warnings.FitWarning("UserWarning", "another recorded warning")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = replace(stopped_early(), fit_warnings=(stopped, other))
+    text = str(result.summary())
+    assert "continuous_not_converged" in result.summary().note_codes
+    assert stopped.message not in text
+    assert other.message in text

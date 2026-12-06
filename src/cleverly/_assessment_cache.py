@@ -116,6 +116,18 @@ def result_cache_token(result: Any, **settings: Any) -> dict[str, Any]:
     A result is a mapping of its estimates, and two fits with different settings or data
     can share every estimate, so the token also names the method, the fitted data and
     folds, and any family ``settings`` the caller passes.
+
+    Parameters
+    ----------
+    result : object
+        A fitted result with ``estimates`` and, where the family records one, ``provenance``.
+    **settings : Any
+        Family settings that two fits with the same data can differ in.
+
+    Returns
+    -------
+    dict of str to Any
+        The method, the data and fold digests, the settings and each estimate's token.
     """
     provenance = getattr(result, "provenance", None)
     return {

@@ -35,7 +35,9 @@ group. [Plotting](../api/plotting.md) lists which results each plot draws.
 ## Result structure
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
-`ey[1]`, to that row's estimate (`ParameterEstimate`).
+`ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
+curve and an exact-event-time survival fit return results with a different shape; [results and
+assessment](../api/results-assessment.md) lists what each one has.
 
 ```python
 names = list(result.estimates)
@@ -144,8 +146,8 @@ When two runs of the same analysis disagree, `result.provenance` says what diffe
 `data_fingerprint` is a short digest of the outcome, treatment and covariates.
 `design_fingerprint` digests every array the fit read. It also moves when the weights, the cluster
 labels, the strata or another declared design column change. `fold_fingerprint` digests
-the realized fold split, and `package_versions` names the version of `numpy`, `scipy`,
-`scikit-learn`, `narwhals` and of each library the fit's models come from, such as `catboost`.
+the realized fold split, and `package_versions` names the version of `numpy`, `scipy`, `sklearn`
+(scikit-learn), `narwhals` and of each library the fit's models come from, such as `catboost`.
 
 ```python
 record = result.provenance
@@ -153,8 +155,9 @@ print(record.data_fingerprint, record.design_fingerprint, record.fold_fingerprin
 print(record.package_versions)
 ```
 
-Equal data and design digests mean both fits read the same arrays. Different fold digests with
-the same seed usually mean a different row order or a different scikit-learn version.
+Equal data and design digests mean both fits read the same arrays. The default unstratified split
+depends only on the row count, the cluster labels and the seed. A stratified split also moves with
+the row order and the scikit-learn version.
 
 ### Limit the memory of saved answers
 
