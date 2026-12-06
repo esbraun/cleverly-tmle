@@ -306,6 +306,11 @@ law, the cluster as the unit with grouped folds, the $\Delta/(g\Pi)$ weight) wit
 and read `experimental`. `diagnostics.score_equations()` reports each debiasing feature's weighted mean
 score before and after the regression.
 
+A fixed `g_bounds` narrower than `(0.01, 0.99)` and than `"auto"` at the fit's effective sample
+size reads `experimental` too: the pseudo-outcomes divide by the truncated propensity, and a bound
+inside its range leaves a first-order remainder that no study measured. The same rule labels
+`assess_score`, whose scores read the ATE fit's truncated propensity.
+
 ## External scores
 
 `assess_score` reads a column $s(V)$ computed from declared adjustment columns by a rule fitted

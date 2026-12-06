@@ -125,6 +125,7 @@ from .._support import (
     record_fit,
     record_refusal_site,
     support_for,
+    without_truncation,
 )
 from .._typing import (
     BoolArray,
@@ -470,6 +471,16 @@ _TRUNCATION_WARN_FRACTION = 0.05
 _IN_SAMPLE_NATURAL_COURSE_REMEDY = (
     "disable cross-fitting (CrossFitting(enabled=False), or cross_fit=False on the engine)"
 )
+
+
+def _reads_no_bounded_probability(nuisance: NuisanceEstimates) -> bool:
+    """Whether a policy fit's clever covariates read no probability that ``g_bounds`` bounds.
+
+    :attr:`~cleverly.interventions.PolicySet.reads_bounded_probability` needs the built
+    policies, so the classification before the fit counts a categorical policy as bounded.
+    """
+    policies = getattr(nuisance, "policies", None)
+    return policies is not None and not policies.reads_bounded_probability
 
 
 def _is_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
@@ -4298,6 +4309,9 @@ class TMLE:
                 if index == 0:
                     extra = draw_extra
 
+        if _reads_no_bounded_probability(nuisances[0]):
+            # A policy fit classified as bounded before its policies were built.
+            classification = without_truncation(classification)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(data, nuisances[0], config, intermediate_value)
@@ -7306,9 +7320,19 @@ class TMLE:
 
         On data with ``replicates`` every estimate reads its linearized replicate variance.
         """
+        # The bounds this call targets decide the truncation condition, so a sweep labels each
+        # bound it retargets at by that bound, not by the estimator's own.
         classification = classify_point_fit(
-            self, data, tuple(estimands), source="TMLE.retarget", conditions=conditions
+            self,
+            data,
+            tuple(estimands),
+            source="TMLE.retarget",
+            conditions=conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
         )
+        if _reads_no_bounded_probability(nuisance):
+            classification = without_truncation(classification)
         estimates, fluctuations, _ = self._retarget_detailed(
             data,
             nuisance,

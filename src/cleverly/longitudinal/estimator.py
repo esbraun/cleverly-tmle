@@ -120,8 +120,10 @@ from .._support import (
     band_support,
     classify_longitudinal_fit,
     combine_support,
+    longitudinal_bound_reason,
     record_fit,
     regimen_kinds,
+    replay_support,
     support_for,
 )
 from .._typing import (
@@ -13333,9 +13335,10 @@ def _refit_bound(
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
+    reason = _replay_truncation(result, recipe.estimator, bounds)
     return _BoundReplay(
         estimates={
-            name: _with_support_of(replayed[name], result.estimates[name])
+            name: _with_support_of(replayed[name], result.estimates[name], reason)
             for name in result.estimates
         },
         fits=fits,
@@ -13344,20 +13347,46 @@ def _refit_bound(
     )
 
 
-def _with_support_of(replayed: ParameterEstimate, fitted: ParameterEstimate) -> ParameterEstimate:
+def _replay_truncation(
+    result: LongitudinalResult, engine: str, bounds: tuple[float, float]
+) -> str | None:
+    """The truncation sentence of a replay at ``bounds``, or ``None`` (X182-F5).
+
+    The fit's key holds its declared factors and its ratio route; a fit that matched no row
+    reads experimental already.
+    """
+    key = result.config.support_key
+    rows = {estimate.support.row for estimate in result.estimates.values()}
+    row = next(iter(rows)) if len(rows) == 1 else None
+    if key is None or row is None or key.engine == ("riesz_tmle",):
+        return None
+    ratio = str(dict(key.options).get("ratio") or "density")
+    return longitudinal_bound_reason(engine, result.data, key.qualifiers, ratio, bounds, row)
+
+
+def _with_support_of(
+    replayed: ParameterEstimate, fitted: ParameterEstimate, truncation: str | None = None
+) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
-    the fitted estimate's.
+    the fitted estimate's, with the truncation sentence of the replayed bound
+    (:func:`~cleverly._support.replay_support`).
     """
     components = replayed.components
     if components is not None and fitted.components is not None:
         components = (
-            replace(components[0], support=fitted.components[0].support),
-            replace(components[1], support=fitted.components[1].support),
+            replace(
+                components[0], support=replay_support(fitted.components[0].support, truncation)
+            ),
+            replace(
+                components[1], support=replay_support(fitted.components[1].support, truncation)
+            ),
         )
-    return replace(replayed, support=fitted.support, components=components)
+    return replace(
+        replayed, support=replay_support(fitted.support, truncation), components=components
+    )
 
 
 def _exact_replay_equal(left: Any, right: Any) -> bool:

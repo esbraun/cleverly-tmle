@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import Any, Final
 
 from ._support import (
@@ -48,6 +49,7 @@ __all__ = [
     "PROJECTION_BAND_DRAWS",
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
+    "STUDIED_G_BOUNDS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -8575,10 +8577,49 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     ),
 }
 
+#: The fixed treatment bound each row's studies ran, where it is narrower than the default
+#: threshold ``(0.01, 0.99)`` (:func:`cleverly._support.truncation_reason`). An entry is the
+#: widest bound any evidence cell of the row ran, so every cell ran at it or wider, and a row
+#: with a cell at the default, or at ``"auto"``, has none: T02.binary (its band study ran
+#: ``"auto"``), D12 (``drtmle-foldwise`` ran ``(0.01, 0.99)``) and C12.greedy (its LC3 cell ran
+#: ``(0.01, 0.99)``). C11 has none either: its ``bounds_active`` cell ran ``(0.05, 0.95)`` by
+#: ``g_bounds_by_cell`` and is measured against the clipped parameter, not the ATE. A row of a
+#: declared mechanism needs none, since ``g_bounds`` does not reach its estimate.
+#: ``tests/unit/test_truncation_label.py`` checks each entry against the manifests.
+STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
+    dict.fromkeys(
+        (
+            "T02.continuous",
+            "T03.binary",
+            "T03.continuous",
+            "T04",
+            "T05.binary",
+            "T05.continuous",
+            "T08",
+            "D02",
+            "C01.greedy",
+            "C01.ordered",
+            "C01.discrete",
+            "C03",
+            "C03.stacked",
+            "C04",
+            "C09.lasso",
+            "C09.learners",
+            "C10.in_sample",
+            "C10.stacked",
+            "C10.multi_arm",
+            "C10.missing_outcome",
+            "C10.clustered",
+        ),
+        (0.025, 0.975),
+    )
+)
+
 #: The constructor options that stay out of a key, each with a file that states the option. An
 #: option here changes how a nuisance is fitted or how a run is seeded and scheduled, and a
 #: study covers the target at every value. A row names a learner class only where it sets
-#: ``learners``.
+#: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
+#: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",
@@ -8587,7 +8628,6 @@ OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "reduced_outcome_learner": "src/cleverly/estimators/iptw.py",
     "pseudo_learner": "docs/technical-reference/longitudinal-tmle.md",
     "censoring_learner": "docs/technical-reference/longitudinal-tmle.md",
-    "g_bounds": "docs/technical-reference/point-treatment-tmle.md",
     "n_folds": "docs/technical-reference/cv-tmle.md",
     "learner_folds": "docs/technical-reference/longitudinal-tmle.md",
     "random_state": "src/cleverly/estimators/tmle.py",

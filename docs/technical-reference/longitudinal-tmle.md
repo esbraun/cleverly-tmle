@@ -125,6 +125,13 @@ prove a node-level positivity failure. Clipping can also replace every scored ro
 clever covariate constant. `res.diagnostics.support().to_frame()["share_truncated"]` reports the
 effect per regimen and node.
 
+A lower bound above `0.01` makes a fit experimental when its cumulative product holds an estimated
+factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
+range of the true cumulative probability leaves a first-order remainder that the interval does not
+include. A bound below `0.01` keeps the label. `SequentialGComputation` and `ParametricGFormula`,
+whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
+known keep it at any bound.
+
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
 through their effect on the estimate: per-node calibration slopes, the history test of each
 binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
