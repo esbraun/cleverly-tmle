@@ -1129,6 +1129,7 @@ contract. The targeting options apply at each node, as they do on the wide layou
 | generated column | `"column@t"` for the treatment, each time-varying column, the censoring column, each event column and each known probability column. `PanelLayout` keeps the original time labels |
 | unit order | the sorted unit identifiers. Unsorted input gives the same container |
 | history | the baseline columns and the time-varying columns of nodes 1 to $t$. Every $L_t$ block adds columns to the history design of every later node |
+| text and category covariates | expanded on the long frame, before the reshape, into indicators `f"{column}__{level}"` for every sorted non-null level but the first, so a time-varying column has one level set at every node. A null is `nan` in each indicator. The wide layout encodes the same way, and `LongitudinalData.encodings` records both. A category of numbers is read as labels. More than 50 levels, or a level containing `@`, is refused |
 | leaving the study | censoring 0 on the last row of a unit that left, or the event row. A row after that row is refused |
 | event and censoring | an event value on a row whose censoring is 0 is refused on both layouts, because the order at a node is $A_t, C_t, Y_t$ |
 | leading missing values | a time-varying column with no value at the first nodes starts at its first recorded node. `PanelLayout.omitted` records the nodes left out |
