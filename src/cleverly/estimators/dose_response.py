@@ -1693,7 +1693,9 @@ class DoseResponseTMLE:
             fitted_learners=None if kept is None else kept.learners,
             warnings=tuple(notes),
             backend=data.backend,
-            provenance=record(data, folds, random_state=self.random_state, run_id=self.run_id),
+            provenance=record(
+                data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+            ),
         )
 
     def _preflight_memory(self, data: CausalData, n_nodes: int, rule_nodes: int) -> None:

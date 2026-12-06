@@ -1095,7 +1095,9 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         outcome_family=family,
     )
     levels = tuple(data.treatment_levels)
-    provenance = record(data, fit.folds, random_state=seed, run_id=method.runtime.run_id)
+    provenance = record(
+        data, fit.folds, random_state=seed, run_id=method.runtime.run_id, learners=(method,)
+    )
     from dataclasses import replace
 
     provenance = replace(

@@ -46,7 +46,7 @@ from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_R
 from ..learners._fitting import seed_unset
 from ..learners._threads import thread_limit
 from ..provenance import build as provenance_build
-from ..provenance import fingerprint_array, fold_fingerprint
+from ..provenance import design_fingerprint, fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
@@ -1050,6 +1050,8 @@ class ContinuousSurvivalTMLE:
                 data.time, data.event, data.treatment, data.baseline
             ),
             fold_fingerprint=fold_fingerprint([initial.folds]),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )

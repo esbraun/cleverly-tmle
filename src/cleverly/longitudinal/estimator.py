@@ -320,7 +320,7 @@ from ..methods import (
     sdr_no_fluctuation_refusal,
 )
 from ..msm import MSM, refuse_msm_functions
-from ..provenance import Provenance, fingerprint_array, fold_fingerprint
+from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
@@ -10395,6 +10395,8 @@ class _SequentialEstimator:
             # Every draw in fit order.  One ``int64`` draw digests as
             # ``fingerprint_array(folds.assignment)`` did.
             fold_fingerprint=fold_fingerprint(draw.assignment for draw in folds),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )

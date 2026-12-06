@@ -19,9 +19,12 @@ What it deliberately does not record:
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
+import inspect
 import platform
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -38,6 +41,7 @@ __all__ = [
     "Provenance",
     "build",
     "data_fingerprint",
+    "design_fingerprint",
     "fingerprint_array",
     "fold_fingerprint",
     "record",
@@ -131,6 +135,129 @@ def data_fingerprint(data: CausalData) -> str:
     return fingerprint_array(data.outcome, data.treatment, data.covariates, declared, *values)
 
 
+def design_fingerprint(data: Any) -> str:
+    """A stable digest of every array a fitted data container holds.
+
+    :func:`data_fingerprint` digests the arrays that define a point-treatment fit's data,
+    and a :class:`~cleverly.SplitPlan` binds to it, so it leaves out the declared design:
+    weights, clusters, strata, observation masks, a known mechanism, replicate weights and
+    the two-phase and case-control records. This digest reads every array field of the
+    container by name, walking nested records, so two fits with equal data and design
+    fingerprints read the same arrays.
+
+    Parameters
+    ----------
+    data : object
+        A prepared data container, such as :class:`~cleverly.data.CausalData`.
+
+    Returns
+    -------
+    str
+        The hex digest of each array field's name, shape, dtype and values.
+    """
+    hasher = hashlib.blake2b(digest_size=_DIGEST_BYTES)
+    _digest_fields(hasher, "data", data, seen=set())
+    return hasher.hexdigest()
+
+
+def _digest_fields(hasher: Any, path: str, value: Any, *, seen: set[int]) -> None:
+    if isinstance(value, np.ndarray):
+        hasher.update(path.encode())
+        hasher.update(fingerprint_array(value).encode())
+        return
+    if value is None or isinstance(value, (str, bytes, int, float, bool, np.generic)):
+        return
+    if id(value) in seen:
+        return
+    seen.add(id(value))
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        for item in dataclasses.fields(value):
+            _digest_fields(hasher, f"{path}.{item.name}", getattr(value, item.name), seen=seen)
+    elif isinstance(value, Mapping):
+        for key in sorted(value, key=str):
+            _digest_fields(hasher, f"{path}[{key!s}]", value[key], seen=seen)
+    elif isinstance(value, (tuple, list)):
+        for index, item in enumerate(value):
+            _digest_fields(hasher, f"{path}[{index}]", item, seen=seen)
+
+
+#: Roots whose versions every record already names, or that name no installed library.
+_NOT_LIBRARIES = frozenset({"builtins", "__main__", "cleverly", "abc", "functools", "typing"})
+
+
+def learner_versions(*settings: Any) -> dict[str, str]:
+    """The versions of the libraries a fit's learners and settings come from.
+
+    Walks each settings object's attributes, the parameters of every object with
+    ``get_params`` (so a stacked learner's candidates and a pipeline's steps), dataclass
+    fields and containers, and names the top-level package of each object it meets.
+    Packages that publish no ``__version__`` are left out.
+
+    Parameters
+    ----------
+    *settings : object
+        The estimator, method or learner objects of one fit.
+
+    Returns
+    -------
+    dict of str to str
+        Version by top-level package name.
+    """
+    found: dict[str, str] = {}
+    seen: set[int] = set()
+
+    def note(obj: Any) -> None:
+        if inspect.isclass(obj) or inspect.isroutine(obj):
+            module = getattr(obj, "__module__", None)
+        else:
+            module = type(obj).__module__
+        if not isinstance(module, str):
+            return
+        root = module.split(".")[0]
+        if root in _NOT_LIBRARIES or root in found:
+            return
+        version = getattr(sys.modules.get(root), "__version__", None)
+        if version is not None:
+            found[root] = str(version)
+
+    def walk(value: Any, depth: int) -> None:
+        if depth > 12 or value is None:
+            return
+        if isinstance(value, (str, bytes, int, float, bool, np.ndarray, np.generic)):
+            return
+        if id(value) in seen:
+            return
+        seen.add(id(value))
+        if isinstance(value, Mapping):
+            for item in value.values():
+                walk(item, depth + 1)
+            return
+        if isinstance(value, (tuple, list, set, frozenset)):
+            for item in value:
+                walk(item, depth + 1)
+            return
+        note(value)
+        if inspect.isclass(value) or inspect.isroutine(value):
+            return
+        get_params = getattr(value, "get_params", None)
+        if callable(get_params):
+            try:
+                params = get_params(deep=False)
+            except TypeError:
+                params = get_params()
+            walk(params, depth + 1)
+        elif dataclasses.is_dataclass(value):
+            for item in dataclasses.fields(value):
+                walk(getattr(value, item.name, None), depth + 1)
+        elif depth == 0 and hasattr(value, "__dict__"):
+            # A settings object such as an estimator: its attributes hold its learners.
+            walk(dict(vars(value)), depth + 1)
+
+    for item in settings:
+        walk(item, 0)
+    return dict(sorted(found.items()))
+
+
 def _version(name: str) -> str:
     try:
         module = __import__(name)
@@ -178,9 +305,15 @@ class Provenance:
     run_id : str or None
         Identifier the caller supplied.
     package_versions : dict of str to str
-        Versions of the learner libraries used.
+        Versions of the numerical libraries every fit uses, and of each library the fit's
+        learners and settings come from (:func:`learner_versions`).
     protocol_fingerprint : str or None
         Digest of the causal study protocol. ``None`` means the fit carried no record.
+    design_fingerprint : str or None
+        Digest of every array the fit's data container holds (:func:`design_fingerprint`),
+        so it moves with weights, clusters, strata and the other declared design arrays
+        that ``data_fingerprint`` leaves out. Equal data and design fingerprints mean the
+        fit read the same arrays.
     """
 
     cleverly_version: str
@@ -196,6 +329,7 @@ class Provenance:
     run_id: str | None = None
     package_versions: dict[str, str] = field(default_factory=dict)
     protocol_fingerprint: str | None = None
+    design_fingerprint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
@@ -268,6 +402,8 @@ def build(
     fold_fingerprint: str,
     random_state: int | None = None,
     run_id: str | None = None,
+    design_fingerprint: str | None = None,
+    learners: Sequence[Any] = (),
 ) -> Provenance:
     """Stamp the environment onto a record whose data fields the caller has computed.
 
@@ -293,8 +429,10 @@ def build(
         random_state=random_state,
         run_id=run_id,
         package_versions={
-            name: _version(name) for name in ("numpy", "scipy", "sklearn", "narwhals")
+            **learner_versions(*learners),
+            **{name: _version(name) for name in ("numpy", "scipy", "sklearn", "narwhals")},
         },
+        design_fingerprint=design_fingerprint,
     )
 
 
@@ -304,6 +442,7 @@ def record(
     *,
     random_state: int | None = None,
     run_id: str | None = None,
+    learners: Sequence[Any] = (),
 ) -> Provenance:
     """Build the provenance record for one fit.
 
@@ -322,4 +461,6 @@ def record(
         fold_fingerprint=fold_fingerprint(draw.assignment for draw in draws),
         random_state=random_state,
         run_id=run_id,
+        design_fingerprint=design_fingerprint(data),
+        learners=learners,
     )

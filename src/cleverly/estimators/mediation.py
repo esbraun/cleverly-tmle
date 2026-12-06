@@ -1254,7 +1254,9 @@ class MediationTMLE:
             notes.append(
                 f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
             )
-        provenance = record(data, folds, random_state=self.random_state, run_id=self.run_id)
+        provenance = record(
+            data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+        )
         confounder = () if data.confounder is None else (data.confounder,)
         provenance = replace(
             provenance,
