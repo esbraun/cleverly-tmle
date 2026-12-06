@@ -1,7 +1,7 @@
 """The :class:`CausalData` container.
 
 A single validated, numpy-backed view of a causal dataset that every estimator
-consumes.  Users hand in a pandas or polars dataframe (or raw arrays); the
+consumes.  Users hand in a pandas or polars dataframe or a pyarrow Table (or raw arrays); the
 container records which backend it came from so results can be returned in the
 same one.
 
@@ -486,17 +486,20 @@ class CausalData:
         trial: Any = 1,
         replicates: ReplicateDesign | None = None,
     ) -> CausalData:
-        """Build from a pandas or polars dataframe by column name.
+        """Build from a pandas or polars dataframe or a pyarrow Table by column name.
 
         ``covariates=None`` uses every column that has not been claimed by
         another role.  Non-numeric covariate columns are one-hot encoded with the
         first (sorted) level dropped, which keeps the design matrix full rank for
-        linear learners; the encoding is recorded on :attr:`encodings`.
+        linear learners; the encoding is recorded on :attr:`encodings`.  Indicators are
+        named ``<column>__<level>``; a boolean column stays one column; a column of one
+        value is dropped with a :class:`~cleverly.exceptions.DataWarning`, as a constant
+        numeric column is; more than 50 levels are refused.  Column names are strings.
 
         Parameters
         ----------
         data : Any
-            A pandas or polars dataframe.
+            A pandas (numpy- or Arrow-backed) or polars dataframe, or a pyarrow Table.
         outcome : str
             The outcome column.
         treatment : str or Sequence[str]

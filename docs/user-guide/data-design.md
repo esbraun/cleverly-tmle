@@ -20,6 +20,20 @@ outcome is continuous.
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
+### Column names and text columns
+
+Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
+are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+columns, such as `adjustment` or `strata`, reads one string as one column.
+
+An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
+the first in sorted order becomes its own 0/1 column, named `<column>__<category>`, so the first
+category is the one every other is compared with. A boolean column stays one 0/1 column. A column
+with one value, numeric or not, is dropped with a warning, as is an exact copy of another column.
+A text column with more than 50 categories is refused: if it holds numbers stored as text, convert
+it to a numeric dtype; if it is a true category, group its rare values first. A generated name that
+equals another column's name is refused, so rename one of the two.
+
 ## Point treatment
 
 ```python

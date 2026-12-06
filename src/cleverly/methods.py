@@ -400,16 +400,22 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
     """
 
     question: str | None
+    backend: str | None
 
     def __new__(
-        cls, records: Iterable[MethodAvailability] = (), *, question: str | None = None
+        cls,
+        records: Iterable[MethodAvailability] = (),
+        *,
+        question: str | None = None,
+        backend: str | None = None,
     ) -> MethodAvailabilities:
         made = super().__new__(cls, records)
         made.question = question
+        made.backend = backend
         return made
 
     def __getnewargs_ex__(self) -> tuple[tuple[Any, ...], dict[str, Any]]:
-        return (tuple(self),), {"question": self.question}
+        return (tuple(self),), {"question": self.question, "backend": self.backend}
 
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the methods.
@@ -434,8 +440,8 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         Parameters
         ----------
         backend : {"pandas", "polars", "pyarrow"} or None, default=None
-            Dataframe backend to return. ``None`` uses pandas when installed, then the
-            first available backend.
+            Dataframe backend to return. ``None`` uses the backend of the study the records
+            came from, else pandas when installed, then the first available backend.
 
         Returns
         -------
@@ -457,7 +463,7 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
                 ],
                 "reason": [record.reason for record in self],
             },
-            backend=backend,
+            backend=backend if backend is not None else self.backend,
         )
 
     def __repr__(self) -> str:

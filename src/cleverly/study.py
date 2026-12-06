@@ -6911,7 +6911,8 @@ class CausalStudy:
     Parameters
     ----------
     data : dataframe, CausalData, or LongitudinalData
-        Observed study data. Pandas and Polars dataframes are supported.
+        Observed study data: a pandas (numpy- or Arrow-backed) or polars dataframe, or a
+        pyarrow Table.
     design : StudyDesign
         One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
         or TrialWithExternalData: the column roles and treatment-time structure.
@@ -7711,6 +7712,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
         learned on every row, a different target (experimental).
         """
+        records = self._listed_methods()
+        # Table output comes back in the study's backend (X147-F9).
+        return MethodAvailabilities(
+            records, question=records.question, backend=self._output_backend()
+        )
+
+    def _listed_methods(self) -> MethodAvailabilities:
+        """The records :meth:`available_methods` returns, before the output backend is set."""
         if self.functional.axis == "trial":
             return self._trial_methods()
         if self.functional.axis == "dose_response":
@@ -8661,6 +8670,16 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> [(row.role, row.fits) for row in plan.rows]
         [('treatment_learner', 10), ('outcome_learner', 10)]
         """
+        plan = self._counted_fits(method, overrides)
+        # Table output comes back in the study's backend (X147-F9).
+        return replace(plan, backend=self._output_backend())
+
+    def _output_backend(self) -> str | None:
+        """The backend the study's data came from, or ``None`` with no study."""
+        return getattr(getattr(self._study, "data", None), "backend", None)
+
+    def _counted_fits(self, method: str | EstimationMethod | None, overrides: Any) -> PlannedFits:
+        """The record :meth:`planned_fits` returns, before the output backend is set."""
         normalized = self._checked_method(method, overrides)
         if self.functional.axis == "trial":
             from .estimators.atmle_result import plan_trial_effect

@@ -1925,3 +1925,28 @@ def test_every_listed_method_previews_at_its_defaults_or_names_its_setting(
         if not record.available or record.only is not None:
             continue
         effect.planned_fits(record.name)
+
+
+@pytest.mark.parametrize("backend", ["polars", "pyarrow"])
+def test_the_listing_and_the_count_come_back_in_the_study_backend(backend: str) -> None:
+    """``to_frame`` returns the backend the study was built from (X147-F9)."""
+    import narwhals as nw
+
+    frame, _ = make_linear_ate(n=200, seed=1)
+    native = nw.from_native(frame, eager_only=True)
+    native = native.to_polars() if backend == "polars" else native.to_arrow()
+    study = cleverly.CausalStudy(
+        native,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")),
+    )
+    effect = study.identify(ATE())
+    expected = type(native)
+    assert type(effect.available_methods().to_frame()) is expected
+    plan = effect.planned_fits(
+        outcome_learner=sklearn.linear_model.LinearRegression(),
+        treatment_learner=sklearn.linear_model.LogisticRegression(),
+        random_state=0,
+        q_bounds=(-20.0, 20.0),
+    )
+    assert type(plan.to_frame()) is expected
+    assert type(plan.to_frame(backend="pandas")) is pd.DataFrame
