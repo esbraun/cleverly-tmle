@@ -10830,7 +10830,7 @@ class LTMLE(_SequentialEstimator):
         ``[0, 1]``-valued prediction rather than the outcome itself.  It defaults to
         ``outcome_learner``'s library read as a regression.  A hazard fit uses it only on a
         design with covariates measured after baseline, and refuses it otherwise. A classifier
-        ``outcome_learner`` cannot stand in: a fit with more than one node then needs an
+        ``outcome_learner`` cannot stand in: a fit reported beyond its first node then needs an
         explicit ``pseudo_learner``, and without one it raises
         :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
@@ -11347,7 +11347,7 @@ class SDR(_SequentialEstimator):
         The regression of every earlier node, on a real-valued target.  It defaults to
         ``outcome_learner``, and otherwise to a regression
         :class:`~cleverly.learners.SuperLearner` with ``clip=None``. A classifier
-        ``outcome_learner`` cannot stand in: a fit with more than one node then needs an
+        ``outcome_learner`` cannot stand in: a fit reported beyond its first node then needs an
         explicit ``pseudo_learner``, and without one it raises
         :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
