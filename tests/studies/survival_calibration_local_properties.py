@@ -102,7 +102,7 @@ def _fit_key(key: Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             else:
                 role = spec.role(reading)
                 p = study.reading_p(record, spec, reading)
-                rejected = study.rejects(p, role)
+                rejected = study.rejects(p, role, spec.null(reading))
             positive = role in (study.SIZE, study.POWER, study.CONTROL)
             rows.append(
                 {
@@ -110,7 +110,7 @@ def _fit_key(key: Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
                     "cell": f"{spec.name}__{reading}",
                     "role": "positive" if positive else "diagnostic",
                     "replicate": index,
-                    "n": study.N,
+                    "n": spec.n,
                     "requested_replicates": requested,
                     "failed_replicates": 0,
                     "truth": study.LEVEL,

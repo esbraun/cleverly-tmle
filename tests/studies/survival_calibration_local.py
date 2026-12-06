@@ -35,18 +35,23 @@ F1-F3    C, Cc, Ch         size, both runs; either                   3000   Wils
 O1-O3    C, Cc, Ch (true)  same                                      3000   same
 D1, D2   INT55, INT55c     power survival; size censoring            1000   Wilson lower >= 0.75
 D3, D4   CINT, CINTc       power censoring; size survival            1000   as D1
-D5, D5c  INT, INTc         survival (saturated signal)               500    reading
-D6       NPH               survival                                  1000   reading
-D7       CW                censoring                                 1000   reading
+D5, D5c  INT, INTc         both runs (survival: the saturated signal)  500  reading
+D6       NPH               both runs (survival broken)               1000   reading
+D7       CW                both runs (censoring broken)              1000   reading
 M1       C (true)          mutation ``same_half``, both runs         500    Wilson lower >= 0.90
 M2       D1's fits         mutation ``permute_x``, survival          1000   Wilson upper <= 0.20
+L1       C, n = 8000       size, both runs                           500    reading
 =======  ================  ========================================  =====  =====================
 
-"either" is the share of keys in which either run rejects, a reading. The size readings of the
-D cells are declared readings: a Wilson lower limit above 0.075 on a correctly specified run is
-a defect suspect, routed like a red cell. A withheld test counts as a rejection in a size
-reading and as a non-rejection in a power or mutation reading, the unfavourable side of each
-gate; M2 counts a withheld reading as a rejection, its unfavourable side. M2 reads D1's fits:
+L1 reads the fitted-curve effect at a larger ``n`` (the scope has no upper limit on ``n``;
+study design review m4). Every other cell draws ``n = 2000``.
+
+"either" is the share of keys in which either run rejects (a withheld run counts as one), a
+reading. The size readings of the D and L cells are declared readings: a Wilson lower limit
+above 0.075 on a correctly specified run is a defect suspect, a blocker for that run's rule
+until diagnosed, as an O cell's red is. A withheld test counts as a rejection in a size or
+control reading and on any correctly specified run, and as a non-rejection in a power or
+mutation reading, the unfavourable side of each; ``gates.csv`` counts the withheld readings. M2 reads D1's fits:
 the D1 key reads its survival run a second time with the rows of ``X`` permuted, so M2 adds no
 fits.
 
@@ -170,6 +175,8 @@ class Cell:
         The deliberate error of a mutation control (``_pit.split_test``'s hook).
     source : str or None
         The cell whose fits it reads, for M2; ``None`` when it draws its own.
+    n : int
+        The rows of each draw.
     """
 
     name: str
@@ -180,6 +187,7 @@ class Cell:
     censoring: str
     mutation: str | None = None
     source: str | None = None
+    n: int = N
 
     def role(self, run: str) -> str:
         """The role of one run."""
@@ -208,6 +216,10 @@ SIZE_REPLICATES: Final[int] = 3_000
 POWER_REPLICATES: Final[int] = 1_000
 SATURATED_REPLICATES: Final[int] = 500
 MUTATION_REPLICATES: Final[int] = 500
+#: L1, a reading of the fitted-curve effect at a larger ``n`` (study design review m4): the
+#: scope has no upper limit on ``n``, and the conservative tendency is argued not to vanish.
+LARGE_N: Final[int] = 8_000
+LARGE_REPLICATES: Final[int] = 500
 
 CELLS: Final[Mapping[str, Cell]] = {
     cell.name: cell
@@ -228,6 +240,7 @@ CELLS: Final[Mapping[str, Cell]] = {
         Cell("D7", "CW", False, POWER_REPLICATES, READING, READING),
         Cell("M1", "C", True, MUTATION_REPLICATES, POWER, POWER, mutation="same_half"),
         Cell("M2", "INT55", False, POWER_REPLICATES, CONTROL, NONE, "permute_x", "D1"),
+        Cell("L1", "C", False, LARGE_REPLICATES, READING, READING, n=LARGE_N),
     )
 }
 #: The cell whose keys also read M2.
@@ -391,8 +404,10 @@ def fit(law: str, frame: pd.DataFrame, seed: int) -> Any:
 
 
 def draw(law: str, index: int, stream: str, group: str) -> pd.DataFrame:
-    """One sample of ``law`` for replicate ``index`` of ``group`` on ``stream``."""
-    return laws.draw(law_of(law), N, sample_seed(stream, group, index))
+    """One sample of ``law`` for replicate ``index`` of ``group`` on ``stream``, at the cell's
+    ``n`` when ``group`` is a declared cell."""
+    n = CELLS[group].n if group in CELLS else N
+    return laws.draw(law_of(law), n, sample_seed(stream, group, index))
 
 
 RUN_FIELDS: Final[tuple[str, ...]] = (
@@ -440,11 +455,13 @@ def _run_fields(
     }
 
 
-def rejects(p: float, role: str) -> bool:
+def rejects(p: float, role: str, null: bool = False) -> bool:
     """Whether a reading counts as a rejection; a withheld test (``nan``) counts on the
-    unfavourable side of its gate: a rejection in a size or control reading, none otherwise."""
+    unfavourable side of its reading: a rejection in a size or control reading and on any run
+    whose curve is correctly specified (``null``, where a rejection is a defect suspect), none in
+    a power or mutation reading (study design review m2)."""
     if math.isnan(p):
-        return role in (SIZE, CONTROL)
+        return role in (SIZE, CONTROL) or null
     return p < LEVEL
 
 
@@ -559,7 +576,8 @@ def key_record(
             row[f"{run}_{name}"] = value
     row["permuted_p"] = permuted_p
     p = [row[f"{run}_p"] for run in RUNS]
-    row["either_rejects"] = bool(any(not math.isnan(v) and v < LEVEL for v in p))
+    # A withheld run counts as a rejection here, the size side of the reading.
+    row["either_rejects"] = bool(any(math.isnan(v) or v < LEVEL for v in p))
     return row
 
 
@@ -669,7 +687,10 @@ def gated_readings() -> list[tuple[str, str, str]]:
 def family_pass_probability(
     size: float, power: float, mutation: float = 0.999, control: float = 0.05
 ) -> float:
-    """The chance that every gate passes, the gates independent, at common true rates."""
+    """The chance that every gate passes, the gates independent, at common true rates.
+
+    M2 reads D1's fits, so its gate is not independent of D1's; at M2's rate of about 0.05 and
+    D1's of about 1 the dependence moves the product by far less than its rounding."""
     total = 1.0
     for cell, _run, role in gated_readings():
         spec = CELLS[cell]
@@ -684,7 +705,7 @@ def family_pass_probability(
     return total
 
 
-def reading_verdict(cell: Cell, reading: str, k: int, r: int) -> dict[str, Any]:
+def reading_verdict(cell: Cell, reading: str, k: int, r: int, withheld: int = 0) -> dict[str, Any]:
     """One declared reading's count, rate, Wilson interval and verdict."""
     role = READING if reading == "either" else cell.role(reading)
     low, high = (float(v) for v in wilson(k, r))
@@ -705,6 +726,7 @@ def reading_verdict(cell: Cell, reading: str, k: int, r: int) -> dict[str, Any]:
         "role": role,
         "replicates": r,
         "rejections": k,
+        "withheld": withheld,
         "rate": k / r,
         "wilson_low": low,
         "wilson_high": high,
@@ -724,12 +746,13 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
         for reading in cell.readings():
             if reading == "either":
                 k = int(rows["either_rejects"].sum())
+                withheld = int(rows[[f"{run}_p" for run in RUNS]].isna().any(axis=1).sum())
             else:
-                role = cell.role(reading)
-                k = int(
-                    sum(rejects(reading_p(row, cell, reading), role) for _, row in rows.iterrows())
-                )
-            out.append(reading_verdict(cell, reading, k, r))
+                role, null = cell.role(reading), cell.null(reading)
+                values = [reading_p(row, cell, reading) for _, row in rows.iterrows()]
+                k = int(sum(rejects(p, role, null) for p in values))
+                withheld = int(sum(math.isnan(p) for p in values))
+            out.append(reading_verdict(cell, reading, k, r, withheld))
     return pd.DataFrame(out)
 
 

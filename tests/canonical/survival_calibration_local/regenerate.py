@@ -31,8 +31,11 @@ at a Wilson upper limit of at most 0.20. A withheld test counts as a rejection i
 control reading and as none elsewhere. The primary phase is a sanity row: 1,000 fits of law
 ``C`` reporting the risk difference at ``t80`` against its exact value.
 
-Budget. About 29 CPU-hours (plan section 5): 16,000 property fits at about 4.9 s each with both
-readings, 9,500 oracle draws at about 2.2 s, and 1,000 primary fits. Cloud, two shards.
+L1 (law ``C`` at ``n = 8000``), 500 fits, reads both runs' size at the larger ``n``.
+
+Budget. About 39 CPU-hours: 16,000 property fits at about 6 s each with both readings (the
+declaration smoke), 9,500 oracle draws at about 1.3 s, 500 L1 fits at about 57 s, and 1,000
+primary fits at about 3 s. Cloud, two shards of 4 cores: about 5 hours each.
 
 Red-cell readings (declared before any run, plan-B section 5).
 
@@ -42,6 +45,8 @@ Red-cell readings (declared before any run, plan-B section 5).
   F2; F1 red leaves that run's rule descriptive.
 * A power row below its gate: a red D1 (or D3) narrows its rule to competing risks, a red D2 (or
   D4) to single-cause data; both red leave the rule descriptive. Narrowings intersect.
+* A D or L cell's size reading on a correctly specified run with a Wilson lower limit above
+  0.075 is a defect suspect: a blocker for that run's rule until diagnosed.
 * M1 below its gate is a blocker. M2 above its gate: D1's detection is not shown to be
   covariate-borne, a blocker until diagnosed.
 * A red primary is a fit defect suspect: nothing registers until the thread diagnoses the fit.

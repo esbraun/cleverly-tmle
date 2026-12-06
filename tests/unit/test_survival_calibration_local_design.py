@@ -45,13 +45,16 @@ def test_the_cells_are_the_plans() -> None:
         "D7": ("CW", False, 1000, "reading", "reading", None, None),
         "M1": ("C", True, 500, "power", "power", "same_half", None),
         "M2": ("INT55", False, 1000, "control", "none", "permute_x", "D1"),
+        "L1": ("C", False, 500, "reading", "reading", None, None),
     }
     got = {
         name: (c.law, c.oracle, c.replicates, c.survival, c.censoring, c.mutation, c.source)
         for name, c in study.CELLS.items()
     }
     assert got == expected
-    assert study.fits() == 16_000
+    assert study.fits() == 16_500
+    assert {name for name, c in study.CELLS.items() if c.n != study.N} == {"L1"}
+    assert study.CELLS["L1"].n == 8_000
     assert study.CELLS["M2"].law == study.CELLS[study.M2_SOURCE].law
 
 
@@ -82,6 +85,9 @@ def test_a_withheld_reading_counts_on_the_unfavourable_side() -> None:
     assert study.rejects(math.nan, study.SIZE) and study.rejects(math.nan, study.CONTROL)
     assert not study.rejects(math.nan, study.POWER)
     assert study.rejects(0.01, study.POWER) and not study.rejects(0.05, study.SIZE)
+    # On a correctly specified run of a D cell a withheld test hides a defect, so it counts.
+    assert study.rejects(math.nan, study.READING, null=True)
+    assert not study.rejects(math.nan, study.READING, null=False)
 
 
 @pytest.mark.parametrize(("rate", "probability"), [(0.05, 0.9999), (0.055, 0.9931), (0.06, 0.8965)])
@@ -214,6 +220,7 @@ def test_m2_reads_d1s_permuted_run() -> None:
     )
     gates = study.gate_verdicts(rows).set_index("cell")
     assert gates.loc["M2", "rejections"] == 2  # one rejection and one withheld
+    assert gates.loc["M2", "withheld"] == 1
     assert gates.loc["D1"].set_index("reading").loc["survival", "rejections"] == 4
 
 
