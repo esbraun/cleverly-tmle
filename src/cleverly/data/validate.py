@@ -629,13 +629,16 @@ def check_covariates(
     names: Sequence[str],
     *,
     drop_constant: bool = True,
-) -> tuple[FloatArray, list[str], list[str]]:
+) -> tuple[FloatArray, list[str], list[str], dict[str, str]]:
     """Validate the covariate matrix, dropping degenerate columns.
 
-    Returns the retained matrix, the retained names, and the names dropped.
+    Returns the retained matrix, the retained names, the names dropped, and each column
+    dropped as an exact duplicate mapped to the retained column it copies.
     Constant and exactly duplicated columns are dropped (with a warning) because
     they make the design matrix singular without carrying information; missing
     values are an error, since silently imputing them would change the estimand.
+    A duplicate carries its twin's information, so a selection that names it has to read
+    the twin; a constant column carries none and has no twin.
     """
     matrix = np.asarray(w, dtype=float)
     if matrix.ndim == 1:
@@ -684,15 +687,18 @@ def check_covariates(
     # (about 8 * n * p of them); a digest match is confirmed byte for byte, so the test stays
     # exact, keeps signed zeros apart and keeps the first of each duplicated set.
     seen: dict[int, list[int]] = {}
+    twin_of: dict[str, str] = {}
     for j in range(matrix.shape[1]):
         if not keep[j]:
             continue
         column = np.ascontiguousarray(matrix[:, j]).tobytes()
         digest = _column_digest(column)
         kept = seen.setdefault(digest, [])
-        if any(column == _column_bytes(matrix, k) for k in kept):
+        twin = next((k for k in kept if column == _column_bytes(matrix, k)), None)
+        if twin is not None:
             keep[j] = False
             dropped.append(names[j])
+            twin_of[names[j]] = names[twin]
         else:
             kept.append(j)
 
@@ -706,7 +712,7 @@ def check_covariates(
     retained = [name for name, flag in zip(names, keep, strict=True) if flag]
     if not retained:
         raise DataError("all covariates were constant or duplicated; nothing left to adjust for")
-    return matrix[:, keep], retained, dropped
+    return matrix[:, keep], retained, dropped, twin_of
 
 
 def _column_digest(column: bytes) -> int:

@@ -2117,8 +2117,12 @@ default="greedy"
         Candidate-selection loss.
     penalty : bool, default=True
         Whether to apply the collaborative complexity penalty.
-    selection_estimand : str, default="ate"
-        Estimand used by the selector.
+    selection_estimand : str or None, default=None
+        Estimand used by the selector.  ``None`` selects for the estimand the fit reports:
+        the identified estimand when a study fits the method, ``"ate"`` when the method is
+        translated alone for the point-treatment engine, and the per-arm selection of
+        :class:`~cleverly.longitudinal.SurvivalCTMLE` on the time-to-event route.  An
+        explicit value has to be one of the estimands the fit reports.
     oat_design : {"per_arm", "shared"} or None, default=None
         The treatment design of ``strategy="oat"``. ``None`` resolves to ``"per_arm"``.
         ``"shared"`` fits the one categorical mechanism of ``ctmle3`` and reports no
@@ -2213,7 +2217,7 @@ default="greedy"
     selection_inner_folds: int = 2
     loss: str = "auto"
     penalty: bool = True
-    selection_estimand: str = "ate"
+    selection_estimand: str | None = None
     oat_design: str | None = None
     lambdas: tuple[float, ...] | None = None
     treatment_candidates: tuple[Any, ...] | None = None
@@ -2252,13 +2256,14 @@ default="greedy"
         -----
         The time-to-event engine fits hazards and reports no band, so the unset
         ``survival_model=None`` and ``simultaneous=None`` resolve to ``"hazard"`` and
-        ``False`` there, and the default ``selection_estimand="ate"`` resolves to the
-        engine's per-arm selection. An explicit value passes through, including
+        ``False`` there, and the unset ``selection_estimand=None`` is the engine's per-arm
+        selection.  On the point-treatment engine it resolves to ``"ate"``, the engine's own
+        default; a study resolves it to the identified estimand instead.  An explicit value
+        passes through, including
         ``survival_model="iterated_mean"`` and ``simultaneous=True``, and the engine refuses
         what it cannot fit.
         """
         if longitudinal:
-            defaults = CollaborativeTMLEMethod()
             kwargs = TMLEMethod.estimator_kwargs(self, longitudinal=True)
             _refuse_unguarded_memory(self, "SurvivalCTMLE")
             del kwargs["max_memory_bytes"]
@@ -2276,11 +2281,7 @@ default="greedy"
                 "selection_inner_folds": self.selection_inner_folds,
                 "loss": self.loss,
                 "penalty": self.penalty,
-                "selection_estimand": (
-                    None
-                    if self.selection_estimand == defaults.selection_estimand
-                    else self.selection_estimand
-                ),
+                "selection_estimand": self.selection_estimand,
                 "oat_design": self.oat_design,
                 "lambdas": self.lambdas,
                 "treatment_candidates": self.treatment_candidates,
@@ -2297,7 +2298,9 @@ default="greedy"
             "selection_inner_folds": self.selection_inner_folds,
             "loss": self.loss,
             "penalty": self.penalty,
-            "selection_estimand": self.selection_estimand,
+            "selection_estimand": (
+                "ate" if self.selection_estimand is None else self.selection_estimand
+            ),
             "oat_design": self.oat_design,
             "lambdas": self.lambdas,
             "treatment_candidates": self.treatment_candidates,

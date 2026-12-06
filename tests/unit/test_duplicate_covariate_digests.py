@@ -33,8 +33,9 @@ def test_duplicates_are_found_through_digest_collisions(monkeypatch) -> None:
     names = ["a", "b", "b2", "const", "zero", "negzero", "c", "a2"]
     reference = _checked(matrix, names)
     monkeypatch.setattr(validate, "_column_digest", lambda column: 0)
-    (kept, retained, dropped), messages = _checked(matrix, names)
+    (kept, retained, dropped, twins), messages = _checked(matrix, names)
     assert dropped == ["const", "b2", "a2"]  # constants first, then duplicates in order
+    assert twins == {"b2": "b", "a2": "a"}  # each duplicate names the column it copies
     assert retained == ["a", "b", "zero", "negzero", "c"]  # signed zeros differ as bytes
     assert kept.tobytes() == reference[0][0].tobytes()
     assert (retained, dropped, messages) == (reference[0][1], reference[0][2], reference[1])
@@ -42,9 +43,10 @@ def test_duplicates_are_found_through_digest_collisions(monkeypatch) -> None:
 
 def test_a_constant_duplicate_is_dropped_as_a_constant() -> None:
     matrix = np.column_stack([np.arange(5.0), np.ones(5), np.ones(5)])
-    (_, retained, dropped), _ = _checked(matrix, ["x", "one", "one2"])
+    (_, retained, dropped, twins), _ = _checked(matrix, ["x", "one", "one2"])
     assert retained == ["x"]
     assert dropped == ["one", "one2"]
+    assert twins == {}  # a constant carries nothing, so it has no twin
 
 
 def test_stored_covariates_do_not_follow_the_callers_array() -> None:

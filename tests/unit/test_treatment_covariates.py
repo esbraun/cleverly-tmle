@@ -404,6 +404,107 @@ def test_a_dropped_constant_covariate_is_in_neither_set() -> None:
     assert data.treatment_covariate_names is None
 
 
+def _with_copy(frame: pd.DataFrame) -> pd.DataFrame:
+    """``make_frame`` with ``k2``, an exact copy of ``c2`` placed after it, so ``k2`` drops."""
+    return frame.assign(k2=frame["c2"])
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [(["k2"], ("c2",)), (["k2", "c3"], ("c2", "c3")), (["c2", "k2"], ("c2",))],
+)
+def test_a_dropped_duplicate_is_read_through_its_twin(
+    declared: list[str], expected: tuple[str, ...]
+) -> None:
+    # X147-F1: the copy carries its twin's information, so the mechanism reads the twin.
+    # Before the fix ``["k2"]`` left the mechanism with no covariates at all.
+    with pytest.warns(UserWarning, match="dropped"):
+        data = CausalData.from_frame(
+            _with_copy(make_frame()),
+            outcome="Y",
+            treatment="A",
+            covariates=[*COVARIATES, "k2"],
+            treatment_covariates=declared,
+        )
+    assert data.dropped_covariates == ("k2",)
+    assert data.duplicate_covariates == (("k2", "c2"),)
+    assert data.treatment_covariate_names == expected
+    assert data.resolve_treatment_covariates(declared) == expected
+    with pytest.warns(UserWarning, match="dropped"):
+        plain = CausalData.from_frame(
+            _with_copy(make_frame()), outcome="Y", treatment="A", covariates=[*COVARIATES, "k2"]
+        )
+    assert plain.with_treatment_covariates(declared).treatment_covariate_names == expected
+    # A removed twin takes its pair with it: the copy is then read by no column.
+    assert plain.without_covariates(["c2"]).duplicate_covariates == ()
+
+
+def test_the_mechanism_learner_sees_the_twin_of_a_dropped_duplicate() -> None:
+    # Nonzero witness: the spy records the covariate the mechanism design holds. With the twin
+    # lost it would hold no covariate column at all.
+    Spy.reset()
+    with pytest.warns(UserWarning, match="dropped"):
+        spied().fit(
+            _with_copy(make_frame()),
+            outcome="Y",
+            treatment="A",
+            covariates=[*COVARIATES, "k2"],
+            treatment_covariates=["k2"],
+        )
+    assert Spy.roles()["g"] == {2}
+
+
+def test_a_study_design_naming_a_dropped_duplicate_matches_its_twin() -> None:
+    frame = _with_copy(make_frame())
+    adjustment = (*COVARIATES, "k2")
+    design = PointTreatment(
+        outcome="Y", treatment="A", adjustment=adjustment, treatment_adjustment=("k2",)
+    )
+    with pytest.warns(UserWarning, match="dropped"):
+        data = design.prepare(frame)
+    assert data.treatment_covariate_names == ("c2",)
+    assert design.prepare(data) is data
+    # Naming the twin itself is the same restriction; naming another column is not.
+    assert dataclasses.replace(design, treatment_adjustment=("c2",)).prepare(data) is data
+    with pytest.raises(DataError, match="treatment_adjustment"):
+        dataclasses.replace(design, treatment_adjustment=("c3",)).prepare(data)
+
+
+def test_the_biased_law_of_x147_f1_reads_the_same_effect_through_the_copy() -> None:
+    """X147-F1 on its own law: a confounder ``W1`` and its copy ``K``, a prior-only outcome
+    model and a logistic mechanism.  Declaring ``K`` has to fit the effect declaring ``W1``
+    fits; a mechanism with no covariates returns the unadjusted contrast, far from it."""
+    from sklearn.dummy import DummyClassifier
+    from sklearn.linear_model import LogisticRegression
+
+    rng = np.random.default_rng(0)
+    n = 4000
+    w1, w2 = rng.normal(size=n), rng.normal(size=n)
+    a = (rng.uniform(size=n) < 1 / (1 + np.exp(-1.5 * w1))).astype(float)
+    y = (rng.uniform(size=n) < 1 / (1 + np.exp(-(0.5 * a + 1.5 * w1 + 0.3 * w2)))).astype(float)
+    frame = pd.DataFrame({"W1": w1, "W2": w2, "K": w1, "A": a, "Y": y})
+    psi: dict[str, float] = {}
+    for name in ("W1", "K"):
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=("W1", "W2", "K"),
+            treatment_adjustment=(name,),
+        )
+        with pytest.warns(UserWarning, match="dropped"):
+            fitted = CausalStudy(frame, design=design).estimate(
+                ATE(),
+                outcome_learner=DummyClassifier(strategy="prior"),
+                treatment_learner=LogisticRegression(),
+                random_state=1,
+            )
+        psi[name] = float(fitted.to_frame()["psi"].iloc[0])
+    unadjusted = float(y[a == 1].mean() - y[a == 0].mean())
+    assert psi["K"] == pytest.approx(psi["W1"], abs=1e-12)
+    # The witness has teeth: the contrast the lost twin gave is far from the adjusted one.
+    assert abs(unadjusted - psi["W1"]) > 0.1
+
+
 def test_from_arrays_takes_the_declaration() -> None:
     rng = np.random.default_rng(0)
     data = CausalData.from_arrays(

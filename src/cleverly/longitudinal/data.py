@@ -1961,7 +1961,7 @@ class LongitudinalData:
                 alternative=NO_ALTERNATIVE,
                 roadmap="X63",
             )
-        w, w_names, dropped = check_covariates(
+        w, w_names, dropped, _ = check_covariates(
             np.asarray(baseline, dtype=float), list(baseline_names)
         )
 
@@ -2040,7 +2040,7 @@ class LongitudinalData:
             # whether a covariate varies are the rows any model at this node is fitted on.
             block = [str(name) for name in block_names]
             if block and present.any():
-                _, kept_names, block_dropped = check_covariates(values[present], block)
+                _, kept_names, block_dropped, _ = check_covariates(values[present], block)
                 if block_dropped:
                     keep = [block.index(name) for name in kept_names]
                     values = values[:, keep]
