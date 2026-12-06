@@ -26,9 +26,10 @@ observed times up to the last target time.
 
 **Variants** (:data:`SURVIVAL_LAWS`): ``"ties"`` the base law; ``"heavy"`` a near-positivity
 treatment law whose 99th percentile of :math:`1/(\pi S_c)` at the last target time exceeds 50
-(plan C 5.2's above-cap row); ``"floor"`` mild censoring with the fit's floor binding on a few
-percent of the known rows (the band row); ``"censor"`` heavy censoring, where some known rows
-have a small :math:`S_c` above the floor (review C, MA1).
+in the median over draws at ``n = 4000`` (single draws range from about 43 to 87; plan C 5.2's
+above-cap row); ``"floor"`` mild censoring with the fit's floor binding on a few percent of the
+known rows (the band row); ``"censor"`` heavy censoring, where some known rows have a small
+:math:`S_c` above the floor (review C, MA1).
 """
 
 from __future__ import annotations
@@ -82,8 +83,12 @@ def _cells(t: np.ndarray) -> np.ndarray:
     return np.ceil(np.round(np.asarray(t, dtype=float) / CELL, 9)).astype(np.int64)
 
 
-def survival_draw(law: str, n: int, seed: int) -> dict[str, Any]:
-    """One data set of a survival variant with its true per-row quantities."""
+def survival_draw(law: str, n: int, seed: int, *, tied: bool = True) -> dict[str, Any]:
+    """One data set of a survival variant with its true per-row quantities.
+
+    ``tied=False`` keeps the continuous times (for the timing fits, whose stored steps then
+    grow past the cap as a real data set's do); the oracle record needs the tied times.
+    """
     spec = SURVIVAL_LAWS[law]
     rng = np.random.default_rng(seed)
     level = rng.integers(0, 3, size=n)
@@ -112,13 +117,19 @@ def survival_draw(law: str, n: int, seed: int) -> dict[str, Any]:
     # time when the event time is the smaller one; otherwise the earlier cell decides.
     event = (t_cell < c_cell) | ((t_cell == c_cell) & (event_time <= censor_time))
     cell = np.where(event, t_cell, c_cell)
+    if not tied:
+        event = event_time <= censor_time
+        time_ = np.minimum(event_time, censor_time)
+    else:
+        time_ = cell * CELL
     return {
         "law": law,
+        "tied": tied,
         "x": np.column_stack([x1, x2, x3]),
         "arm": a.astype(np.int64),
         "p1": p1,
         "cell": cell,
-        "time": cell * CELL,
+        "time": time_,
         "event": np.where(event, cause, 0).astype(np.int64),
         "lam": np.column_stack([lam[0], lam[1]]),
     }
@@ -130,6 +141,8 @@ def oracle_record(drawn: dict[str, Any], floor: float, *, cap: bool = True) -> S
     ``cap=False`` drops the per-step weights, as a fit above
     :data:`~cleverly.survival._censoring_steps.PAIR_CAP` does (the endpoint redraw).
     """
+    if not drawn["tied"]:
+        raise ValueError("the oracle record needs the tied times")
     a, cell, event = drawn["arm"], drawn["cell"], drawn["event"]
     n = a.size
     last = _cells(np.array([HORIZONS[-1]]))[0]

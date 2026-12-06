@@ -153,3 +153,63 @@ def test_the_summary_decides_from_planted_records() -> None:
     assert not out["gates"]["cs-ties cumulative[treated] at 0.0125"]["pass"]
     assert out["decisions"]["survival skip redraw"] == "numbers only"
     assert "cs-ties cumulative[treated] at 0.0125" in out["stop"]
+
+
+def _band(any_joint: bool, any_censoring: bool) -> dict:
+    return {
+        "family": 30,
+        "tested": {"confounding": 3, "joint": 9, "censoring": 18},
+        "any": {"confounding": False, "joint": any_joint, "censoring": any_censoring},
+        "rows": [],
+    }
+
+
+def test_the_band_gates_hold_each_kind_to_its_share() -> None:
+    """Joint rows at four times their Bonferroni share (0.015) fail and fall back; censoring
+    rows at their share pass; the family-wise gate then reads the gated rows only."""
+    rng = np.random.default_rng(2)
+    rows = [
+        _record("band-censor", _band(rng.random() < 0.06, rng.random() < 0.03))
+        for _ in range(10_000)
+    ]
+    out = pilot.summarize(pd.DataFrame(rows))
+    assert not out["gates"]["band-censor family-wise joint"]["pass"]
+    assert out["gates"]["band-censor family-wise censoring"]["pass"]
+    assert out["decisions"]["band form, joint rows"] == "descriptive"
+    assert out["decisions"]["band form, censoring rows"] == "gated"
+    assert out["gates"]["band-censor family-wise all"]["pass"]
+    assert out["stop"] == []
+
+
+def _cl(tail: float, chi_tail: float) -> dict:
+    regime = {
+        "tested": True,
+        "exact_q": 10.0,
+        "endpoint_q": 30.0,
+        "chi_square_q": 9.0,
+        "exact_mean": 3.0,
+        "endpoint_mean": 9.0,
+        "endpoint_tail": tail,
+        "chi_square_tail": chi_tail,
+        "level": 0.003125,
+        "max_hazard": 0.5,
+    }
+    return {"family": 16, "regimes": {"0": regime}, "seconds_fit": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("tail", "chi_tail", "decision"),
+    [
+        (0.003, 0.0, "endpoint"),
+        (0.0001, 0.0035, "chi_square"),
+        (0.0001, 0.0062, "no_p_value"),
+    ],
+)
+def test_the_cl_decision_reads_each_form_s_size_under_the_exact_null(
+    tail: float, chi_tail: float, decision: str
+) -> None:
+    """A conservative endpoint falls to the chi-square only when its size holds; one twice
+    too large does not pass (review P0-C, B2)."""
+    out = pilot.summarize(pd.DataFrame([_record("cl-ref", _cl(tail, chi_tail))]))
+    assert out["decisions"]["longitudinal above the cap"] == decision
+    assert out["stop"] == []
