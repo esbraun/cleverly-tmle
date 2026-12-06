@@ -304,3 +304,44 @@ def test_a_fit_with_no_backward_recursion_is_out_of_scope(separated: pd.DataFram
     fit = result.fits["always"]
     assert at_risk_positivity(fit, result.mechanism, LOWER) is not None
     assert at_risk_positivity(replace(fit, steps=()), result.mechanism, LOWER) is None
+
+
+def test_g_computation_warns_too(separated: pd.DataFrame) -> None:
+    from cleverly.longitudinal import SequentialGComputation
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        SequentialGComputation(
+            {"always": 1, "never": 0}, reference="never", n_folds=1, random_state=0, **LEARNED
+        ).fit(separated, **MAKE_SPEC)
+    assert [w for w in caught if MESSAGE in str(w.message)]
+
+
+def test_the_overlap_reading_leads_with_the_share(separated: pd.DataFrame) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = LTMLE(
+            {"always": 1, "never": 0}, reference="never", n_folds=1, random_state=0, **LEARNED
+        ).fit(separated, **MAKE_SPEC)
+    support = result.diagnostics.support()
+    worst = max(support.rows, key=lambda row: row.share_at_risk_below_bound or 0.0)
+    reading = " ".join(str(support.summary()).split())
+    assert f"For {worst.regimen} at time {worst.time}, " in reading
+    assert f"{worst.share_at_risk_below_bound:.0%} of the units still following" in reading
+
+
+def test_two_inverse_weight_findings_share_one_note(separated: pd.DataFrame) -> None:
+    """X163-F6: one note per breached test raised "two notes share a code"."""
+    from cleverly.validation._nuisance_summary import _weight_notes
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = LTMLE(
+            {"always": 1, "never": 0}, reference="never", n_folds=2, random_state=0, **LEARNED
+        ).fit(separated, **MAKE_SPEC)
+    reading = result.diagnostics.nuisance_models().weight_calibration
+    breached = [test for test in reading.tests if test.finding]
+    assert breached
+    doubled = replace(reading, tests=(breached[0], breached[0]))
+    codes = [item.code for item in _weight_notes(doubled)]
+    assert codes.count("inverse_weight_finding") == 1

@@ -220,8 +220,8 @@ if TYPE_CHECKING:
     from .hazard import HazardFit
 
 __all__ = [
-    "AtRiskPositivity",
     "BOUND_EXCLUDES_DATA",
+    "AtRiskPositivity",
     "FitSimulation",
     "FoldRecursionCell",
     "Mechanism",
@@ -905,10 +905,11 @@ def at_risk_positivity(
     cumulative product, so an exact zero is counted rather than raising.
 
     Returns ``None`` on a fit this check does not cover: a hazard fit, whose retained
-    mechanism is at the observed level, and a fit with no backward recursion (a separable
-    or inverse probability weighted cell).  A node that draws from a policy, a tilt or a
-    shift is skipped, and so is a node with no row at risk or a regimen the mechanism does
-    not evaluate.
+    mechanism is at the observed level, and a fit with no backward recursion, such as a
+    separable-effects cell.  A node that draws from a policy, a tilt or a shift is skipped,
+    and so is a node with no row at risk, a regimen the mechanism does not evaluate, and a
+    node whose plan-arm factor the mechanism does not hold (every value ``nan``, as on a
+    Riesz fit that learns the weight directly).
 
     Parameters
     ----------
@@ -937,7 +938,10 @@ def at_risk_positivity(
         treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
         if not n_at_risk or treatment is None:
             continue
-        treatment_share = float(np.mean(np.asarray(treatment, dtype=float)[rows] < lower))
+        factor = np.asarray(treatment, dtype=float)[rows]
+        if np.all(np.isnan(factor)):
+            continue  # no factor at the plan's arm (a direct Riesz route): not covered
+        treatment_share = float(np.mean(factor < lower))
         censoring_share = 0.0
         if mechanism.censoring and time - 1 < len(mechanism.censoring):
             retention = mechanism.censoring[time - 1].get(label)

@@ -80,7 +80,7 @@ from typing import (
 )
 
 import numpy as np
-from sklearn.base import clone, is_classifier
+from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache
 from .._inference_status import (
@@ -279,7 +279,7 @@ from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
-from ..learners._fitting import seed_unset, supports_sample_weight
+from ..learners._fitting import estimator_type, seed_unset, supports_sample_weight
 from ..learners._keeping import (
     DrawHandle,
     KeepingError,
@@ -712,6 +712,26 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
         "whose node models read the window."
     ),
 )
+
+
+def _only_classifies(learner: Any) -> bool:
+    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
+
+    Read with :func:`~cleverly.learners._fitting.estimator_type`, which also reads a learner
+    that implements the estimator protocol without subclassing scikit-learn's base class.  A
+    :class:`SuperLearner` declared ``task="classification"`` only classifies, and so does one
+    with no declared task whose every candidate is a classifier.
+    """
+    if isinstance(learner, SuperLearner):
+        if learner.task is not None:
+            return learner.task == "classification"
+        members = [
+            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
+        ]
+        return bool(members) and all(_only_classifies(member) for member in members)
+    return estimator_type(learner) == "classifier"
+
+
 GFORMULA_PSEUDO_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "the parametric g-formula fits no sequential pseudo-outcome regression, so pseudo_learner= "
@@ -6976,13 +6996,10 @@ class _SequentialEstimator:
             or self.pseudo_learner is not None
             or getattr(self, "joint_learner", None) is not None
             or learner is None
-            or data.n_times < 2
+            or not _only_classifies(learner)
             or not self._fits_pseudo_regression(data)
-        ):
-            return
-        if not (
-            is_classifier(learner)
-            or (isinstance(learner, SuperLearner) and learner.task == "classification")
+            # A pseudo-outcome is regressed at every node before the last one reported.
+            or max(self._horizons(data)) < 2
         ):
             return
         raise MethodConfigurationError(
@@ -7420,7 +7437,8 @@ class _SequentialEstimator:
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
             self._warn_on_truncation([repeat.fits for repeat in repeats])
-            self._warn_on_at_risk_positivity(repeats, bounds[0])
+        # Not a bound but the data: a g-computation estimate extrapolates for those units too.
+        self._warn_on_at_risk_positivity(repeats, bounds[0], bool(prepared.eliminated))
 
         config = LongitudinalConfig(
             family=prepared.family,
@@ -10158,7 +10176,9 @@ class _SequentialEstimator:
         )
 
     @staticmethod
-    def _warn_on_at_risk_positivity(draws: Sequence[LongitudinalRepeat], lower: float) -> None:
+    def _warn_on_at_risk_positivity(
+        draws: Sequence[LongitudinalRepeat], lower: float, eliminated: bool = False
+    ) -> None:
         """Warn once for each plan node where many units at risk could not follow the plan.
 
         :meth:`_warn_on_truncation` reads the followers, who took an arm they were likely to
@@ -10189,7 +10209,13 @@ class _SequentialEstimator:
         for label, time, part in sorted(exceeded):
             share, known = found[(label, time, part)]
             source = "a known" if known else "an estimated"
-            what = "the plan's treatment" if part == "treatment" else "staying uncensored"
+            what = (
+                "the plan's treatment"
+                if part == "treatment"
+                else "staying uncensored and free of the eliminated events"
+                if eliminated
+                else "staying uncensored"
+            )
             where = (
                 ""
                 if total == 1

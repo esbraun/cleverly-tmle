@@ -6340,9 +6340,17 @@ def _support_warning(report: Any) -> str | None:
 
         reasons = []
         if unsupported:
+            rows = [row for row in report.rows if row.share_at_risk_below_bound is not None]
+            worst = max(rows, key=lambda row: row.share_at_risk_below_bound, default=None)
+            named = (
+                ""
+                if worst is None or not worst.share_at_risk_below_bound > 0.05
+                else f" (most: plan {worst.regimen!r} at t={worst.time}, "
+                f"{worst.share_at_risk_below_bound:.0%})"
+            )
             reasons.append(
                 "more than 5% of the units at risk at one or more nodes have almost no chance "
-                f"of following the plan there{where(unsupported)}"
+                f"of following the plan there{where(unsupported)}{named}"
             )
         if breached:
             reasons.append(
