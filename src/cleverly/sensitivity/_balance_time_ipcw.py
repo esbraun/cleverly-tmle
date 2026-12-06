@@ -73,9 +73,13 @@ IPCW_INDEPENDENT_CENSORING: Final = (
     "part assumes censoring independent of the event given the arm and the covariates"
 )
 
-#: ``"gated"`` prints the joint and censoring rows' normal bands and findings. ``"descriptive"``
-#: prints their SE alone, the fallback the X132 pilot P0-C chooses when the bands miss their size.
-_IPCW_FORM: Literal["gated", "descriptive"] = "gated"
+#: Per row kind, ``"gated"`` prints the normal bands and findings and ``"descriptive"`` prints the
+#: SE alone: the fallback the X132 pilot P0-C chooses for a kind whose bands miss their size. The
+#: joint and censoring rows are decided apart, since their variances have different tails.
+_IPCW_FORM: dict[Literal["joint", "censoring"], Literal["gated", "descriptive"]] = {
+    "joint": "gated",
+    "censoring": "gated",
+}
 
 
 @dataclass(frozen=True)
@@ -231,6 +235,7 @@ class _Candidate:
     key: int
     form: IpcwForm
     constant: bool
+    kind: Literal["joint", "censoring"]
 
 
 def _ipcw_candidates(
@@ -282,7 +287,7 @@ def _ipcw_candidates(
                 weight_floor,
                 float(rows[key].spread),
             )
-            out.append(_Candidate(key, form, constant))
+            out.append(_Candidate(key, form, constant, "joint"))
         for code in (0, 1):
             words = f"known at {horizon:g} vs all, {treatment} = {arm_labels[code]}"
             inside = arm == code
@@ -296,7 +301,7 @@ def _ipcw_candidates(
                 form = censoring_form(
                     values, known[chosen], own[chosen], weight_floor, float(rows[key].spread)
                 )
-                out.append(_Candidate(key, form, constant))
+                out.append(_Candidate(key, form, constant, "censoring"))
     return out
 
 
@@ -378,7 +383,6 @@ def continuous_bands(
         weight_floor=float(weight_floor),
         horizons=horizons,
     )
-    gated = _IPCW_FORM == "gated"
 
     def usable(candidate: _Candidate) -> bool:
         se = candidate.form.se
@@ -387,9 +391,10 @@ def continuous_bands(
             and math.isfinite(se)
             and se > 0
             and candidate.form.share <= FLOORED_SHARE_LIMIT
+            and _IPCW_FORM[candidate.kind] == "gated"
         )
 
-    pool = [candidate for candidate in candidates if usable(candidate)] if gated else []
+    pool = [candidate for candidate in candidates if usable(candidate)]
 
     def eligible(e_min: float) -> int:
         return sum(1 for candidate in pool if candidate.form.expected >= e_min)
@@ -409,6 +414,12 @@ def continuous_bands(
         if math.isfinite(candidate.form.se):
             se[candidate.key] = candidate.form.se
     notes = list(bands.notes)
+    for kind in ("joint", "censoring"):
+        if _IPCW_FORM[kind] != "gated" and any(c.kind == kind for c in candidates):
+            notes.append(
+                f"The {kind} rows print their standard error with no band: the normal band of "
+                "that row kind missed its size in the pilot."
+            )
     floored = [c for c in candidates if not c.constant and c.form.share > FLOORED_SHARE_LIMIT]
     if floored:
         worst = max(c.form.share for c in floored)
@@ -447,11 +458,6 @@ def continuous_bands(
         finding[key] = bool(math.isfinite(observed) and value < BALANCE_ALPHA / family)
     if pool:
         notes.append(f"{IPCW_INDEPENDENT_CENSORING}.")
-    elif not gated:
-        notes.append(
-            "The joint and censoring rows print their linearized SE with no band, p-value or "
-            "finding."
-        )
     return TimeBands(
         se=se,
         low=low,

@@ -236,7 +236,7 @@ class ContinuousLongitudinalRecord:
     treatment_rows : TreatmentRows or None
         The decision-visit rows of the treatment model at the largest cap, with each row's
         out-of-fold probability of treatment, for the learner checks; ``None`` when not kept.
-    step_runs : tuple of StepRuns or None
+    step_runs : tuple of StepRuns
         Per regime, each unit's decision and censoring steps, which the inverse-weight
         calibration's members read (:mod:`cleverly.survival._step_runs`).
     """
@@ -265,8 +265,8 @@ class ContinuousLongitudinalRecord:
     n_folds: int
     grid_size: int
     dropped_visits: int
+    step_runs: tuple[StepRuns, ...] = field(repr=False, compare=False)
     treatment_rows: TreatmentRows | None = None
-    step_runs: tuple[StepRuns, ...] | None = field(default=None, repr=False, compare=False)
 
 
 # ------------------------------------------------------------------ the order rule

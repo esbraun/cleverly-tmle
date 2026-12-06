@@ -227,8 +227,9 @@ $\lVert \hat g - g \rVert \lVert \hat q - q \rVert$, the last from the term the 
 omits. Positivity bounds every ratio, and cross-fitting replaces the Donsker condition ([1],
 Theorem 3 (arXiv)). The package cannot check these rates for a user's learners.
 `result.validate()` reads the out-of-fold fits of $g$, $h$, $q$, $r$ and $b$ (`nuisance_models`),
-not the pseudo-regressions $u$ and $v$ and not the rate condition. Its
-[inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members test the
+not the pseudo-regressions $u$ and $v$ and not the rate condition.
+`inverse_weight_calibration(result)` and the calibration check of `diagnostics.learners()` read
+the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members of the
 weights the clever covariates divide by: $g$ per compared arm, $h$ weighted by the rest of its
 term, $r$ weighted by $q$, and the compatibility of $h$ averaged over the mediators with $g$.
 Every term of $R$ is a product

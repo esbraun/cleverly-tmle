@@ -1689,10 +1689,10 @@ def inverse_weight_calibration(
     Raises
     ------
     CapabilityError
-        On a fit the tools do not read: a non-TMLE estimator, a family not yet read
-        (mediation and the continuous-time families), an exposure ranking, a sampling or
-        replicate-weight design, a continuous point treatment, or a direct ``riesz_tmle``
-        fit. The record names the reason and an alternative.
+        On a fit the tools do not read: a non-TMLE estimator, an exposure ranking (read each
+        kept fit instead), an effect-modification curve that keeps no producing fit, a
+        sampling or replicate-weight design, a continuous point treatment, or a direct
+        ``riesz_tmle`` fit. The record names the reason and an alternative.
     ValueError
         When ``draws`` is negative, positive and below ``20 m``, or positive on a clustered
         fit.

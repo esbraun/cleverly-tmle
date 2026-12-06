@@ -328,7 +328,11 @@ $\sum_a (1 - S_a) c_a^2/(\pi_a S_a)$, and a censoring row's is $(1 - S) c^2/S$. 
 independent of the event given the arm and the covariates (`IPCW_INDEPENDENT_CENSORING`). A row
 with more than 5% of its known units on the floor (`FLOORED_SHARE_LIMIT`) has no band and stays out
 of the family. The rows join Part B's family under its $e_{\min}$ rule, counted on the reweighted
-known rows. `tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the
+known rows.
+
+Unlike a confounding row's, their eligibility and floored share read the arm and
+who was censored: a label-free rule would need $S_c(\tau^-)$ on rows censored before $\tau$.
+The pilot can set either row kind to print its standard error alone (`_IPCW_FORM`). `tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the
 variance against a Monte Carlo over censoring draws on a small law with floored rows, with
 mutation controls. The size of these bands is unit-tested only; their study is pending.
 
@@ -882,7 +886,10 @@ detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, th
 and the survival and Riesz fits are unit-tested only.
 
 **The remaining families.** Each family's members join its own calibration slopes in one
-Bonferroni family, read once and cached on the fit (`validation/_weight_families.py`).
+Bonferroni family, read once and cached on the fit (`validation/_weight_families.py`). They are
+read by `inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`; unlike a point or longitudinal fit's, these families'
+`nuisance_models()` reports do not carry the reading.
 
 | family | members | reference |
 | --- | --- | --- |

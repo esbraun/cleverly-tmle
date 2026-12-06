@@ -971,7 +971,8 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
     else:
         # A point fit reads the cached facade answer, so this check, run_all and
         # validate_result share one reading and print the same redraw p-values, on an
-        # unseeded fit too. A family fit carries no inverse-weight reading (X132 Part C).
+        # unseeded fit too. A family fit's members are read from its family report, which
+        # caches its inverse-weight reading in the same way (X132 Part C).
         family_fit = _is_family_fit(result)
         if family_fit:
             report, tested, pseudo_lines = _family_tested(result)

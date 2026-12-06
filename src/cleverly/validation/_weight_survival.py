@@ -470,23 +470,22 @@ def cs_weight_reading(
         )
     steps = record.censoring_steps
     notes = [IW_CENSORING_NULL]
-    if steps is not None:
-        steps_view = _StepsView(steps, A, p1)
-        for arm in (0, 1):
-            specs.append(
-                functools.partial(
-                    _named_steps_member,
-                    f"cumulative[{labels[arm]}]",
-                    arm,
-                    labels[arm],
-                    _RecordView(record, steps_view),
-                    bound=bound,
-                    omission=fitted,
-                    floor=floor,
-                )
+    steps_view = _StepsView(steps, A, p1)
+    for arm in (0, 1):
+        specs.append(
+            functools.partial(
+                _named_steps_member,
+                f"cumulative[{labels[arm]}]",
+                arm,
+                labels[arm],
+                _RecordView(record, steps_view),
+                bound=bound,
+                omission=fitted,
+                floor=floor,
             )
-        if steps.omega is None:
-            notes.append(IW_ENDPOINT + f" The largest step hazard is {steps.max_hazard:.3g}.")
+        )
+    if steps.omega is None:
+        notes.append(IW_ENDPOINT + f" The largest step hazard is {steps.max_hazard:.3g}.")
     return assemble(
         result,
         specs,

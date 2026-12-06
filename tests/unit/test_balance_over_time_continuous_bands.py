@@ -124,6 +124,23 @@ def test_the_joint_variance_carries_the_centre_s_reweighted_part() -> None:
         assert 0.85 < z[:, row].std() < 1.15, row
 
 
+def test_dropping_the_centre_s_reweighted_part_from_the_variance_fails(monkeypatch: Any) -> None:
+    """Mutation control: ``joint_form`` with ``g = 0`` (the plan's variance given the true
+    centre) understates the SE on the heavy-censoring law of the test above."""
+    import inspect
+    import textwrap
+
+    source = textwrap.dedent(inspect.getsource(ipcw.joint_form))
+    shipped = "g = np.where(known, ((m - m0) * c).sum(axis=1), 0.0)"
+    assert source.count(shipped) == 1
+    namespace = dict(vars(ipcw))
+    exec(source.replace(shipped, "g = np.zeros(n)"), namespace)
+    monkeypatch.setattr(ipcw, "joint_form", namespace["joint_form"])
+    z = _replicates(0.9, 0.3, 0.1)[..., 0]
+    # Shipped: sd 0.99 and 1.00; mutant: 1.28 at the first horizon (1.00 at the second).
+    assert z[:, 0].std() > 1.2
+
+
 @pytest.fixture(scope="module")
 def cross_fitted() -> Any:
     from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
@@ -214,3 +231,15 @@ def test_the_record_keeps_the_other_arm_s_retention_at_each_row_s_time() -> None
             )
             checked += 1
     assert checked >= 2
+
+
+def test_each_row_kind_falls_back_to_its_se_alone(cross_fitted: Any, monkeypatch: Any) -> None:
+    """The pilot's fallback empties one kind's bands and keeps the other's."""
+    monkeypatch.setitem(ipcw._IPCW_FORM, "censoring", "descriptive")
+    balance = covariate_balance(cross_fitted)
+    banded = {row.diagnostic for row in balance.rows if np.isfinite(row.smd_null_low)}
+    assert banded == {"confounding", "joint"}
+    censoring = [row for row in balance.rows if row.diagnostic == "censoring"]
+    assert censoring and all(np.isfinite(row.smd_weighted_se) for row in censoring)
+    assert not any(row.finding for row in censoring)
+    assert "The censoring rows print their standard error with no band" in (balance.band_note or "")

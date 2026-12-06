@@ -41,9 +41,14 @@ from ._weight_calibration import (
     member,
     redraw_finding,
 )
-from ._weight_survival import ABOVE_CAP_FORM, IW_CENSORING_NULL, IW_ENDPOINT, _merge
+from ._weight_survival import IW_CENSORING_NULL, IW_ENDPOINT, _merge
 
-__all__ = ["IW_CL_FEW_ROWS", "cl_weight_reading", "runs_member"]
+__all__ = ["ABOVE_CAP_FORM", "IW_CL_FEW_ROWS", "cl_weight_reading", "runs_member"]
+
+#: The cumulative member's reference above the pair cap: ``"endpoint"``, ``"chi_square"`` or
+#: ``"no_p_value"``, decided apart from the survival member's, because a run here can cross
+#: decision visits whose jumps the endpoint redraw spreads its points over. P0-C decides.
+ABOVE_CAP_FORM: Final = "endpoint"
 
 #: A visit's treatment member with fewer rows than the visit models' minimum.
 IW_CL_FEW_ROWS: Final = "fewer than {minimum} units follow the regime to this visit"
@@ -368,7 +373,7 @@ def cl_weight_reading(
     weight_floor = float(record.weight_floor)
     bound = (weight_floor, 1.0)
     specs: list[Spec] = []
-    all_runs = record.step_runs or ()
+    all_runs = record.step_runs
     notes = [IW_CENSORING_NULL]
     for label, runs in zip(record.regimes, all_runs, strict=True):
         visit = np.asarray(runs.decision_visit, dtype=np.int64)

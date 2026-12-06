@@ -436,9 +436,10 @@ A study can measure coverage of $\Psi$ only on its own laws, so no result moves 
 **The fit checks are the four diagnostics.** No refutation or truncation curve is derived, because a
 refit selects its own working model, and no sensitivity bound, because the bounds assume a
 point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)). `support()`, `score_equations()`, `nuisance_models()` and
-`corrections()` read the stored fit, and `result.assess()` collects them. `nuisance_models()`
-holds the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members
-of $g$, $1 - g$ and the missingness model, which the trial-membership covariates and the
+`corrections()` read the stored fit, and `result.assess()` collects them. `inverse_weight_calibration(result)`
+and the calibration check of `diagnostics.learners()` read the
+[inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members of $g$,
+$1 - g$ and the missingness model, which the trial-membership covariates and the
 augmented outcome divide by.
 
 **The learner checks hold the working model.** `result.diagnostics.learners()` reads the outcome,

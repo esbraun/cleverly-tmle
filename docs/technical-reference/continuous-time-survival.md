@@ -554,7 +554,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`); the [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members of the propensity and, per arm, of the cumulative weight over the censoring steps. A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -718,7 +718,11 @@ horizon=k)` draws it at `result.horizons[k]`.
 ### Covariate balance
 
 `covariate_balance(result)` returns a `BalanceOverTime` with three diagnostics, each over the
-baseline covariates $W$, unweighted and weighted. The weighted rows carry
+baseline covariates $W$, unweighted and weighted. The [inverse-weight
+calibration](validation-methods.md#inverse-weight-calibration) members of the propensity and,
+per arm, of the cumulative weight over the censoring steps are read by
+`cleverly.validation.inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`, in one family with the propensity's slope. The weighted rows carry
 [null bands](validation-methods.md#covariate-balance-and-its-null-bands): an exact redraw on the
 confounding rows and a normal band in inverse-probability-of-censoring form on the joint and
 censoring rows. The general definitions and

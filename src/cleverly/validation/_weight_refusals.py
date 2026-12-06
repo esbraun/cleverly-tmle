@@ -5,11 +5,14 @@ The tools are the inverse-weight calibration of
 :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`) and the balance tests of
 :func:`~cleverly.sensitivity.covariate_balance`. Like the learner tools of X130
 (:mod:`cleverly.validation._learner_refusals`), they cover TMLE estimators only: a non-TMLE
-fit is redirected to its TMLE counterpart. A TMLE family that a later part of X132 reaches
-refuses with :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`. Part B reads
-longitudinal fits: a g-computation fit and a sequential IPW fit are refused, a direct Riesz
-fit is redirected to its representers, and every other longitudinal fit runs, with the nodes
-its members cannot read omitted with their reasons.
+fit is redirected to its TMLE counterpart. A sampling or replicate-weight design, which a
+later part of X132 reaches, refuses with
+:attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`. Part B reads longitudinal fits:
+a g-computation fit and a sequential IPW fit are refused, a direct Riesz fit is redirected to
+its representers, and every other longitudinal fit runs, with the nodes its members cannot
+read omitted with their reasons. Part C reads the mediation, augmented-trial and
+continuous-time families, routes an effect-modification curve to the fit it came from, and
+redirects an exposure ranking to its kept fits.
 
 One function answers for every surface, so a raise, an omission and a note quote one text.
 ``what`` names the surface: ``"inverse_weight_calibration()"`` on a raise, ``"the
@@ -107,8 +110,9 @@ def weight_tools_refusal(
         design, and, without such a design, on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
         omit the nodes they cannot read, and on a blip projection, whose node fits and
-        pre-node retention are read (X132 Part B), and on an augmented-trial or mediation fit
-        (X132 Part C).
+        pre-node retention are read (X132 Part B), and on an augmented-trial, mediation,
+        continuous-time survival or continuous-time longitudinal fit (X132 Part C); an
+        effect-modification curve answers for the fit it came from.
         Every other fit gets the record of X132's
         refusal tables.
     """

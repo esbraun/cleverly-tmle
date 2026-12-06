@@ -62,7 +62,9 @@ def step_runs_bytes(n: int, decisions: int, pairs: int | None, segments: int) ->
         The per-unit arrays, the decision steps and, under the cap, the steps' :math:`\\Omega`
         with each segment's head.
     """
-    stored = 0 if pairs is None or pairs > PAIR_CAP else int(pairs) + 2 * int(segments) + n + 1
+    # ``pairs`` bounds every regime's steps; a regime's own may be under the cap when the bound
+    # is not, so the worst case counts a full cap.
+    stored = 0 if pairs is None else min(int(pairs), PAIR_CAP) + 2 * int(segments) + n + 1
     return 8 * (_UNIT_ARRAYS * int(n) * STEP_BINS + 3 * int(n) + 6 * int(decisions) + stored)
 
 

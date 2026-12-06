@@ -379,7 +379,7 @@ class ContinuousSurvivalRecord:
     grid_end : float
         :math:`u_M`, the grid's last time: the largest observed time at or before the last
         target time, or the last restricted horizon when that is later.
-    censoring_steps : CensoringSteps or None
+    censoring_steps : CensoringSteps
         Each row's censoring steps at the arm it received, streamed per bin of the weight
         they reach, which the cumulative inverse-weight member reads
         (:mod:`cleverly.survival._censoring_steps`).
@@ -415,7 +415,7 @@ class ContinuousSurvivalRecord:
     retention_through_time: FloatArray
     risk_at_targets: FloatArray
     grid_end: float
-    censoring_steps: CensoringSteps | None = field(default=None, repr=False, compare=False)
+    censoring_steps: CensoringSteps = field(repr=False, compare=False)
 
 
 #: The inverse L1 penalties of the lasso members of the treatment-model library.
@@ -2129,7 +2129,7 @@ class _Initial:
     shares: tuple[float, ...]
     rng_state: Mapping[str, Any]
     plan: FoldPlan
-    censoring_steps: CensoringSteps | None = None
+    censoring_steps: CensoringSteps
 
 
 class _FitPlan:
