@@ -561,6 +561,13 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+Sampling weights that rest the sample on a few rows cost precision. The Kish effective sample size
+$(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information, and
+`data.weight_report()` prints it. Below a quarter of the rows the data warn with
+`WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
+million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
+defined.
+
 ### Replicate-weight designs
 
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
