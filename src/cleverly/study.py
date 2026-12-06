@@ -1201,7 +1201,7 @@ class MediatedTreatment:
             )
         mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
         object.__setattr__(self, "mediators", tuple(map(str, mediators)))
-        object.__setattr__(self, "adjustment", tuple(map(str, self.adjustment)))
+        object.__setattr__(self, "adjustment", tuple(map(str, _label_list(self.adjustment))))
         if not self.mediators:
             raise DataError(
                 "MediatedTreatment(mediators=) names at least one mediator column",
@@ -1472,7 +1472,7 @@ class TrialWithExternalData:
                 raise CapabilityError.from_refusal(refusal)
         # An empty list of strata declares nothing; store it as the default.
         object.__setattr__(self, "strata", ())
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
         if not isinstance(self.treatment, str):
             raise CapabilityError.from_refusal(TRIAL_BINARY_TREATMENT_REFUSAL)
         if not self.outcome or not self.treatment or not self.source:
@@ -1867,13 +1867,13 @@ class LongitudinalTreatment:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if self.time_varying is not None:
             object.__setattr__(
                 self, "time_varying", tuple(tuple(block) for block in self.time_varying)
             )
         if self.censoring is not None:
-            object.__setattr__(self, "censoring", tuple(self.censoring))
+            object.__setattr__(self, "censoring", tuple(_label_list(self.censoring)))
         if not self.treatment:
             raise DataError("a longitudinal design needs at least one treatment node")
 
@@ -2207,7 +2207,7 @@ class TimeToEvent:
                 "TimeToEvent takes one baseline treatment column; a treatment that changes "
                 "over time needs LongitudinalTreatment on the wide layout"
             )
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if isinstance(self.grid, str):
             if self.grid != "continuous":
                 raise ValueError("TimeToEvent(grid=) is a sequence of times, 'continuous' or None")
@@ -2499,7 +2499,7 @@ class LongPanel:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         object.__setattr__(self, "time_varying", tuple(self.time_varying))
         if isinstance(self.event, Mapping):
             object.__setattr__(self, "event", tuple(self.event.items()))
@@ -6958,7 +6958,7 @@ class CausalStudy:
         protocol: StudyProtocol | None = None,
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
-            raise DataError("protocol must be a StudyProtocol or None")
+            raise MethodConfigurationError("protocol must be a StudyProtocol or None")
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol

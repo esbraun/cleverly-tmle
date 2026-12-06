@@ -741,7 +741,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=(
                 None
@@ -855,7 +855,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=replicate_data,
         )
