@@ -307,8 +307,30 @@ measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with h
 0.017 on a correct cross-fitted logistic, all gated at 0.075, and they found an omitted
 interaction on every fit.
 
-`functions=` stays refused over time, because the rows are the history's own columns. A
-continuous-time survival fit's balance carries no bands.
+`functions=` stays refused over time, because the rows are the history's own columns.
+
+**Continuous-time survival.** A `ContinuousSurvivalTMLE` fit's balance has three kinds of row
+(`sensitivity/_balance_time_ipcw.py`). A `confounding` row weights each unit by
+$1/\max(\hat\pi, f)$, and its labels are independent draws under the null, so it takes the exact
+redraw with one stratum. A `joint` row at target time $h$ compares the arms among the units whose
+status at $h$ is known, $K = 1\{C \ge \min(T, h)\}$, weighted by $1/\max(\hat\pi \hat S_c(\tau^-), f)$
+with $\tau = \min(T, h)$, and a `censoring` row compares one arm's known units with the whole arm.
+A unit censored before $\tau$ does not show $T$, so these rows are not redrawn: their band is
+normal.
+
+Its centre is the plug-in null mean, the floored part of each weight summed over the
+known rows reweighted by $K/\hat S_c(\tau^-)$. Its variance is that of the SMD less this estimated
+centre, linearized in each row's weighted known indicator: given $(L, T)$, a joint row's variance
+is $\sum_a \pi_a S_a h_a^2 - (\sum_a m^0_a c_a)^2$, with $c_a$ the Hajek coefficients,
+$m^0_a = \pi_a/\max(\pi_a, f)$ and $h_a = w_a c_a - g/S_a$, where $g$ restores the unfloored weight
+the centre carries; off the floor it is Part A's null-form term plus
+$\sum_a (1 - S_a) c_a^2/(\pi_a S_a)$, and a censoring row's is $(1 - S) c^2/S$. Both assume censoring
+independent of the event given the arm and the covariates (`IPCW_INDEPENDENT_CENSORING`). A row
+with more than 5% of its known units on the floor (`FLOORED_SHARE_LIMIT`) has no band and stays out
+of the family. The rows join Part B's family under its $e_{\min}$ rule, counted on the reweighted
+known rows. `tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the
+variance against a Monte Carlo over censoring draws on a small law with floored rows, with
+mutation controls. The size of these bands is unit-tested only; their study is pending.
 
 | witness | what it checks |
 | --- | --- |
@@ -859,9 +881,36 @@ interaction on every fit; the cumulative member found a lagged term they missed 
 detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
 and the survival and Riesz fits are unit-tested only.
 
+**The remaining families.** Each family's members join its own calibration slopes in one
+Bonferroni family, read once and cached on the fit (`validation/_weight_families.py`).
+
+| family | members | reference |
+| --- | --- | --- |
+| mediation, static | `treatment[<arm>]` for the two compared arms; `mediated_treatment[<treated>]`, the mediated treatment model $h(a' \mid M, W)$ on the treated rows, each weighted by $h(a^* \mid M, W)/g(a^* \mid W)$, the rest of the clever covariate's cross-arm term; with a binary intermediate confounder $Z$, `mediated_intermediate[<arm>, <level>]`, the ratio $1\{Z = z\}/r(z)$ weighted by $q(z)$; and `compatibility[<control>]`, $x = h(a^* \mid M, W)/g(a^* \mid W) - 1$ in groups of $g(a^*)$ | Part A's redraw for `treatment`, Part B's ratio redraw for the weighted members. The compatibility member has no fitted law to redraw from, so its $p$ uses the chi-square on the groups with the empirical variance $\sum w^2 x^2$ (`IW_COMPATIBILITY`) |
+| mediation, incremental | per shift $\delta$, `treatment tilt[delta=...]`, Part B's tilt member $g_\delta(A \mid W)/g(A \mid W)$; `mediated_treatment[<arm>, delta=...]` per arm, weighted by $g_\delta(a \mid W)$; and the $r$ members of the static fit | Part B's ratio redraw. The estimator divides by the treatment model after its targeting tilt, which the members do not read (`IW_MEDIATION_TILT`) |
+| augmented trial (`AdaptiveTMLE`) | `propensity[<control>]` on $1 - g$ and `propensity[<treated>]` on $g$, over every pooled row, and `missingness` at the row's own trial membership and arm, all before the estimator's bounds. Nothing divides by a trial-membership probability, so that mechanism keeps its slope only. With external controls only nothing divides by $g$, and the treated member is omitted (`ATMLE_CONTROLS_ONLY`) | Part A's redraw. Under `form="cv"` the members read the out-of-fold probabilities the evaluation rows divide by; a fold's training units divide by refitted probabilities that are not stored (`ATMLE_PAIR_UNITS`) |
+| continuous-time survival | `propensity[<arm>]` on the stored $\hat\pi(a \mid L)$, and per arm `cumulative[<arm>]` over the treatment step and each censoring step the unit reaches, in groups of the weight $\Omega$ the step reaches | exact skip redraw along each run's cumulative $-\log(1 - \lambda)$ while the fit stores at most `PAIR_CAP` $= 10^7$ step weights; above it, each run's censorings redrawn as a unit-rate Poisson process in $\log \Omega$ between the run's ends (the endpoint redraw, `IW_ENDPOINT`), which prints the largest step hazard |
+| continuous-time longitudinal | per regime and decision visit, `treatment[<regime>, visit <k>]` on the units at risk that followed the regime so far, label "follows the regime at the visit", score $\hat\pi_k(d_r)$, omitted below 20 units (`IW_CL_FEW_ROWS`); per regime `cumulative[<regime>]` over the decision and censoring steps in time order | decision steps redrawn exactly from their scores, censoring runs as for survival |
+| effect-modification curve | the members of the fit the curve came from: a projection curve's projection TMLE, an EP curve's `nuisance_fit` | that fit's |
+| exposure ranking | none: `API_REDIRECTION` to `ranking.fits[name].diagnostics.nuisance_models()`, or, with `keep_fits=False`, the ranking's keep-fits refusal. Each kept fit's family does not correct the ranking's comparison across candidates | none |
+
+On the two continuous-time families each step's increment of the cumulative member is a
+martingale difference for the observed history under a correct propensity and a correct crude
+censoring hazard, so every group moment has mean zero without assuming independent censoring
+(`IW_CENSORING_NULL`). A finding reads the censoring model or the propensity; independent
+censoring, which identifies the estimand, cannot be read from the data. The storage is streamed
+over the engine's blocks: memory grows with the units times the groups, plus one `float64` per
+step only below `PAIR_CAP` (`survival/_censoring_steps.py`, `survival/_step_runs.py`). The weighted
+mediation members also need the weight to carry no information about the score's error within a
+group (`IW_MEDIATION_WEIGHTED`). `tests/unit/test_weight_calibration.py` (mediation and the
+augmented trial, with the division pins), `tests/unit/test_weight_calibration_survival.py` and
+`tests/unit/test_weight_calibration_cl.py` check the members on enumerated laws with mutation
+controls. These families are unit-tested only; their study is pending.
+
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
-counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the
-families and designs that later parts of X132 reach refuse as an implementation gap.
+counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
+ranking is redirected to its kept fits, and the two-phase, case-control and replicate-weight
+designs refuse as an implementation gap until the designs part of X132.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
 **Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`

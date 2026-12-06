@@ -659,6 +659,13 @@ mediation fit the test reads the treatment model and the models of the treatment
 mediator-outcome confounder given the mediators; on a continuous-time survival fit, the
 treatment model.
 
+The calibration check on a mediation, continuous-time survival or longitudinal, or trial with
+external data fit also tests one over each predicted chance the estimator divides by, within groups
+of that chance, in the same family as the slopes
+([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)). On the
+continuous-time fits that includes the running product over the censoring steps. These tests are
+checked on small exact examples; their study is pending.
+
 A simulation study measured these checks at three settings only
 ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
 Each setting has one sample size and one number of covariates: a mediation law with 2,000 rows,
