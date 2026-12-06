@@ -542,6 +542,15 @@ def from_long_panel(
                 "role; an outcome in a second role would let a rule read it"
             )
         owner[name] = role
+    from .data import _encode_covariate_columns, _name_sources
+
+    # Text and category covariates become indicators on the long frame, so a time-varying
+    # column has one level set across every node and the pivot reads numbers only.
+    frame, encoded_baseline, encoded_blocks, encodings = _encode_covariate_columns(
+        frame, baseline_names, [varying]
+    )
+    baseline_names, varying = tuple(encoded_baseline), tuple(encoded_blocks[0])
+    columns = list(frame.columns)
 
     panel = _index(frame, unit, time, times)
     n, n_times = panel.n, panel.n_times
@@ -725,44 +734,51 @@ def from_long_panel(
     else:
         wide_outcome = [node_name(event_columns[0], t) for t in nodes]
     node_labels = ["+".join(node_name(name, t) for name in components) for t in nodes]
-    built = cls.from_frame(
-        wide,
-        outcome=wide_outcome,
-        treatment=wide_treatment,
-        baseline=list(baseline_names),
-        time_varying=[
-            [node_name(name, t) for name in varying if t - 1 in kept[name]] for t in nodes
-        ],
-        censoring=None if censoring is None else [node_name(censoring, t) for t in nodes],
-        id=cluster,
-        weights=weights,
-        weights_type=weights_type,
-        weights_estimated=weights_estimated,
-        family=family,
-        continuous_treatment=(
-            [node_name(components[0], t) for t in nodes] if continuous_treatment else ()
-        ),
-        treatment_probabilities=(
-            None
-            if treatment_probabilities is None
-            else {
-                label: {
-                    level: node_name(column, t) for level, column in treatment_probabilities.items()
+    try:
+        built = cls.from_frame(
+            wide,
+            outcome=wide_outcome,
+            treatment=wide_treatment,
+            baseline=list(baseline_names),
+            time_varying=[
+                [node_name(name, t) for name in varying if t - 1 in kept[name]] for t in nodes
+            ],
+            censoring=None if censoring is None else [node_name(censoring, t) for t in nodes],
+            id=cluster,
+            weights=weights,
+            weights_type=weights_type,
+            weights_estimated=weights_estimated,
+            family=family,
+            continuous_treatment=(
+                [node_name(components[0], t) for t in nodes] if continuous_treatment else ()
+            ),
+            treatment_probabilities=(
+                None
+                if treatment_probabilities is None
+                else {
+                    label: {
+                        level: node_name(column, t)
+                        for level, column in treatment_probabilities.items()
+                    }
+                    for t, label in zip(nodes, node_labels, strict=True)
                 }
-                for t, label in zip(nodes, node_labels, strict=True)
-            }
-        ),
-        censoring_probabilities=(
-            None
-            if censoring_probabilities is None
-            else {
-                node_name(str(censoring), t): node_name(str(censoring_probabilities), t)
-                for t in nodes
-            }
-        ),
-        mechanism_law=mechanism_law,
-        replicates=replicates,
-    )
+            ),
+            censoring_probabilities=(
+                None
+                if censoring_probabilities is None
+                else {
+                    node_name(str(censoring), t): node_name(str(censoring_probabilities), t)
+                    for t in nodes
+                }
+            ),
+            mechanism_law=mechanism_law,
+            replicates=replicates,
+        )
+    except DataError as error:
+        renamed = _name_sources(error, encodings)
+        if renamed is error:
+            raise
+        raise renamed from error
     layout = PanelLayout(
         unit=unit,
         time=time,
@@ -787,7 +803,7 @@ def from_long_panel(
             None if censoring_probabilities is None else str(censoring_probabilities)
         ),
     )
-    return replace(built, panel=layout, unit_ids=panel.unit_labels)
+    return replace(built, panel=layout, unit_ids=panel.unit_labels, encodings=encodings)
 
 
 def _refuse_outcome_copies(

@@ -378,6 +378,47 @@ def _declared_kinds(
     return declared
 
 
+def _refuse_encoded_categoricals(
+    data: LongitudinalData, declared: Mapping[tuple[str, ...], str]
+) -> None:
+    """Refuse a text or category covariate of three or more levels modelled after baseline.
+
+    The container expands it into indicators with the first level dropped, so each would be
+    drawn as an independent binary: a unit could be drawn into two levels at once.  The
+    forward simulation needs the column's joint law, one categorical draw.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    declared : mapping
+        The declared kinds, by column tuple.
+
+    Raises
+    ------
+    CapabilityError
+        For such a covariate at a node after the first.
+    """
+    covered = {name for columns in declared for name in columns}
+    modelled = {name for names in data.time_varying_names[1:] for name in names}
+    for encoding in data.encodings:
+        indicators = [name for name in encoding.generated if name in modelled]
+        if len(encoding.generated) < 2 or not indicators or set(indicators) <= covered:
+            continue
+        raise CapabilityError(
+            f"the time-varying covariate {encoding.column!r} has {len(encoding.levels)} "
+            "levels, which the data expanded into the indicators "
+            f"{list(encoding.generated)}. The parametric g-formula would draw each indicator "
+            "as an independent binary, so a unit could hold two levels at once; the column "
+            "needs one categorical draw.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=(
+                f"Recode {encoding.column!r} as integer codes 0..{len(encoding.levels) - 1} and "
+                f"pass covariate_types={{{encoding.column!r}: 'categorical'}}."
+            ),
+        )
+
+
 def resolve_covariates(
     data: LongitudinalData, covariate_types: Mapping[Any, str] | None
 ) -> tuple[tuple[Variable, ...], ...]:
@@ -408,6 +449,7 @@ def resolve_covariates(
         not hold the observed values.
     """
     declared = _declared_kinds(covariate_types, data.time_varying_names)
+    _refuse_encoded_categoricals(data, declared)
     grouped = {name: columns for columns in declared if len(columns) > 1 for name in columns}
     blocks: list[tuple[Variable, ...]] = []
     for node in range(1, data.n_times + 1):

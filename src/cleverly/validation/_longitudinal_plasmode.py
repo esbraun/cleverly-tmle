@@ -30,6 +30,7 @@ import numpy as np
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from ..data.validate import MIN_OBSERVATIONS
+from ..exceptions import CapabilityError, RefusalReason
 from .outcome_processes import GaussianAdjustmentOutcome, standardized_sum
 
 #: The largest number of histories per support point that the truth enumerates. A law with
@@ -44,6 +45,38 @@ PILOT_DRAWS = 64
 
 #: The largest number of simulated histories per support point.
 MAX_DRAWS = 2048
+
+
+def _refuse_encoded_categoricals(data: Any) -> None:
+    """Refuse a text or category covariate of three or more levels measured after baseline.
+
+    The law models each time-varying column on its own, so the indicators of one column
+    would be drawn as independent binaries and a unit could hold two levels at once.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted panel.
+
+    Raises
+    ------
+    CapabilityError
+        For such a covariate.
+    """
+    modelled = {name for names in data.time_varying_names for name in names}
+    for encoding in getattr(data, "encodings", ()):
+        if len(encoding.generated) >= 2 and modelled & set(encoding.generated):
+            raise CapabilityError(
+                f"the time-varying covariate {encoding.column!r} has {len(encoding.levels)} "
+                "levels, which the data expanded into indicators. The plasmode law draws "
+                "each time-varying column from its own model, so it would draw them as "
+                "independent binaries and a unit could hold two levels at once.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=(
+                    f"Measure {encoding.column!r} at baseline only, or recode it with two "
+                    "levels or as a number."
+                ),
+            )
 
 
 @dataclass(frozen=True)
@@ -154,6 +187,7 @@ class LongitudinalPlasmodeLaw:
             The frozen law.
         """
         data = result.data
+        _refuse_encoded_categoricals(data)
         nodes = int(data.n_times)
         baseline = np.asarray(data.baseline, dtype=float)
         blocks = [np.asarray(block, dtype=float) for block in data.time_varying]

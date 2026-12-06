@@ -1955,7 +1955,7 @@ class LongitudinalTreatment:
         unmatched = {*repeated, *data.repeated_names}
         blocks = tuple(tuple(name for name in block if name not in unmatched) for block in blocks)
         prepared_blocks = tuple(
-            tuple(name for name in block if name not in unmatched)
+            _source_names(data, [name for name in block if name not in unmatched])
             for block in data.time_varying_names
         )
         expected: tuple[tuple[str, Any, Any], ...] = (
@@ -1963,7 +1963,7 @@ class LongitudinalTreatment:
             ("held treatment", held, data.treatment_held),
             ("markov_order", self.markov_order, data.markov_order),
             ("time grid", None, data.time_grid),
-            ("baseline", tuple(self.baseline), tuple(data.baseline_names)),
+            ("baseline", tuple(self.baseline), _source_names(data, data.baseline_names)),
             ("time_varying", blocks, prepared_blocks),
             ("censoring", tuple(self.censoring or ()), tuple(data.censoring_names)),
             ("cluster", self.cluster, data.cluster_name),
@@ -2304,7 +2304,7 @@ class TimeToEvent:
             ("event", self.event, data.event_name),
             ("treatment", (self.treatment,), tuple(data.treatment_names)),
             ("held treatment", True, data.treatment_held),
-            ("baseline", tuple(self.baseline), tuple(data.baseline_names)),
+            ("baseline", tuple(self.baseline), _source_names(data, data.baseline_names)),
             ("cluster", self.cluster, data.cluster_name),
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
@@ -2564,8 +2564,8 @@ class LongPanel:
                 (self.treatment,) if isinstance(self.treatment, str) else self.treatment,
                 layout.treatment,
             ),
-            ("baseline", tuple(self.baseline), layout.baseline),
-            ("time_varying", tuple(self.time_varying), layout.time_varying),
+            ("baseline", tuple(self.baseline), _source_names(data, layout.baseline)),
+            ("time_varying", tuple(self.time_varying), _source_names(data, layout.time_varying)),
             ("censoring", self.censoring, layout.censoring),
             ("outcome", self.outcome, layout.outcome),
             ("event", event, layout.event),
@@ -9407,6 +9407,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "structured parameter keys disagree with the longitudinal estimator output"
             )
         return keys
+
+
+def _source_names(data: Any, names: Sequence[str]) -> tuple[str, ...]:
+    """``names`` with each generated indicator read as the covariate it encodes, in order."""
+    sources = data.indicator_sources
+    return tuple(dict.fromkeys(sources.get(name, name) for name in names))
 
 
 def _replicate_facts(design: Any) -> tuple[tuple[str, ...], str] | None:

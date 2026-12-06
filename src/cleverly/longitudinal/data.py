@@ -76,16 +76,19 @@ results are returned in it.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, TypeAlias
 
+import narwhals as nw
 import numpy as np
 
 from .._refusal import NO_ALTERNATIVE
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import FitWarning, records_data
 from .._warnings import warn as _warn
+from ..data.causal_data import CategoricalEncoding
 from ..data.known_mechanism import (
     KnownNodeMechanisms,
     MechanismLaw,
@@ -195,6 +198,7 @@ _SHARED_FIELDS: tuple[str, ...] = (
     "cluster_name",
     "weights_name",
     "dropped_covariates",
+    "encodings",
     "backend",
     "treatment_held",
     "time_grid",
@@ -255,6 +259,7 @@ _FROM_NODE_KEPT: tuple[str, ...] = (
     "weights_name",
     "weight_spec",
     "dropped_covariates",
+    "encodings",
     "backend",
     "treatment_held",
     "time_name",
@@ -519,6 +524,10 @@ class LongitudinalData:
     weights_name: str | None = None
     weight_spec: WeightSpec = field(default_factory=WeightSpec)
     dropped_covariates: tuple[str, ...] = field(default_factory=tuple)
+    #: One record per text or category covariate expanded into 0/1 indicators
+    #: (:func:`_encode_covariate_columns`), in declared order; empty when every covariate
+    #: was numeric.
+    encodings: tuple[CategoricalEncoding, ...] = ()
     #: Name of the dataframe backend the data arrived in; see
     #: :attr:`cleverly.data.CausalData.backend`, which this mirrors exactly.
     backend: str | None = None
@@ -878,59 +887,74 @@ class LongitudinalData:
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
             raise DataError(f"columns {overlap} are used both as a role and as a known probability")
-
-        built = cls._build(
-            outcome=None if survival else column_array(frame, outcome_names[-1]),
-            repeated=(
-                np.column_stack([column_array(frame, name) for name in repeated_names])
-                if repeated_names
-                else None
-            ),
-            repeated_names=repeated_names,
-            # ``(n, T, J)``: a node axis and a cause axis, with ``J = 1`` for a single
-            # absorbing event.  One shape rather than two keeps the validating sweep and
-            # every mask below written once.
-            event=(
-                np.stack(
-                    [
-                        np.column_stack([column_array(frame, name) for name in block])
-                        for block in event_blocks
-                    ],
-                    axis=2,
-                )
-                if survival
-                else None
-            ),
-            event_names=event_blocks if survival else [],
-            cause_labels=cause_labels,
-            baseline=matrix_from_columns(frame, baseline_names) if baseline_names else None,
-            baseline_names=baseline_names,
-            treatment=np.column_stack([_node_column(frame, block) for block in components]),
-            treatment_names=treatment_names,
-            node_kinds=node_kinds,
-            treatment_components=tuple(components),
-            continuous_components=tuple(
-                tuple(name in continuous_names for name in node_block) for node_block in components
-            ),
-            censoring=(
-                None
-                if censoring is None
-                else np.column_stack([column_array(frame, name) for name in censor_names])
-            ),
-            censoring_names=censor_names,
-            time_varying=[matrix_from_columns(frame, block) if block else None for block in blocks],
-            time_varying_names=blocks,
-            cluster=None if id is None else frame[id].to_numpy(),
-            cluster_name=id,
-            weights=None if weights is None else column_array(frame, weights),
-            weights_type=weights_type,
-            weights_estimated=weights_estimated,
-            weights_name=weights,
-            outcome_name=outcome_names[-1],
-            family=family,
-            backend=backend_of(frame),
-            treatment_held=held,
+        # Text and category covariates become indicators here, before the first numeric read.
+        frame, baseline_names, blocks, encodings = _encode_covariate_columns(
+            frame, baseline_names, blocks
         )
+
+        try:
+            built = cls._build(
+                outcome=None if survival else column_array(frame, outcome_names[-1]),
+                repeated=(
+                    np.column_stack([column_array(frame, name) for name in repeated_names])
+                    if repeated_names
+                    else None
+                ),
+                repeated_names=repeated_names,
+                # ``(n, T, J)``: a node axis and a cause axis, with ``J = 1`` for a single
+                # absorbing event.  One shape rather than two keeps the validating sweep and
+                # every mask below written once.
+                event=(
+                    np.stack(
+                        [
+                            np.column_stack([column_array(frame, name) for name in block])
+                            for block in event_blocks
+                        ],
+                        axis=2,
+                    )
+                    if survival
+                    else None
+                ),
+                event_names=event_blocks if survival else [],
+                cause_labels=cause_labels,
+                baseline=matrix_from_columns(frame, baseline_names) if baseline_names else None,
+                baseline_names=baseline_names,
+                treatment=np.column_stack([_node_column(frame, block) for block in components]),
+                treatment_names=treatment_names,
+                node_kinds=node_kinds,
+                treatment_components=tuple(components),
+                continuous_components=tuple(
+                    tuple(name in continuous_names for name in node_block)
+                    for node_block in components
+                ),
+                censoring=(
+                    None
+                    if censoring is None
+                    else np.column_stack([column_array(frame, name) for name in censor_names])
+                ),
+                censoring_names=censor_names,
+                time_varying=[
+                    matrix_from_columns(frame, block) if block else None for block in blocks
+                ],
+                time_varying_names=blocks,
+                cluster=None if id is None else frame[id].to_numpy(),
+                cluster_name=id,
+                weights=None if weights is None else column_array(frame, weights),
+                weights_type=weights_type,
+                weights_estimated=weights_estimated,
+                weights_name=weights,
+                outcome_name=outcome_names[-1],
+                family=family,
+                backend=backend_of(frame),
+                treatment_held=held,
+            )
+        except DataError as error:
+            renamed = _name_sources(error, encodings)
+            if renamed is error:
+                raise
+            raise renamed from error
+        if encodings:
+            built = replace(built, encodings=encodings)
         built = built.with_dose_declarations(supports, dose_atoms or {})._with_replicates(
             replicates,
             _replicate_frame_columns(frame, replicates),
@@ -1719,6 +1743,7 @@ class LongitudinalData:
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
             raise DataError(f"columns {overlap} are used both as a role and as a known probability")
+        frame, baseline_names, _, encodings = _encode_covariate_columns(frame, baseline_names, [])
 
         times = column_array(frame, str(time))
         codes = column_array(frame, str(event))
@@ -1833,6 +1858,8 @@ class LongitudinalData:
             declared_censoring[column] = column_array(frame, name)
             declared_names[column] = name
         node = str(treatment)
+        if encodings:
+            built = replace(built, encodings=encodings)
         return built._declare_known(
             law=mechanism_law,
             treatment_probabilities=(
@@ -2212,6 +2239,11 @@ class LongitudinalData:
     @property
     def n(self) -> int:
         return int(self.outcome.shape[0])
+
+    @property
+    def indicator_sources(self) -> dict[str, str]:
+        """Each generated indicator column, mapped to the covariate it encodes."""
+        return {name: encoding.column for encoding in self.encodings for name in encoding.generated}
 
     @property
     def n_times(self) -> int:
@@ -4630,6 +4662,145 @@ def _categorical_value_is_present(value: Any) -> bool:
     if isinstance(value, (float, np.floating)):
         return bool(np.isfinite(value))
     return True
+
+
+#: The most levels a text or category covariate may have before it is refused, as on the
+#: point container (:func:`cleverly.data.causal_data._encode_covariates`).
+_MAX_COVARIATE_LEVELS = 50
+
+
+def _encode_covariate_columns(
+    frame: nw.DataFrame[Any],
+    baseline: Sequence[str],
+    blocks: Sequence[Sequence[str]],
+    *,
+    reserved: Sequence[str] = (),
+) -> tuple[nw.DataFrame[Any], list[str], list[list[str]], tuple[CategoricalEncoding, ...]]:
+    """Expand every non-numeric covariate into 0/1 indicator columns, before any numeric read.
+
+    The longitudinal containers read every covariate with a ``Float64`` cast
+    (:func:`~cleverly.utils.frames.column_array`), which raises on a text column and reads a
+    ``Categorical`` of numbers as its category values: a label read as a magnitude.  This is
+    the point container's encoding: the column's non-null levels are sorted, the first is
+    the reference, and every other level gets an indicator named ``f"{column}__{level}"``.
+    A boolean column stays one 0/1 column, as the cast reads it.  A null is ``nan`` in every
+    indicator of its column, so the presence checks downstream read it exactly as a missing
+    number.  A column
+    with one non-null level still gets its one indicator, so that those checks see its
+    nulls, and the constant-covariate screen then drops it with its warning.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The user's frame.
+    baseline : sequence of str
+        The baseline covariate names.
+    blocks : sequence of sequence of str
+        The time-varying covariate names of each node.
+    reserved : sequence of str
+        Every other column name of the frame, which a generated name may not take.
+
+    Returns
+    -------
+    frame : narwhals.DataFrame
+        The frame with the indicator columns added.
+    baseline : list of str
+        ``baseline`` with each encoded column replaced, in place, by its indicators.
+    blocks : list of list of str
+        The same for each time-varying block.
+    encodings : tuple of CategoricalEncoding
+        One record per encoded column, in declared order.
+
+    Raises
+    ------
+    DataError
+        For a column with more than 50 levels, a level containing ``@``, or a generated name
+        that is already a column.
+    """
+    schema = frame.schema
+    encodings: list[CategoricalEncoding] = []
+    added: dict[str, Any] = {}
+    taken = set(frame.columns) | set(reserved)
+
+    def expand(names: Sequence[str]) -> list[str]:
+        out: list[str] = []
+        for name in names:
+            dtype = schema[name]
+            if dtype.is_numeric():
+                out.append(name)
+                continue
+            if dtype == nw.Boolean:
+                out.append(name)  # one 0/1 column, which the Float64 cast already reads
+                continue
+            series = frame[name]
+            null = series.is_null().to_numpy()
+            values = series.to_numpy()
+            levels = tuple(sorted(dict.fromkeys(values[~null].tolist())))
+            if len(levels) > _MAX_COVARIATE_LEVELS:
+                raise DataError(
+                    f"covariate {name!r} has {len(levels)} levels; encode it yourself "
+                    "(target/frequency encoding) before handing it to LongitudinalData"
+                )
+            if any("@" in str(level) for level in levels):
+                raise DataError(
+                    f"covariate {name!r} has a level containing '@', which the longitudinal "
+                    "column names reserve for the time point; recode that level"
+                )
+            if not levels:
+                out.append(name)  # every value missing: the presence checks refuse it
+                added[name] = series.cast(nw.Float64)
+                continue
+            dropped, kept = (levels[0], levels[1:]) if len(levels) > 1 else (None, levels)
+            generated = tuple(f"{name}__{level}" for level in kept)
+            clash = sorted(set(generated) & taken)
+            if clash:
+                raise DataError(
+                    f"covariate {name!r} would be encoded as {clash}, which are already "
+                    "columns of the frame; rename the column or the level"
+                )
+            for level, indicator in zip(kept, generated, strict=True):
+                column = np.full(len(values), np.nan)
+                column[~null] = values[~null] == level
+                added[indicator] = nw.new_series(
+                    indicator, column, nw.Float64, backend=nw.get_native_namespace(frame)
+                )
+            taken.update(generated)
+            encodings.append(
+                CategoricalEncoding(
+                    column=name, levels=levels, dropped_level=dropped, generated=generated
+                )
+            )
+            out.extend(generated)
+        return out
+
+    new_baseline = expand(baseline)
+    new_blocks = [expand(block) for block in blocks]
+    if not added:
+        return frame, list(baseline), [list(block) for block in blocks], ()
+    frame = frame.with_columns(*(series.alias(name) for name, series in added.items()))
+    return frame, new_baseline, new_blocks, tuple(encodings)
+
+
+def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) -> DataError:
+    """``error`` with each quoted indicator name also naming the column the user passed.
+
+    The checks downstream of :func:`_encode_covariate_columns` see indicator columns only,
+    so a message that would name ``'seg__b@2'`` names ``column 'seg' (indicator 'seg__b@2')``.
+    """
+    message = str(error)
+    changed = False
+    for encoding in encodings:
+        for indicator in encoding.generated:
+            for quoted in sorted(
+                set(re.findall(rf"'{re.escape(indicator)}(?:@[^']*)?'", message)), key=len
+            ):
+                message = message.replace(
+                    quoted, f"column {encoding.column!r} (indicator {quoted})"
+                )
+                changed = True
+    if not changed:
+        return error
+    return DataError(message)
 
 
 def _refuse_duplicates(names: Sequence[str]) -> None:
