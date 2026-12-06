@@ -43,8 +43,11 @@ from ._weight_calibration import (
 
 __all__ = [
     "ABOVE_CAP_FORM",
+    "IW_ABOVE_CAP_CHI_SQUARE",
+    "IW_ABOVE_CAP_NUMBERS",
     "IW_CENSORING_NULL",
     "IW_ENDPOINT",
+    "above_cap_note",
     "cs_weight_reading",
     "steps_member",
 ]
@@ -64,8 +67,41 @@ IW_CENSORING_NULL: Final = (
 IW_ENDPOINT: Final = (
     "Above the stored-step cap the cumulative members redraw each run's censorings as a "
     "Poisson process in the log weight between the run's ends, an approximation whose size "
-    "the docs report; the largest step hazard is printed."
+    "is pending its study; the largest step hazard is printed."
 )
+#: The sentence of the chi-square reference above the cap.
+IW_ABOVE_CAP_CHI_SQUARE: Final = (
+    "Above the stored-step cap the cumulative members' p-values come from the chi-square on "
+    "the groups, because the fit keeps too few step weights to redraw them exactly; the "
+    "largest step hazard is printed."
+)
+#: The sentence of the numbers-only reading above the cap.
+IW_ABOVE_CAP_NUMBERS: Final = (
+    "Above the stored-step cap the cumulative members print their group moments with no "
+    "p-value, because the fit keeps too few step weights to redraw them exactly and no "
+    "approximate reference held its size; the largest step hazard is printed."
+)
+
+
+def above_cap_note(form: str) -> str:
+    """The sentence a reading above the stored-step cap prints under ``form``.
+
+    Parameters
+    ----------
+    form : str
+        The module's above-cap reference: ``"endpoint"``, ``"chi_square"`` or numbers only.
+
+    Returns
+    -------
+    str
+        The note, without the largest step hazard.
+    """
+    if form == "endpoint":
+        return IW_ENDPOINT
+    if form == "chi_square":
+        return IW_ABOVE_CAP_CHI_SQUARE
+    return IW_ABOVE_CAP_NUMBERS
+
 
 #: Batches of draws the redraw holds at once.
 _BATCH: Final = 64
@@ -485,7 +521,9 @@ def cs_weight_reading(
             )
         )
     if steps.omega is None:
-        notes.append(IW_ENDPOINT + f" The largest step hazard is {steps.max_hazard:.3g}.")
+        notes.append(
+            above_cap_note(ABOVE_CAP_FORM) + f" The largest step hazard is {steps.max_hazard:.3g}."
+        )
     return assemble(
         result,
         specs,

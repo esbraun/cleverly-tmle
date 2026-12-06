@@ -407,7 +407,10 @@ same p-value. The test catches what the slope cannot: a logistic model that leav
 out an interaction has a slope of 1 at any sample size, yet its weights can be wrong in the groups
 where the predictions are smallest. Read `nuisance.weight_calibration_frame()` for one row per
 test and `nuisance.weight_groups_frame("propensity[1]")` for its groups, or call
-`cleverly.validation.inverse_weight_calibration(result)`.
+`cleverly.validation.inverse_weight_calibration(result)`. On a mediation, trial with external data,
+continuous-time survival or continuous-time longitudinal fit, only that call and the calibration
+check of `diagnostics.learners()` hold the test: there `nuisance_models()` carries no reading of
+its own.
 
 No result says a model passed: agreement within groups is necessary for correct weights, not
 enough. A fit without cross-fitting reads its fitted models without a test, because a model read on

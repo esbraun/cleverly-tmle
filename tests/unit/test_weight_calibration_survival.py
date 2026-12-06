@@ -227,11 +227,23 @@ def test_a_survival_fit_reads_its_treatment_and_cumulative_members() -> None:
     assert ws.IW_CENSORING_NULL in reading.cannot_show
 
 
-def test_above_the_cap_the_member_uses_the_endpoint_redraw(monkeypatch: Any) -> None:
+#: Each above-cap form, the reference its member reports, and its note.
+ABOVE_CAP = [
+    ("endpoint", "endpoint_redraw", "IW_ENDPOINT"),
+    ("chi_square", "chi_square_large", "IW_ABOVE_CAP_CHI_SQUARE"),
+    ("no_p_value", None, "IW_ABOVE_CAP_NUMBERS"),
+]
+
+
+@pytest.mark.parametrize(("form", "reference", "note"), ABOVE_CAP)
+def test_above_the_cap_the_member_uses_the_declared_form(
+    monkeypatch: Any, form: str, reference: str | None, note: str
+) -> None:
     from dataclasses import replace
 
     from tests.unit._capability_sweep_support import fit_continuous_survival
 
+    monkeypatch.setattr(ws, "ABOVE_CAP_FORM", form)
     result = fit_continuous_survival()
     steps = replace(result.record.censoring_steps, omega=None, offsets=None)
     record = replace(result.record, censoring_steps=steps)
@@ -240,5 +252,8 @@ def test_above_the_cap_the_member_uses_the_endpoint_redraw(monkeypatch: Any) -> 
     )
     reading = ws.cs_weight_reading(stand_in, slopes=0)
     cumulative = reading.tests[2]
-    assert cumulative.reference == "endpoint_redraw"
-    assert any(note.startswith(ws.IW_ENDPOINT) for note in reading.cannot_show)
+    assert cumulative.name.startswith("cumulative[")
+    assert cumulative.reference == reference
+    missing = cumulative.p_value is None or np.isnan(cumulative.p_value)
+    assert missing == (reference is None)
+    assert any(n.startswith(getattr(ws, note)) for n in reading.cannot_show)

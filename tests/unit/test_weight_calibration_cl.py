@@ -230,3 +230,47 @@ def test_a_longitudinal_fit_reads_its_visit_and_cumulative_members() -> None:
     assert cumulative.reference == "redraw" and cumulative.df > 0
     few = [t for t in reading.tests if t.omission and "fewer than" in t.omission]
     assert few, "the late visits have fewer than the visit models' minimum"
+
+
+@pytest.mark.parametrize(
+    ("form", "reference", "note"),
+    [
+        ("endpoint", "endpoint_redraw", "IW_ENDPOINT"),
+        ("chi_square", "chi_square_large", "IW_ABOVE_CAP_CHI_SQUARE"),
+        ("no_p_value", None, "IW_ABOVE_CAP_NUMBERS"),
+    ],
+)
+def test_above_the_cap_the_member_uses_the_declared_form(
+    monkeypatch: Any, form: str, reference: str | None, note: str
+) -> None:
+    """One regime's runs without stored step weights read by the module's above-cap form."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from cleverly.validation import _weight_survival as ws
+    from tests.unit._capability_sweep_support import fit_continuous_longitudinal
+
+    monkeypatch.setattr(wc, "ABOVE_CAP_FORM", form)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = fit_continuous_longitudinal()
+    first, *rest = result.record.step_runs
+    runs = (replace(first, omega=None, offsets=None), *rest)
+    stand_in = SimpleNamespace(
+        record=replace(result.record, step_runs=runs),
+        n=result.n,
+        backend=None,
+        estimator=SimpleNamespace(random_state=0),
+    )
+    reading = wc.cl_weight_reading(stand_in, slopes=0, seed=0)
+    label = result.record.regimes[0]
+    cumulative = next(t for t in reading.tests if t.name == f"cumulative[{label}]")
+    assert cumulative.reference == reference
+    missing = cumulative.p_value is None or np.isnan(cumulative.p_value)
+    assert missing == (reference is None)
+    assert sum(n.startswith(getattr(ws, note)) for n in reading.cannot_show) == 1
+    if len(runs) > 1:
+        other = next(
+            t for t in reading.tests if t.name == f"cumulative[{result.record.regimes[1]}]"
+        )
+        assert other.reference == "redraw"

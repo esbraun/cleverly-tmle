@@ -2169,3 +2169,9 @@ def test_a_mediation_fit_reads_its_members_in_the_calibration_family() -> None:
     assert check.values["family_size"] == reading.family_size
     for test in reading.tests:
         assert check.values[f"{test.name}_iw_p"] == test.p_value
+    nuisance = result.diagnostics.nuisance_models()
+    with pytest.raises(ValueError, match="inverse_weight_calibration"):
+        nuisance.weight_calibration_frame()
+    assert "inverse_weight_calibration(result)" in " ".join(
+        str(nuisance.summary(detail="full")).split()
+    )

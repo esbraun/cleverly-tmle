@@ -41,7 +41,7 @@ from ._weight_calibration import (
     member,
     redraw_finding,
 )
-from ._weight_survival import IW_CENSORING_NULL, IW_ENDPOINT, _merge
+from ._weight_survival import IW_CENSORING_NULL, _merge, above_cap_note
 
 __all__ = ["ABOVE_CAP_FORM", "IW_CL_FEW_ROWS", "cl_weight_reading", "runs_member"]
 
@@ -413,7 +413,8 @@ def cl_weight_reading(
         )
         if runs.omega is None:
             notes.append(
-                IW_ENDPOINT + f" The largest step hazard of {label!r} is {runs.max_hazard:.3g}."
+                above_cap_note(ABOVE_CAP_FORM)
+                + f" The largest step hazard of {label!r} is {runs.max_hazard:.3g}."
             )
     return assemble(
         result,
