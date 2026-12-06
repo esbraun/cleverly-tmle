@@ -7330,6 +7330,7 @@ class TMLE:
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)
