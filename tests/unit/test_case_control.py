@@ -664,19 +664,43 @@ class TestRefutations:
         sets = [np.arange(3), np.arange(3, 6)]
         assert _placebo_law_gap(covariate, outcome, treatment, weight, sets) > 1e-3
 
-    def test_placebo_permutes_the_whole_column(self) -> None:
+    @pytest.mark.parametrize("matched", [False, True])
+    def test_placebo_draw_law_ignores_the_design_groups(self, matched: bool) -> None:
+        """Over repeated draws of the shipped placebo, ``P(A'_i = 1)`` does not follow the mean
+        treatment of row ``i``'s outcome stratum (design I) or matched set (design II). The
+        within-group permutation the placebo used to draw, the mutation control, follows it with
+        slope 1."""
         from cleverly.validation.refute import _permuted_treatment
 
-        data = _fit().data
+        if matched:
+            sample = law.matched_sample(60, 2, 5)
+            declaration = CaseControl(
+                matched_set="set", matched_on="W1", prevalence_given_match=law.prevalence_given_w1()
+            )
+            data = _estimator().fit(sample, **ROLES, case_control=declaration).single().data
+            labels = np.asarray(data.cluster)
+        else:
+            data = _fit().data
+            labels = np.asarray(data.outcome, dtype=float)
         treatment = np.asarray(data.treatment, dtype=float)
-        case = np.asarray(data.outcome) == 1.0
-        case_totals = set()
-        for seed in range(5):
-            placebo = _permuted_treatment(data, np.random.default_rng(seed))
-            assert sorted(placebo) == sorted(treatment)
-            case_totals.add(float(placebo[case].sum()))
-        # A within-outcome permutation would hold the cases' treated count fixed on every draw.
-        assert len(case_totals) > 1
+        groups = [np.flatnonzero(labels == label) for label in np.unique(labels)]
+        group_mean = np.empty_like(treatment)
+        for rows in groups:
+            group_mean[rows] = treatment[rows].mean()
+
+        def slope(draw: Any) -> float:
+            rng = np.random.default_rng(0)
+            share = np.mean([draw(rng) for _ in range(400)], axis=0)
+            return float(np.polyfit(group_mean, share, 1)[0])
+
+        def within_groups(rng: np.random.Generator) -> np.ndarray:
+            permuted = treatment.copy()
+            for rows in groups:
+                permuted[rows] = rng.permutation(permuted[rows])
+            return permuted
+
+        assert abs(slope(lambda rng: _permuted_treatment(data, rng))) < 0.2
+        assert slope(within_groups) == pytest.approx(1.0, abs=0.2)
 
     def test_subset_keeps_the_case_share(self) -> None:
         from cleverly.validation.refute import _subset_draw
