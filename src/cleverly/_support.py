@@ -3084,13 +3084,16 @@ def _point_bounded_groups(
     ):
         # A dose's density ratio is not bounded.
         return ()
-    groups = getattr(estimator, "_groups", None)
-    if groups is None:
-        from .targets import groups_for
+    from .targets import groups_for
 
-        names = groups_for(estimands)
-    else:
-        names = groups(estimands)
+    reader = getattr(estimator, "_groups", None) or groups_for
+    try:
+        names = reader(estimands)
+    except KeyError:
+        # A caller that passes reported names, such as ``cate_projection[reg[1]]``, rather
+        # than estimands: the mean family's pair, which every group but the ATT and ATC reads,
+        # keeps the classification from failing on a name.
+        names = ["mean"]
     return tuple(group for group in names if group not in ("ipsi", "natural_course"))
 
 
