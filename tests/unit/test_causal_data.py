@@ -314,6 +314,38 @@ class TestWeightsAndClusters:
         with pytest.raises(DataError, match="single cluster"):
             CausalData.from_frame(frame, outcome="Y", treatment="A", id="cl")
 
+    @pytest.mark.parametrize(
+        "spell",
+        [
+            lambda col: col.astype(float).where(col.index != 3, np.nan),
+            lambda col: col.astype("Int64").where(col.index != 3, pd.NA),
+            lambda col: pl.Series(col.to_numpy()).scatter(3, None),
+        ],
+        ids=["float NaN", "Int64 NA", "polars null"],
+    )
+    def test_a_missing_numeric_cluster_id_is_refused(self, spell: object) -> None:
+        # np.unique folds every NaN into one level, so without the check the rows whose
+        # cluster is unknown became one more cluster (X147-F3): 4 clusters read as 5.
+        frame = _frame(n=100)
+        frame["cl"] = np.repeat([10, 20, 30, 40], 25)
+        ids = spell(frame["cl"])  # type: ignore[operator]
+        if isinstance(ids, pl.Series):
+            source: object = pl.from_pandas(frame.drop(columns="cl")).with_columns(ids.alias("cl"))
+        else:
+            frame["cl"] = ids
+            source = frame
+        with pytest.raises(DataError, match="cluster column 'cl' has 1 missing value"):
+            CausalData.from_frame(source, outcome="Y", treatment="A", id="cl")
+
+    def test_a_missing_cluster_id_in_arrays_is_refused(self) -> None:
+        rng = np.random.default_rng(0)
+        ids = np.repeat([0.0, 1.0, 2.0, 3.0], 25)
+        ids[:2] = np.nan
+        with pytest.raises(DataError, match="has 2 missing value"):
+            CausalData.from_arrays(
+                rng.normal(size=100), rng.integers(0, 2, 100), rng.normal(size=(100, 2)), id=ids
+            )
+
     def test_n_clusters_defaults_to_n(self) -> None:
         data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")
         assert data.n_clusters == data.n

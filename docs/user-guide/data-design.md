@@ -60,6 +60,9 @@ study = CausalStudy(
   [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
   of each patient as the cluster.
 
+  Every row needs a cluster identifier: a missing one is refused rather than read as a cluster
+  of its own.
+
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. Below the fit's floor the interval carries the `experimental` label, and below 3

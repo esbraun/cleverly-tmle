@@ -720,8 +720,21 @@ def _column_bytes(matrix: FloatArray, j: int) -> bytes:
 
 
 def encode_clusters(values: np.ndarray, name: str) -> IntArray:
-    """Map cluster identifiers onto contiguous integer codes."""
+    """Map cluster identifiers onto contiguous integer codes.
+
+    A missing identifier is refused. ``np.unique`` folds every NaN into one level, so a
+    missing id in a numeric column would otherwise become one more cluster, holding every
+    row whose cluster is unknown, and the cluster variance, the grouped folds and the
+    cluster floors would count it as an independent unit.
+    """
     arr = np.asarray(values).reshape(-1)
+    missing = missing_values(arr)
+    if missing.any():
+        raise DataError(
+            f"cluster column {name!r} has {int(missing.sum())} missing value(s). A row whose "
+            "cluster is unknown cannot be assigned to an independent unit, so it is not read "
+            "as a cluster of its own. Fill in the identifiers or drop those rows."
+        )
     _, codes = np.unique(arr, return_inverse=True)
     if np.unique(codes).size == 1:
         raise DataError(f"{name} identifies a single cluster; cluster-robust variance is undefined")
