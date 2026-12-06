@@ -25,7 +25,7 @@ The last column names the method that draws the same figure from the object itse
 | Did every kind of unit have a chance of each treatment? | `overlap` | a fitted result with a treatment model | none |
 | Did weighting make treated and untreated units alike on each covariate? | `balance` | a balance table (`covariate_balance`), or a fitted result to compute it from; pass the table so the figure draws its null bands | `.plot()` on the balance table |
 | At which time point do the weights grow too large? | `weights` | a result over time, a fit with exact event times, or a `riesz_tmle` fit | none |
-| Do predicted probabilities or effects match what was measured? | `calibration` | a fitted result, its model report (`NuisanceModelReport`), or a conditional effect curve's calibration check (`CurveCalibration`) | `.plot()` on the model report or the calibration check |
+| Do predicted probabilities or effects match what was measured? | `calibration` | a fitted result, its model report (`NuisanceModelReport`), a conditional effect curve's calibration check (`CurveCalibration`), or the local check of a fit with exact event times (`LocalCalibration`) | `.plot()` on the model report, the calibration check or the local check |
 | Which learners carry the fit, and how sharp was the choice? | `learners` | a fitted result, or the record of an ensemble's or a collaborative fit's choice (`SuperLearnerDiagnostics`, `CTMLESelection`) | `.plot()` on those records |
 | Does the estimate depend on how the rows were split to fit and check the models? | `repeats` | a fit that repeated the random splits at least twice (`repeats=`) | none |
 | Is the bootstrap distribution close to normal? | `bootstrap` | a bootstrap result (`BootstrapResult`), or a fit that holds one | `.plot()` on the bootstrap result |
@@ -55,6 +55,9 @@ one or two kinds of event, and shares of events and of censorings like the study
 fit it prints the p-value alone. A pass means only that the test found no misfit, and does not
 certify the curves; see
 [calibration of the fitted curves](../technical-reference/continuous-time-survival.md#calibration-of-the-fitted-curves).
+`calibration(local_calibration(result))` draws the local check, which looks for groups of people
+whose places are not even, for the people the check found most and least uneven
+([local calibration](../technical-reference/continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
 A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
 weight, learner and calibration plots refuse its result and name the call to make instead:

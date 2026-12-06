@@ -578,7 +578,9 @@ Continuous-time survival results return `ContinuousSurvivalNuisances`: the libra
 censored PIT of the fitted survival and censoring curves with its Wald test, and the time-t table
 of predicted against IPCW observed risk.
 [Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
-states the construction, the null and what the test cannot show.
+states the construction, the null and what the test cannot show. The local test of the same
+curves given the covariates, `survival.diagnostics.local_calibration(result)`, is a separate call
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.

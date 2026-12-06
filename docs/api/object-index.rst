@@ -150,7 +150,10 @@ categorized API tables.
    cleverly.survival.CoxHazard
    cleverly.survival.CensoredPIT
    cleverly.survival.RiskCalibration
+   cleverly.survival.LocalCalibration
    cleverly.survival.diagnostics.censored_pit
+   cleverly.survival.diagnostics.local_calibration
+   cleverly.survival.diagnostics.default_regressor
    cleverly.survival.ContinuousLongitudinalTMLE
    cleverly.survival.ContinuousLongitudinalData
    cleverly.survival.ContinuousLongitudinalResult
