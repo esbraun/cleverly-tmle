@@ -27,7 +27,7 @@ import narwhals as nw
 import numpy as np
 
 from .._typing import Backend, FloatArray
-from ..exceptions import DataError
+from ..exceptions import DataError, MethodConfigurationError
 
 __all__ = [
     "as_frame",
@@ -78,7 +78,7 @@ def resolve_backend(backend: Backend | str | None) -> str:
             return "pandas"
         return _default_backend()
     if backend not in _BACKENDS:
-        raise ValueError(f"backend must be one of {_BACKENDS}; got {backend!r}")
+        raise MethodConfigurationError(f"backend must be one of {_BACKENDS}; got {backend!r}")
     if backend not in available_backends():
         raise ImportError(f"backend {backend!r} requested but {backend} is not installed")
     return backend

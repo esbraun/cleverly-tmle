@@ -6957,7 +6957,7 @@ class CausalStudy:
         protocol: StudyProtocol | None = None,
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
-            raise TypeError("protocol must be a StudyProtocol or None")
+            raise DataError("protocol must be a StudyProtocol or None")
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
