@@ -48,13 +48,13 @@ Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent w
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
@@ -277,7 +277,7 @@ def mediation_support(
 
 
 @dataclass(frozen=True)
-class MediationResult:
+class MediationResult(Mapping[str, ParameterEstimate]):
     """A fitted set of mediation building blocks and their effects.
 
     Parameters
@@ -364,6 +364,18 @@ class MediationResult:
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(
+            self, scale=self.scale, alpha=self.alpha, interventions=repr(self.interventions)
+        )
 
     @property
     def n(self) -> int:

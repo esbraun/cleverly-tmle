@@ -493,7 +493,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult:
+class TMLEResult(Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to
@@ -799,6 +799,9 @@ class TMLEResult:
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
 
     @property
     def estimate(self) -> ParameterEstimate:

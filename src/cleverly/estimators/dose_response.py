@@ -17,13 +17,13 @@ See ``docs/technical-reference/dose-response.md``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import STATUS_RECORDS
 from .._planned_fits import PlanBuilder, PlannedFits
 from .._summary import Detail, Summary, check_detail
@@ -405,7 +405,7 @@ class DoseNuisanceRecord:
 
 
 @dataclass(frozen=True)
-class DoseResponseResult:
+class DoseResponseResult(Mapping[str, ParameterEstimate]):
     """A fitted kernel-smoothed dose-response curve.
 
     Parameters
@@ -489,6 +489,16 @@ class DoseResponseResult:
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, alpha=self.alpha, n_nodes=self.n_nodes)
 
     # ------------------------------------------------------------- assessment
 

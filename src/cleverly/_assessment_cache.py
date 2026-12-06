@@ -93,6 +93,13 @@ def _normalize(value: Any) -> Any:
         return value.item()
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    # A fitted object's repr is a rounded one-line summary, so two different results can
+    # share it. Such an object keys by the content its ``_cache_token`` names instead. A
+    # result is also a mapping of its estimates, so this comes before the mapping branch,
+    # which would key it by its estimates alone and drop its method and settings.
+    token = getattr(value, "_cache_token", None)
+    if callable(token):
+        return {"token": _normalize(token()), "type": type(value).__qualname__}
     if isinstance(value, Mapping):
         return {
             str(key): _normalize(item)
@@ -100,12 +107,25 @@ def _normalize(value: Any) -> Any:
         }
     if isinstance(value, (tuple, list)):
         return [_normalize(item) for item in value]
-    # A fitted object's repr is a rounded one-line summary, so two different results can
-    # share it. Such an object keys by the content its ``_cache_token`` names instead.
-    token = getattr(value, "_cache_token", None)
-    if callable(token):
-        return {"token": _normalize(token()), "type": type(value).__qualname__}
     return {"object": repr(value), "type": type(value).__qualname__}
+
+
+def result_cache_token(result: Any, **settings: Any) -> dict[str, Any]:
+    """The content an assessment cache key reads when a fitted result is an argument.
+
+    A result is a mapping of its estimates, and two fits with different settings or data
+    can share every estimate, so the token also names the method, the fitted data and
+    folds, and any family ``settings`` the caller passes.
+    """
+    provenance = getattr(result, "provenance", None)
+    return {
+        "method": repr(getattr(result, "method", None)),
+        "data": None
+        if provenance is None
+        else [provenance.n, provenance.data_fingerprint, provenance.fold_fingerprint],
+        "settings": settings,
+        "estimates": {name: estimate._cache_token() for name, estimate in result.estimates.items()},
+    }
 
 
 def _cache_key(operation: str, args: Sequence[Any], kwargs: Mapping[str, Any]) -> str:

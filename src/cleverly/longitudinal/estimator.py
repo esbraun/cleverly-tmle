@@ -82,7 +82,7 @@ from typing import (
 import numpy as np
 from sklearn.base import clone
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -2539,6 +2539,10 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, config=repr(self.config))
 
     # -------------------------------------------------------------- inference
 
