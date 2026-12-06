@@ -67,6 +67,7 @@ __all__ = [
     "RIESZ_OPTION_VALUES",
     "SOFT_QUALIFIERS",
     "TRUNCATION_ALTERNATIVE",
+    "TRUNCATION_LONGITUDINAL_ALTERNATIVE",
     "TRUNCATION_OPENING",
     "T_BAND_OPTION",
     "UNCLASSIFIED",
@@ -2923,6 +2924,12 @@ TRUNCATION_ALTERNATIVE: Final[str] = (
     "diagnostics.support()."
 )
 
+#: The advice the truncation condition gives on a longitudinal fit, which has no ``"auto"``.
+TRUNCATION_LONGITUDINAL_ALTERNATIVE: Final[str] = (
+    "Keep the default g_bounds=(0.01, 1.0), or a bound at least as wide, and report the share "
+    "truncated with diagnostics.support()."
+)
+
 #: The relative tolerance of a bound comparison, so that a pair resolved from ``"auto"`` and
 #: passed back (a derived contrast, the sweep row at the fitted pair) stays covered.
 _BOUND_TOLERANCE: Final[float] = 1e-9
@@ -2996,12 +3003,13 @@ def truncation_reason(
         )
         if auto is not None and _as_wide(pair, auto):
             continue
-        default = "" if longitudinal else " and than the default at this sample size"
+        default = "" if longitudinal else ", and than the default at this sample size"
+        advice = TRUNCATION_LONGITUDINAL_ALTERNATIVE if longitudinal else TRUNCATION_ALTERNATIVE
         return (
             f"{TRUNCATION_OPENING}{_bound_text(pair)}, narrower than the bound its studies ran, "
-            f"{_bound_text(studied)},{default}. A bound inside the range of the true propensity "
+            f"{_bound_text(studied)}{default}. A bound inside the range of the true propensity "
             "leaves a first-order remainder the interval does not include, and the estimate is "
-            f"no longer doubly robust. {TRUNCATION_ALTERNATIVE}"
+            f"no longer doubly robust. {advice}"
         )
     return None
 
@@ -3031,10 +3039,12 @@ def _with_truncation(classification: Classification, reason: str | None) -> Clas
 
     kept = tuple(c for c in classification.conditions if not is_truncation_condition(c))
     if reason is not None and classification.row is not None:
-        kept = (
-            *kept,
-            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=TRUNCATION_ALTERNATIVE),
+        advice = (
+            TRUNCATION_ALTERNATIVE
+            if reason.endswith(TRUNCATION_ALTERNATIVE)
+            else TRUNCATION_LONGITUDINAL_ALTERNATIVE
         )
+        kept = (*kept, Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=advice))
     return replace(classification, conditions=kept)
 
 
@@ -3265,11 +3275,22 @@ def replay_support(support: Support, reason: str | None) -> Support:
     """
     if reason is None or support.row is None:
         return support
-    pattern = re.escape(TRUNCATION_OPENING) + ".*?" + re.escape(TRUNCATION_ALTERNATIVE)
-    kept = re.sub(pattern, "", support.reason).strip()
     if support.label == "supported":
         return Support("experimental", reason, (), row=support.row, limits=support.limits)
-    text = " ".join(" ".join(part for part in (kept, reason) if part).split())
+    # The sentence is replaced where it stands, so a replay at the fitted bound reproduces the
+    # fitted record exactly, trailing reasons included.
+    pattern = (
+        re.escape(TRUNCATION_OPENING)
+        + ".*?(?:"
+        + re.escape(TRUNCATION_ALTERNATIVE)
+        + "|"
+        + re.escape(TRUNCATION_LONGITUDINAL_ALTERNATIVE)
+        + ")"
+    )
+    if re.search(pattern, support.reason):
+        text = re.sub(pattern, lambda _: reason, support.reason, count=1)
+    else:
+        text = f"{support.reason} {reason}".strip()
     return Support("experimental", text, support.evidence, row=support.row, limits=support.limits)
 
 

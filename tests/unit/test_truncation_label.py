@@ -355,7 +355,36 @@ class TestOtherLabels:
     def test_the_longitudinal_rule_has_no_auto(self) -> None:
         assert truncation_reason([((0.01, 1.0), False)], None, longitudinal=True) is None
         assert truncation_reason([((0.005, 1.0), False)], None, longitudinal=True) is None
-        assert truncation_reason([((0.05, 1.0), False)], None, longitudinal=True) is not None
+        # The upper bound counts too.
+        assert truncation_reason([((0.01, 0.9), False)], None, longitudinal=True) is not None
+        reason = truncation_reason([((0.05, 1.0), False)], None, longitudinal=True)
+        assert reason is not None
+        # A cumulative bound refuses "auto", so the advice never names it.
+        assert "auto" not in reason and ",." not in reason
+        assert reason.endswith(_support.TRUNCATION_LONGITUDINAL_ALTERNATIVE)
+
+    def test_a_fitted_mediation_bound_reaches_the_label(self) -> None:
+        from tests.unit import _capability_sweep_support as sweep
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fitted = sweep.fit_mediation_interventional()
+        assert {e.support.label for e in fitted.estimates.values()} == {"supported"}
+        # The same fit at a bound far above "auto" reads experimental through the engine.
+        original = mediation_support
+
+        def narrow(**kwargs: Any) -> Any:
+            assert kwargs["bound"] == pytest.approx(resolve_g_bounds("auto", kwargs["n"])[0])
+            return original(**{**kwargs, "bound": 0.2})
+
+        import cleverly.estimators.mediation as mediation_module
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(mediation_module, "mediation_support", narrow)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                relabelled = sweep.fit_mediation_interventional()
+        assert {e.support.label for e in relabelled.estimates.values()} == {"experimental"}
 
 
 LONGITUDINAL_COLUMNS = {
@@ -444,6 +473,76 @@ class TestLongitudinalFits:
             classification, _ltmle((0.05, 1.0)), data, known
         )
         assert declared.conditions == ()
+
+
+class TestReplays:
+    """The longitudinal truncation curve replays a fit at other bounds under the fit's record."""
+
+    REASON = truncation_reason([((0.05, 1.0), False)], None, longitudinal=True)
+
+    def test_a_replay_at_the_fitted_bound_reproduces_the_record(self) -> None:
+        from cleverly._support import REPLICATE_BELOW_FLOOR_REASON, Support, replay_support
+
+        assert self.REASON is not None
+        fitted = Support(
+            "experimental", f"{self.REASON} {REPLICATE_BELOW_FLOOR_REASON}", ("X",), row="G01"
+        )
+        assert replay_support(fitted, self.REASON) == fitted
+
+    def test_a_replay_at_another_narrow_bound_names_that_bound(self) -> None:
+        from cleverly._support import Support, replay_support
+
+        other = truncation_reason([((0.2, 1.0), False)], None, longitudinal=True)
+        assert self.REASON is not None and other is not None
+        fitted = Support("experimental", f"Before. {self.REASON} After.", ("X",), row="G01")
+        replayed = replay_support(fitted, other)
+        assert replayed.reason == f"Before. {other} After."
+        supported = Support("supported", "Row G01 covers this configuration.", ("s",), row="G01")
+        moved = replay_support(supported, other)
+        assert moved.label == "experimental" and moved.reason == other and moved.evidence == ()
+        assert replay_support(supported, None) == supported
+
+    def test_the_curve_relabels_a_narrow_replay(self) -> None:
+        from cleverly.longitudinal import estimator as module
+
+        fitted = _quiet(lambda: _ltmle((0.01, 1.0)).fit(_panel(), **LONGITUDINAL_COLUMNS))
+        replay = module._refit_bound(fitted, fitted.repeats[0], (0.05, 1.0))
+        labels = {e.support.label for e in replay.estimates.values()}
+        assert labels == {"experimental"}
+        at_fit = module._refit_bound(fitted, fitted.repeats[0], (0.01, 1.0))
+        assert {e.support for e in at_fit.estimates.values()} == {
+            e.support for e in fitted.estimates.values()
+        }
+
+
+class TestLongitudinalFactors:
+    """Which factors of the cumulative product the bound reaches."""
+
+    @staticmethod
+    def data() -> Any:
+        return LongitudinalData.from_frame(_panel(), **LONGITUDINAL_COLUMNS)
+
+    def test_a_dose_node_is_not_bounded_and_a_mixed_one_only_on_the_density_route(self) -> None:
+        assert _support._bounded_node("categorical", "classifier")
+        assert not _support._bounded_node("continuous", "density")
+        assert _support._bounded_node("mixed", "density")
+        assert not _support._bounded_node("mixed", "classifier")
+
+    def test_ipsi_counts_only_its_censoring_factors(self) -> None:
+        data = self.data()
+        bounds = (0.05, 1.0)
+        known_censoring = ("known_censoring@1", "known_censoring@2")
+        assert _support.longitudinal_bound_reason("ipsi", data, (), "density", bounds, "G01")
+        # With every censoring factor known only the tilted treatment factors remain.
+        assert (
+            _support.longitudinal_bound_reason(
+                "ipsi", data, known_censoring, "density", bounds, "G01"
+            )
+            is None
+        )
+        assert _support.longitudinal_bound_reason(
+            "tmle", data, known_censoring, "density", bounds, "G01"
+        )
 
 
 def _manifest_bounds(slug: str, records: dict[str, Any]) -> list[tuple[float, float]] | None:
