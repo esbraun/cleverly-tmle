@@ -151,34 +151,65 @@ def test_the_summary_decides_from_planted_records() -> None:
     assert out["gates"]["med-S compatibility[0] at 0.0125"]["pass"]
     assert out["decisions"]["compatibility reference"] == "chi_square_sandwich"
     assert not out["gates"]["cs-ties cumulative[treated] at 0.0125"]["pass"]
-    assert out["decisions"]["survival skip redraw"] == "numbers only"
     assert "cs-ties cumulative[treated] at 0.0125" in out["stop"]
 
 
-def _band(any_joint: bool, any_censoring: bool) -> dict:
+def _band(
+    rng: np.random.Generator, joint: float, censoring: float, confounding: float = 0.0
+) -> dict:
+    """One planted band key: each kind's family-wise finding at its given rate at 0.05/30,
+    and the p-values behind it."""
+    rows = []
+    found = {}
+    for kind, k, rate in (("confounding", 3, confounding), ("joint", 9, joint),
+                          ("censoring", 18, censoring)):  # fmt: skip
+        hit = rng.random() < rate
+        found[kind] = hit
+        ps = [0.5] * k
+        if hit:
+            ps[0] = 0.0005
+        rows += [{"diagnostic": kind, "p": p, "banded": True, "exposure": "A",
+                  "history": "", "covariate": f"x{i}"} for i, p in enumerate(ps)]  # fmt: skip
     return {
         "family": 30,
         "tested": {"confounding": 3, "joint": 9, "censoring": 18},
-        "any": {"confounding": False, "joint": any_joint, "censoring": any_censoring},
-        "rows": [],
+        "any": found,
+        "rows": rows,
     }
 
 
 def test_the_band_gates_hold_each_kind_to_its_share() -> None:
     """Joint rows at four times their Bonferroni share (0.015) fail and fall back; censoring
-    rows at their share pass; the family-wise gate then reads the gated rows only."""
+    rows at their share pass; the stop gate reads the family that ships."""
     rng = np.random.default_rng(2)
-    rows = [
-        _record("band-censor", _band(rng.random() < 0.06, rng.random() < 0.03))
-        for _ in range(10_000)
-    ]
+    rows = [_record("band-censor", _band(rng, 0.06, 0.03)) for _ in range(10_000)]
     out = pilot.summarize(pd.DataFrame(rows))
     assert not out["gates"]["band-censor family-wise joint"]["pass"]
     assert out["gates"]["band-censor family-wise censoring"]["pass"]
     assert out["decisions"]["band form, joint rows"] == "descriptive"
     assert out["decisions"]["band form, censoring rows"] == "gated"
-    assert out["gates"]["band-censor family-wise all"]["pass"]
+    assert out["gates"]["band-censor family-wise shipped"]["pass"]
     assert out["stop"] == []
+
+
+def test_a_kind_that_fails_on_one_law_falls_back() -> None:
+    rng = np.random.default_rng(3)
+    rows = [_record("band-floor", _band(rng, 0.015, 0.03)) for _ in range(10_000)]
+    rows += [_record("band-censor", _band(rng, 0.06, 0.03)) for _ in range(10_000)]
+    out = pilot.summarize(pd.DataFrame(rows))
+    assert out["gates"]["band-floor family-wise joint"]["pass"]
+    assert out["decisions"]["band form, joint rows"] == "descriptive"
+
+
+def test_the_shipped_family_stop_gate_reads_the_confounding_rows_alone() -> None:
+    """Both kinds fall back, so three confounding rows ship at 0.05/3; their finding at the
+    planted p-value 0.0005 in 15% of keys (three times 0.05) stops the study."""
+    rng = np.random.default_rng(4)
+    rows = [_record("band-censor", _band(rng, 0.2, 0.3, 0.15)) for _ in range(10_000)]
+    out = pilot.summarize(pd.DataFrame(rows))
+    assert out["decisions"]["band form, joint rows"] == "descriptive"
+    assert out["decisions"]["band form, censoring rows"] == "descriptive"
+    assert "band-censor family-wise shipped" in out["stop"]
 
 
 def _cl(tail: float, chi_tail: float) -> dict:

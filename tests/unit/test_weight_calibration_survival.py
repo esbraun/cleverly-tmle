@@ -19,10 +19,13 @@ from cleverly.validation import _weight_survival as ws
 from cleverly.validation import inverse_weight_calibration
 
 
-def _recorder(T: Any, D: Any, A: Any, grid: Any, p1: Any, retention: Any) -> Any:
-    """Both loops of the engine on one block holding every row."""
+def _recorder(
+    T: Any, D: Any, A: Any, grid: Any, p1: Any, retention: Any, stop: float = np.inf
+) -> Any:
+    """Both loops of the engine on one block holding every row; ``stop`` the last target
+    time (past the grid by default, so every grid time carries a step)."""
     recorder = StepRecorder(
-        np.asarray(A), np.asarray(T, float), np.asarray(D), np.asarray(grid, float), p1, 1e-3
+        np.asarray(A), np.asarray(T, float), np.asarray(D), np.asarray(grid, float), p1, 1e-3, stop
     )
     n = len(T)
     recorder.first(0, n, retention)
@@ -80,6 +83,28 @@ def test_the_streamed_sums_are_each_rows_per_step_sums() -> None:
         stored = steps.omega[steps.offsets[row] : steps.offsets[row + 1]]
         assert np.allclose(stored, omega[1 : len(labels) + 1])
     assert steps.censored.tolist() == [False, True, False, True, False]
+
+
+def test_no_step_lies_at_or_after_the_last_target_time() -> None:
+    """With the last target time at the grid's last time, rows reach only the step at time 1:
+    the row censored at 2 has no label-0 step and the rows followed to 2 or past it hold one
+    step each (no weight divides by the step at the last target time)."""
+    law = _law()
+    paths = _outcomes(law)
+    T = [path[0] for path in paths]
+    D = [path[1] for path in paths]
+    n = len(paths)
+    l1, l2 = law["lam"]
+    retention = np.broadcast_to(np.array([1 - l1, (1 - l1) * (1 - l2)]), (2, n, 2)).copy()
+    p1 = np.full(n, law["pi"])
+    steps = _recorder(T, D, np.ones(n, int), law["grid"], p1, retention, stop=2.0)
+    assert steps.count.sum(axis=1).tolist() == [0, 1, 1, 1, 1]
+    assert steps.censored.tolist() == [False, True, False, False, False]
+    assert steps.max_hazard == pytest.approx(l1)
+    total = sum(p * steps.moment[row].sum() for row, (_, _, p) in enumerate(paths))
+    assert abs(total) < 1e-12
+    # Past the grid, the step at 2 is there (the mutation that keeps it).
+    assert _recorder(T, D, np.ones(n, int), law["grid"], p1, retention).count.sum() == 6
 
 
 def test_the_censoring_moment_has_mean_zero_and_the_tie_mutation_does_not() -> None:

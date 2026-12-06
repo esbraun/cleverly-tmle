@@ -41,7 +41,8 @@ group              keys    what it reads
 (the compatibility reference, each above-cap form, each band row kind); its failure selects the
 declared fallback. A *stop* gate checks what ships whatever the decisions: the mediation and
 ``cs-ties`` family-wise rates, the ``cs-ties`` cumulative members, each band group's family-wise
-rate over the rows that stay gated, and the timing fits' family size. ``stop`` lists the stop
+rate over the rows that ship (the confounding rows and the gated kinds, read at 0.05 over their
+count), and the timing fits' family size. ``stop`` lists the stop
 gates that failed; any one halts the declared study.
 
 **Running.** ``python -m tests.studies.inverse_weight_calibration_families_pilot run --output
@@ -402,6 +403,7 @@ def timing_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
         "family": int(reading.family_size),
         "pairs": int(steps.pairs),
         "above_cap": steps.omega is None,
+        "max_hazard": float(steps.max_hazard),
         "cap": PAIR_CAP,
         "seconds_fit": fitted - started,
         "seconds_reading": read - fitted,
@@ -541,6 +543,8 @@ FAMILY_CEILING: Final[float] = 0.075
 #: The reference and tail gates' bounds, as multiples of their level.
 HIGH: Final[float] = 1.5
 LOW: Final[float] = 0.4
+#: ``cl-ref``: the largest share of regimes whose size exceeds ``HIGH`` times their level.
+CL_SHARE: Final[float] = 0.10
 #: The family size of a learned survival fit that :data:`CS_FAMILY` assumes, checked on the
 #: timing fits.
 TIMING_FAMILY: Final[int] = CS_FAMILY
@@ -669,7 +673,6 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                 recorded[f"cs-ties {name} at 0.0125"] = rate
         recorded["cs-ties pairs"] = _spread([p["pairs"] for p in ties])
         recorded["cs-ties weight p99"] = _spread([p["weight_p99"] for p in ties])
-        decisions["survival skip redraw"] = "redraw" if all(verdicts) else "numbers only"
 
     heavy = _payloads(records, "cs-heavy")
     if heavy:
@@ -697,12 +700,13 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                     )
                 else:
                     recorded[key] = {**rate, "pass": _reference_gate(rate, level)}
-            hits = [
-                p["chi_square"][name] is not None and p["chi_square"][name] < level
-                for p in heavy
-                if p["endpoint"].get(name, {}).get("tested")
-            ]
-            rate = _rate(hits)
+            chosen = [p for p in heavy if p["endpoint"].get(name, {}).get("tested")]
+            # As _member_rate: a tested member with no p-value counts as below the level.
+            hits = [p["chi_square"][name] is None or p["chi_square"][name] < level for p in chosen]
+            rate = {
+                **_rate(hits),
+                "missing": sum(p["chi_square"][name] is None for p in chosen),
+            }
             forms.setdefault("chi_square", []).append(
                 gate(
                     f"cs-heavy {name} chi_square at {level:g}",
@@ -751,7 +755,18 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
             }
             # The mean size under the exact null, against the tail gate's bounds at the mean
             # level (about 400 regimes of 30,000 draws: its Monte Carlo error is far inside).
-            passed = bool(tails) and LOW * entry["level"] <= entry["tail"] <= HIGH * entry["level"]
+            ratios_to_level = [t / lv for t, lv in zip(tails, levels, strict=True)]
+            entry["size_ratio"] = _spread(ratios_to_level)
+            entry["share_above"] = (
+                float(np.mean([r > HIGH for r in ratios_to_level])) if tails else None
+            )
+            # The mean size within the tail gate's bounds, and at most CL_SHARE of the regimes
+            # above HIGH times their level, so one bad regime cannot hide in the mean.
+            passed = (
+                bool(tails)
+                and LOW * entry["level"] <= entry["tail"] <= HIGH * entry["level"]
+                and entry["share_above"] <= CL_SHARE
+            )
             cl_verdicts[form] = gate(
                 f"cl-ref {form} size under the exact null", "candidate", entry, passed
             )
@@ -776,6 +791,7 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
     timing = [p for g in ("time-2000", "time-10000") for p in _payloads(records, g)]
     if timing:
         recorded["timing"] = timing
+        recorded["timing max hazard"] = _spread([p.get("max_hazard") for p in timing])
         recorded["share above the cap"] = {
             str(n): float(np.mean([p["above_cap"] for p in timing if p["n"] == n]))
             for n in sorted({p["n"] for p in timing})
@@ -793,10 +809,12 @@ def _band_gates(
     records: pd.DataFrame, gate: Any, recorded: dict[str, Any], decisions: dict[str, Any]
 ) -> None:
     """The band gates. Each gated kind's family-wise rate is held to 1.5 times its Bonferroni
-    share ``0.05 k / m`` (``k`` its tested rows, ``m`` the family, both per key, averaged); the
-    kinds that stay gated then pass one family-wise gate over every row they and the
-    confounding rows hold. The confounding rows (Part A's exact redraw, three rows) are
-    recorded only: their share's ceiling passes with probability about 0.79 at the share."""
+    share ``0.05 k / m`` (``k`` its tested rows, ``m`` the family, both per key, averaged). The
+    stop gate then reads the family that ships, the confounding rows and the gated kinds'
+    rows: per key, a finding when any of their stored p-values is below 0.05 over their count
+    (a descriptive kind leaves the family, so the shipped level moves). The confounding kind
+    (Part A's exact redraw, three rows) has no candidate gate of its own: its share's ceiling
+    passes with probability about 0.79 at the share."""
     groups = {g: _payloads(records, g) for g in ("band-floor", "band-censor")}
     groups = {g: v for g, v in groups.items() if v}
     if not groups:
@@ -831,9 +849,16 @@ def _band_gates(
     gated = [kind for kind in kinds if all(verdicts[kind])]
     for kind in kinds:
         decisions[f"band form, {kind} rows"] = "gated" if kind in gated else "descriptive"
+    shipped = ("confounding", *gated)
     for group, bands in groups.items():
-        rate = _rate([any(p["any"][kind] for kind in ("confounding", *gated)) for p in bands])
-        gate(f"{group} family-wise all", "stop", rate, _family_gate(rate))
+        # The family that ships: the confounding rows and the gated kinds' rows, each read at
+        # 0.05 over their count (a descriptive kind leaves the family).
+        hits = []
+        for p in bands:
+            ps = [r["p"] for r in p["rows"] if r["diagnostic"] in shipped and r["p"] is not None]
+            hits.append(bool(ps) and min(ps) < ALPHA / len(ps))
+        rate = _rate(hits)
+        gate(f"{group} family-wise shipped", "stop", rate, _family_gate(rate))
 
 
 def _spread(values: Sequence[Any]) -> dict[str, Any]:
@@ -845,14 +870,21 @@ def _spread(values: Sequence[Any]) -> dict[str, Any]:
 
 
 def _row_rates(payloads: list[dict[str, Any]]) -> dict[str, Any]:
-    out: dict[str, list[bool]] = {}
+    """Each banded row's rate at 0.05 and at the family's level ``0.05 / m``."""
+    out: dict[str, list[tuple[bool, bool]]] = {}
     for p in payloads:
         for row in p["rows"]:
             if not row["banded"] or row["p"] is None:
                 continue
             key = f"{row['diagnostic']} | {row['exposure']} | {row['history']} | {row['covariate']}"
-            out.setdefault(key, []).append(row["p"] < ALPHA)
-    return {key: _rate(hits) for key, hits in sorted(out.items())}
+            out.setdefault(key, []).append((row["p"] < ALPHA, row["p"] < ALPHA / p["family"]))
+    return {
+        key: {
+            "at 0.05": _rate([a for a, _ in hits]),
+            "at the family level": _rate([b for _, b in hits]),
+        }
+        for key, hits in sorted(out.items())
+    }
 
 
 def clean(value: Any) -> Any:

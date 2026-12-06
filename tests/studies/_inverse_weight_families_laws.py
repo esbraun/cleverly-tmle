@@ -150,7 +150,7 @@ def oracle_record(drawn: dict[str, Any], floor: float, *, cap: bool = True) -> S
     grid = grid_cells * CELL
     keep = 1.0 - drawn["lam"]  # (n, 2)
     retention = np.stack([keep[:, arm, None] ** grid_cells[None, :] for arm in (0, 1)])
-    recorder = StepRecorder(a, drawn["time"], event, grid, drawn["p1"], floor)
+    recorder = StepRecorder(a, drawn["time"], event, grid, drawn["p1"], floor, HORIZONS[-1])
     recorder.first(0, n, retention)
     recorder.set_edges()
     recorder.second(0, n, retention)

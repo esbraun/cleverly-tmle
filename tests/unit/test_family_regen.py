@@ -14,7 +14,6 @@ import pytest
 
 from tests.studies.evidence import family_regen as regen
 
-
 STAGED = [(stage, slug) for stage, s in sorted(regen.STAGES.items()) for slug in sorted(s.specs)]
 SPECS_B = regen.STAGES["B"].specs
 

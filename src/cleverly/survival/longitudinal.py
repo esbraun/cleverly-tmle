@@ -2059,7 +2059,7 @@ class _Fit:
     ) -> StepRuns:
         """One regime's decision and censoring steps over its nodes (X132 plan C 2.4)."""
         data, grid = self.data, self.grid
-        recorder = RunRecorder(data.n, grid, self.floor)
+        recorder = RunRecorder(data.n, grid, self.floor, self.est.horizons[-1])
         decision = np.asarray(data.decision, dtype=bool)
         masks: list[np.ndarray | None] = []
         for base in bases:

@@ -12,7 +12,11 @@ S_c(u_k)\}`, the weight a step reaches, the member's increment at step ``k`` is
 
 An event and a censoring at one time are ordered event first, and the censoring hazard leaves
 that event out of its risk set, so an event row's steps are the grid times strictly before its
-time, and a censored row's steps run through its own time, where its label is 0.
+time, and a censored row's steps run through its own time, where its label is 0. Only the grid
+times strictly before the last target time (``stop``) carry a step: a weight at a target time
+:math:`t` divides by :math:`S_c(t^-)`, so a censoring step at or after the last target time
+enters no weight. Such a step is often an administrative end of follow-up, whose hazard is
+near one and tests nothing.
 
 The pairs number about :math:`n^2/2`, so the engine keeps per row only what the member reads:
 in its first pass a histogram of :math:`\log \Omega` over the pairs, from which the equal-count
@@ -131,16 +135,18 @@ def censoring_omega_bytes(n: int, times: int, pairs: int | None = None) -> int:
     return 8 * int(pairs) if int(pairs) <= PAIR_CAP else 0
 
 
-def _last_index(T: FloatArray, D: IntArray, grid: FloatArray) -> IntArray:
-    """Each row's last censoring step: strictly before an event, through a censoring."""
+def _last_index(T: FloatArray, D: IntArray, grid: FloatArray, stop: float) -> IntArray:
+    """Each row's last censoring step: strictly before an event, through a censoring, and
+    strictly before ``stop``."""
     T = np.asarray(T, dtype=float)
     event = np.asarray(D) > 0
     strictly = np.searchsorted(grid, T, side="left") - 1
     through = np.searchsorted(grid, T, side="right") - 1
-    return np.minimum(np.where(event, strictly, through), int(grid.size) - 1)
+    inside = int(np.searchsorted(grid, stop, side="left"))
+    return np.minimum(np.where(event, strictly, through), inside - 1)
 
 
-def censoring_pairs(T: FloatArray, D: IntArray, grid: FloatArray) -> int:
+def censoring_pairs(T: FloatArray, D: IntArray, grid: FloatArray, stop: float) -> int:
     """The censoring steps over every row before any fit, an upper bound on the kept ones.
 
     Parameters
@@ -151,13 +157,15 @@ def censoring_pairs(T: FloatArray, D: IntArray, grid: FloatArray) -> int:
         ``(n,)`` status: 0 censored, a cause code otherwise.
     grid : ndarray
         ``(M,)`` the grid of observed times.
+    stop : float
+        The last target time; steps lie strictly before it.
 
     Returns
     -------
     int
         :math:`\\sum_i` the grid times row ``i`` is followed through, by the tie rule.
     """
-    return int(np.sum(_last_index(T, D, np.asarray(grid, dtype=float)) + 1))
+    return int(np.sum(_last_index(T, D, np.asarray(grid, dtype=float), stop) + 1))
 
 
 @dataclass(frozen=True)
@@ -248,6 +256,8 @@ class StepRecorder:
         ``(n,)`` the propensity of arm 1, unbounded.
     floor : float
         The fit's floor on :math:`\\pi S_c`.
+    stop : float
+        The last target time: the steps lie at grid times strictly before it.
     """
 
     def __init__(
@@ -258,6 +268,7 @@ class StepRecorder:
         grid: FloatArray,
         p1: FloatArray,
         floor: float,
+        stop: float,
     ) -> None:
         self.A = np.asarray(A, dtype=np.int64)
         n = self.A.size
@@ -267,9 +278,10 @@ class StepRecorder:
         event = np.asarray(D) > 0
         through = np.searchsorted(grid, T, side="right") - 1
         # The last step index each row is followed at: strictly before an event, through a
-        # censoring; a row followed past the grid's end has every grid time.
-        self.last_index = _last_index(T, D, grid)
-        self.censored = ~event & (grid[-1] >= T) & (through >= 0)
+        # censoring, and strictly before the last target time; a row followed past it has
+        # every grid time before it, all labelled 1.
+        self.last_index = _last_index(T, D, grid, stop)
+        self.censored = ~event & (grid[-1] >= T) & (float(stop) > T) & (through >= 0)
         self.own_pi = np.where(self.A == 1, p1, 1.0 - p1)
         self.p1 = np.asarray(p1, dtype=float)
         self.floor = float(floor)

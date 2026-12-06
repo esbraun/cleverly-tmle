@@ -70,10 +70,11 @@ def _jumps(entry: float) -> np.ndarray:
     return jumps
 
 
-def _record(paths: list[dict[str, Any]], floor: float = 1e-9) -> Any:
-    """Both passes of the recorder over the paths as units."""
+def _record(paths: list[dict[str, Any]], floor: float = 1e-9, end: float = np.inf) -> Any:
+    """Both passes of the recorder over the paths as units; ``end`` the last target time
+    (past the grid by default, so every grid time carries a step)."""
     n = len(paths)
-    recorder = RunRecorder(n, GRID, floor)
+    recorder = RunRecorder(n, GRID, floor, end)
     masks = []
     for k in (0, 1):
         units = np.array([i for i, p in enumerate(paths) if k == 0 or "d1" in p])
@@ -104,8 +105,11 @@ def _segments(recorder: Any, paths: list[dict[str, Any]], k: int, units: Any, go
     recorder.censoring(index, entry, stop, code, factor, keep, jumps)
 
 
-def _expected_steps(path: dict[str, Any]) -> list[tuple[float, float, int, str]]:
-    """``(before, after, label, kind)`` of every step of a path, in time order."""
+def _expected_steps(
+    path: dict[str, Any], end: float = np.inf
+) -> list[tuple[float, float, int, str]]:
+    """``(before, after, label, kind)`` of every step of a path, in time order; censoring
+    steps only strictly before the last target time ``end``."""
     steps: list[tuple[float, float, int, str]] = []
     omega = 1.0
     segments: list[Any] = [*path["segments"], (None, None, None)]
@@ -121,6 +125,8 @@ def _expected_steps(path: dict[str, Any]) -> list[tuple[float, float, int, str]]
         for j, u in enumerate(GRID):
             if u < entry or (stop <= GRID[-1] and (u > stop or (code != 0 and u == stop))):
                 continue
+            if u >= end:
+                break
             after = omega / (1 - LAM[j])
             steps.append((omega, after, 0 if code == 0 and u == stop else 1, "censoring"))
             omega = after
@@ -135,12 +141,17 @@ def _decision_moment(runs: Any, unit: int) -> float:
     )
 
 
-def test_the_recorder_s_sums_are_each_unit_s_steps() -> None:
+@pytest.mark.parametrize("end", [np.inf, 3.0])
+def test_the_recorder_s_sums_are_each_unit_s_steps(end: float) -> None:
+    """``end = 3``: the last target time is the grid's last time, so no unit has a censoring
+    step there (an administrative end of follow-up enters no weight)."""
     paths = _paths()
-    runs = _record(paths)
+    runs = _record(paths, end=end)
     assert runs.contradictions.sum() == 0
+    if end == 3.0:
+        assert runs.count.sum() < _record(paths).count.sum()
     for i, path in enumerate(paths):
-        steps = _expected_steps(path)
+        steps = _expected_steps(path, end)
         censoring = [s for s in steps if s[3] == "censoring"]
         assert int(np.sum(runs.decision_unit == i)) == len(steps) - len(censoring)
         moment = _decision_moment(runs, i) + float(runs.moment[i].sum())

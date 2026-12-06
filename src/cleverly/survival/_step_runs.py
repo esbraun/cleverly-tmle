@@ -13,7 +13,10 @@ unit's path by two kinds of step:
   whose label is 0 at the unit's own censoring and 1 otherwise. A visit or a death at
   :math:`u` comes before censoring at :math:`u`: a segment that ends in a visit or a death
   holds the grid times before its stop, and the censoring jump at a visit time belongs to the
-  segment the visit opens (the hazard jumps are closed at the entry).
+  segment the visit opens (the hazard jumps are closed at the entry). Only grid times strictly
+  before the last target time carry a censoring step: a weight at a target time :math:`t`
+  divides by :math:`S_c(t^-)`, so a step at or after the last target time, such as an
+  administrative end of follow-up there, enters no weight.
 
 Each step's increment :math:`D \Omega_k - \Omega_{k-1}` has mean zero given the history under a
 correct treatment model and a correct crude censoring hazard, with variance :math:`\Omega_{k-1}
@@ -177,13 +180,17 @@ class RunRecorder:
         ``(M,)`` the fit's grid.
     floor : float
         The fit's weight floor.
+    end : float
+        The last target time: the censoring steps lie at grid times strictly before it.
     """
 
-    def __init__(self, n: int, grid: FloatArray, floor: float) -> None:
+    def __init__(self, n: int, grid: FloatArray, floor: float, end: float) -> None:
         G = STEP_BINS
         self.n = int(n)
         self.grid = np.asarray(grid, dtype=float)
         self.M = int(self.grid.size)
+        self.end = float(end)
+        self.inside = int(np.searchsorted(self.grid, self.end, side="left"))
         self.floor = float(floor)
         self.hist = np.zeros(_HIST_BINS, dtype=np.int64)
         self.steps = np.zeros(self.n, dtype=np.int64)
@@ -287,8 +294,9 @@ class RunRecorder:
         on_grid = stop <= grid[-1]
         left = np.searchsorted(grid, stop, side="left")
         through = np.searchsorted(grid, stop, side="right") - 1
-        censored = (code == 0) & on_grid
+        censored = (code == 0) & on_grid & (stop < self.end)
         last = np.where(~on_grid, M - 1, np.where(code == 0, through, left - 1))
+        last = np.minimum(last, self.inside - 1)
         index = np.arange(M)[None, :]
         followed = go[:, None] & (index >= first[:, None]) & (index <= last[:, None])
         broken = followed & ~(np.isfinite(omega) & np.isfinite(before))

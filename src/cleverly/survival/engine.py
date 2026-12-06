@@ -1013,6 +1013,12 @@ class ContinuousSurvivalTMLE:
         """The threads of the nuisance fits and the walk: ``n_jobs``, ``-1`` the CPUs now."""
         return available_cpus() if self.n_jobs == -1 else self.n_jobs
 
+    def _last_target(self) -> float:
+        """The last time a target reads: the censoring steps of the inverse-weight member lie
+        strictly before it, since no weight divides by a later step."""
+        restricted = self.restricted_horizons
+        return float(max(self.horizons[-1], restricted[-1] if restricted else -np.inf))
+
     def _floor(self, n: int) -> float:
         """The floor on :math:`\\pi(a \\mid L) S_c(u^- \\mid a, L)` that ``g_bounds`` sets."""
         if self.g_bounds == "auto":
@@ -1524,7 +1530,13 @@ class ContinuousSurvivalTMLE:
             n_folds = 1
         # Before any nuisance fit, so a refused request costs no learner time.
         shape = self._memory_shape(
-            n, J, grid.size, target_weights, L.shape[1], folds, censoring_pairs(T, D, grid)
+            n,
+            J,
+            grid.size,
+            target_weights,
+            L.shape[1],
+            folds,
+            censoring_pairs(T, D, grid, self._last_target()),
         )
         check_memory(peak_bytes(**shape), self.max_memory_bytes)
         return (
@@ -1581,7 +1593,13 @@ class ContinuousSurvivalTMLE:
             n_folds,
         ) = self._initial_inputs(data, seed, folds=folds, plan=plan)
         shape = self._memory_shape(
-            n, J, grid.size, target_weights, L.shape[1], folds, censoring_pairs(T, D, grid)
+            n,
+            J,
+            grid.size,
+            target_weights,
+            L.shape[1],
+            folds,
+            censoring_pairs(T, D, grid, self._last_target()),
         )
         gap = np.diff(np.unique(T))
         shift = 0.5 * float(gap.min()) if gap.size else 0.5
@@ -1745,7 +1763,7 @@ class ContinuousSurvivalTMLE:
         bounded_causes = np.zeros((2, len(codes)), dtype=bool)
         bounded_times = 0
         # The censoring steps of each row's cumulative inverse-weight member (X132 plan C 2.2).
-        steps = StepRecorder(A, T, D, grid, p1, self._floor(n))
+        steps = StepRecorder(A, T, D, grid, p1, self._floor(n), self._last_target())
         for k, (lo, hi) in enumerate(blocks(n, block)):
             dlam, scaled = hazards.bounded_jumps(lo, hi)
             if scaled is not None:
