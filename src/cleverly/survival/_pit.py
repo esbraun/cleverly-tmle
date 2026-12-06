@@ -19,7 +19,7 @@ at the null. The module reads arrays only, so a study can pass the true curves.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import numpy as np
 from scipy import stats
@@ -28,14 +28,20 @@ from .._typing import FloatArray, IntArray
 
 __all__ = [
     "DEFAULT_BINS",
+    "LOCAL_MIN_ROWS",
     "MERGE_EVENTS",
     "PITReading",
     "RiskTable",
+    "SplitReading",
+    "contributions",
     "interval_bins",
+    "local_reading",
     "merge_groups",
     "null_wald",
     "pit_reading",
     "risk_table",
+    "split_rows",
+    "split_test",
 ]
 
 #: The bin count of :func:`~cleverly.survival.diagnostics.censored_pit` and the one count at
@@ -55,7 +61,21 @@ DEGENERATE_TEXT: Final[str] = (
     "every row contributes the same mass to every group of bins, so the groups cannot be compared"
 )
 
+#: The rows the local test needs: each half of the split holds at least 100.
+LOCAL_MIN_ROWS: Final[int] = 200
+#: Why the local test is withheld below :data:`LOCAL_MIN_ROWS` rows.
+TOO_FEW_ROWS_TEXT: Final[str] = (
+    f"too few rows to split: the local test needs at least {LOCAL_MIN_ROWS}"
+)
+#: Why the local test is withheld when its held-out terms do not vary.
+NO_DIRECTION_TEXT: Final[str] = "the regression found no direction to test"
+
 Curve = Literal["survival", "censoring"]
+#: The deliberate errors :func:`split_test` can make, for the mutation controls of the tests
+#: and the study: ``"same_half"`` fits the regression on the rows it then tests, and
+#: ``"permute_x"`` permutes the rows of the covariates before the split.
+LocalMutation = Literal["same_half", "permute_x"]
+_LOCAL_MUTATIONS: Final[frozenset[str]] = frozenset({"same_half", "permute_x"})
 #: The deliberate errors :func:`pit_reading` can make, for the mutation controls of the tests
 #: and the study: ``"point_event"`` reads an event at :math:`S(\tilde T)` alone;
 #: ``"no_spreading"`` puts a censored row's mass at the curve's value instead of spreading
@@ -266,6 +286,44 @@ def _intervals(
     return lo, hi, observed
 
 
+def contributions(
+    before: FloatArray,
+    through: FloatArray,
+    time: FloatArray,
+    status: IntArray,
+    grid_end: float,
+    curve: Curve,
+    bins: int = DEFAULT_BINS,
+) -> FloatArray:
+    """Each row's mass in each bin in one run of the censored PIT.
+
+    Parameters
+    ----------
+    before : ndarray
+        ``(n,)`` the curve just before each row's time capped at ``grid_end``.
+    through : ndarray
+        ``(n,)`` the curve through that time.
+    time : ndarray
+        ``(n,)`` the observed times.
+    status : ndarray
+        ``(n,)`` the event codes, ``0`` for censored.
+    grid_end : float
+        :math:`u_M`: a row whose time is later is censored there in both runs.
+    curve : {"survival", "censoring"}
+        The run.
+    bins : int, default=DEFAULT_BINS
+        The number of equal bins of :math:`[0, 1]`.
+
+    Returns
+    -------
+    ndarray
+        ``(n, bins)`` the rows' bin masses, each row summing to one. Under a calibrated curve
+        each column's mean given the covariates is ``1 / bins``.
+    """
+    lo, hi, _ = _intervals(before, through, time, status, grid_end, curve)
+    return interval_bins(lo, hi, bins)
+
+
 def pit_reading(
     before: FloatArray,
     through: FloatArray,
@@ -465,3 +523,194 @@ def risk_table(
         largest_weight=np.array(columns["largest_weight"]),
         below_floor=np.array(columns["below_floor"]),
     )
+
+
+@dataclass(frozen=True)
+class SplitReading:
+    r"""One run of the local calibration test on arrays.
+
+    Parameters
+    ----------
+    curve : {"survival", "censoring"}
+        Which curve the run reads.
+    n_train : int
+        The rows the regressions were fitted on.
+    n_test : int
+        The held-out rows the statistic averages over.
+    statistic : float or None
+        The studentized mean of the held-out terms, or ``None`` when the test is withheld.
+    p_value : float or None
+        :math:`1 - \Phi` of the statistic (one-sided), or ``None``.
+    reason : str or None
+        Why the test is withheld, or ``None``.
+    test_rows : ndarray
+        ``(n_test,)`` the positions of the held-out rows.
+    predicted : ndarray
+        ``(n_test, bins)`` the regressions' predicted bin masses at the held-out rows.
+    observed : ndarray
+        ``(n_test, bins)`` the held-out rows' bin masses.
+    """
+
+    curve: Curve
+    n_train: int
+    n_test: int
+    statistic: float | None
+    p_value: float | None
+    reason: str | None
+    test_rows: IntArray
+    predicted: FloatArray
+    observed: FloatArray
+
+
+def split_rows(n: int, seed: Any) -> tuple[IntArray, IntArray]:
+    """The seeded split of ``n`` rows into the training and the held-out half.
+
+    Parameters
+    ----------
+    n : int
+        The rows.
+    seed : int or numpy.random.SeedSequence
+        The split's seed.
+
+    Returns
+    -------
+    tuple of ndarray
+        The training rows (``ceil(n / 2)``) and the held-out rows (``floor(n / 2)``).
+    """
+    order = np.random.default_rng(seed).permutation(n)
+    return order[n // 2 :], order[: n // 2]
+
+
+def split_test(
+    contributions: FloatArray,
+    X: FloatArray,
+    regressor: Any,
+    seed: Any,
+    curve: Curve,
+    *,
+    _mutation: LocalMutation | None = None,
+) -> SplitReading:
+    r"""The split studentized test that the bin masses' mean given the covariates is uniform.
+
+    The rows are split by :func:`split_rows`. On the training half each bin's mass is
+    regressed on ``X`` with a clone of ``regressor``; on the held-out half the terms
+    :math:`f_i = (c_i - w)^\top (\hat r(X_i) - w)`, :math:`w = 1/B`, are averaged and
+    studentized, :math:`t = \sqrt{m}\, \bar f / s_f`, and the p-value is
+    :math:`1 - \Phi(t)`. Conditional on the training half the terms are independent with mean
+    zero when the curve is calibrated given ``X``, so ``t`` is asymptotically standard normal
+    even as the regression learns :math:`w` (Kim and Ramdas 2024, Lemma 2.1).
+
+    Parameters
+    ----------
+    contributions : ndarray
+        ``(n, B)`` the rows' bin masses (:func:`contributions`).
+    X : ndarray
+        ``(n, p)`` the covariates the curve conditions on.
+    regressor : estimator
+        A scikit-learn regressor, cloned once per bin.
+    seed : int or numpy.random.SeedSequence
+        The split's seed.
+    curve : {"survival", "censoring"}
+        The run, recorded on the reading.
+    _mutation : str or None
+        Private: a deliberate error (:data:`LocalMutation`) for a mutation control.
+
+    Returns
+    -------
+    SplitReading
+        The statistic, its p-value and the held-out predictions.
+    """
+    from sklearn.base import clone
+
+    if _mutation is not None and _mutation not in _LOCAL_MUTATIONS:
+        raise ValueError(f"unknown mutation {_mutation!r}")
+    c = np.asarray(contributions, dtype=float)
+    X = np.asarray(X, dtype=float)
+    n, bins = c.shape
+    w = 1.0 / bins
+    empty = np.zeros((0, bins))
+    if n < LOCAL_MIN_ROWS:
+        return SplitReading(
+            curve, 0, 0, None, None, TOO_FEW_ROWS_TEXT, np.zeros(0, dtype=int), empty, empty
+        )
+    train, test = split_rows(n, seed)
+    if _mutation == "permute_x":
+        X = X[np.random.default_rng(seed).permutation(n)]
+    if _mutation == "same_half":
+        train = test
+    predicted = np.empty((test.size, bins))
+    for k in range(bins):
+        model = clone(regressor).fit(X[train], c[train, k])
+        predicted[:, k] = np.asarray(model.predict(X[test]), dtype=float)
+    terms = ((c[test] - w) * (predicted - w)).sum(axis=1)
+    spread = float(terms.std(ddof=1))
+    statistic: float | None = None
+    p_value: float | None = None
+    reason: str | None = None
+    if spread > 0.0 and np.isfinite(spread):
+        statistic = float(np.sqrt(terms.size) * terms.mean() / spread)
+        p_value = float(stats.norm.sf(statistic))
+    else:
+        reason = NO_DIRECTION_TEXT
+    return SplitReading(
+        curve=curve,
+        n_train=int(train.size),
+        n_test=int(test.size),
+        statistic=statistic,
+        p_value=p_value,
+        reason=reason,
+        test_rows=test,
+        predicted=predicted,
+        observed=c[test],
+    )
+
+
+def local_reading(
+    before: FloatArray,
+    through: FloatArray,
+    time: FloatArray,
+    status: IntArray,
+    grid_end: float,
+    curve: Curve,
+    X: FloatArray,
+    regressor: Any,
+    seed: Any,
+    *,
+    _mutation: LocalMutation | None = None,
+) -> SplitReading:
+    """Run the local calibration test of one curve on each row's values.
+
+    The array-level entry point of :func:`~cleverly.survival.diagnostics.local_calibration`:
+    the rows' bin masses at :data:`DEFAULT_BINS` (:func:`contributions`), then
+    :func:`split_test`. A study passes the true curves here.
+
+    Parameters
+    ----------
+    before : ndarray
+        ``(n,)`` the curve just before each row's time capped at ``grid_end``.
+    through : ndarray
+        ``(n,)`` the curve through that time.
+    time : ndarray
+        ``(n,)`` the observed times.
+    status : ndarray
+        ``(n,)`` the event codes, ``0`` for censored.
+    grid_end : float
+        :math:`u_M`.
+    curve : {"survival", "censoring"}
+        The run.
+    X : ndarray
+        ``(n, p)`` the covariates: the received arm's code and the baseline covariates.
+    regressor : estimator
+        A scikit-learn regressor, cloned once per bin.
+    seed : int or numpy.random.SeedSequence
+        The split's seed.
+    _mutation : str or None
+        Private: a deliberate error (:data:`LocalMutation`) for a mutation control.
+
+    Returns
+    -------
+    SplitReading
+        The statistic, its p-value and the held-out predictions.
+    """
+    masses = contributions(before, through, time, status, grid_end, curve, DEFAULT_BINS)
+    return split_test(masses, X, regressor, seed, curve, _mutation=_mutation)
