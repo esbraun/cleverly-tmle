@@ -25,6 +25,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .._typing import Learner
+from ..exceptions import MethodConfigurationError
 from ._fitting import Task
 
 __all__ = ["DoseSecondOrder", "default_library", "ratio_library"]
@@ -361,7 +362,8 @@ def ratio_library(
 
 
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
-    """Refuse non-estimator nuisance declarations at configuration time."""
+    """Refuse non-estimator nuisance declarations, and column selection by name, at configuration
+    time."""
     if value is None and optional:
         return
     if isinstance(value, str):
@@ -377,6 +379,62 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
         raise TypeError(
             f"{name} must implement fit and predict or predict_proba; got {type(value).__name__}"
         )
+    selector = _named_column_selector(value)
+    if selector is not None:
+        raise MethodConfigurationError(
+            f"{name} selects columns by name ({selector}), but a learner receives the "
+            "covariates as an unnamed float matrix: numeric covariates first, then each "
+            "categorical covariate one-hot encoded with its first sorted level dropped. Select "
+            "columns by position instead; CausalData.covariate_names (study.data.covariate_names) "
+            "names the columns in that order."
+        )
+
+
+def _named_column_selector(value: Any, depth: int = 0) -> str | None:
+    """The first column selector inside ``value`` that names columns by string, if any.
+
+    The walk enters a pipeline's steps, a column transformer's transformers, a Super Learner's
+    library and every estimator-valued parameter, to a depth of eight.
+    """
+    if value is None or depth > 8:
+        return None
+    transformers = getattr(value, "transformers", None)
+    if isinstance(transformers, (list, tuple)):
+        for entry in transformers:
+            if not (isinstance(entry, tuple) and len(entry) == 3):
+                continue
+            label, inner, columns = entry
+            named = isinstance(columns, str) or (
+                isinstance(columns, (list, tuple)) and any(isinstance(c, str) for c in columns)
+            )
+            if named:
+                return f"transformer {label!r} of {type(value).__name__} selects {columns!r}"
+            found = _named_column_selector(inner, depth + 1)
+            if found is not None:
+                return found
+    for attribute in ("steps", "library"):
+        items = getattr(value, attribute, None)
+        if isinstance(items, (list, tuple)):
+            for item in items:
+                inner = item[-1] if isinstance(item, tuple) else item
+                found = _named_column_selector(inner, depth + 1)
+                if found is not None:
+                    return found
+    get_params = getattr(value, "get_params", None)
+    if get_params is None:
+        return None
+    try:
+        params = dict(get_params(deep=False))
+    except (TypeError, AttributeError, NotImplementedError):  # pragma: no cover
+        return None
+    for key, inner in params.items():
+        if key in ("steps", "transformers", "library"):
+            continue
+        if hasattr(inner, "fit") and not isinstance(inner, type):
+            found = _named_column_selector(inner, depth + 1)
+            if found is not None:
+                return found
+    return None
 
 
 def _resolve_library(

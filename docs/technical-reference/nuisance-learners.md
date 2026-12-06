@@ -20,6 +20,14 @@ a Super Learner's cross-validation. The cluster codes reach only a `fit` that na
 (`fit_learner`, `supports_sample_weight` and `accepts_groups` in
 `src/cleverly/learners/_fitting.py`).
 
+Every learner receives the covariates as an unnamed float matrix: the numeric covariates first, in
+their declared order, then each categorical covariate one-hot encoded with its first sorted level
+dropped (`CausalData.from_frame` in `src/cleverly/data/causal_data.py`). `study.data.covariate_names`
+names the matrix's columns in order, so a pipeline selects columns by position. A column
+transformer that selects columns by name, at any depth of a pipeline, a Super Learner's library or
+a wrapper, is refused at configuration time with `MethodConfigurationError`
+(`tests/unit/test_learner_input_refusals.py`).
+
 A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
 and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
 that resamples internally without them splits a cluster across its inner folds. That learner has a
@@ -172,7 +180,7 @@ stack with its own.
 
 | learner | model | used by |
 | --- | --- | --- |
-| `GLM` (`src/cleverly/learners/glm.py`) | unpenalized maximum likelihood with a canonical link, in the families of R `glm`: binomial (a fractional target is quasi-binomial), baseline-category multinomial, Gaussian. Main terms, with products up to `interactions`. A column aliased on the weighted fit rows takes a zero coefficient and leaves the score, as in R | the stacked intervals of [sequential g-computation and IPW](sequential-baselines.md) and of the [parametric g-formula](parametric-gformula.md) |
+| `GLM` (`src/cleverly/learners/glm.py`) | unpenalized maximum likelihood with a canonical link, in the families of R `glm`: binomial (a fractional target is quasi-binomial), baseline-category multinomial, Gaussian. Main terms, with products up to `interactions`. A column aliased on the weighted fit rows takes a zero coefficient and leaves the score, as in R. A covariate holding NaN or infinity raises `DataError`, as it does in `screen_by_outcome` | the stacked intervals of [sequential g-computation and IPW](sequential-baselines.md) and of the [parametric g-formula](parametric-gformula.md) |
 | `ParametricOutcome`, `ParametricMechanism` (`src/cleverly/learners/parametric.py`) | unpenalized logistic regression on a fixed vocabulary of feature maps, solved by Newton steps on equilibrated columns. Non-convergence or an ill-conditioned information matrix raises `DataError` | the stacked interval of the per-arm outcome-adaptive C-TMLE ([parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals)) |
 
 ## Learners built from classifiers
