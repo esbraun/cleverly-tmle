@@ -82,6 +82,7 @@ SMOKE_STREAM: Final[str] = "x131b-smoke"
 SUMMARY: Final[Path] = Path(__file__).with_name("survival_calibration_local_p0.json")
 #: The record's columns.
 RECORD_COLUMNS: Final[tuple[str, ...]] = (
+    "stream",
     "group",
     "law",
     "gamma",
@@ -147,6 +148,7 @@ def key_record(group: str, index: int, stream: str) -> dict[str, Any]:
         )
         readings = dict(zip(part_a.RUNS, local_calibration(result), strict=True))
     row: dict[str, Any] = {
+        "stream": stream,
         "group": group,
         "law": law,
         "gamma": gamma,
@@ -199,7 +201,26 @@ def chunk_path(directory: Path, chunk: tuple[str, int, int]) -> Path:
 def run_chunk(chunk: tuple[str, int, int], stream: str) -> pd.DataFrame:
     group, first, stop = chunk
     rows = [key_record(group, index, stream) for index in range(first, stop)]
-    return pd.DataFrame(rows, columns=list(RECORD_COLUMNS))
+    frame = pd.DataFrame(rows, columns=list(RECORD_COLUMNS))
+    # A 64-bit seed above 2**63 would otherwise make the column int64 in one chunk and uint64 in
+    # another, and the merge would round both to float64.
+    frame["sample_seed"] = frame["sample_seed"].astype(np.uint64)
+    frame["fit_seed"] = frame["fit_seed"].astype(np.int64)
+    return frame
+
+
+def check_records(frame: pd.DataFrame) -> None:
+    """Refuse records of mixed streams, or whose seeds are not the ones their keys derive."""
+    streams = set(frame["stream"])
+    if len(streams) != 1:
+        raise SystemExit(f"refused: records from several streams {sorted(streams)}")
+    if frame["sample_seed"].dtype != np.uint64:
+        raise SystemExit(f"refused: sample_seed is {frame['sample_seed'].dtype}, not uint64")
+    for row in frame.itertuples(index=False):
+        sample = part_a.sample_seed(row.stream, row.group, int(row.index))
+        fit = part_a.fit_seed(row.stream, row.group, int(row.index))
+        if int(row.sample_seed) != sample or int(row.fit_seed) != fit:
+            raise SystemExit(f"refused: the seeds of {row.group} key {row.index} do not match")
 
 
 def _write(frame: pd.DataFrame, path: Path) -> None:
@@ -278,6 +299,7 @@ def merge(output: Path, directories: Sequence[Path], count: int | None = None) -
             f"refused: {len(extra)} chunks outside the declared keys, first {extra[0]}"
         )
     frame = pd.concat([pd.read_parquet(found[n]) for n in sorted(expected)], ignore_index=True)
+    check_records(frame)
     output.mkdir(parents=True, exist_ok=True)
     _write(frame, output / "p0-records.parquet")
     return frame
@@ -317,7 +339,9 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
 
     A withheld local reading counts as no rejection (the power side) and is counted.
     """
+    check_records(records)
     out: dict[str, Any] = {
+        "stream": str(records["stream"].iloc[0]),
         "keys_per_group": KEYS,
         "rule_floor": RULE_FLOOR,
         "gammas": list(GAMMAS),
@@ -415,6 +439,7 @@ __all__ = [
     "KEYS",
     "RULE_FLOOR",
     "SUMMARY",
+    "check_records",
     "chunks",
     "estimator",
     "key_record",
