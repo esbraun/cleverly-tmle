@@ -1447,8 +1447,8 @@ ENGINE_ONLY: Mapping[str, Refusal] = {
     "joint_learner": Refusal(
         RefusalReason.API_REDIRECTION,
         "joint_learner= replaces every sequential regression and unset mechanism of an LTMLE "
-        "fit with one Deep LTMLE network per fold. No method object carries it, and its fits "
-        "read experimental.",
+        "fit with one Deep LTMLE network per fold. No method object carries it. A fit with "
+        'joint_initial="stack" has a support row; a fit of the network alone reads experimental.',
         alternative=(
             "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer()).fit(frame, ...), "
             "with TDTransformer from cleverly.learners.torch."

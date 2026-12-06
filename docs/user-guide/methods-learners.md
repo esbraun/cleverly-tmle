@@ -833,10 +833,11 @@ transformer network per fold, the Deep LTMLE joint learner. The network reads ea
 history in time order and predicts, at every time point, the treatment probability, the
 censoring probability and the expected outcome under each regimen. `cleverly` then corrects
 those predictions with its usual targeting step. It needs the optional extra
-(`pip install cleverly[torch]`). Its results are marked experimental: in the package's
-simulation its standard error came out 8 to 16% too large on average, so its intervals were wider
-than needed and covered the truth 95.4 to 96.4% of the time
+(`pip install cleverly[torch]`). A fit with the network alone is marked experimental: in the
+package's simulation its standard error came out 8 to 16% too large on average, so its intervals
+were wider than needed and covered the truth 95.4 to 96.4% of the time
 ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+The stacked fit described below is supported on the configuration its study measured.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is
@@ -898,10 +899,17 @@ needs at least two folds, and it fits the chain of regressions in every fold bes
 so pass an explicit learner: the default library costs far more than a regression. On one core,
 with five folds and five time points, the chain took about 1 second with a quadratic logistic
 regression at 2,000 and at 8,000 people, against 6 and 15 minutes with the default library, while
-the five-network ensemble took about 11 minutes at 2,000 people. Its results
-are also experimental until its simulation study registers, and
+the five-network ensemble took about 11 minutes at 2,000 people.
 `result.diagnostics.nuisance_models().stacks` records each time point's weight and held-out
 losses.
+
+The stacked fit has a registered simulation study: a five-time-point survival law at 2,000
+people, the five-network ensemble and a quadratic logistic chain, with 3,600 simulated data sets
+([the study](../technical-reference/method-evidence/deep-ltmle-stack.md)). Its estimates carry
+the `supported` label, with two limits stated on it. The standard error of the always-treat risk
+runs up to about 6% too large, so that interval is slightly wide. The risk difference at the
+last time point kept a bias of about 0.2 of the estimate's standard deviation, from the
+network's prediction error. A joint fit without the stack stays `experimental`.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps

@@ -2920,9 +2920,20 @@ on the selection at later nodes, so the end-to-end rate is not proved.
 A fold in which either
 candidate is its training constant keeps that constant, and its rows leave the weight's risk.
 The stack is refused on one fold, where both candidates would be scored in sample, and the
-support key adds `("joint_initial", "stack")`. These settings read experimental until the study
-of roadmap X94 registers ([`tests/unit/test_joint_stack.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_joint_stack.py)
+support key adds `("joint_initial", "stack")`
+([`tests/unit/test_joint_stack.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_joint_stack.py)
 holds the stack's checks).
+
+A stacked fit, cross-fitted on a censored five-node survival panel of static regimens, matches
+row `G68`, which the
+[stacked Deep LTMLE study](method-evidence/deep-ltmle-stack.md) licenses for the point estimate
+and the Wald interval. On its law, with `TDTransformer.full_path_ensemble()` and a degree-2
+quasibinomial recursion at n = 2,000, the fit with the true mechanism declared is calibrated and
+unbiased on every target. The shipped fit's SE ratio is 1.053 to 1.058 at the always-treat
+risks, which the row states as a conservative limit traced to the estimated mechanism, and the
+five-step risk difference keeps a learner-remainder bias of 0.22 SD, which the row also states.
+Neither `td_lambda` nor `n_networks` is in the key. A joint fit with the network's initial alone
+keys no `joint_initial` option and reads experimental.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
 `n_layers`, `d_ff`), the loss weights (`alpha`, `beta`), the training settings (`lr`,

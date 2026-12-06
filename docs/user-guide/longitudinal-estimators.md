@@ -30,8 +30,12 @@ variance for other laws, weights, clusters, survival outcomes, or sample sizes.
 
 `LTMLE(joint_learner=TDTransformer(...))` replaces the backward regressions with one transformer
 network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-It needs the optional extra `cleverly[torch]`, and its results are marked experimental until its
-validation study registers. [One network for every time point](methods-learners.md#one-network-for-every-time-point)
+It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
+experimental. A fit that blends the network with a chain of regressions,
+`joint_initial="stack"`, is supported on the configuration its
+[validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured, with a
+slightly wide interval and a small bias stated as limits.
+[One network for every time point](methods-learners.md#one-network-for-every-time-point)
 shows a fit.
 
 ## Fit the sequentially doubly robust estimator
