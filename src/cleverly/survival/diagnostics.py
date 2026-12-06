@@ -923,9 +923,9 @@ class LocalCalibration:
         does not, and ``None`` when no verdict is licensed (:attr:`reason` says why).
     in_sample : bool
         Whether the curves were fitted on the rows the check reads.
-    seeded : bool
-        Whether the split's seed came from the fit's ``random_state`` or the ``seed``
-        argument, so the reading is reproducible.
+    seed : int
+        The root seed of the split and the regressor: the ``seed`` argument, or the fit's
+        recorded ``random_state``. Passing it back as ``seed=`` repeats the reading.
     regressor : str
         The regressor, as its class name.
     default_regressor : bool
@@ -953,7 +953,7 @@ class LocalCalibration:
     p_value: float | None
     passed: bool | None
     in_sample: bool
-    seeded: bool
+    seed: int
     regressor: str
     default_regressor: bool
     covariates: tuple[str, ...]
@@ -1025,16 +1025,17 @@ def _covariate_matrix(result: ContinuousSurvivalResult) -> np.ndarray | None:
     return np.column_stack([codes, baseline])
 
 
-def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) -> tuple[Any, bool]:
-    """The split's seed sequence and whether it is reproducible from the result."""
+def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) -> tuple[Any, int]:
+    """The split's seed sequence and the root seed it came from, which reproduces it."""
     index = 0 if curve == "survival" else 1
-    if seed is not None:
-        return np.random.SeedSequence([int(seed), _LOCAL_SEED_KEY, index]), True
-    state = getattr(result.estimator, "random_state", None)
-    if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
-        return np.random.SeedSequence([int(state), _LOCAL_SEED_KEY, index]), True
-    fresh = int(np.random.SeedSequence().entropy)  # type: ignore[arg-type]
-    return np.random.SeedSequence([fresh, _LOCAL_SEED_KEY, index]), False
+    if seed is None:
+        state = getattr(result.estimator, "random_state", None)
+        if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
+            seed = int(state)
+        else:
+            # The engine records the seed it resolved, so only a hand-built result lands here.
+            seed = int(np.random.default_rng().integers(2**31 - 1))
+    return np.random.SeedSequence([int(seed), _LOCAL_SEED_KEY, index]), int(seed)
 
 
 def _where(
@@ -1086,7 +1087,7 @@ def _local_reading(
     in_sample = not bool(record.cross_fitted)
     is_default = regressor is None
     template = default_regressor() if is_default else regressor
-    sequence, seeded = _local_seed(result, curve, seed)
+    sequence, root_seed = _local_seed(result, curve, seed)
     names = tuple(data.names[3:]) if data is not None else ()
     covariates = ("arm", *names)
     withheld = LocalCalibration(
@@ -1098,7 +1099,7 @@ def _local_reading(
         p_value=None,
         passed=None,
         in_sample=in_sample,
-        seeded=seeded,
+        seed=root_seed,
         regressor=type(template).__name__,
         default_regressor=is_default,
         covariates=covariates,
@@ -1181,7 +1182,8 @@ def local_calibration(
     A verdict is printed only with the default regressor and only where the registered study
     ``survival-calibration-local`` covers the fit; elsewhere each reading prints its p-value
     with ``passed=None`` and :attr:`LocalCalibration.reason` names the difference. An in-sample
-    fit withholds the test. ``passed=True`` only means the test did not reject.
+    fit, a result without its data and a result without its estimator (whose arms cannot be
+    coded) withhold the test. ``passed=True`` only means the test did not reject.
 
     Parameters
     ----------
@@ -1191,8 +1193,8 @@ def local_calibration(
         A scikit-learn regressor, cloned once per bin; ``None`` uses
         :func:`default_regressor`.
     seed : int or None, default=None
-        The split's seed. ``None`` derives it from the fit's ``random_state``, or draws a
-        fresh one when the fit has none (the reading then records ``seeded=False``).
+        The split's seed. ``None`` derives it from the fit's ``random_state``, which the
+        engine records after resolving it, so a repeated call reads the same split.
 
     Returns
     -------

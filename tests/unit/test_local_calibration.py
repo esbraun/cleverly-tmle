@@ -349,7 +349,7 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
         assert isinstance(reading, LocalCalibration) and reading.curve == curve
         assert reading.p_value is not None and 0.0 <= reading.p_value <= 1.0
         assert (reading.n_train, reading.n_test) == (300, 300)
-        assert reading.seeded and reading.default_regressor
+        assert reading.seed == 0 and reading.default_regressor
         assert reading.covariates == ("arm", "W")
         assert reading.caveats == LOCAL_CAVEATS
         assert len(reading.where) == 10
@@ -439,8 +439,8 @@ def test_a_fit_without_a_seed_still_reads_reproducibly() -> None:
     # The engine records the seed it resolved, so the split is reproducible from the result.
     fit = _fit(_frame(), cross_fit=True, random_state=None)
     first, again = local_calibration(fit)[0], local_calibration(fit)[0]
-    assert first.seeded and first.p_value is not None
-    assert first.statistic == again.statistic
+    assert first.p_value is not None and first.statistic == again.statistic
+    assert local_calibration(fit, seed=first.seed)[0].statistic == first.statistic
 
 
 def test_a_result_without_an_estimator_withholds_the_test(crossfit: Any) -> None:
