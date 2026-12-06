@@ -86,9 +86,7 @@ def test_a_text_covariate_equals_its_hand_made_indicators(
     text["R"] = pd.Categorical(region) if spelling == "category" else region.astype(str)
     text["seg"] = later.astype("category") if spelling == "category" else later.astype(dtype)
     if spelling != "category":
-        text["R"] = pd.Series([f"{value:02d}" for value in region], index=frame.index).astype(
-            dtype
-        )
+        text["R"] = pd.Series([f"{value:02d}" for value in region], index=frame.index).astype(dtype)
     result = _fit(text, ["W1", "W2", "R"], ["L2", "seg"], n_folds=n_folds)
     assert result[CONTRAST].psi == pytest.approx(expected[CONTRAST].psi, abs=1e-12)
     assert [encoding.column for encoding in result.data.encodings] == ["R", "seg"]
@@ -219,7 +217,12 @@ def test_a_long_panel_encodes_once_and_equals_the_wide_fit() -> None:
     long = _long()
     long.loc[long["t"] == 1, "seg"] = None  # first recorded at node 2: omitted at node 1
     data = LongitudinalData.from_long_panel(
-        long, unit="id", time="t", treatment="A", baseline=["W", "G"], time_varying=["seg"],
+        long,
+        unit="id",
+        time="t",
+        treatment="A",
+        baseline=["W", "G"],
+        time_varying=["seg"],
         outcome="Y",
     )
     assert data.baseline_names == ("W", "G__y", "G__z")
@@ -231,8 +234,13 @@ def test_a_long_panel_encodes_once_and_equals_the_wide_fit() -> None:
         seg__q=np.where(long["seg"].isna(), np.nan, (long["seg"] == "q").astype(float)),
     )
     built = LongitudinalData.from_long_panel(
-        hand, unit="id", time="t", treatment="A", baseline=["W", "G__y", "G__z"],
-        time_varying=["seg__q"], outcome="Y",
+        hand,
+        unit="id",
+        time="t",
+        treatment="A",
+        baseline=["W", "G__y", "G__z"],
+        time_varying=["seg__q"],
+        outcome="Y",
     )
     np.testing.assert_array_equal(data.baseline, built.baseline)
     np.testing.assert_array_equal(data.time_varying[1], built.time_varying[1])
@@ -241,8 +249,12 @@ def test_a_long_panel_encodes_once_and_equals_the_wide_fit() -> None:
         result = CausalStudy(
             long,
             design=LongPanel(
-                unit="id", time="t", treatment="A", baseline=("W", "G"),
-                time_varying=("seg",), outcome="Y",
+                unit="id",
+                time="t",
+                treatment="A",
+                baseline=("W", "G"),
+                time_varying=("seg",),
+                outcome="Y",
             ),
         ).estimate(
             RegimeContrast({"always": 1, "never": 0}, reference="never"),
@@ -286,3 +298,172 @@ def test_continuous_time_containers_refuse_a_text_covariate() -> None:
     )
     with pytest.raises(DataError, match="covariate 'W'"):
         ContinuousSurvivalData.from_frame(frame, time="T", event="D", treatment="A", baseline=["W"])
+
+
+def _three_level_long(n: int = 600, seed: int = 1) -> pd.DataFrame:
+    long = _long(n, seed)
+    rng = np.random.default_rng(seed)
+    long["seg"] = np.array(["p", "q", "r"], dtype=object)[rng.integers(0, 3, len(long))]
+    return long
+
+
+def _long_fit(estimator: Any, long: pd.DataFrame) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            long,
+            unit="id",
+            time="t",
+            treatment="A",
+            baseline=["W", "G"],
+            time_varying=["seg"],
+            outcome="Y",
+        )
+
+
+@pytest.mark.parametrize("declare", [False, True])
+def test_the_g_formula_refuses_a_multilevel_column_on_a_long_panel(declare: bool) -> None:
+    long = _three_level_long()
+    # Declaring the indicators binary would draw them independently: still refused.
+    types = {"seg__q@2": "binary", "seg__r@2": "binary"} if declare else None
+    data = LongitudinalData.from_long_panel(
+        long,
+        unit="id",
+        time="t",
+        treatment="A",
+        baseline=["W", "G"],
+        time_varying=["seg"],
+        outcome="Y",
+    )
+    with pytest.raises(CapabilityError, match=r"'seg' has 3 levels.*'seg@2': 'categorical'"):
+        ParametricGFormula(
+            {"always": 1, "never": 0},
+            reference="never",
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            covariate_learner=LogisticRegression(max_iter=1000),
+            covariate_types=types,
+        ).fit(data)
+
+
+def test_the_plasmode_law_refuses_a_multilevel_column_on_a_long_panel() -> None:
+    from cleverly.validation._longitudinal_plasmode import LongitudinalPlasmodeLaw
+
+    data = LongitudinalData.from_long_panel(
+        _three_level_long(),
+        unit="id",
+        time="t",
+        treatment="A",
+        baseline=["W", "G"],
+        time_varying=["seg"],
+        outcome="Y",
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = LTMLE(
+            {"always": 1, "never": 0},
+            reference="never",
+            n_folds=1,
+            outcome_learner=LogisticRegression(max_iter=1000),
+            pseudo_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+        ).fit(data)
+    with pytest.raises(CapabilityError, match="'seg' has 3 levels"):
+        LongitudinalPlasmodeLaw.fit(result)
+
+
+def test_the_long_panel_checks_name_the_source_column() -> None:
+    long = _long()
+    long.loc[(long["id"] == 3) & (long["t"] == 2), "G"] = (
+        "z" if long.loc[3 * 2, "G"] != "z" else "y"
+    )
+    with pytest.raises(DataError, match=r"column 'G' \(indicator 'G__[yz]'\)"):
+        LongitudinalData.from_long_panel(
+            long,
+            unit="id",
+            time="t",
+            treatment="A",
+            baseline=["W", "G"],
+            time_varying=["seg"],
+            outcome="Y",
+        )
+
+
+def test_the_time_to_event_container_keeps_its_encodings() -> None:
+    from cleverly import TimeToEvent
+
+    rng = np.random.default_rng(2)
+    n = 400
+    frame = pd.DataFrame(
+        {
+            "T": rng.integers(1, 4, n).astype(float),
+            "D": rng.integers(0, 2, n),
+            "A": rng.integers(0, 2, n),
+            "W": rng.normal(size=n),
+            "G": np.array(["x", "y", "z"], dtype=object)[rng.integers(0, 3, n)],
+        }
+    )
+    design = TimeToEvent(time="T", event="D", treatment="A", baseline=("W", "G"))
+    data = design.prepare(frame)
+    assert data.baseline_names == ("W", "G__y", "G__z")
+    assert data.source_names(data.baseline_names) == ("W", "G")
+    # The prepared container passes the design check, which compares source names.
+    assert CausalStudy(data, design=design).data is data
+
+
+def test_a_prepared_container_passes_the_design_check(law: Any) -> None:
+    frame, _, segment = law
+    text = frame.assign(
+        seg=pd.Series(segment, index=frame.index).where(frame["C1"] == 1), site="north"
+    )
+    design = LongitudinalTreatment(
+        outcome="Y",
+        treatment=("A1", "A2"),
+        baseline=("W1", "W2", "site"),  # one level: screened as a constant
+        time_varying=((), ("L2", "seg")),
+        censoring=("C1", "C2"),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        data = design.prepare(text)
+        study = CausalStudy(data, design=design)
+    assert data.time_varying_names[1] == ("L2", "seg__b", "seg__c")
+    # The design tables list the columns the user named; the reader's own warning about the
+    # screened indicator is quoted as it was raised.
+    tables = str(study.summary()).split("Warnings:")[0]
+    assert "measured before A2   L2, seg\n" in tables
+    assert "seg__" not in tables and "site" not in tables
+
+
+def test_an_integer_category_with_nulls_keeps_integer_levels(law: Any) -> None:
+    frame, region, _ = law
+    codes = pd.Series(pd.Categorical(region), index=frame.index).where(frame["C1"] == 1)
+    data = LongitudinalData.from_frame(
+        frame.assign(R=codes), baseline=["W1"], time_varying=[[], ["L2", "R"]], **SPEC
+    )
+    encoding = data.encodings[0]
+    assert encoding.levels == (10, 20, 30, 40, 50)
+    assert encoding.generated == ("R__20", "R__30", "R__40", "R__50")
+
+
+def test_an_all_null_category_column_is_refused_as_missing(law: Any) -> None:
+    frame, _, _ = law
+    empty = pd.Series(pd.Categorical([None] * len(frame), categories=["a", "b"]), index=frame.index)
+    with pytest.raises(DataError, match="'gone'"):
+        LongitudinalData.from_frame(frame.assign(gone=empty), baseline=["W1", "gone"], **SPEC)
+
+
+def test_pyarrow_and_polars_with_nulls_equal_pandas(law: Any) -> None:
+    pa = pytest.importorskip("pyarrow")
+    polars = pytest.importorskip("polars")
+    frame, _, segment = law
+    text = frame.assign(seg=pd.Series(segment, index=frame.index).where(frame["C1"] == 1))
+    expected = LongitudinalData.from_frame(
+        text, baseline=["W1", "W2"], time_varying=[[], ["L2", "seg"]], **SPEC
+    )
+    for other in (pa.Table.from_pandas(text, preserve_index=False), polars.from_pandas(text)):
+        built = LongitudinalData.from_frame(
+            other, baseline=["W1", "W2"], time_varying=[[], ["L2", "seg"]], **SPEC
+        )
+        assert built.time_varying_names == expected.time_varying_names
+        np.testing.assert_array_equal(built.time_varying[1], expected.time_varying[1])

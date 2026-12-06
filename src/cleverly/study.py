@@ -1946,7 +1946,7 @@ class LongitudinalTreatment:
         blocks = (
             tuple(empty for _ in range(data.n_times if held else len(declared_treatment)))
             if self.time_varying is None
-            else tuple(tuple(block) for block in self.time_varying)
+            else tuple(_kept(data, block) for block in self.time_varying)
         )
         repeated = self.outcome.columns if isinstance(self.outcome, Repeated) else ()
         # The container records Y_s as the first covariate of node s + 1, unless the covariate
@@ -1963,7 +1963,7 @@ class LongitudinalTreatment:
             ("held treatment", held, data.treatment_held),
             ("markov_order", self.markov_order, data.markov_order),
             ("time grid", None, data.time_grid),
-            ("baseline", tuple(self.baseline), _source_names(data, data.baseline_names)),
+            ("baseline", _kept(data, self.baseline), _source_names(data, data.baseline_names)),
             ("time_varying", blocks, prepared_blocks),
             ("censoring", tuple(self.censoring or ()), tuple(data.censoring_names)),
             ("cluster", self.cluster, data.cluster_name),
@@ -2304,7 +2304,7 @@ class TimeToEvent:
             ("event", self.event, data.event_name),
             ("treatment", (self.treatment,), tuple(data.treatment_names)),
             ("held treatment", True, data.treatment_held),
-            ("baseline", tuple(self.baseline), _source_names(data, data.baseline_names)),
+            ("baseline", _kept(data, self.baseline), _source_names(data, data.baseline_names)),
             ("cluster", self.cluster, data.cluster_name),
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
@@ -2564,8 +2564,12 @@ class LongPanel:
                 (self.treatment,) if isinstance(self.treatment, str) else self.treatment,
                 layout.treatment,
             ),
-            ("baseline", tuple(self.baseline), _source_names(data, layout.baseline)),
-            ("time_varying", tuple(self.time_varying), _source_names(data, layout.time_varying)),
+            ("baseline", _kept(data, self.baseline), _source_names(data, layout.baseline)),
+            (
+                "time_varying",
+                _kept(data, self.time_varying),
+                _source_names(data, layout.time_varying),
+            ),
             ("censoring", self.censoring, layout.censoring),
             ("outcome", self.outcome, layout.outcome),
             ("event", event, layout.event),
@@ -9409,10 +9413,28 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         return keys
 
 
+def _kept(data: Any, declared: Sequence[str]) -> tuple[str, ...]:
+    """``declared`` without the text or category covariates the container screened away.
+
+    A one-level text column is encoded as one indicator, which the constant-covariate screen
+    drops with its warning; the design still names the column, and the comparison with the
+    prepared container skips it rather than refusing a container built from that design.
+    """
+    held: set[str] = set(data.baseline_names)
+    for block in data.time_varying_names:
+        held.update(block)
+    stems = {name.rpartition("@")[0] for name in held if "@" in name}
+    screened = {
+        encoding.column
+        for encoding in getattr(data, "encodings", ())
+        if not (set(encoding.generated) & (held | stems))
+    }
+    return tuple(name for name in declared if name not in screened)
+
+
 def _source_names(data: Any, names: Sequence[str]) -> tuple[str, ...]:
     """``names`` with each generated indicator read as the covariate it encodes, in order."""
-    sources = data.indicator_sources
-    return tuple(dict.fromkeys(sources.get(name, name) for name in names))
+    return tuple(data.source_names(names))
 
 
 def _replicate_facts(design: Any) -> tuple[tuple[str, ...], str] | None:

@@ -568,14 +568,8 @@ def _covariates(result: LongitudinalResult) -> str | None:
     data = result.data
     # A text or category covariate is listed once, by the column the user named, rather
     # than by each of its indicators (as the point summary does).
-    sources = data.indicator_sources
-
-    def source(name: str) -> str:
-        stem, _, node = name.rpartition("@")
-        return sources.get(name) or (sources[stem] + "@" + node if stem in sources else name)
-
-    baseline = list(dict.fromkeys(source(name) for name in data.baseline_names))
-    later = list(dict.fromkeys(source(name) for names in data.time_varying_names for name in names))
+    baseline = list(data.source_names(data.baseline_names))
+    later = list(data.source_names([name for names in data.time_varying_names for name in names]))
     listed = baseline + later
     if not listed:
         return None

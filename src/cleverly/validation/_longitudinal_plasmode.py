@@ -64,6 +64,7 @@ def _refuse_encoded_categoricals(data: Any) -> None:
         For such a covariate.
     """
     modelled = {name for names in data.time_varying_names for name in names}
+    modelled |= {name.rpartition("@")[0] for name in modelled if "@" in name}
     for encoding in getattr(data, "encodings", ()):
         if len(encoding.generated) >= 2 and modelled & set(encoding.generated):
             raise CapabilityError(

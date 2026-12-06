@@ -117,6 +117,12 @@ def _is_continuous(data: Any) -> bool:
     return isinstance(data, ContinuousSurvivalData)
 
 
+def _sources(data: Any, names: Any) -> tuple[str, ...]:
+    """``names``, with a text or category covariate's indicators read as the column itself."""
+    reader = getattr(data, "source_names", None)
+    return tuple(names) if reader is None else reader(names)
+
+
 def _continuous_header(design: Any, data: Any) -> tuple[list[tuple[str, str]], int]:
     left: list[tuple[str, str]] = [
         (vocabulary.DESIGN, vocabulary.CONTINUOUS_DESIGN),
@@ -265,7 +271,7 @@ def _longitudinal_header(design: Any, data: Any) -> tuple[list[tuple[str, str]],
         (vocabulary.OUTCOME, outcome),
         (vocabulary.TREATMENT, listed(treatment)),
     ]
-    baseline = tuple(data.baseline_names)
+    baseline = _sources(data, data.baseline_names)
     if baseline:
         left.append((vocabulary.BASELINE, listed(baseline)))
     censoring = (
@@ -350,10 +356,10 @@ def study_roles(study: CausalStudy) -> list[tuple[str, tuple[str, ...]]]:
         roles: list[tuple[str, tuple[str, ...]]] = [
             ("outcome", tuple(getattr(data, "event_names", ()) or ()) or (data.outcome_name,)),
             ("treatment", tuple(data.treatment_names)),
-            ("baseline", tuple(data.baseline_names)),
+            ("baseline", _sources(data, data.baseline_names)),
         ]
         for node, names in zip(data.treatment_names, data.time_varying_names, strict=False):
-            roles.append((f"measured before {node}", tuple(names)))
+            roles.append((f"measured before {node}", _sources(data, names)))
         roles.append(("censoring", tuple(getattr(data, "censoring_names", ()) or ())))
         roles.append(("clusters", _named(getattr(data, "cluster_name", None))))
         roles.append(("weights", _named(getattr(data, "weights_name", None))))
@@ -770,7 +776,7 @@ def _question_header(effect: IdentifiedEffect) -> tuple[list[tuple[str, str]], i
     if data is not None and not _is_longitudinal(data):
         adjustment = covariate_sources(data)
     elif data is not None:
-        adjustment = tuple(data.baseline_names)
+        adjustment = _sources(data, data.baseline_names)
     if functional.longitudinal:
         if adjustment:
             left.append((vocabulary.BASELINE, listed(adjustment)))

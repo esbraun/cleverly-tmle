@@ -1836,6 +1836,8 @@ class LongitudinalData:
             _replicate_frame_columns(frame, replicates),
             None if weights is None else column_array(frame, weights),
         )
+        if encodings:
+            built = replace(built, encodings=encodings)
         if not known_columns and not censoring_columns:
             return built.eliminating(eliminate)
         declared_censoring: dict[str, Any] = {}
@@ -1858,8 +1860,6 @@ class LongitudinalData:
             declared_censoring[column] = column_array(frame, name)
             declared_names[column] = name
         node = str(treatment)
-        if encodings:
-            built = replace(built, encodings=encodings)
         return built._declare_known(
             law=mechanism_law,
             treatment_probabilities=(
@@ -2244,6 +2244,33 @@ class LongitudinalData:
     def indicator_sources(self) -> dict[str, str]:
         """Each generated indicator column, mapped to the covariate it encodes."""
         return {name: encoding.column for encoding in self.encodings for name in encoding.generated}
+
+    def source_names(self, names: Sequence[str]) -> tuple[str, ...]:
+        """``names`` with each generated indicator read as the column the user passed.
+
+        A text or category covariate is held as indicator columns; this lists it once, by
+        its own name, in first-seen order.  A time-suffixed indicator of a long panel,
+        ``seg__b@2``, reads as ``seg@2``.
+
+        Parameters
+        ----------
+        names : sequence of str
+            Column names of this container.
+
+        Returns
+        -------
+        tuple of str
+            The names, with indicators replaced by their source and repeats removed.
+        """
+        sources = self.indicator_sources
+
+        def source(name: str) -> str:
+            if name in sources:
+                return sources[name]
+            stem, at, node = name.rpartition("@")
+            return sources[stem] + at + node if at and stem in sources else name
+
+        return tuple(dict.fromkeys(source(name) for name in names))
 
     @property
     def n_times(self) -> int:
@@ -4734,8 +4761,11 @@ def _encode_covariate_columns(
                 continue
             series = frame[name]
             null = series.is_null().to_numpy()
-            values = series.to_numpy()
-            levels = tuple(sorted(dict.fromkeys(values[~null].tolist())))
+            # The non-null values read on their own: a pandas integer ``Categorical`` with a
+            # null reads as floats through ``to_numpy``, which would name ``R__20.0`` at a
+            # node with a censored unit and ``R__20`` at one without.
+            present = series.drop_nulls().to_numpy()
+            levels = tuple(sorted(dict.fromkeys(present.tolist())))
             if len(levels) > _MAX_COVARIATE_LEVELS:
                 raise DataError(
                     f"covariate {name!r} has {len(levels)} levels; encode it yourself "
@@ -4748,7 +4778,12 @@ def _encode_covariate_columns(
                 )
             if not levels:
                 out.append(name)  # every value missing: the presence checks refuse it
-                added[name] = series.cast(nw.Float64)
+                added[name] = nw.new_series(
+                    name,
+                    np.full(len(null), np.nan),
+                    nw.Float64,
+                    backend=nw.get_native_namespace(frame),
+                )
                 continue
             dropped, kept = (levels[0], levels[1:]) if len(levels) > 1 else (None, levels)
             generated = tuple(f"{name}__{level}" for level in kept)
@@ -4759,8 +4794,8 @@ def _encode_covariate_columns(
                     "columns of the frame; rename the column or the level"
                 )
             for level, indicator in zip(kept, generated, strict=True):
-                column = np.full(len(values), np.nan)
-                column[~null] = values[~null] == level
+                column = np.full(len(null), np.nan)
+                column[~null] = present == level
                 added[indicator] = nw.new_series(
                     indicator, column, nw.Float64, backend=nw.get_native_namespace(frame)
                 )
@@ -4787,7 +4822,7 @@ def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) ->
     The checks downstream of :func:`_encode_covariate_columns` see indicator columns only,
     so a message that would name ``'seg__b@2'`` names ``column 'seg' (indicator 'seg__b@2')``.
     """
-    message = str(error)
+    message = error.refusal.condition
     changed = False
     for encoding in encodings:
         for indicator in encoding.generated:
@@ -4800,7 +4835,7 @@ def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) ->
                 changed = True
     if not changed:
         return error
-    return DataError(message)
+    return type(error)(refusal=replace(error.refusal, condition=message))
 
 
 def _refuse_duplicates(names: Sequence[str]) -> None:
