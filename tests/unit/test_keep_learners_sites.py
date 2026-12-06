@@ -47,6 +47,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.learners.screeners", "build"): _SCREEN,
     ("cleverly.learners.screeners", "_lasso_screen"): _SCREEN,
     ("cleverly.learners.super_learner", "_fit_one_vs_rest"): _INSIDE,
+    ("cleverly.learners.torch.transformer", "_fit_members"): _INSIDE,
     ("cleverly.longitudinal.blip", "_fit_node"): _ESTIMATOR,
     ("cleverly.longitudinal.blip", "blip_projection"): _ESTIMATOR,
     ("cleverly.longitudinal.blip", "refit"): _ESTIMATOR,
