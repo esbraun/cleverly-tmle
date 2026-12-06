@@ -7856,7 +7856,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -7932,7 +7937,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -8160,7 +8170,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
         ):
             return MethodAvailability("collaborative_tmle", False, PROJECTION_DATA_REFUSAL)
-        return MethodAvailability("collaborative_tmle", True, None)
+        # Every other strategy refuses before any learner (R-ct-strategy, X147-F8).
+        return MethodAvailability(
+            "collaborative_tmle", True, None, only="strategy='oat', oat_design='per_arm'"
+        )
 
     def _drtmle_projection_record(self, scale: str) -> MethodAvailability:
         """The DR-TMLE projection on the difference scale (P1 PR 3).
@@ -8286,6 +8299,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 sdr, sdr_reason = False, _sequential.repeated_outcome_refusal("SDR")
             if "ipsi" not in kinds:
                 ipsi, ipsi_reason = False, _sequential.repeated_outcome_refusal("IPSI")
+        # A time-to-event design holds one baseline decision over every node, which IPSI
+        # refuses at every setting before any learner (X147-F8).
+        if getattr(data, "treatment_held", False):
+            ipsi, ipsi_reason = False, _sequential.IPSI_HELD_TREATMENT_REFUSAL
         return tmle, tmle_reason, sdr, sdr_reason, ipsi, ipsi_reason
 
     def _tilt_methods(
@@ -8351,6 +8368,33 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             if "parametric_gformula" not in kinds:
                 return False, _sequential.repeated_outcome_refusal("ParametricGFormula")
         return True, None
+
+    def _gformula_only(self) -> str | None:
+        """The declaration ``parametric_gformula`` needs on this data, or ``None``.
+
+        A time-varying column after the first node that is not coded 0/1 has no inferred
+        law, so the fit refuses it at the default ``covariate_types=None`` before any
+        learner; the listing names the declaration rather than offering a default that
+        refuses (X147-F8).
+        """
+        from .longitudinal.data import LongitudinalData
+        from .longitudinal.gformula import resolve_covariates
+
+        data = getattr(self._study, "data", None)
+        if not isinstance(data, LongitudinalData):
+            return None
+        names = [
+            name
+            for node in range(2, data.n_times + 1)
+            for name in data.time_varying_names[node - 1]
+        ]
+        if not names:
+            return None
+        try:
+            resolve_covariates(data, None)
+        except CapabilityError:
+            return "covariate_types="
+        return None
 
     def _baseline_plan_methods(self) -> tuple[bool, Refusal | None, bool, Refusal | None]:
         """The two baselines' availability as the plan set allows."""

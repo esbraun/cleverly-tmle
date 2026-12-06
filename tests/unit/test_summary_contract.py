@@ -427,7 +427,7 @@ PILOT_CODES = {
     "score_unsolved",
     "stopping_rule",
     "folds_reduced",
-    "fit_warning_other",
+    "fit_warning_data",
 }
 LITERAL_CODES = {"score_unsolved"}
 

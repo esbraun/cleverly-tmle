@@ -1851,3 +1851,77 @@ def test_a_typed_policy_request_refuses_a_risk_ratio_tilt(request_type: str) -> 
 
     with pytest.raises(CapabilityError, match="ey_rr_tilt and ate_rr_tilt"):
         getattr(cleverly, request_type)(policies=(RiskRatioTilt(1.0), RiskRatioTilt(0.25)))
+
+
+def _listing_cases() -> list[Any]:
+    """Designs and questions on which every listed method is previewed (X147-F8)."""
+    from cleverly import LongitudinalTreatment, RegimeContrast, TimeToEvent
+    from cleverly.bases import Linear, Modifiers
+    from cleverly.datasets import make_binary_outcome, make_longitudinal, make_point_survival
+
+    binary, _ = make_binary_outcome(n=300, seed=1)
+    point = cleverly.CausalStudy(
+        binary, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    )
+    panel, _ = make_longitudinal(n=300, seed=11)
+    longitudinal = cleverly.CausalStudy(
+        panel,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=("A1", "A2"),
+            baseline=("W1", "W2"),
+            time_varying=((), ("L2",)),
+            censoring=("C1", "C2"),
+        ),
+    )
+    survival, _ = make_point_survival(n=300, seed=4, n_times=4)
+    time_to_event = cleverly.CausalStudy(
+        survival,
+        design=TimeToEvent(
+            time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2, 3, 4)
+        ),
+    )
+    contrast = RegimeContrast({"always": 1, "never": 0}, reference="never")
+    # C-TMLE's default selection_estimand='ate' crashes on these questions (X147-F2, owned
+    # by the fix thread for X147-F1 and F2). Strict, so the fix turns these into failures
+    # until the marks are removed.
+    pending_f2 = pytest.mark.xfail(
+        strict=True, raises=ValueError, reason="X147-F2: C-TMLE selection_estimand default"
+    )
+    return [
+        pytest.param(point, cleverly.ATE(), id="point-ate"),
+        pytest.param(point, cleverly.RiskRatio(), id="point-rr", marks=pending_f2),
+        pytest.param(point, cleverly.OddsRatio(), id="point-or", marks=pending_f2),
+        pytest.param(point, cleverly.CounterfactualMean(), id="point-ey", marks=pending_f2),
+        pytest.param(
+            point,
+            cleverly.ConditionalContrast(
+                Modifiers(["W1"], domains={"W1": (-4, 4)}), model=Linear(["W1"])
+            ),
+            id="point-conditional-contrast",
+        ),
+        pytest.param(longitudinal, contrast, id="longitudinal-contrast"),
+        pytest.param(
+            time_to_event,
+            RegimeContrast({"arm1": 1, "arm0": 0}, reference="arm0", horizons=(2, 4)),
+            id="time-to-event-contrast",
+        ),
+    ]
+
+
+@pytest.mark.parametrize(("study", "estimand"), _listing_cases())
+def test_every_listed_method_previews_at_its_defaults_or_names_its_setting(
+    study: Any, estimand: Any
+) -> None:
+    """A listed method fits at its defaults, or ``only`` names the setting that fits.
+
+    ``planned_fits`` raises every refusal a fit raises before its first learner, so a
+    listed method whose preview refuses at its defaults, with no ``only`` note, is a
+    listing that offers what the fit refuses (README: ``available_methods`` lists the
+    estimators that can answer the question).
+    """
+    effect = study.identify(estimand)
+    for record in effect.available_methods():
+        if not record.available or record.only is not None:
+            continue
+        effect.planned_fits(record.name)

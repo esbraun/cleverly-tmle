@@ -59,8 +59,8 @@ def _positivity(result: Any) -> list[_warnings.FitWarning]:
 def _check_recorded(result: Any) -> None:
     """The constant covariate's warning is on the result and printed as a note."""
     (record,) = [item for item in result.fit_warnings if "constant" in item.message]
-    assert record.category == "UserWarning"
-    assert record.message in result.summary().note("fit_warning_other").text
+    assert record.category == "DataWarning"
+    assert record.message in result.summary().note("fit_warning_data").text
 
 
 def _constant_covariate_fit() -> Any:

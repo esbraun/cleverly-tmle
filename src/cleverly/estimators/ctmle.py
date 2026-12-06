@@ -1205,7 +1205,11 @@ PROJECTION_STRATEGY_REFUSAL = Refusal(
     "projection, as a point estimate. A selector path chooses its treatment model by the loss "
     "of the arm means, and the shared design's vector mechanism has no derivation for a "
     "weighted target.",
-    alternative="Use CTMLE(strategy='oat', oat_design='per_arm'), or method='tmle' with model=.",
+    alternative=(
+        "Use CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm') in a study "
+        "(CTMLE(strategy='oat', oat_design='per_arm') on the engine), or method='tmle' with "
+        "model=."
+    ),
     roadmap="F5",
 )
 
