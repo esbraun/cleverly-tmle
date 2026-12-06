@@ -777,7 +777,7 @@ def test_t8e_brr_refuses_a_group_deleted_in_too_few_columns() -> None:
     psu, stratum, _ = _paired(L=4)
     m = np.column_stack([_brr(psu, stratum, 4)[:, :4], _jk1(psu)[:, 4:8]])
     m[np.isin(psu, [4, 5, 6, 7]), :4] = 1.0
-    with pytest.raises(CapabilityError, match=r"PSU group \d is deleted in 1 of the 8 columns"):
+    with pytest.raises(CapabilityError, match=r"PSU group \d is deleted in [12] of the 8 columns"):
         _resolve(m, "BRR", cluster=psu)
 
 
@@ -801,6 +801,14 @@ def test_t8e_a_domain_subset_fits_end_to_end() -> None:
     frame = frame[frame["psu"] != 31]
     result = _fit(_tmle(), _data(frame, replicates=design, id="psu"))
     assert np.isfinite(result["ate"].std_error)
+
+
+def test_t8e_a_delete_two_jackknife_declared_brr_refuses() -> None:
+    """A cyclic delete-2-of-8 jackknife deletes each group in a quarter of the columns."""
+    psu, _, _ = _paired(L=4)
+    m = np.column_stack([np.where((psu == r) | (psu == (r + 1) % 8), 0.0, 8 / 6) for r in range(8)])
+    with pytest.raises(CapabilityError, match="is deleted in 2 of the 8 columns"):
+        _resolve(m, "BRR", cluster=psu)
 
 
 def test_t8e_a_jk1_group_deleted_twice_refuses() -> None:

@@ -207,7 +207,7 @@ outcomes read experimental. An R comparison is pending.
   from `id=` or from the columns' zero or up-weighting pattern and refuses a declaration whose
   columns contradict its type. For JK1 no column may delete more than one PSU group and no
   group may be deleted in more than one column. For BRR each deleted group must be deleted in
-  more than one column and in at least a quarter of them (half on a Hadamard design). Groups
+  3/8 to 5/8 of the columns (half on a Hadamard design). Groups
   that no column deletes, such as a certainty stratum or PSUs a domain subset drops, are left
   out, and a deleting type whose columns set no row to zero refuses. Without these checks,
   JK1 columns declared as BRR give a variance $1/(R-1)$ of the right one, and BRR columns

@@ -659,8 +659,8 @@ def check_type_pattern(
     The constants of a type are right only for columns built by its construction. A JK1 column
     deletes at most one PSU group, and a group is deleted in at most one column. In BRR each
     group that any column deletes is deleted in half of the columns on a Hadamard design, so a
-    group deleted in one column of more than two, or in fewer than a quarter of them, refuses;
-    that bound tolerates partially balanced and hand-built half-sample sets. The checks count
+    group deleted in fewer than 3/8 or more than 5/8 of them refuses; that band tolerates
+    hand-built half-sample sets with an odd number of columns. The checks count
     deletions per column and per group, so they hold on a domain subset that drops some PSUs,
     and a certainty stratum that no column deletes is left out. Delete-one columns read as BRR
     would give a variance about ``1/(R-1)`` of the right one, and half-samples read as JK1 one
@@ -718,7 +718,7 @@ def check_type_pattern(
         return
     for index_g in np.flatnonzero(per_group > 0):
         d = int(per_group[index_g])
-        if 4 * d < R or (d == 1 and R > 2):
+        if 8 * d < 3 * R or 8 * d > 5 * R:
             raise _refuse(_HALF_SAMPLE_PATTERN.format(group=int(labels[index_g]), d=d, R=R))
 
 
