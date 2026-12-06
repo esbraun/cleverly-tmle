@@ -569,9 +569,9 @@ def refuse_if_degenerate(weights: FloatArray, name: str) -> None:
         return
     raise DataError(
         f"the weights ({name}) leave an effective sample size of {ess:.2f} of {w.size} rows: "
-        f"the largest weight is {float(w.max() / w.sum()):.1%} of the total. The estimate would be one or "
-        "two units' outcome, and its variance would be read from units that carry almost no "
-        "weight, so no standard error or interval is defined.",
+        f"the largest weight is {float(w.max() / w.sum()):.1%} of the total. The estimate "
+        "would be one or two units' outcome, and its variance would be read from units that "
+        "carry almost no weight, so no standard error or interval is defined.",
         alternative=(
             "Check the weights for a unit or scaling error; trim or calibrate them so that "
             "the effective sample size (data.weight_report()) is at least a few dozen."
