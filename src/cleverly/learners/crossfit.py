@@ -1253,6 +1253,10 @@ def make_folds(
             n, n_folds, cluster=cluster, seed=_fresh_seed() if seed is None else seed
         )
     resolved = resolve_n_folds(n_folds, n, stratify, cluster=cluster)
+    if seed is None:
+        # A splitter given ``random_state=None`` draws from NumPy's global generator, which
+        # would move the caller's ``np.random`` stream; draw from OS entropy as above.
+        seed = _fresh_seed()
     x = np.zeros((n, 1))
     assignment = np.empty(n, dtype=np.int64)
 
