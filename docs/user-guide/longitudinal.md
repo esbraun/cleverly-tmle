@@ -62,7 +62,8 @@ after it leaves. A column with more than 50 levels is refused; encode it yoursel
 `data.encodings` lists each expanded column and its levels. The study and result summaries list
 the column you passed, and an error about an indicator names that column too. A dynamic rule reads
 the indicator columns, so a rule on a segment at node 2 of a long panel reads
-`segment__retail@2`. The parametric g-formula refuses a time-varying column of three or more
+`segment__retail@2`. The parametric g-formula
+[refuses](../technical-reference/parametric-gformula.md#refusals) a time-varying column of three or more
 levels from node 2 on, and the plasmode check refuses one at any node, because each would draw the
 indicators one at a time and could put a unit in two levels at once. Recode such a column as
 integer codes and declare it `"categorical"` in `covariate_types=` to fit the g-formula.

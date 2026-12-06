@@ -4829,8 +4829,10 @@ def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) ->
             for quoted in sorted(
                 set(re.findall(rf"'{re.escape(indicator)}(?:@[^']*)?'", message)), key=len
             ):
-                message = message.replace(
-                    quoted, f"column {encoding.column!r} (indicator {quoted})"
+                # A message that already says "column 'x'" keeps one "column".
+                named = f"column {encoding.column!r} (indicator {quoted})"
+                message = re.sub(
+                    rf"(?:\bcolumn )?{re.escape(quoted)}", named.replace("\\", "\\\\"), message
                 )
                 changed = True
     if not changed:

@@ -5241,8 +5241,8 @@ names it `l@t`. The noise scale of each node is the multiplier times the column'
 deviation at that node, over the recorded rows. A missing value stays missing. The report names
 the nodes of each column.
 
-A panel carries no categorical metadata, so the operation refuses a
-column whose values are all 0 or 1. It also refuses an outcome of the panel, a constant column,
+Gaussian noise would make a 0/1 column real-valued, so the operation refuses a column whose
+values are all 0 or 1, which includes the indicators of a text or category covariate. It also refuses an outcome of the panel, a constant column,
 and a name that is not a baseline or node covariate. `tests/unit/test_measurement_error_panels.py`
 holds the witnesses.
 

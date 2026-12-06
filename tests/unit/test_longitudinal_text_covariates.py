@@ -377,7 +377,7 @@ def test_the_long_panel_checks_name_the_source_column() -> None:
     long.loc[(long["id"] == 3) & (long["t"] == 2), "G"] = (
         "z" if long.loc[3 * 2, "G"] != "z" else "y"
     )
-    with pytest.raises(DataError, match=r"column 'G' \(indicator 'G__[yz]'\)"):
+    with pytest.raises(DataError, match=r"column 'G' \(indicator 'G__[yz]'\)") as caught:
         LongitudinalData.from_long_panel(
             long,
             unit="id",
@@ -387,6 +387,7 @@ def test_the_long_panel_checks_name_the_source_column() -> None:
             time_varying=["seg"],
             outcome="Y",
         )
+    assert "column column" not in str(caught.value)
 
 
 def test_the_time_to_event_container_keeps_its_encodings() -> None:
