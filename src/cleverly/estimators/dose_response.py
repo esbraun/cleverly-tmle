@@ -626,46 +626,27 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
         Returns
         -------
         DataFrame
-            Columns ``bandwidth``, ``dose``, ``stratum`` (on a fit with strata),
-            ``estimate``, ``std_error``, ``lower``, ``upper``, ``band_lower``,
+            Columns ``bandwidth``, ``dose`` and ``stratum`` (on a fit with strata), then the
+            columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
+            (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
+            ``p_value`` and the support reason columns), then ``band_lower``,
             ``band_upper``, ``rows``, ``kish`` and ``low_support``.
         """
-        columns: dict[str, list[Any]] = {
-            key: []
-            for key in (
-                "bandwidth",
-                "dose",
-                "estimate",
-                "std_error",
-                "lower",
-                "upper",
-                "band_lower",
-                "band_upper",
-                "rows",
-                "kish",
-                "low_support",
-            )
-        }
         stratified = any(cell.stratum is not None for cell in self.pair_support)
+        rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns: dict[str, list[Any]] = {
+            "bandwidth": [support.bandwidth for support in self.pair_support],
+            "dose": [support.dose for support in self.pair_support],
+        }
         if stratified:
-            columns = {"bandwidth": [], "dose": [], "stratum": [], **columns}
-        for support in self.pair_support:
-            estimate = self.estimates[support.name]
-            lower, upper = estimate.ci
-            band_lower, band_upper = self.band.bands[support.name]
-            columns["bandwidth"].append(support.bandwidth)
-            columns["dose"].append(support.dose)
-            if stratified:
-                columns["stratum"].append(support.stratum)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["band_lower"].append(band_lower)
-            columns["band_upper"].append(band_upper)
-            columns["rows"].append(support.rows)
-            columns["kish"].append(support.kish)
-            columns["low_support"].append(support.below_floor)
+            columns["stratum"] = [support.stratum for support in self.pair_support]
+        columns.update({key: [row.get(key) for row in rows] for key in keys})
+        columns["band_lower"] = [self.band.bands[s.name][0] for s in self.pair_support]
+        columns["band_upper"] = [self.band.bands[s.name][1] for s in self.pair_support]
+        columns["rows"] = [support.rows for support in self.pair_support]
+        columns["kish"] = [support.kish for support in self.pair_support]
+        columns["low_support"] = [support.below_floor for support in self.pair_support]
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:

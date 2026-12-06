@@ -623,7 +623,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
     # ---------------------------------------------------------------- reports
 
     def to_frame(self, backend: str | None = None) -> Any:
-        """One row per estimate: the estimate, its standard error and interval.
+        """One row per estimate, with the columns of a point-treatment report.
 
         Parameters
         ----------
@@ -633,20 +633,14 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         Returns
         -------
         DataFrame
-            Columns ``name``, ``estimate``, ``std_error``, ``lower``, ``upper`` and
-            ``support``.
+            The columns of :meth:`ParameterEstimate.to_dict
+            <cleverly.ParameterEstimate.to_dict>`: ``estimand``, ``psi``, ``support``,
+            ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value`` on an estimate with
+            inference, and the support reason columns on an experimental one.
         """
-        columns: dict[str, list[Any]] = {
-            key: [] for key in ("name", "estimate", "std_error", "lower", "upper", "support")
-        }
-        for name, estimate in self.estimates.items():
-            lower, upper = estimate.ci
-            columns["name"].append(name)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["support"].append(estimate.support.label)
+        rows = [estimate.to_dict() for estimate in self.estimates.values()]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns = {key: [row.get(key) for row in rows] for key in keys}
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:

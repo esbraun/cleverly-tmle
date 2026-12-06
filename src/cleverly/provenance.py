@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from .data.causal_data import CausalData
     from .learners.crossfit import Folds
@@ -177,8 +177,14 @@ def _digest_fields(hasher: Any, path: str, value: Any, *, seen: set[int]) -> Non
         for key in sorted(value, key=str):
             _digest_fields(hasher, f"{path}[{key!s}]", value[key], seen=seen)
     elif isinstance(value, (tuple, list)):
-        for index, item in enumerate(value):
+        for index, item in enumerate(_items(value)):
             _digest_fields(hasher, f"{path}[{index}]", item, seen=seen)
+
+
+def _items(value: tuple[Any, ...] | list[Any]) -> Iterator[Any]:
+    """The stored items, through the base class: a subclass such as a vector treatment's
+    level tuple refuses its own iteration."""
+    return tuple.__iter__(value) if isinstance(value, tuple) else list.__iter__(value)
 
 
 #: Roots whose versions every record already names, or that name no installed library.
@@ -232,7 +238,11 @@ def learner_versions(*settings: Any) -> dict[str, str]:
             for item in value.values():
                 walk(item, depth + 1)
             return
-        if isinstance(value, (tuple, list, set, frozenset)):
+        if isinstance(value, (tuple, list)):
+            for item in _items(value):
+                walk(item, depth + 1)
+            return
+        if isinstance(value, (set, frozenset)):
             for item in value:
                 walk(item, depth + 1)
             return
