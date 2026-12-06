@@ -239,6 +239,10 @@ a right outcome model keeps it on target. The interval needs the assumption and 
 reasonably accurate. To leave out a column that predicts who is treated and has no other path to
 the outcome, drop it from `adjustment` instead, which removes it from both models.
 
+An adjustment column that exactly copies an earlier one is dropped with a warning, because it adds
+no information. If `treatment_adjustment` names the copy, the treatment model reads the column it
+copies. A column dropped because it is constant is read by neither model.
+
 ```python
 restricted = CausalStudy(
     frame,
