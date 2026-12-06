@@ -484,6 +484,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         negative_control_outcome=a["negative_control_outcome"],
         negative_control_kind=a["negative_control_kind"],
         negative_control_floor=a["negative_control_floor"],
+        negative_control_learner=a["negative_control_learner"],
         future_treatment_control=a["future_treatment_control"],
         future_treatment_node=a["future_treatment_node"],
         dummy_outcome=a["dummy_outcome"],
@@ -721,6 +722,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     estimator,
                     str(replacement.family),
                     module._control_values(replacement, longitudinal),
+                    a["negative_control_learner"],
                 )
                 test.add(
                     _preview(

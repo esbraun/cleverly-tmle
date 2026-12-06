@@ -618,6 +618,7 @@ class TestTheRefuteRowResolvesEachRequest:
             "level_reference",
             "no_effect_null",
             "degenerate_control",
+            "control_learner",
             "row_set_under_plan",
             "replicate_rows",
             "learned_rule_splits",
