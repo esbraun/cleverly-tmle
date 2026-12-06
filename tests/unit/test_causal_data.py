@@ -334,17 +334,51 @@ class TestWeightsAndClusters:
         else:
             frame["cl"] = ids
             source = frame
-        with pytest.raises(DataError, match="cluster column 'cl' has 1 missing value"):
+        with pytest.raises(
+            DataError, match="cluster column 'cl' has 1 missing or non-finite value"
+        ):
             CausalData.from_frame(source, outcome="Y", treatment="A", id="cl")
 
     def test_a_missing_cluster_id_in_arrays_is_refused(self) -> None:
         rng = np.random.default_rng(0)
         ids = np.repeat([0.0, 1.0, 2.0, 3.0], 25)
         ids[:2] = np.nan
-        with pytest.raises(DataError, match="has 2 missing value"):
+        with pytest.raises(DataError, match="has 2 missing or non-finite value"):
             CausalData.from_arrays(
                 rng.normal(size=100), rng.integers(0, 2, 100), rng.normal(size=(100, 2)), id=ids
             )
+
+    def test_a_missing_datetime_cluster_id_in_arrays_is_refused(self) -> None:
+        rng = np.random.default_rng(0)
+        ids = np.repeat(
+            np.array(
+                ["2020-01-01", "2020-02-01", "2020-03-01", "2020-04-01"], dtype="datetime64[D]"
+            ),
+            25,
+        )
+        ids[0] = np.datetime64("NaT")
+        with pytest.raises(DataError, match="has 1 missing or non-finite value"):
+            CausalData.from_arrays(
+                rng.normal(size=100), rng.integers(0, 2, 100), rng.normal(size=(100, 2)), id=ids
+            )
+
+    def test_a_missing_cluster_id_is_refused_over_time(self) -> None:
+        from cleverly import CausalStudy, LongitudinalTreatment
+        from cleverly.datasets import make_longitudinal
+
+        frame, _ = make_longitudinal(n=200, seed=11)
+        frame["cl"] = (np.arange(200) % 20).astype(float)
+        frame.loc[:2, "cl"] = np.nan
+        design = LongitudinalTreatment(
+            outcome="Y",
+            treatment=("A1", "A2"),
+            baseline=("W1", "W2"),
+            time_varying=((), ("L2",)),
+            censoring=("C1", "C2"),
+            cluster="cl",
+        )
+        with pytest.raises(DataError, match="cluster column 'cl' has 3 missing or non-finite"):
+            CausalStudy(frame, design=design)
 
     def test_n_clusters_defaults_to_n(self) -> None:
         data = CausalData.from_frame(_frame(), outcome="Y", treatment="A")

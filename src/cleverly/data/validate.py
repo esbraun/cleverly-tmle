@@ -587,6 +587,8 @@ def missing_values(values: np.ndarray) -> BoolArray:
         return np.asarray(~np.isfinite(np.asarray(arr, dtype=float)), dtype=bool)
     if arr.dtype.kind == "b":
         return np.zeros(arr.shape[0], dtype=bool)
+    if arr.dtype.kind in "mM":
+        return np.asarray(np.isnat(arr), dtype=bool)
     return np.array([_is_missing_label(value) for value in arr], dtype=bool)
 
 
@@ -722,7 +724,8 @@ def _column_bytes(matrix: FloatArray, j: int) -> bytes:
 def encode_clusters(values: np.ndarray, name: str) -> IntArray:
     """Map cluster identifiers onto contiguous integer codes.
 
-    A missing identifier is refused. ``np.unique`` folds every NaN into one level, so a
+    A missing identifier (``NaN``, ``NaT``, ``None``, ``pd.NA`` or a non-finite number) is
+    refused. ``np.unique`` folds every NaN into one level, so a
     missing id in a numeric column would otherwise become one more cluster, holding every
     row whose cluster is unknown, and the cluster variance, the grouped folds and the
     cluster floors would count it as an independent unit.
@@ -731,9 +734,10 @@ def encode_clusters(values: np.ndarray, name: str) -> IntArray:
     missing = missing_values(arr)
     if missing.any():
         raise DataError(
-            f"cluster column {name!r} has {int(missing.sum())} missing value(s). A row whose "
-            "cluster is unknown cannot be assigned to an independent unit, so it is not read "
-            "as a cluster of its own. Fill in the identifiers or drop those rows."
+            f"cluster column {name!r} has {int(missing.sum())} missing or non-finite value(s). "
+            "A row whose cluster is unknown cannot be assigned to an independent unit, "
+            "so it is not read as a cluster of its own. Fill in the identifiers or drop "
+            "those rows."
         )
     _, codes = np.unique(arr, return_inverse=True)
     if np.unique(codes).size == 1:
