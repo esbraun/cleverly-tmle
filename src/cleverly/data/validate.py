@@ -678,7 +678,7 @@ def check_covariates(
         # One reduction over the whole matrix: a per-column ``np.ptp`` walks a row-major
         # matrix with a stride of a whole row, once per column (X147-F12).
         constant = matrix.min(axis=0) == matrix.max(axis=0)
-        for j in np.flatnonzero(constant):
+        for j in np.flatnonzero(constant).tolist():
             if names[j] == RANDOMIZED_INTERCEPT:
                 continue
             keep[j] = False
