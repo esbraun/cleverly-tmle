@@ -379,7 +379,7 @@ def test_a_weighted_fit_reads_the_threshold_at_its_effective_sample_size() -> No
     frame.loc[small, "a2_0"] = 1 - 0.02
     frame["stay2"] = np.where(frame["stay2"] < 0.01, 0.5, frame["stay2"])
     frame["wt"] = np.random.default_rng(5).lognormal(0.0, 1.2, len(frame))
-    unweighted, quiet = _known_fit(frame, {"always": 1, "never": 0}, "never")
+    _, quiet = _known_fit(frame, {"always": 1, "never": 0}, "never")
     assert not quiet
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
