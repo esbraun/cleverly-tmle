@@ -135,6 +135,31 @@ def test_the_design_is_immutable_and_requires_an_identification_declaration() ->
         PointTreatment(outcome="Y", treatment="A")
 
 
+def test_a_bare_string_names_one_column_in_every_list_role() -> None:
+    """``tuple("W1")`` would split the name into characters (X147-F7)."""
+    design = PointTreatment(
+        outcome="Y", treatment="A", adjustment="W1", strata="W1", treatment_adjustment="W1"
+    )
+    assert design.adjustment == ("W1",)
+    assert design.strata == ("W1",)
+    assert design.treatment_adjustment == ("W1",)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"treatment": 0, "adjustment": ("W1",)},
+        {"treatment": "A", "adjustment": (0, 1)},
+        {"treatment": ("A", 1), "adjustment": ("W1",)},
+    ],
+    ids=["treatment", "adjustment", "vector-treatment"],
+)
+def test_an_integer_column_label_is_refused_with_the_rename(fields: dict[str, Any]) -> None:
+    """A frame built as ``pd.DataFrame(array)`` has integer labels (X147-F5)."""
+    with pytest.raises(DataError, match="not strings.*astype\\(str\\)"):
+        PointTreatment(outcome="Y", **fields)
+
+
 def test_the_study_cannot_be_pointed_at_a_design_it_did_not_prepare() -> None:
     """Freezing the design is not enough while the study can be handed a different one.
 

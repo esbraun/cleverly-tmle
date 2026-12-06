@@ -26,7 +26,7 @@ from ._typing import Family, FloatArray
 from ._warnings import records_fit
 from .bases import Constant, Modifiers, Sieve
 from .data import CausalData
-from .data.causal_data import _vector_components
+from .data.causal_data import _label_list, _require_string_labels, _vector_components
 from .data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -743,8 +743,27 @@ class PointTreatment:
                 "beside weights, and this design declares no treatment_probabilities. Drop "
                 "mechanism_law=, or declare the probabilities."
             )
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
-        object.__setattr__(self, "strata", tuple(self.strata))
+        # A bare string names one column in every role that takes several, as
+        # ``phase_one=`` and ``continuous_treatment=`` already read it; ``tuple("W1")``
+        # would split it into characters.
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
+        object.__setattr__(self, "strata", tuple(_label_list(self.strata)))
+        _require_string_labels(
+            [
+                self.outcome,
+                *_label_list(self.treatment),
+                *self.adjustment,
+                *self.strata,
+                *_label_list(self.treatment_adjustment),
+                *_label_list(self.continuous_treatment),
+                self.missingness,
+                self.intermediate,
+                self.weights,
+                self.cluster,
+                self.treatment_missingness,
+            ],
+            "PointTreatment names",
+        )
         object.__setattr__(self, "dose_atoms", _point_atoms(self.dose_atoms))
         continuous = self.continuous_treatment
         object.__setattr__(
