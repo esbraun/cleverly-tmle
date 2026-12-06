@@ -133,7 +133,9 @@ That is a unit observed at the node that followed the plan through the node befo
 the share of them whose node factor is below the lower `g_bounds` limit: the probability of the
 plan's own arm, or of staying uncensored after it, whichever share is larger. Neither factor is
 divided out of the cumulative product, so an exact zero is counted. A depth-driven cumulative
-below the bound does not raise it. Above 5% at any node the fit raises one `PositivityWarning`
+below the bound does not raise it.
+
+Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
 the support check for attention. On a repeated fit the share is the largest over the draws. The
 share is unweighted, it is noisy on a small at-risk set, and its threshold is the lower bound

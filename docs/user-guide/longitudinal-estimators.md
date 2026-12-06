@@ -72,7 +72,9 @@ print(result.summary())
 
 Give `pseudo_learner` a learner of a real-valued target. A transform can leave $[0, 1]$, so a
 level can leave the outcome range too. The fit then warns with `ParameterSpaceWarning`, and
-`ratio()` refuses a scale that is undefined at that level.
+`ratio()` refuses a scale that is undefined at that level. A classifier passed as
+`outcome_learner` cannot fill in for `pseudo_learner`, so without one a fit over more than one
+time point refuses before fitting.
 [The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
 states the contract and what differs from the default method. The
 [weekly orders tutorial](../examples/weekly-outcomes.ipynb) fits it beside `LTMLE` on a repeated

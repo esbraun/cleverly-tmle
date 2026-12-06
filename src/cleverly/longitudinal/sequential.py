@@ -872,14 +872,21 @@ def _skips_positivity(fit: RegimenFit, time: int) -> bool:
     """Whether node ``time`` of ``fit`` draws from a policy, a tilt or a shift.
 
     Such a node's factor is a density ratio rather than the probability of one assigned
-    arm, so the probability of the plan's arm is not defined there.
+    arm, so the probability of the plan's arm is not defined there.  A held node repeating
+    such a decision is skipped with it.
     """
     regimen = fit.regimen
-    if hasattr(regimen, "is_mtp") and regimen.is_mtp(time):
+    if fit.policy and time <= len(fit.policy) and fit.policy[time - 1] is not None:
         return True
-    if hasattr(regimen, "is_tilt") and regimen.is_tilt(time):
+    plan = getattr(regimen, "plan", None)
+    # On a held design the plan declares the baseline decision only, and every later node
+    # repeats it, so a later node is read at the decision it repeats.
+    decision = min(time, len(plan)) if plan else time
+    if hasattr(regimen, "is_mtp") and regimen.is_mtp(decision):
         return True
-    return bool(fit.policy) and fit.policy[time - 1] is not None
+    if hasattr(regimen, "is_tilt") and regimen.is_tilt(decision):
+        return True
+    return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
 
 
 def at_risk_positivity(
