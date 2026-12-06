@@ -581,6 +581,7 @@ BACKEND_ROUTES: dict[str, str] = {
     # X131: the censored PIT and the time-t risk table carry the fit's backend name.
     "CensoredPIT": "field",
     "RiskCalibration": "field",
+    "LocalCalibration": "field",
 }
 
 

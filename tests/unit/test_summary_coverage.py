@@ -93,6 +93,7 @@ REPR_CLASSES = (
     "CandidateReports",
     "CensoredPIT",
     "RiskCalibration",
+    "LocalCalibration",
 )
 
 #: Classes with a ``summary``, ``to_frame`` or ``to_dict`` that no fixture can build, and why.
@@ -186,10 +187,14 @@ def _repr_only() -> dict[str, Any]:
 
 def _calibration_readings() -> dict[str, Any]:
     """The censored PIT and the time-t risk table of a continuous-time survival fit."""
-    nuisances = _fitted("survival_continuous:single_cause").diagnostics.nuisance_models()
+    from cleverly.survival.diagnostics import local_calibration
+
+    fit = _fitted("survival_continuous:single_cause")
+    nuisances = fit.diagnostics.nuisance_models()
     return {
         "CensoredPIT": nuisances.calibration[0],
         "RiskCalibration": nuisances.risk_calibration[0],
+        "LocalCalibration": local_calibration(fit)[0],
     }
 
 

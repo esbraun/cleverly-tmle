@@ -847,6 +847,8 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
 LOCAL_LEVEL: Final[float] = 0.05
 #: Why a reading with a regressor other than the default prints no verdict.
 OTHER_REGRESSOR_TEXT: Final[str] = "the verdict is calibrated with the default regressor"
+#: Why a result with no estimator gives no local reading.
+NO_ESTIMATOR_TEXT: Final[str] = "the result holds no estimator, so its arms cannot be coded"
 #: The decile groups of the "where" table.
 WHERE_GROUPS: Final[int] = 10
 #: The seed sequence's key of the local test, so its split never shares the fit's own stream.
@@ -1007,14 +1009,20 @@ class LocalCalibration:
         return calibration(self, **kwargs)
 
 
-def _arm_codes(result: ContinuousSurvivalResult) -> np.ndarray:
-    """Each row's received arm as the fit's 0/1 code, never the raw treatment labels."""
+def _covariate_matrix(result: ContinuousSurvivalResult) -> np.ndarray | None:
+    """The split test's covariates: the received arm's 0/1 code, then the baseline columns.
+
+    The arm enters as the fit's own code (``estimator._arms``), never the raw treatment labels,
+    so string or reordered labels read the same.  A result that holds no estimator cannot code its
+    arms and gives ``None``.
+    """
     data = result.data
     estimator = result.estimator
-    if estimator is not None:
-        return np.asarray(estimator._arms(data.treatment)[1], dtype=float)
-    labels = np.asarray(data.treatment).astype(str)
-    return (labels == str(result.arms[1])).astype(float)
+    if data is None or estimator is None:
+        return None
+    codes = np.asarray(estimator._arms(data.treatment)[1], dtype=float)
+    baseline = np.asarray(data.baseline, dtype=float).reshape(int(result.n), -1)
+    return np.column_stack([codes, baseline])
 
 
 def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) -> tuple[Any, bool]:
@@ -1025,7 +1033,8 @@ def _local_seed(result: ContinuousSurvivalResult, curve: str, seed: int | None) 
     state = getattr(result.estimator, "random_state", None)
     if isinstance(state, (int, np.integer)) and not isinstance(state, bool):
         return np.random.SeedSequence([int(state), _LOCAL_SEED_KEY, index]), True
-    return np.random.SeedSequence([np.random.SeedSequence().entropy, _LOCAL_SEED_KEY, index]), False
+    fresh = int(np.random.SeedSequence().entropy)  # type: ignore[arg-type]
+    return np.random.SeedSequence([fresh, _LOCAL_SEED_KEY, index]), False
 
 
 def _where(
@@ -1104,9 +1113,9 @@ def _local_reading(
         before, through = record.survival_before_time, record.survival_through_time
     else:
         before, through = record.retention_at_time, record.retention_through_time
-    X = np.column_stack(
-        [_arm_codes(result), np.asarray(data.baseline, dtype=float).reshape(int(result.n), -1)]
-    )
+    X = _covariate_matrix(result)
+    if X is None:
+        return replace(withheld, reason=NO_ESTIMATOR_TEXT)
     split_seed, model_seed = sequence.spawn(2)
     template = seed_unset(template, int(model_seed.generate_state(1)[0]))
     reading = _pit.local_reading(

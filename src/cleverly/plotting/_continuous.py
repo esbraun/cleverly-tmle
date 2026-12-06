@@ -791,8 +791,10 @@ def _local_panel(axis: Any, reading: Any) -> None:
     bins = sum(1 for key in rows[0] if key.startswith("predicted_"))
     edges = np.linspace(0.0, 1.0, bins + 1)
     width = 1.0 / bins
-    groups = ((rows[-1], "Most deviating tenth", _core.PALETTE[0], 0.0),)
-    groups += ((rows[0], "Least deviating tenth", _core.PALETTE[1], width / 2),)
+    groups = (
+        (rows[-1], "Most deviating tenth", _core.PALETTE[0], 0.0),
+        (rows[0], "Least deviating tenth", _core.PALETTE[1], width / 2),
+    )
     top = width
     for row, label, colour, offset in groups:
         masses = np.asarray([row[f"predicted_{k + 1}"] for k in range(bins)], dtype=float)

@@ -1,0 +1,534 @@
+"""The local calibration test of a continuous-time survival fit's curves (X131 Part B).
+
+The exact-law witnesses enumerate a finite law and check that each covariate stratum's bin means
+are uniform under the true curves, and that a curve equal to the law given fewer covariates keeps
+the pooled means uniform while a stratum's are not. The statistic is checked against a hand
+computation, and the split and the treatment column each have a control that fails when they are
+lost. The test's size and power are the registered study's.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import warnings
+from typing import Any
+
+import matplotlib
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+from sklearn.dummy import DummyRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor
+
+from cleverly import plotting
+from cleverly._refusal import RefusalReason
+from cleverly.exceptions import CapabilityError
+from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard, LocalCalibration, _pit
+from cleverly.survival import diagnostics as survival_diagnostics
+from cleverly.survival.diagnostics import (
+    IN_SAMPLE_TEXT,
+    LOCAL_CAVEATS,
+    NO_DATA_TEXT,
+    NO_ESTIMATOR_TEXT,
+    OTHER_REGRESSOR_TEXT,
+    default_regressor,
+    local_calibration,
+)
+from cleverly.validation import _interpretation as interpretation
+from cleverly.validation._interpretation import censored_pit_configuration
+
+B = 10
+
+# --------------------------------------------------------------------------- the finite law
+
+SUPPORT = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+CUT = 4.0
+#: P(T = t | x) for x in {0, 1}, in multiples of 0.05 (one cause), and P(C = c | x).
+EVENT = {0: np.array([0.15, 0.30, 0.15, 0.20, 0.20]), 1: np.array([0.20, 0.15, 0.25, 0.20, 0.20])}
+CENSOR = {0: np.array([0.15, 0.10, 0.20, 0.25, 0.30]), 1: np.array([0.10, 0.25, 0.10, 0.15, 0.40])}
+
+
+def _steps(mass: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    through = 1.0 - np.cumsum(mass)
+    return through + mass, through
+
+
+def _law(censor: dict[int, np.ndarray], pooled: bool) -> dict[str, np.ndarray]:
+    """Every outcome, repeated by its probability in units of 1/1600 (exact row means).
+
+    Rows read the true curves of their stratum, or with ``pooled`` the event curve of the two
+    strata mixed (the law given no covariates), a reduction of the covariates.
+    """
+    mixed = (EVENT[0] + EVENT[1]) / 2.0
+    columns: dict[str, list[float]] = {
+        key: [] for key in ("x", "time", "status", "S-", "S", "G-", "G")
+    }
+    for x in (0, 1):
+        event_before, event_through = _steps(mixed if pooled else EVENT[x])
+        censor_before, censor_through = _steps(censor[x])
+        for ti, t in enumerate(SUPPORT):
+            for ci, c in enumerate(SUPPORT):
+                count = round(EVENT[x][ti] * censor[x][ci] / 0.0025)
+                observed = min(t, c)
+                k = int(np.searchsorted(SUPPORT, min(observed, CUT)))
+                row = {
+                    "x": x,
+                    "time": observed,
+                    "status": 1 if t <= c else 0,
+                    "S-": event_before[k],
+                    "S": event_through[k],
+                    "G-": censor_before[k],
+                    "G": censor_through[k],
+                }
+                for key, value in row.items():
+                    columns[key].extend([value] * count)
+    return {key: np.asarray(value) for key, value in columns.items()}
+
+
+def _masses(law: dict[str, np.ndarray], curve: str) -> np.ndarray:
+    before, through = (law["S-"], law["S"]) if curve == "survival" else (law["G-"], law["G"])
+    return _pit.contributions(before, through, law["time"], law["status"], CUT, curve, B)
+
+
+@pytest.mark.parametrize("curve", ["survival", "censoring"])
+def test_each_stratum_s_bin_means_are_uniform_under_the_true_curves(curve: str) -> None:
+    # The censoring law differs between the strata, so only the pointwise claim makes each
+    # stratum's means exact; Part A's test checked the pooled means only.
+    law = _law(CENSOR, pooled=False)
+    masses = _masses(law, curve)
+    for x in (0, 1):
+        np.testing.assert_allclose(masses[law["x"] == x].mean(axis=0), 1.0 / B, atol=1e-12)
+
+
+def test_a_curve_given_fewer_covariates_is_uniform_pooled_but_not_by_stratum() -> None:
+    # Zhao et al. (2021), Theorem 1, made exact for the censored form: with censoring the same in
+    # both strata, the pooled curve's global bin means are uniform, and a stratum's are not.
+    law = _law({0: CENSOR[0], 1: CENSOR[0]}, pooled=True)
+    masses = _masses(law, "survival")
+    np.testing.assert_allclose(masses.mean(axis=0), 1.0 / B, atol=1e-12)
+    worst = np.abs(masses[law["x"] == 0].mean(axis=0) - 1.0 / B).max()
+    assert worst > 1e-2
+
+
+# --------------------------------------------------------------------------- the statistic
+
+
+class _Stub:
+    """A regressor that predicts the training mean plus the first column times a weight."""
+
+    def __init__(self, weight: float = 0.05) -> None:
+        self.weight = weight
+
+    def get_params(self, deep: bool = True) -> dict[str, Any]:
+        return {"weight": self.weight}
+
+    def set_params(self, **params: Any) -> _Stub:
+        self.weight = params.get("weight", self.weight)
+        return self
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> _Stub:
+        self.mean_ = float(np.mean(y))
+        return self
+
+    def predict(self, X: np.ndarray) -> np.ndarray:
+        return self.mean_ + self.weight * np.asarray(X)[:, 0]
+
+
+def _fixed(n: int = 300, seed: int = 4) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n, 2))
+    c = rng.dirichlet(np.ones(B), size=n)
+    return c, X
+
+
+def test_the_split_is_the_documented_one() -> None:
+    train, test = _pit.split_rows(10, 7)
+    order = np.random.default_rng(7).permutation(10)
+    np.testing.assert_array_equal(test, order[:5])
+    np.testing.assert_array_equal(train, order[5:])
+    assert sorted(np.concatenate([train, test]).tolist()) == list(range(10))
+    train, test = _pit.split_rows(11, 7)
+    assert (train.size, test.size) == (6, 5)
+
+
+def test_the_statistic_matches_a_hand_computation() -> None:
+    c, X = _fixed()
+    reading = _pit.split_test(c, X, _Stub(), 11, "survival")
+    train, test = _pit.split_rows(len(c), 11)
+    predicted = c[train].mean(axis=0)[None, :] + 0.05 * X[test, :1]
+    terms = ((c[test] - 1.0 / B) * (predicted - 1.0 / B)).sum(axis=1)
+    t = np.sqrt(test.size) * terms.mean() / terms.std(ddof=1)
+    assert reading.statistic == pytest.approx(t, rel=1e-12)
+    assert reading.p_value == pytest.approx(stats.norm.sf(t), rel=1e-12)
+    assert (reading.n_train, reading.n_test) == (train.size, test.size)
+    np.testing.assert_array_equal(reading.test_rows, test)
+    same = _pit.split_test(c, X, _Stub(), 11, "survival", _mutation="same_half")
+    assert same.statistic != pytest.approx(reading.statistic, rel=1e-6)
+
+
+def test_an_unknown_mutation_is_refused() -> None:
+    c, X = _fixed()
+    with pytest.raises(ValueError, match="unknown mutation"):
+        _pit.split_test(c, X, _Stub(), 1, "survival", _mutation="flip")  # type: ignore[arg-type]
+
+
+def test_a_constant_regression_withholds_the_test() -> None:
+    c, X = _fixed()
+    reading = _pit.split_test(
+        c, X, DummyRegressor(constant=0.1, strategy="constant"), 1, "survival"
+    )
+    assert reading.p_value is None and reading.reason == _pit.NO_DIRECTION_TEXT
+
+
+def test_too_few_rows_withhold_the_test() -> None:
+    c, X = _fixed(n=150)
+    reading = _pit.split_test(c, X, _Stub(), 1, "survival")
+    assert reading.p_value is None and reading.reason == _pit.TOO_FEW_ROWS_TEXT
+    assert reading.n_test == 0
+
+
+# --------------------------------------------------------------------------- exact-null draws
+
+
+def _null_draw(n: int, seed: int) -> dict[str, np.ndarray]:
+    """Two covariates, exponential event and censoring hazards that both depend on them."""
+    rng = np.random.default_rng(seed)
+    X = rng.normal(size=(n, 2))
+    rate = 0.6 * np.exp(0.5 * X[:, 0] - 0.4 * X[:, 1])
+    censor = 0.4 * np.exp(0.4 * X[:, 1])
+    t = rng.exponential(1 / rate)
+    c = rng.exponential(1 / censor)
+    time = np.minimum(t, c)
+    end = float(np.quantile(time, 0.9))
+    end = float(time[time <= end].max())
+    read = np.minimum(time, end)
+    return {
+        "X": X,
+        "time": time,
+        "status": (t <= c).astype(int),
+        "S": np.exp(-rate * read),
+        "G": np.exp(-censor * read),
+        "end": np.asarray(end),
+    }
+
+
+def _small() -> HistGradientBoostingRegressor:
+    return HistGradientBoostingRegressor(
+        max_iter=20, learning_rate=0.1, max_leaf_nodes=7, min_samples_leaf=20, early_stopping=False
+    )
+
+
+def test_the_split_control_rejects_and_the_shipped_path_centres() -> None:
+    # Fitting the regression on the rows it tests makes the mean term positive by overfit, so
+    # this control fails if the split is lost. The shipped path's statistics centre at zero (a
+    # code-path guard; the study's oracle cells hold the size claim).
+    shipped, mutated = [], []
+    for seed in range(20):
+        draw = _null_draw(300, seed)
+        args = (draw["S"], draw["S"], draw["time"], draw["status"], float(draw["end"]))
+        shipped.append(_pit.local_reading(*args, "survival", draw["X"], _small(), seed).statistic)
+        mutated.append(
+            _pit.local_reading(
+                *args, "survival", draw["X"], _small(), seed, _mutation="same_half"
+            ).p_value
+        )
+    assert abs(float(np.mean(shipped))) < 0.5
+    assert np.mean(np.asarray(mutated) < 0.05) > 0.5
+
+
+def _treatment_draw(n: int, seed: int) -> dict[str, np.ndarray]:
+    """An arm-by-L1 event effect with a randomized arm and censoring that ignores the arm.
+
+    The rows read the curve of the reduction ``S(t | L)``, the two arms' curves mixed. Its bin
+    means given ``L`` are exactly uniform (Zhao et al. 2021, Theorem 1, with ``g(a, l) = l``),
+    so only the arm column can show the miss.
+    """
+    rng = np.random.default_rng(seed)
+    L = rng.normal(size=(n, 1))
+    A = rng.binomial(1, 0.5, n).astype(float)
+    rates = 0.5 * np.exp(np.outer(np.array([0.0, 2.0]), L[:, 0]))
+    t = rng.exponential(1 / rates[A.astype(int), np.arange(n)])
+    censor = 0.3 * np.exp(0.3 * L[:, 0])
+    c = rng.exponential(1 / censor)
+    time = np.minimum(t, c)
+    end = float(time.max())
+    curve = 0.5 * np.exp(-rates[0] * time) + 0.5 * np.exp(-rates[1] * time)
+    return {
+        "X": np.column_stack([A, L]),
+        "time": time,
+        "status": (t <= c).astype(int),
+        "S": curve,
+        "end": np.asarray(end),
+    }
+
+
+def test_only_the_arm_column_shows_a_curve_that_ignores_the_arm() -> None:
+    with_arm, without_arm, global_ = [], [], []
+    for seed in range(16):
+        draw = _treatment_draw(1000, seed)
+        args = (draw["S"], draw["S"], draw["time"], draw["status"], float(draw["end"]))
+        regressor = _small()
+        with_arm.append(_pit.local_reading(*args, "survival", draw["X"], regressor, seed).p_value)
+        without_arm.append(
+            _pit.local_reading(*args, "survival", draw["X"][:, 1:], regressor, seed).p_value
+        )
+        global_.append(_pit.pit_reading(*args, "survival").p_value)
+    assert np.mean(np.asarray(with_arm) < 0.05) > 0.8
+    assert np.mean(np.asarray(without_arm) < 0.05) <= 0.25
+    assert np.mean(np.asarray(global_) < 0.05) <= 0.25
+
+
+def test_the_where_table_puts_the_miss_where_it_grows() -> None:
+    # The mixed curve misses each arm more as |L1| grows, so the most deviating tenth holds the
+    # large |L1| rows; a symmetric miss leaves the column's own mean near 0 there.
+    draw = _treatment_draw(1000, 3)
+    reading = _pit.local_reading(
+        draw["S"],
+        draw["S"],
+        draw["time"],
+        draw["status"],
+        float(draw["end"]),
+        "survival",
+        draw["X"],
+        _small(),
+        5,
+    )
+    table = survival_diagnostics._where(reading, draw["X"], ("arm", "L1"))
+    assert len(table) == 10
+    assert sum(row["rows"] for row in table) == reading.n_test
+    deviation = [row["deviation"] for row in table]
+    assert deviation == sorted(deviation)
+    assert table[-1]["abs_mean_L1"] > table[0]["abs_mean_L1"] + 0.5
+
+
+# --------------------------------------------------------------------------- the report
+
+
+def _frame(n: int = 600, seed: int = 3, labels: tuple[Any, Any] = (0, 1)) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=n)
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.5 * w)))
+    t = rng.exponential(1 / np.exp(-0.8 + 0.5 * w - 0.4 * a))
+    c = rng.exponential(1 / np.exp(-1.2 + 0.3 * w))
+    return pd.DataFrame(
+        {
+            "time": np.minimum(t, c),
+            "event": (t <= c).astype(int),
+            "A": np.where(a == 1, labels[1], labels[0]),
+            "W": w,
+        }
+    )
+
+
+def _fit(frame: pd.DataFrame, cross_fit: bool, random_state: int | None = 0) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return ContinuousSurvivalTMLE(
+            [1.0, 2.0],
+            cross_fit=cross_fit,
+            n_folds=5,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+            random_state=random_state,
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["W"])
+
+
+@pytest.fixture(scope="module")
+def crossfit() -> Any:
+    return _fit(_frame(), cross_fit=True)
+
+
+def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
+    survival, censoring = local_calibration(crossfit)
+    for reading, curve in ((survival, "survival"), (censoring, "censoring")):
+        assert isinstance(reading, LocalCalibration) and reading.curve == curve
+        assert reading.p_value is not None and 0.0 <= reading.p_value <= 1.0
+        assert (reading.n_train, reading.n_test) == (300, 300)
+        assert reading.seeded and reading.default_regressor
+        assert reading.covariates == ("arm", "W")
+        assert reading.caveats == LOCAL_CAVEATS
+        assert len(reading.where) == 10
+        assert reading.to_frame().shape[0] == 10
+    again = local_calibration(crossfit)
+    assert [r.statistic for r in again] == [survival.statistic, censoring.statistic]
+    other = local_calibration(crossfit, seed=99)
+    assert other[0].statistic != survival.statistic
+
+
+def _witness_frame(n: int, seed: int) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """The treatment witness as a frame with string arm labels, and its oracle draw."""
+    draw = _treatment_draw(n, seed)
+    frame = pd.DataFrame(
+        {
+            "time": draw["time"],
+            "event": draw["status"],
+            "A": np.where(draw["X"][:, 0] == 1.0, "treated", "control"),
+            "L1": draw["X"][:, 1],
+        }
+    )
+    return frame, draw
+
+
+def test_the_arm_reaches_the_reading_as_the_fit_s_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fit's record arrays are swapped for the reduction curve S(t | L) of the witness law, so
+    # only the arm column can show the miss: the shipped reading rejects, and the same reading
+    # with the arm column zeroed (no split can use it) does not. String labels code as the 0/1 fit.
+    frame, draw = _witness_frame(1000, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = ContinuousSurvivalTMLE(
+            [1.0],
+            cross_fit=True,
+            n_folds=2,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+            random_state=0,
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["L1"])
+    numeric = frame.assign(A=(frame["A"] == "treated").astype(int))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        coded = ContinuousSurvivalTMLE(
+            [1.0],
+            cross_fit=True,
+            n_folds=2,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+            random_state=0,
+        ).fit(numeric, time="time", event="event", treatment="A", baseline=["L1"])
+    labelled_x = survival_diagnostics._covariate_matrix(fit)
+    np.testing.assert_array_equal(labelled_x, survival_diagnostics._covariate_matrix(coded))
+    np.testing.assert_array_equal(labelled_x, draw["X"])
+    retention = np.exp(-0.3 * np.exp(0.3 * draw["X"][:, 1]) * draw["time"])
+    record = dataclasses.replace(
+        fit.record,
+        survival_before_time=draw["S"],
+        survival_through_time=draw["S"],
+        retention_at_time=retention,
+        retention_through_time=retention,
+        grid_end=float(draw["end"]),
+    )
+    swapped = dataclasses.replace(fit, record=record)
+    shipped = local_calibration(swapped)[0]
+    assert shipped.statistic is not None and shipped.statistic > 3.0
+    monkeypatch.setattr(
+        survival_diagnostics,
+        "_covariate_matrix",
+        lambda result: np.column_stack([np.zeros(len(frame)), draw["X"][:, 1:]]),
+    )
+    dropped = local_calibration(swapped)[0]
+    assert dropped.statistic is not None and dropped.statistic < 2.0
+
+
+def test_an_in_sample_fit_withholds_the_test() -> None:
+    for reading in local_calibration(_fit(_frame(), cross_fit=False)):
+        assert reading.p_value is None and reading.where is None and reading.passed is None
+        assert reading.reason == IN_SAMPLE_TEXT and reading.in_sample
+
+
+def test_a_result_built_by_hand_withholds_the_test(crossfit: Any) -> None:
+    for reading in local_calibration(dataclasses.replace(crossfit, data=None)):
+        assert reading.p_value is None and reading.reason == NO_DATA_TEXT
+
+
+def test_a_fit_without_a_seed_still_reads_reproducibly() -> None:
+    # The engine records the seed it resolved, so the split is reproducible from the result.
+    fit = _fit(_frame(), cross_fit=True, random_state=None)
+    first, again = local_calibration(fit)[0], local_calibration(fit)[0]
+    assert first.seeded and first.p_value is not None
+    assert first.statistic == again.statistic
+
+
+def test_a_result_without_an_estimator_withholds_the_test(crossfit: Any) -> None:
+    for reading in local_calibration(dataclasses.replace(crossfit, estimator=None)):
+        assert reading.p_value is None and reading.reason == NO_ESTIMATOR_TEXT
+
+
+def test_another_regressor_prints_its_p_value_without_a_verdict(
+    crossfit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Even when a registry row covers the fit, the verdict is calibrated with the default only.
+    monkeypatch.setattr(
+        interpretation,
+        "resolve",
+        lambda *args, **kwargs: pytest.fail("the registry is read for a user regressor"),
+    )
+    reading = local_calibration(crossfit, regressor=_small())[0]
+    assert reading.p_value is not None and reading.passed is None
+    assert reading.reason == OTHER_REGRESSOR_TEXT and not reading.default_regressor
+
+
+def test_an_empty_registry_states_no_verdict(
+    crossfit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", ())
+    assert all(reading.passed is None for reading in local_calibration(crossfit))
+
+
+def test_the_default_regressor_never_stops_early() -> None:
+    rng = np.random.default_rng(0)
+    model = default_regressor().fit(rng.normal(size=(24_000, 2)), rng.normal(size=24_000))
+    assert model.n_iter_ == 100
+
+
+def test_local_calibration_refuses_every_other_family_and_bad_arguments(crossfit: Any) -> None:
+    from tests.unit._capability_sweep_support import (
+        fit_binary,
+        fit_continuous_longitudinal,
+        fit_ltmle,
+    )
+
+    for fit in (fit_ltmle, fit_continuous_longitudinal):
+        with pytest.raises(CapabilityError) as caught:
+            local_calibration(fit())
+        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
+        assert "X131" in str(caught.value)
+    for call in (
+        lambda: local_calibration(fit_binary()),
+        lambda: local_calibration(crossfit, regressor=object()),
+        lambda: local_calibration(crossfit, seed=1.5),
+    ):
+        with pytest.raises(CapabilityError) as caught:
+            call()
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+
+
+def test_the_configuration_records_the_local_kind(crossfit: Any) -> None:
+    fit = censored_pit_configuration(crossfit, "survival", local=True)
+    assert fit.estimand_kind == interpretation.CENSORED_PIT_LOCAL_KIND
+    assert fit.inference == interpretation.CENSORED_PIT_LOCAL_INSTRUMENT
+    assert interpretation._plain_inference(fit.inference) == "a local censored PIT reading"
+
+
+# --------------------------------------------------------------------------- the picture
+
+
+def test_the_plot_draws_one_panel_per_reading(crossfit: Any) -> None:
+    readings = local_calibration(crossfit)
+    fig = plotting.calibration(readings)
+    assert len([ax for ax in fig.axes if ax.get_title(loc="left")]) == 2
+    bars = [p for ax in fig.axes for p in ax.patches if p.get_gid() == "cleverly-local-bin"]
+    assert len(bars) == 2 * 2 * B
+    plt.close(fig)
+    fig = readings[0].plot()
+    assert len([ax for ax in fig.axes if ax.get_title(loc="left")]) == 1
+    plt.close(fig)
+
+
+def test_the_plot_refuses_what_a_reading_does_not_hold(crossfit: Any) -> None:
+    readings = local_calibration(crossfit)
+    _, ax = plt.subplots()
+    for kwargs in ({"regimen": "1"}, {"horizon": 0}, {"cause": "1"}):
+        with pytest.raises(CapabilityError) as caught:
+            plotting.calibration(readings[0], **kwargs)
+        assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    with pytest.raises(CapabilityError):
+        plotting.calibration(readings, ax=ax)
+    withheld = local_calibration(_fit(_frame(), cross_fit=False))[0]
+    with pytest.raises(CapabilityError, match="no table to draw"):
+        plotting.calibration(withheld)
+    plt.close("all")
