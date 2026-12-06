@@ -518,8 +518,19 @@ def calibration(
     refuse_blip_projection(source, "calibration")
     if hasattr(source, "bins") and hasattr(source, "slope") and hasattr(source, "intercept"):
         return _curve(source, title or None, ax)
-    from ..survival.diagnostics import CensoredPIT, ContinuousSurvivalNuisances
+    from ..survival.diagnostics import CensoredPIT, ContinuousSurvivalNuisances, LocalCalibration
     from ..survival.result import ContinuousSurvivalResult
+
+    if isinstance(source, LocalCalibration) or (
+        isinstance(source, tuple)
+        and source
+        and all(isinstance(item, LocalCalibration) for item in source)
+    ):
+        from ._continuous import local_calibration_figure
+
+        return local_calibration_figure(
+            source, regimen=regimen, horizon=horizon, cause=cause, title=title or None, ax=ax
+        )
 
     if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances, CensoredPIT)):
         from ._continuous import survival_calibration

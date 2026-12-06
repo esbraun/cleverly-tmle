@@ -774,3 +774,114 @@ def _risk_figure(
     heading = title or "Predicted against observed risk"
     _finish(fig, axes, heading, subtitle, found, owned=ax is None)
     return fig
+
+
+def _local_words(reading: Any) -> str:
+    """A local reading's statistic and verdict, or why its test is withheld."""
+    name = _CURVE_WORDS[reading.curve]
+    if reading.p_value is None:
+        return f"{name}: test withheld ({reading.reason})"
+    verdict = {None: "no verdict", True: "not rejected", False: "rejected at 5%"}[reading.passed]
+    return f"{name}: t = {reading.statistic:.3g}, p = {reading.p_value:.3g} ({verdict})"
+
+
+def _local_panel(axis: Any, reading: Any) -> None:
+    """The predicted bin masses of the most and least deviating held-out rows."""
+    rows = reading.where
+    bins = sum(1 for key in rows[0] if key.startswith("predicted_"))
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    width = 1.0 / bins
+    groups = ((rows[-1], "Most deviating tenth", _core.PALETTE[0], 0.0),)
+    groups += ((rows[0], "Least deviating tenth", _core.PALETTE[1], width / 2),)
+    top = width
+    for row, label, colour, offset in groups:
+        masses = np.asarray([row[f"predicted_{k + 1}"] for k in range(bins)], dtype=float)
+        top = max(top, float(masses.max()))
+        bars = axis.bar(
+            edges[:-1] + offset,
+            masses,
+            width=width / 2,
+            align="edge",
+            color=colour,
+            edgecolor=_core.FACE,
+            linewidth=0.8,
+            zorder=2,
+        )
+        for bar in bars:
+            bar.set_gid("cleverly-local-bin")
+        bars.patches[0].set_label(label)
+    _core.reference_line(axis, width, label="Uniform (calibrated curve)")
+    axis.set_xlim(0.0, 1.0)
+    axis.set_ylim(0.0, top * 1.3)
+    axis.set_xlabel("Fitted curve at the row's time (PIT)")
+    axis.set_ylabel("Predicted mean mass per row")
+    axis.set_title(
+        _CURVE_WORDS[reading.curve],
+        loc="left",
+        fontsize=_core.LABEL_SIZE,
+        color=_core.INK,
+        pad=4.0,
+    )
+    _core.style_axes(axis, grid="y")
+
+
+def local_calibration_figure(
+    source: Any,
+    *,
+    regimen: str | None,
+    horizon: int | None,
+    cause: str | None,
+    title: str | None,
+    ax: Any,
+) -> Figure:
+    """The local calibration panels: one :class:`~cleverly.survival.LocalCalibration` or both.
+
+    Each panel draws the regressions' predicted bin masses for the tenth of held-out rows they
+    predict furthest from uniform and the tenth they predict nearest, against the uniform
+    line. Descriptive: no interval is drawn.
+    """
+    from ._diagnostics import _finish
+
+    if regimen is not None or horizon is not None or cause is not None:
+        raise _invalid(
+            "a local calibration reading has no regimens, target times or causes; drop "
+            "regimen=, horizon= and cause="
+        )
+    readings = tuple(source) if isinstance(source, tuple) else (source,)
+    for reading in readings:
+        if not reading.where:
+            raise _invalid(
+                f"{reading.reason}, so the {reading.curve} curve's local calibration has no "
+                "table to draw"
+            )
+    count = len(readings)
+    if ax is not None and count > 1:
+        raise _invalid(
+            "ax= takes one panel, but the pair of readings draws one per curve; pass one "
+            "LocalCalibration"
+        )
+    if count == 1:
+        fig, axis = _core.figure_for(ax, figsize=(5.6, 4.6))
+        axes = [axis]
+    else:
+        fig, axes = _core.new_figure(1, ncols=count, figsize=(10.0, 4.8))
+    for axis, reading in zip(axes, readings, strict=True):
+        _local_panel(axis, reading)
+    subtitle = "; ".join(_local_words(reading) for reading in readings)
+    found = [
+        "Each bin's mass of the censored PIT is regressed on the received arm and the baseline "
+        "covariates on half of the rows; the bars are the regressions' mean predictions over "
+        "the tenth of the other half's rows they predict furthest from uniform, and over the "
+        "tenth they predict nearest. Under a curve calibrated given the covariates every "
+        "prediction is near the uniform line. Descriptive: no interval is drawn.",
+    ]
+    for reading in readings:
+        name = _CURVE_WORDS[reading.curve]
+        if reading.reason is not None:
+            found.append(f"{name}: {reading.reason}")
+        if reading.scope_sentence is not None:
+            found.append(f"{name}: {reading.scope_sentence}")
+    found.extend(readings[0].caveats)
+    heading = title or "Local calibration of the fitted curves"
+    _finish(fig, axes, heading, subtitle, found, owned=ax is None)
+    return fig
