@@ -112,3 +112,20 @@ class TestSuperLearnerLabels:
             SuperLearner(library=_library(), task="classification", n_folds=3, random_state=1).fit(
                 x, y
             )
+
+
+def test_a_refit_on_zero_one_clears_the_original_labels() -> None:
+    x, share = _law()
+    model = SuperLearner(library=_library(), task="classification", n_folds=3, random_state=1)
+    model.fit(x, _labels(share, 1.0, 2.0))
+    model.fit(x, _labels(share, 0.0, 1.0))
+    np.testing.assert_array_equal(model.classes_, [0.0, 1.0])
+    assert not hasattr(model, "binary_classes_")
+
+
+def test_a_wanted_class_the_learner_never_saw_reads_zero() -> None:
+    x, share = _law()
+    model = LogisticRegression().fit(x, _labels(share, 1.0, 2.0))
+    probabilities = predict_probabilities(model, x, np.array([2.0, 5.0]))
+    np.testing.assert_allclose(probabilities[:, 0], model.predict_proba(x)[:, 1])
+    np.testing.assert_array_equal(probabilities[:, 1], 0.0)
