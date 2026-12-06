@@ -6326,7 +6326,9 @@ def _support_warning(report: Any) -> str | None:
             ),
         )
         unsupported = [
-            draw for draw, share in enumerate(at_risk, start=1) if np.isfinite(share) and share > 0.05
+            draw
+            for draw, share in enumerate(at_risk, start=1)
+            if np.isfinite(share) and share > 0.05
         ]
         if not breached and not unsupported:
             return None

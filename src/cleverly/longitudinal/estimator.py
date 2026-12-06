@@ -80,7 +80,7 @@ from typing import (
 )
 
 import numpy as np
-from sklearn.base import clone
+from sklearn.base import clone, is_classifier
 
 from .._assessment_cache import AssessmentCache
 from .._inference_status import (
@@ -6949,6 +6949,50 @@ class _SequentialEstimator:
         """
         return True
 
+    #: Whether a fit regresses a pseudo-outcome before the horizon at all.
+    _regresses_pseudo: ClassVar[bool] = True
+
+    def _refuse_classifier_pseudo(self, data: LongitudinalData) -> None:
+        """Refuse, before any learner, a classifier left to regress the pseudo-outcomes.
+
+        With ``pseudo_learner=None`` every node before the horizon regresses its pseudo-outcome
+        with ``outcome_learner``.  That target is a predicted probability, not a label, so a
+        classifier there (a scikit-learn classifier, or a :class:`SuperLearner` declared
+        ``task="classification"``) can only fail inside scikit-learn, naming neither argument.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Raises
+        ------
+        MethodConfigurationError
+            When the pseudo regression would fall back to a classifier ``outcome_learner``.
+        """
+        learner = self.outcome_learner
+        if (
+            not self._regresses_pseudo
+            or self.pseudo_learner is not None
+            or getattr(self, "joint_learner", None) is not None
+            or learner is None
+            or data.n_times < 2
+            or not self._fits_pseudo_regression(data)
+        ):
+            return
+        if not (
+            is_classifier(learner)
+            or (isinstance(learner, SuperLearner) and learner.task == "classification")
+        ):
+            return
+        raise MethodConfigurationError(
+            f"outcome_learner {type(learner).__name__} is a classifier, and with "
+            "pseudo_learner=None it would also regress the pseudo-outcome of every node "
+            "before the last, a predicted probability in [0, 1] rather than a 0/1 label. "
+            "Pass a regressor as pseudo_learner=, such as LinearRegression() or "
+            "SuperLearner(task='regression'), or a regression learner as outcome_learner=."
+        )
+
     def _fits_pseudo_regression(self, data: LongitudinalData) -> bool:
         """Whether a fit of ``data`` regresses a pseudo-outcome before the horizon.
 
@@ -7786,6 +7830,7 @@ class _SequentialEstimator:
             stopping=getattr(self, "stopping", "relative"),
             pseudo_learner=self.pseudo_learner is not None,
         )
+        self._refuse_classifier_pseudo(prepared)
         reference = self._reference(regimens)
         # The declared support and the declared atoms of each continuous dose, and the
         # undeclared-atom check, before any plan or learner (X40 parts (a) and (b)).
@@ -10144,9 +10189,7 @@ class _SequentialEstimator:
         for label, time, part in sorted(exceeded):
             share, known = found[(label, time, part)]
             source = "a known" if known else "an estimated"
-            what = (
-                "the plan's treatment" if part == "treatment" else "staying uncensored"
-            )
+            what = "the plan's treatment" if part == "treatment" else "staying uncensored"
             where = (
                 ""
                 if total == 1
@@ -10760,7 +10803,10 @@ class LTMLE(_SequentialEstimator):
         Learner specification for the intermediate regressions, whose outcome is a
         ``[0, 1]``-valued prediction rather than the outcome itself.  It defaults to
         ``outcome_learner``'s library read as a regression.  A hazard fit uses it only on a
-        design with covariates measured after baseline, and refuses it otherwise.
+        design with covariates measured after baseline, and refuses it otherwise. A classifier
+        ``outcome_learner`` cannot stand in: a fit with more than one node then needs an
+        explicit ``pseudo_learner``, and without one it raises
+        :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
         Learner specification for the treatment mechanism at each node, as for
         :class:`~cleverly.TMLE`.
@@ -11274,7 +11320,10 @@ class SDR(_SequentialEstimator):
     pseudo_learner : object or None
         The regression of every earlier node, on a real-valued target.  It defaults to
         ``outcome_learner``, and otherwise to a regression
-        :class:`~cleverly.learners.SuperLearner` with ``clip=None``.
+        :class:`~cleverly.learners.SuperLearner` with ``clip=None``. A classifier
+        ``outcome_learner`` cannot stand in: a fit with more than one node then needs an
+        explicit ``pseudo_learner``, and without one it raises
+        :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
         The treatment mechanism at each node, as for :class:`LTMLE`.
     censoring_learner : object or None
@@ -12784,6 +12833,8 @@ class ParametricGFormula(_Baseline):
     """
 
     _estimator: ClassVar[str] = "parametric_gformula"
+    #: Forward simulation fits no sequential pseudo-outcome regression.
+    _regresses_pseudo: ClassVar[bool] = False
     _allow_set_dose: ClassVar[bool] = True
     _simulated_rules: ClassVar[bool] = True
     #: The simulation draws the natural dose from its fitted law and reads no ratio.
