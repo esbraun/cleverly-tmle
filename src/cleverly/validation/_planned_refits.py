@@ -693,8 +693,8 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)
-            # The preflight's residual check runs on either kind, under the same gates
-            # (X172-F10): one finite value per unit, and no repeated outcome.
+            # The preflight's residual check runs on either kind, under the same gates:
+            # one finite value per unit, and no repeated outcome.
             values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
             panel = longitudinal or structural
             if values.size == data.n and not (panel and data.is_repeated):

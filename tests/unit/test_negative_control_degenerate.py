@@ -93,9 +93,7 @@ def test_an_exact_degeneracy_refuses_before_any_refit(
         "constant": np.ones(N),
     }[control]
     result = _fit(frame, cross_fit=cross_fit, learner=_Counting())
-    refusal = refute_refusal(
-        result, estimand="ate", tests=NCO, negative_control_outcome=values
-    )
+    refusal = refute_refusal(result, estimand="ate", tests=NCO, negative_control_outcome=values)
     assert refusal is not None
     assert "0 by construction" in refusal.message() or "function of" in refusal.message()
     _Counting.fits = 0

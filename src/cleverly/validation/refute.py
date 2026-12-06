@@ -1434,7 +1434,7 @@ def _refuse_negative_control_design(result: TMLEResult, request: _RefuteRequest)
 
 
 def _refuse_degenerate_control(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse a default-kind negative control that the adjustment set determines (X172-F10).
+    """Refuse a default-kind negative control that the adjustment set determines.
 
     Its adjusted contrast is 0 by construction, so the test cannot detect bias. Only exact
     degeneracy refuses: a control equal to an adjustment column, a constant, or a linear
@@ -5155,16 +5155,16 @@ _RESIDUAL_FOLDS = 2
 
 
 #: The residual share below which the adjustment set determines a default-kind negative control
-#: up to rounding (X172-F10).
+#: up to rounding.
 _DEGENERATE_CONTROL_SHARE = 1e-8
 
-#: Why a degenerate control's test has no z (X172-F10).
+#: Why a degenerate control's test has no z.
 _DEGENERATE_WITHHELD = (
     "the control fit's standard error is at rounding scale: the adjustment set determines the "
     "control, so its contrast is 0 by construction and the test cannot detect bias"
 )
 
-#: A control fit's standard error below this multiple of its scale is rounding error (X172-F10).
+#: A control fit's standard error below this multiple of its scale is rounding error.
 _ROUNDING_SE = 1e-8
 
 
@@ -5173,7 +5173,7 @@ def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> 
 
     The standard error is on the estimate's inference scale: the control's own units for a
     difference or a mean, so it is compared with the control's spread, and a unitless scale (a
-    log ratio, or a transformed estimate) otherwise (X172-F10).
+    log ratio, or a transformed estimate) otherwise.
     """
     if not np.isfinite(std_error):
         return False
@@ -7029,7 +7029,7 @@ def _refute_fit(
             # distribution, interval scale and margin its interval reads.
             test = refitted[estimand]._plugin_wald_test(no_effect_null)
             # A control that the adjustment set determines has an estimate and a standard
-            # error at rounding scale, and their ratio is noise (X172-F10).
+            # error at rounding scale, and their ratio is noise.
             degenerate = _rounding_scale_se(
                 refitted[estimand], control_se, _control_values(replacement, panel)
             )
