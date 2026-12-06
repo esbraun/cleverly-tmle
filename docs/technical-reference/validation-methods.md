@@ -4931,14 +4931,35 @@ competing-risk fit refuses the control, because the event indicators define the 
 A control fit is an auxiliary fit, so `refute()` sets its outcome bounds. A binary control takes
 no bounds. A continuous control takes its observed range on a cross-fitted fit, or on a fit that
 declares `q_bounds`. This is the usual TMLE choice (Gruber and van der Laan 2010). The report
-prints the bounds. A continuous control on a fit with a classifier outcome learner uses the
-pseudo-outcome learner of the fit.
+prints the bounds.
+
+A continuous control on a fit whose outcome learner only classifies (a classifier, a pipeline
+ending in one, or a Super Learner of classifiers) needs a regression learner. A longitudinal fit
+uses its pseudo-outcome learner, or `negative_control_learner=` when given. A point fit has no
+regressor, so the request is refused before any refit unless `negative_control_learner=` declares
+one. A classifier that accepts float labels, such as CatBoost's, fits one class per distinct
+value, so it cannot stand in. The keyword is ignored, with a warning, where no such control is
+regressed (`tests/unit/test_negative_control_learner.py`).
 
 The detail of the negative-control and future-treatment tests names the control fit's outcome
-learner and family, and says when the pseudo-outcome learner stood in. No refutation reads a
+learner and family, and says when the pseudo-outcome learner or the declared control learner
+stood in. No refutation reads a
 simultaneous band, so the future-treatment control fit builds none, and neither does any refit of
 a point fit that built one; a fit that built no band refits unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
+
+**A control the adjustment set determines.** If the control is a function of the adjustment set,
+its adjusted contrast is 0 whatever the confounding, so the test cannot detect bias: the estimate
+and its standard error are both rounding error. The default kind refuses only exact degeneracy
+before any refit: a control equal to an adjustment column, a constant control, or a linear
+residual share below `1e-8`. A control that the adjustment set explains almost entirely but whose
+small residual carries the unmeasured cause still detects the bias, so the default kind applies no
+larger floor. The control fit's Wald test then withholds `z` when its standard error is below
+`1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
+ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
+every node of a repeated outcome. `tests/unit/test_negative_control_degenerate.py` holds the
+refusals, the guard, and a control mostly in the adjustment set that must still run and detect
+the bias.
 
 `negative_control_kind="pre_treatment"` declares a control that precedes the first treatment. The
 form applies to point and longitudinal fits. `refute()` refuses the control in two cases.
