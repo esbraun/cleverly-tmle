@@ -285,3 +285,26 @@ def test_above_the_cap_the_member_uses_the_declared_form(
             t for t in reading.tests if t.name == f"cumulative[{result.record.regimes[1]}]"
         )
         assert other.reference == "redraw"
+
+
+def test_the_engine_leaves_out_the_step_at_the_last_target_time() -> None:
+    """Follow-up ends at day 16, the last target time: every unit still at risk is censored
+    there (hazard near one), and no regime's cumulative member holds that step."""
+    from cleverly.survival import ContinuousLongitudinalTMLE, CoxHazard
+    from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+
+    cox = [CoxHazard("main")]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = ContinuousLongitudinalTMLE(
+            [8.0, 16.0],
+            regimes={"always": 1, "never": 0},
+            reference="never",
+            cross_fit=False,
+            hazard_library=cox,
+            visit_library=cox,
+            censoring_library=cox,
+            random_state=0,
+        ).fit(simulate_ct(300, 3, end=16.0), **CT_COLUMNS)
+    for runs in result.record.step_runs:
+        assert runs.max_hazard < 0.5

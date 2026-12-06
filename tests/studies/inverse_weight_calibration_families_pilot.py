@@ -754,7 +754,7 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                 "level": float(np.mean(levels)) if levels else None,
             }
             # The mean size under the exact null, against the tail gate's bounds at the mean
-            # level (about 400 regimes of 30,000 draws: its Monte Carlo error is far inside).
+            # level (about 600 regimes of 30,000 draws: its Monte Carlo error is far inside).
             ratios_to_level = [t / lv for t, lv in zip(tails, levels, strict=True)]
             entry["size_ratio"] = _spread(ratios_to_level)
             entry["share_above"] = (
@@ -772,6 +772,22 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
             )
             ratios = [r[f"{form}_q"] / r["exact_q"] for r in regimes if r.get(f"{form}_q")]
             recorded[f"cl-ref {form} quantile ratio"] = _spread(ratios)
+        for form in ("endpoint", "chi_square"):
+            labels = sorted({k for p in cl for k in p["regimes"]})
+            recorded[f"cl-ref {form} share above by regime"] = {
+                label: float(
+                    np.mean(
+                        [
+                            p["regimes"][label][f"{form}_tail"]
+                            > HIGH * p["regimes"][label]["level"]
+                            for p in cl
+                            if p["regimes"].get(label, {}).get(f"{form}_tail") is not None
+                        ]
+                        or [math.nan]
+                    )
+                )
+                for label in labels
+            }
         recorded["cl-ref endpoint null mean ratio"] = _spread(
             [r["endpoint_mean"] / r["exact_mean"] for r in regimes if r.get("exact_mean")]
         )

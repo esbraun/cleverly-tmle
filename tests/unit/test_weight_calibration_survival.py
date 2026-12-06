@@ -282,3 +282,41 @@ def test_above_the_cap_the_member_uses_the_declared_form(
     missing = cumulative.p_value is None or np.isnan(cumulative.p_value)
     assert missing == (reference is None)
     assert any(n.startswith(getattr(ws, note)) for n in reading.cannot_show)
+
+
+def _administrative(end: float) -> Any:
+    """The sweep's survival data with follow-up ended at ``end``: every unit still at risk
+    there is censored at ``end``, so the censoring hazard at ``end`` is near one."""
+    from tests.unit._capability_sweep_support import _continuous_frame
+
+    frame = _continuous_frame()
+    past = frame["time"] > end
+    frame.loc[past, "time"] = end
+    frame.loc[past, "event"] = 0
+    return frame
+
+
+def _fit(frame: Any, horizons: tuple[float, ...], restricted: tuple[float, ...] = ()) -> Any:
+    from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
+
+    return ContinuousSurvivalTMLE(
+        list(horizons),
+        restricted_horizons=restricted,
+        cross_fit=False,
+        hazard_library=[CoxHazard("main")],
+        censoring_library=[CoxHazard("main")],
+        random_state=0,
+    ).fit(frame, time="time", event="event", treatment="A", baseline=["W"])
+
+
+def test_the_engine_leaves_out_the_step_at_the_last_target_time() -> None:
+    """Follow-up ends at the last target time 1: the step there (hazard near one) carries no
+    member step. With a restricted horizon at 1.5 and follow-up ended there, the steps run
+    past the last risk target to 1.5 (more steps than the fit without it) and leave out 1.5."""
+    steps = _fit(_administrative(1.0), (0.5, 1.0)).record.censoring_steps
+    assert steps.max_hazard < 0.5
+    frame = _administrative(1.5)
+    restricted = _fit(frame, (0.5, 1.0), (1.5,)).record.censoring_steps
+    plain = _fit(frame, (0.5, 1.0)).record.censoring_steps
+    assert restricted.max_hazard < 0.5
+    assert restricted.pairs > plain.pairs

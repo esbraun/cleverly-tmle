@@ -155,10 +155,14 @@ def test_the_summary_decides_from_planted_records() -> None:
 
 
 def _band(
-    rng: np.random.Generator, joint: float, censoring: float, confounding: float = 0.0
+    rng: np.random.Generator,
+    joint: float,
+    censoring: float,
+    confounding: float = 0.0,
+    hit_p: float = 0.0005,
 ) -> dict:
-    """One planted band key: each kind's family-wise finding at its given rate at 0.05/30,
-    and the p-values behind it."""
+    """One planted band key: each kind's family-wise finding at its given rate, and the
+    p-values behind it (``hit_p`` on one row of a kind that finds)."""
     rows = []
     found = {}
     for kind, k, rate in (("confounding", 3, confounding), ("joint", 9, joint),
@@ -167,7 +171,7 @@ def _band(
         found[kind] = hit
         ps = [0.5] * k
         if hit:
-            ps[0] = 0.0005
+            ps[0] = hit_p
         rows += [{"diagnostic": kind, "p": p, "banded": True, "exposure": "A",
                   "history": "", "covariate": f"x{i}"} for i, p in enumerate(ps)]  # fmt: skip
     return {
@@ -202,10 +206,11 @@ def test_a_kind_that_fails_on_one_law_falls_back() -> None:
 
 
 def test_the_shipped_family_stop_gate_reads_the_confounding_rows_alone() -> None:
-    """Both kinds fall back, so three confounding rows ship at 0.05/3; their finding at the
-    planted p-value 0.0005 in 15% of keys (three times 0.05) stops the study."""
+    """Both kinds fall back, so three confounding rows ship at 0.05/3. A planted p-value of
+    0.01 lies below 0.05/3 but not below 0.05/30, so the gate reads the shipped level: in 15%
+    of keys (three times 0.05) it stops the study."""
     rng = np.random.default_rng(4)
-    rows = [_record("band-censor", _band(rng, 0.2, 0.3, 0.15)) for _ in range(10_000)]
+    rows = [_record("band-censor", _band(rng, 0.2, 0.3, 0.15, hit_p=0.01)) for _ in range(10_000)]
     out = pilot.summarize(pd.DataFrame(rows))
     assert out["decisions"]["band form, joint rows"] == "descriptive"
     assert out["decisions"]["band form, censoring rows"] == "descriptive"
@@ -244,3 +249,16 @@ def test_the_cl_decision_reads_each_form_s_size_under_the_exact_null(
     out = pilot.summarize(pd.DataFrame([_record("cl-ref", _cl(tail, chi_tail))]))
     assert out["decisions"]["longitudinal above the cap"] == decision
     assert out["stop"] == []
+
+
+def test_one_regime_in_five_above_one_and_a_half_times_its_level_fails_the_cl_gate() -> None:
+    """The mean size passes, but 20% of the regimes run at 1.9 times their level."""
+    regimes = [_cl(0.002, 0.002)["regimes"]["0"] for _ in range(8)]
+    regimes += [_cl(0.006, 0.006)["regimes"]["0"] for _ in range(2)]
+    payload = {"family": 16, "regimes": {str(i): r for i, r in enumerate(regimes)},
+               "seconds_fit": 1.0}  # fmt: skip
+    out = pilot.summarize(pd.DataFrame([_record("cl-ref", payload)]))
+    gate = out["gates"]["cl-ref endpoint size under the exact null"]
+    assert 0.4 * 0.003125 <= gate["tail"] <= 1.5 * 0.003125
+    assert gate["share_above"] == pytest.approx(0.2)
+    assert out["decisions"]["longitudinal above the cap"] == "no_p_value"
