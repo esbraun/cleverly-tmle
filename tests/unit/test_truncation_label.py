@@ -516,6 +516,31 @@ class TestNuisanceFloor:
                     # The frame leaves the label of a supported row empty.
                     assert isinstance(label, float) and np.isnan(label), reason
 
+    def test_drtmle_and_a_missing_treatment_read_the_floor(self) -> None:
+        from cleverly.estimators import DRTMLE
+
+        frame = _missing_frame()
+        settings = {"outcome_learner": _glm(), "treatment_learner": _glm()}
+        settings["missingness_learner"] = _glm()
+        settings["reduced_outcome_learner"] = LinearRegression()
+        settings["reduced_mechanism_residual_learner"] = LinearRegression()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fits = {
+                floor: DRTMLE(**settings, nuisance_bound=floor, estimands=("ate",), cross_fit=False)
+                .fit(frame, outcome="Y", treatment="A", delta="D")
+                .single()
+                for floor in (0.01, 0.3)
+            }
+        assert {e.support.label for e in fits[0.01].estimates.values()} == {"supported"}
+        assert set(_floored(fits[0.3])) == {1}
+        # A missing treatment adds its own mechanism to the sentence.
+        frame["DA"] = 1
+        frame.loc[frame.index[::17], ["A", "DA"]] = [np.nan, 0]
+        fit_kwargs = {"fit_kwargs": {"treatment_delta": "DA"}}
+        reason = _missing_fit(0.3, frame=frame, **fit_kwargs).estimates["ate"].support.reason
+        assert "treatment missingness mechanism are bounded below" in reason
+
     def test_the_deliberate_mutation_drops_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_support, "nuisance_floor_reason", lambda *args, **kwargs: None)
         result = _missing_fit(0.3)

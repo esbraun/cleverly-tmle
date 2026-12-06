@@ -3223,7 +3223,7 @@ def is_nuisance_floor_condition(condition: Refusal) -> bool:
         ``True`` for the floor condition.
     """
     text = condition.condition
-    return text.startswith(NUISANCE_FLOOR_OPENING) and "nuisance_bound=" in text
+    return text.startswith(NUISANCE_FLOOR_OPENING) and " bounded below at nuisance_bound=" in text
 
 
 def _with_nuisance_floor(classification: Classification, reason: str | None) -> Classification:
