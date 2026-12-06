@@ -14,6 +14,16 @@ curve and censoring independent of the event times given the covariates, every b
 The test merges the low bins until each group holds :data:`MERGE_EVENTS` observed occurrences
 and compares the group masses with their widths by a Wald statistic whose covariance is centred
 at the null. The module reads arrays only, so a study can pass the true curves.
+
+On a fit whose hazards read a history that changes over follow-up (the ``longitudinal`` and
+``continuous_longitudinal`` families, X131 Part C), each unit's interval is read off the product
+of its fitted hazards along its own observed path (:func:`path_intervals`): with
+:math:`\\mu_s = -\\log(1 - \\lambda_s)`, a unit-rate Poisson clock coupled to the data fires in
+:math:`(M_{s-1}, M_s]` exactly when the unit's clock fires at step :math:`s`, so the interval of
+the path product has the expected bin masses of the true law whatever filtration the hazards
+condition on. A recurrent clock gives one interval per gap, and :func:`pit_reading` sums a
+unit's rows (``groups=``) before the covariance. :func:`step_test` is the per-step split test of
+the step residuals against the history.
 """
 
 from __future__ import annotations
@@ -38,11 +48,16 @@ __all__ = [
     "local_reading",
     "merge_groups",
     "null_wald",
+    "path_intervals",
     "pit_reading",
     "risk_table",
     "split_rows",
     "split_test",
+    "step_test",
 ]
+
+#: Why the per-step test is withheld when no unit-step is at risk in a half.
+NO_STEPS_TEXT: Final[str] = "no step is at risk in one half of the split"
 
 #: The bin count of :func:`~cleverly.survival.diagnostics.censored_pit` and the one count at
 #: which its verdict is calibrated.
@@ -70,7 +85,7 @@ TOO_FEW_ROWS_TEXT: Final[str] = (
 #: Why the local test is withheld when its held-out terms do not vary.
 NO_DIRECTION_TEXT: Final[str] = "the regression found no direction to test"
 
-Curve = Literal["survival", "censoring"]
+Curve = Literal["survival", "censoring", "visit"]
 #: The deliberate errors :func:`split_test` can make, for the mutation controls of the tests
 #: and the study: ``"same_half"`` fits the regression on the rows it then tests, and
 #: ``"permute_x"`` permutes the rows of the covariates before the split.
@@ -209,14 +224,22 @@ def merge_groups(event_bins: IntArray, bins: int, m: int) -> tuple[tuple[int, in
     return tuple(groups)
 
 
-def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int, float | None]:
+def null_wald(
+    contributions: FloatArray,
+    widths: FloatArray,
+    groups: IntArray | None = None,
+    weights: FloatArray | None = None,
+) -> tuple[float, int, float | None]:
     """The Wald statistic of the group masses against their widths, centred at the null.
 
     With :math:`z_i = c_i - w` over the first ``G - 1`` groups (the masses sum to one),
     :math:`\\hat\\Sigma_0 = n^{-1}\\sum_i z_i z_i^\\top` and :math:`d = \\bar z`, the statistic
     is :math:`n\\, d^\\top \\hat\\Sigma_0^{+} d` on :math:`r = \\mathrm{rank}\\,\\hat\\Sigma_0`
     degrees of freedom. The pseudo-inverse keeps the eigenvalues above
-    :data:`EIGEN_TOLERANCE` times the largest.
+    :data:`EIGEN_TOLERANCE` times the largest. With ``groups``, :math:`z_i` is the sum of
+    :math:`c_r - w` over the rows ``r`` of unit ``i`` and :math:`n` counts units; with
+    ``weights`` (one per row, constant within a unit), each row's :math:`c_r - w` is
+    multiplied by its weight first.
 
     Parameters
     ----------
@@ -224,6 +247,10 @@ def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int
         ``(n, G)`` each row's mass in each group.
     widths : ndarray
         ``(G,)`` each group's width.
+    groups : ndarray or None, default=None
+        ``(n,)`` each row's unit (or cluster): the rows of one unit are summed.
+    weights : ndarray or None, default=None
+        ``(n,)`` each row's observation weight.
 
     Returns
     -------
@@ -232,8 +259,15 @@ def null_wald(contributions: FloatArray, widths: FloatArray) -> tuple[float, int
         freedom).
     """
     contributions = np.asarray(contributions, dtype=float)
-    n = contributions.shape[0]
     z = contributions[:, :-1] - np.asarray(widths, dtype=float)[None, :-1]
+    if weights is not None:
+        z = z * np.asarray(weights, dtype=float)[:, None]
+    if groups is not None:
+        _, unit = np.unique(np.asarray(groups), return_inverse=True)
+        summed = np.zeros((int(unit.max()) + 1 if unit.size else 0, z.shape[1]))
+        np.add.at(summed, unit, z)
+        z = summed
+    n = z.shape[0]
     d = z.mean(axis=0)
     sigma = z.T @ z / n
     values, vectors = np.linalg.eigh(sigma)
@@ -334,6 +368,8 @@ def pit_reading(
     bins: int = DEFAULT_BINS,
     m: int = MERGE_EVENTS,
     *,
+    groups: IntArray | None = None,
+    weights: FloatArray | None = None,
     _mutation: Mutation | None = None,
 ) -> PITReading:
     """Run the censored PIT of one curve on each row's values.
@@ -357,6 +393,13 @@ def pit_reading(
         The number of equal bins of :math:`[0, 1]`.
     m : int, default=MERGE_EVENTS
         The occurrences a merged group needs.
+    groups : ndarray or None, default=None
+        ``(n,)`` each row's unit or cluster, when a unit gives several rows (the gaps of a
+        recurrent clock) or units are clustered: the Wald covariance reads the unit sums
+        (:func:`null_wald`). ``n`` on the reading still counts rows.
+    weights : ndarray or None, default=None
+        ``(n,)`` each row's observation weight, constant within a unit: the masses are
+        weighted means and the Wald test reads the weighted deviations.
     _mutation : str or None
         Private: a deliberate error (:data:`Mutation`) for a mutation control.
 
@@ -368,25 +411,30 @@ def pit_reading(
     lo, hi, observed = _intervals(before, through, time, status, grid_end, curve, _mutation)
     contributions = interval_bins(lo, hi, bins)
     event_bins = _bin_of(lo[observed], bins)
-    groups = merge_groups(event_bins, bins, m)
+    bands = merge_groups(event_bins, bins, m)
     statistic: float | None = None
     df: int | None = None
     p_value: float | None = None
     reason: str | None = None
-    if len(groups) < 2:
+    if len(bands) < 2:
         reason = TOO_FEW_TEXT
     else:
-        merged = np.stack([contributions[:, a:b].sum(axis=1) for a, b in groups], axis=1)
-        widths = np.array([(b - a) / bins for a, b in groups])
-        statistic, df, p_value = null_wald(merged, widths)
+        merged = np.stack([contributions[:, a:b].sum(axis=1) for a, b in bands], axis=1)
+        widths = np.array([(b - a) / bins for a, b in bands])
+        statistic, df, p_value = null_wald(merged, widths, groups, weights)
         if p_value is None:
             statistic = df = None
             reason = DEGENERATE_TEXT
+    masses = (
+        contributions.mean(axis=0)
+        if weights is None
+        else np.average(contributions, axis=0, weights=np.asarray(weights, dtype=float))
+    )
     return PITReading(
         curve=curve,
-        masses=contributions.mean(axis=0),
+        masses=masses,
         events_per_bin=np.bincount(event_bins, minlength=bins),
-        groups=groups,
+        groups=bands,
         observed=int(observed.sum()),
         n=int(lo.size),
         statistic=statistic,
@@ -715,3 +763,162 @@ def local_reading(
     """
     masses = contributions(before, through, time, status, grid_end, curve, DEFAULT_BINS)
     return split_test(masses, X, regressor, seed, curve, _mutation=_mutation)
+
+
+def path_intervals(
+    hazards: FloatArray, at_risk: np.ndarray, last: IntArray, fired: np.ndarray
+) -> tuple[FloatArray, FloatArray, IntArray]:
+    r"""Each clock's interval ends from the product of its hazards along its own path.
+
+    Row ``i`` is one clock (a unit's, or one gap of a recurrent clock) observed on ordered
+    steps. Its interval is read off :math:`P_i(s) = \prod_{r \le s,\ r \text{ at risk}}
+    (1 - \lambda_{ir})`: a clock that fired at step :math:`s` spreads its mass over
+    :math:`[P_i(s), P_i(s - 1)]`, and a clock stopped without firing over :math:`[0, P_i(s)]`,
+    with :math:`s` the last step whose hazard the clock survived (the caller decides whether
+    a stop at a step counts that step's jump). With :math:`\mu = -\log(1 - \lambda)` this is
+    Czado, Gneiting and Held's randomized PIT of the time-rescaled clock in expectation, and its
+    bins have expected mass equal to their widths given any filtration the hazards condition on
+    (X131 plan, Part C, section 2.1).
+
+    Parameters
+    ----------
+    hazards : ndarray
+        ``(n, S)`` each clock's discrete hazard at each step, read at its own history.
+    at_risk : ndarray
+        ``(n, S)`` bool, whether the clock is at risk at each step; a step not at risk adds no
+        factor.
+    last : ndarray
+        ``(n,)`` the last step the clock reached: the step it fired at, or the last step whose
+        jump it survived; ``-1`` for a clock stopped before its first step.
+    fired : ndarray
+        ``(n,)`` bool, whether the clock fired at ``last``.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``before`` (:math:`P_i(s - 1)` for a fired clock, :math:`P_i(s)` otherwise),
+        ``through`` (:math:`P_i(s)`) and ``status`` (``1`` fired, ``0`` stopped), ready for
+        :func:`pit_reading` and :func:`contributions` in the ``"survival"`` orientation.
+    """
+    hazards = np.asarray(hazards, dtype=float)
+    last = np.asarray(last, dtype=int)
+    fired = np.asarray(fired, dtype=bool)
+    n, steps = hazards.shape
+    if np.any(fired & (last < 0)):
+        raise ValueError("a clock cannot fire before its first step")
+    upto = np.arange(steps)[None, :] <= last[:, None]
+    factor = np.where(np.asarray(at_risk, dtype=bool) & upto, 1.0 - hazards, 1.0)
+    through = np.prod(factor, axis=1)
+    own = np.ones(n)
+    rows = np.flatnonzero(fired)
+    own[rows] = factor[rows, last[rows]]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        before_fired = np.prod(
+            np.where(np.arange(steps)[None, :] < last[:, None], factor, 1.0), axis=1
+        )
+    before = np.where(fired, before_fired, through)
+    return before, through, fired.astype(int)
+
+
+def step_test(
+    residual: FloatArray,
+    X: FloatArray,
+    unit: IntArray,
+    regressor: Any,
+    seed: Any,
+    curve: Curve,
+    *,
+    weights: FloatArray | None = None,
+    _mutation: LocalMutation | None = None,
+) -> SplitReading:
+    r"""The per-step split test of the step residuals against the history.
+
+    Each row is one unit-step at risk, with its residual :math:`e = dN - \hat\lambda` (or a
+    segment's martingale residual) and its history ``X``. The units (or clusters) are split by
+    :func:`split_rows`; on the training half's rows ``e`` is regressed on ``X`` with a clone of
+    ``regressor``; on the held-out half each unit's term is
+    :math:`f_i = \omega_i \sum_s e_{is} \hat h(X_{is})`, and :math:`t = \sqrt{m}\, \bar f /
+    s_f`, :math:`p = 1 - \Phi(t)`. Under calibrated hazards each :math:`e_{is}` has mean zero
+    given the history at its step, so the :math:`f_i` have mean zero given the training half and
+    the test is the one of :func:`split_test` (Kim and Ramdas 2024, Lemma 2.1).
+
+    Parameters
+    ----------
+    residual : ndarray
+        ``(r,)`` each unit-step's residual.
+    X : ndarray
+        ``(r, p)`` each unit-step's history, with the step index among its columns.
+    unit : ndarray
+        ``(r,)`` each row's unit, or its cluster when units are clustered.
+    regressor : estimator
+        A scikit-learn regressor, cloned once.
+    seed : int or numpy.random.SeedSequence
+        The split's seed.
+    curve : {"survival", "censoring", "visit"}
+        The clock, recorded on the reading.
+    weights : ndarray or None, default=None
+        ``(r,)`` each row's observation weight, constant within a unit.
+    _mutation : str or None
+        Private: a deliberate error (:data:`LocalMutation`) for a mutation control.
+
+    Returns
+    -------
+    SplitReading
+        The statistic and its p-value; ``test_rows`` are the held-out rows, ``predicted`` and
+        ``observed`` their :math:`\hat h` and residual as one column each.
+    """
+    from sklearn.base import clone
+
+    if _mutation is not None and _mutation not in _LOCAL_MUTATIONS:
+        raise ValueError(f"unknown mutation {_mutation!r}")
+    e = np.asarray(residual, dtype=float)
+    X = np.asarray(X, dtype=float)
+    labels, index = np.unique(np.asarray(unit), return_inverse=True)
+    n = labels.size
+    empty = np.zeros((0, 1))
+    if n < LOCAL_MIN_ROWS:
+        return SplitReading(
+            curve, 0, 0, None, None, TOO_FEW_ROWS_TEXT, np.zeros(0, dtype=int), empty, empty
+        )
+    train_units, test_units = split_rows(n, seed)
+    if _mutation == "permute_x":
+        X = X[np.random.default_rng(seed).spawn(1)[0].permutation(e.size)]
+    if _mutation == "same_half":
+        train_units = test_units
+    in_train = np.zeros(n, dtype=bool)
+    in_train[train_units] = True
+    train = np.flatnonzero(in_train[index])
+    test = np.flatnonzero(~in_train[index]) if _mutation != "same_half" else train
+    if train.size == 0 or test.size == 0:
+        return SplitReading(
+            curve, 0, 0, None, None, NO_STEPS_TEXT, np.zeros(0, dtype=int), empty, empty
+        )
+    model = clone(regressor).fit(X[train], e[train])
+    h = np.asarray(model.predict(X[test]), dtype=float)
+    term = e[test] * h
+    if weights is not None:
+        term = term * np.asarray(weights, dtype=float)[test]
+    held = test_units if _mutation != "same_half" else train_units
+    sums = np.zeros(n)
+    np.add.at(sums, index[test], term)
+    terms = sums[held]
+    spread = float(terms.std(ddof=1)) if terms.size > 1 else 0.0
+    statistic: float | None = None
+    p_value: float | None = None
+    reason: str | None = None
+    if spread > 0.0 and np.isfinite(spread):
+        statistic = float(np.sqrt(terms.size) * terms.mean() / spread)
+        p_value = float(stats.norm.sf(statistic))
+    else:
+        reason = NO_DIRECTION_TEXT
+    return SplitReading(
+        curve=curve,
+        n_train=int(np.unique(index[train]).size),
+        n_test=int(terms.size),
+        statistic=statistic,
+        p_value=p_value,
+        reason=reason,
+        test_rows=test,
+        predicted=h[:, None],
+        observed=e[test][:, None],
+    )
