@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..estimators._point_summary import _warning_notes
 from . import Summary, SummarySection, check_detail, note, vocabulary
 from ._continuous_survival import _experimental_lines, _model, _times
 from ._estimates import estimates_table
@@ -82,6 +83,7 @@ def continuous_longitudinal_summary(result: Any, *, detail: str = "short") -> Su
                 ),
             )
         )
+    notes.extend(_warning_notes(result.fit_warnings))
     sections = []
     if detail == "full":
         lines = vocabulary.CONTINUOUS_LONGITUDINAL_TARGETING_LINES

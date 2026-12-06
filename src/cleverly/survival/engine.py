@@ -31,6 +31,7 @@ import numpy as np
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._typing import FloatArray, IntArray
+from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import (
@@ -780,6 +781,7 @@ class ContinuousSurvivalTMLE:
 
     # --------------------------------------------------------------------- fit
 
+    @records_fit
     def fit(
         self,
         data: Any,
@@ -860,6 +862,7 @@ class ContinuousSurvivalTMLE:
         )
         return container
 
+    @records_fit
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
         """Fit a :class:`~cleverly.survival.data.ContinuousSurvivalData` container.
 

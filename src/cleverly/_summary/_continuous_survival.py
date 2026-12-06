@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..estimators._point_summary import _warning_notes
 from ..survival.engine import OFF_GRID_TIMES
 from ..survival.result import BOOTSTRAP_FAILURE_SHARE
 from . import Summary, SummarySection, check_detail, note, vocabulary
@@ -164,6 +165,7 @@ def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summar
             )
         )
     notes.extend(_bootstrap_notes(result))
+    notes.extend(_warning_notes(result.fit_warnings))
     sections = []
     if detail == "full":
         lines = vocabulary.CONTINUOUS_TARGETING_LINES

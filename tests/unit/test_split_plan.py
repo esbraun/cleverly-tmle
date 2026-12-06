@@ -1686,3 +1686,19 @@ def test_the_bootstrap_refusal_belongs_to_the_declaration_that_holds_both_groups
 
     with pytest.raises(MethodConfigurationError, match="bootstrap"):
         _method(split_plan=plan, n_bootstrap=4)
+
+
+@pytest.mark.parametrize("cluster", [False, True], ids=["stratified", "stratified_grouped"])
+def test_an_unseeded_stratified_draw_leaves_the_global_generator_alone(cluster: bool) -> None:
+    """X148-F6: ``StratifiedKFold(random_state=None)`` would draw from ``np.random``."""
+    from cleverly.learners.crossfit import make_folds
+
+    n = 120
+    stratify = np.arange(n) % 2
+    groups = np.arange(n) // 4 if cluster else None
+    np.random.seed(7)
+    before = np.random.get_state()
+    make_folds(n, 5, stratify=stratify, cluster=groups, random_state=None)
+    after = np.random.get_state()
+    assert before[2] == after[2]
+    assert np.array_equal(before[1], after[1])

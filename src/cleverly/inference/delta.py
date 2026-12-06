@@ -750,7 +750,7 @@ def _scalar_value(function: Callable[[FloatArray], float], psi: FloatArray) -> f
     leave as a raw NumPy ``TypeError`` or as an estimate of ``nan`` with no word.
     """
     raw = np.asarray(function(psi), dtype=float)
-    if raw.size != 1:
+    if raw.ndim != 0 and raw.shape != (1,):
         raise ValueError(
             f"the contrast function must return one number; it returned an array of shape "
             f"{raw.shape} at the estimates {psi.tolist()}"

@@ -60,6 +60,7 @@ from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support
 from .._typing import FloatArray
+from .._warnings import FitWarning, records_fit
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError, RefusalReason
 from ..inference import ParameterEstimate
@@ -325,6 +326,8 @@ class MediationResult:
     estimator : MediationTMLE or None
         A copy of the estimator that produced the fit, which :meth:`MediationTMLE.refit` and
         the learner checks rerun.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     functional: Functional
@@ -347,12 +350,15 @@ class MediationResult:
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     interventions: tuple[Incremental, ...] = ()
     estimator: Any = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False, compare=False
     )
 
     #: The assessment family.
     assessment_family: ClassVar[str] = "mediation"
+    #: The mediation fit keeps no fold learners, so this is always ``None``.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
 
@@ -927,6 +933,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @records_fit
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 

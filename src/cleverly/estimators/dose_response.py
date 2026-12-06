@@ -30,7 +30,7 @@ from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
 from .._typing import FloatArray, IntArray
-from .._warnings import warn
+from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
     BOUND,
@@ -453,6 +453,8 @@ class DoseResponseResult:
     fitted_learners : FittedLearners or None
         Each fold's fitted nuisance learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     curve: DoseResponse
@@ -471,6 +473,7 @@ class DoseResponseResult:
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -1401,6 +1404,7 @@ class DoseResponseTMLE:
         )
 
     @keeps_learners
+    @records_fit
     def fit(
         self,
         data: Any,
