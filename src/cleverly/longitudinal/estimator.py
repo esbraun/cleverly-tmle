@@ -449,6 +449,7 @@ from .sequential import (
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
+    at_risk_positivity,
     boundary_loadings,
     constant_nodes,
     fit_mechanism,
@@ -7375,6 +7376,7 @@ class _SequentialEstimator:
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
             self._warn_on_truncation([repeat.fits for repeat in repeats])
+            self._warn_on_at_risk_positivity(repeats, bounds[0])
 
         config = LongitudinalConfig(
             family=prepared.family,
@@ -10106,6 +10108,64 @@ class _SequentialEstimator:
             "res.diagnostics.support().to_frame(), report "
             "the configured bounds, and refit the full backward recursion under "
             "substantively justified alternatives.",
+            PositivityWarning,
+            stacklevel=3,
+        )
+
+    @staticmethod
+    def _warn_on_at_risk_positivity(draws: Sequence[LongitudinalRepeat], lower: float) -> None:
+        """Warn once for each plan node where many units at risk could not follow the plan.
+
+        :meth:`_warn_on_truncation` reads the followers, who took an arm they were likely to
+        take.  This reads every unit at risk at the node (:func:`at_risk_positivity`), as
+        the point family's positivity warning reads every unit: a node where more than 5% of
+        them have a probability of the plan's treatment, or of staying uncensored, below
+        the lower bound is a node where the data hold almost no followers like them.  On a
+        repeated fit the share is the largest over the draws.
+        """
+        found: dict[tuple[str, int, str], tuple[float, bool]] = {}
+        exceeded: dict[tuple[str, int, str], set[int]] = {}
+        for index, draw in enumerate(draws, start=1):
+            for fit in draw.fits.values():
+                records = at_risk_positivity(fit, draw.mechanism, lower)
+                for record in records or ():
+                    for part, share, known in (
+                        ("treatment", record.treatment, record.treatment_known),
+                        ("censoring", record.censoring, record.censoring_known),
+                    ):
+                        key = (fit.regimen.label, record.time, part)
+                        found[key] = (max(found.get(key, (0.0, known))[0], share), known)
+                        if share > _TRUNCATION_WARN_FRACTION:
+                            exceeded.setdefault(key, set()).add(index)
+        if not exceeded:
+            return
+        total = len(draws)
+        details = []
+        for label, time, part in sorted(exceeded):
+            share, known = found[(label, time, part)]
+            source = "a known" if known else "an estimated"
+            what = (
+                "the plan's treatment" if part == "treatment" else "staying uncensored"
+            )
+            where = (
+                ""
+                if total == 1
+                else " in draw(s) "
+                + ", ".join(str(i) for i in sorted(exceeded[(label, time, part)]))
+                + f" of {total}"
+            )
+            details.append(
+                f"plan {label!r} at t={time}: {share:.1%} have {source} probability of "
+                f"{what} below {lower:g}{where}"
+            )
+        _warn(
+            "Of the units still following a plan at a node, many have almost no chance of "
+            "doing what the plan asks there: "
+            + "; ".join(details)
+            + ". The data hold almost no followers like them, so the estimate rests on the "
+            "outcome model's extrapolation for them, and its interval does not show that. "
+            "Inspect res.diagnostics.support().to_frame(), column "
+            "share_at_risk_below_bound, and consider a plan the data can support.",
             PositivityWarning,
             stacklevel=3,
         )
