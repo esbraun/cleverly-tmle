@@ -23,6 +23,11 @@ law        construction
 ``CWc``
 =========  =====================================================================================
 
+Part B (``survival-calibration-local``) adds laws whose interaction size is a field
+(:func:`interaction_law`): ``INT55`` and ``INT55c`` are ``INT`` and ``INTc`` with ``gamma``
+of their own, and ``CINT`` and ``CINTc`` are ``C`` and ``Cc`` with ``gamma_c L1 L2`` added to the
+censoring ``eta_c``, the omitted censoring interaction a main-terms censoring model misses.
+
 ``h`` and ``b`` are the switch sizes (:data:`SWITCH`), which the design test sizes by the
 large-sample noncentrality method (plan section 5). The event share (events of any cause before
 the cut over ``n``), the 80th percentile ``t80`` of the observed time and the medians are
@@ -81,11 +86,14 @@ class Law:
         Whether a competing cause is present.
     event : {"cox", "nph", "int"}
         The cause-1 hazard: proportional, the ``L1`` switch, or the omitted interaction.
-    censoring_kind : {"cox", "cw"}
-        The censoring hazard: proportional, or the ``L2`` switch.
+    censoring_kind : {"cox", "cw", "int"}
+        The censoring hazard: proportional, the ``L2`` switch, or ``gamma L1 L2`` added.
     size : float or None
         The switch size, or ``None`` for the declared :data:`SWITCH` (the design test's
         noncentrality search reads other sizes).
+    gamma : float or None
+        The omitted interaction's size: the event's on ``event="int"`` (``None`` reads
+        :data:`INTERACTION`), the censoring's on ``censoring_kind="int"``.
     """
 
     name: str
@@ -94,6 +102,7 @@ class Law:
     event: str = "cox"
     censoring_kind: str = "cox"
     size: float | None = None
+    gamma: float | None = None
 
     @property
     def correct(self) -> bool:
@@ -106,6 +115,32 @@ class Law:
         if self.size is not None:
             return float(self.size)
         return float(SWITCH.get(self.name, 0.0))
+
+    @property
+    def interaction(self) -> float:
+        """The event's omitted interaction, or 0 on a law without one."""
+        if self.event != "int":
+            return 0.0
+        return float(INTERACTION if self.gamma is None else self.gamma)
+
+    @property
+    def censoring_interaction(self) -> float:
+        """The censoring's omitted interaction, or 0 on a law without one."""
+        return float(self.gamma or 0.0) if self.censoring_kind == "int" else 0.0
+
+
+#: The Part B laws with an interaction size of their own: ``name -> (base fields)``.
+INTERACTION_LAWS: Final[Mapping[str, Mapping[str, object]]] = {
+    "INT55": {"event": "int"},
+    "INT55c": {"event": "int", "competing": True},
+    "CINT": {"censoring_kind": "int"},
+    "CINTc": {"censoring_kind": "int", "competing": True},
+}
+
+
+def interaction_law(name: str, gamma: float) -> Law:
+    """The Part B law ``name`` (a key of :data:`INTERACTION_LAWS`) at interaction size ``gamma``."""
+    return Law(name, gamma=float(gamma), **INTERACTION_LAWS[name])  # type: ignore[arg-type]
 
 
 def resolve(law: str | Law) -> Law:
@@ -194,7 +229,7 @@ def cumulative_hazards(
             event_median(),
         )
     else:
-        eta = 0.5 * L1 + rest + (INTERACTION * L1 * L2 if law.event == "int" else 0.0)
+        eta = 0.5 * L1 + rest + law.interaction * L1 * L2
         event = EVENT_SCALE * np.exp(eta) * t**k
     if law.competing:
         event = event + COMPETING_SCALE * np.exp(_competing_eta(L1, L3)) * t**k
@@ -203,7 +238,7 @@ def cumulative_hazards(
         b = law.switch
         censoring = _piecewise_cumulative(t, scale, b * L2, -b * L2, censoring_median())
     else:
-        censoring = scale * np.exp(0.4 * L2) * t**k
+        censoring = scale * np.exp(0.4 * L2 + law.censoring_interaction * L1 * L2) * t**k
     return event, censoring
 
 
@@ -236,7 +271,7 @@ def draw(name: str | Law, n: int, seed: int) -> pd.DataFrame:
             event_median(),
         )
     else:
-        eta = 0.5 * L1 + rest + (INTERACTION * L1 * L2 if law.event == "int" else 0.0)
+        eta = 0.5 * L1 + rest + law.interaction * L1 * L2
         t1 = (e1 / (EVENT_SCALE * np.exp(eta))) ** (1.0 / k)
     if law.competing:
         t2 = (e2 / (COMPETING_SCALE * np.exp(_competing_eta(L1, L3)))) ** (1.0 / k)
@@ -247,7 +282,7 @@ def draw(name: str | Law, n: int, seed: int) -> pd.DataFrame:
         b = law.switch
         c = _piecewise_draw(ec, scale, b * L2, -b * L2, censoring_median())
     else:
-        c = (ec / (scale * np.exp(0.4 * L2))) ** (1.0 / k)
+        c = (ec / (scale * np.exp(0.4 * L2 + law.censoring_interaction * L1 * L2))) ** (1.0 / k)
     t = np.minimum(t1, t2)
     cause = np.where(t1 <= t2, 1, 2)
     observed = t <= c
@@ -376,6 +411,7 @@ __all__ = [
     "COVARIATES",
     "EVENT_SCALE",
     "INTERACTION",
+    "INTERACTION_LAWS",
     "LAWS",
     "SHAPE",
     "STATED_SWITCH",
@@ -386,6 +422,7 @@ __all__ = [
     "cumulative_hazards",
     "draw",
     "event_median",
+    "interaction_law",
     "resolve",
     "shares",
     "t80",
