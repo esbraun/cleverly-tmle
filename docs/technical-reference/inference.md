@@ -276,16 +276,23 @@ uncentered fold second moments, or from centered fold cluster variances with `id
 covariance diagonal and the variance of a contrast are read from the same matrix. On a clustered
 fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
 the cluster form reads. The skew-widened t of an unclustered fold-evaluated estimate reads its
-curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding.
+curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
+adaptive TMLE's cv form keeps the df it shipped with, centered once over all rows, although its
+variance centers within each fold.
 `tests/unit/test_cv_targeting.py::TestTheFoldEvaluatedCovarianceRule` and
 `TestTheClusteredFoldEvaluatedCovariance` check the diagonal against the stored variance, and a
 difference of the arm means against the stored effect, with and without clusters.
 `tests/unit/test_inference.py::TestTheCovarianceRule` checks the rules, contrast inheritance, and
-the refusals. A learned-rule fit of several splits stores the mean of the split curves, so both
+the refusals. A simultaneous band over fold-evaluated estimates scales each one by its stored
+standard error and draws its multipliers over the curves centered at their overall mean (over
+cluster sums with `id=`). The fold means of those sums vanish only asymptotically, so on a
+clustered fit the band's joint correlation is the centered one, not the fold-wise matrix, as it
+was before the fold-evaluated rule. A learned-rule fit of several splits stores the mean of the split curves, so both
 read that curve under its split's rule, as on one split
 ([the mean over splits](point-treatment-tmle.md#learned-rules)).
 
-A repeated fit, point-treatment or longitudinal, keeps each draw's estimates and gives both. `contrast()` runs in every draw and then takes the median
+A repeated fit, point-treatment or longitudinal, keeps each draw's estimates and gives both.
+`contrast()` runs in every draw and then takes the median
 rule on its inference scale. `covariance(names)` returns the matrix rule of Chernozhukov et al.
 (2018, equation (3.14)) for the selected names. The draw that this rule picks depends on the
 selection. So an entry can differ between two selections that share a name, and from the reported

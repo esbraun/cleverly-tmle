@@ -1261,12 +1261,11 @@ class ParameterEstimate:
     variance_source : str
     small_sample_df : float or None
         The :func:`satterthwaite_df` of :attr:`influence_curve` over the rows where it is not
-        0, centred there under the ``"centered"`` covariance rule, uncentred under the
-        ``"second_moment"`` and ``"fold_evaluated"`` rules, and centred within each fold under
-        the fold-centred form. Computed when the estimate
-        is built, so :func:`dataclasses.replace` recomputes it. ``None`` for a clustered
-        estimate, whose reference is :attr:`reference_df`, and when :attr:`variance` is not
-        positive and finite.
+        0, centred there under the ``"centered"`` covariance rule and the fold-centred form,
+        uncentred under the ``"second_moment"`` and ``"fold_evaluated"`` rules. Computed when
+        the estimate is built, so :func:`dataclasses.replace` recomputes it. ``None`` for a
+        clustered estimate, whose reference is :attr:`reference_df`, and when :attr:`variance`
+        is not positive and finite.
     acceleration : float or None
         The :func:`curve_acceleration` of :attr:`influence_curve` over the same rows and with
         the same centring as :attr:`small_sample_df`, and ``None`` in the same cases. Computed
@@ -1405,9 +1404,9 @@ class ParameterEstimate:
 
         ``None`` on a clustered estimate and when :attr:`variance` is not positive and finite.
         Otherwise the curve, the rows where it is not 0, and whether to centre it there:
-        under the ``"centered"`` covariance rule. The ``"second_moment"`` and
-        ``"fold_evaluated"`` rules read it uncentred, and the fold-centred form of
-        :attr:`partition` reads it centred within each fold, as its variance does.
+        under the ``"centered"`` covariance rule and the fold-centred form of
+        :attr:`partition`. The ``"second_moment"`` and ``"fold_evaluated"`` rules read it
+        uncentred.
         """
         if self.n_clusters < self.n:
             return None
@@ -1420,10 +1419,10 @@ class ParameterEstimate:
         if self.covariance_rule == "fold_evaluated":
             partition = self.partition
             if partition is not None and partition.form == "fold_centered":
-                centred = curve.copy()
-                for index in partition.folds:
-                    centred[index] -= curve[index].mean()
-                return centred, rows, False
+                # The adaptive TMLE's cv form keeps the df and acceleration it shipped with,
+                # centred once over all rows. Its variance centres within each fold, and
+                # reading the df the same way moves registered intervals (X148-F11).
+                return curve, rows, True
             return curve, rows, False
         return curve, rows, True
 

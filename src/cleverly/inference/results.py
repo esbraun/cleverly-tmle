@@ -161,6 +161,11 @@ def shared_partition(
     """
     if rule != "fold_evaluated":
         return None
+    if cluster is not None and any(
+        estimates[name].partition is None or estimates[name].partition.cluster is None  # type: ignore[union-attr]
+        for name in names
+    ):
+        raise ValueError(FOLD_PARTITION_REFUSAL)
     # Records are compared by content: each group of a fit builds its own record over the
     # same fold arrays.
     records = {
@@ -172,10 +177,7 @@ def shared_partition(
             f"the selected estimates {list(names)} are fold-evaluated on different validation "
             "partitions, so their joint covariance is not defined; select estimates of one fit"
         )
-    partition = next(iter(records.values()))
-    if cluster is not None and (partition is None or partition.cluster is None):
-        raise ValueError(FOLD_PARTITION_REFUSAL)
-    return partition
+    return next(iter(records.values()))
 
 
 def inference_status(

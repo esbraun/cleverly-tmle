@@ -1812,7 +1812,7 @@ def _repeated_working_model_means(
     phi: FloatArray,
     alpha: float | None,
 ) -> WorkingModelMeans:
-    """:func:`working_model_means` of a fit that reports the median of several draws.
+    r""":func:`working_model_means` of a fit that reports the median of several draws.
 
     Each level's linear predictor :math:`\varphi(a)^\top\beta` is computed in every draw
     from that draw's coefficients and combined by the median rule on the link scale

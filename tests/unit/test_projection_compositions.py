@@ -1009,6 +1009,12 @@ class TestRepeatedSplits:
         mutated = replace(repeated, repeats=tuple(repeats))
         assert all(mutated.estimates[key].inference == "influence_curve" for key in keys)
         self._assert_every_inference_refuses(mutated, keys)
+        # The diagnostic is the matrix rule over the draws' plug-in matrices (X148-F7), with the
+        # displacement; the rule without it is another matrix.
+        draws = [repeat.estimates for repeat in mutated.repeats]
+        np.testing.assert_allclose(mutated.covariance(keys), matrix_rule(draws, keys), rtol=1e-10)
+        bare = matrix_rule(draws, keys, displacement=False)
+        assert np.max(np.abs(mutated.covariance(keys) - bare)) > 1e-12
         # The unmutated fit answers every call.
         assert np.isfinite(repeated.covariance(keys)).all()
         assert np.isfinite(repeated.heterogeneity_test().p_value)
