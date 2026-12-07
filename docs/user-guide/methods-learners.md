@@ -991,7 +991,9 @@ labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
 
 Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
 its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
-over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+over time); bootstrap replicates, replicate-weight refits and later refits keep none. A
+two-phase fit also keeps its sampling model (`"sampling"`) and its phase-one regressions
+(`"phase_one"`), and its first pass under `scope="first-pass"`. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
 lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers

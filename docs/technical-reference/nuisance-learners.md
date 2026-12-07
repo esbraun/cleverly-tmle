@@ -253,7 +253,9 @@ longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, `SurvivalCTMLE`, `SurvivalDRTML
 by default, and keeping changes no reported number: the package never reads a kept learner after
 the fit, and keeping draws no random numbers. `tests/unit/test_keep_learners.py` checks that
 every estimate, standard error and influence curve is bitwise equal with the option on and off,
-at `n_jobs=1` and `n_jobs=2`.
+at `n_jobs=1` and `n_jobs=2`, and on the two-phase and case-control designs and a
+`replicate_variance="refit"` fit. A sampling design fits each pass on a copy of the estimator;
+every pass files into the fit's one draw, and the result reports the pass the estimate reads.
 
 `result.fitted_learners` holds the reported draw's learners, and
 `result.repeats[r].nuisance.fitted_learners` each draw's. A longitudinal result, whose estimate
@@ -264,13 +266,13 @@ maps a fold label to the fitted learner. A result that keeps nothing returns `No
 
 | key field | what it indexes |
 | --- | --- |
-| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, and the structural nested mean's `"outcome"` and `"treatment"`. Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, `"joint"` for the fold networks of the Deep LTMLE joint learner (role `"joint_learner"`, one network per fold for every node, regimen and horizon), and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
+| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, the structural nested mean's `"outcome"` and `"treatment"`, and a two-phase fit's `"sampling"` (the fitted sampling probability) and `"phase_one"` (one regression per basis curve, by `term`). Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, `"joint"` for the fold networks of the Deep LTMLE joint learner (role `"joint_learner"`, one network per fold for every node, regimen and horizon), and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
 | `node`, `horizon` | the time node, and the horizon, of a longitudinal or structural nested mean's nuisance. A pooled mechanism or hazard over the nodes has no node |
 | `cause` | the cause label of a competing-risks regression or hazard |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
 | `component` | a dose component of a vector treatment, `"cells"` for its cell classifier, or the factor of a structural nested mean's treatment model |
-| `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. Every round is kept, and the highest round of a family is its last refit |
-| `scope` | tells apart two fits of one nuisance on the same rows: `"training-fold"` for the mechanism SDR refits on each outer training fold, and `"g-formula"` for the parametric g-formula's models |
+| `round`, `term` | the alternation iteration of an iterated reduced regression (DR-TMLE's, adaptive IPTW's), `0` for the initial fit, and the basis term that weights it. Every round is kept, and the highest round of a family is its last refit. A two-phase fit's `"phase_one"` regressions are keyed by `term`, the position of their curve in `result.extra["two_phase"]["basis"]` |
+| `scope` | tells apart two fits of one nuisance on the same rows: `"training-fold"` for the mechanism SDR refits on each outer training fold, `"g-formula"` for the parametric g-formula's models, and `"first-pass"` for the nuisances of a two-phase fit's first pass. The second pass's nuisances, which the estimate reads, carry no scope |
 
 Fold label `k` is a learner trained without fold `k` of the draw's split (`fits.folds`), so it
 predicts fold `k`'s rows out of fold. A longitudinal fit labels its person-period rows by the
@@ -295,7 +297,8 @@ run under an explicit not-kept frame: a learned rule's inner cross-fit (a learne
 too), the EP-loss rule's per-size fits, EP's size step under `size="cv"`, and a tuned cap's
 preflight. `SurvivalCTMLE`'s collaborative treatment and censoring models and `SurvivalDRTMLE`'s
 drift kernel smoother are fitted by the estimator, not by a learner field, and have no key. Bootstrap
-replicates, cluster-jackknife refits and every post-fit refit or check (`refit`, `refute`,
+replicates, cluster-jackknife refits, the replicate-weight refits of `replicate_variance="refit"`
+and every post-fit refit or check (`refit`, `refute`,
 `stability`, `targeting_curve`) keep nothing. A supplied nuisance, A-TMLE's working basis and a
 `FittedPolicy` are not learners of a nuisance and have no key.
 `tests/unit/test_keep_learners_sites.py` fails on a direct fit call that files nothing and

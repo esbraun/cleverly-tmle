@@ -361,7 +361,9 @@ def reopened(handle: DrawHandle | None) -> Iterator[None]:
         yield
         return
     record = handle._draw
-    with _entered(replace(frame, sink=record.entries, folds=record.folds, fields=(), label=())):
+    # An engine fit's scope still names its targeting step's fits.
+    scope = tuple(item for item in frame.fields if item[0] == "scope")
+    with _entered(replace(frame, sink=record.entries, folds=record.folds, fields=scope, label=())):
         yield
     _collect(record)
 

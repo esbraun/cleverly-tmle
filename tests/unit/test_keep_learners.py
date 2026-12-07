@@ -1136,3 +1136,169 @@ def test_a_super_learner_raises_a_keeping_defect_rather_than_dropping_a_candidat
         patch.setattr(tuning, "inside_learner", contextlib.nullcontext)
         with pytest.raises(KeepingError):
             _tuned_by_a_super_learner(True)
+
+
+# ------------------------------------------------------------ the sampling designs
+
+
+def _two_phase_study() -> Any:
+    from cleverly import CausalStudy, PointTreatment
+    from cleverly.datasets import make_binary_outcome
+
+    frame, _ = make_binary_outcome(n=600, seed=3)
+    rng = np.random.default_rng(3)
+    frame["C"] = (rng.random(600) < np.where(frame["Y"] == 1, 0.8, 0.3)).astype(float)
+    frame.loc[frame["C"] == 0, "W3"] = np.nan
+    design = PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        phase_two="C",
+        phase_one=("W1", "W2", "Y", "A"),
+    )
+    return CausalStudy(frame, design=design)
+
+
+def _case_control_study() -> Any:
+    from cleverly import CaseControl, CausalStudy, PointTreatment
+    from cleverly.datasets import make_binary_outcome
+
+    frame, _ = make_binary_outcome(n=600, seed=5)
+    design = PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        case_control=CaseControl(prevalence=0.3),
+    )
+    return CausalStudy(frame, design=design)
+
+
+def _jk1_study() -> Any:
+    from cleverly import CausalStudy, PointTreatment, ReplicateDesign
+    from cleverly.datasets import make_binary_outcome
+
+    frame, _ = make_binary_outcome(n=320, seed=4)
+    rng = np.random.default_rng(4)
+    frame["w"] = rng.uniform(0.5, 2.0, 320)
+    psu = np.arange(320) % 16
+    frame["psu"] = psu
+    columns = {f"r{k}": frame["w"].to_numpy() * np.where(psu == k, 0.0, 16 / 15) for k in range(16)}
+    frame = pd.concat([frame, pd.DataFrame(columns)], axis=1)
+    design = PointTreatment(
+        outcome="Y",
+        treatment="A",
+        adjustment=("W1", "W2", "W3"),
+        weights="w",
+        cluster="psu",
+        replicates=ReplicateDesign(columns=tuple(columns), type="JK1"),
+    )
+    return CausalStudy(frame, design=design)
+
+
+#: The two-phase design's own learners, light so the routes stay fast.
+_DESIGN_LEARNERS = {
+    "sampling_learner": LogisticRegression(max_iter=1000),
+    "phase_one_learner": LinearRegression(),
+}
+
+#: Each design route, its study and its options, and the nuisances its store keeps.
+DESIGNS: dict[str, tuple[Callable[[], Any], dict[str, Any], set[LearnerKey]]] = {
+    "two_phase_in_sample": (
+        _two_phase_study,
+        {"cross_fit": False, **_DESIGN_LEARNERS},
+        {
+            LearnerKey("sampling"),
+            LearnerKey("propensity", scope="first-pass"),
+            LearnerKey("outcome", scope="first-pass"),
+            LearnerKey("propensity"),
+            LearnerKey("outcome"),
+        },
+    ),
+    "two_phase_cross_fit": (
+        _two_phase_study,
+        {"n_folds": 2, **_DESIGN_LEARNERS},
+        {
+            LearnerKey("sampling"),
+            LearnerKey("propensity", scope="first-pass"),
+            LearnerKey("outcome", scope="first-pass"),
+            LearnerKey("propensity"),
+            LearnerKey("outcome"),
+        },
+    ),
+    "case_control": (_case_control_study, {}, {LearnerKey("propensity"), LearnerKey("outcome")}),
+    "jk1_refit": (
+        _jk1_study,
+        {"cross_fit": False, "replicate_variance": "refit"},
+        {LearnerKey("propensity"), LearnerKey("outcome")},
+    ),
+}
+
+
+def _design_fit(name: str, keep: bool) -> Any:
+    from cleverly import ATE
+
+    study, options, _ = DESIGNS[name]
+    return study().estimate(
+        ATE(),
+        outcome_learner=LogisticRegression(max_iter=1000),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        random_state=0,
+        keep_learners=keep,
+        **options,
+    )
+
+
+@pytest.mark.parametrize("name", sorted(DESIGNS))
+def test_a_sampling_design_or_replicate_refit_keeps_its_learners_and_no_number_moves(
+    name: str,
+) -> None:
+    """Each design pass files into the fit's one draw; a replicate refit keeps nothing (X151).
+
+    A two-phase fit keeps its sampling model, its first pass under scope ``"first-pass"``,
+    one phase-one regression per basis curve (``term``) and its second pass, whose
+    nuisances the result reads.  Every number, the replicate interval included, is bitwise
+    the one the fit reports without keeping.
+    """
+    on = _design_fit(name, True)
+    off = _design_fit(name, False)
+    _same_numbers(on, off)
+    estimate = on["ate"]
+    assert np.isfinite(estimate.std_error)
+    assert estimate.std_error == off["ate"].std_error
+    assert all(store is None for store in _stores(off))
+    store = on.fitted_learners
+    assert store is not None
+    _check_every_fold(store)
+    keys = {key for key in store if key.nuisance != "phase_one"}
+    assert keys == DESIGNS[name][2], keys
+    phase_one = sorted(key.term for key in store if key.nuisance == "phase_one")
+    if name.startswith("two_phase"):
+        basis = on.extra["two_phase"]["basis"]
+        assert phase_one == list(range(len(basis))) and phase_one
+        assert store.select(nuisance="sampling")
+    else:
+        assert phase_one == []
+
+
+def test_a_replicate_refit_without_not_kept_would_draw_inside_the_store() -> None:
+    """The control: the replicate frame is what lets every refit run and the interval stand."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            sys.modules["cleverly.estimators.tmle"],
+            "not_kept",
+            lambda reason: contextlib.nullcontext(),
+        )
+        result = _design_fit("jk1_refit", True)
+    with pytest.raises(Exception, match="refit"):
+        _ = result["ate"].std_error
+
+
+@pytest.mark.parametrize("name", ["two_phase_in_sample", "case_control"])
+def test_a_design_pass_without_engine_fit_fails_the_fit(name: str) -> None:
+    """The control: without the engine frame, a design pass is a nested fit and raises."""
+    from cleverly.estimators import two_phase
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(two_phase, "_as_engine", lambda *a, **k: contextlib.nullcontext())
+        with pytest.raises(KeepingError):
+            _design_fit(name, True)

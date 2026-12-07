@@ -41,7 +41,8 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -52,6 +53,7 @@ from scipy.special import expit, logit
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
+from ..learners._keeping import draw, engine_fit, keeping, kept_as
 
 if TYPE_CHECKING:
     from ..data import CausalData
@@ -1168,6 +1170,18 @@ def _design_engine(estimator: TMLE, folds: Any, seed: int) -> TMLE:
     return engine
 
 
+@contextmanager
+def _as_engine(engine: TMLE, scope: str | None = None) -> Iterator[None]:
+    """Run a design pass of ``engine`` as an engine fit of the estimator that copied it.
+
+    Under ``keep_learners=True`` the pass's learners are the outer estimator's and are filed
+    into its draw, under ``scope`` when given (:func:`~cleverly.learners._keeping.engine_fit`).
+    At the default this does nothing.
+    """
+    with engine_fit(scope), keeping(engine, False):
+        yield
+
+
 def cohort_folds(estimator: TMLE, data: CausalData) -> tuple[Any, int]:
     """The one fold partition of the cohort, stratified by :math:`C` alone, and its seed.
 
@@ -1238,20 +1252,21 @@ def _fit_sampling(
         n_folds=estimator.learner_folds,
         random_state=seed,
     )
-    predictions, diagnostics = cross_fit_predictions(
-        learner,
-        matrix,
-        record.phase_two.astype(float),
-        np.ones(design.shape[0]),
-        folds,
-        task="classification",
-        predict_designs={"pi": matrix},
-        fit_mask=free,
-        clip=(0.0, 1.0),
-        n_jobs=estimator.n_jobs,
-        # Each cohort row is the unit a design share thins (X130 Part D, 1.2.7).
-        units=np.arange(design.shape[0], dtype=np.int64),
-    )
+    with kept_as(nuisance="sampling", role="sampling_learner"):
+        predictions, diagnostics = cross_fit_predictions(
+            learner,
+            matrix,
+            record.phase_two.astype(float),
+            np.ones(design.shape[0]),
+            folds,
+            task="classification",
+            predict_designs={"pi": matrix},
+            fit_mask=free,
+            clip=(0.0, 1.0),
+            n_jobs=estimator.n_jobs,
+            # Each cohort row is the unit a design share thins (X130 Part D, 1.2.7).
+            units=np.arange(design.shape[0], dtype=np.int64),
+        )
     return np.asarray(predictions["pi"], dtype=float), diagnostics
 
 
@@ -1278,18 +1293,19 @@ def _fit_phase_one(
         random_state=seed,
     )
     for j in range(count):
-        predictions, _ = cross_fit_predictions(
-            learner,
-            record.phase_one,
-            targets[:, j],
-            np.ones(n),
-            folds,
-            task="regression",
-            predict_designs={"g": record.phase_one},
-            fit_mask=mask,
-            n_jobs=estimator.n_jobs,
-            units=np.arange(n, dtype=np.int64),
-        )
+        with kept_as(nuisance="phase_one", role="phase_one_learner", term=j):
+            predictions, _ = cross_fit_predictions(
+                learner,
+                record.phase_one,
+                targets[:, j],
+                np.ones(n),
+                folds,
+                task="regression",
+                predict_designs={"g": record.phase_one},
+                fit_mask=mask,
+                n_jobs=estimator.n_jobs,
+                units=np.arange(n, dtype=np.int64),
+            )
         out[:, j] = predictions["g"]
         y = targets[mask, j]
         total = float(np.sum((y - y.mean()) ** 2))
@@ -1649,34 +1665,42 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     engine = _design_engine(estimator, folds, seed)
     lower = sampling_lower_bound(estimator, n)
     sampling_diagnostics: Any = None
-    if record.sampling_probability is None and not free.any():
-        # Every row is certain: there is no sampling model to fit.
-        initial = np.ones(n)
-    elif record.sampling_probability is None:
-        initial, sampling_diagnostics = _fit_sampling(estimator, record, folds, seed)
-        if np.any(initial[free] >= UPPER_BOUND):
-            _raise(UPPER_BOUND_REFUSAL)
-    else:
-        initial = np.asarray(record.sampling_probability, dtype=float).copy()
-    initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
-    user = record.user_weights
+    # Under ``keep_learners=True`` every learner of the fit files into one draw on the
+    # cohort's folds: the sampling model, the first pass (scope ``"first-pass"``), each
+    # phase-one regression and the second pass, whose nuisances the result reports.
+    with draw(folds, estimator):
+        if record.sampling_probability is None and not free.any():
+            # Every row is certain: there is no sampling model to fit.
+            initial = np.ones(n)
+        elif record.sampling_probability is None:
+            initial, sampling_diagnostics = _fit_sampling(estimator, record, folds, seed)
+            if np.any(initial[free] >= UPPER_BOUND):
+                _raise(UPPER_BOUND_REFUSAL)
+        else:
+            initial = np.asarray(record.sampling_probability, dtype=float).copy()
+        initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
+        user = record.user_weights
 
-    first = _first_pass(engine, data.with_weights(indicator * user / initial, estimated=False))
-    entries = _entries(first.estimates)
-    full = np.column_stack(
-        [_full_data(_curve(first.estimates, entry), selected, initial) for entry in entries]
-    )
-    chosen = _select(full[selected])
-    basis = tuple(entries[index] for index in chosen)
-    phase_one_fit, r2 = _fit_phase_one(estimator, record, full[:, chosen], folds, seed)
-    sigma = np.array(
-        [float(np.std(np.where(selected, 1.0 / initial, 0.0)))]
-        + [float(np.std(_curve(first.estimates, entry))) for entry in basis]
-    )
-    sampling, tilt = sampling_tilt(selected, initial, phase_one_fit, free, lower, sigma)
+        with _as_engine(engine, "first-pass"):
+            first = _first_pass(
+                engine, data.with_weights(indicator * user / initial, estimated=False)
+            )
+        entries = _entries(first.estimates)
+        full = np.column_stack(
+            [_full_data(_curve(first.estimates, entry), selected, initial) for entry in entries]
+        )
+        chosen = _select(full[selected])
+        basis = tuple(entries[index] for index in chosen)
+        phase_one_fit, r2 = _fit_phase_one(estimator, record, full[:, chosen], folds, seed)
+        sigma = np.array(
+            [float(np.std(np.where(selected, 1.0 / initial, 0.0)))]
+            + [float(np.std(_curve(first.estimates, entry))) for entry in basis]
+        )
+        sampling, tilt = sampling_tilt(selected, initial, phase_one_fit, free, lower, sigma)
 
-    second_data = data.with_weights(indicator * user / sampling, estimated=False)
-    second = engine._fit_single(second_data, intermediate_value=None)
+        second_data = data.with_weights(indicator * user / sampling, estimated=False)
+        with _as_engine(engine):
+            second = engine._fit_single(second_data, intermediate_value=None)
     estimates, residual = augmented(second.estimates, basis, phase_one_fit, selected, sampling)
     state = TwoPhaseState(
         estimands=tuple(second.config.estimands),
@@ -1973,7 +1997,8 @@ def fit_case_control(estimator: TMLE, data: CausalData) -> TMLEResult:
 
     engine = copy.copy(estimator)
     engine._design_pass = True
-    fitted = engine._fit_single(data, intermediate_value=None)
+    with _as_engine(engine):
+        fitted = engine._fit_single(data, intermediate_value=None)
     record: CaseControlRecord = data.case_control
     case = np.asarray(data.outcome, dtype=float) == 1.0
     estimates = case_control_estimates(fitted.estimates, data)

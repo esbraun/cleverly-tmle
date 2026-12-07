@@ -694,6 +694,9 @@ bound. A fitted $\pi_n$ that reaches the upper bound on a row not declared certa
 `result.extra["two_phase"]` records the cohort and phase-two counts, the sampling route, the
 bounds and the share at the lower bound, the tilt's steps and scores, the basis, the
 out-of-fold $R^2$ of each $G_{n,j}$, and the first pass's estimates.
+Under `keep_learners=True` the fit keeps every learner of both passes, the sampling model and
+each $G_{n,j}$ in its one draw on the cohort folds; the first pass's nuisances carry scope
+`"first-pass"` ([fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)).
 
 **Case-control sampling.** Design I draws $n_1$ cases and $n_0$ controls in counts fixed by
 design, from a population whose prevalence $q_0 = P(Y = 1)$ is known (`CaseControl(prevalence=)`).
