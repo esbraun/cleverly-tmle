@@ -155,7 +155,9 @@ time point, or whose rows come from a trial and an external source.
   `curve`. `learners` draws the candidates of each hazard, the visit intensity, the censoring
   hazard and the treatment model, with the chosen one marked; a cross-fitted fit keeps the first
   fold's choices. The fit keeps no per-row treatment probability or weight, so `overlap`,
-  `weights`, `balance` and `calibration` refuse it.
+  `weights`, `balance` and `calibration` refuse it. `calibration(censored_pit(result))` and
+  `calibration(local_calibration(result))` draw its clocks' readings instead, as on an `LTMLE`
+  fit with event hazards.
 - A `riesz_tmle` fit draws, in `weights`, the size of the Riesz representer that multiplies each
   stage's residual, with the effective sample size it leaves, stage by stage for a point fit and
   time point by time point for a fit over time. The representer is the weight the fit stored, so
