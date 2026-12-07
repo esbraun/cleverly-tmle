@@ -83,7 +83,8 @@ A regression role refuses a learner that only classifies: a classifier, a `Super
 `task="classification"`, or one with no task whose every candidate is a classifier. The outcome
 regression of an outcome whose family is not binomial reads `predict`, and a classifier's
 `predict` returns a class label, one per distinct outcome value. The point `TMLE`,
-`DoseResponseTMLE` and `MediationTMLE` fits refuse such an `outcome_learner=` before any learner
+`DoseResponseTMLE`, `MediationTMLE` and adaptive TMLE (`AdaptiveTMLEMethod`, and its engine
+`fit_adaptive_tmle`) fits refuse such an `outcome_learner=` before any learner
 ([wrong by construction](scope-and-refusals.md#wrong-by-construction)).
 
 On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`

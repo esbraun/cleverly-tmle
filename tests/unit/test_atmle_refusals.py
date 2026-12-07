@@ -136,6 +136,30 @@ def test_a_classifier_outcome_learner_on_an_integer_outcome_refuses_before_any_f
     assert _CountingClassifier.fits == 0
 
 
+def test_an_ensemble_of_classifiers_and_the_engine_refuse_too(no_engine: None) -> None:
+    from cleverly.estimators.atmle import fit_adaptive_tmle
+    from cleverly.learners import SuperLearner
+
+    effect = _integer_outcome_effect()
+    ensemble = SuperLearner(library=[LogisticRegression(), _CountingClassifier()])
+    with pytest.raises(CapabilityError, match="holds only classifiers"):
+        effect.planned_fits(method=_method(ensemble))
+    frame = _frame(seed=3)
+    _CountingClassifier.fits = 0
+    with pytest.raises(CapabilityError, match="is a classifier"):
+        fit_adaptive_tmle(
+            np.round(frame["Y"].to_numpy()),
+            frame["A"].to_numpy(dtype=float),
+            frame["S"].to_numpy(dtype=float),
+            frame[["W"]].to_numpy(),
+            outcome_learner=_CountingClassifier(),
+            treatment_learner=LogisticRegression(),
+            source_learner=LogisticRegression(),
+            g_bounds=(0.01, 0.99),
+        )
+    assert _CountingClassifier.fits == 0
+
+
 def test_a_regressor_on_the_integer_outcome_still_fits_and_a_refit_refuses_a_classifier() -> None:
     from cleverly.estimators.atmle_result import refit_trial_effect
 

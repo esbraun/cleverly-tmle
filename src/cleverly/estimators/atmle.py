@@ -2174,6 +2174,9 @@ def fit_adaptive_tmle(
     CapabilityError
         When a refit's selected columns are collinear on the rows it reads.
     """
+    from ..learners._fitting import refuse_classifier_outcome
+
+    refuse_classifier_outcome(outcome_learner, outcome_family)
     checked = check_adaptive_inputs(
         outcome,
         treatment,
