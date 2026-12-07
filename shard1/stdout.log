@@ -3,3 +3,4 @@ shard 1/2: 13000 keys into /tmp/x131b-rerun/s1
   warnings.warn(
 shard 1/2: 13000 keys into /tmp/x131b-rerun/s1
 cleverly-censored-pit-local/properties: reusing 11491 checkpointed replicates
+shard 1/2 wrote /tmp/x131b-rerun/s1; complete: True
