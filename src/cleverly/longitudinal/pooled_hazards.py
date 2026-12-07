@@ -262,6 +262,16 @@ def stacked_design(
     """
     treatment = None if plan is None else plan.values
     design = data.history_design(nodes[0], treatment=treatment, include_current=True)
+    if len(nodes) > 1:
+        # One design stands for every node only where every node has the same design, which
+        # :func:`refuse_pooled_designs` makes sure of; the last node is checked against it.
+        last = data.history_design(nodes[-1], treatment=treatment, include_current=True)
+        if last.shape != design.shape or not np.array_equal(last, design):
+            raise RuntimeError(
+                f"the pooled nodes {nodes[0]} and {nodes[-1]} have different designs; "
+                "refuse_pooled_designs should have refused this panel"
+            )
+        del last
     times = np.array([node_time(data, time) for time in nodes], dtype=float)
     return StackedRows(design, times)
 
