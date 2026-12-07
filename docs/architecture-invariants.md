@@ -549,6 +549,12 @@ invariant above states that rule for every saved object.
 that operation must then declare itself non-deterministic from a saved result rather than entering
 the persistent cache silently.
 
+A key is exact or the answer is not filed (`_assessment_cache.exact_key`): an argument keys by its
+content, never by a `repr` that can elide it, and a function or class keys by an importable name
+outside `__main__`. A returned answer is a copy of the filed one, sharing only the fit's own
+objects (fitted learners, estimators, data containers and results), so editing its values never
+reaches the filed answer.
+
 The cache (`AssessmentCache`) keeps every answer unless its `max_bytes` budget is set. Under a
 budget it may drop only an answer it can recompute bit for bit: a request whose resolved row is a
 `summarize` or `retarget` declared deterministic from saved artifacts, `validate`,
@@ -633,7 +639,8 @@ that the call refuses reads `unavailable`.
 An ambiguous default estimand is a deferral on both facades. Several operations default to
 `estimand="ate"` and answer for one parameter. A fit that reports several eligible parameters and
 no bare `ate` leaves that choice to the caller. A fit that reports no eligible parameter stays
-`unavailable`, because no argument makes a missing derivation run. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
+`unavailable`, because no argument makes a missing derivation run. `tipping_gamma()` defaults to
+`None` and resolves it inside the call by the same rule. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
 
 One eligible parameter is the case each facade answers for itself. A facade that substitutes that
 name runs the row under it. A facade that substitutes nothing defers the row, because the

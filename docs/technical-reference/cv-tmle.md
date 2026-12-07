@@ -218,11 +218,14 @@ Coordinatewise medians do not preserve identities among several estimands. A rep
 point-treatment fit with the median therefore keeps each draw's estimates and their curves, and
 forms `covariance()`, `contrast()`, `ratio()` and the working-model means of an MSM fit from the
 draws, by the rules below; each level's working-model mean is the median rule on its per-draw
-linear predictor. It refuses simultaneous bands, except on a `ConditionalContrast` fit and a
-learned-rule fit, because the multiplier construction would use the retained central-draw curve.
-That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise interval.
-On a `ConditionalContrast` fit the heterogeneity test, the effect curve and its band also combine
-the draws ([repeated splits](conditional-effects.md#repeated-splits)).
+linear predictor. It builds no simultaneous band, except on a `ConditionalContrast` fit and a
+learned-rule fit, because a multiplier construction would use the retained central-draw curve:
+with `simultaneous` unset it reports pointwise intervals and `summary()` says why, and an explicit
+`simultaneous=True` refuses before any learner.
+That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise
+interval. On a `ConditionalContrast` fit each draw stores its coefficients, covariance and curves,
+and `covariance()`, the heterogeneity test, the effect curve and its band combine the draws
+([repeated splits](conditional-effects.md#repeated-splits)).
 
 **Repeated fits combine each derived quantity per draw.** `TMLE`, `LTMLE`, `SDR` and `IPSI`
 accept `repeats`. Each draw is the complete single-draw fit at its own split and seed. The fit
@@ -235,7 +238,7 @@ not need an identity among medians. The table compares the two engines.
 | in-fit contrast | median rule on the per-draw contrast | median rule on the per-draw contrast |
 | `contrast()`, `ratio()` | computed per draw, then the median rule, with no bootstrap summary. A `transform=` sets the scale of the rule | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
 | `covariance(names)` | the matrix rule of equation (3.14) for the selected names | the matrix rule of equation (3.14) for the selected names |
-| simultaneous band | refused, except on a learned-rule fit, whose band reads the mean curves, and on a `ConditionalContrast` fit, as on a longitudinal fit | the median of the per-draw critical values around the split-adjusted estimates |
+| simultaneous band | none by default and refused when asked for, except on a learned-rule fit, whose band reads the mean curves, and on a `ConditionalContrast` fit, as on a longitudinal fit | the median of the per-draw critical values around the split-adjusted estimates |
 | bootstrap | runs as a diagnostic | refused |
 
 Chernozhukov et al. (2018, pp. C29-C30) state equation (3.14) as a variance-form matrix rule. The

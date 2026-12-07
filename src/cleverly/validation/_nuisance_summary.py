@@ -609,11 +609,14 @@ def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -
         vocabulary.WEIGHT_ABSENT.format(model=model_words("propensity"), reason=reason)
         for reason in reading.omissions
     )
-    found = [
-        note("inverse_weight_finding", _weight_finding_text(test, reading.level))
+    # One note for every test that found a breach: a summary holds one note per code, and a
+    # longitudinal fit tests the weights of each node and each plan, so several can.
+    found_texts = [
+        _weight_finding_text(test, reading.level)
         for test in reading.tests
         if findings and test.finding
     ]
+    found = [note("inverse_weight_finding", " ".join(found_texts))] if found_texts else []
     return [
         *found,
         note("inverse_weight", texts["inverse_weight"].format(sentences=" ".join(sentences))),

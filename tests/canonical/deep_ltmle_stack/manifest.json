@@ -1,0 +1,275 @@
+{
+  "schema_version": 2,
+  "study": "stacked Deep LTMLE joint initial",
+  "slug": "deep-ltmle-stack",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-deep-ltmle-stack",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "67f4c0650207f8534e5618bc232167044f36dd52bbc87de51d70575a2ffed819"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 63956.5,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "2/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 49051.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 33924.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "4/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 68394.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "5/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 41412.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "6/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 64420.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "7/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 72254.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "8/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 69118.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "9/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 78040.0,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "10/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 71254.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "11/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 31260.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "12/12",
+        "commit": "336ce617d3909e755b963bc64b66fa67dee3cdc9",
+        "seconds": 74978.8,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120297,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-deep-ltmle-stack": 0.01
+    },
+    "scenarios": {
+      "deep_ltmle_stack_survival": [
+        "risk_regimen[always @ t=3]",
+        "risk_regimen[never @ t=3]",
+        "ate_regimen[always vs never @ t=3]",
+        "risk_regimen[always @ t=5]",
+        "risk_regimen[never @ t=5]",
+        "ate_regimen[always vs never @ t=5]"
+      ]
+    },
+    "construction": "deep_ltmle_stacked_initial",
+    "outcome_kind": "absorbing_event",
+    "cross_fit": true,
+    "outer_folds": 5,
+    "horizons": [
+      3,
+      5
+    ],
+    "regimens": [
+      "always",
+      "never"
+    ],
+    "arms": {
+      "J": "canonical network, network initial",
+      "JI": "full-path ensemble, network initial",
+      "JS": "stacked initial",
+      "JS0": "S alone",
+      "JSm": "main-terms S",
+      "JSn": "S on L_t-1 too",
+      "KS": "true g",
+      "XS1": "t + 1 stacked initial read as t",
+      "XS2": "weight forced to the worse candidate",
+      "XS3": "weight chosen against the network's one-step target"
+    },
+    "network": "TDTransformer.full_path_ensemble() (td_lambda=1.0, n_networks=5)",
+    "stack_library": "quasibinomial GLM on a degree-2 basis of (W1, W2, W3, L_t)",
+    "variance_method": "ic",
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/deep_ltmle_stack.py": "d3eb0a480615092ed55b2f82d44b029db874d57a83b5210f37941d2d9dec79d2",
+    "tests/studies/deep_ltmle_stack_properties.py": "878370172c01331e875c5816fa7cd69ca86ec1232e4a386e3ee2b7f412c51c24",
+    "tests/studies/deep_ltmle_stack_pilot.py": "f3a805c4717417a2de581f677e2cb876db11dc1bb77dae701213290276cd7b11",
+    "tests/studies/deep_ltmle_crossfit.py": "f575b9a0ae4e4601fdfa830f2135d82ecc0641f62232dbc03449b059ac98c747",
+    "tests/studies/deep_ltmle_crossfit_pilot.py": "01c9dcab5d56b03b663f1e7fc2fb040fbe9727cac3c9929510c7a74ad04d9d1c",
+    "tests/studies/canonical_ltmle.py": "38549ae22bb68f170bd78174fbd9e04ad663dd67c6da0c95e06df32ff2903a74",
+    "tests/studies/canonical_ltmle_survival.py": "e990bf4fb1049c45afa3e305db2563811488f126c244aff8cd444f4abe36e4d8",
+    "tests/studies/fractional_glm.py": "c16719dfc25afcd6dcfefafae9941bbcce277f95f6097c1dec9936fd0999b2a1",
+    "tests/studies/mtp_study_tools.py": "f9efd36362fa7ff2f5adbaf15b8b9f86f3ac2dddb2393e1e4d25017ace33e7bc",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "1f09b47342c974a67a9c4415660590c55625b1f884f73acd78fa3a23ad5a1297",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "ccbb616eddd7edd9a4034dc7275c44ced20f7b4ca49057a6dba736ec0625562a",
+    "summary.csv": "abd4494f62d3cd65d0e725856671e6efdc54118aec6986d17dd23ebf728d8f72",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "589bae52e41e36e2cf176a0beece2c93fc94a71de5993443902b9412ea978d4f",
+    "property-replicates.parquet": "b7a016604268f66f595b4ae9626026b9a721d836ec6d4c78de6ae89ac84c6472",
+    "properties.csv": "92b3a25fe25889979db8848eb2108c8b60b6b94e88f740ae76e20d17557152bd"
+  }
+}

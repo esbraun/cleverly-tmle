@@ -94,6 +94,8 @@ ONCE: frozenset[str] = frozenset(
         "ctmle_sequences_design",
         "declared_run",
         "deep_ltmle_crossfit_design",
+        "deep_ltmle_stack_design",
+        "deep_ltmle_stack_screen",
         "descriptive_paired_role",
         "docker_hygiene",
         "docs_impact",
@@ -475,6 +477,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "outcome_adaptive_per_arm_extensions",
         "parametric_learners",
         "point_survival_hazard_scale",
+        "policy_map_label",
         "policy_variance",
         "projection_band_support",
         "projection_compositions",
@@ -499,6 +502,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "support_key",
         "support_label",
         "support_review_fixes",
+        "truncation_label",
     }
 )
 

@@ -218,8 +218,9 @@ keys, and any other multiplier kind, draw count or key reads `experimental`.
 chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
 coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
-that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused. The test is of
-the absence of variation along the basis, not the absence of heterogeneity.
+that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
+joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
+of the absence of variation along the basis, not the absence of heterogeneity.
 
 ## The EP learner
 
@@ -292,11 +293,20 @@ gives each subgroup's average as a coefficient. A subgroup of a continuous modif
 derived column.
 
 An EP fit reads `supported` only in a composition a
-registered study measured (`EP_MEASURED` in `cleverly/estimators/ep.py`): a declared schedule
-with `model=None` on either scale (`ep-cate`, `ep-crr`), or a fixed size with `model=` declared
-on the difference scale (`ep-cate`'s `ep_fixed_obs_4k` cells), each with one outcome regression
-per arm, two arms, an estimated mechanism and no weights, clusters or missing outcomes. The
-label carries no interval. A size chosen by cross-validation (the default) or a declared
+registered study measured (`EP_MEASURED` and `EP_MEASURED_OUTCOME` in
+`cleverly/estimators/ep.py`): the declared schedule the studies ran,
+$k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$ (`measured_schedule`; a schedule reads it when it gives
+the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with `model=None` on a continuous outcome on the
+difference scale (`ep-cate`) or a binary outcome on the log-ratio scale (`ep-crr`), or a fixed
+size with `model=` declared on a binary outcome on the difference scale (`ep-cate`'s
+`ep_fixed_obs_4k` cells), each with one outcome regression per arm, two arms, an estimated
+mechanism and no weights, clusters or missing outcomes. The studies ran `Sieve.default`'s additive
+cosines (and `Linear` at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the projection's rows, the sieve family,
+the modifiers, the law and $n$ are not in the key: another family (`BSpline`, `Tensor`,
+`Indicators`), law or $n$ reads `supported` and rests on the theory alone, and the reason says so.
+
+The other outcome type reads `experimental` in each of the three, as the projection's support
+rows read the outcome type. The label carries no interval. A size chosen by cross-validation (the default) or a declared
 `final_learner` lies outside EPL's theorems and stays `experimental` after any study, and
 [F42](../roadmap.md#f42-ep-learner-theory) keeps both claims. So
 do a pooled outcome regression, a fixed size with `model=None`, the log-ratio fixed size (its
@@ -305,6 +315,11 @@ treatment probabilities. Weights, clusters and missing outcomes are implemented 
 law, the cluster as the unit with grouped folds, the $\Delta/(g\Pi)$ weight) without a study
 and read `experimental`. `diagnostics.score_equations()` reports each debiasing feature's weighted mean
 score before and after the regression.
+
+A fixed `g_bounds` narrower than `(0.01, 0.99)` and than `"auto"` at the fit's effective sample
+size reads `experimental` too: the pseudo-outcomes divide by the truncated propensity, and a bound
+inside its range leaves a first-order remainder that no study measured. The same rule labels
+`assess_score`, whose scores read the ATE fit's truncated propensity.
 
 ## External scores
 
@@ -836,6 +851,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
+| a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
+| a basis that names two terms alike (a modifier column named like a generated product, such as `a:b`) | each coefficient is reported under its term's name, so two terms with one name would collapse into one estimate | `invalid_declaration` |
 | a continuous or vector treatment | a conditional contrast compares two arms, and a dose has none; the effect of two fixed doses is not pathwise differentiable in a nonparametric model | `invalid_declaration` |
 | a bare `ConditionalContrast` on a design with an intermediate | the projection of the total effect would ignore the intermediate the design declares; wrap the contrast in `ControlledDirectEffect(intermediate=z, contrast=...)` | `invalid_declaration` |
 | `strata=` with an intermediate | the stratified projection's clever covariate with the intermediate mechanism has no exact-law test and no study cell | `implementation_gap`, roadmap X63 |

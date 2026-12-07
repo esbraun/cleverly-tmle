@@ -162,7 +162,15 @@ the row order and the scikit-learn version.
 ### Limit the memory of saved answers
 
 A result keeps every check answer it has computed in its assessment cache, so a repeated call
-returns at once. Most answers are a few kilobytes. The inputs to the missing-confounder bound that
+returns at once. Each call returns its own copy of the report's values, so editing a returned report
+does not change later answers. The fitted models a report holds are the fit's own and are shared.
+
+The cache keeps an answer under a key built from the content of every argument, so a pandas
+Series or an array keys by all of its values. An argument with no such key, such as a lambda or a
+function defined in a notebook, is answered on every call and never kept. A refit with no seed
+then draws a new one each time.
+
+Most answers are a few kilobytes. The inputs to the missing-confounder bound that
 `result.sensitivity.elements()` returns, and that `run_all()` and `assess()` compute along the way,
 hold four numbers per row. At a million rows that is about 32 MB for each estimate and each choice
 of `nu2_estimator`, the estimator of the bound's weight term ([sensitivity

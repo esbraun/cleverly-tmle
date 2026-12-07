@@ -1325,7 +1325,9 @@ def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> N
     assert default.reference == "redraw" and default.seed == 0 and default.draws == 2000
     assert default.resolution == 1 / 2001
     report = seeded.diagnostics.nuisance_models()
-    assert report is seeded.diagnostics.nuisance_models()
+    assert report == seeded.diagnostics.nuisance_models()
+    # Equal copies of one filed answer (X178-F7).
+    assert sum("nuisance_models" in key for key in seeded.assessment_cache) == 1
     assert [t.p_value for t in report.weight_calibration.tests] == [
         t.p_value for t in default.tests
     ]

@@ -3404,7 +3404,10 @@ def median_estimates(
     per_repeat = restamp_parameter_statuses(per_repeat)
 
     shared = [name for name in per_repeat[0] if all(name in report for report in per_repeat)]
-    dropped = [name for name in per_repeat[0] if name not in shared]
+    # Every name of any repeat, in first-seen order: a name a later repeat adds is dropped
+    # as surely as one a later repeat lacks.
+    seen = list(dict.fromkeys(name for report in per_repeat for name in report))
+    dropped = [name for name in seen if name not in shared]
     if dropped:
         # Silence here would report a median over a subset of the draws under the same
         # name as a median over all of them.

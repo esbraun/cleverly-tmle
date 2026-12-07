@@ -343,9 +343,12 @@ def _check_team_models(namespace: dict[str, Any]) -> None:
     """Out-of-fold model checks of the team fit, the unpenalized witness, and the team count."""
     models = namespace["team_models"]
     assert set(models["evaluation"]) == {"out_of_fold"}
-    slopes = models.set_index(["role", "time"])["calibration_slope"]
+    # One treatment row per decision time; (role, time) alone is not unique, because the
+    # outcome has a row per regimen at time 2.
+    slopes = models[models["role"].eq("treatment")].set_index("time")["calibration_slope"]
     # "The treatment models calibrate (slopes 1.00 at both decisions)".
-    assert all(round(float(slopes["treatment", t]), 2) == 1.00 for t in (1, 2))
+    assert slopes.index.is_unique
+    assert all(round(float(slopes[t]), 2) == 1.00 for t in (1, 2))
     # "the censoring slopes ... sit within about one standard error of 1".
     censoring = models[models["role"].eq("censoring")]
     gap = (censoring["calibration_slope"] - 1).abs() / censoring["calibration_slope_se"]

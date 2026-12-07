@@ -82,8 +82,10 @@ print(result.summary())
 
 `effect.estimate()` with no method already picks this method for a trial design, with the default
 library of learners. That library takes minutes at a few thousand rows, so pass learners as above
-while you explore, and widen them once the workflow runs. Any scikit-learn regressor and classifier
-works. The method fits three prediction models, for the outcome, for who gets the treatment, and
+while you explore, and widen them once the workflow runs. Pass a scikit-learn regressor as the
+outcome model of a continuous or count outcome (a classifier is refused there), and classifiers
+for a binary outcome and the other two models. The method fits three prediction models, for the
+outcome, for who gets the treatment, and
 for who is in the trial, and each prediction for a row comes from models trained without that
 row. The trial-membership model uses the treatment learner unless you pass
 `AdaptiveTMLEMethod(source_learner=...)`.

@@ -608,8 +608,19 @@ def test_a_score_off_the_simplex_leaves_the_bands_empty() -> None:
 def test_a_table_with_bands_prints_what_it_cannot_show() -> None:
     table = covariate_balance(_binary_fit())
     text = " ".join(str(table.summary()).split())
-    for sentence in iw.iw_cannot_show():
+    for sentence in iw.iw_cannot_show(groups=False):
         assert " ".join(sentence.split()) in text
+    # The table runs no calibration test within groups of the score, so that sentence is left
+    # out (X177-F3); the inverse-weight readings still print it.
+    groups = " ".join(iw._IW_CANNOT_SHOW[iw._IW_GROUPS_INDEX].split())
+    assert groups.startswith("The calibration test reads the calibration of the fitted score")
+    assert groups not in text
+    assert groups in " ".join(" ".join(iw.iw_cannot_show(("redraw",))).split())
+    # Every sentence the table keeps names what it is about: no pronoun is left pointing at the
+    # dropped calibration-test sentence.
+    assert "can fail the balance bands" in text
+    assert "can fail it" not in text
+    assert "on learned scores the balance bands are conservative" in text
     # The balance table prints its own reference sentence and none of the inverse-weight ones.
     for sentence in (iw.IW_REDRAW, iw.IW_CLUSTERED, iw.iw_large_note(None)):
         assert " ".join(sentence.split()) not in text
@@ -1060,17 +1071,21 @@ def test_the_large_call_fallback_and_its_centre(kind: str, monkeypatch: pytest.M
         "three_arm_att": _three_arm_att_fit,
         "weighted": _weighted_clipped_fit,
     }[kind]()
+    prices: list[int] = []
+    price_of = bb.draw_price
+    monkeypatch.setattr(bb, "draw_price", lambda lay: prices.append(price_of(lay)) or prices[-1])
     reference = covariate_balance(result)
-    rows, n = len(reference.rows), reference.n
+    price = prices[-1]
+    n = reference.n
     family = reference.family_size
     wanted = max(2000, 800 * family)
     # Reduced: the cap allows 300 m draws, which is at least 200 m.
-    monkeypatch.setattr(bb, "_WORK_CAP", 6 * n * rows * 300 * family)
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", price * 300 * family)
     reduced = covariate_balance(result)
     assert reduced.reference == "randomization" and reduced.draws == 300 * family < wanted
     assert f"steps of {1 / (reduced.draws + 1):.2g}" in str(reduced.summary())
     # Fallback: the cap allows fewer than 200 m draws.
-    monkeypatch.setattr(bb, "_WORK_CAP", 6 * n * rows * (200 * family - 1))
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", price * (200 * family - 1))
     with recording_marks() as marks:
         large = covariate_balance(result, random_state=None)
     assert "entropy" not in marks
@@ -1132,7 +1147,7 @@ def test_the_clustered_centre_is_the_plug_in(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_draws_override_and_draws_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _binary_fit()
-    monkeypatch.setattr(bb, "_WORK_CAP", 1)
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", 1)
     assert covariate_balance(result).reference == "normal_large"
     assert covariate_balance(result, draws=200).reference == "randomization"
     table = covariate_balance(result, draws=0)

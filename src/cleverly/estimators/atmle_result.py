@@ -37,6 +37,7 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners.crossfit import Folds, _fresh_seed
 from ..learners.super_learner import resolve_learner
 from ..provenance import Provenance, data_fingerprint, record
@@ -767,6 +768,27 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
 
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the trial effect with its interval (a forest plot).
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :func:`cleverly.plotting.forest`: ``labels=``, ``title=``,
+            ``subtitle=``, ``outcome_label=``, ``units=``, ``truth=``, ``include_null=``
+            and ``ax=``.
+
+        Returns
+        -------
+        Figure
+            One row for the trial effect. The interval covers the working-model projection;
+            :func:`cleverly.plotting.notes` on the figure states that and the
+            experimental status.
+        """
+        from ..plotting import forest
+
+        return forest(self, **kwargs)
+
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The estimate, the trial and external rows, and what the interval covers.
 
@@ -866,7 +888,8 @@ def _check_and_build(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> _T
     """Run every step of :func:`fit_trial_effect` before its first learner.
 
     :func:`fit_trial_effect` and :func:`plan_trial_effect` both start here, so the preview
-    refuses what the fit refuses before it trains a model: the learner specifications, the
+    refuses what the fit refuses before it trains a model: a classifier outcome learner on
+    an outcome that is not binary, the learner specifications, the
     propensity bounds, the outer split, and every input check of
     :func:`~cleverly.estimators.atmle.fit_adaptive_tmle`.
     """
@@ -880,6 +903,9 @@ def _check_and_build(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> _T
     assert isinstance(data, CausalData) and data.source is not None
     assert isinstance(estimand, TrialATE)
     kwargs = method.estimator_kwargs()
+    # A classifier's predict() is a class label, not the conditional mean the outcome
+    # regressions need (X154-F6).
+    refuse_classifier_outcome(kwargs["outcome_learner"], data.family)
     seed = kwargs["random_state"]
     seed = _fresh_seed() if seed is None else int(seed)
     family: Literal["gaussian", "binomial"] = (
@@ -1178,6 +1204,7 @@ def refit_trial_effect(
         "binomial" if data.family == "binomial" else "gaussian"
     )
     roles = {**result.learners, **(learners or {})}
+    refuse_classifier_outcome(roles["outcome"], data.family)
     missing = "missingness" in roles
     checked = check_adaptive_inputs(
         data.outcome,

@@ -29,6 +29,7 @@ then targeted with its Riesz representer (:mod:`cleverly.riesz.longitudinal`).
 from __future__ import annotations
 
 import warnings
+from copy import copy as shallow_copy
 from dataclasses import replace
 from functools import cache
 from typing import Any
@@ -49,9 +50,10 @@ from cleverly import (
     RegimeContrast,
     RegimeMean,
 )
-from cleverly.bases import Indicators, Tensor
+from cleverly.bases import Cosine, Indicators, Sieve, Tensor
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import (
+    CapabilityError,
     ConvergenceWarning,
     DataError,
     LongitudinalError,
@@ -442,6 +444,29 @@ def test_the_direct_products_are_formed_innermost_first() -> None:
         )
 
 
+def test_a_direct_regimen_fit_warns_on_extreme_tails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A regimen node whose learned weights meet the tails flag warns (X155-F6).
+
+    The panel's weights are moderate, so the fit is quiet; with the Kish-share threshold
+    raised to 1 every node is flagged, and the fit warns once, naming both regimens.
+    """
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.riesz import diagnostics
+
+    def fit() -> list[str]:
+        settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _panel_study(600, 4).identify(CONTRAST).estimate("riesz_tmle", **settings)
+        return [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+
+    assert fit() == []
+    monkeypatch.setattr(diagnostics, "TAIL_ESS_SHARE", 1.01)
+    messages = fit()
+    assert len(messages) == 1
+    assert "member 'always'" in messages[0] and "member 'never'" in messages[0]
+
+
 def test_a_direct_longitudinal_fit_reads_its_row() -> None:
     """The censored two-node panel on the default dictionary and tuning is row ``RZ05``.
 
@@ -454,6 +479,35 @@ def test_a_direct_longitudinal_fit_reads_its_row() -> None:
         assert estimate.inference == "influence_curve"
     for estimate in _direct(representer=DirectRiesz(tuning="appendix")).estimates.values():
         assert estimate.support.label == "experimental"
+
+
+def test_a_changed_regimen_tuning_reads_experimental() -> None:
+    """A regimen fit at a fixed penalty keys its tuning as ``user``, outside ``RZ05`` (X155-F4).
+
+    ``riesz-regimen`` ran the cross-validated penalty only; the same panel on the studied
+    defaults reads ``RZ05`` (:func:`test_a_direct_longitudinal_fit_reads_its_row`).
+    """
+    for estimate in _direct(representer=DirectRiesz(penalty=0.5)).estimates.values():
+        assert estimate.support.label == "experimental"
+        assert "tuning='user'" in estimate.support.reason
+
+
+def test_a_declared_regimen_sieve_keys_apart_from_the_default() -> None:
+    """A user cosine-tensor ``Sieve`` keys as ``declared_sieve`` on a regimen fit (X155-F4).
+
+    The sieve over ``W1, W2`` is of kind ``sieve`` at the first node and ``fixed`` at the
+    second, which adds ``L2``. Before the fix the key took the first kind in option order,
+    ``sieve``, so the fit matched ``RZ05``, which ran only the default dictionary.
+    """
+    result = _direct()
+    cosines = [Cosine([name], 3, domains={name: (-4.0, 4.0)}) for name in ("W1", "W2")]
+    estimator = shallow_copy(result.estimator)
+    estimator.representer = DirectRiesz(
+        dictionary=Sieve(Tensor(*cosines), lambda n: max(3, int(n**0.2)))
+    )
+    assert estimator.support_options(result.data)["dictionary"] == "declared_sieve"
+    estimator.representer = DirectRiesz()
+    assert estimator.support_options(result.data)["dictionary"] == "sieve"
 
 
 #: The levels of ``NESTED3``'s covariates, from which each node's saturated dictionary is built.
@@ -657,6 +711,99 @@ def test_a_direct_fit_refuses_a_mechanism_learner_and_an_in_sample_fit() -> None
         )
     with pytest.raises(MethodConfigurationError):
         DirectRiesz(target="cumulative")  # type: ignore[arg-type]
+
+
+class _RefusingRegression(LinearRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise AssertionError("a learner ran before the dictionary refusal")
+
+
+def test_an_oversized_regimen_dictionary_is_refused_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Ten continuous baseline columns give each node's default dictionary over 4**10 columns.
+    # Naming them exhausted memory before the size guard ran, and planned_fits did not refuse
+    # (X155-F1): both refuse R-D4 now, before any learner and without naming a term.
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame, _ = make_longitudinal(n=300, seed=3)
+    rng = np.random.default_rng(97)
+    extra = [f"Z{c}" for c in range(8)]
+    frame = frame.assign(**{name: rng.normal(size=len(frame)) for name in extra})
+    effect = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2", *extra],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+    ).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", n_folds=2, **learners)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", n_folds=2, **learners)
+    assert planned.value.refusal == fitted.value.refusal
+    assert fitted.value.refusal.roadmap == "R2"
+    assert "4,096" in str(fitted.value)
+
+
+def test_an_oversized_declared_regimen_dictionary_is_refused_before_any_learner() -> None:
+    """A declared dictionary above the limit is refused at the first node it reaches (X155-F2)."""
+    wide = Tensor(*(Cosine([name], 70, domains={name: (-4.0, 4.0)}) for name in ("W1", "W2")))
+    effect = _panel_study(300, 3).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    options = {"n_folds": 2, "representer": DirectRiesz(dictionary=wide), **learners}
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", **options)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", **options)
+    assert planned.value.refusal == fitted.value.refusal
+    assert "declared dictionary" in str(fitted.value)
+
+
+def test_a_later_regimen_too_wide_alone_is_refused_before_any_learner() -> None:
+    # S has two values among A1 = 1 units and three among A1 = 0 units, so at node 2 the
+    # "always" regimen's dictionary has 2,049 columns and the "never" one 4,097: only the
+    # second regimen is too wide, and both plan and fit refuse it before the first one's learners.
+    frame, _ = make_longitudinal(n=600, seed=3)
+    rng = np.random.default_rng(1)
+    extra = [f"Z{c}" for c in range(4)]
+    frame = frame.assign(**{name: rng.normal(size=len(frame)) for name in extra})
+    a1 = frame["A1"].to_numpy()
+    frame["S"] = np.where(
+        a1 == 1, rng.integers(0, 2, len(frame)), rng.integers(0, 3, len(frame))
+    ).astype(float)
+    effect = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=[*extra, "S"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+    ).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", n_folds=2, **learners)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", n_folds=2, **learners)
+    assert planned.value.refusal == fitted.value.refusal
+    assert "'never'" in str(fitted.value) and "4097 columns" in str(fitted.value)
 
 
 # ------------------------------------------------------------------ T-REPEATS

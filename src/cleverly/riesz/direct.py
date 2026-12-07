@@ -190,7 +190,7 @@ def plan_dictionaries(
     folds: Folds,
     strategy: DirectRiesz,
 ) -> tuple[StageDictionary, ...]:
-    """Each outer fold's stage dictionary, refusing an oversized default (R-D4).
+    """Each outer fold's stage dictionary, refusing an oversized one (R-D4).
 
     Runs before any learner: it reads the history and the fold plan only.
 
@@ -215,7 +215,8 @@ def plan_dictionaries(
     Raises
     ------
     CapabilityError
-        R-D4, when the default dictionary of a fold exceeds the solver's column limit.
+        R-D4, when the dictionary of a fold, default or declared, exceeds the solver's
+        column limit.
     """
     trains = [train for train, _ in folds]
     n_max = max(int(train.size) for train in trains)
@@ -237,8 +238,10 @@ def plan_dictionaries(
             declared_continuous=continuous,
             n_max=n_max,
         )
-        refusal = dictionary_size_refusal("0 (paper stage 1)", fitted.n_columns)
-        if fitted.default and refusal is not None:
+        refusal = dictionary_size_refusal(
+            "0 (paper stage 1)", fitted.n_columns, default=fitted.default
+        )
+        if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
         dictionaries.append(fitted)
     return tuple(dictionaries)
@@ -426,7 +429,9 @@ def fit_point(
     dictionaries : tuple of StageDictionary
         Each fold's dictionary, from :func:`plan_dictionaries`.
     seed : int or None
-        The draw's seed, from which each fold's and member's inner folds are drawn.
+        The draw's seed, from which each fold's inner folds are drawn. Every member of the
+        stage shares them, so relabelling the arms or reordering the policies relabels the
+        representers and changes nothing else (X155-F3).
 
     Returns
     -------
@@ -477,7 +482,7 @@ def fit_point(
                     c3=c3,
                     max_iter=max_iter,
                     inner_folds=int(strategy.inner_folds),
-                    rng=np.random.default_rng([0 if seed is None else int(seed), fold, index]),
+                    rng=np.random.default_rng([0 if seed is None else int(seed), fold]),
                     low=(
                         _low(dictionary, history, level, rows)
                         if strategy.tuning == "appendix"

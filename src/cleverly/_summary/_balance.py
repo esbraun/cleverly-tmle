@@ -165,7 +165,8 @@ def finding_texts(balance: CovariateBalance) -> tuple[str, ...]:
 def cannot_show_text(balance: CovariateBalance) -> str:
     """What a table with bands cannot show (the shared sentences of ``iw_cannot_show``).
 
-    A table prints its own reference sentence and none of the inverse-weight ones. On
+    A table prints its own reference sentence and none of the inverse-weight ones, and leaves
+    out the sentence on the calibration test's groups of the score, which it does not run. On
     declared probabilities only the first sentence applies: the others describe a learned
     score's out-of-fold predictions, and no model was fitted.
 
@@ -181,7 +182,7 @@ def cannot_show_text(balance: CovariateBalance) -> str:
     """
     from ..validation._weight_calibration import iw_cannot_show
 
-    shared = iw_cannot_show()
+    shared = iw_cannot_show(groups=False)
     return shared[0] if balance.declared else " ".join(shared)
 
 

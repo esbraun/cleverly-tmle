@@ -530,8 +530,8 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ),
     ("data/causal_data.py", "CausalData.treated_fraction"): "point CausalData",
     ("data/causal_data.py", "CausalData.subset"): "point CausalData",
-    ("data/causal_data.py", "RowDesign.rows"): "a counterfactual block, not a node slot",
     ("data/causal_data.py", "RowDesign.__reduce__"): "a counterfactual block, not a node slot",
+    ("data/causal_data.py", "RowDesign._gather"): "a counterfactual block, not a node slot",
     ("data/known_mechanism.py", "KnownNodeMechanisms.treatment_at"): "declared matrices",
     ("estimators/ctmle.py", "CTMLE._derivative_nuisances"): "point CausalData",
     ("estimators/ctmle.py", "_Selector._intercept_propensity.proportions"): "point CausalData",
@@ -603,6 +603,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
+    ("longitudinal/sequential.py", "at_risk_positivity"): (
+        "fitted factors of the plan's arm; _skips_positivity skips every policy, tilt and shift "
+        "node, which a mixed or continuous node always is (X163-F4)"
+    ),
     ("study.py", "LongPanel._check_prepared"): (
         "a panel container only: from_long_panel refuses a vector node with a dose"
     ),

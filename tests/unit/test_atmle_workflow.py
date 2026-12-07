@@ -127,6 +127,24 @@ def test_the_study_fit_reproduces_the_engine(form: str, population: str) -> None
     assert low < estimate.psi < high
 
 
+def test_plot_draws_the_forest_of_the_trial_effect(result: AdaptiveTMLEResult) -> None:
+    """``plot()`` is the forest plot that ``TMLEResult.plot`` draws, with the trial effect's row."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from cleverly.plotting import forest
+
+    fig = result.plot()
+    labels = [text.get_text() for text in fig.axes[0].get_yticklabels()]
+    reference = forest(result)
+    assert labels == [text.get_text() for text in reference.axes[0].get_yticklabels()]
+    assert labels == list(result.keys())
+    plt.close(fig)
+    plt.close(reference)
+
+
 def test_the_force_arm_field_reaches_the_engine_and_the_summary() -> None:
     """``AdaptiveTMLEMethod(force_arm=True)`` is the engine's ``force_arm=True``."""
     frame = _frame(seed=3)

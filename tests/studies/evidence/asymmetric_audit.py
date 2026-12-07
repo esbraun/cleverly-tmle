@@ -244,6 +244,7 @@ CURRENT: dict[str, str] = {
     "riesz-point": "run under the shipped intervals (R1 declared run at 1c9b0202)",
     "riesz-regimen": "run under the shipped intervals (R1 declared run at a6f56b3a)",
     "riesz-weak-overlap": "run under the shipped intervals (R1 declared run at 8a03c449)",
+    "deep-ltmle-stack": "run under the shipped intervals (X94 part D declared run at 336ce617)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
