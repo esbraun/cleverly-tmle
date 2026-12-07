@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "8e4cda89abb2fb5c3cdb39d500a62fa682f29ab7",
  "index": 1,
@@ -29,8 +29,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 7187.4,
+   "started": "2026-12-07T05:14:20+00:00"
+  }
+ ],
+ "seconds": 7187.4,
  "shard": "1/2",
  "slug": "survival-calibration-continuous",
  "total": 2
