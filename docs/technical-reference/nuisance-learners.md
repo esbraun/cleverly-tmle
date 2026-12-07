@@ -31,6 +31,13 @@ columns by name, whether by string, by a sequence holding strings or by `make_co
 refused at configuration time with `MethodConfigurationError`, at any depth of a pipeline, feature
 union, ensemble, search or Super Learner library (`tests/unit/test_learner_input_refusals.py`).
 
+A learner may write to the matrix it receives, for example to centre it in place. Inside a
+longitudinal fit the history design is built once and shared, read-only, by every node that reads
+it, so `fit_learner`, `predict_mean` and `predict_probabilities` hand a learner its own copy of a
+read-only matrix for the call, in the same memory order (`owned` in
+`src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
+`tests/unit/test_survival_memory.py`).
+
 A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
 and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
 that resamples internally without them splits a cluster across its inner folds. That learner has a

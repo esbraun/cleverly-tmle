@@ -2555,6 +2555,13 @@ fit refuses other designs with `CapabilityError`. A block at node 1 alone enters
 as a baseline column does, so it is accepted, though under `markov_order=` the window leaves it out
 of the later nodes' designs. A point-treatment fit refuses `hazard_pooling=`.
 
+Because every node's design is the same, the fit holds that one design and the grid times, and
+builds the stacked rows a learner is given or predicts at when it asks for them (`StackedRows` in
+`src/cleverly/longitudinal/pooled_hazards.py`). A cross-fitted fit gathers each fold's training
+rows in blocks, so it holds the training matrix once; a fit with one fold predicts at the whole
+stack, one design at a time. The rows and their order are those the stack held before, so every
+value is unchanged (`tests/unit/test_survival_memory.py`).
+
 `tests/unit/test_hazard_pooled.py` holds the evidence for the cause hazards. It checks the
 stacked rows, the fold of each unit, the hazards against a hand-fit pooled regression, and a
 time-trend witness, and two mutation controls fail it.
