@@ -1299,7 +1299,7 @@ class MSMSet:
             if rule is None:
                 rule = msm_rule(msm, data, density_bins)
             nodes = np.concatenate([rule.nodes, rule.fine_nodes])
-            designs = [_arm_design(msm, dose, frame, data.n) for dose in nodes]
+            node_designs = [_arm_design(msm, dose, frame, data.n) for dose in nodes]
             clever = np.column_stack([_arm_weights(msm, dose, frame, data.n) for dose in nodes])
             coarse = rule.nodes.size
             mass = np.concatenate([rule.mass, np.zeros(rule.fine_nodes.size)])
@@ -1308,7 +1308,7 @@ class MSMSet:
             observed_weights *= (data.treatment >= lower) & (data.treatment <= upper)
             return cls(
                 msm.terms,
-                np.stack(designs, axis=1),
+                np.stack(node_designs, axis=1),
                 clever * mass[None, :],
                 tuple(float(code) for code in range(nodes.size)),
                 msm.link,

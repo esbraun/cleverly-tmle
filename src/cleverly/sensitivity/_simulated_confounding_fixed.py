@@ -323,6 +323,7 @@ def _freeze_msm(result: Any, key: Any, typed: Any, functional: Any) -> tuple[Any
             or (checked.fine_weights is None) != (expected.fine_weights is None)
             or (
                 checked.fine_weights is not None
+                and expected.fine_weights is not None
                 and not np.array_equal(checked.fine_weights, expected.fine_weights)
             )
             or any(
