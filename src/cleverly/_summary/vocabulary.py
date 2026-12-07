@@ -2781,6 +2781,8 @@ ARMS_TITLE: Final = "Share of rows by treatment level"
 SHARE_COLUMN: Final = "share"
 HISTORY_TITLE: Final = "What each treatment time adjusts for"
 METHODS_TABLE_TITLE: Final = "Methods"
+#: The fits cell of a method that fits only with a setting; a note names the setting.
+METHOD_FITS_WITH_SETTING: Final = "yes, see note"
 STRATEGIES_TITLE: Final = "Treatment strategies"
 ELIGIBILITY_TITLE: Final = "Eligibility"
 WORKERS_TITLE: Final = "In parallel workers"

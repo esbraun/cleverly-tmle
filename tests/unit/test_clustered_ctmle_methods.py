@@ -38,7 +38,9 @@ def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
     assert record.available and record.only == (
         "strategy='derivative' and either q_bounds=(lower, upper) or cross_fit=False"
     )
-    assert "only with strategy='derivative'" in str(question.available_methods().summary())
+    assert "only with strategy='derivative'" in " ".join(
+        str(question.available_methods().summary()).split()
+    )
     with warnings.catch_warnings(), pytest.raises(CapabilityError, match="no clustered result"):
         warnings.simplefilter("ignore")
         question.estimate(method="collaborative_tmle")

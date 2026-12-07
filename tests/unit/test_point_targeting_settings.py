@@ -211,7 +211,7 @@ def test_the_methods_table_names_the_setting_a_continuous_outcome_needs() -> Non
     for name in ("tmle", "collaborative_tmle", "drtmle"):
         assert records[name].available
         assert records[name].only == needed
-    assert f"only with {needed}" in str(effect.available_methods().summary())
+    assert f"only with {needed}" in " ".join(str(effect.available_methods().summary()).split())
     # The question's own summary lists names only, so its note names the setting.
     assert f"only with {needed}" in " ".join(str(effect.summary()).split())
 
