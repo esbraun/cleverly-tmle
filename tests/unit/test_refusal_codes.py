@@ -488,6 +488,18 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "truth value, as Python's protocol for an undefined truth raises TypeError; the message "
     "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
+    (
+        "src/cleverly/sensitivity/_balance_bands.py",
+        "the bounded treatment probabilities the balance weights divide by must be finite",
+    ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
+    "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
+    "private pass, not a composition the library declines",
+    (
+        "src/cleverly/validation/simulation.py",
+        "is not a replication outcome that DirectoryCheckpoint wrote",
+    ): "DirectoryCheckpoint malformed input (X178): a file in the checkpoint directory that "
+    "DirectoryCheckpoint did not write is a misdirected path, not a composition the library "
+    "declines",
     ("src/cleverly/plotting/_forest.py", "forest() has nothing to draw"): "an empty input, "
     "not a request: the results hold no estimate (a shift or incremental fit that returned "
     "none), so there is no row to draw; the fit side owns why it is empty (X180-F1)",
