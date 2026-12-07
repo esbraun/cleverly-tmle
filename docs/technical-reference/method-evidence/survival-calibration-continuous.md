@@ -49,6 +49,15 @@ run is void and the study was rerun in full at the fixed commit under a declarat
 else could move. Every key outside D4's 36 lost fits reproduced the void run's per-fit record
 exactly, and only D4's gate rows differ.
 
+The engine then fitted every nuisance hazard on all follow-up, past the target time. A second
+library fix fits them on the window up to it ([Calibration of the fitted curves](../continuous-time-survival.md#calibration-of-the-fitted-curves)) and
+reads the censoring run only before it. That moved the old switch knots, the medians of law C's
+event and censoring times, to or past the switch laws' target times, where a fit no longer sees
+them. Before any run at the fixed commit the knots moved inside the window, the switch sizes were
+searched again on windowed fits and confirmed on 400 fits per law, and the study was rerun in full.
+The oracle cells O1 to O3 read no fit, and every one of their 27,000 per-draw records reproduced
+the earlier run's exactly; the fitted cells moved as declared.
+
 ## Accuracy against known truth
 
 The primary phase checks the fit whose curves the test reads. It does not calibrate the test.
@@ -56,7 +65,7 @@ The primary phase checks the fit whose curves the test reads. It does not calibr
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law C: Weibull-type event and censoring hazards with log hazards linear in L1, L2, L3 and the treatment, n = 2,000 | `ate_regimen[1 vs 0 @ t=1.29545]` | the risk difference at t80 = 1.29545 between treatment and no treatment, exactly -0.125039 | `cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and censoring models, the primary phase of the censored PIT study: a sanity row on the law that no verdict reads | -0.0032 to 0.0013 | 0.9470 | 0.9866 | pass |
+| law C: Weibull-type event and censoring hazards with log hazards linear in L1, L2, L3 and the treatment, n = 2,000 | `ate_regimen[1 vs 0 @ t=1.29545]` | the risk difference at t80 = 1.29545 between treatment and no treatment, exactly -0.125039 | `cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and censoring models, the primary phase of the censored PIT study: a sanity row on the law that no verdict reads | -0.0033 to 0.0012 | 0.9470 | 0.9900 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -68,32 +77,32 @@ cell's rejection count.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `censored_pit` | `D1__censoring` | diagnostic | law NPH (the event coefficient of L1 changes sign at the event time's median), fitted with a proportional-hazards event model: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 17 of 1000, rate 0.0170 | reported |
-| `censored_pit` | `D1__either` | diagnostic | law NPH (the event coefficient of L1 changes sign at the event time's median), fitted with a proportional-hazards event model: the share of fits in which either run rejects | reported with no verdict | rejections 884 of 1000, rate 0.8840 | reported |
-| `censored_pit` | `D1__survival` | positive | law NPH (the event coefficient of L1 changes sign at the event time's median), fitted with a proportional-hazards event model: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 884 of 1000, rate 0.8840 | pass |
-| `censored_pit` | `D2__censoring` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 9 of 1000, rate 0.0090 | reported |
-| `censored_pit` | `D2__either` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the share of fits in which either run rejects | reported with no verdict | rejections 41 of 1000, rate 0.0410 | reported |
-| `censored_pit` | `D2__survival` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 32 of 1000, rate 0.0320 | reported |
-| `censored_pit` | `D3__censoring` | positive | law CW (the censoring coefficient of L2 changes sign at the censoring time's median), fitted with a proportional-hazards censoring model: the rejection rate at 5% of the test of the censoring curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 970 of 1000, rate 0.9700 | pass |
-| `censored_pit` | `D3__either` | diagnostic | law CW (the censoring coefficient of L2 changes sign at the censoring time's median), fitted with a proportional-hazards censoring model: the share of fits in which either run rejects | reported with no verdict | rejections 970 of 1000, rate 0.9700 | reported |
-| `censored_pit` | `D3__survival` | diagnostic | law CW (the censoring coefficient of L2 changes sign at the censoring time's median), fitted with a proportional-hazards censoring model: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 20 of 1000, rate 0.0200 | reported |
-| `censored_pit` | `D4__censoring` | diagnostic | law NPHc, NPH with a competing cause: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 12 of 1000, rate 0.0120 | reported |
+| `censored_pit` | `D1__censoring` | diagnostic | law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted with a proportional-hazards event model: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 12 of 1000, rate 0.0120 | reported |
+| `censored_pit` | `D1__either` | diagnostic | law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted with a proportional-hazards event model: the share of fits in which either run rejects | reported with no verdict | rejections 935 of 1000, rate 0.9350 | reported |
+| `censored_pit` | `D1__survival` | positive | law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted with a proportional-hazards event model: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 934 of 1000, rate 0.9340 | pass |
+| `censored_pit` | `D2__censoring` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 10 of 1000, rate 0.0100 | reported |
+| `censored_pit` | `D2__either` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the share of fits in which either run rejects | reported with no verdict | rejections 55 of 1000, rate 0.0550 | reported |
+| `censored_pit` | `D2__survival` | diagnostic | law INT (an L1 L2 interaction in the event hazard), fitted with main terms: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 46 of 1000, rate 0.0460 | reported |
+| `censored_pit` | `D3__censoring` | positive | law CW (the censoring coefficient of L2 changes sign at a knot inside the window), fitted with a proportional-hazards censoring model: the rejection rate at 5% of the test of the censoring curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 879 of 1000, rate 0.8790 | pass |
+| `censored_pit` | `D3__either` | diagnostic | law CW (the censoring coefficient of L2 changes sign at a knot inside the window), fitted with a proportional-hazards censoring model: the share of fits in which either run rejects | reported with no verdict | rejections 881 of 1000, rate 0.8810 | reported |
+| `censored_pit` | `D3__survival` | diagnostic | law CW (the censoring coefficient of L2 changes sign at a knot inside the window), fitted with a proportional-hazards censoring model: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 14 of 1000, rate 0.0140 | reported |
+| `censored_pit` | `D4__censoring` | diagnostic | law NPHc, NPH with a competing cause: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 10 of 1000, rate 0.0100 | reported |
 | `censored_pit` | `D4__either` | diagnostic | law NPHc, NPH with a competing cause: the share of fits in which either run rejects | reported with no verdict | rejections 943 of 1000, rate 0.9430 | reported |
-| `censored_pit` | `D4__survival` | positive | law NPHc, NPH with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 941 of 1000, rate 0.9410 | pass |
-| `censored_pit` | `D5__censoring` | diagnostic | law INTc, INT with a competing cause: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 13 of 1000, rate 0.0130 | reported |
-| `censored_pit` | `D5__either` | diagnostic | law INTc, INT with a competing cause: the share of fits in which either run rejects | reported with no verdict | rejections 23 of 1000, rate 0.0230 | reported |
-| `censored_pit` | `D5__survival` | diagnostic | law INTc, INT with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 10 of 1000, rate 0.0100 | reported |
-| `censored_pit` | `D6__censoring` | positive | law CWc, CW with a competing cause: the rejection rate at 5% of the test of the censoring curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 934 of 1000, rate 0.9340 | pass |
-| `censored_pit` | `D6__either` | diagnostic | law CWc, CW with a competing cause: the share of fits in which either run rejects | reported with no verdict | rejections 934 of 1000, rate 0.9340 | reported |
-| `censored_pit` | `D6__survival` | diagnostic | law CWc, CW with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 6 of 1000, rate 0.0060 | reported |
-| `censored_pit` | `F1__censoring` | positive | law C (one cause, about 36% censored before t80), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 34 of 3000, rate 0.0113 | pass |
-| `censored_pit` | `F1__either` | diagnostic | law C (one cause, about 36% censored before t80), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 77 of 3000, rate 0.0257 | reported |
-| `censored_pit` | `F1__survival` | positive | law C (one cause, about 36% censored before t80), fitted: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 43 of 3000, rate 0.0143 | pass |
-| `censored_pit` | `F2__censoring` | positive | law Cc (two causes), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 39 of 3000, rate 0.0130 | pass |
-| `censored_pit` | `F2__either` | diagnostic | law Cc (two causes), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 61 of 3000, rate 0.0203 | reported |
-| `censored_pit` | `F2__survival` | positive | law Cc (two causes), fitted: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 22 of 3000, rate 0.0073 | pass |
-| `censored_pit` | `F3__censoring` | positive | law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 24 of 3000, rate 0.0080 | pass |
-| `censored_pit` | `F3__either` | diagnostic | law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 70 of 3000, rate 0.0233 | reported |
+| `censored_pit` | `D4__survival` | positive | law NPHc, NPH with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 943 of 1000, rate 0.9430 | pass |
+| `censored_pit` | `D5__censoring` | diagnostic | law INTc, INT with a competing cause: the rejection rate at 5% of the test of the censoring curve | reported with no verdict | rejections 12 of 1000, rate 0.0120 | reported |
+| `censored_pit` | `D5__either` | diagnostic | law INTc, INT with a competing cause: the share of fits in which either run rejects | reported with no verdict | rejections 32 of 1000, rate 0.0320 | reported |
+| `censored_pit` | `D5__survival` | diagnostic | law INTc, INT with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 20 of 1000, rate 0.0200 | reported |
+| `censored_pit` | `D6__censoring` | positive | law CWc, CW with a competing cause: the rejection rate at 5% of the test of the censoring curve | 95% Wilson lower limit of the rejection rate at least 0.75 | rejections 881 of 1000, rate 0.8810 | pass |
+| `censored_pit` | `D6__either` | diagnostic | law CWc, CW with a competing cause: the share of fits in which either run rejects | reported with no verdict | rejections 886 of 1000, rate 0.8860 | reported |
+| `censored_pit` | `D6__survival` | diagnostic | law CWc, CW with a competing cause: the rejection rate at 5% of the test of the all-cause survival curve | reported with no verdict | rejections 15 of 1000, rate 0.0150 | reported |
+| `censored_pit` | `F1__censoring` | positive | law C (one cause, about 36% censored before t80), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 46 of 3000, rate 0.0153 | pass |
+| `censored_pit` | `F1__either` | diagnostic | law C (one cause, about 36% censored before t80), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 93 of 3000, rate 0.0310 | reported |
+| `censored_pit` | `F1__survival` | positive | law C (one cause, about 36% censored before t80), fitted: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 47 of 3000, rate 0.0157 | pass |
+| `censored_pit` | `F2__censoring` | positive | law Cc (two causes), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 40 of 3000, rate 0.0133 | pass |
+| `censored_pit` | `F2__either` | diagnostic | law Cc (two causes), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 68 of 3000, rate 0.0227 | reported |
+| `censored_pit` | `F2__survival` | positive | law Cc (two causes), fitted: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 28 of 3000, rate 0.0093 | pass |
+| `censored_pit` | `F3__censoring` | positive | law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted: the rejection rate at 5% of the test of the censoring curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 37 of 3000, rate 0.0123 | pass |
+| `censored_pit` | `F3__either` | diagnostic | law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted: the share of fits in which either run rejects | reported with no verdict | rejections 82 of 3000, rate 0.0273 | reported |
 | `censored_pit` | `F3__survival` | positive | law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted: the rejection rate at 5% of the test of the all-cause survival curve | 95% Wilson upper limit of the rejection rate at most 0.075 | rejections 46 of 3000, rate 0.0153 | pass |
 | `censored_pit` | `M1__censoring` | positive | law C, read by the test with the censored rows' spreading dropped (a mutation): the rejection rate at 5% of the test of the censoring curve | 95% Wilson lower limit of the rejection rate at least 0.90 | rejections 500 of 500, rate 1 | pass |
 | `censored_pit` | `M1__either` | diagnostic | law C, read by the test with the censored rows' spreading dropped (a mutation): the share of fits in which either run rejects | reported with no verdict | rejections 500 of 500, rate 1 | reported |
@@ -111,22 +120,22 @@ cell's rejection count.
 
 ## Result
 
-Every gated cell passes. On the fitted curves the size cells reject in 0.0073 to 0.0153 of fits
-(survival) and 0.0080 to 0.0130 (censoring), far below 0.05: an efficient fit of a correctly
+Every gated cell passes. On the fitted curves the size cells reject in 0.0093 to 0.0157 of fits
+(survival) and 0.0123 to 0.0153 (censoring), far below 0.05: an efficient fit of a correctly
 specified model makes the test conservative, so these cells cannot see a moderately oversized
 test. The oracle cells, which read the true curves, are the binding size check. They reject in
 0.0483 to 0.0630 (survival) and 0.0557 to 0.0637 (censoring), each inside its gate.
 
-The power cells detect a covariate effect that changes sign over time in 0.884 (NPH) and 0.941
-(NPHc) of fits on the survival run, and in 0.970 (CW) and 0.934 (CWc) on the censoring run. With
+The power cells detect a covariate effect that changes sign over time in 0.934 (NPH) and 0.943
+(NPHc) of fits on the survival run, and in 0.879 (CW) and 0.881 (CWc) on the censoring run. With
 the censored rows' spreading dropped, the test rejects on every fit of both runs. No D cell's size
-run is a defect suspect: each rejects in 0.006 to 0.020 of fits.
+run is a defect suspect: each rejects in 0.010 to 0.015 of fits.
 
 The omitted interaction is the global test's blind spot, as declared. The survival run rejects
-INT in 0.032 of fits (32 of 1,000, Wilson 95% interval 0.023 to 0.045) and INTc in 0.010. INT
-rejects about twice as often as a correctly specified fitted curve, whose survival run rejects in
-0.0073 to 0.0153, but still below the nominal 5%, and far below the 0.88 to 0.97 at which the
-test detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
+INT in 0.046 of fits (46 of 1,000, Wilson 95% interval 0.035 to 0.061) and INTc in 0.020. INT
+rejects about three to five times as often as a correctly specified fitted curve, whose survival
+run rejects in 0.0093 to 0.0157, but no more than the nominal 5%, and far below the 0.88 to 0.94
+at which the test detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
 covariates, which is calibrated.
 
 The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and
@@ -144,7 +153,7 @@ and an in-sample fit withholds the test.
 `tests/unit/test_survival_calibration_continuous_registry.py` checks each scope against the
 committed run and refits one declared key through the public reading.
 
-The primary sanity row passes: bias $-0.00095$, coverage 0.947 and SE ratio 0.987.
+The primary sanity row passes: bias $-0.00104$, coverage 0.947 and SE ratio 0.990.
 
 ## Measured values
 
@@ -161,26 +170,26 @@ from the committed results and checked at the precision printed.
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 18 | repeated-sampling property cells |
 | `property_cells_passed` | 18 | cells whose own and family verdicts pass |
-| `max_standardized_bias` | 0.0346 | largest absolute primary bias in empirical standard deviations |
+| `max_standardized_bias` | 0.0381 | largest absolute primary bias in empirical standard deviations |
 | `min_coverage` | 0.9470 | lowest measured primary-study coverage |
-| `properties[censored_pit/F1__survival]:rejection_rate` | 0.0143 | F1's survival-run rejection rate |
-| `properties[censored_pit/F2__survival]:rejection_rate` | 0.0073 | F2's survival-run rejection rate |
+| `properties[censored_pit/F1__survival]:rejection_rate` | 0.0157 | F1's survival-run rejection rate |
+| `properties[censored_pit/F2__survival]:rejection_rate` | 0.0093 | F2's survival-run rejection rate |
 | `properties[censored_pit/F3__survival]:rejection_rate` | 0.0153 | F3's survival-run rejection rate |
-| `properties[censored_pit/F1__censoring]:rejection_rate` | 0.0113 | F1's censoring-run rejection rate |
-| `properties[censored_pit/F2__censoring]:rejection_rate` | 0.0130 | F2's censoring-run rejection rate |
-| `properties[censored_pit/F3__censoring]:rejection_rate` | 0.0080 | F3's censoring-run rejection rate |
+| `properties[censored_pit/F1__censoring]:rejection_rate` | 0.0153 | F1's censoring-run rejection rate |
+| `properties[censored_pit/F2__censoring]:rejection_rate` | 0.0133 | F2's censoring-run rejection rate |
+| `properties[censored_pit/F3__censoring]:rejection_rate` | 0.0123 | F3's censoring-run rejection rate |
 | `properties[censored_pit/O1__survival]:rejection_rate` | 0.0630 | O1's survival-run rejection rate |
 | `properties[censored_pit/O2__survival]:rejection_rate` | 0.0520 | O2's survival-run rejection rate |
 | `properties[censored_pit/O3__survival]:rejection_rate` | 0.0483 | O3's survival-run rejection rate |
 | `properties[censored_pit/O1__censoring]:rejection_rate` | 0.0557 | O1's censoring-run rejection rate |
 | `properties[censored_pit/O2__censoring]:rejection_rate` | 0.0637 | O2's censoring-run rejection rate |
 | `properties[censored_pit/O3__censoring]:rejection_rate` | 0.0590 | O3's censoring-run rejection rate |
-| `properties[censored_pit/D1__survival]:rejection_rate` | 0.8840 | D1's detection rate on the survival run |
-| `properties[censored_pit/D4__survival]:rejection_rate` | 0.9410 | D4's detection rate on the survival run |
-| `properties[censored_pit/D3__censoring]:rejection_rate` | 0.9700 | D3's detection rate on the censoring run |
-| `properties[censored_pit/D6__censoring]:rejection_rate` | 0.9340 | D6's detection rate on the censoring run |
-| `properties[censored_pit/D2__survival]:rejection_rate` | 0.0320 | D2's survival-run rejection rate, the blind spot |
-| `properties[censored_pit/D5__survival]:rejection_rate` | 0.0100 | D5's survival-run rejection rate, the blind spot |
+| `properties[censored_pit/D1__survival]:rejection_rate` | 0.9340 | D1's detection rate on the survival run |
+| `properties[censored_pit/D4__survival]:rejection_rate` | 0.9430 | D4's detection rate on the survival run |
+| `properties[censored_pit/D3__censoring]:rejection_rate` | 0.8790 | D3's detection rate on the censoring run |
+| `properties[censored_pit/D6__censoring]:rejection_rate` | 0.8810 | D6's detection rate on the censoring run |
+| `properties[censored_pit/D2__survival]:rejection_rate` | 0.0460 | D2's survival-run rejection rate, the blind spot |
+| `properties[censored_pit/D5__survival]:rejection_rate` | 0.0200 | D5's survival-run rejection rate, the blind spot |
 | `properties[censored_pit/M1__survival]:rejection_rate` | 1 | M1's survival-run rejection rate under the mutation |
 | `properties[censored_pit/M1__censoring]:rejection_rate` | 1 | M1's censoring-run rejection rate under the mutation |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
@@ -215,7 +224,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes a censored PIT Wald test. This is Python property evidence only |
 | The fitted-curve size cells are conservative | An efficient, correctly specified fit rejects in about 1% of fits, so F1 to F3 cannot see a moderately oversized test. The oracle cells estimate the test's own size at 0.048 to 0.064, inside the gate's Wilson upper limit of 0.075; another learner's estimation error can move the size either way |
-| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.032 and 0.010 of fits: INT above a correctly specified fit's 0.0073 to 0.0153, but below the nominal 5% and far below the power cells' 0.88 to 0.97. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
+| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.046 and 0.020 of fits: INT above a correctly specified fit's 0.0093 to 0.0157, but no more than the nominal 5% and far below the power cells' 0.88 to 0.94. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
 | One size, one fold count, one covariate ratio | The rows cover ten-fold cross-fitted fits at $n \ge 2000$ and at most 0.0015 covariates per row, a bound that scales with $n$: 30 covariates at $n = 20000$ are covered. The study measured three covariates at $n = 2000$ only. A smaller fit, another fold count, an in-sample fit or more covariates per row prints no verdict |
 | The size was measured with main-terms Cox learners | The learners are a record, not a scope axis, as for every verdict row, so a covered fit with another learner prints a verdict. The study measured the size with correctly specified Cox models and on the true curves; the test's size under another learner's estimation error was not measured |
 | The measured censoring burden | A run whose observed share falls outside the size cells' range prints no verdict; heavy early censoring leaves the test little to see |

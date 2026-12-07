@@ -554,7 +554,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.023 to 0.031 of correctly specified fitted curves |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -678,12 +678,12 @@ to 0.6375 for the censoring run. A covered reading prints `passed=False` on a re
 `passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
 its p-value with `passed=None`, and `reason` names how the fit differs.
 
-On correctly specified fitted curves the study measured a rejection rate of 0.007 to 0.015 in each
+On correctly specified fitted curves the study measured a rejection rate of 0.009 to 0.016 in each
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
 each cell's Wilson upper limit at 0.075. It detected a covariate effect that changes sign over time
-in 0.884 to 0.970 of fits. It rejected an event model that omits an interaction between covariates
-in 0.010 to 0.032 of fits. That rate is below the nominal 5% and far below the power. At 0.032 it
-is still about twice a correctly specified fit's rate.
+in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
+in 0.020 to 0.046 of fits. That rate is no more than the nominal 5% and far below the power. At
+0.046 it is still about three times a correctly specified fit's rate.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:
