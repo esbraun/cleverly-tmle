@@ -32,6 +32,7 @@ from cleverly._support import (
 from cleverly.estimators.mediation import MEDIATION_MEASURED_TILT_RATIO, mediation_support
 from cleverly.interventions import Incremental, JointPolicy, RiskRatioTilt
 from cleverly.interventions.incremental import tilt_ratio
+from cleverly.longitudinal import LTMLE
 
 ROWS = {row.id: row for row in registered_rows()}
 
@@ -296,3 +297,31 @@ def _ipsi_reasons(delta: float) -> list[str]:
 def test_a_longitudinal_study_fit_carries_its_tilt_ratio() -> None:
     assert all("factor ratio of 5" in reason for reason in _ipsi_reasons(5.0))
     assert not any("factor ratio" in reason for reason in _ipsi_reasons(1.5))
+
+
+@pytest.mark.parametrize(("delta", "row"), [(0.5, "G10.rr_tilt"), (2.0, None)])
+def test_a_risk_ratio_tilt_fit_carries_its_deltas_to_the_label(
+    delta: float, row: str | None
+) -> None:
+    # The call site passes rr_delta: a row-only range option would otherwise let delta 2 match.
+    panel = _panel().drop(columns=["L2", "A2"])
+    panel["Y"] = (panel["Y"] > 0).astype(float)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = LTMLE(
+            {"natural": RiskRatioTilt(1.0), "rr": RiskRatioTilt(delta)},
+            n_folds=1,
+            treatment_learner=LogisticRegression(),
+            outcome_learner=LogisticRegression(),
+            pseudo_learner=LinearRegression(),
+        ).fit(
+            panel,
+            outcome="Y",
+            treatment=["A0", "A1"],
+            baseline=["W"],
+            time_varying=[["L0"], ["L1"]],
+        )
+    support = result.estimates["ey_regimen[rr]"].support
+    assert support.row == row
+    if row is None:
+        assert "deltas run from 1 to 2" in support.reason
