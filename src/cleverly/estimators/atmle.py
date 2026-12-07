@@ -225,6 +225,17 @@ class _Columns:
     def n_rows(self) -> int:
         return int(self.rows.size)
 
+    @property
+    def shape(self) -> tuple[int, int]:
+        return (self.n_rows, self.width)
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> FloatArray:
+        """Every row at once, for a caller that needs the dense dictionary."""
+        out = np.empty(self.shape)
+        for where, block in self.blocks():
+            out[where] = block
+        return out if dtype is None else out.astype(dtype)
+
     def take(self, positions: IntArray | BoolArray) -> _Columns:
         """The same dictionary on a subset of its rows, by position or mask."""
         return _Columns(self.build, self.rows[np.asarray(positions)], self.width)
@@ -956,7 +967,7 @@ def _not_optimal(penalty: float, residual: float, tolerance: float) -> None:
 
 
 def select_working_model(
-    basis: FloatArray,
+    basis: FloatArray | _Columns,
     multiplier: FloatArray,
     response: FloatArray,
     n_unpenalized: int,
@@ -972,8 +983,9 @@ def select_working_model(
 
     Parameters
     ----------
-    basis : ndarray of float
-        The ``(n, J)`` dictionary columns on the selection rows.
+    basis : ndarray of float or _Columns
+        The ``(n, J)`` dictionary columns on the selection rows, or a source that builds
+        them a block of rows at a time.
     multiplier : ndarray of float
         ``A - g`` or ``S - Pi`` on each selection row.
     response : ndarray of float
@@ -2735,9 +2747,13 @@ def _select(
     )
     observed = None if data.observed is None else data.observed[rows]
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
-    phi = dictionary.phi(data.w[rows])
+    w = data.w[rows]
+    # The dictionaries are streamed a block of rows at a time (X141).
+    phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
     effect = select_working_model(phi, a - values.g, response_a, 1, inner)
-    psi = dictionary.psi(data.w[rows], a)
+    psi = _Columns(
+        lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
+    )
     multiplier_s = s - values.source_at(a)
     # By default only the constant of the bias model is unpenalized, as the intercept of the
     # paper's lasso (Algorithm 1). The arm column A is penalized like every other column:
@@ -2753,7 +2769,7 @@ def _select(
             alternative="Use force_arm=False.",
         )
     bias = select_working_model(
-        psi[bias_rows],
+        psi.take(bias_rows),
         multiplier_s[bias_rows],
         response_s[bias_rows],
         2 if force_arm else 1,
@@ -2809,10 +2825,10 @@ def _unit(
         treatment=a,
         source=data.s[rows],
         observed=None if data.observed is None else data.observed[rows],
-        phi=dictionary.phi(w)[:, effect.selected],
-        psi=dictionary.psi(w, a)[:, bias.selected],
-        psi0=dictionary.psi(w, 0.0)[:, bias.selected],
-        psi1=dictionary.psi(w, 1.0)[:, bias.selected],
+        phi=dictionary.phi(w, effect.selected),
+        psi=dictionary.psi(w, a, bias.selected),
+        psi0=dictionary.psi(w, 0.0, bias.selected),
+        psi1=dictionary.psi(w, 1.0, bias.selected),
         nuisances=values,
         weights=np.full(rows.size, 1.0 / rows.size),
         controls_only=controls_only,

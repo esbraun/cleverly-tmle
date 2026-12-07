@@ -615,7 +615,12 @@ def test_no_validation_row_reaches_its_folds_nuisance_or_selection_fits(
 
     def recorded(basis, multiplier, response, n_unpenalized, inner):  # type: ignore[no-untyped-def]
         SELECTIONS.append(
-            {"basis": basis, "multiplier": multiplier, "response": response, "k": n_unpenalized}
+            {
+                "basis": np.asarray(basis),
+                "multiplier": multiplier,
+                "response": response,
+                "k": n_unpenalized,
+            }
         )
         chosen = original(basis, multiplier, response, n_unpenalized, inner)
         # Keep every column, so the row-id column reaches the refit and the steps.

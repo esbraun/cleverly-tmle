@@ -22,7 +22,7 @@ goes through the same steps.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -429,54 +429,99 @@ class WorkingDictionary:
         fitted = clone(WorkingBasis() if basis is None else seed_unset(basis, random_state)).fit(
             covariates
         )
-        raw = _with_constant(fitted, covariates)
+        covariates = np.asarray(covariates, dtype=float)
+        treatment = np.asarray(treatment, dtype=float)
+        n = treatment.size
+        width = _with_constant(fitted, covariates[:1]).shape[1]
         marked = getattr(fitted, "unscreened_", None)
         unscreened = np.r_[
             True,
-            np.zeros(raw.shape[1] - 1, dtype=bool) if marked is None else np.asarray(marked, bool),
+            np.zeros(width - 1, dtype=bool) if marked is None else np.asarray(marked, bool),
         ]
-        treated = np.asarray(treatment, dtype=float) == 1.0
-        phi_supported = supported_columns(
-            raw,
-            (treated, ~treated),
-            np.zeros(raw.shape[1], dtype=bool),
-            treated,
-            unscreened,
-            minimum_support(raw.shape[0]),
+        treated = treatment == 1.0
+        on_bias = np.zeros(n, dtype=bool)
+        on_bias[bias_rows] = True
+        external = np.asarray(source, dtype=float) == 0.0
+        # Pass 1: the nonzero rows of each raw column, by arm on the selection rows and by
+        # source and arm on the bias rows (X141: the raw columns are built a block of rows at
+        # a time and never held whole).
+        arm_counts = np.zeros((2, width), dtype=np.int64)
+        bias_counts = np.zeros((2, 2, width), dtype=np.int64)
+        for where, block in _blocks(fitted, covariates, width):
+            nonzero = block != 0.0
+            arm = treated[where]
+            arm_counts[1] += nonzero[arm].sum(axis=0)
+            arm_counts[0] += nonzero[~arm].sum(axis=0)
+            for g, group in enumerate((external[where], ~external[where])):
+                for t in (0, 1):
+                    rows = on_bias[where] & group & (arm if t else ~arm)
+                    bias_counts[g, t] += nonzero[rows].sum(axis=0)
+        k_phi = minimum_support(n)
+        phi_supported = np.asarray(
+            [j for j in range(width) if unscreened[j] or arm_counts[:, j].min() >= k_phi],
+            dtype=np.int64,
         )
-        phi_keep = phi_supported[independent_columns(raw[:, phi_supported], 1)]
-        phi = raw[:, phi_keep]
-        bias = bias_columns(phi[bias_rows], treatment[bias_rows], controls_only)
+        # Pass 2: the R factors of the supported columns on the control and the treated
+        # rows. A matrix with the same Gram as the columns gives the same pivoted QR, so the
+        # collinearity screen runs on the stacked factors.
+        factors = _arm_factors(fitted, covariates, width, phi_supported, treated)
+        phi_keep = phi_supported[independent_columns(np.vstack(factors), 1)]
+        kept = np.searchsorted(phi_supported, phi_keep)
         rest = unscreened[phi_keep][1:]
         if controls_only:
             fixed = np.r_[True, rest]
-            arm_columns = np.zeros(bias.shape[1], dtype=bool)
+            counts = bias_counts[:, 0, :][:, phi_keep]
+            psi_rows = int(np.sum(on_bias))
         else:
             fixed = np.r_[True, True, rest, rest]
-            arm_columns = np.r_[False, True, np.zeros(rest.size, bool), np.ones(rest.size, bool)]
-        external = np.asarray(source, dtype=float)[bias_rows] == 0.0
-        psi_supported = supported_columns(
-            bias,
-            (external, ~external),
-            arm_columns,
-            treated[bias_rows],
-            fixed,
-            minimum_support(bias.shape[0]),
+            all_arms = bias_counts.sum(axis=1)[:, phi_keep]
+            treated_only = bias_counts[:, 1, :][:, phi_keep]
+            # [1, A, phi_-0, A phi_-0]: A is nonzero on the treated rows.
+            counts = np.column_stack(
+                [all_arms[:, :1], treated_only[:, :1], all_arms[:, 1:], treated_only[:, 1:]]
+            )
+            psi_rows = int(np.sum(on_bias))
+        k_psi = minimum_support(psi_rows)
+        psi_supported = np.asarray(
+            [j for j in range(counts.shape[1]) if fixed[j] or counts[:, j].min() >= k_psi],
+            dtype=np.int64,
         )
+        bias_on_rows = np.flatnonzero(on_bias)
+        if controls_only or np.array_equal(bias_on_rows, np.arange(n)):
+            # The bias rows' factors are the selection rows' when every row is a bias row,
+            # and the control rows' when the external data are controls only.
+            control, treated_factor = factors[0][:, kept], factors[1][:, kept]
+        else:
+            control, treated_factor = (
+                f[:, np.searchsorted(phi_supported, phi_keep)]
+                for f in _arm_factors(
+                    fitted, covariates[bias_on_rows], width, phi_supported, treated[bias_on_rows]
+                )
+            )
+        if controls_only:
+            bias_factor = control
+        else:
+            # On the control rows [phi, A phi] is [P0, 0], on the treated rows [P1, P1]: its
+            # Gram is that of [[R0, 0], [R1, R1]], reordered to [1, A, phi_-0, A phi_-0].
+            zeros = np.zeros_like(control)
+            stacked = np.block([[control, zeros], [treated_factor, treated_factor]])
+            q = phi_keep.size
+            order = np.r_[0, q, np.arange(1, q), q + np.arange(1, q)]
+            bias_factor = stacked[:, order]
         psi_keep = psi_supported[
-            independent_columns(bias[:, psi_supported], 1 if controls_only else 2)
+            independent_columns(bias_factor[:, psi_supported], 1 if controls_only else 2)
         ]
         return cls(
             fitted,
             phi_keep,
             psi_keep,
             controls_only,
-            _names(fitted, raw.shape[1], covariate_names),
-            np.setdiff1d(np.arange(raw.shape[1]), phi_supported),
-            np.setdiff1d(np.arange(bias.shape[1]), psi_supported),
+            _names(fitted, width, covariate_names),
+            np.setdiff1d(np.arange(width), phi_supported),
+            np.setdiff1d(np.arange(counts.shape[1]), psi_supported),
         )
 
-    def phi(self, covariates: FloatArray) -> FloatArray:
+    def phi(self, covariates: FloatArray, columns: IntArray | None = None) -> FloatArray:
         """The kept effect columns at ``W``.
 
         Parameters
@@ -489,9 +534,20 @@ class WorkingDictionary:
         ndarray of float
             The ``(m, J)`` columns.
         """
-        return _with_constant(self.basis, covariates)[:, self.phi_keep]
+        keep = self.phi_keep if columns is None else self.phi_keep[np.asarray(columns)]
+        covariates = _as_matrix(covariates)
+        width = len(self.names)
+        out = np.empty((covariates.shape[0], keep.size))
+        for where, block in _blocks(self.basis, covariates, width):
+            out[where] = block[:, keep]
+        return out
 
-    def psi(self, covariates: FloatArray, treatment: FloatArray | float) -> FloatArray:
+    def psi(
+        self,
+        covariates: FloatArray,
+        treatment: FloatArray | float,
+        columns: IntArray | None = None,
+    ) -> FloatArray:
         """The kept bias columns at ``(W, A)``.
 
         Parameters
@@ -506,7 +562,16 @@ class WorkingDictionary:
         ndarray of float
             The ``(m, K)`` columns.
         """
-        return bias_columns(self.phi(covariates), treatment, self.controls_only)[:, self.psi_keep]
+        keep = self.psi_keep if columns is None else self.psi_keep[np.asarray(columns)]
+        covariates = _as_matrix(covariates)
+        arm = np.broadcast_to(np.asarray(treatment, dtype=float), (covariates.shape[0],))
+        out = np.empty((covariates.shape[0], keep.size))
+        step = _block_rows(self.phi_keep.size * 2)
+        for start in range(0, covariates.shape[0], step):
+            where = slice(start, min(start + step, covariates.shape[0]))
+            phi = self.phi(covariates[where])
+            out[where] = bias_columns(phi, arm[where], self.controls_only)[:, keep]
+        return out
 
     @property
     def phi_names(self) -> tuple[str, ...]:
@@ -545,6 +610,41 @@ class WorkingDictionary:
         if self.controls_only:
             return ["1", *rest]
         return ["1", "A", *rest, *(f"A*{name}" for name in rest)]
+
+
+#: The bytes of one block of rows of the raw dictionary, which is built a block at a time.
+_BLOCK_BYTES = 32 * 1024**2
+
+
+def _block_rows(width: int) -> int:
+    return max(1, _BLOCK_BYTES // (8 * max(int(width), 1)))
+
+
+def _blocks(basis: Any, covariates: FloatArray, width: int) -> Iterator[tuple[slice, FloatArray]]:
+    """``[1, basis(W)]`` a block of rows at a time, with the positions of each block."""
+    step = _block_rows(width)
+    for start in range(0, covariates.shape[0], step):
+        where = slice(start, min(start + step, covariates.shape[0]))
+        yield where, _with_constant(basis, covariates[where])
+
+
+def _arm_factors(
+    basis: Any, covariates: FloatArray, width: int, columns: IntArray, treated: BoolArray
+) -> tuple[FloatArray, FloatArray]:
+    """The R factors of the raw columns ``columns`` on the control and the treated rows.
+
+    Sequential TSQR (Demmel, Grigori, Hoemmen and Langou 2008, Section 2.1): each block's
+    rows are stacked under the factor so far and reduced by a QR. The factor has the Gram,
+    and so the column norms, projections and pivoted QR, of the columns themselves.
+    """
+    factors = [np.zeros((0, columns.size)), np.zeros((0, columns.size))]
+    for where, block in _blocks(basis, covariates, width):
+        arm = treated[where]
+        for t, rows in ((0, ~arm), (1, arm)):
+            if np.any(rows):
+                stacked = np.vstack([factors[t], block[rows][:, columns]])
+                factors[t] = scipy.linalg.qr(stacked, mode="r", check_finite=False)[0]
+    return factors[0], factors[1]
 
 
 def _with_constant(basis: Any, covariates: FloatArray) -> FloatArray:
