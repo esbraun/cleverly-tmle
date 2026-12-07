@@ -100,7 +100,14 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._planned_fits import Count, FitCounter, PlanBuilder, PlannedFits, count_learner
+from .._planned_fits import (
+    Count,
+    FitCounter,
+    PlanBuilder,
+    PlannedFits,
+    count_learner,
+    history_widths,
+)
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -8473,7 +8480,7 @@ class _SequentialEstimator:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
             builder.note(_memory_guard.preview_note(state.memory))
-        return builder.build(fold_state)
+        return builder.build(fold_state, width=history_widths(prepared))
 
     def _plan_replicate_refit(
         self,

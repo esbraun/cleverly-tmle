@@ -6,7 +6,7 @@ member's single-thread CPU time is modelled as ``c * rows**a * width**b``, optio
 ``rows x width`` interaction on the log scale, fitted per (member, task) on the calibration
 grid of the X138 probe ``p02_calibrate.py`` (cleverly-beta-plans ``rows/X138/``) and accepted
 on held-out fits at 90,000 rows.  The lasso's own cross-validation is part of its member's
-cost.  Prediction is not priced.
+cost.  Prediction time is left out.
 
 A stated cost is an estimate for planning, not a measurement: :data:`SPREAD` widens the point
 estimate by the calibration's accepted error (a factor of 1.5) times a declared factor of 2 for
@@ -71,7 +71,7 @@ class MemberCost:
 
 
 #: (member, task) -> its model.  Filled from the X138 calibration (p02); a pair missing here is
-#: counted but not priced.
+#: counted with no price.
 COSTS: dict[tuple[str, str], MemberCost] = {}
 
 

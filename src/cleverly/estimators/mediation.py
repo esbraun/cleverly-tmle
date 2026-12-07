@@ -55,7 +55,7 @@ from typing import Any, ClassVar, Final, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._planned_fits import PlanBuilder, PlannedFits, count_learner
+from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_widths
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support
@@ -1164,7 +1164,7 @@ class MediationTMLE:
                     nominal=nominal,
                 )
                 builder.add(role, f"{what}, per fold", learner_name(spec), count.scaled(times))
-        return builder.build("realized" if seed_fixed else "one draw")
+        return builder.build("realized" if seed_fixed else "one draw", width=point_widths(data))
 
     def _static_estimates(
         self,

@@ -1869,7 +1869,7 @@ class EPEstimator:
         PlannedFits
             The record.
         """
-        from .._planned_fits import Count, PlanBuilder, count_learner
+        from .._planned_fits import Count, PlanBuilder, count_learner, point_widths
         from .._summary._learners import learner_name
         from .tmle import TMLE
 
@@ -1951,7 +1951,7 @@ class EPEstimator:
             curves(data.n, 1),
             upper=why,
         )
-        return builder.build(outer.folds)
+        return builder.build(outer.folds, width=point_widths(data))
 
     def refit(self, data: CausalData, *, random_state: int | None = None) -> EPFit:
         """Run the whole fit again on ``data``, nuisances and size selection included.

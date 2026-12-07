@@ -1062,7 +1062,9 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    return builder.build(state)
+    # Every learner reads the covariates, plus the treatment and trial indicators at most.
+    covariates = int(np.shape(prefix.checked.w)[1])
+    return builder.build(state, width=(max(1, covariates), covariates + 2))
 
 
 def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> AdaptiveTMLEResult:

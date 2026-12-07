@@ -237,13 +237,13 @@ class PlannedFits:
         priced.  The default learner library's own candidates only: a learner you pass is not
         priced.  On ``k`` busy cores the wall time is at best this divided by ``k``.
         """
-        priced = [row.core_seconds for row in self.rows if row.core_seconds is not None]
-        if not priced:
+        costs = [row.core_seconds for row in self.rows if row.core_seconds is not None]
+        if not costs:
             return None
         return (
-            sum(item[0] for item in priced) / 3600.0,
-            sum(item[1] for item in priced) / 3600.0,
-            sum(item[2] for item in priced) / 3600.0,
+            sum(item[0] for item in costs) / 3600.0,
+            sum(item[1] for item in costs) / 3600.0,
+            sum(item[2] for item in costs) / 3600.0,
         )
 
     @property
@@ -739,6 +739,51 @@ def _price(
     return (point, low, high), unpriced, beyond
 
 
+def point_widths(data: Any) -> tuple[int, int]:
+    """``(narrowest, widest)`` design columns of a point-treatment fit's learners.
+
+    The treatment model reads the mechanism covariates; the outcome model reads every
+    covariate, the treatment columns and, for mediation, the mediators.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    tuple of int
+        The range :meth:`PlanBuilder.build` prices every role at.
+    """
+    wide = int(data.n_covariates)
+    treatment = np.asarray(data.treatment)
+    wide += 1 if treatment.ndim < 2 else int(treatment.shape[1])
+    mediators = getattr(data, "mediators", None)
+    if mediators is not None and np.ndim(mediators) == 2:
+        wide += int(np.shape(mediators)[1])
+    narrow = len(getattr(data, "mechanism_covariate_names", ()) or ()) or int(data.n_covariates)
+    return max(1, min(narrow, wide)), max(1, wide)
+
+
+def history_widths(data: Any) -> tuple[int, int]:
+    """``(narrowest, widest)`` history design columns over a longitudinal fit's nodes.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Returns
+    -------
+    tuple of int
+        The range :meth:`PlanBuilder.build` prices every role at.
+    """
+    times = range(1, int(data.n_times) + 1)
+    narrow = min(data.history_width(t) for t in times)
+    wide = max(data.history_width(t, include_current=True) for t in times)
+    return max(1, narrow), max(1, wide)
+
+
 def _with_task(ensemble: Any, task: Task) -> Any:
     """A one-vs-rest member: the ensemble's settings with the task fixed."""
     from .learners.super_learner import SuperLearner
@@ -1188,7 +1233,11 @@ class PlanBuilder:
                 self._unpreviewed.append(name)
 
     def build(
-        self, folds: FoldState, widths: dict[str, tuple[int, int]] | None = None
+        self,
+        folds: FoldState,
+        widths: dict[str, tuple[int, int]] | None = None,
+        *,
+        width: tuple[int, int] | None = None,
     ) -> PlannedFits:
         """The record.
 
@@ -1198,8 +1247,10 @@ class PlanBuilder:
             What the fold-dependent counts describe.
         widths : dict or None
             ``role -> (narrowest, widest)`` columns of the designs that role's learner reads,
-            which prices its default-library fits.  A role missing here is counted but
-            not priced.
+            which prices its default-library fits.
+        width : tuple of int or None
+            ``(narrowest, widest)`` for every role ``widths`` does not name.  A role in
+            neither is counted with no price.
 
         Returns
         -------
@@ -1222,11 +1273,11 @@ class PlanBuilder:
             upper = bool(entry.upper)
             core, unpriced, beyond = count.priced, count.unpriced, count.extrapolated
             if count.sizes:
-                width = None if widths is None else widths.get(entry.role)
-                if width is None:
+                role_width = width if widths is None else widths.get(entry.role, width)
+                if role_width is None:
                     unpriced += sum(count.sizes.values())
                 else:
-                    priced, missing, far = _price(count.sizes, width)
+                    priced, missing, far = _price(count.sizes, role_width)
                     core = tuple(  # type: ignore[assignment]
                         mine + more for mine, more in zip(core, priced, strict=True)
                     )

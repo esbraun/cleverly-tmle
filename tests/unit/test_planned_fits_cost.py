@@ -117,3 +117,37 @@ def test_a_fit_beyond_the_calibrated_sizes_is_marked() -> None:
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
     row = builder.build("realized", widths={"outcome_learner": (10, 10)}).rows[0]
     assert row.extrapolated
+
+
+@pytest.mark.usefixtures("linear_costs")
+def test_a_default_point_fit_is_priced() -> None:
+    from cleverly import ATE, CausalStudy, PointTreatment
+    from cleverly.datasets import make_linear_ate
+
+    frame, _ = make_linear_ate(n=400, seed=1)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    )
+    plan = study.planned_fits(ATE(), random_state=0, q_bounds=(-20.0, 20.0))
+    assert plan.unpriced_fits == 0
+    assert plan.default_core_hours is not None
+    point, low, high = plan.default_core_hours
+    assert low < point < high
+
+
+@pytest.mark.usefixtures("linear_costs")
+def test_a_default_longitudinal_fit_is_priced() -> None:
+    from cleverly.datasets import make_longitudinal
+    from cleverly.longitudinal import LTMLE
+
+    frame, _ = make_longitudinal(n=300, seed=2)
+    plan = LTMLE({"always": 1, "never": 0}, reference="never", random_state=0)._planned_fits(
+        frame,
+        outcome="Y",
+        treatment=["A1", "A2"],
+        censoring=["C1", "C2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+    )
+    assert plan.unpriced_fits == 0
+    assert plan.default_core_hours is not None

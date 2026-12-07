@@ -1726,7 +1726,7 @@ class BlipProjection:
 
     def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
         """The record of :meth:`_planned_fits` on a prepared panel."""
-        from .._planned_fits import FitCounter, PlanBuilder
+        from .._planned_fits import FitCounter, PlanBuilder, history_widths
         from .._summary._learners import learner_name
         from ._prefix import plan_prefix_retention, plan_target_prefix
 
@@ -1840,7 +1840,7 @@ class BlipProjection:
                     ),
                     min_fits=0,
                 )
-        return builder.build(fold_state)
+        return builder.build(fold_state, width=history_widths(prepared))
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
         return provenance_build(

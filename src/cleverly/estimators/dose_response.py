@@ -25,7 +25,7 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import STATUS_RECORDS
-from .._planned_fits import PlanBuilder, PlannedFits
+from .._planned_fits import PlanBuilder, PlannedFits, point_widths
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
@@ -1549,7 +1549,7 @@ class DoseResponseTMLE:
         builder = PlanBuilder()
         for item in roles:
             builder.add(item.role, f"{item.what}, per fold", labels[item.role], item.count)
-        return builder.build(state)
+        return builder.build(state, width=point_widths(prepared))
 
     def _prepared(
         self,

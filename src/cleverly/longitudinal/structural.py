@@ -1700,7 +1700,7 @@ class StructuralNestedMean:
 
     def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
         """The record of :meth:`_planned_fits` on a prepared panel."""
-        from .._planned_fits import FitCounter, PlanBuilder
+        from .._planned_fits import FitCounter, PlanBuilder, history_widths
         from .._summary._learners import learner_name
 
         self._refuse_design(prepared)
@@ -1784,7 +1784,7 @@ class StructuralNestedMean:
                         )
         builder.multiply("outer folds", folds.n_folds)
         builder.multiply("nodes", len(nodes))
-        return builder.build("realized" if known else "one draw")
+        return builder.build("realized" if known else "one draw", width=history_widths(prepared))
 
     def _check_positivity(
         self, nodes: Sequence[_Node], stage: _Stage, data: LongitudinalData
