@@ -57,6 +57,7 @@ from ..inference.multiplier import (
 from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
 from ..learners.kept import FittedLearners
 from ..provenance import record
@@ -1322,6 +1323,11 @@ class DoseResponseTMLE:
         Seed of the split, the learners and the band.
     n_jobs : int
         Parallel jobs for the nuisance fits.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     max_memory_bytes : int or None
         The memory the quadrature stage may use, in bytes.  With ``None`` the fit refuses
         only a request whose node predictions are predicted above
@@ -1355,6 +1361,7 @@ class DoseResponseTMLE:
         band_reference: BandReference = DEFAULT_BAND_REFERENCE,
         random_state: int | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         max_memory_bytes: int | None = None,
         run_id: str | None = None,
         keep_learners: bool = False,
@@ -1397,6 +1404,7 @@ class DoseResponseTMLE:
         self.band_reference = band_reference
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.run_id = run_id
         self.keep_learners = check_keep_learners(keep_learners)
@@ -1418,6 +1426,7 @@ class DoseResponseTMLE:
 
     @keeps_learners
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,

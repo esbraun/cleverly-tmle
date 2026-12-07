@@ -294,6 +294,7 @@ from ..learners._keeping import (
     reopened,
 )
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     CrossFitPlan,
     Folds,
@@ -6133,6 +6134,7 @@ class _SequentialEstimator:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
@@ -6174,6 +6176,7 @@ class _SequentialEstimator:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.n_bootstrap = n_bootstrap
         self.bootstrap_resampling = bootstrap_resampling
         self.bootstrap_interval = bootstrap_interval
@@ -6464,6 +6467,7 @@ class _SequentialEstimator:
                 return jackknife_learner_refusal(f"the {role} learner {name}", route)
         return None
 
+    @carries_threads
     def _replicate_refit(
         self,
         data: LongitudinalData,
@@ -6586,6 +6590,7 @@ class _SequentialEstimator:
             return baseline_refusal(type(self).__name__)
         return self._replicate_configuration_refusal(replicates=True)
 
+    @carries_threads
     def _jackknife(
         self,
         data: LongitudinalData,
@@ -7216,6 +7221,7 @@ class _SequentialEstimator:
 
     @records_fit
     @keeps_learners
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -9494,6 +9500,7 @@ class _SequentialEstimator:
             hazard,
         )
 
+    @carries_threads
     def _attach_bootstrap(
         self,
         result: LongitudinalResult,
@@ -9940,6 +9947,7 @@ class _SequentialEstimator:
         template._frozen_seeds = None
         return template
 
+    @carries_threads
     def refit(
         self,
         data: LongitudinalData,
@@ -9978,6 +9986,7 @@ class _SequentialEstimator:
         )
         return estimator.fit(data)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: LongitudinalData,
@@ -9998,6 +10007,7 @@ class _SequentialEstimator:
         )
         return estimator._planned_fits(data, nominal=nominal)
 
+    @carries_threads
     def _refit_estimator(
         self,
         *,
@@ -11040,6 +11050,11 @@ class LTMLE(_SequentialEstimator):
         Worker count for the parallel fan-out of the recursion.  With ``n_bootstrap > 0``
         the replicates run in parallel and each replicate fit runs with one worker, so
         there is one parallel layer.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11274,6 +11289,7 @@ class LTMLE(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11345,6 +11361,7 @@ class LTMLE(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11488,6 +11505,11 @@ class SDR(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11604,6 +11626,7 @@ class SDR(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11652,6 +11675,7 @@ class SDR(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11823,6 +11847,11 @@ class IPSI(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11923,6 +11952,7 @@ class IPSI(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11969,6 +11999,7 @@ class IPSI(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11980,6 +12011,7 @@ class IPSI(_SequentialEstimator):
         )
 
     @records_fit
+    @carries_threads
     def fit(self, data: Any, **kwargs: Any) -> LongitudinalResult:
         """Fit on a wide dataframe, or on an already-built :class:`LongitudinalData`.
 
@@ -12207,6 +12239,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -12257,6 +12290,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,

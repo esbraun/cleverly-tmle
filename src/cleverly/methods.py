@@ -52,6 +52,7 @@ from .inference.replicate import (
     jackknife_beside_replicates,
 )
 from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refuse_keeping
+from .learners._threads import check_threads_per_fit
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
 from .longitudinal.pooled_hazards import check_hazard_pooling
@@ -1166,7 +1167,16 @@ class Runtime:
     run_id : str or None, default=None
         User-defined identifier stored in provenance.
     n_jobs : int, default=1
-        Maximum parallel jobs requested by the fit.
+        How many nuisance-model fits run at once (worker processes or threads).
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use: its BLAS, OpenMP and torch pools, in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force,
+        :func:`cleverly.learners.set_thread_limit` or an enclosing
+        :func:`cleverly.learners.thread_limit` block, which by default limits nothing. An
+        integer also sets the ``n_jobs`` of the default learner library's forests and
+        cross-validated penalties while they fit; a learner you configure keeps its own thread
+        argument (CatBoost ``thread_count``, a forest's ``n_jobs``). At an integer setting,
+        results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR or IPSI
         fit and the continuous-time TMLE run before any learner. ``None`` reads the memory
@@ -1185,7 +1195,7 @@ class Runtime:
     --------
     TMLEMethod : Method configuration this object is the runtime half of.
     cleverly.Provenance : Where ``run_id`` and the fit fingerprints are recorded.
-    cleverly.learners.set_thread_limit : Native threads per fit, which ``n_jobs`` does not set.
+    cleverly.learners.set_thread_limit : The process default of ``threads_per_fit``.
 
     Examples
     --------
@@ -1198,10 +1208,12 @@ class Runtime:
     random_state: int | None = None
     run_id: str | None = None
     n_jobs: int = 1
+    threads_per_fit: int | None = None
     max_memory_bytes: int | None = None
     keep_learners: bool = False
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "threads_per_fit", check_threads_per_fit(self.threads_per_fit))
         object.__setattr__(self, "max_memory_bytes", check_max_memory_bytes(self.max_memory_bytes))
         object.__setattr__(self, "keep_learners", check_keep_learners(self.keep_learners))
 
@@ -1352,6 +1364,7 @@ SHORTCUTS: dict[str, dict[str, str]] = {
         "random_state": "random_state",
         "run_id": "run_id",
         "n_jobs": "n_jobs",
+        "threads_per_fit": "threads_per_fit",
         "max_memory_bytes": "max_memory_bytes",
         "keep_learners": "keep_learners",
     },
@@ -1880,6 +1893,7 @@ class TMLEMethod:
             "random_state": runtime.random_state,
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
+            "threads_per_fit": runtime.threads_per_fit,
         }
         if runtime.keep_learners:
             common["keep_learners"] = True
@@ -2696,6 +2710,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("targeting", "g_bounds"),
         ("inference", "alpha"),
         ("runtime", "random_state"),
+        ("runtime", "threads_per_fit"),
         ("runtime", "run_id"),
         ("runtime", "keep_learners"),
     }
@@ -2937,6 +2952,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "split_plan": cross.split_plan,
             "inner_folds": cross.learner_folds,
             "random_state": self.runtime.random_state,
+            "threads_per_fit": self.runtime.threads_per_fit,
             "keep_learners": self.runtime.keep_learners,
         }
 
@@ -2959,6 +2975,7 @@ DOSE_RESPONSE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("inference", "band_reference"),
         ("inference", "simultaneous"),
         ("runtime", "random_state"),
+        ("runtime", "threads_per_fit"),
         ("runtime", "run_id"),
         ("runtime", "n_jobs"),
         ("runtime", "keep_learners"),
@@ -3108,6 +3125,7 @@ def dose_response_estimator_kwargs(method: Any) -> dict[str, Any]:
         "random_state": method.runtime.random_state,
         "run_id": method.runtime.run_id,
         "n_jobs": method.runtime.n_jobs,
+        "threads_per_fit": method.runtime.threads_per_fit,
         **({"keep_learners": True} if method.runtime.keep_learners else {}),
     }
 
@@ -3130,6 +3148,7 @@ MEDIATION_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("targeting", "tol"),
         ("inference", "alpha"),
         ("runtime", "random_state"),
+        ("runtime", "threads_per_fit"),
         ("runtime", "run_id"),
     }
 )
@@ -3263,6 +3282,7 @@ def mediation_estimator_kwargs(method: Any, *, incremental: bool = False) -> dic
         "alpha": method.inference.alpha,
         "random_state": method.runtime.random_state,
         "run_id": method.runtime.run_id,
+        "threads_per_fit": method.runtime.threads_per_fit,
         **({"max_iter": targeting.max_iter} if incremental else {}),
     }
 
@@ -4198,6 +4218,7 @@ class RieszTMLEMethod:
             "random_state": runtime.random_state,
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
+            "threads_per_fit": runtime.threads_per_fit,
         }
         if inference.simultaneous is None and cross.repeats > 1:
             # The same reading as the point route: an unset value on a repeated fit asks

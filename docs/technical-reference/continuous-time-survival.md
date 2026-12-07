@@ -816,10 +816,11 @@ fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
 route), the nuisance fits and each pass's blocks run on that many threads. The nuisance phase runs
 one job per fold and model (each cause's hazard, the censoring hazard, the treatment model), each
-under the package's native thread limit (`cleverly.learners.set_thread_limit`, one thread by
-default) at every `n_jobs`, with its warnings merged in job order. Each block writes only its own
-rows, and the off-grid sums and any floating-point signal are taken in row order, at most
-$2 \times$ `n_jobs` blocks ahead, so every result is bit for bit the same at any `n_jobs`. A user
+at the fit's `threads_per_fit` native threads, with its warnings merged in job order; with
+`threads_per_fit=None`, a job on one of several threads gets the CPUs divided by `n_jobs`. Each
+block writes only its own rows, and the off-grid sums and any floating-point signal are taken in
+row order, at most $2 \times$ `n_jobs` blocks ahead, so at an integer `threads_per_fit` every
+result is bit for bit the same at any `n_jobs`. A user
 learner is called by one thread at a time, in the nuisance fits and in the walk, and the walk's
 threads leave the BLAS thread settings alone. Each thread holds one fit's or one block's working
 arrays, which the prediction and the budget count. `-1` takes the CPUs
@@ -929,6 +930,7 @@ rebuilds the first four columns from the code.
 | `variance` | `"switched"` | the method | yes | `"switched"` or `"influence_curve"`; see [the switched variance](#the-switched-variance) |
 | `max_memory_bytes` | `None` | the method | no | the memory budget; see [Memory](#memory) |
 | `n_jobs` | `1` | the method | no | the nuisance fits' and the walk's threads, and the bootstrap's worker processes |
+| `threads_per_fit` | `None` | the method | no | the native threads of each nuisance fit; `None` keeps the setting in force ([use more cores](../user-guide/run-time-and-memory.md#use-more-cores)) |
 | `n_bootstrap` | `0` | the method | no | full-refit bootstrap replicates; see [the full-refit bootstrap](#the-full-refit-bootstrap) |
 | `bootstrap_interval` | `"percentile"` | the method | no | `"percentile"` or `"bca"` |
 

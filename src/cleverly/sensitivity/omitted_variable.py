@@ -182,6 +182,7 @@ from ..interventions.learned import (
     reports_optimal_rule,
     rule_inputs,
 )
+from ..learners._threads import carries_result_threads
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
@@ -1267,6 +1268,7 @@ def _mechanism_fingerprint(result: TMLEResult, mechanism_learner: Any) -> str | 
     return learner_fingerprint(mechanism_learner, int(result.data.n))
 
 
+@carries_result_threads
 def _full_mechanism(result: TMLEResult, repeat: RepeatFit, mechanism_learner: Any = None) -> Any:
     """The fit's treatment learner refitted on every mechanism covariate, on the draw's folds.
 
@@ -4725,6 +4727,7 @@ def _sup_moments(result: TMLEResult, parameter: ArmParameter) -> tuple[_SupScale
     return scales[0], np.mean([scale.inverse for scale in scales], axis=0)
 
 
+@carries_result_threads
 def _uniform_benchmark(
     result: TMLEResult,
     short_result: TMLEResult,
