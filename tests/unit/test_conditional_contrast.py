@@ -1236,9 +1236,12 @@ def _null_cluster_test(rng: np.random.Generator, *, clusters: int, terms: int) -
 # ---------------------------------------------------------------- X159 audit minors
 
 
-def test_effect_curve_refuses_an_alpha_outside_the_unit_interval(projection_fit: Any) -> None:
-    with pytest.raises(ValueError, match=r"alpha must lie in \(0, 1\); got 1.5"):
-        projection_fit.effect_curve(alpha=1.5)
+@pytest.mark.parametrize("alpha", [1.5, 1.0, 0.0, -0.1])
+def test_effect_curve_refuses_an_alpha_outside_the_unit_interval(
+    projection_fit: Any, alpha: float
+) -> None:
+    with pytest.raises(ValueError, match=r"alpha must lie in \(0, 1\)"):
+        projection_fit.effect_curve(alpha=alpha)
 
 
 def test_predict_on_no_rows_returns_no_predictions(projection_fit: Any) -> None:
@@ -1250,6 +1253,11 @@ def test_predict_on_no_rows_returns_no_predictions(projection_fit: Any) -> None:
     ("column", "values", "message"),
     [
         ("K", 1.0, "dropped from the adjustment set because it is constant"),
+        (
+            "G",
+            "categorical",
+            "'G' was dropped from the adjustment set as an exact duplicate of 'D'",
+        ),
         ("V", None, "exact duplicate of 'W'; declare 'W' as the modifier instead"),
     ],
 )
@@ -1257,13 +1265,22 @@ def test_a_modifier_the_fit_dropped_is_refused_with_why(
     column: str, values: Any, message: str
 ) -> None:
     frame = law.frame()
-    frame[column] = frame["W"] if values is None else values
+    adjustment: tuple[str, ...] = ("W", column)
+    if values == "categorical":
+        # A two-level category whose one indicator copies a numeric column ``D``.
+        frame["D"] = (frame["W"] > 0).astype(float)
+        frame[column] = np.where(frame["D"] > 0, "y", "x")
+        adjustment = ("W", "D", column)
+        modifiers = Modifiers([column], levels={column: ("x", "y")})
+        model: Any = Indicators(column)
+    else:
+        frame[column] = frame["W"] if values is None else values
+        modifiers = Modifiers([column], domains={column: (0.0, 2.0)})
+        model = Linear([column])
     study = CausalStudy(
-        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", column))
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=adjustment)
     )
-    contrast = ConditionalContrast(
-        Modifiers([column], domains={column: (0.0, 2.0)}), model=Linear([column])
-    )
+    contrast = ConditionalContrast(modifiers, model=model)
     NeverFit.calls = 0
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

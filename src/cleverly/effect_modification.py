@@ -480,8 +480,14 @@ class ModifierReader:
         names = tuple(data.covariate_names)
         encodings = tuple(data.encodings)
         encoded = {encoding.column for encoding in encodings}
-        dropped = set(getattr(data, "dropped_covariates", ()))
-        twins = dict(getattr(data, "duplicate_covariates", ()))
+        # The caller's names: a categorical modifier whose indicators were all dropped reads
+        # as the column it encodes, and a twin that is an indicator reads as its column.
+        sources = data.covariate_sources
+        dropped = set(data.dropped_sources)
+        twins = {
+            sources.get(name, name): sources.get(twin, twin)
+            for name, twin in data.duplicate_covariates
+        }
         for column in columns:
             if column not in names and column not in encoded and column in dropped:
                 if column in twins:

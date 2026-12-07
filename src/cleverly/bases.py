@@ -538,8 +538,9 @@ class _ShippedBasis:
         """
         values = _values_for(self.columns, frame, modifiers, self)
         n = _length(values, frame)
-        # The width is the basis's own, so an empty frame gives a ``(0, k)`` design.
-        block = self._block(values, modifiers).reshape(n, len(self._block_names()))
+        block = self._block(values, modifiers)
+        # An empty frame takes the basis's own width, so it gives a ``(0, k)`` design.
+        block = block.reshape(n, block.size // n if n else len(self._block_names()))
         if self.intercept:
             block = np.column_stack([np.ones(n), block]) if block.shape[1] else np.ones((n, 1))
         return np.asarray(block, dtype=float)

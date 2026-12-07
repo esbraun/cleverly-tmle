@@ -120,6 +120,17 @@ def test_each_basis_names_one_term_per_design_column(basis, terms) -> None:
         np.testing.assert_array_equal(design[:, 0], 1.0)
 
 
+def test_an_unresolved_indicators_reads_its_levels_from_the_modifiers() -> None:
+    assert Indicators("g").evaluate(FRAME, MODIFIERS).shape == (4, 3)
+
+
+def test_interactions_keep_their_width_on_an_empty_frame() -> None:
+    basis = resolve(interactions(Additive(Cosine(["x"], 2), Indicators("g")), order=2), MODIFIERS)
+    empty = {name: values[:0] for name, values in FRAME.items()}
+    assert basis.evaluate(empty, MODIFIERS).shape == (0, basis.n_terms)
+    assert basis.evaluate(FRAME, MODIFIERS).shape == (4, basis.n_terms)
+
+
 def test_cosine_is_orthonormal_on_its_domain_and_truncates_nested() -> None:
     grid = {"x": (np.arange(20000) + 0.5) / 20000 * 2.0}
     design = Cosine(["x"], 4).evaluate(grid, MODIFIERS)
