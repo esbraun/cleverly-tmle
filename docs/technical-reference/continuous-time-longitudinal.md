@@ -271,8 +271,14 @@ held-out units at the observed window $x_k$, with the observed treatment, not a 
 about one targeting pass. The readings are the path censored PIT and the per-step split test of
 [the discrete-time family](longitudinal-tmle.md#calibration-of-the-fitted-hazards), on the grid up
 to the last target time, with the death jumps bounded below one as the fit bounds them and the
-censoring and visit jumps clipped to $[0, 1]$, and they print a p-value
-with no verdict until a registered study licenses one.
+censoring and visit jumps clipped to $[0, 1]$.
+
+The registered study
+[`longitudinal-calibration`](method-evidence/longitudinal-calibration.md) licenses a verdict on
+ten-fold cross-fitted fits with two causes inside its scope: the per-step reading of each clock at
+$n \ge 2000$, the global reading of the death clock at $n \ge 4000$ and of the censoring clock at
+$n \ge 8000$, the sizes at which it measured power against a change of effect over time. The
+global visit reading prints its p-value with no verdict: no misfit power cell ran it.
 
 The at-risk times follow the fit's own tie shifts, so each grid time is counted once:
 

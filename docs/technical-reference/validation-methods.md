@@ -583,7 +583,9 @@ curves given the covariates, `survival.diagnostics.local_calibration(result)`, i
 ([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). On a
 longitudinal or continuous-time longitudinal fit both calls read each clock's fitted hazards along
 each unit's observed path
-([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
+([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)),
+and their registered [study](method-evidence/longitudinal-calibration.md) licenses a verdict inside
+the scope it measured.
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.

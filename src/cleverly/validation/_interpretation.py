@@ -2123,6 +2123,11 @@ _PATH_READINGS: Final[
 )
 
 
+#: The node axis of each family's rows: none in continuous time, law LD's six nodes otherwise.
+_PATH_NODES_CT: Final[frozenset[int | None]] = frozenset({None})
+_PATH_NODES_LD: Final[frozenset[int | None]] = frozenset({6})
+
+
 def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
     """The rows that the X131 Part C study's passing size and power cells license.
 
@@ -2157,7 +2162,7 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     known_mechanism=frozenset({False}),
                     arms=frozenset({2}),
                     replicates=frozenset({None}),
-                    nodes=frozenset({None} if continuous else {6}),
+                    nodes=_PATH_NODES_CT if continuous else _PATH_NODES_LD,
                     n_min=n_min,
                     # The law's columns (W1, W2 and L; W, L1 and L2 to L6) over the
                     # smallest n of a passing cell of each kind.

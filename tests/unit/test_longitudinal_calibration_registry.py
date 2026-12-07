@@ -414,3 +414,61 @@ def test_an_explicit_regressor_prints_no_verdict(
 # ---- the hand-written numbers of the docs ---------------------------------------------------------
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "technical-reference"
+
+
+def _flat(path: Path) -> str:
+    return " ".join(path.read_text().split())
+
+
+def test_the_pages_state_the_committed_rates() -> None:
+    """The method-evidence page, the grid row and the technical references quote ``gates.csv``:
+    the size, oracle, power, control and cluster rates written by hand there are the run's, at
+    the digits printed, in the phrases that name them."""
+    page = _flat(DOCS / "method-evidence" / "longitudinal-calibration.md")
+    grid = next(
+        line
+        for line in (DOCS / "method-evidence" / "validation-grid.md").read_text().splitlines()
+        if "(longitudinal-calibration.md)" in line
+    )
+    gated = GATES.loc[GATES["role"] != "reading"]
+    size = gated.loc[gated["role"] == "size"]
+    fitted = size.loc[size["cell"].isin(["LF1", "LF5", "LF6", "LF7", "CF1"])]
+    oracle = size.loc[size["cell"].isin(["LO1", "CO1", "CO2"])]
+    power = gated.loc[(gated["role"] == "power") & ~gated["cell"].str.startswith("M")]
+    control = gated.loc[gated["role"] == "control"]
+    assert len(gated) == 62 and "62/62 gated cells pass" in grid
+    assert f"{len(size)} size cells" in grid and f"{len(power)} power cells" in grid
+    assert f"fitted-hazard rates at most {fitted['rate'].max():.3f}" in grid
+    assert f"true-hazard rates {_span(list(oracle['rate']))}" in grid
+    assert f"in {_span(list(power['rate']))} of fits" in grid
+    assert f"reject at most {control['rate'].max():.3f}" in grid
+    global_size = fitted.loc[fitted["reading"].str.endswith("global"), "rate"].max()
+    step_size = fitted.loc[fitted["reading"].str.endswith("step"), "rate"].max()
+    assert f"at most {global_size:.3f} (global) and {step_size:.3f} (per-step)" in page
+    assert (
+        f"in {_rate('LF2', 'survival_step'):.3f} of fits (the event hazard, LF2) and "
+        f"{_rate('LF3', 'censoring_step'):.3f} (the retention, LF3)" in page
+    )
+    assert (
+        f"in {_rate('CF2', 'survival_step'):.3f} (death), {_rate('CF3', 'censoring_step'):.3f} "
+        f"(censoring) and {_rate('CF4', 'visit_step'):.3f} (visits)" in page
+    )
+    assert (
+        f"in {_rate('LF4h', 'survival_global'):.3f} (event hazard) and "
+        f"{_rate('LF4c', 'censoring_global'):.3f} (retention)" in page
+    )
+    assert f"in {_rate('CF5d', 'survival_global'):.3f} of fits at $n = 4000$" in page
+    assert f"{_rate('CF5c', 'censoring_global'):.3f} at $n = 8000$" in page
+    assert f"0.011 to {control['rate'].max():.3f} (M4)" in page
+    assert f"{control['rate'].min():.3f} to" in page
+    assert (
+        f"reject in {_rate('LC', 'survival_global'):.4f} (global) and "
+        f"{_rate('LC', 'survival_step'):.4f} (per-step)" in page
+    )
+    assert f"unit sums reject in {_rate('LC', 'survival_global_unit'):.3f}" in page
+    assert f"reject in {_rate('LC', 'survival_step_unit'):.3f} on the per-step" in page
+    l1 = GATES.loc[GATES["cell"].isin(["L1LD", "L1CT"]) & (GATES["reading"] != "cap_below_visits")]
+    assert f"read at most {l1['rate'].max():.3f} on 500 fits" in page
+    for key in ROWS:
+        low, high = _row(key).scope.observed_share_range or (0.0, 0.0)
+        assert f"{low:g} to {high:g}" in page, key

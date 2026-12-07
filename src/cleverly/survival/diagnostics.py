@@ -850,8 +850,11 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> dict[str, Cen
     On a longitudinal or continuous-time longitudinal fit each clock (the all-cause event,
     the censoring and, in continuous time, the visits) is read along each unit's observed path:
     a unit's interval is read off the product of its fitted hazards over the steps it was at
-    risk at, and the Wald test sums the rows of a unit (X131 Part C). Those readings print a
-    p-value with no verdict.
+    risk at, and the Wald test sums the rows of a unit (X131 Part C). The registered study
+    ``longitudinal-calibration`` licenses a verdict on the event and censoring clocks of a
+    ten-fold cross-fitted ``LTMLE`` hazard fit, and on the death and censoring clocks of a
+    ten-fold cross-fitted ``ContinuousLongitudinalTMLE`` fit at its larger measured ``n``,
+    inside its scope; every other reading prints a p-value with ``passed=None``.
 
     Parameters
     ----------
@@ -1259,8 +1262,11 @@ def local_calibration(
     (:attr:`LocalCalibration.form` ``"per_step"``): each at-risk step's residual
     :math:`dN - \hat\lambda` is regressed on the unit's full observed history at the step on
     one half of the units, and the unit sums of the residual times the prediction are
-    studentized on the other half (X131 Part C). Those readings print a p-value with no
-    verdict.
+    studentized on the other half (X131 Part C). The registered study
+    ``longitudinal-calibration`` licenses a verdict, with the default regressor, on the event
+    and censoring clocks of a ten-fold cross-fitted ``LTMLE`` hazard fit and on the three clocks
+    of a ten-fold cross-fitted ``ContinuousLongitudinalTMLE`` fit, inside its scope; every
+    other reading prints a p-value with ``passed=None``.
 
     Parameters
     ----------
@@ -1380,7 +1386,7 @@ def _path_licence(result: Any, curve: str, clock: Any, *, step: bool) -> tuple[b
         resolve,
     )
 
-    data = getattr(result, "data", None)
+    data: Any = getattr(result, "data", None)
     if hasattr(data, "is_held_node") and (
         sum(not data.is_held_node(time) for time in range(1, int(data.n_times) + 1)) > 1
     ):

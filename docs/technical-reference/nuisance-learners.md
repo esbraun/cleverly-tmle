@@ -485,8 +485,11 @@ registered [study](method-evidence/survival-calibration-local.md) licenses its v
 default regressor inside its scope, and its non-rejection certifies no learner either.
 
 On the longitudinal families the same two calls read
-the fitted event, censoring and visit hazards along each unit's observed path, with no verdict yet
+the fitted event, censoring and visit hazards along each unit's observed path
 ([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
+Their registered [study](method-evidence/longitudinal-calibration.md) licenses a verdict on
+ten-fold cross-fitted `LTMLE` hazard fits and `ContinuousLongitudinalTMLE` fits inside the scope it
+measured; its non-rejection certifies no learner either.
 
 ## What the checks do not establish
 

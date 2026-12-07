@@ -334,6 +334,7 @@ learner-assessment-families
 learner-assessment-longitudinal
 learner-assessment-point
 learner-assessment-reassignment
+longitudinal-calibration
 marginal-bound-limit-coverage
 missingness-tilt
 omitted-variable-bound-plugin-standard-error

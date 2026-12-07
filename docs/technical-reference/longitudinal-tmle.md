@@ -1593,8 +1593,13 @@ treatment path (`initial_hazards`), and `"censoring"`, one minus the out-of-fold
 observed history (`mechanism.censoring_observed`). Within a node censoring comes first: a unit
 censored at node $t$ leaves the event clock after $t - 1$, and a unit with an event at $t$ leaves
 the censoring clock after $t$. A node whose retention is declared, or that has no censoring, is not
-a step of the censoring clock. The readings print a p-value with no verdict until a registered
-study licenses one (X131 Part C).
+a step of the censoring clock. The registered study
+[`longitudinal-calibration`](method-evidence/longitudinal-calibration.md) licenses a verdict on
+both clocks of a ten-fold cross-fitted `LTMLE` hazard fit with $n \ge 2000$ on a six-node survival
+panel whose treatment is decided at baseline, with unit weights, no clusters and no declared
+censoring node, inside the burden its size cells ran. Every other reading, a competing-risk,
+`SurvivalCTMLE`, SDR or IPSI fit's included, prints its p-value with `passed=None` and a reason:
+no power cell ran them.
 
 The censored PIT reads each unit's path. With $\hat P_i(s) = \prod_{r \le s}(1 - \hat\lambda_{ir})$
 over the nodes the unit was at risk at, a unit that fired at node $s$ contributes the uniform
