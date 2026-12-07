@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import sys
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -45,6 +46,8 @@ from typing import Any, Literal
 import numpy as np
 import scipy.linalg
 from scipy.special import expit, logit
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import lars_path_gram
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn_at
@@ -57,6 +60,7 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..learners._fitting import Task, fit_learner, predict_mean
+from ..learners._threads import thread_limit
 from ..learners._keeping import check_keep_learners, draw, held_out, keeping, kept_as
 from ..learners.crossfit import Folds, make_folds, random_partition
 from ..learners.kept import FittedLearners
@@ -313,12 +317,17 @@ class _RLoss:
         gram = self.z.T @ self.z / self.total
         linear = self.z.T @ self.y / self.total
         standardized = np.zeros(self.usable.size)
-        for lam in values:
-            if self.usable.size and lam > 0.0:
-                standardized = _lasso(gram, linear, float(lam), standardized)
-            elif self.usable.size:
-                standardized = np.linalg.lstsq(self.z, self.y, rcond=None)[0]
-            out.append(self.coefficients(standardized))
+        # The active-set solves are small, so extra BLAS threads only add hand-offs, and
+        # under a busy core they stall each one (audit finding X154-F3).
+        with thread_limit(1):
+            starts = _lars_starts(gram, linear, values) if self.usable.size else None
+            for index, lam in enumerate(values):
+                if self.usable.size and lam > 0.0:
+                    start = standardized if starts is None else starts[index]
+                    standardized = _lasso(gram, linear, float(lam), start)
+                elif self.usable.size:
+                    standardized = np.linalg.lstsq(self.z, self.y, rcond=None)[0]
+                out.append(self.coefficients(standardized))
         return out
 
     def solve(self, grid: FloatArray) -> list[LassoSolution]:
@@ -338,9 +347,17 @@ def _slack(linear: FloatArray, penalty: float) -> float:
     return 1e-12 * max(penalty, float(np.max(np.abs(linear))), 1e-300)
 
 
+def _gradient(gram: FloatArray, linear: FloatArray, c: FloatArray) -> FloatArray:
+    """``G c - b``, from the columns of ``G`` where ``c`` is nonzero."""
+    active = np.flatnonzero(c)
+    if not active.size:
+        return -np.asarray(linear, dtype=float)
+    return np.asarray(gram[:, active] @ c[active] - linear, dtype=float)
+
+
 def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatArray) -> float:
     """The Karush-Kuhn-Tucker residual of ``c'Gc / 2 - b'c + lambda |c|_1`` at ``c``."""
-    gradient = gram @ c - linear
+    gradient = _gradient(gram, linear, c)
     nonzero = c != 0.0
     residual = np.where(
         nonzero,
@@ -348,6 +365,65 @@ def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatAr
         np.maximum(np.abs(gradient) - penalty, 0.0),
     )
     return float(np.max(residual)) if residual.size else 0.0
+
+
+#: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`).
+_LARS_STEPS_PER_COLUMN = 10
+
+
+def _lars_starts(gram: FloatArray, linear: FloatArray, grid: FloatArray) -> list[FloatArray] | None:
+    """Starting points for the lasso at each penalty of a grid, from the LARS-lasso path.
+
+    The lasso modification of least angle regression (Efron, Hastie, Johnstone and
+    Tibshirani 2004, Section 3.1 and Theorem 1) traces the solutions of
+    ``c'Gc / 2 - b'c + lambda |c|_1`` along a path that is linear in ``lambda`` between its
+    knots, so the point at a grid penalty is the interpolation of the two knots around it.
+    scikit-learn's ``lars_path_gram`` computes the path from ``G`` and ``b`` alone; with
+    ``n_samples=1`` its objective is this one up to a constant. Ties among the columns break
+    the path's one-at-a-time condition, and rounding moves it off the exact solutions, so
+    each point only starts :func:`_lasso`, which polishes it to the optimality slack. Where
+    the path cannot be computed the result is ``None`` and the caller warm-starts down the
+    grid as before; a penalty below the path's last knot starts from that knot.
+    """
+    penalties = np.asarray(grid, dtype=float)
+    positive = penalties[penalties > 0.0]
+    if not positive.size:
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ConvergenceWarning)
+            alphas, _, coefs = lars_path_gram(
+                linear,
+                gram,
+                n_samples=1,
+                method="lasso",
+                alpha_min=float(positive.min()),
+                max_iter=_LARS_STEPS_PER_COLUMN * gram.shape[0] + 100,
+                copy_Gram=True,
+            )
+    except (ValueError, FloatingPointError, np.linalg.LinAlgError):
+        return None
+    alphas = np.asarray(alphas, dtype=float)
+    coefs = np.asarray(coefs, dtype=float)
+    if not (alphas.size and np.all(np.isfinite(coefs))):
+        return None
+    starts: list[FloatArray] = []
+    for lam in penalties:
+        if lam >= alphas[0]:
+            starts.append(np.zeros(gram.shape[0]))
+            continue
+        if lam <= alphas[-1]:
+            starts.append(coefs[:, -1].copy())
+            continue
+        right = int(np.searchsorted(-alphas, -lam, side="left"))
+        left = right - 1
+        width = alphas[left] - alphas[right]
+        share = 0.0 if width <= 0.0 else (alphas[left] - lam) / width
+        point = coefs[:, left] + share * (coefs[:, right] - coefs[:, left])
+        # Keep exact zeros where both knots are zero, so the support is the path's.
+        point[(coefs[:, left] == 0.0) & (coefs[:, right] == 0.0)] = 0.0
+        starts.append(point)
+    return starts
 
 
 def _lasso(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray) -> FloatArray:
@@ -393,7 +469,7 @@ def _feature_sign(
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
     for _ in range(20 * c.size + 100):
-        gradient = gram @ c - linear
+        gradient = _gradient(gram, linear, c)
         signs = np.sign(c)
         active = np.flatnonzero(signs)
         settled = active.size == 0 or bool(
@@ -422,14 +498,26 @@ def _feature_sign(
         crossing = np.full(current.size, np.inf)
         crossing[moving] = -current[moving] / direction[moving]
         steps = np.unique(np.append(crossing[(crossing > 0.0) & (crossing < 1.0)], 1.0))
-        best, best_value = c, _lasso_objective(gram, linear, penalty, c)
+        # The objective at each point of the segment, in closed form: with g = G c - b at c,
+        # the quadratic part moves by g's + s'G s / 2 for a move s on the active columns, so
+        # each point costs a product with G's active block, not with all of G (audit finding
+        # X154-F2).
+        linear_active = linear[active]
+        base = float(0.5 * current @ (gradient[active] + linear_active) - linear_active @ current)
+        best, best_value = c, base + penalty * float(np.sum(np.abs(current)))
         for step in steps:
             point = current + step * direction
             point[crossing == step] = 0.0
-            trial = np.zeros_like(c)
-            trial[active] = point
-            value = _lasso_objective(gram, linear, penalty, trial)
+            shift = point - current
+            value = (
+                base
+                + float(gradient[active] @ shift)
+                + 0.5 * float(shift @ (sub @ shift))
+                + penalty * float(np.sum(np.abs(point)))
+            )
             if value < best_value:
+                trial = np.zeros_like(c)
+                trial[active] = point
                 best, best_value = trial, value
         if best is c and entering < 0:
             if steps[0] >= 1.0:
