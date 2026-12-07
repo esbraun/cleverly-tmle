@@ -891,19 +891,17 @@ class _ActiveCholesky:
         self.index = np.append(self.index, j)
 
     def _remove(self, position: int) -> None:
-        # Dropping column ``position`` leaves an upper Hessenberg matrix; rotations of the
-        # row pairs (k, k + 1) zero its subdiagonal, and the last row is then zero.
-        m = np.delete(self.upper, position, axis=1)
-        for k in range(position, m.shape[1]):
-            x, y = m[k, k], m[k + 1, k]
-            r = float(np.hypot(x, y))
-            if r == 0.0:
-                continue
-            cos, sin = x / r, y / r
-            top, bottom = m[k, k:].copy(), m[k + 1, k:].copy()
-            m[k, k:] = cos * top + sin * bottom
-            m[k + 1, k:] = -sin * top + cos * bottom
-        self.upper = np.ascontiguousarray(m[:-1])
+        # Dropping column ``position`` leaves an upper Hessenberg matrix; Givens rotations of
+        # the row pairs (k, k + 1) zero its subdiagonal, and the last row is then zero. LAPACK
+        # applies them (``qr_delete``, which also rotates a throwaway identity ``Q``); a
+        # diagonal entry it leaves negative is flipped with its row, which keeps ``R'R``.
+        a = self.upper.shape[0]
+        _, upper = scipy.linalg.qr_delete(
+            np.eye(a), self.upper, position, which="col", check_finite=False
+        )
+        upper = upper[:-1]
+        upper *= np.where(np.diag(upper) < 0.0, -1.0, 1.0)[:, None]
+        self.upper = np.ascontiguousarray(upper)
         self.index = np.delete(self.index, position)
 
     def follow(self, active: IntArray) -> bool:
