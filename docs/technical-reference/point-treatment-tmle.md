@@ -3322,6 +3322,17 @@ $$
 The denominator keeps the clever covariate bounded even when the observed propensity approaches
 zero, so this parameter does not need conventional treatment positivity.
 
+**Support label and the size of the tilt.** The bound on the clever covariate is the ratio of the
+largest level factor to the smallest, counting 1 for a level the declaration leaves alone
+($\max(\delta, 1/\delta)$ for a scalar $\delta$). The support key of a fit holds the largest
+such ratio over its tilts as `tilt_ratio`, and each incremental row holds the ratio its study
+measured: 2 for `T15`, `T23` and `T31.incremental` (factors 0.5 and 2), 4 for `T35` (the tilts
+`T_a` and `T_b`). A fit whose ratio exceeds its row's reads `experimental`, every estimate of the
+fit included, and the reason states both ratios (`option_covered` in `src/cleverly/_support.py`,
+`tests/unit/test_incremental_tilt_range_support.py`). Finite-sample behaviour at larger ratios is
+not measured: at weak overlap and $\delta = 1000$ an audit smoke run read coverage 0.875
+(X157-F3).
+
 **Categorical treatment.** A treatment with $K$ levels takes one factor $\delta_a>0$ for each level. The intervention
 draws the level from the exponential tilt of the observed mechanism:
 
@@ -3390,7 +3401,7 @@ surface rule in [the architecture invariants](../architecture-invariants.md).
 
 **Evidence class.** The estimator is validated by Python property evidence: exact-law checks of
 the estimate, the curve and the remainder, deliberate-mutation controls, and the registered study
-[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count. A categorical fit outside
+[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count, for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
 those rows has the support label `experimental`. No external comparator exists for the categorical
 tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
 fits two tilts of a three-level schedule with parametric learners, in sample.
