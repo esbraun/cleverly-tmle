@@ -16919,6 +16919,146 @@ def _scl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 STUDY_CELLS.update(_scl_cells())
 
+#: ``longitudinal-calibration`` (X131 Part C): the path calibration readings of a longitudinal or
+#: continuous-time longitudinal fit's event, censoring and visit hazards. The laws and cells are
+#: those of ``tests/studies/longitudinal_calibration.py`` and
+#: ``tests/studies/_longitudinal_calibration_laws.py``, which this module does not import.
+_LCAL_SLUG = "longitudinal-calibration"
+IMPLEMENTATIONS["cleverly-path-calibration"] = (
+    "`cleverly` `LTMLE` with a hazard model, one-step targeting and ten folds, main-terms "
+    "logistic learners, the primary phase of the path calibration study: a sanity row on law LD "
+    "that no verdict reads"
+)
+STUDY_SCENARIOS[(_LCAL_SLUG, "LD")] = (
+    "law LD: six nodes, a binary treatment held over them, a covariate measured at every node "
+    "that drives the event and the censoring, n = 2,000"
+)
+STUDY_ESTIMANDS[(_LCAL_SLUG, "risk_regimen[always @ t=6]")] = (
+    "the risk of the event by node six under the regimen that always treats"
+)
+PROPERTIES["path_calibration"] = (
+    "the global and per-step path calibration readings of a fitted event, censoring or visit "
+    "hazard hold their size when the hazard's model is correct and reject a hazard that omits a "
+    "covariate measured after baseline, a quadratic term or a change of a covariate's effect "
+    "over time"
+)
+_LCAL_LAWS = {
+    "LF1": "law LD, fitted by LTMLE with a hazard model",
+    "LF2": "law LD-h (the event hazard's coefficient of L is 0.4), its event hazard fitted "
+    "without L",
+    "LF3": "law LD-c (the retention's coefficient of L is -0.5), its retention fitted without L",
+    "LF4h": "law LDq-h (a quadratic term of 0.6 in L in the event hazard), fitted linear in L",
+    "LF4c": "law LDq-c (a quadratic term of -0.4 in L in the retention), fitted linear in L",
+    "LF5": "law LT (a TimeToEvent grid with two causes), fitted by LTMLE with a hazard model",
+    "LF6": "law LT1 (law LT with one cause), fitted by SurvivalCTMLE",
+    "LF7": "law LDe (law LD with an end-of-study outcome), fitted by iterated-mean LTMLE",
+    "LO1": "law LD, read on the true hazards and retention (no fit)",
+    "CF1": "law CT, fitted by ContinuousLongitudinalTMLE with main-terms Cox intensities",
+    "CF2": "law CT-d (the causes' coefficients of L doubled), its death intensity fitted without L",
+    "CF3": "law CT-c (the censoring intensity's coefficient of L is 1), fitted without L",
+    "CF4": "law CT-v (the visit intensity's coefficient of L is 0.4), fitted without L",
+    "CF5d": "law CTn-d (the causes' coefficient of L moves by 0.7 at day 10), fitted with "
+    "proportional intensities at n = 4,000",
+    "CF5c": "law CTn-c (the censoring coefficient of L moves by 1.5 at day 10), fitted with "
+    "proportional intensities at n = 8,000",
+    "CO1": "law CT, read on the true compensators at each unit's own times (no fit)",
+    "CO2": "law CT, read through the shipped clock pass with the true intensities as learners",
+    "M1": "LF1's fits, the event clock read at a regime's level of the hazards (a mutation)",
+    "M2": "CF1's fits, the visit clock read with its gaps not reset (a mutation)",
+    "M3L": "LF1's fits, the per-step regression fitted and tested on the same half (a mutation)",
+    "M3C": "CF1's fits, the per-step regression fitted and tested on the same half (a mutation)",
+    "M4-LF2": "LF2's fits, the per-step regressor given baseline history only, and with its rows "
+    "permuted (a control)",
+    "M4-LF3": "LF3's fits, as M4-LF2",
+    "M4-CF2": "CF2's fits, as M4-LF2",
+    "M4-CF3": "CF3's fits, as M4-LF2",
+    "M4-CF4": "CF4's fits, as M4-LF2",
+    "LC": "law LC (law LD with a frailty of 1 shared by clusters of 10), read on the hazard "
+    "given each unit's own history with cluster sums, and unit sums beside it",
+    "L1LD": "law LD at n = 8,000, fitted as LF1",
+    "L1CT": "law CT at n = 8,000, fitted as CF1",
+}
+_LCAL_SIZE = ("survival_global", "survival_step", "censoring_global", "censoring_step")
+#: The gated readings of each cell; every other reading of the cell is reported with no verdict.
+_LCAL_GATED: dict[str, dict[str, str]] = {
+    "LF1": dict.fromkeys(_LCAL_SIZE, "size"),
+    "LF2": {"survival_step": "power"},
+    "LF3": {"censoring_step": "power"},
+    "LF4h": {"survival_global": "power"},
+    "LF4c": {"censoring_global": "power"},
+    "LF5": dict.fromkeys(_LCAL_SIZE, "size"),
+    "LF6": dict.fromkeys(_LCAL_SIZE[:2], "size"),
+    "LF7": dict.fromkeys(_LCAL_SIZE[2:], "size"),
+    "LO1": dict.fromkeys(_LCAL_SIZE, "size"),
+    "CF1": dict.fromkeys((*_LCAL_SIZE, "visit_global", "visit_step"), "size"),
+    "CF2": {"survival_step": "power"},
+    "CF3": {"censoring_step": "power"},
+    "CF4": {"visit_step": "power"},
+    "CF5d": {"survival_global": "power"},
+    "CF5c": {"censoring_global": "power"},
+    "CO1": dict.fromkeys((*_LCAL_SIZE, "visit_global", "visit_step"), "size"),
+    "CO2": dict.fromkeys((*_LCAL_SIZE, "visit_global", "visit_step"), "size"),
+    "M1": {"m1_p": "mutation"},
+    "M2": {"m2_p": "mutation"},
+    "M3L": {"m3_survival_p": "mutation", "m3_censoring_p": "mutation"},
+    "M3C": {"m3_survival_p": "mutation", "m3_censoring_p": "mutation", "m3_visit_p": "mutation"},
+    **{
+        f"M4-{source}": {"m4_baseline_p": "control", "m4_permuted_p": "control"}
+        for source in ("LF2", "LF3", "CF2", "CF3", "CF4")
+    },
+    "LC": {"survival_global": "size", "survival_step": "size"},
+}
+#: The readings each cell records.
+_LCAL_READINGS: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(("LF1", "LF2", "LF3", "LF4h", "LF4c", "LF5", "LF6", "LO1"), _LCAL_SIZE),
+    "LF7": _LCAL_SIZE[2:],
+    "L1LD": _LCAL_SIZE,
+    **dict.fromkeys(
+        ("CF1", "CF2", "CF3", "CF4", "CF5d", "CF5c", "CO1", "CO2", "L1CT"),
+        (*_LCAL_SIZE, "visit_global", "visit_step"),
+    ),
+    "LC": (*_LCAL_SIZE, "survival_global_unit", "survival_step_unit"),
+}
+_LCAL_RULES = {
+    **_SCC_RULES,
+    "control": "95% Wilson upper limit of the rejection rate at most 0.20",
+}
+_LCAL_CLOCK = {"survival": "event", "censoring": "censoring", "visit": "visit"}
+
+
+def _lcal_reading(reading: str) -> str:
+    """A reading's words: the clock, then the global or per-step form."""
+    if reading.startswith("m"):
+        return {
+            "m1_p": "the global reading of the event clock",
+            "m2_p": "the global reading of the visit clock",
+            "m3_survival_p": "the per-step reading of the event clock",
+            "m3_censoring_p": "the per-step reading of the censoring clock",
+            "m3_visit_p": "the per-step reading of the visit clock",
+            "m4_baseline_p": "the per-step reading at baseline history",
+            "m4_permuted_p": "the per-step reading with the history's rows permuted",
+        }[reading]
+    clock, form, *unit = reading.split("_")
+    words = "global" if form == "global" else "per-step"
+    sums = " with unit sums" if unit else ""
+    return f"the {words} reading of the {_LCAL_CLOCK[clock]} clock{sums}"
+
+
+def _lcal_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _LCAL_LAWS.items():
+        gated = _LCAL_GATED.get(cell, {})
+        for reading in (*_LCAL_READINGS.get(cell, ()), *(r for r in gated if r.startswith("m"))):
+            role = gated.get(reading, "reading")
+            cells[(_LCAL_SLUG, "path_calibration", f"{cell}__{reading}")] = (
+                f"{law}: the rejection rate at 5% of {_lcal_reading(reading)}",
+                _LCAL_RULES[role],
+            )
+    return cells
+
+
+STUDY_CELLS.update(_lcal_cells())
+
 #: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
 #: refutation, read on pipelines of known status. Its property rows map the committed rows of the
 #: declared run at ``59462249``. The arms, rules and entries are those of

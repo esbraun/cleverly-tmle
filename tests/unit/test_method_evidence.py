@@ -1389,7 +1389,9 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
-        local = published.loc[published["property"] == "censored_pit_local"]
+        local = published.loc[
+            published["property"].isin({"censored_pit_local", "path_calibration"})
+        ]
         if not local.empty:
             declared = study.runner()
             for row in local.itertuples():
@@ -2822,6 +2824,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # their own Wilson limits (checked below against the study's declared gates); the
         # D-cell other runs, D5 to D7, L1 and "either" rows are readings.
         "censored_pit_local",
+        # X131 Part C: the path readings' size, power, mutation and M4 control rows answer to
+        # their own Wilson limits (checked below against the study's declared gates); the other
+        # clocks of the power cells, LC's unit sums, LF6's censoring clock and L1 are readings.
+        "path_calibration",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",

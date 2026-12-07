@@ -879,6 +879,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.learner_assessment_reassignment_record import (
         STUDY as LEARNER_ASSESSMENT_REASSIGNMENT,
     )
+    from tests.studies.longitudinal_calibration import STUDY as LONGITUDINAL_CALIBRATION
     from tests.studies.longitudinal_repeated_crossfit import STUDY as LONGITUDINAL_REPEATED_CROSSFIT
     from tests.studies.marginal_bound_coverage import STUDY as MARGINAL_BOUND_LIMIT_COVERAGE
     from tests.studies.mediation_incremental import STUDY as MEDIATION_INCREMENTAL
@@ -1135,6 +1136,7 @@ def registered() -> tuple[StudyRecord, ...]:
         REFUTER_SAMPLED,
         SURVIVAL_CALIBRATION_CONTINUOUS,
         SURVIVAL_CALIBRATION_LOCAL,
+        LONGITUDINAL_CALIBRATION,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
