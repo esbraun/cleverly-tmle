@@ -263,7 +263,8 @@ def check_memory_budget(
     alternative : str or None, default=None
         A cheaper declaration the refusal names before the budget, or ``None``.
     excess : str or None, default=None
-        The refusal's sentence on how far the prediction may exceed the true peak, where
+        The refusal's sentence, without its full stop, on how far the prediction may exceed
+        the true peak, where
         ``factor`` alone would overstate its accuracy; ``None`` states ``factor``.
 
     Returns
@@ -298,8 +299,8 @@ def check_memory_budget(
             if excess is None
             else excess
         )
-        + ", and the available memory is read once, before the stage starts, so a request "
-        "that would just fit can be refused.",
+        + ". The available memory is read once, before the stage starts, so a request that "
+        "would just fit can be refused.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=(
             "Pass max_memory_bytes= (in bytes) to set the budget yourself."

@@ -181,11 +181,14 @@ and predicted memory. Once the working models are chosen, the fit checks the wor
 at the selected widths before building them.
 
 The default `WorkingBasis` adds a product for every pair of covariates, so its width grows with the
-square of their number: with 100 continuous covariates the bias dictionary has 127,082 columns and
-the prediction is about 600 GiB, which refuses before any learner runs, while the additive basis has 1,412.
-The prediction is an upper bound on the selection's own allocations, measured with `tracemalloc`
-at 0.71 to 0.83 of the prediction where the blocks dominate (narrow dictionaries on 40,000 to
-400,000 rows) and at least two thirds of it where the $q^2$ terms dominate
+square of their number: with 100 continuous covariates the effect dictionary has 5,551 columns and
+the bias dictionary 11,102, and the prediction is about 4.7 GiB at $n = 4{,}000$ (its screen term
+does not depend on $n$), while the additive basis has 1,202 bias columns and needs about 100 MiB
+(`test_the_default_and_additive_widths_on_100_covariates`). The prediction is an upper bound on
+the selection's own allocations, measured with `tracemalloc` at 0.71 to 0.83 of the prediction
+where the blocks dominate (narrow dictionaries on 40,000 to 400,000 rows) and at least two thirds
+of it where the $q^2$ terms dominate and the screens keep most columns; it reads the widths before
+the screens, so where they drop most columns it can be 2.6 times the peak
 (`test_the_block_terms_of_the_prediction_hold_at_the_default_blocks`,
 `test_the_selection_peak_is_within_its_prediction`). The lasso paths run with one BLAS thread,
 because their active-set solves are small and extra threads only add hand-offs.
@@ -616,9 +619,10 @@ a deleted sign, mask or counterfactual block fails at least one of them.
 - van der Laan, Qiu, Tarp and van der Laan, J. Causal Inference 14(1):20240025,
   doi:10.1515/jci-2024-0025 (arXiv:2405.07186v2): Sec 2.4 for $\Psi$, Lemma 2, Algorithm 1,
   Theorems 1 and 2, Appendix B (missing outcomes) and Appendix C (CV form).
-- For the lasso solver: Efron, Hastie, Johnstone and Tibshirani (2004), Section 3.1 (the LARS-lasso
-  path, for independent columns); Tibshirani (2013), Lemma 1 and Algorithm 1 (uniqueness, and the
-  path for any design); Lee, Battle, Raina and Ng (2007), Algorithm 1 (feature-sign search); Li,
-  Sun and Toh (2018), Theorems 2 and 3 (the semismooth Newton method, with no uniqueness needed);
-  Demmel, Grigori, Hoemmen and Langou (2012), Section 2.1 (sequential TSQR).
+- For the lasso solver: Efron, Hastie, Johnstone and Tibshirani (2004), Section 3.1 (the
+  LARS-lasso path, for independent columns); Tibshirani (2013), Lemma 1 and Algorithm 1 (a unique
+  fit and $\ell_1$ norm, and the path for any design); Lee, Battle, Raina and Ng (2007),
+  Algorithm 1 (feature-sign search); Li, Sun and Toh (2018), Theorems 2 and 3 (the semismooth
+  Newton method, with no uniqueness needed); Demmel, Grigori, Hoemmen and Langou (2012), Section
+  2.1 (sequential TSQR).
 - [References](../references.md) lists these entries with the other sources.

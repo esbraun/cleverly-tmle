@@ -190,3 +190,9 @@ def test_the_mismatch_dumps_are_capped_and_never_raise(
     monkeypatch.setitem(hook._DUMPED, "count", 0)
     monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path / "missing" / "deeper"))
     assert str(hook._save_inputs({"x": np.zeros(3)})).startswith("not saved")
+
+
+def test_a_replicate_that_raised_does_not_match_even_with_matching_calls() -> None:
+    calls = [{"kind": "selection", "match": True}]
+    assert hook.line_matches(None, calls)
+    assert not hook.line_matches("DataError('x')", calls)

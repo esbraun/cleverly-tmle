@@ -753,8 +753,10 @@ def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatAr
     optimum ``x+ = p``. The only matrix factored is ``G_JJ + I / sigma``
     (:func:`_shifted_factor`), positive definite for any support, so a support wider than
     the rank of ``G``, where feature-sign search's solve is undefined, costs nothing
-    special, and the convergence needs neither full rank nor a unique solution (Li, Sun and
-    Toh 2018, Theorem 2; Rockafellar's 1976 rate theorems assume a unique solution).
+    special: the method's convergence theorem needs neither full rank nor a unique solution
+    (Li, Sun and Toh 2018, Theorem 2, under its summable stopping criterion; Rockafellar's 1976
+    rate theorems assume a unique solution). This code stops by step caps instead, so the
+    optimality check of :func:`_slack` decides whether a point is accepted.
 
     After each outer step the iterate is refined on its support (:func:`_refine`). If no
     point meets the slack of :func:`_slack` within :data:`_NEWTON_OUTER` steps, the exact
@@ -3324,7 +3326,7 @@ def check_selection_budget(
     excess = (
         f"The prediction is computed at the dictionary widths before the screens, so it may "
         f"exceed the true peak by up to a factor of {_BUDGET_FACTOR:g} when the screens keep "
-        "most columns, and by more when they drop most"
+        "most columns and by more when they drop most"
     )
     try:
         check_memory_budget(

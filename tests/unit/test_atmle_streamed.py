@@ -649,6 +649,24 @@ def test_a_budget_below_the_prediction_refuses_before_any_learner(
     assert FITS
 
 
+def test_the_default_and_additive_widths_on_100_covariates() -> None:
+    # The figures docs/technical-reference/adaptive-tmle.md gives for 100 continuous
+    # covariates at n = 4,000 (implementation review 3, K1), and the refusal's sentence on
+    # the pre-screen widths (review 2, m2).
+    import re
+
+    with pytest.raises(MethodConfigurationError) as refusal:
+        _guarded_fit(_trial(4, 4_000, 100), max_memory_bytes=10**6)
+    text = str(refusal.value)
+    assert "on 5,551 effect and 11,102 bias dictionary columns" in text
+    found = re.search(r"would need about ([\d.]+) GiB", text)
+    assert found is not None and 4.5 <= float(found[1]) <= 4.9
+    assert "computed at the dictionary widths before the screens" in text
+    alternative = str(refusal.value.refusal.alternative)
+    found = re.search(r"which has 1,202 bias columns and needs about ([\d.]+) MiB", alternative)
+    assert found is not None and 90 <= float(found[1]) <= 115
+
+
 def test_the_units_are_checked_again_at_the_selected_widths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1125,7 +1143,7 @@ def test_the_active_factor_is_refactored_after_refresh_updates() -> None:
         rhs = rng.normal(size=size)
         exact = np.linalg.solve(gram[np.ix_(active, active)], rhs)
         assert _relative(factor.solve(active, rhs), exact) < 1e-10
-    assert max(counts) <= atmle._ActiveCholesky.REFRESH
+    assert max(counts) == atmle._ActiveCholesky.REFRESH
     assert min(counts[atmle._ActiveCholesky.REFRESH :]) < atmle._ActiveCholesky.REFRESH
 
 
