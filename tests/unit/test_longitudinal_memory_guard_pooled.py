@@ -111,7 +111,7 @@ def test_the_installed_pooled_literals_are_the_pooled_records() -> None:
     assert generate.pooled_constants() == _memory_guard.POOLED
     assert families == _memory_guard.POOLED_FAMILIES
     assert bounds == _memory_guard.POOLED_RANGE
-    assert min(_memory_guard.POOLED.values()) >= 0.0
+    assert min(min(group.values()) for group in _memory_guard.POOLED.values()) >= 0.0
 
 
 def test_the_reference_carries_the_pooled_table() -> None:
@@ -254,13 +254,27 @@ def test_the_guard_counts_the_stacks_the_fit_builds(
 
 def test_a_pooled_phase_counts_its_stacks_and_rows() -> None:
     counts = _counts(pooled=((4, 8),))
-    expected = _memory_guard.POOLED["c0"] + 8.0 * counts.n * 8 * (
-        22 * 5 * _memory_guard.POOLED["stack"] + 10 * _memory_guard.POOLED["rows"]
+    # A phase of 4 stacked designs over 8 nodes holds about one stack of 8 node blocks of
+    # width + 1 columns, 4 + 6 row vectors per stacked row and its 4 + 1 node designs.
+    constants = _memory_guard.POOLED["default"]
+    expected = constants["c0"] + 8.0 * counts.n * (
+        8 * (counts.width + 1) * constants["stack"]
+        + 8 * 10 * constants["rows"]
+        + (counts.width + 1) * 5 * constants["design"]
     )
     assert _memory_guard.pooled_bytes(counts) == pytest.approx(expected)
     # The largest phase counts, not the sum.
     two = _counts(pooled=((4, 8), (2, 8)))
     assert _memory_guard.pooled_bytes(two) == pytest.approx(expected)
+
+
+def test_sdr_counts_its_pooled_phases_with_its_own_constants() -> None:
+    # SDR fits its pooled censoring inside its recursion, so its phases peak beside the
+    # recursion's arrays and take the larger SDR constants.
+    default = _counts(pooled=((4, 8),))
+    sdr = replace(default, family="sdr")
+    assert _memory_guard.POOLED["sdr"] != _memory_guard.POOLED["default"]
+    assert _memory_guard.pooled_bytes(sdr) > _memory_guard.pooled_bytes(default)
 
 
 def test_an_in_sample_pooled_fit_still_counts_its_stacks() -> None:
@@ -279,7 +293,8 @@ def test_a_node_wise_prediction_is_unchanged_by_the_pooled_term() -> None:
 
 
 def test_repeats_keep_their_draws_but_not_their_stacks() -> None:
-    counts = _counts(repeats=3, n=100_000, width=101, n_times=20, pooled=((5, 20), (3, 20)))
+    # Wide and short, so the pooled phase outweighs the node-wise draw.
+    counts = _counts(repeats=3, n=100_000, width=101, n_times=8, pooled=((5, 8), (3, 8)))
     prediction = _memory_guard.predict(counts)
     assert prediction.pooled > prediction.draw
     kept = max(3 * prediction.draw, 2 * prediction.draw + prediction.pooled)
@@ -287,7 +302,8 @@ def test_repeats_keep_their_draws_but_not_their_stacks() -> None:
 
 
 def test_workers_and_replicates_rebuild_the_stacks() -> None:
-    counts = _counts(n=100_000, width=101, n_times=20, pooled=((5, 20), (3, 20)))
+    counts = _counts(n=100_000, width=101, n_times=8, pooled=((5, 8), (3, 8)))
+    assert _memory_guard.pooled_bytes(counts) > _memory_guard.draw_bytes(counts)
     pooled = _memory_guard.predict(replace(counts, bootstrap=2))
     node = _memory_guard.predict(replace(counts, bootstrap=2, pooled=()))
     assert pooled.bootstrap == pytest.approx(pooled.pooled)
@@ -331,18 +347,23 @@ def test_the_pooled_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_
     model: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 2,000 units, 8 nodes, 51 design columns, two folds. Before X168-F6 the node-wise
-    # prediction read 0.50 (hazard) and 0.36 (iterated mean) of the traced peak; with the
-    # pooled term 1.73 and 1.78.
+    # prediction read 0.50 (hazard) and 0.36 (iterated mean) of the traced peak.  Since the
+    # stacks are built by index (X137) the pooled phase still sets the iterated-mean fit's
+    # peak, and the hazard fit's recursion sets its own.
     peak, counts = _traced(_engine(model), _panel(2000, 8, 48))
     assert counts.pooled
     predicted = _memory_guard.predicted_bytes(counts)
     assert peak <= predicted <= _memory_guard.FACTOR * peak, predicted / peak
+    node = _memory_guard.predicted_bytes(replace(counts, pooled=()))
+    if model == "hazard":
+        assert node >= peak, node / peak
+        return
     # Mutation control: without the pooled term the prediction misses the peak.
-    monkeypatch.setitem(_memory_guard.POOLED, "stack", 0.0)
-    monkeypatch.setitem(_memory_guard.POOLED, "rows", 0.0)
+    for name in ("stack", "rows", "design"):
+        monkeypatch.setitem(_memory_guard.POOLED["default"], name, 0.0)
     mutated = _memory_guard.predicted_bytes(counts)
     assert mutated < peak, mutated / peak
-    assert _memory_guard.predicted_bytes(replace(counts, pooled=())) < peak
+    assert node < peak, node / peak
 
 
 # ------------------------------------------------------------------ range and refusal

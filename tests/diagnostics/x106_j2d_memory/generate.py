@@ -143,8 +143,8 @@ def constants() -> dict[str, dict[str, float]]:
     return dict(json.loads((HERE / "constants.json").read_text()))
 
 
-#: The pooled-phase records (X168-F6), copied from plans ``rows/X168/fixes/F6/cal/`` (where
-#: ``grid.py`` ran the cells and ``fit.py`` fitted them): ``cells.jsonl``
+#: The pooled-phase records (X168-F6, refitted by X137 part 1 on stacks built by index), from
+#: plans ``rows/X168/fixes/F6/cal/grid.py`` and ``rows/X137/cal/fit2.py``: ``cells.jsonl``
 #: (one row per cell), ``fit.out`` and ``constants.json``.
 POOLED_DIR = HERE / "pooled"
 
@@ -159,10 +159,19 @@ def pooled_cells() -> list[dict[str, Any]]:
     return [cast(dict[str, Any], row) for row in _jsonl(POOLED_DIR / "cells.jsonl")]
 
 
-def pooled_constants() -> dict[str, float]:
-    """The pooled constants: ``c0``, ``stack`` and ``rows`` (``pooled/constants.json``)."""
+def pooled_constants() -> dict[str, dict[str, float]]:
+    """The pooled constants per group (``default`` and ``sdr``): ``c0``, ``stack``, ``rows`` and
+    ``design`` (``pooled/constants.json``)."""
     raw = json.loads((POOLED_DIR / "constants.json").read_text())
-    return {"c0": raw["c0"], "stack": raw["c_stack"], "rows": raw["c_rows"]}
+    return {
+        group: {
+            "c0": values["c0"],
+            "stack": values["c_stack"],
+            "rows": values["c_rows"],
+            "design": values["c_design"],
+        }
+        for group, values in raw.items()
+    }
 
 
 def pooled_range() -> tuple[tuple[str, ...], dict[str, tuple[int, int]]]:
@@ -196,11 +205,15 @@ def pooled_table() -> str:
         "causes": "causes",
     }
     rows = [
-        "| quantity | value |",
+        "| quantity | `ltmle`, `hazard_one_node` | `sdr` |",
+        "| --- | --- | --- |",
+        f"| $c_0$, bytes | {_number(constants['default']['c0'])} | {_number(constants['sdr']['c0'])} |",
+        f"| $c_{{\\text{{stack}}}}$ | {_number(constants['default']['stack'])} | {_number(constants['sdr']['stack'])} |",
+        f"| $c_{{\\text{{rows}}}}$ | {_number(constants['default']['rows'])} | {_number(constants['sdr']['rows'])} |",
+        f"| $c_{{\\text{{design}}}}$ | {_number(constants['default']['design'])} | {_number(constants['sdr']['design'])} |",
+        "",
+        "| range | value |",
         "| --- | --- |",
-        f"| $c_0$, bytes | {_number(constants['c0'])} |",
-        f"| $c_{{\\text{{stack}}}}$ | {_number(constants['stack'])} |",
-        f"| $c_{{\\text{{rows}}}}$ | {_number(constants['rows'])} |",
         f"| families | {', '.join(f'`{f}`' for f in families)} |",
     ]
     rows += [f"| {names[field]} | {_span(low, high)} |" for field, (low, high) in bounds.items()]
@@ -348,7 +361,7 @@ def literal() -> str:
         f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {share!r}",
         f"FITTED: dict[str, dict[str, tuple[int, int]]] = {fitted!r}",
         f"EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {boxes!r}",
-        f"POOLED: dict[str, float] = {pooled_constants()!r}",
+        f"POOLED: dict[str, dict[str, float]] = {pooled_constants()!r}",
         f"POOLED_FAMILIES: tuple[str, ...] = {pooled_range()[0]!r}",
         f"POOLED_RANGE: dict[str, tuple[int, int]] = {pooled_range()[1]!r}",
     ]

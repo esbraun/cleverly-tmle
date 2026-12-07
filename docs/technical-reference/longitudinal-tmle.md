@@ -3938,22 +3938,29 @@ The phases run one after another and free their stacks before the recursion, so 
 the largest phase, and a draw peaks at the larger of the phase and the node-wise draw:
 
 $$
-\text{pooled} = c_0 + 8 n \max_{\text{phases}} T_p \left( (p + 1)(k + 1)\, c_{\text{stack}} + (k + 6)\, c_{\text{rows}} \right).
+\text{pooled} = c_0 + 8 n \max_{\text{phases}} \left( T_p (p + 1)\, c_{\text{stack}} + T_p (k + 6)\, c_{\text{rows}} + (p + 1)(k + 1)\, c_{\text{design}} \right).
 $$
 
-At its peak a phase holds $k + 1$ stacks: the last build keeps its node blocks beside the stacked
-copy, and the fit holds the stacks and one fold's training rows. The $k + 6$ row vectors are the
-target, the mask, the tiled weights, folds and units, and the predictions. The constants solve
-the same linear program as the families' (covering every pooled phase's `tracemalloc` peak, the
-node-wise constants held fixed), over 49 fitted cells of `ltmle`, `sdr` and `hazard_one_node` on
-`make_point_survival` with censoring, extra baseline columns and calibration learners, at one
-worker:
+A phase holds its $k$ node designs and builds the stacked rows a learner reads from them
+([pooled censoring](#pooled-censoring)): a fold's training rows, gathered in blocks, then the rows
+it predicts at, so it holds about one stack, not $k$. The $k + 6$ row vectors are the target, the
+mask, the tiled weights, folds and units, and the predictions. `SDR` fits its pooled censoring
+inside its recursion, so its phases peak beside the recursion's arrays, and it has its own
+constants. Per group, the constants solve the linear program that minimises the largest margined
+prediction over traced peak while covering every pooled phase's `tracemalloc` peak (the node-wise
+constants held fixed). The cells are X168-F6's grid, rerun on the stacks built by index (X137):
+49 fitted cells of `ltmle`, `sdr` and `hazard_one_node` on `make_point_survival` with censoring,
+extra baseline columns and calibration learners, at one worker:
 
-| quantity | value |
+| quantity | `ltmle`, `hazard_one_node` | `sdr` |
+| --- | --- | --- |
+| $c_0$, bytes | 2,484,491 | 0 |
+| $c_{\text{stack}}$ | 0.132 | 0.601 |
+| $c_{\text{rows}}$ | 4.63 | 7.38 |
+| $c_{\text{design}}$ | 2.44 | 2.75 |
+
+| range | value |
 | --- | --- |
-| $c_0$, bytes | 0 |
-| $c_{\text{stack}}$ | 1.07 |
-| $c_{\text{rows}}$ | 7.79 |
 | families | `hazard_one_node`, `ltmle`, `sdr` |
 | units | 5,000 to 100,000 |
 | nodes | 4 to 20 |
@@ -3962,11 +3969,10 @@ worker:
 | plans | 2 to 3 |
 | causes | 1 to 2 |
 
-Every fitted cell reads 1.35 to 2.95 times its traced peak with the margin, and the six
-held-out cells (separable arms, eliminated causes, 50,000 units at 12 nodes and 51 columns) read
-1.45 to 2.09 (`pooled/fit.out`). Before this term a pooled fit read 0.17 to 1.50 of its peak; at
-100,000 units, 20 nodes and 101 columns the pooled hazard fit traced 10.0 GB against a 3.2 GB
-prediction (audit finding X168-F6). A pooled fit is inside the calibrated range only on one worker,
+Every fitted cell reads 1.35 to 3.19 times its traced peak with the margin, and the six held-out cells (separable arms, eliminated causes, 50,000
+units at 12 nodes and 51 columns) read 1.48 to 2.17 (`pooled/fit.out`). Before this term a pooled fit read 0.70 to 2.48 of its peak; the largest cell, `SDR`
+at 100,000 units, 20 nodes and 101 columns, traced 2.9 GB against a 2.8 GB prediction without it. Before the stacks were built by
+index, the pooled hazard fit at that size traced 10.0 GB (audit findings X168-F5 and X168-F6). A pooled fit is inside the calibrated range only on one worker,
 in a fitted family and within the pooled bounds above, besides its family's own range; outside,
 the preview and the refusal name it. A pooled fit of one regimen is outside these bounds, so its
 prediction reads as an extrapolation. `IPSI` reaches pooling only on a design with one decision,
