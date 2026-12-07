@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
 
 import cleverly
@@ -1323,3 +1323,24 @@ def test_the_reports_name_the_compared_arms() -> None:
         )
     assert "(none compared with coupon)" in fit.summary().facts["Question"]
     assert "(none compared with coupon)" in fit.effect_curve().summary().facts["Question"]
+
+
+def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
+    """A constant continuous outcome gives every coefficient a zero influence curve, so the
+    joint covariance has rank 0 and the Wald statistic has no inverse to read."""
+    frame = law.frame().assign(Y=3.0, V=lambda f: f["W"] * 0.5)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "V"))
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(
+            ConditionalContrast(Modifiers(["V"], domains={"V": (-1.0, 1.0)}), model=Linear(["V"]))
+        ).estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(-8.0, 8.0),
+            random_state=0,
+        )
+    with pytest.raises(DataError, match="has rank 0"):
+        fit.heterogeneity_test()

@@ -1652,6 +1652,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         CapabilityError
             If this fit projects no conditional contrast, or its basis has no intercept
             column or no non-constant term.
+        DataError
+            If the tested coefficients' joint covariance is singular, as when the outcome is
+            constant within each arm.
         """
         from ..effect_curves import heterogeneity_test
 
