@@ -153,7 +153,7 @@ def _bar_ticks(bar: Any, vmin: float, vmax: float, null: float | None, ratio: bo
         spacing = (vmax - vmin) / 12.0
         ticks = [t for t in ticks if abs(t - null) > spacing] + [null]
     bar.set_ticks(sorted(ticks))
-    bar.ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:.3g}"))
+    bar.ax.yaxis.set_major_formatter(FuncFormatter(_bar_tick))
     bar.ax.yaxis.set_minor_locator(NullLocator())
 
 
@@ -235,6 +235,11 @@ def _levels(vmin: float, vmax: float, null: float) -> np.ndarray[Any, Any]:
 
     shifted = MaxNLocator(nbins=7, steps=[1, 2, 2.5, 5, 10]).tick_values(vmin - null, vmax - null)
     return np.asarray(shifted, dtype=float) + null
+
+
+def _bar_tick(value: float, _position: int | None) -> str:
+    """A colour-bar tick label; module level so a figure pickles."""
+    return f"{value:.3g}"
 
 
 def _close(a: float, b: float) -> bool:

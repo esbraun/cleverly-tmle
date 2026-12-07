@@ -124,7 +124,9 @@ from .._support import (
     point_interval_floor,
     record_fit,
     record_refusal_site,
+    resolved_policy_maps,
     support_for,
+    without_truncation,
 )
 from .._typing import (
     BoolArray,
@@ -258,6 +260,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     MultiplierKind,
     band_member,
+    check_band_draws,
     check_band_reference,
     constant_arm_members,
     known_regime_estimates,
@@ -327,6 +330,7 @@ from ..interventions.learned import (
 from ..interventions.policy import (
     JointPolicy,
     declares_fitted,
+    preflight_discrete_policies,
     preflight_point_policies,
     preflight_vector_policies,
     refuse_policy_declarations,
@@ -335,7 +339,7 @@ from ..interventions.policy import (
     vector_route_refusal,
     whole_vector_refusal,
 )
-from ..learners._fitting import Task, infer_task
+from ..learners._fitting import Task, infer_task, refuse_classifier_outcome
 from ..learners._keeping import (
     DrawHandle,
     check_keep_learners,
@@ -377,7 +381,13 @@ from ..targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
 )
-from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
+from ..utils.bounds import (
+    CONDITIONAL_GROUPS,
+    OutcomeScaler,
+    auto_g_bounds_saturated,
+    g_bounds_for,
+    resolve_g_bounds,
+)
 from ..utils.frames import as_frame, is_dataframe
 from ..utils.parallel import map_parallel
 from ._estimand_kinds import point_estimand_kind
@@ -471,6 +481,16 @@ _TRUNCATION_WARN_FRACTION = 0.05
 _IN_SAMPLE_NATURAL_COURSE_REMEDY = (
     "disable cross-fitting (CrossFitting(enabled=False), or cross_fit=False on the engine)"
 )
+
+
+def _reads_no_bounded_probability(nuisance: NuisanceEstimates) -> bool:
+    """Whether a policy fit's clever covariates read no probability that ``g_bounds`` bounds.
+
+    :attr:`~cleverly.interventions.PolicySet.reads_bounded_probability` needs the built
+    policies, so the classification before the fit counts a categorical policy as bounded.
+    """
+    policies = getattr(nuisance, "policies", None)
+    return policies is not None and not policies.reads_bounded_probability
 
 
 def _is_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
@@ -728,14 +748,38 @@ CROSS_FITTED_BOOTSTRAP_REASON = (
     "to 1.33."
 )
 
+#: The targets that report one estimate per arm, or per non-reference arm, and so more than
+#: one estimate beside more than two arms (``ey`` already reports two on two arms).
+_PER_ARM_CONTRASTS: frozenset[str] = frozenset({"ate", "rr", "or"})
+
+
+def _reports_several_estimates(data: CausalData, estimands: Sequence[str]) -> bool:
+    """Whether a fit of ``estimands`` on ``data`` reports at least two estimates.
+
+    Read from the settings before any learner, for the repeated-band refusal.  It names the
+    common expansions only (several targets, baseline strata, the arm means, a contrast over
+    more than two arms); the band's construction site refuses any other.
+    """
+    if len(estimands) > 1 or data.has_strata:
+        return True
+    stems = {parameter_stem(name) for name in estimands}
+    if "ey" in stems:
+        return True
+    if not stems & _PER_ARM_CONTRASTS or not data.has_arms:
+        return False
+    return data.n_arms > 2
+
+
 #: Why a repeated fit cannot carry a simultaneous band.  Written once because the refusal
-#: is raised twice: cheaply from the requested estimands before the fit, and again at the
-#: construction site, which is the only place the eventual number of estimates is known.
+#: is raised from the settings before any learner, and again at the construction site as a
+#: backstop for a fit that reaches it with ``simultaneous=True``.
 _REPEATED_BANDS_TEXT = (
     "The multiplier construction would use a central draw's curve rather than the "
     "split-adjusted median estimator."
 )
-_REPEATED_BANDS_ALTERNATIVE = "Set simultaneous=False, report one estimate, or fit one split."
+_REPEATED_BANDS_ALTERNATIVE = (
+    "Leave simultaneous unset (or set it to False) for pointwise intervals, or fit one split."
+)
 
 
 #: The estimands of the one supported fit of a vector treatment with a dose component.
@@ -1312,7 +1356,11 @@ class TMLE:
         refits the nuisances and the targeting step on a resample.
     simultaneous, n_multiplier, multiplier_kind:
         Simultaneous confidence bands across estimands via the multiplier bootstrap, with
-        ``n_multiplier`` draws (default 10,000).  ``multiplier_kind="mammen"`` (default)
+        ``n_multiplier`` draws (default 10,000).  ``simultaneous=None`` (default) builds a
+        band wherever the fit defines one: a repeated fit (``repeats`` above 1) of the median
+        rule has none, so it reports pointwise intervals and ``summary()`` says why.
+        ``True`` requires the band and refuses such a repeated fit before any learner;
+        ``False`` builds none.  ``multiplier_kind="mammen"`` (default)
         and ``"rademacher"`` resample and so stay accurate when the influence curve has
         leverage; ``"normal"`` is sampled in closed form from the max-t distribution and
         is far cheaper, but depends on the influence curves only through their covariance
@@ -1377,7 +1425,9 @@ class TMLE:
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
         ``sampling_probability=`` is declared, and the regression of each full-data curve
         on the phase-one columns among phase-two rows.  Default to the concrete default
-        :class:`~cleverly.learners.SuperLearner` of each task.  See
+        :class:`~cleverly.learners.SuperLearner` of each task.  A classifier as
+        ``phase_one_learner`` is refused before any learner, since its target is a signed
+        curve.  See
         :mod:`cleverly.estimators.two_phase`.
     sampling_bounds:
         The lower bound of the sampling probability of a two-phase design, on the rows not
@@ -1613,7 +1663,7 @@ class TMLE:
         alpha_sig: float = 0.05,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
-        simultaneous: bool = True,
+        simultaneous: bool | None = None,
         n_multiplier: int = DEFAULT_N_REPLICATES,
         multiplier_kind: MultiplierKind = DEFAULT_KIND,
         band_scale: str = DEFAULT_BAND_SCALE,
@@ -2021,7 +2071,26 @@ class TMLE:
         check_stopping_rule(self.stopping, self.fluctuation)
         check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.targeting)
         if not 0.0 < self.alpha_sig < 1.0:
-            raise ValueError(f"alpha_sig must lie in (0, 1); got {self.alpha_sig}")
+            raise MethodConfigurationError(
+                f"alpha_sig must lie in (0, 1); got {self.alpha_sig}. It is the interval "
+                "level Inference.alpha (the alpha= shortcut) sets.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
+        if not 0.5 < self.alpha < 1.0:
+            raise MethodConfigurationError(
+                f"alpha must lie in (0.5, 1); got {self.alpha}. It is Targeting.submodel_alpha "
+                "(the submodel_alpha= shortcut), which bounds predicted probabilities into "
+                "[1 - alpha, alpha].",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if self.g_bounds is None or (isinstance(self.g_bounds, str) and self.g_bounds != "auto"):
+            raise MethodConfigurationError(
+                f"g_bounds must be 'auto', a float, or a pair; got {self.g_bounds!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        if not isinstance(self.g_bounds, str):
+            resolve_g_bounds(self.g_bounds, 100.0)
         if not 0.0 < self.nuisance_bound < 0.5:
             raise ValueError(f"nuisance_bound must lie in (0, 0.5); got {self.nuisance_bound}")
         if self.n_bootstrap and self.n_bootstrap < 2:
@@ -3915,6 +3984,7 @@ class TMLE:
         self._refuse_vector_compositions(data)
         self._refuse_known_compositions(data)
         self._refuse_mismatched_arm_columns(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         if self.outcome_by_arm:
             _refuse_by_arm_dose(data)
         if data.has_missing_treatment:
@@ -3971,18 +4041,26 @@ class TMLE:
             if refusal is not None:
                 raise refusal
         if (
-            self.simultaneous
-            and len(estimands) > 1
+            self.repeats > 1
+            and self.simultaneous is True
             and self.learned_rule is None
+            and self.effect_modification is None
+            and _reports_several_estimates(data, estimands)
             and self._would_build_band(data, estimands)
         ):
-            # Guarded by the band's own construction condition, not by ``simultaneous``
-            # alone.  ``simultaneous`` defaults to True and a band needs two estimates, so
-            # refusing on the flag would refuse every single-estimand repeated fit over a
-            # band the fit would never build.  One estimand can still expand into several
-            # estimates, so the construction site refuses again once the count is known.
-            # A learned-rule fit reports the mean over splits, not the median, so it is
-            # exempt here as it is there; its known-regime band is skipped (X11 (c2)).
+            # An explicit ``simultaneous=True`` asks for a band that no repeated fit of the
+            # median rule defines.  A band needs two estimates, and one target can expand
+            # into several (``ey`` over the arms, a multi-arm contrast, baseline strata), so
+            # the count is read from the expansion, not from ``len(estimands)``, and the
+            # refusal comes here, before any learner (X150-F3).  The construction site
+            # refuses again for an expansion this count does not foresee.  The default
+            # ``None`` asks for a band only where the fit defines one, so a repeated fit
+            # skips it there and ``summary()`` says why.  A learned-rule fit reports the
+            # mean over splits, and a projection fit takes the repeated band of
+            # ``median_bands``, so both are exempt here as they are there.  The count does
+            # not read the reasons a band is skipped (a t reference, a selector status), so
+            # an explicit request refuses even where the default would have skipped the
+            # band: asking for a band a repeated fit cannot give is refused either way.
             refuse_after_repeats(
                 self.repeats,
                 operation="simultaneous=True",
@@ -4027,6 +4105,28 @@ class TMLE:
         self._scaler(data)
         resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=False)
         resolve_g_bounds(self.g_bounds, self._bounds_n(data), for_att=True)
+        if (
+            isinstance(self.g_bounds, str)
+            and data.is_weighted
+            and any(group not in CONDITIONAL_GROUPS for group in self._groups(estimands, data))
+            and auto_g_bounds_saturated(self._bounds_n(data))
+        ):
+            # The automatic bound is resolved at the Kish effective size; when a few
+            # dominant weights shrink it to about 15 the bound reaches one half, every
+            # propensity is truncated to 0.5 and the treatment mechanism is discarded
+            # (X150-F2).  The ATT and ATC use a fixed bound, so a fit of those alone
+            # never saturates.  This catches exact saturation of the whole-sample bound
+            # only: a bound just short of one half, or a collaborative fit resolving
+            # ``auto`` at a selection fold's smaller effective size, still runs.
+            raise DataError(
+                "g_bounds='auto' at this fit's effective sample size of "
+                f"{self._bounds_n(data):.3g} (from {data.n} rows and their sampling weights) "
+                "truncates every propensity to 0.5, which discards the treatment mechanism.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=(
+                    "Trim or check the dominant weights, or pass an explicit g_bounds= pair."
+                ),
+            )
         self._refuse_moved_known_values(data, estimands)
         self._refuse_known_score(data, estimands)
         reference = self._reference_arm(data)
@@ -4299,6 +4399,11 @@ class TMLE:
                 if index == 0:
                     extra = draw_extra
 
+        if _reads_no_bounded_probability(nuisances[0]):
+            # A policy fit classified as bounded before its policies were built.
+            classification = without_truncation(classification)
+        # A fitted policy classified as declared before its fold maps were fitted.
+        classification = resolved_policy_maps(classification, self, nuisances)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(data, nuisances[0], config, intermediate_value)
@@ -4504,7 +4609,8 @@ class TMLE:
         estimates = result.estimates
         data = result.data
         # A simultaneous band is a joint confidence statement, so a fit that supplies no inference
-        # builds none.  Skipped rather than raised, because ``simultaneous`` defaults to ``True``:
+        # builds none.  Skipped rather than raised, because an unset ``simultaneous`` asks for a
+        # band only where one is defined:
         # raising would stop every default-configured selector-path collaborative fit over an output
         # that the selector status refuses to report anyway.  The omission is not silent --
         # ``summary()`` prints the reason, and ``simultaneous_bands()`` called directly still
@@ -4524,7 +4630,7 @@ class TMLE:
         # the whole band, because a band over the others would cover a family the data chose.
         banded = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
         if (
-            self.simultaneous
+            self.simultaneous is not False
             and not constant_arm_members(estimates)
             and len(banded) > 1
             and supplies_inference(result.inference_status)
@@ -4542,6 +4648,10 @@ class TMLE:
             # estimates (``median_bands``, P1 plan 2.3).
             repeated_projection = self.effect_modification is not None and len(repeats) > 1
             if self.learned_rule is None and not repeated_projection:
+                if self.simultaneous is None and self.repeats > 1:
+                    # The default asks for a band only where one is defined; ``summary()``
+                    # names the repeated fit as the reason there is none.
+                    return result
                 refuse_after_repeats(
                     self.repeats,
                     operation="simultaneous=True",
@@ -4722,7 +4832,7 @@ class TMLE:
 
         def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             try:
-                with _suppressed():
+                with _suppressed(), not_kept("replicate refit"):
                     result = refitter.refit(
                         data.with_replicate_weights(r),
                         intermediate_value=intermediate_value,
@@ -6426,6 +6536,10 @@ class TMLE:
                 )
             return
         _check_tilt_treatment(self.policies, data)
+        if not data.is_continuous_treatment and fixed:
+            # A map on a categorical treatment must return levels; checked before any learner
+            # rather than when the ratio is built (X156-F2).
+            preflight_discrete_policies(fixed, data)
         if data.is_continuous_treatment and self.policies:
             # The declared support, the declared atoms and the undeclared-atom check, all
             # before any learner (X40 parts (a) and (b)).
@@ -7311,9 +7425,20 @@ class TMLE:
 
         On data with ``replicates`` every estimate reads its linearized replicate variance.
         """
+        # The bounds this call targets decide the truncation condition, so a sweep labels each
+        # bound it retargets at by that bound, not by the estimator's own.
         classification = classify_point_fit(
-            self, data, tuple(estimands), source="TMLE.retarget", conditions=conditions
+            self,
+            data,
+            tuple(estimands),
+            source="TMLE.retarget",
+            conditions=conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
         )
+        if _reads_no_bounded_probability(nuisance):
+            classification = without_truncation(classification)
+        classification = resolved_policy_maps(classification, self, (nuisance,))
         estimates, fluctuations, _ = self._retarget_detailed(
             data,
             nuisance,

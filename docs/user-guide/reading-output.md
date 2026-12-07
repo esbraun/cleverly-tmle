@@ -85,7 +85,11 @@ treatment plan over time.
 | Methods | the estimators that can fit this question, by the name you pass as `method=` |
 
 The methods table lists the methods that fit the question, and a note says how many others cannot;
-`summary(detail="full")` gives each reason. The tutorials use `tmle`, targeted maximum likelihood
+`summary(detail="full")` gives each reason. A method whose default settings refuse your data reads
+`yes, see note`, and a note names the setting it needs, such as
+`q_bounds=(lower, upper) or cross_fit=False` for a continuous outcome.
+
+The tutorials use `tmle`, targeted maximum likelihood
 estimation. It fits a model of the outcome and a model of who got the treatment, then corrects the
 outcome model's estimate with the treatment model. Its interval is valid when both models
 predict well, and its estimate stays unbiased in large samples if either model is right. Start

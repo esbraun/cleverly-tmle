@@ -195,7 +195,8 @@ class GLM(BaseEstimator):
         Raises
         ------
         DataError
-            When the fit has no row with positive weight, when a binomial target leaves
+            When a covariate holds NaN or infinity, when the fit
+            has no row with positive weight, when a binomial target leaves
             [0, 1], or when the Newton iteration does not converge or reaches separation.
         """
         if int(self.interactions) < 1:
@@ -208,6 +209,7 @@ class GLM(BaseEstimator):
         )
         if not np.any(weights > 0):
             raise DataError("GLM: no row has positive weight, so the model has no fit rows")
+        _refuse_non_finite(np.asarray(x, dtype=float), "GLM")
         family = self._resolve_family(target)
         self.family_ = family
         full = self.full_design(x)
@@ -587,6 +589,22 @@ def _alias_relation(design: FloatArray, active: BoolArray, weights: FloatArray) 
         rcond=None,
     )
     return np.asarray(relation, dtype=float)
+
+
+def _refuse_non_finite(x: FloatArray, owner: str) -> None:
+    """Refuse a covariate holding NaN or infinity.
+
+    A non-finite column would otherwise read as aliased (its norm is not a number) and drop out
+    of the fit without a word.
+    """
+    matrix = x.reshape(-1, 1) if x.ndim == 1 else x
+    bad = ~np.isfinite(matrix).all(axis=0)
+    if bad.any():
+        columns = np.flatnonzero(bad).tolist()
+        raise DataError(
+            f"{owner}: covariate column(s) {columns} hold NaN or infinite values. "
+            "Impute or drop them before the fit; the model does not treat missing values."
+        )
 
 
 def _active_columns(design: FloatArray, weights: FloatArray) -> BoolArray:

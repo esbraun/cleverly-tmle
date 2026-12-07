@@ -42,10 +42,15 @@ class TestEValue:
     def test_a_null_risk_ratio_needs_no_confounding(self) -> None:
         assert evalue_from_rr(1.0) == 1.0
 
-    @pytest.mark.parametrize("bad", [0.0, -1.0, np.nan, np.inf])
-    def test_invalid_input_returns_nan(self, bad: float) -> None:
-        value = evalue_from_rr(bad)
-        assert np.isnan(value) or not np.isfinite(value)
+    @pytest.mark.parametrize("edge", [0.0, np.inf])
+    def test_an_edge_ratio_has_an_infinite_e_value(self, edge: float) -> None:
+        # No finite confounder explains away a ratio of 0 or infinity (X176-F10).
+        assert evalue_from_rr(edge) == np.inf
+
+    @pytest.mark.parametrize("bad", [-1.0, np.nan])
+    def test_invalid_input_is_refused(self, bad: float) -> None:
+        with pytest.raises(ValueError, match="risk_ratio"):
+            evalue_from_rr(bad)
 
     def test_a_limit_crossing_the_null_gives_one(self) -> None:
         # If the interval already includes 1, no unmeasured confounding is needed.

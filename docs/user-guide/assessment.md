@@ -496,7 +496,9 @@ analyses `missingness()` and `tipping_gamma()` are retargets on a fit with missi
 The weight-cap curve of a `DRTMLE` fit with a guard refits the smaller regressions that the guard
 needs (its reduced regressions) at every cap, and that of a treatment over time reruns its whole
 backward recursion (the step-by-step fit from the last time point to the first), so both ask for
-`include_refits=True`. An E-value that needs one more outcome regression is a refit too. On a fit of
+`include_refits=True`. An E-value that needs one more outcome regression is a refit too, and so is
+an E-value derived from a risk ratio on a guarded `DRTMLE` or an `AdaptiveIPTW` fit, which refits
+the smaller regressions its guard needs to recompute the ratio. On a fit of
 a treatment over time, a check whose formulas have not been worked out for that kind of fit reads
 `unavailable`, and its reason says why; the package does not reuse the formulas for a treatment
 given once.
@@ -651,7 +653,13 @@ weights and calibration of each prediction model by time point.
 ### Other diagnostics of a fit over time
 
 Longitudinal results provide cumulative support, targeting-score, and nuisance-model reports by
-node. Call `regimes.diagnostics.support()` for leverage and truncation by stage.
+node. Call `regimes.diagnostics.support()` for leverage and truncation by stage. Its column
+`share_at_risk_below_bound` reads every unit still following a plan at a time point, not only those
+who took the plan's treatment there. It gives the share whose predicted chance of the plan's
+treatment, or of staying in the study, is below a small threshold: the fit's lower limit (0.01
+by default) or, when larger, the limit a single-decision fit would use. Above 5%
+the fit warns with `PositivityWarning` and the `overlap` row asks for attention, because the
+estimate then leans on the outcome model for units the data hardly cover.
 
 The nuisance report separates four roles. Each fitted treatment and censoring model appears once
 per node. Outcome and pseudo-outcome models appear per fitted regimen, cause, horizon, and node.

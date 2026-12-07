@@ -493,9 +493,6 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "an internal invariant, not a request: a fitted replay model has a jump at every "
     "observed time (check_models), so this raises only for a hand-built step model; the "
     "surface records it as each moved cell's failure",
-    ("src/cleverly/sensitivity/marginal.py", "this fit leaves a choice"): "a missing "
-    "argument: the fit reports two or more parameters the bounds take, so the call must name "
-    "one; the sensitivity facade defers the same case and asks for estimand=",
     ("src/cleverly/validation/refute.py", "support only failure_policy='fail'"): "a "
     "malformed argument: the field's declared type admits 'fail' alone",
     ("src/cleverly/validation/refute.py", "has no empirical draw records"): _INTERNAL,
@@ -504,6 +501,15 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "truth value, as Python's protocol for an undefined truth raises TypeError; the message "
     "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
+    ("src/cleverly/plotting/_forest.py", "forest() has nothing to draw"): "an empty input, "
+    "not a request: the results hold no estimate (a shift or incremental fit that returned "
+    "none), so there is no row to draw; the fit side owns why it is empty (X180-F1)",
+    ("src/cleverly/plotting/_curves.py", "curve() has nothing to draw"): "an empty input, "
+    "not a request: the result holds no estimate, so there is no point to draw (X180-F1)",
+    ("src/cleverly/plotting/_curves.py", "choose among the views and regimens"): "a "
+    "malformed argument: scale=, measure=, cause=, regimens=, labels= and time_label= select "
+    "within a fit over time, and the result given is not one, so the values name nothing "
+    "(X180-F7)",
 }
 
 

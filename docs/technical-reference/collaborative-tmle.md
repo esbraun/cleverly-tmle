@@ -123,7 +123,7 @@ Theory: van der Laan and Gruber (2010), Gruber and van der Laan (2010), and Ju e
 | `patience=` | stop the cross-validated scoring of the candidate path after `patience` candidates that score worse than the best so far. `None`, the default, reads the whole path. See [patience](#patience) |
 | `selection_inner_folds=` | the explicit cost control. Default 2, so a selection path uses three fits per nuisance or candidate rather than silently borrowing the outer nuisance fold count. This draw is unstratified as well |
 | `loss=`, `penalty=` | the selection loss, and whether the variance-plus-squared-mean penalty is applied |
-| `selection_estimand=` | which parameter vector the selection optimizes |
+| `selection_estimand=` | which parameter vector the selection optimizes. The `CTMLE` engine defaults to `"ate"`. `CollaborativeTMLEMethod` leaves it unset, and a study then selects for the identified point mean estimand (`ate`, `rr`, `or`, `ey`, `ey1` or `ey0`), so the method fits `RiskRatio`, `OddsRatio` and `CounterfactualMean` at its defaults. A value that is not among the reported estimands raises `MethodConfigurationError` |
 
 **Only the pooled collaborative estimator is exposed.** `targeting_scheme="fold"` and
 `cv_evaluation=True` are refused. Composing collaborative model selection with fold-targeted or
@@ -659,8 +659,8 @@ and `p_value`.
 
 Five derived operations refuse for the same reason. A contrast of two refused estimates is itself
 refused. A simultaneous band is a joint confidence statement, so a selector fit builds none. An
-explicit `simultaneous=True` also builds no band and emits no warning. The default is `True`, and
-the Settings section of `summary(detail="full")` names the omission when the fit reports more
+explicit `simultaneous=True` also builds no band and emits no warning. The default is `None` (a
+band wherever the fit defines one), and the Settings section of `summary(detail="full")` names the omission when the fit reports more
 than one estimate.
 
 An E-value reads the estimate and its interval, so every E-value branch reports `unavailable` on these
@@ -1070,10 +1070,11 @@ adaptive-propensity curve. When the stack of one arm fails on one draw, the medi
 `"stack_failure_plugin"` on the estimates that read that arm. Draws with different fit statuses
 make the median raise `ValueError`.
 
-A fit with `repeats` above 1, at least two estimates and the default `simultaneous=True` raises
-`CapabilityError`. The band would use the curve of one central draw and not the split-adjusted
-median estimator. The alternative is `simultaneous=False`, one estimate, or one split. The study
-cells of the repeated fit set `simultaneous=False`.
+A fit with `repeats` above 1 and at least two estimates builds no band: the band would use the
+curve of one central draw and not the split-adjusted median estimator. With the default
+`simultaneous=None` it reports pointwise intervals and `summary()` says why; an explicit
+`simultaneous=True` raises `CapabilityError` before any learner. The study cells of the repeated
+fit set `simultaneous=False`.
 
 **Three or more arms, weights and the population targets.** The stack extends to these cases
 without a new construction. The table states what changes.
@@ -1095,7 +1096,7 @@ module `tests/studies/oat_multi_arm_quadrature.py`. The tests `tests/unit/test_o
 `tests/unit/test_oat_population_weighted.py` and `tests/unit/test_oat_per_arm_k_arm_support.py` give
 each extension a witness on a law where it is nonzero.
 
-**The simultaneous band.** An admitted fit with the default `simultaneous=True` builds the max-t
+**The simultaneous band.** An admitted single-split fit with the default `simultaneous=None` builds the max-t
 multiplier band over the stacked curves of its estimates.
 
 The band covers the estimates that supply inference. An estimate with the status `"stack_failure_plugin"` stays out of the band, the band is a

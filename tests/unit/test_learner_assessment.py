@@ -940,7 +940,13 @@ def test_a_band_reading_has_three_places() -> None:
 
 
 def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
-    """A one-policy contrast reports no estimate, and the checks name that, not an IndexError."""
+    """A result that holds no estimate is refused with a reason, not an IndexError.
+
+    A one-policy contrast used to return such a result; it is now refused when it is built
+    (X156-F1), so the guard is reached here by emptying a fitted result's estimates.
+    """
+    import dataclasses
+
     from cleverly import ModifiedTreatmentPolicyEffect
     from cleverly.interventions import Shift
 
@@ -956,15 +962,16 @@ def test_a_fit_that_reports_no_estimate_is_refused_with_a_reason() -> None:
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        result = study.estimate(
-            ModifiedTreatmentPolicyEffect([Shift(0.5, cap=None)]),
+        fitted = study.estimate(
+            ModifiedTreatmentPolicyEffect([Shift(0.0, cap=None), Shift(0.5, cap=None)]),
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(max_iter=1000),
             ratio="density",
             q_bounds=(-20.0, 20.0),
             random_state=3,
         )
-    assert not result.estimates
+    assert fitted.estimates
+    result = dataclasses.replace(fitted, estimates={})
     with pytest.raises(ValueError, match="the fit reports no estimate"):
         result.diagnostics.learners(checks=("calibration",))
 

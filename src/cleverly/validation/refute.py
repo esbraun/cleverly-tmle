@@ -100,6 +100,7 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
+from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
@@ -930,10 +931,13 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
         # The rows of the component block move together, so the placebo keeps the joint
         # law of the components and breaks only their link to the covariates and outcome.
         return np.asarray(rng.permutation(data.treatment_components, axis=0), dtype=float)
-    two_phase = getattr(data, "two_phase", None)
-    case_control = getattr(data, "case_control", None)
-    if two_phase is not None or case_control is not None:
+    if getattr(data, "two_phase", None) is not None:
         return _design_permuted_treatment(data, rng)
+    # A case-control fit permutes the whole column. Its design weights read the outcome (and the
+    # matched set and matching level in design II) and never the treatment, so a permutation
+    # independent of the data leaves ``A'`` independent of ``(W, Y)`` under the weighted law,
+    # and every contrast is exactly 0. A permutation within outcome strata would keep
+    # ``P(A' | Y) = P(A | Y)``, the crude association.
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
@@ -943,23 +947,15 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
 
 
 def _design_permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
-    """The placebo treatment of a sampling-design fit, permuted within the design's groups.
+    """The placebo treatment of a two-phase fit: the recorded codes permuted among the
+    phase-two rows, the only rows that recorded one; every other row keeps its fill code.
 
-    A two-phase fit permutes the recorded codes among the phase-two rows, the only rows
-    that recorded one, and keeps every other row's fill code.  A case-control fit permutes
-    within each outcome stratum (design I) or within each matched set (design II), so the
-    placebo keeps the case and control counts the design fixed.
+    Phase two is selected on phase-one data and the permutation is uniform over its rows, so
+    the placebo treatment is independent of ``(W, Y)`` under the design weights.
     """
     permuted = np.asarray(data.treatment, dtype=float).copy()
-    if data.two_phase is not None:
-        groups = [np.flatnonzero(data.two_phase.phase_two)]
-    elif data.cluster is not None:
-        groups = [np.flatnonzero(data.cluster == label) for label in np.unique(data.cluster)]
-    else:
-        outcome = np.asarray(data.outcome, dtype=float)
-        groups = [np.flatnonzero(outcome == level) for level in (0.0, 1.0)]
-    for rows in groups:
-        permuted[rows] = rng.permutation(permuted[rows])
+    rows = np.flatnonzero(data.two_phase.phase_two)
+    permuted[rows] = rng.permutation(permuted[rows])
     return permuted
 
 
@@ -1111,6 +1107,9 @@ class _RefuteRequest:
         Whether ``subset_fraction`` was given as a tuple, a ladder of fractions.
     reassignment : ReassignmentLaw or None
         The law of the ``reassignment`` test, or ``None`` for the default law.
+    negative_control_learner : object or None
+        The regression learner of a continuous negative control on a fit whose outcome
+        learner only classifies, or ``None``.
     placebo_bands : dict
         Holds the band-rank draw of the fit once the placebo rule has built it, under the key
         ``"bands"``, so :func:`refute` does not build it twice. Not part of the request's value.
@@ -1134,6 +1133,7 @@ class _RefuteRequest:
     sample_limit: int | None = None
     sampling: str | None = None
     subset_ladder: bool = False
+    negative_control_learner: Any = None
     reassignment: Any = None
     placebo_bands: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
@@ -1435,6 +1435,123 @@ def _refuse_negative_control_design(result: TMLEResult, request: _RefuteRequest)
             "construction. Pass a control outside the adjustment set"
         )
     reason = _control_residual_reason(values[rows], matrix[rows], request.negative_control_floor)
+    return None if reason is None else _invalid(reason)
+
+
+def _continuous_control(result: TMLEResult, request: _RefuteRequest) -> bool:
+    """Whether the negative control is continuous, read as ``with_outcome`` reads it."""
+    from ..data.validate import infer_family
+
+    data: Any = result.data
+    values = np.asarray(request.negative_control_outcome, dtype=float)
+    if _is_panel(result):
+        # A panel control reads only where the outcome (or the repeated outcome) is recorded;
+        # ``with_outcome`` sets the rest missing.
+        repeated = getattr(data, "repeated", None)
+        outcome = np.asarray(
+            repeated if values.ndim == 2 and repeated is not None else data.outcome, dtype=float
+        )
+        if values.shape != outcome.shape:
+            return False
+        kept = values[np.isfinite(outcome)]
+    else:
+        flat = values.reshape(-1)
+        if flat.size != data.n:
+            return False
+        kept = flat[np.asarray(data.observed, dtype=bool)]
+    if not kept.size or not np.all(np.isfinite(kept)):
+        # ``with_outcome`` reports a malformed control in its own words.
+        return False
+    return infer_family(kept, None) != "binomial"
+
+
+def _reads_control_learner(result: TMLEResult, request: _RefuteRequest) -> bool:
+    """Whether a refit of this request regresses its control with ``negative_control_learner``."""
+    from ..estimators.iptw import AdaptiveIPTW
+
+    estimator = result.estimator
+    return (
+        "negative_control_outcome" in request.tests
+        and not is_structural(result)
+        and not isinstance(estimator, AdaptiveIPTW)
+        and getattr(estimator, "joint_learner", None) is None
+        and _classification_only_learner(getattr(estimator, "outcome_learner", None)) is not None
+        and _continuous_control(result, request)
+    )
+
+
+def _refuse_classifier_control(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a continuous negative control on a point fit whose outcome learner only
+    classifies, when no ``negative_control_learner`` is declared.
+
+    A classifier cannot regress the control, and a classifier that accepts float labels (a
+    gradient-boosting classifier) treats each distinct value as a class, so the refit would
+    read a training label as the control's mean. A longitudinal fit regresses the control with
+    its pseudo-outcome learner, a structural fit with its ``regression_learner`` (its own
+    rule), and an adaptive IPTW weights the observed control, so each is left to its path.
+    """
+    from ..estimators.iptw import AdaptiveIPTW
+
+    if "negative_control_outcome" not in request.tests:
+        return None
+    declared = request.negative_control_learner
+    if declared is not None and _classification_only_learner(declared) is not None:
+        from .._summary._learners import learner_name
+
+        return _invalid(
+            f"negative_control_learner must regress the control, and {learner_name(declared)} "
+            "only classifies. Pass a regression learner"
+        )
+    if declared is not None or _is_panel(result):
+        return None
+    estimator = result.estimator
+    if isinstance(estimator, AdaptiveIPTW):
+        return None
+    learner = _classification_only_learner(getattr(estimator, "outcome_learner", None))
+    if learner is None or not _continuous_control(result, request):
+        return None
+    from .._summary._learners import learner_name
+
+    return _invalid(
+        f"the negative-control outcome is continuous, and the fit's outcome learner, "
+        f"{learner_name(learner)}, only classifies. Pass negative_control_learner= set to a "
+        "regression learner for the control, or pass a binary control"
+    )
+
+
+def _refuse_degenerate_control(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
+    """Refuse a default-kind negative control that the adjustment set determines.
+
+    Its adjusted contrast is 0 by construction, so the test cannot detect bias. Only exact
+    degeneracy refuses: a control equal to an adjustment column, a constant, or a linear
+    residual share below :data:`_DEGENERATE_CONTROL_SHARE`. A control whose residual is small
+    but carries the unmeasured cause still detects bias, so the pre-treatment floor does not
+    apply. A nonlinear exact function, and a control at every node of a repeated outcome, are
+    read by the Wald guard of the control fit (:func:`_rounding_scale_se`). The rule runs after
+    the estimand and no-effect-value rules, which name a more basic problem.
+    """
+    if "negative_control_outcome" not in request.tests:
+        return None
+    if request.negative_control_kind == "pre_treatment":
+        return None
+    longitudinal = _is_panel(result)
+    data: Any = result.data
+    if longitudinal and (data.is_survival or data.is_repeated):
+        return None
+    matrix, names, rows = _adjustment_set(data, longitudinal)
+    values = np.asarray(request.negative_control_outcome, dtype=float).reshape(-1)
+    if values.size != data.n or not np.all(np.isfinite(values[rows])):
+        return None
+    column = _matching_column(values, matrix, rows)
+    if column is not None:
+        return _invalid(
+            f"the negative-control outcome equals the adjustment column {names[column]!r}, so "
+            "its contrast is 0 by construction and the test cannot detect bias. Pass a control "
+            "outside the adjustment set"
+        )
+    reason = _control_residual_reason(
+        values[rows], matrix[rows], _DEGENERATE_CONTROL_SHARE, noun="the negative-control outcome"
+    )
     return None if reason is None else _invalid(reason)
 
 
@@ -2085,6 +2202,8 @@ _REQUEST_RULES: tuple[tuple[str, Callable[[TMLEResult, _RefuteRequest], Refusal 
     ("future_treatment", _refuse_future_treatment),
     ("level_reference", _refuse_level_reference),
     ("no_effect_null", _refuse_no_effect_null),
+    ("degenerate_control", _refuse_degenerate_control),
+    ("control_learner", _refuse_classifier_control),
     ("row_set_under_plan", _refuse_row_set_under_plan),
     ("replicate_rows", _refuse_replicate_rows),
     ("learned_rule_splits", _refuse_learned_rule_splits),
@@ -2145,6 +2264,7 @@ def refute_refusal(
     sampling: str | None = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
     reassignment: Any = None,
+    negative_control_learner: Any = None,
 ) -> Refusal | None:
     """Return the refusal a :func:`refute` request meets before any refit.
 
@@ -2202,6 +2322,8 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         The subset test's fraction, or a ladder of fractions.
     reassignment : ReassignmentLaw or None
         The law of the ``reassignment`` test.
+    negative_control_learner : object or None
+        The regression learner of a continuous negative control.
 
     Returns
     -------
@@ -2247,6 +2369,7 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         sampling=sampling,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
         reassignment=reassignment,
+        negative_control_learner=negative_control_learner,
     )
     if is_continuous_survival(result):
         from ._continuous_survival_refute import continuous_survival_rules
@@ -3986,8 +4109,8 @@ def _validate_node_measurement(data: Any, declaration: BootstrapMeasurementError
             if finite.size and bool(np.all(np.isin(finite, (0.0, 1.0)))):
                 raise CapabilityError(
                     f"bootstrap_measurement_error cannot perturb {name!r} at {where}: its "
-                    "values are all 0 or 1, and a panel carries no categorical metadata, so "
-                    "relative Gaussian noise would make a binary column real-valued",
+                    "values are all 0 or 1, so relative Gaussian noise would make a binary "
+                    "column real-valued",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
             if not finite.size or float(np.std(finite)) == 0.0:
@@ -5122,6 +5245,36 @@ def _ladder_sentence(ladder: Sequence[tuple[float, int, SubsetReading | None]], 
 _RESIDUAL_FOLDS = 2
 
 
+#: The residual share below which the adjustment set determines a default-kind negative control
+#: up to rounding.
+_DEGENERATE_CONTROL_SHARE = 1e-8
+
+#: Why a degenerate control's test has no z.
+_DEGENERATE_WITHHELD = (
+    "the control fit's standard error is at rounding scale: the adjustment set determines the "
+    "control, so its contrast is 0 by construction and the test cannot detect bias"
+)
+
+#: A control fit's standard error below this multiple of its scale is rounding error.
+_ROUNDING_SE = 1e-8
+
+
+def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> bool:
+    """Whether a control fit's standard error is rounding error, so its Wald ratio is noise.
+
+    The standard error is on the estimate's inference scale: the control's own units for a
+    difference or a mean, so it is compared with the control's spread, and a unitless scale (a
+    log ratio, or a transformed estimate) otherwise.
+    """
+    if not np.isfinite(std_error):
+        return False
+    unitless = getattr(estimate, "transform", None) is not None or (
+        getattr(estimate, "scale", None) in ("ratio", "fraction")
+    )
+    spread = 1.0 if unitless else float(np.std(control)) if control.size else 0.0
+    return std_error < _ROUNDING_SE * spread
+
+
 def _residual_check_fits(values: np.ndarray, features: np.ndarray) -> int:
     """The least-squares fits :func:`_control_residual_reason` makes on these arrays."""
     if float(np.var(values)) <= 0.0 or not features.shape[1] or values.size < 4:
@@ -5206,7 +5359,7 @@ def _control_swaps(estimator: Any, family: str) -> bool:
 
 
 def _control_estimator(
-    estimator: Any, family: str, values: np.ndarray
+    estimator: Any, family: str, values: np.ndarray, learner: Any = None
 ) -> tuple[Any, tuple[float, float] | None]:
     """A copy of ``estimator`` whose outcome bounds fit a control, and those bounds.
 
@@ -5215,7 +5368,9 @@ def _control_estimator(
     that declares bounds for its own outcome, takes the control's observed range, which is
     the usual TMLE choice (Gruber and van der Laan 2010). An in-sample fit with no bounds
     keeps none. The report prints the bounds it set. A continuous control on a fit whose
-    outcome learner is a classifier regresses with the fit's pseudo-outcome learner. An
+    outcome learner is a classifier regresses with ``learner``, the declared
+    ``negative_control_learner``, when one is given, else with the fit's pseudo-outcome
+    learner (a point fit has none, and :func:`_refuse_classifier_control` refused it). An
     :class:`~cleverly.estimators.AdaptiveIPTW` weights the observed control and scales no
     outcome, so it refits unchanged and takes no bounds.
     """
@@ -5230,21 +5385,22 @@ def _control_estimator(
     bounds: tuple[float, float] | None = None
     if family != "binomial" and values.size and (cross_fitted or declared is not None):
         bounds = (float(np.min(values)), float(np.max(values)))
-    learner = getattr(estimator, "outcome_learner", None)
+    own = getattr(estimator, "outcome_learner", None)
     swap = _control_swaps(estimator, family)
     if bounds == declared and not swap:
         return estimator, bounds
     copied = copy.copy(estimator)
     copied.q_bounds = bounds
     if swap:
-        # A classifier cannot regress a continuous control. A longitudinal fit's
-        # pseudo-outcome learner is a regression learner; a point fit has none and keeps
-        # its learner, whose refit then reports the failure.
-        copied.outcome_learner = getattr(estimator, "pseudo_learner", learner)
+        # A classifier cannot regress a continuous control: the declared control learner
+        # does, else a longitudinal fit's pseudo-outcome learner. The refit clones it.
+        copied.outcome_learner = (
+            learner if learner is not None else getattr(estimator, "pseudo_learner", own)
+        )
     return copied, bounds
 
 
-def _learner_clause(learner: Any, family: str, *, swapped: bool) -> str:
+def _learner_clause(learner: Any, family: str, *, swapped: bool, declared: bool = False) -> str:
     """The report clause that names a control fit's outcome learner and family (X106 G5).
 
     ``swapped`` says the fit's own outcome learner is a classifier, so the control, which is
@@ -5253,6 +5409,11 @@ def _learner_clause(learner: Any, family: str, *, swapped: bool) -> str:
     from .._summary._learners import learner_name
 
     name = learner_name(learner)
+    if swapped and declared:
+        return (
+            f"; the control fit regresses its {family} outcome with the declared control "
+            f"learner, {name}, because the fit's outcome learner is a classifier"
+        )
     if swapped:
         return (
             f"; the control fit regresses its {family} outcome with the fit's pseudo-outcome "
@@ -5287,7 +5448,8 @@ def _control_learner_clause(
         return _learner_clause(learner, family, swapped=False)
     # The swap ``_control_estimator`` made from the fit's own estimator.
     swapped = _control_swaps(estimator, family)
-    return _learner_clause(control.outcome_learner, family, swapped=swapped)
+    declared = swapped and control.outcome_learner is not getattr(estimator, "pseudo_learner", None)
+    return _learner_clause(control.outcome_learner, family, swapped=swapped, declared=declared)
 
 
 def _bounds_clause(bounds: tuple[float, float] | None) -> str:
@@ -5808,6 +5970,7 @@ def _refute_preflight(
     sampling: str | None = None,
     subset_fraction: float | tuple[float, ...] = 0.7,
     reassignment: Any = None,
+    negative_control_learner: Any = None,
 ) -> _RefuteRequest:
     """Every check :func:`refute` runs before its first draw, in order; the parsed request.
 
@@ -5862,6 +6025,7 @@ def _refute_preflight(
         sampling=sampling,
         subset_ladder=isinstance(subset_fraction, (tuple, list)),
         reassignment=reassignment,
+        negative_control_learner=negative_control_learner,
     )
     if is_continuous_survival(result):
         # A continuous-time fit has its own request rules, which never read ``result.data``
@@ -6061,6 +6225,7 @@ def refute(
     negative_control_outcome: Any = None,
     negative_control_kind: Literal["pre_treatment"] | None = None,
     negative_control_floor: float = 0.01,
+    negative_control_learner: Any = None,
     future_treatment_control: Any = None,
     future_treatment_node: int = 1,
     dummy_outcome: (
@@ -6170,6 +6335,13 @@ def refute(
     negative_control_floor : float
         The cross-fitted residual-variance share below which a pre-treatment control, or a
         future-treatment control regressed on its history, is refused.
+    negative_control_learner : object or None
+        A scikit-learn-compatible regression learner for a continuous negative control on a
+        point fit whose outcome learner only classifies (a classifier, a pipeline ending in
+        one, or a Super Learner of classifiers). Without it that request is refused before
+        any refit. On a longitudinal fit it replaces the fit's pseudo-outcome learner for the
+        control. It is ignored, with a warning, when the control is binary, the outcome
+        learner regresses, or the fit is structural or an adaptive IPTW.
     future_treatment_control : array-like or None
         The control of the ``future_treatment`` test on a longitudinal fit: one value per
         unit, measured before the treatment at node ``future_treatment_node + 1`` and outside
@@ -6281,7 +6453,16 @@ def refute(
         sampling=sampling,
         subset_fraction=subset_fraction,
         reassignment=reassignment,
+        negative_control_learner=negative_control_learner,
     )
+    if negative_control_learner is not None and not _reads_control_learner(result, request):
+        _package_warn(
+            "negative_control_learner is ignored: it regresses only a continuous negative "
+            "control on a fit whose outcome learner only classifies, and this request has none",
+            UserWarning,
+            stacklevel=2,
+            record=False,
+        )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
     # ``random_state=0`` is falsy and still has to win.  Same form as ``ctmle.py:846``.
@@ -6954,7 +7135,10 @@ def _refute_fit(
                 control_estimator = estimator
             else:
                 control_estimator, control_bounds = _control_estimator(
-                    estimator, str(replacement.family), _control_values(replacement, longitudinal)
+                    estimator,
+                    str(replacement.family),
+                    _control_values(replacement, longitudinal),
+                    request.negative_control_learner,
                 )
                 refitted = control_estimator.refit(
                     replacement,
@@ -6966,7 +7150,12 @@ def _refute_fit(
             # The control refit's own Wald test of the no-effect value, under the reference
             # distribution, interval scale and margin its interval reads.
             test = refitted[estimand]._plugin_wald_test(no_effect_null)
-            z = float(test.statistic) if control_se > 0 else float("nan")
+            # A control that the adjustment set determines has an estimate and a standard
+            # error at rounding scale, and their ratio is noise.
+            degenerate = _rounding_scale_se(
+                refitted[estimand], control_se, _control_values(replacement, panel)
+            )
+            z = float(test.statistic) if control_se > 0 and not degenerate else float("nan")
             pvalue = float(test.pvalue) if np.isfinite(z) else float("nan")
             # The control's own outcome family and event count are the scope axes of a
             # negative-control reading, not the primary outcome's.
@@ -6995,7 +7184,14 @@ def _refute_fit(
                     passed=passed,
                     detail=(
                         f"the negative-control outcome shows an estimate of {value:+.5g} "
-                        f"(z = {z:+.3g} {unit} from the no-effect value {no_effect_null:g})"
+                        + (
+                            f"with a standard error at rounding scale ({control_se:.3g}), so "
+                            "the adjustment set determines the control and the test reads "
+                            "nothing"
+                            if degenerate
+                            else f"(z = {z:+.3g} {unit} from the no-effect value "
+                            f"{no_effect_null:g})"
+                        )
                         + _control_learner_clause(
                             estimator, control_estimator, replacement, structural=structural
                         )
@@ -7013,7 +7209,9 @@ def _refute_fit(
                     ),
                     evidence=resolution.plain,
                     withheld=(
-                        ""
+                        _DEGENERATE_WITHHELD
+                        if degenerate
+                        else ""
                         if passed is not None or not resolution.licensed
                         else f"the control fit reports no interval (status "
                         f"{refitted[estimand].inference!r}), so it has no Wald test"

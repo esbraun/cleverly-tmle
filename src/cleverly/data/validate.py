@@ -587,6 +587,8 @@ def missing_values(values: np.ndarray) -> BoolArray:
         return np.asarray(~np.isfinite(np.asarray(arr, dtype=float)), dtype=bool)
     if arr.dtype.kind == "b":
         return np.zeros(arr.shape[0], dtype=bool)
+    if arr.dtype.kind in "mM":
+        return np.asarray(np.isnat(arr), dtype=bool)
     return np.array([_is_missing_label(value) for value in arr], dtype=bool)
 
 
@@ -629,13 +631,16 @@ def check_covariates(
     names: Sequence[str],
     *,
     drop_constant: bool = True,
-) -> tuple[FloatArray, list[str], list[str]]:
+) -> tuple[FloatArray, list[str], list[str], dict[str, str]]:
     """Validate the covariate matrix, dropping degenerate columns.
 
-    Returns the retained matrix, the retained names, and the names dropped.
+    Returns the retained matrix, the retained names, the names dropped, and each column
+    dropped as an exact duplicate mapped to the retained column it copies.
     Constant and exactly duplicated columns are dropped (with a warning) because
     they make the design matrix singular without carrying information; missing
     values are an error, since silently imputing them would change the estimand.
+    A duplicate carries its twin's information, so a selection that names it has to read
+    the twin; a constant column carries none and has no twin.
     """
     matrix = np.asarray(w, dtype=float)
     if matrix.ndim == 1:
@@ -673,40 +678,45 @@ def check_covariates(
     # applies -- and still means the same thing -- if the reserved column ever travels
     # alongside another one.
     if drop_constant:
-        for j in range(matrix.shape[1]):
+        # One reduction over the whole matrix: a per-column ``np.ptp`` walks a row-major
+        # matrix with a stride of a whole row, once per column (X147-F12).
+        constant = matrix.min(axis=0) == matrix.max(axis=0)
+        for j in np.flatnonzero(constant).tolist():
             if names[j] == RANDOMIZED_INTERCEPT:
                 continue
-            if np.ptp(matrix[:, j]) == 0.0:
-                keep[j] = False
-                dropped.append(names[j])
+            keep[j] = False
+            dropped.append(names[j])
 
     # A fixed-size digest finds candidate duplicates without retaining every column's bytes
     # (about 8 * n * p of them); a digest match is confirmed byte for byte, so the test stays
     # exact, keeps signed zeros apart and keeps the first of each duplicated set.
     seen: dict[int, list[int]] = {}
+    twin_of: dict[str, str] = {}
     for j in range(matrix.shape[1]):
         if not keep[j]:
             continue
         column = np.ascontiguousarray(matrix[:, j]).tobytes()
         digest = _column_digest(column)
         kept = seen.setdefault(digest, [])
-        if any(column == _column_bytes(matrix, k) for k in kept):
+        twin = next((k for k in kept if column == _column_bytes(matrix, k)), None)
+        if twin is not None:
             keep[j] = False
             dropped.append(names[j])
+            twin_of[names[j]] = names[twin]
         else:
             kept.append(j)
 
     if dropped:
         _warn(
             f"dropped {len(dropped)} constant or duplicated covariate(s): {dropped}",
-            UserWarning,
+            DataWarning,
             stacklevel=3,
         )
 
     retained = [name for name, flag in zip(names, keep, strict=True) if flag]
     if not retained:
         raise DataError("all covariates were constant or duplicated; nothing left to adjust for")
-    return matrix[:, keep], retained, dropped
+    return matrix[:, keep], retained, dropped, twin_of
 
 
 def _column_digest(column: bytes) -> int:
@@ -720,8 +730,23 @@ def _column_bytes(matrix: FloatArray, j: int) -> bytes:
 
 
 def encode_clusters(values: np.ndarray, name: str) -> IntArray:
-    """Map cluster identifiers onto contiguous integer codes."""
+    """Map cluster identifiers onto contiguous integer codes.
+
+    A missing identifier (``NaN``, ``NaT``, ``None``, ``pd.NA`` or a non-finite number) is
+    refused. ``np.unique`` folds every NaN into one level, so a
+    missing id in a numeric column would otherwise become one more cluster, holding every
+    row whose cluster is unknown, and the cluster variance, the grouped folds and the
+    cluster floors would count it as an independent unit.
+    """
     arr = np.asarray(values).reshape(-1)
+    missing = missing_values(arr)
+    if missing.any():
+        raise DataError(
+            f"cluster column {name!r} has {int(missing.sum())} missing or non-finite value(s). "
+            "A row whose cluster is unknown cannot be assigned to an independent unit, "
+            "so it is not read as a cluster of its own. Fill in the identifiers or drop "
+            "those rows."
+        )
     _, codes = np.unique(arr, return_inverse=True)
     if np.unique(codes).size == 1:
         raise DataError(f"{name} identifies a single cluster; cluster-robust variance is undefined")
