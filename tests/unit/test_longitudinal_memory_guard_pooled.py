@@ -1,0 +1,345 @@
+"""The memory guard's pooled phases (``hazard_pooling="pooled"``, X168-F6).
+
+A pooled fit stacks one design per plan (and per treatment level on the hazard route) plus the
+observed one over the pooled nodes, so its peak is the largest pooled phase, not the node-wise
+draw the guard predicted before (audit finding X168-F6: 2.6 to 4.8 times the prediction).
+These tests hold:
+
+- the installed pooled literals against the pooled calibration records;
+- the count of each pooled phase, with a nonzero witness for each part of it;
+- the max form of the whole call, so a node-wise fit predicts what it did before;
+- a traced bound on a pooled fit that the node-wise prediction misses, and the mutation that
+  drops the pooled term and breaks it;
+- the in-range predicate and the refusal's description of a pooled fit.
+"""
+
+from __future__ import annotations
+
+import gc
+import tracemalloc
+import warnings
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly.datasets import make_point_survival
+from cleverly.longitudinal import LTMLE, LongitudinalData, _memory_guard
+from cleverly.longitudinal._memory_guard import FitCounts
+from tests.diagnostics.x106_j2d_memory import generate
+
+
+def _counts(**changes: Any) -> FitCounts:
+    base = FitCounts(
+        estimator="LTMLE",
+        family="hazard_one_node",
+        n=20_000,
+        n_times=8,
+        plans=2,
+        horizons=(8,),
+        causes=1,
+        folds=10,
+        width=21,
+        bins=0,
+        msm=False,
+        repeats=1,
+        bootstrap=0,
+        jobs=1,
+        panel_bytes=0,
+        censored=True,
+        pooled=((5, 8), (3, 8)),
+    )
+    return replace(base, **changes)
+
+
+def _panel(n: int, n_times: int, extra: int) -> LongitudinalData:
+    frame, _ = make_point_survival(n=n, seed=7, n_times=n_times)
+    rng = np.random.default_rng(3)
+    for k in range(extra):
+        frame[f"X{k}"] = rng.normal(size=n)
+    return LongitudinalData.from_time_to_event(
+        frame,
+        time="time",
+        event="event",
+        treatment="A",
+        baseline=["W1", "W2"] + [f"X{k}" for k in range(extra)],
+        grid=list(range(1, n_times + 1)),
+    )
+
+
+def _engine(model: str, *, pooling: str = "pooled", folds: int = 2) -> LTMLE:
+    kw: dict[str, Any] = {
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "censoring_learner": LogisticRegression(max_iter=1000),
+        "n_folds": folds,
+        "random_state": 1,
+        "hazard_pooling": pooling,
+        "horizons": [8],
+        "simultaneous": False,
+    }
+    if model == "hazard":
+        kw.update(outcome_learner=LogisticRegression(max_iter=1000), survival_model="hazard")
+    else:
+        kw.update(outcome_learner=LinearRegression(), pseudo_learner=LinearRegression())
+    return LTMLE({"a1": 1, "a0": 0}, **kw)
+
+
+# ------------------------------------------------------------------ calibration literals
+
+
+def test_the_installed_pooled_literals_are_the_pooled_records() -> None:
+    families, bounds = generate.pooled_range()
+    assert generate.pooled_constants() == _memory_guard.POOLED
+    assert families == _memory_guard.POOLED_FAMILIES
+    assert bounds == _memory_guard.POOLED_RANGE
+    assert min(_memory_guard.POOLED.values()) >= 0.0
+
+
+def test_the_reference_carries_the_pooled_table() -> None:
+    reference = Path(__file__).parents[2] / "docs" / "technical-reference" / "longitudinal-tmle.md"
+    assert generate.pooled_table() in reference.read_text()
+
+
+def test_every_pooled_cell_reads_between_its_peak_and_the_factor() -> None:
+    # The records hold each cell's traced peak and the guard's counts at the calibration; the
+    # installed prediction with the counts' pooled phases must cover every one within 3.5.
+    for row in generate.pooled_cells():
+        counts_raw = dict(row["counts"])
+        counts_raw["horizons"] = tuple(counts_raw["horizons"])
+        counts_raw["pooled"] = _memory_guard.pooled_phases(
+            SimpleNamespace(
+                hazard_pooling="pooled",
+                survival_model="hazard" if row["case"]["est"] == "hz" else "iterated_mean",
+            ),
+            SimpleNamespace(
+                n_times=counts_raw["n_times"],
+                censoring_names=("C",),
+                known_mechanisms=None,
+                eliminated=("death",) if row["case"]["eliminate"] else (),
+            ),
+            plans=counts_raw["plans"],
+            levels=counts_raw["levels"],
+        )
+        counts = FitCounts(**counts_raw)
+        ratio = _memory_guard.predicted_bytes(counts) / row["peak"]
+        assert 1.0 <= ratio <= _memory_guard.FACTOR, (row["case"], ratio)
+
+
+# ------------------------------------------------------------------ the pooled phases
+
+
+def _data(n_times: int = 8, **changes: Any) -> SimpleNamespace:
+    base = {
+        "n_times": n_times,
+        "censoring_names": ("C",),
+        "known_mechanisms": None,
+        "eliminated": (),
+    }
+    base.update(changes)
+    return SimpleNamespace(**base)
+
+
+def _estimator(model: str, pooling: str = "pooled") -> SimpleNamespace:
+    return SimpleNamespace(hazard_pooling=pooling, survival_model=model)
+
+
+def test_the_hazard_route_stacks_plans_and_levels_for_censoring() -> None:
+    phases = _memory_guard.pooled_phases(_estimator("hazard"), _data(), plans=2, levels=2)
+    # Censoring over (*plans, *levels) plus the observed design; the cause hazards over the
+    # levels plus the observed design.
+    assert phases == ((5, 8), (3, 8))
+
+
+def test_the_iterated_mean_stacks_plans_only() -> None:
+    phases = _memory_guard.pooled_phases(_estimator("iterated_mean"), _data(), plans=3, levels=2)
+    assert phases == ((4, 8),)
+
+
+def test_a_node_wise_fit_has_no_pooled_phase() -> None:
+    assert (
+        _memory_guard.pooled_phases(_estimator("hazard", "node"), _data(), plans=2, levels=2) == ()
+    )
+
+
+def test_declared_censoring_nodes_leave_the_censoring_stack() -> None:
+    known = SimpleNamespace(censoring_at=lambda time: 0.9 if time <= 3 else None)
+    phases = _memory_guard.pooled_phases(
+        _estimator("iterated_mean"), _data(known_mechanisms=known), plans=2, levels=2
+    )
+    assert phases == ((3, 5),)
+    every = SimpleNamespace(censoring_at=lambda time: 0.9)
+    assert (
+        _memory_guard.pooled_phases(
+            _estimator("iterated_mean"), _data(known_mechanisms=every), plans=2, levels=2
+        )
+        == ()
+    )
+
+
+def test_an_uncensored_fit_pools_no_censoring() -> None:
+    phases = _memory_guard.pooled_phases(
+        _estimator("hazard"), _data(censoring_names=()), plans=2, levels=2
+    )
+    assert phases == ((3, 8),)
+
+
+def test_eliminated_causes_add_the_competing_phase() -> None:
+    phases = _memory_guard.pooled_phases(
+        _estimator("hazard"), _data(eliminated=("death",)), plans=2, levels=2
+    )
+    assert phases == ((5, 8), (5, 8), (3, 8))
+
+
+def test_the_counts_of_a_real_pooled_fit() -> None:
+    data = _panel(200, 4, 0)
+    hazard = _memory_guard.fit_counts(
+        _engine("hazard"),
+        data,
+        plans=2,
+        horizons=(4,),
+        folds=2,
+        repeats=1,
+        paths=None,
+        multinode=False,
+        later=False,
+    )
+    assert hazard.pooled == ((5, 4), (3, 4))
+    node = _memory_guard.fit_counts(
+        _engine("hazard", pooling="node"),
+        data,
+        plans=2,
+        horizons=(4,),
+        folds=2,
+        repeats=1,
+        paths=None,
+        multinode=False,
+        later=False,
+    )
+    assert node.pooled == ()
+
+
+# ------------------------------------------------------------------ the prediction
+
+
+def test_a_pooled_phase_counts_its_stacks_and_rows() -> None:
+    counts = _counts(pooled=((4, 8),))
+    expected = _memory_guard.POOLED["c0"] + 8.0 * counts.n * 8 * (
+        22 * 5 * _memory_guard.POOLED["stack"] + 10 * _memory_guard.POOLED["rows"]
+    )
+    assert _memory_guard.pooled_bytes(counts) == pytest.approx(expected)
+    # The largest phase counts, not the sum.
+    two = _counts(pooled=((4, 8), (2, 8)))
+    assert _memory_guard.pooled_bytes(two) == pytest.approx(expected)
+
+
+def test_an_in_sample_pooled_fit_still_counts_its_stacks() -> None:
+    assert _memory_guard.pooled_bytes(_counts(folds=1)) > 0.0
+
+
+def test_a_node_wise_prediction_is_unchanged_by_the_pooled_term() -> None:
+    pooled = _counts()
+    node = replace(pooled, pooled=())
+    prediction = _memory_guard.predict(node)
+    assert prediction.pooled == 0.0
+    assert prediction.predicted == int(
+        np.ceil(_memory_guard.MARGIN * (prediction.draw + prediction.band))
+    )
+    assert _memory_guard.predicted_bytes(pooled) > _memory_guard.predicted_bytes(node)
+
+
+def test_repeats_keep_their_draws_but_not_their_stacks() -> None:
+    counts = _counts(repeats=3, n=100_000, width=101, n_times=20, pooled=((5, 20), (3, 20)))
+    prediction = _memory_guard.predict(counts)
+    assert prediction.pooled > prediction.draw
+    kept = max(3 * prediction.draw, 2 * prediction.draw + prediction.pooled)
+    assert prediction.predicted == int(np.ceil(_memory_guard.MARGIN * kept))
+
+
+def test_workers_and_replicates_rebuild_the_stacks() -> None:
+    counts = _counts(n=100_000, width=101, n_times=20, pooled=((5, 20), (3, 20)))
+    pooled = _memory_guard.predict(replace(counts, bootstrap=2))
+    node = _memory_guard.predict(replace(counts, bootstrap=2, pooled=()))
+    assert pooled.bootstrap == pytest.approx(pooled.pooled)
+    assert node.bootstrap == pytest.approx(node.draw)
+    workers = _memory_guard.predict(replace(counts, jobs=2))
+    assert workers.workers > _memory_guard.predict(replace(counts, jobs=2, pooled=())).workers
+
+
+# ------------------------------------------------------------------ traced bound and mutation
+
+
+def _traced(engine: LTMLE, data: LongitudinalData) -> tuple[int, FitCounts]:
+    seen: list[_memory_guard.Prediction] = []
+    real = _memory_guard.check_fit
+
+    def spy(estimator: Any, panel: Any, **counts: Any) -> _memory_guard.Prediction:
+        prediction = real(estimator, panel, **counts)
+        seen.append(prediction)
+        return prediction
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        engine.fit(data)  # warm-up
+        setattr(_memory_guard, "check_fit", spy)  # noqa: B010
+        try:
+            gc.collect()
+            tracemalloc.start()
+            try:
+                start = tracemalloc.get_traced_memory()[0]
+                engine.fit(data)
+                peak = tracemalloc.get_traced_memory()[1] - start
+            finally:
+                tracemalloc.stop()
+        finally:
+            setattr(_memory_guard, "check_fit", real)  # noqa: B010
+    return peak, seen[0].counts
+
+
+@pytest.mark.parametrize("model", ["hazard", "iterated_mean"])
+def test_the_pooled_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
+    model: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 2,000 units, 8 nodes, 51 design columns, two folds. Before X168-F6 the node-wise
+    # prediction read 0.50 (hazard) and 0.36 (iterated mean) of the traced peak; with the
+    # pooled term 1.73 and 1.78.
+    peak, counts = _traced(_engine(model), _panel(2000, 8, 48))
+    assert counts.pooled
+    predicted = _memory_guard.predicted_bytes(counts)
+    assert peak <= predicted <= _memory_guard.FACTOR * peak, predicted / peak
+    # Mutation control: without the pooled term the prediction misses the peak.
+    monkeypatch.setitem(_memory_guard.POOLED, "stack", 0.0)
+    monkeypatch.setitem(_memory_guard.POOLED, "rows", 0.0)
+    mutated = _memory_guard.predicted_bytes(counts)
+    assert mutated < peak, mutated / peak
+    assert _memory_guard.predicted_bytes(replace(counts, pooled=())) < peak
+
+
+# ------------------------------------------------------------------ range and refusal
+
+
+def test_a_calibrated_pooled_fit_carries_no_pooled_clause() -> None:
+    clause = _memory_guard.outside_range(_counts())
+    assert clause is None or "pooled" not in clause
+
+
+def test_a_pooled_fit_past_the_pooled_box_is_named() -> None:
+    clause = _memory_guard.outside_range(_counts(width=301))
+    assert clause is not None and "301 design columns with hazard_pooling='pooled'" in clause
+
+
+def test_parallel_and_uncalibrated_pooled_fits_are_extrapolations() -> None:
+    parallel = _memory_guard.outside_range(_counts(jobs=2))
+    assert parallel is not None and "hazard_pooling='pooled' with n_jobs 2" in parallel
+    other = _memory_guard.outside_range(_counts(family="ltmle_continuous"))
+    assert other is not None and "hazard_pooling='pooled' on the ltmle_continuous" in other
+
+
+def test_the_refusal_names_the_pooling_and_the_stacks() -> None:
+    prediction = _memory_guard.predict(_counts())
+    text = str(_memory_guard.refusal(prediction, 1, explicit=True))
+    assert "hazard_pooling='pooled'" in text
+    assert "the pooled stacks" in text

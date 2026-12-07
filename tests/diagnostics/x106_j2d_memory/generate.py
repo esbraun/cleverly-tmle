@@ -143,6 +143,70 @@ def constants() -> dict[str, dict[str, float]]:
     return dict(json.loads((HERE / "constants.json").read_text()))
 
 
+#: The pooled-phase records (X168-F6), copied from plans ``rows/X168/fixes/F6/cal/`` (where
+#: ``grid.py`` ran the cells and ``fit.py`` fitted them): ``cells.jsonl``
+#: (one row per cell), ``fit.out`` and ``constants.json``.
+POOLED_DIR = HERE / "pooled"
+
+
+def pooled_checked(case: dict[str, Any]) -> bool:
+    """Whether a pooled cell is a held-out check cell rather than a fitted one."""
+    return bool(case["n"] == 50000 or case["separable"] or case["eliminate"])
+
+
+def pooled_cells() -> list[dict[str, Any]]:
+    """Every pooled record of ``pooled/cells.jsonl``."""
+    return [cast(dict[str, Any], row) for row in _jsonl(POOLED_DIR / "cells.jsonl")]
+
+
+def pooled_constants() -> dict[str, float]:
+    """The pooled constants: ``c0``, ``stack`` and ``rows`` (``pooled/constants.json``)."""
+    raw = json.loads((POOLED_DIR / "constants.json").read_text())
+    return {"c0": raw["c0"], "stack": raw["c_stack"], "rows": raw["c_rows"]}
+
+
+def pooled_range() -> tuple[tuple[str, ...], dict[str, tuple[int, int]]]:
+    """The pooled families and the bounds of each pooled field over the fitted cells."""
+    fitted = [row["counts"] for row in pooled_cells() if not pooled_checked(row["case"])]
+    names = {
+        "n": "n",
+        "T": "n_times",
+        "width": "width",
+        "folds": "folds",
+        "plans": "plans",
+        "causes": "causes",
+    }
+    bounds = {
+        field: (min(int(c[key]) for c in fitted), max(int(c[key]) for c in fitted))
+        for field, key in names.items()
+    }
+    return tuple(sorted({str(c["family"]) for c in fitted})), bounds
+
+
+def pooled_table() -> str:
+    """The reference's table of the pooled constants and the pooled range."""
+    constants = pooled_constants()
+    families, bounds = pooled_range()
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "width": "design columns $p$",
+        "folds": "folds",
+        "plans": "plans",
+        "causes": "causes",
+    }
+    rows = [
+        "| quantity | value |",
+        "| --- | --- |",
+        f"| $c_0$, bytes | {_number(constants['c0'])} |",
+        f"| $c_{{\\text{{stack}}}}$ | {_number(constants['stack'])} |",
+        f"| $c_{{\\text{{rows}}}}$ | {_number(constants['rows'])} |",
+        f"| families | {', '.join(f'`{f}`' for f in families)} |",
+    ]
+    rows += [f"| {names[field]} | {_span(low, high)} |" for field, (low, high) in bounds.items()]
+    return "\n".join(rows)
+
+
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
     """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())
@@ -213,6 +277,9 @@ def literal() -> str:
         f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {share!r}",
         f"FITTED: dict[str, dict[str, tuple[int, int]]] = {fitted!r}",
         f"EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {boxes!r}",
+        f"POOLED: dict[str, float] = {pooled_constants()!r}",
+        f"POOLED_FAMILIES: tuple[str, ...] = {pooled_range()[0]!r}",
+        f"POOLED_RANGE: dict[str, tuple[int, int]] = {pooled_range()[1]!r}",
     ]
     return "\n".join(lines)
 
@@ -686,6 +753,8 @@ def main() -> None:
     print(ranges_table())
     print()
     print(extensions_table())
+    print()
+    print(pooled_table())
 
 
 if __name__ == "__main__":
