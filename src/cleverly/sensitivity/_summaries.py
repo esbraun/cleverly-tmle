@@ -1074,18 +1074,22 @@ def evalue_repr(value: EValue) -> str:
 # ----------------------------------------------------------------- MarginalSensitivityBounds
 
 
-def _breakdown_row(name: str, gamma: float | None, grid: Sequence[float]) -> tuple[Cell, ...]:
+def _breakdown_row(
+    name: str, gamma: float | None, grid: Sequence[float], *, descriptive: bool = False
+) -> tuple[Cell, ...]:
     """The grid values around the first one whose range or interval includes the null.
 
     The smallest such gamma lies above the last grid value that excludes the null and at
-    or below the first that includes it, so the row prints both.
+    or below the first that includes it, so the row prints both. ``descriptive`` marks a
+    first value whose interval no study licenses.
     """
     if gamma is None:
         last = max(grid, default=1.0)
         return (_label(name), Cell(None, f"none up to {last:g}"), Cell(last, f"{last:g}"))
     earlier = [value for value in grid if value < gamma]
     before = Cell(max(earlier), f"{max(earlier):g}") if earlier else Cell(None, V.MISSING)
-    return (_label(name), Cell(gamma, f"{gamma:g}"), before)
+    shown = f"{gamma:g} (descriptive)" if descriptive else f"{gamma:g}"
+    return (_label(name), Cell(gamma, shown), before)
 
 
 def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summary:
@@ -1133,16 +1137,12 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 (
                     _breakdown_row("range", bounds.breakdown, grid),
                     _breakdown_row(
-                        f"{level} interval"
-                        + (
-                            " (descriptive)"
-                            if bounds.limit_breakdown is not None
-                            and not bounds.limit_breakdown_licensed
-                            and len(bounds.descriptive_gammas) < len(bounds.rows)
-                            else ""
-                        ),
+                        f"{level} interval",
                         bounds.limit_breakdown,
                         grid,
+                        # On a grid the study licenses in part, an unlicensed breakdown says so.
+                        descriptive=not bounds.limit_breakdown_licensed
+                        and len(bounds.descriptive_gammas) < len(bounds.rows),
                     ),
                 ),
                 title=f"Where the range reaches {null}",
@@ -1161,7 +1161,8 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 "limits_descriptive_gamma",
                 TEXTS["limits_descriptive_gamma"].format(
                     what="interval for the range",
-                    gammas=", ".join(f"{value:g}" for value in descriptive),
+                    # Enough digits that a value just above a licensed one prints apart from it.
+                    gammas=", ".join(f"{value:.10g}" for value in descriptive),
                 ),
             )
         )

@@ -267,9 +267,49 @@ def test_the_marginal_coverage_sentence_needs_a_licence() -> None:
     )
     named = summary.note("limits_descriptive_gamma").text
     assert named == TEXTS["limits_descriptive_gamma"].format(
-        what="interval for the range", gammas=", ".join(f"{value:g}" for value in grid[1:])
+        what="interval for the range", gammas=", ".join(f"{value:.10g}" for value in grid[1:])
     )
     assert "limits_descriptive" not in summary.note_codes
+
+
+def test_the_breakdown_row_marks_a_descriptive_gamma() -> None:
+    """X176-F1: where the interval first reaches the null on an unlicensed gamma, the table says so.
+
+    Witness and control on one grid whose first gamma is licensed: the interval reaches 0 at a
+    descriptive gamma (marked) or at the licensed one (not marked).
+    """
+    from cleverly.sensitivity.marginal import MarginalSensitivityBounds, MarginalSensitivityRow
+
+    reading = Resolution(rung="L2", licensed=True, sentence="A covering study.")
+
+    def bounds(limits: list[tuple[float, float, float]]) -> MarginalSensitivityBounds:
+        rows = tuple(
+            MarginalSensitivityRow(
+                gamma,
+                "ate",
+                low + 0.02,
+                high - 0.02,
+                0.01,
+                0.01,
+                low,
+                high,
+                limit_licensed=gamma <= 1.5,
+                limit_reading=reading if gamma <= 1.5 else None,
+            )
+            for gamma, low, high in limits
+        )
+        return MarginalSensitivityBounds(
+            rows=rows, estimand="ate", level=0.95, null=0.0, outcome_kind="binary"
+        )
+
+    late = bounds([(1.0, 0.10, 0.30), (1.5, 0.05, 0.35), (2.0, -0.01, 0.40)])
+    assert late.limit_breakdown == 2.0
+    assert not late.limit_breakdown_licensed
+    assert "2 (descriptive)" in str(late.summary())
+    early = bounds([(1.0, 0.10, 0.30), (1.5, -0.01, 0.35), (2.0, -0.05, 0.40)])
+    assert early.limit_breakdown == 1.5
+    assert early.limit_breakdown_licensed
+    assert "(descriptive)" not in str(early.summary())
 
 
 def test_the_tilt_claims_an_interval_only_where_it_retargets() -> None:

@@ -706,7 +706,8 @@ def test_the_study_licenses_gamma_only_up_to_the_measured_value(
     assert bounds.limit_descriptive
     summary = bounds.summary()
     assert "limits_descriptive_gamma" in summary.note_codes
-    assert "1.5, 2" in summary.note("limits_descriptive_gamma").text
+    assert "gamma 1.000001, 1.500001, 2:" not in summary.note("limits_descriptive_gamma").text
+    assert "gamma 1.500001, 2:" in summary.note("limits_descriptive_gamma").text
     frame = bounds.to_frame()
     assert list(frame["limit_licensed"]) == [True, True, False, False]
     assert "limit_reading" not in frame.columns
