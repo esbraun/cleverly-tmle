@@ -1366,7 +1366,7 @@ def lambda_targets(
 def _mean_heads(torch: Any, modules: list[Any]) -> Any:
     """A module that runs every member and returns the mean of their logits."""
 
-    class MeanHeads(torch.nn.Module):  # type: ignore[misc,name-defined]
+    class MeanHeads(torch.nn.Module):
         def __init__(self) -> None:
             super().__init__()
             self.members = torch.nn.ModuleList(modules)

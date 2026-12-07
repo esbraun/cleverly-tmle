@@ -9224,7 +9224,12 @@ class _SequentialEstimator:
                     supply_treatment=self.treatment_learner is None,
                     supply_censoring=self.censoring_learner is None,
                     stack=(
-                        StackSpec(outcome_learner, pseudo_learner, float(self.alpha))
+                        StackSpec(
+                            outcome_learner,
+                            pseudo_learner,
+                            # Only LTMLE reaches the stack, and it carries ``alpha``.
+                            float(cast(Any, self).alpha),
+                        )
                         if self.joint_initial == "stack"
                         else None
                     ),
