@@ -346,6 +346,9 @@ def draw(folds: Folds | None, owner: object) -> Iterator[DrawHandle | None]:
 def reopened(handle: DrawHandle | None) -> Iterator[None]:
     """Run more fits of a draw whose nuisance block has closed: its targeting step.
 
+    The block files into the draw under no key field but the ``scope`` of an engine fit in
+    scope (:func:`engine_fit`), so an engine's targeting step keeps the engine's scope.
+
     Parameters
     ----------
     handle : DrawHandle or None

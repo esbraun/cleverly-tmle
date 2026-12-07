@@ -253,9 +253,10 @@ longitudinal estimators (`LTMLE`, `SDR`, `IPSI`, `SurvivalCTMLE`, `SurvivalDRTML
 by default, and keeping changes no reported number: the package never reads a kept learner after
 the fit, and keeping draws no random numbers. `tests/unit/test_keep_learners.py` checks that
 every estimate, standard error and influence curve is bitwise equal with the option on and off,
-at `n_jobs=1` and `n_jobs=2`, and on the two-phase and case-control designs and a
-`replicate_variance="refit"` fit. A sampling design fits each pass on a copy of the estimator;
-every pass files into the fit's one draw, and the result reports the pass the estimate reads.
+at `n_jobs=1` and `n_jobs=2`. It checks the two-phase and case-control designs the same way, and a
+`replicate_variance="refit"` fit at `n_jobs=1`. A sampling design fits each pass on a copy of the
+estimator, and every pass files into the fit's one draw, so `result.fitted_learners` holds every
+pass. The nuisances of the pass the estimate reads carry no scope.
 
 `result.fitted_learners` holds the reported draw's learners, and
 `result.repeats[r].nuisance.fitted_learners` each draw's. A longitudinal result, whose estimate

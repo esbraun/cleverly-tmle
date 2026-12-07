@@ -43,7 +43,7 @@ import cleverly
 from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
 from cleverly.estimators._nuisance import ConstantFit, KnownPropensity
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import MethodConfigurationError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import _keeping
 from cleverly.learners._keeping import KeepingError
 from cleverly.learners.crossfit import Folds
@@ -1234,7 +1234,7 @@ DESIGNS: dict[str, tuple[Callable[[], Any], dict[str, Any], set[LearnerKey]]] = 
 }
 
 
-def _design_fit(name: str, keep: bool) -> Any:
+def _design_fit(name: str, keep: bool, **runtime: Any) -> Any:
     from cleverly import ATE
 
     study, options, _ = DESIGNS[name]
@@ -1245,6 +1245,7 @@ def _design_fit(name: str, keep: bool) -> Any:
         random_state=0,
         keep_learners=keep,
         **options,
+        **runtime,
     )
 
 
@@ -1289,8 +1290,46 @@ def test_a_replicate_refit_without_not_kept_would_draw_inside_the_store() -> Non
             lambda reason: contextlib.nullcontext(),
         )
         result = _design_fit("jk1_refit", True)
-    with pytest.raises(Exception, match="refit"):
-        _ = result["ate"].std_error
+    estimate = result["ate"]
+    assert estimate.inference == "replicate_refit_plugin"
+    failures = estimate.replicate.failures
+    assert len(failures) == 16
+    assert all(text.startswith("KeepingError: ") for _, text in failures), failures
+    with pytest.raises(
+        CapabilityError, match=r"whose refit under a replicate weight column raised"
+    ):
+        _ = estimate.std_error
+
+
+@pytest.mark.xdist_group("keep-learners-loky")
+@pytest.mark.parametrize("name", ["two_phase_cross_fit", "case_control"])
+def test_a_sampling_design_changes_no_reported_number_at_two_jobs(name: str) -> None:
+    on = _design_fit(name, True, n_jobs=2)
+    _same_numbers(on, _design_fit(name, False, n_jobs=2))
+    assert _shape(on.fitted_learners) == _shape(_design_fit(name, True).fitted_learners)
+
+
+def test_a_reopened_engine_block_files_under_the_engine_scope() -> None:
+    """An engine's targeting step keeps its scope, and drops every other field of the frame."""
+    owner, engine = _Owner(), _Owner()
+    with (
+        _keeping.keeping(owner, True) as store,
+        _keeping.draw(Folds.single(4), owner),
+        _keeping.engine_fit("x"),
+        _keeping.keeping(engine, False),
+    ):
+        with _keeping.draw(None, engine) as handle:
+            pass
+        with (
+            _keeping.kept_as(component="c"),
+            _keeping.reopened(handle),
+            _keeping.kept_as(nuisance="q", role="outcome_learner"),
+            _keeping.in_sample(),
+        ):
+            _keeping.file_fit(LinearRegression())
+    assert store is not None
+    (key,) = store.draws[0].learners
+    assert key == LearnerKey("q", scope="x")
 
 
 @pytest.mark.parametrize("name", ["two_phase_in_sample", "case_control"])
