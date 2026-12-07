@@ -3623,8 +3623,9 @@ def omitted_variable_bounds(
     ------
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, if ``cf_y`` lies
-        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, or if
-        ``level`` lies outside ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
+        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, if
+        ``cf_y``, ``cf_d`` or ``rho`` is a boolean, or if ``level`` lies outside
+        ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
         ``cf_d=`` is passed, or if the benchmark is of another estimand or another fit.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
@@ -4492,9 +4493,9 @@ def benchmark(
     Raises
     ------
     DataError
-        If ``covariates`` is empty, names an indicator column of an encoded covariate, or
-        names a covariate the fit does not adjust for.  The argument is checked before any
-        refusal.
+        If ``covariates`` is empty, names a covariate twice, names an indicator column of an
+        encoded covariate, or names a covariate the fit does not adjust for.  The argument
+        is checked before any refusal.
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``nu_regressor`` is
         given for an estimand other than the value of the optimal rule or its contrast.
@@ -4983,8 +4984,8 @@ def contour_data(
     ValueError
         If ``bound`` is not ``"lower"`` or ``"upper"``, if ``nu2_estimator`` is not one
         of :data:`NU2_ESTIMATORS`, if a ``cf_y`` value lies outside ``[0, 1]`` or a
-        ``cf_d`` value outside ``[0, 1)``, if
-        ``|rho|`` exceeds one, or if ``grid_size`` is not an integer of at least 2.
+        ``cf_d`` value outside ``[0, 1)``, if ``|rho|`` exceeds one or ``rho`` is a
+        boolean, or if ``grid_size`` is not an integer of at least 2.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
         refuses, an estimand the bound does not cover, or a doubly robust estimate of
