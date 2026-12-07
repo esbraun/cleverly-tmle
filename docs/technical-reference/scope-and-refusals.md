@@ -267,8 +267,8 @@ text.
 ### AdaptiveIPTW refusals
 
 `AdaptiveIPTW` and `AdaptiveIPTWMethod` raise every refusal in the first table before any learner
-fits, except the range rule and the status row, which apply after the fit. A repeated fit also
-refuses `covariance()`, `contrast()` and `ratio()`, with the text of a repeated `TMLE` fit. A spy learner shows
+fits, except the range rule and the status row, which apply after the fit. A repeated fit forms
+`covariance()`, `contrast()` and `ratio()` from its draws, as a repeated `TMLE` fit does. A spy learner shows
 zero `fit` calls in `tests/unit/test_adaptive_iptw_refusals.py`. The [contract page](adaptive-iptw.md) states the
 estimator. The ids follow the numbering of that test module.
 

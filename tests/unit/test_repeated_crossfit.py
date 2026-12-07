@@ -1239,11 +1239,11 @@ class TestJointOperationsReadTheDraws:
 
     def test_a_contrast_is_the_median_of_the_draws_contrasts(self, repeated: Any) -> None:
         draws = [repeat.estimates for repeat in repeated.repeats]
-        derived = repeated.contrast(_difference, ["ey1", "ey0"], gradient=_difference_gradient)
-        per_draw = [draw["ey1"].psi - draw["ey0"].psi for draw in draws]
+        derived = repeated.contrast(_difference, ["att", "atc"], gradient=_difference_gradient)
+        per_draw = [draw["att"].psi - draw["atc"].psi for draw in draws]
         assert derived.psi == pytest.approx(float(np.median(per_draw)), abs=1e-14)
         variances = [
-            influence_variance(draw["ey1"].influence_curve - draw["ey0"].influence_curve, None)
+            influence_variance(draw["att"].influence_curve - draw["atc"].influence_curve, None)
             for draw in draws
         ]
         middle = float(np.median(per_draw))
@@ -1252,8 +1252,9 @@ class TestJointOperationsReadTheDraws:
         )
         assert derived.variance == pytest.approx(expected, rel=1e-12)
         assert derived.bootstrap is None
-        # Mutation controls: the function of the medians, and the rule without displacement.
-        at_medians = repeated["ey1"].psi - repeated["ey0"].psi
+        # Mutation controls: the function of the medians, and the rule without displacement
+        # (on this fixture the displacement moves the att - atc median by about 19 %).
+        at_medians = repeated["att"].psi - repeated["atc"].psi
         assert abs(at_medians - derived.psi) > 1e-12
         assert abs(float(np.median(variances)) - derived.variance) > 1e-12 * derived.variance
 

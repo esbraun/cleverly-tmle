@@ -887,7 +887,7 @@ def clustered_report() -> object:
         **FAST_KWARGS,
         "cv_evaluation": True,
         "n_folds": 4,
-        "estimands": ("ate", "ey1", "ey0", "rr"),
+        "estimands": ("ate", "ey1", "ey0"),
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -934,11 +934,10 @@ class TestTheClusteredFoldEvaluatedCovariance:
 
     def test_a_ratio_of_the_means_is_the_stored_ratio(self, clustered_report) -> None:
         ratio = clustered_report.ratio("ey1", "ey0")
-        stored = clustered_report["rr"]
         assert ratio.covariance_rule == "fold_evaluated"
-        # The stored rr averages fold log-ratios; the derived ratio is the ratio of the fold
-        # averages, so their values differ, and each variance is its own curve's.
-        expected = fold_evaluated_variance(ratio.influence_curve, stored.partition)
+        # The log-ratio curve's variance under the fit's partition: the fold-wise cluster sums.
+        partition = clustered_report["ate"].partition
+        expected = fold_evaluated_variance(ratio.influence_curve, partition)
         assert ratio.variance == pytest.approx(expected, rel=1e-12)
 
     def test_an_estimate_without_its_partition_is_refused(self, clustered_report) -> None:
