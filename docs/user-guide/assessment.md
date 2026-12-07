@@ -434,6 +434,9 @@ all_cached = result.diagnostics.run_all()
 `LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
 training: its epochs, the epoch it kept and its loss curves
 ([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
+With `joint_initial="stack"`, its `stacks` gives, for each regimen and horizon, the weight the
+network's prediction took at each time point against the shipped sequential fit, and each one's
+held-out risk.
 `corrections()` applies to a `DRTMLE` fit (a TMLE variant whose interval aims to stay valid
 when one of the two models is wrong) fitted with a guard, an extra term the fit subtracts to protect
 that interval, and to an adaptive TMLE fit of a [trial with external data](trial-with-external-data.md),
