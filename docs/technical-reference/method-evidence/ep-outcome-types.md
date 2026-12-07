@@ -254,7 +254,6 @@ from the committed results and checked at the precision printed.
 | `properties[bias/continuous_fixed_4k_intercept]:standardized_bias` | 0.0299 | largest fixed-size EP bias in error SDs, spline learner |
 | `properties[bias/continuous_fixed_4k_rescue_intercept]:standardized_bias` | 0.0280 | largest fixed-size EP bias in error SDs, rescue learner |
 | `properties[bias/continuous_fixed_4k_plug_in_W3]:standardized_bias` | 146.0600 | plug-in W3 control bias in error SDs |
-Names beginning `margin:` are thresholds declared before the run. Everything else is measured
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:standardized_bias` | 0.2500 | bias equivalence margin, in error SDs |
 | `margin:coverage_floor` | 0.9000 | validity floor the primary coverage lower endpoint must clear |
