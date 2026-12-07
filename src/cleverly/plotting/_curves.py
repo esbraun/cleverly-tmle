@@ -1016,14 +1016,20 @@ def _draw_line(
         last = len(points) - 1
         spots.extend(
             _truth.Spot(
-                ax, p.view_name, p.x, _beside(ax, ends) if i == last else ax.transData, p.regimen
+                ax,
+                p.view_name or p.parameter,
+                p.x,
+                _beside(ax, ends) if i == last else ax.transData,
+                p.regimen,
             )
             for i, p in enumerate(points)
         )
         return
     transform = _offset(ax, *dodge, gap=gap)
     beside = _beside(ax, transform)
-    spots.extend(_truth.Spot(ax, p.view_name, p.x, beside, p.regimen) for p in points)
+    spots.extend(
+        _truth.Spot(ax, p.view_name or p.parameter, p.x, beside, p.regimen) for p in points
+    )
     if box is not None:
         _dodged_brackets(
             ax,
