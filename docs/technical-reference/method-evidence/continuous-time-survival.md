@@ -1,5 +1,12 @@
 # Continuous-time survival TMLE
 
+**Rerun pending.** The committed runs of this study and of its `concrete` comparator phase predate
+the change that fits the continuous-time hazards only up to the last target time. Before it, every
+hazard was fitted on all follow-up, so the tables and verdicts below describe that earlier fit,
+except the gated `concrete` parity, which reads the study's own Cox fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the row that owns the regeneration.
+
 This study validates `ContinuousSurvivalTMLE` in `cleverly.survival`, the one-step TMLE of
 Rytgaard and van der Laan (2024) for the absolute risks of competing causes in continuous time.
 The parameters are the risk $F_j(t)$ of each cause $j \in \{1, 2\}$ under each arm of a binary

@@ -1,5 +1,11 @@
 # Continuous-time survival early interval
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the row that owns the regeneration.
+
 This study measured whether the risks and risk differences of `ContinuousSurvivalTMLE` should take
 their critical value from a Student $t$ at the moment degrees of freedom of each estimate's own
 influence curve rather than from the normal. The candidate widens an interval most where few rows

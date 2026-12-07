@@ -1,5 +1,11 @@
 # Continuous-time survival refutation verdict rules
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the row that owns the regeneration.
+
 This study calibrates two rules that `cleverly.refute` prints on a risk difference of a
 `ContinuousSurvivalTMLE` fit. The "Continuous-time survival refutation" paragraphs under
 [Refutation operations](../validation-methods.md#refutation-operations) in the validation

@@ -1,5 +1,12 @@
 # Learner-assessment readings on the remaining families
 
+**Rerun pending.** The committed run's law CS cells predate the change that fits the continuous-time
+hazards only up to the last target time. Before it, every hazard was fitted on all follow-up, so the
+CS rows below and the gates that read them describe that earlier fit. Laws S and L1 fit no
+continuous-time engine and do not move.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the row that owns the regeneration.
+
 This study validates the readings that `cleverly` prints about a user's own learners on three
 more families, not the learners themselves. The history test of `result.diagnostics.learners()`
 (`checks=("history",)`) is read on the mechanisms of a static mediation fit, on the propensity of

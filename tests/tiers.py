@@ -298,6 +298,7 @@ ONCE: frozenset[str] = frozenset(
         "replicate_weight_design",
         "replicate_weight_ltmle_design",
         "replicate_weight_shards",
+        "reruns_pending",
         "repeated_sizing",
         "replay_committed",
         "replication",
