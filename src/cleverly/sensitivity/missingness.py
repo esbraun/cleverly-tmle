@@ -284,7 +284,8 @@ class _TiltTarget:
     code : float or None
         The arm, regime or coefficient code the parameter is about.
     versus : float or None
-        The code a contrast is taken against, or ``None`` for a level.
+        The code a regime or ratio contrast is taken against, or ``None`` for a level.
+        Unset for the ``arm`` kind, whose contrast is ``parameter.versus``.
     parameter : ArmParameter or None
         The arm parameter, for the ``arm`` kind only.
     stem : str

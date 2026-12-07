@@ -19,6 +19,7 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly import CapabilityError
+from cleverly.assessment import AssessmentStatus
 from cleverly.datasets import make_missing_outcome_binary
 from cleverly.estimators import TMLE
 from cleverly.interventions import Rule, Static
@@ -199,7 +200,16 @@ class TestEachParameterHasItsOwnNull:
 
 
 #: Fits that report one tiltable parameter, so a bare call names it.
-SOLE = {"rr": 1.0, "ey1": None, "ey_obs": None, "par": 0.0}
+SOLE = {
+    "att": 0.0,
+    "atc": 0.0,
+    "rr": 1.0,
+    "or": 1.0,
+    "ey1": None,
+    "ey_obs": None,
+    "par": 0.0,
+    "paf": 0.0,
+}
 
 
 @pytest.mark.parametrize("name", list(SOLE))
@@ -210,8 +220,12 @@ def test_the_free_function_and_the_facade_agree_on_a_bare_call(name: str) -> Non
             tipping_gamma(result)
         with pytest.raises(CapabilityError, match="null_hypothesis") as facade:
             result.sensitivity.tipping_gamma()
-        assert free.value.refusal.reason is facade.value.refusal.reason
-        assert result.sensitivity.capability("tipping_gamma").available
+        # The facade prefixes the operation and the row's status to the call's sentence.
+        assert facade.value.refusal.condition.endswith(free.value.refusal.condition)
+        row = result.sensitivity.capability("tipping_gamma")
+        assert row.status is AssessmentStatus.DEFERRED
+        assert "null_hypothesis" in row.requires_arguments
+        assert row.refusal.condition == free.value.refusal.condition
         item = result.sensitivity.run_all(include_retargets=True)["tipping_gamma"]
         assert item.status == "deferred"
         assert any("null_hypothesis" in step for step in item.next_steps)
@@ -246,3 +260,47 @@ def test_a_reported_ate_settles_the_bare_call() -> None:
     expected = tipping_gamma(result, "ate")
     assert tipping_gamma(result) == expected
     assert result.sensitivity.tipping_gamma() == expected
+
+
+def test_an_interval_refusal_outranks_the_missing_threshold() -> None:
+    """A regime mean is a level and has no confidence limit off gamma = 0.  The interval
+    refusal is an availability refusal, which outranks the argument the caller could
+    supply, so the row reads ``unavailable``, not ``deferred`` on ``null_hypothesis``."""
+    settings, _ = NULLS["regime"]
+    result = _fit(**settings)
+    request = {"estimand": "ey_regime[ref]", "use_ci": True}
+    item = result.sensitivity.run_all(include_retargets=True, arguments={"tipping_gamma": request})[
+        "tipping_gamma"
+    ]
+    assert item.status == "unavailable"
+    with pytest.raises(CapabilityError, match="claims no interval"):
+        tipping_gamma(result, "ey_regime[ref]", use_ci=True)
+    result.assessment_cache.clear()
+
+
+def test_a_multi_arm_fit_reads_each_contrast_against_its_own_null() -> None:
+    rng = np.random.default_rng(11)
+    n = 900
+    w = rng.standard_normal((n, 2))
+    a = rng.integers(0, 3, n)
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(0.3 - 0.4 * a - 0.5 * w[:, 0]))).astype(float)
+    d = rng.binomial(1, 1.0 / (1.0 + np.exp(-1.0 - 0.4 * w[:, 1])))
+    frame = pd.DataFrame(
+        {"W1": w[:, 0], "W2": w[:, 1], "A": a, "Y": np.where(d == 1, y, np.nan), "Delta": d}
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            TMLE(**_learners(), cross_fit=False, random_state=0, estimands=("ey", "ate", "rr"))
+            .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"], delta="Delta")
+            .single()
+        )
+    stems = {"ey": None, "ate": 0.0, "rr": 1.0}
+    checked = 0
+    for name in result.estimates:
+        stem = name.split("[")[0]
+        if stem in stems:
+            assert tipping_null(result, name, None) == stems[stem], name
+            checked += 1
+    # The witness is nonzero: three arm means, two contrasts and two ratios.
+    assert checked == 7

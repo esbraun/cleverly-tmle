@@ -264,9 +264,13 @@ class TestTheTiltRowsReadTheCallsPredicate:
             if _deferred_on_estimand(row):
                 # Several tiltable names, or a level: the bare row asks which one, or
                 # the threshold.
-                assert len(_tilt_target_names(result)) > 1 or (
-                    "null_hypothesis" in row.requires_arguments
-                )
+                if "null_hypothesis" in row.requires_arguments:
+                    # A level: the bare call raises the sentence the row defers with.
+                    names = _tilt_target_names(result)
+                    assert tipping_null(result, names[0], None) is None
+                    assert _raised(functools.partial(tipping_gamma, result)) == _text(row.refusal)
+                else:
+                    assert len(_tilt_target_names(result)) > 1
                 return
             assert row.available and row.status is AssessmentStatus.PASSED
             assert row.reason is None
