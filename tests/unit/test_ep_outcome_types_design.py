@@ -207,7 +207,12 @@ class TestTheDeclaration:
         }
         seeds |= {stream_seed(study.STUDY, "ise_points", law.label) for law in study.LAWS}
         seeds |= {stream_seed(study.STUDY, "signal_points", law.label) for law in study.LAWS}
-        assert len(seeds) == 2 * len(study.GROUPS) * 3 + 2 * len(study.LAWS)
+        seeds |= {
+            stream_seed(study.STUDY, "floor_pilot", law.label, 4_000, r)
+            for law in study.LAWS
+            for r in range(3)
+        }
+        assert len(seeds) == 2 * len(study.GROUPS) * 3 + 2 * len(study.LAWS) + 3 * len(study.LAWS)
         others = {
             ep_cate.SEED,
             ep_cate.RESAMPLING_SEED,
@@ -249,7 +254,8 @@ class TestTheDesignNumbers:
     @pytest.mark.parametrize("label", [law.label for law in study.LAWS])
     def test_the_signal_floor(self, numbers: dict, label: str) -> None:
         floor = study.SIGNAL_FLOOR if LAW[label].dimension == 3 else study.SIGNAL_FLOOR_D20
-        assert numbers["signal"][label] >= floor
+        assert numbers["signal"][label]["lower"] >= floor
+        assert study.floor_rows()[label]["draws"] == study.FLOOR_DRAWS
 
     def test_ep_with_the_true_regression_reads_at_the_oracle(self) -> None:
         # Plan section 3 (C): the c = 0 sanity cell.  With mu exact, EP's log ISE ratio against

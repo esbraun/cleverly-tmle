@@ -156,7 +156,7 @@ HESSIAN = "oracle_hessian"
 
 #: The four quantities the pilot may set before any gated run (plan section 5), and nothing
 #: else: (A)'s d = 3 tau multiplier, (C)'s log-CRR scale, (C)'s offset and (B)'s error scale.
-TAU_SCALE = 1.0
+TAU_SCALE = 1.2
 CRR_SCALE = 0.35
 OFFSET_C = 0.3
 RESCUE_ERROR_SCALE = 0.25
@@ -1128,12 +1128,70 @@ def fixed_mutation_detected(
     return 1.0 - projection.bias_pass_probability(bias, replicates, control=False)
 
 
-def signal_ratios(pilot: Mapping[tuple[str, str], Mapping[str, float]]) -> dict[str, float]:
-    """``Var(target) / mean oracle ISE`` at n = 4,000 per curve law (plan section 2)."""
+#: The committed oracle-only pilot of the signal floor (:func:`oracle_ise_draws`).
+FLOOR_CSV = ROOT / "tests" / "studies" / "ep_outcome_types_floor.csv"
+#: Draws per law of the floor pilot: the oracle needs no nuisance fit, so the denominator is
+#: read to about 1% instead of the curve pilot's 30 draws.
+FLOOR_DRAWS = 200
+
+
+def oracle_ise_draws(law: Law, n: int, draws: int) -> np.ndarray:
+    """The oracle's ISE on ``draws`` fresh samples of ``law`` at ``n`` (stream ``floor_pilot``).
+
+    The oracle is fitted on the declared schedule's sieve member at ``n``, exactly as
+    :func:`curves` fits it, at the true nuisances; no EP fit is needed.
+    """
+    mods = modifiers(law)
+    basis = Sieve.default(mods, max_size=SIEVE_MAX, size=schedule).at(n)
+    points = ise_points(law)
+    at_points = np.asarray(
+        basis.evaluate(pd.DataFrame(points, columns=list(law.columns)), mods), dtype=float
+    )
+    truth = target(law, points)
+    out = np.empty(draws)
+    for r in range(draws):
+        seed = stream_seed(STUDY, "floor_pilot", law.label, n, r)
+        frame = sample(law, n, np.random.default_rng(seed))
+        design = np.asarray(basis.evaluate(frame.loc[:, list(law.columns)], mods), dtype=float)
+        if law.outcome == BINARY:
+            beta = _least_squares(design, oracle_target(law, frame))
+        else:
+            w = frame.loc[:, list(law.columns)].to_numpy()
+            one, zero = arm_means(law, w)
+            start, _ = oracle_fit(design, one, zero, np.zeros(design.shape[1]))
+            beta, _ = oracle_fit(design, *oracle_pseudo(law, frame), start)
+        out[r] = np.mean((at_points @ beta - truth) ** 2)
+    return out
+
+
+def floor_rows() -> dict[str, dict[str, float]]:
+    """Law -> ``{mean, se, draws}`` of the oracle's ISE at n = 4,000, from :data:`FLOOR_CSV`."""
+    frame = pd.read_csv(FLOOR_CSV)
     return {
-        law.label: signal(law) / pilot[(group_label(law.label, 4_000), "oracle_ise")]["mean"]
-        for law in LAWS
+        str(row["law"]): {
+            "mean": float(row["mean"]),
+            "se": float(row["se"]),
+            "draws": int(row["draws"]),
+        }
+        for _, row in frame.iterrows()
     }
+
+
+def signal_ratios() -> dict[str, dict[str, float]]:
+    """``Var(target) / mean oracle ISE`` at n = 4,000 per curve law (plan section 2).
+
+    ``lower`` divides by the floor pilot's one-sided 95% upper limit of the oracle's mean ISE,
+    so a law clears its floor only when the pilot's own error cannot account for it.
+    """
+    out = {}
+    for law in LAWS:
+        row = floor_rows()[law.label]
+        variance = signal(law)
+        out[law.label] = {
+            "ratio": variance / row["mean"],
+            "lower": variance / (row["mean"] + 1.645 * row["se"]),
+        }
+    return out
 
 
 def hessian_rate(
@@ -1224,7 +1282,7 @@ def design_numbers() -> dict[str, Any]:
         "laws": laws,
         "fixed": fixed,
         "whole_study": whole,
-        "signal": signal_ratios(pilot),
+        "signal": signal_ratios(),
         "hessian": {
             "pilot": rate,
             "family_pass": hessian_family_pass(rate["rate"]),

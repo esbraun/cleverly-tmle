@@ -16,6 +16,12 @@ line, so a stopped pilot resumes where it stopped::
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \\
     python -m tests.studies.ep_outcome_types_pilot --raw <scratch>/pilot.jsonl --jobs 4
     python -m tests.studies.ep_outcome_types_pilot --raw <scratch>/pilot.jsonl --summarize
+
+The signal floor's denominator, the oracle's mean ISE at n = 4,000, needs no nuisance fit, so a
+separate oracle-only pilot reads it on :data:`~tests.studies.ep_outcome_types.FLOOR_DRAWS` draws
+per law (stream ``floor_pilot``) into ``ep_outcome_types_floor.csv``::
+
+    python -m tests.studies.ep_outcome_types_pilot --raw unused --floor --jobs 4
 """
 
 from __future__ import annotations
@@ -158,13 +164,35 @@ def summarize(raw: Path) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values(["group", "statistic"])
 
 
+def floor_law(label: str) -> dict[str, Any]:
+    law = study.LAW_BY_LABEL[label]
+    values = study.oracle_ise_draws(law, 4_000, study.FLOOR_DRAWS)
+    return {
+        "law": label,
+        "draws": values.size,
+        "mean": float(np.mean(values)),
+        "se": float(np.std(values, ddof=1) / math.sqrt(values.size)),
+    }
+
+
+def floor(jobs: int) -> None:
+    """The oracle-only floor pilot: :data:`tests.studies.ep_outcome_types.FLOOR_CSV`."""
+    with Pool(jobs) as pool:
+        rows = pool.map(floor_law, [law.label for law in study.LAWS])
+    pd.DataFrame(rows).to_csv(study.FLOOR_CSV, index=False, float_format="%.6g")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, required=True, help="the jsonl of replicates")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--laws", nargs="*", default=None, help="only these curve laws")
     parser.add_argument("--summarize", action="store_true")
+    parser.add_argument("--floor", action="store_true", help="run the oracle-only floor pilot")
     arguments = parser.parse_args(argv)
+    if arguments.floor:
+        floor(arguments.jobs)
+        return 0
     if arguments.summarize:
         summarize(arguments.raw).to_csv(PILOT_CSV, index=False, float_format="%.6g")
         return 0
