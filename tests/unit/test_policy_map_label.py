@@ -22,7 +22,7 @@ import importlib
 import warnings
 from collections.abc import Callable, Iterator
 from types import MappingProxyType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import numpy as np
@@ -349,7 +349,7 @@ def _plan(regimen: object, folds: tuple[object, ...] = ()) -> Any:
 @pytest.mark.parametrize("row", ["G41.ltmle", "G61.density"])
 @pytest.mark.parametrize(("policy", "kind"), UNSTUDIED)
 def test_an_unstudied_map_on_a_longitudinal_shift_row_reads_experimental(
-    row: str, policy: object, kind: str
+    row: str, policy: Any, kind: str
 ) -> None:
     own = _case(row)
     _unrestricted(own, row)
@@ -363,9 +363,10 @@ def test_a_longitudinal_fitted_policy_reads_its_fold_maps() -> None:
     own = _case("G41.ltmle_cross_fitted_fitted")
     _unrestricted(own, "G41.ltmle_cross_fitted_fitted")
     fitted = FittedPolicy("fitted shift", fit=lambda frame: None, target="fold_average")
-    declared = DynamicRegimen("plan", (Shift(0.0, cap=None), fitted))
+    # The estimator accepts a fitted node; the regimen's annotation does not list it.
+    declared = DynamicRegimen("plan", (Shift(0.0, cap=None), cast(Any, fitted)))
 
-    def folds(second: object) -> tuple[object, ...]:
+    def folds(second: Any) -> tuple[object, ...]:
         return tuple(DynamicRegimen("plan", (Shift(0.0, cap=None), second)) for _ in range(5))
 
     shifted = [_plan(declared, folds(Shift(0.5, cap=4.0)))]
