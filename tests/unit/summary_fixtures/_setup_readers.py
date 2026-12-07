@@ -477,7 +477,8 @@ def read_simulation(result: Any, text: str) -> None:
     assert sorted(rows) == sorted(result.summaries)
     from cleverly._summary._setup import BIAS_FLOOR, COVERAGE_FLOOR
 
-    expected: list[float] = [result.n, result.n_replicates, failed, level]
+    # The failure note counts out of every draw the study ran (X178-F5).
+    expected: list[float] = [result.n, result.n_replicates, result.n_declared, failed, level]
     expected += [100 * COVERAGE_FLOOR, 100 * BIAS_FLOOR]
     for name, summary in result.summaries.items():
         values = [

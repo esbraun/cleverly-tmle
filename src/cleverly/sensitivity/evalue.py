@@ -1047,11 +1047,22 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         rr, ci, approximate, scale = derived.psi, derived.ci, False, "risk ratio"
         reported_estimand = derived.name
         support = combine_support([estimate.support, derived.support], kind="derived")
+        from .positivity import refits_reduced_regressions
+
+        if not refits_reduced_regressions(result):
+            refit = "no nuisance model was refit"
+        elif result.fitted_method == "adaptive_iptw":
+            refit = (
+                "the reduced regression of the outcome on the propensity was refit in each "
+                "targeting round"
+            )
+        else:
+            refit = "the reduced regressions were refit on the fit's folds"
         parts = [
             (
                 "derived",
                 f"Derived {derived.name!r} from cached nuisances by retargeting the reported "
-                f"source contrast {source!r}; no nuisance model was refit.",
+                f"source contrast {source!r}; {refit}.",
             )
         ]
     elif selection.branch == "fixed_baseline_ate":

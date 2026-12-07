@@ -165,7 +165,9 @@ def test_incremental_repeats_persistence_and_surface_cache() -> None:
     assert simulated_confounding(loaded, estimand=alias, grid=_GRID, random_state=31) == expected
     kwargs = {"estimand": alias, "grid": _GRID, "random_state": 31}
     report = result.sensitivity.simulated_confounding(**kwargs)
-    assert report is result.sensitivity.simulated_confounding(**kwargs)
+    assert report == result.sensitivity.simulated_confounding(**kwargs)
+    # Equal copies of one filed answer (X178-F7).
+    assert sum("simulated_confounding" in key for key in result.assessment_cache) == 1
 
 
 def test_natural_incremental_mean_refuses_before_draw_and_is_not_advertised(

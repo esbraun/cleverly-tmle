@@ -37,6 +37,7 @@ from ._assessment_cache import (
     _RETAIN_PACKED,
     AssessmentCache,
     CacheEntry,
+    NoExactKey,
     _cache_key,
     _cached,
     _file,
@@ -2304,6 +2305,38 @@ class ValidationReport:
                 return item
         raise KeyError(f"no validation check named {name!r}")
 
+    def report(self, name: str) -> Any:
+        """Return the retained object for a check that ran.
+
+        Parameters
+        ----------
+        name : str
+            Check name.
+
+        Returns
+        -------
+        Any
+            The check's retained report or dataframe.
+
+        Raises
+        ------
+        KeyError
+            If the report has no check ``name``, or the check did not run.
+        """
+        return _retained(self[name], "validation check")
+
+    def reports(self) -> dict[str, Any]:
+        """Return retained objects for checks that ran.
+
+        Returns
+        -------
+        dict of str to Any
+            Check names mapped to their retained reports.
+        """
+        return {
+            item.name: item.report for item in self.items if item._report is not _AbsentReport.TOKEN
+        }
+
     def next_steps(self) -> tuple[str, ...]:
         """Return de-duplicated next steps in report order.
 
@@ -3719,15 +3752,24 @@ class _CapabilityFacade:
         name = f"{self._attribute}.{operation}"
         report = _cached(self._result, name, (), effective, compute)
         resolved = _cache_arguments(operation, _bound_arguments(bound, report))
-        if _normalize(resolved) != _normalize(effective):
+        try:
+            aliased = _normalize(resolved) != _normalize(effective)
+        except NoExactKey:
+            # A request with no exact key filed nothing, so it has nothing to alias (X178-F1).
+            aliased = False
+        if aliased:
             # The alias is pinned when the answer it repeats is kept and pinned. An answer the
             # budget did not keep leaves an evictable alias, which the budget drops as well.
+            # The alias files the stored answer itself, not the caller's copy, so the two
+            # keys share one object.
             cache = self._result.assessment_cache
             primary = _cache_key(name, (), effective)
             _file(
                 cache,
                 _cache_key(name, (), resolved),
-                _pack_cached(report, _result_backend(self._result)),
+                cache[primary]
+                if primary in cache
+                else _pack_cached(report, _result_backend(self._result)),
                 evictable=primary not in cache or _is_evictable(cache, primary),
             )
         return report
@@ -7529,7 +7571,9 @@ class SensitivityFacade(_CapabilityFacade):
 
     def _evalue_row(self, estimand: str | None = None) -> AssessmentCapability:
         from .sensitivity.evalue import _DERIVED_RR, _EValueRefusal
+        from .sensitivity.positivity import refits_reduced_regressions
 
+        expensive = False
         status: AssessmentStatus
         refusal: Refusal | None
         execution: Literal["summarize", "retarget", "refit"]
@@ -7555,6 +7599,12 @@ class SensitivityFacade(_CapabilityFacade):
             if "response_sd" in selected.features:
                 # One more outcome regression, of Y^2, fitted on the fit's folds.
                 execution = "refit"
+            if selected.branch == _DERIVED_RR and refits_reduced_regressions(self._result):
+                # A guarded DR-TMLE fit refits every reduced regression on every fold to
+                # retarget the ratio, and an AdaptiveIPTW fit refits its reduced regression in
+                # each targeting round, as their truncation curves do (X178-F2). So the default
+                # run defers it and the cache pins its answer.
+                execution, expensive = "refit", True
             requires_arguments = ()
         return _capability(
             "evalue",
@@ -7566,8 +7616,9 @@ class SensitivityFacade(_CapabilityFacade):
             status=status,
             refusal=refusal,
             execution=execution,
-            cost="moderate" if execution == "refit" else "cheap",
+            cost="expensive" if expensive else "moderate" if execution == "refit" else "cheap",
             requires_arguments=requires_arguments,
+            requires_replay="retarget_cached_nuisances" if expensive else None,
         )
 
     def _capability_for_arguments(
