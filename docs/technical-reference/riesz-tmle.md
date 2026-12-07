@@ -132,7 +132,8 @@ fails $\varepsilon_n = o(r)$, which $l(n)$ repairs. $l$ is 1 up to 1,000 trainin
 $\{5/4, 1, 3/4, 1/2, 3/8, 1/4\}$, a grid that contains CNS's printed grid and three of the four
 values of their replication code, which penalizes half the printed $r$ (D20). The choice is made
 by the held-out Riesz loss on five inner folds of each outer training fold, drawn over cluster
-units, so no row votes on the model that predicts it (D12). Each candidate sequence meets
+units, so no row votes on the model that predicts it (D12). Every member of a stage shares
+these inner folds, so relabelling the arms or reordering the policies changes nothing. Each candidate sequence meets
 Assumption 5, and the selected fit's error is at most the largest candidate's, so it inherits
 their common rate. `DirectRiesz(penalty=c1)` fixes $c_1$.
 

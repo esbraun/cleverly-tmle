@@ -2725,7 +2725,8 @@ _KIND_NAMES: Final[Mapping[str, str]] = {
 
 
 def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
-    """``axis`` with the qualifiers or options on which ``key`` and ``row_key`` differ.
+    """``axis`` with the qualifiers, missing-data structures or options on which ``key`` and
+    ``row_key`` differ.
 
     A reader then learns which declaration keeps the nearest row from covering the fit. An
     option reads ``name=value`` with the fit's value when that value is a bool, an integer,
@@ -2738,6 +2739,11 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
+    if axis == "missing":
+        # The axis also holds a declared intermediate, which is not missing data: name each
+        # structure the two keys do not share, so a reader learns which one keeps the row out.
+        named = sorted((set(key.missing) ^ set(row_key.missing)) - {"complete"})
+        return f"missing ({' and '.join(named)})" if named else axis
     if axis != "options":
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)

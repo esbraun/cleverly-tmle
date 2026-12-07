@@ -48,6 +48,7 @@ from cleverly.bases import (
     Cosine,
     Indicators,
     Interactions,
+    Linear,
     Sieve,
     Tensor,
     UserBasis,
@@ -945,6 +946,22 @@ COSINES = {name: Cosine([name], 3, domains={name: (-1.0, 1.0)}) for name in ("W1
 SPLINES = {name: BSpline([name], 2, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
 
 
+def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
+    """Every member of a stage draws the same inner folds, so ``A -> 1 - A`` negates the ATE.
+
+    Each arm's penalty search drew its inner folds by member position, so a relabelled arm
+    searched another split and the ATE moved by 0.12 SE on the audit's law (X155-F3). The
+    representers are now the same problems on the same folds; only the outcome learner's
+    solver tolerance separates the two fits.
+    """
+    frame = _arm_law(400, 3)[0]
+    flipped = frame.assign(A=1.0 - frame["A"])
+    (ate,) = _fit(frame).estimates.values()
+    (flip,) = _fit(flipped).estimates.values()
+    assert abs(ate.psi + flip.psi) < 1e-4
+    assert abs(ate.std_error - flip.std_error) < 1e-4
+
+
 @pytest.mark.parametrize(
     ("dictionary", "kind"),
     [
@@ -1576,6 +1593,22 @@ def _two_shifts() -> Any:
     return _fit(_dose_law(400, 15), ModifiedTreatmentPolicy(policies), design=design)
 
 
+def test_reordering_the_policies_reorders_the_direct_representers() -> None:
+    """Each policy member draws the stage's one inner split, so policy order is immaterial.
+
+    Before X155-F3 the second policy drew another inner split and its mean moved.
+    """
+    design = {"treatment": "D", "treatment_kind": "continuous", "treatment_support": DOSE_SUPPORT}
+    up, down = Shift(0.5, cap=None, name="up"), Shift(-0.2, cap=None, name="down")
+    frame = _dose_law(400, 15)
+    forward = _fit(frame, ModifiedTreatmentPolicy([up, down]), design=design)
+    backward = _fit(frame, ModifiedTreatmentPolicy([down, up]), design=design)
+    psi = {name: estimate.psi for name, estimate in forward.estimates.items()}
+    assert psi
+    for name, estimate in backward.estimates.items():
+        assert estimate.psi == pytest.approx(psi[name], abs=1e-9)
+
+
 def test_a_policy_representer_is_read_at_each_policy_state() -> None:
     result = _two_shifts()
     representer = result.stacks[0][0].direct
@@ -1665,6 +1698,68 @@ def test_the_population_solve_on_a_saturated_dictionary_returns_the_policy_ratio
     # Mutation: the unshifted dose at the intervention state gives alpha = 1.
     unshifted, _ = _saturated_solve(observed, observed, weights)
     assert np.max(np.abs(unshifted - truth)) > 1e-3
+
+
+def test_the_default_codes_are_the_sorted_joint_levels_of_the_training_rows() -> None:
+    """The array-held levels code each row as the sorted Python tuples did (X155-F5).
+
+    Three binary columns (one of them ``{0, 2}`` with some ``-0.0``) beside one continuous
+    column. Each row's code is its joint level's rank among the training rows'
+    sorted distinct levels; a level held only off the training rows is unknown, zero on
+    every crossed column.
+    """
+    rng = np.random.default_rng(5)
+    n = 600
+    history = np.column_stack(
+        [
+            rng.normal(size=n),
+            rng.integers(0, 2, n),
+            rng.integers(0, 2, n),
+            rng.choice([0.0, 2.0], n),
+        ]
+    ).astype(float)
+    history[:5, 3] = -0.0
+    rows = np.ones(n, dtype=bool)
+    rows[history[:, 1] + history[:, 2] + history[:, 3] == 4.0] = False  # (1, 1, 2) unseen
+    names = ("W1", "B1", "B2", "C")
+    dictionary = fit_dictionary(
+        None, history, rows, names=names, declared_continuous=(True, False, False, False), n_max=n
+    )
+    reference = sorted({tuple(float(v) + 0.0 for v in row) for row in history[rows][:, 1:]})
+    assert isinstance(dictionary.levels, np.ndarray)
+    assert [tuple(level) for level in dictionary.levels] == reference
+    codes, known = dictionary._codes(history)
+    lookup = {level: code for code, level in enumerate(reference)}
+    expected = [lookup.get(tuple(float(v) + 0.0 for v in row), -1) for row in history[:, 1:]]
+    assert np.array_equal(known, np.array(expected) >= 0)
+    assert np.array_equal(codes[known], np.array(expected, dtype=float)[known])
+    assert not known.all()
+    assert np.all(dictionary.evaluate(history)[~known, 1:] == 0.0)
+    # The appendix start reads each categorical column's training values.
+    assert [list(values) for values in dictionary.column_values] == [[0, 1], [0, 1], [0, 2]]
+
+
+def test_a_declared_dictionary_holds_no_joint_levels() -> None:
+    """A declared dictionary never codes the joint levels, so a fold keeps none (X155-F5).
+
+    On 20,000 rows of 30 binary columns nearly every row is its own joint level. The fold's
+    dictionary held them as about 20 MB of Python tuples, four times the design, before any
+    learner; it now holds the knots of the one continuous column and the per-column values.
+    """
+    rng = np.random.default_rng(0)
+    n, k = 20_000, 30
+    history = np.column_stack([rng.normal(size=n), rng.integers(0, 2, (n, k))]).astype(float)
+    names = tuple(f"X{c}" for c in range(k + 1))
+    dictionary = fit_dictionary(
+        Linear(list(names)),
+        history,
+        np.ones(n, dtype=bool),
+        names=names,
+        declared_continuous=(False,) * (k + 1),
+        n_max=n,
+    )
+    assert dictionary.levels.shape == (0, k)
+    assert len(pickle.dumps(dictionary)) < history.nbytes / 20
 
 
 # ------------------------------------------------------------------ M2: no propensity to report
