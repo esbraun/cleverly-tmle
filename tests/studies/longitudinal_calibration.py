@@ -56,8 +56,8 @@ LF7        LDe             size, censoring clock (iterated mean)           3000 
 LO1        LD (true)       size, both readings, both clocks                3000   as LF1
 CF1        CT              size, both readings, three clocks               3000   as LF1
 CF2-CF4    CT-d, -c, -v    per-step power of the clock the fit gets wrong  1000   as LF2
-CF5d       CTn-d           global survival power                           1000   as LF2
-CF5c       CTn-c           global censoring power                          1000   as LF2
+CF5d       CTn-d           global survival power, ``n = 4000``             1000   as LF2
+CF5c       CTn-c           global censoring power, ``n = 4000``            1000   as LF2
 CO1        CT (true)       size, both readings, three clocks               3000   as LF1
 CO2        CT (true, fit)  size, both readings, three clocks               3000   as LF1
 M1         LF1's fits      global survival at a regime's level             3000   Wilson lower >= .90
@@ -69,7 +69,12 @@ LC         LC (true)       size with cluster sums; unit sums beside it     3000 
 L1LD, L1CT LD, CT          readings at ``n = 8000``                        500    reading
 =========  ==============  ==============================================  =====  ===================
 
-Every other cell draws ``n = 2000``. Every size cell takes 3,000 draws: at 1,000 a reading whose
+Every other cell draws ``n = 2000``. CF5d and CF5c draw ``n = 4000`` (:data:`DRIFT_N`): the
+continuous-time fits read only the window up to the clocks' end (Fix-21), where a proportional
+fit averages a coefficient that changes sign at the switch day, so the global readings see the
+drift only at second order; on the windowed fits at ``n = 2000`` P0 read the censoring drift at
+0.05 to 0.21 for every size from 1.5 to 3.0 and the death drift at 0.77 at most, while at
+``n = 8000`` both rejected clearly. The cells keep their gate and move ``n`` instead. Every size cell takes 3,000 draws: at 1,000 a reading whose
 true rate is 0.05 would pass its gate with probability 0.889 only (plan-C section 6 said 1,000;
 the change is the study design's, made before any run). A reading a cell is not built for is recorded as a
 descriptive rate beside it. A withheld reading counts as a rejection in a size or control
@@ -305,6 +310,9 @@ class Cell:
 SIZE_REPLICATES: Final[int] = 3_000
 POWER_REPLICATES: Final[int] = 1_000
 LARGE_N: Final[int] = 8_000
+#: ``n`` of the drift cells CF5d and CF5c, whose global readings see a coefficient that changes
+#: sign inside the window only at second order.
+DRIFT_N: Final[int] = 4_000
 LARGE_REPLICATES: Final[int] = 500
 
 
@@ -337,8 +345,8 @@ _CELLS: tuple[Cell, ...] = (
     Cell("CF2", "CT-d", "ct", POWER_REPLICATES, {"survival_step": POWER}, wrong="survival"),
     Cell("CF3", "CT-c", "ct", POWER_REPLICATES, {"censoring_step": POWER}, wrong="censoring"),
     Cell("CF4", "CT-v", "ct", POWER_REPLICATES, {"visit_step": POWER}, wrong="visit"),
-    Cell("CF5d", "CTn-d", "ct", POWER_REPLICATES, {"survival_global": POWER}),
-    Cell("CF5c", "CTn-c", "ct", POWER_REPLICATES, {"censoring_global": POWER}),
+    Cell("CF5d", "CTn-d", "ct", POWER_REPLICATES, {"survival_global": POWER}, n=DRIFT_N),
+    Cell("CF5c", "CTn-c", "ct", POWER_REPLICATES, {"censoring_global": POWER}, n=DRIFT_N),
     Cell("CO1", "CT", "oracle", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("CO2", "CT", "ct_true", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("M1", "", "derived", SIZE_REPLICATES, {"m1_p": POWER}, source="LF1", mutation=True),

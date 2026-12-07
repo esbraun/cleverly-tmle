@@ -25,7 +25,12 @@ selected on
 its unit-sum contrast instead: the smallest frailty whose unit-sum global survival rejection
 has a Wilson lower limit above the size gate on 200 keys, so that LC can show what clustering
 changes (plan-C review 3, finding 2). If the strongest candidate reads below its target, the
-law is redesigned before the declaration.
+law is redesigned before the declaration. After Fix-21 (the engines fit on the window up to the
+clocks' end) every CT group was rerun from stage 1 (the pre-fix keys are kept outside the
+records, ``archive-prefix21/``); ``CTn-d`` and ``CTn-c`` then read 0.77 at most and 0.05 to 0.21
+at ``n = 2000``, so CF5d and CF5c moved to ``n = 4000`` and their groups reran from stage 1
+(``archive-n2000/``) with ``CTn-c``'s candidates at 1.0 to 2.5 (at ``n = 8000`` a drift of 2.0
+read more clearly than 3.0).
 
 **The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1), 1,000 of
 CO2 and 3,000 of each oracle cell (LO1, CO1, and LC at its selected frailty) at the declared
@@ -82,7 +87,7 @@ CANDIDATES: Final[Mapping[str, tuple[str, tuple[str, ...], tuple[float, ...]]]] 
     "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0, 2.5)),
     "CT-v": ("CF4", ("visit_step",), (0.4, 0.6, 0.8, 1.2)),
     "CTn-d": ("CF5d", ("survival_global",), (0.7, 1.0, 1.4, 1.8)),
-    "CTn-c": ("CF5c", ("censoring_global",), (1.5, 2.0, 2.5, 3.0)),
+    "CTn-c": ("CF5c", ("censoring_global",), (1.0, 1.5, 2.0, 2.5)),
     "LC": ("LC", ("survival_global_unit",), (0.5, 1.0, 1.5, 2.0)),
 }
 #: The size screen's cells and keys.
