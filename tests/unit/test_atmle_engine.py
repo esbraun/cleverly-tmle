@@ -613,7 +613,7 @@ def test_no_validation_row_reaches_its_folds_nuisance_or_selection_fits(
         variance_ids.append(set(unit.phi[:, 1].astype(int).tolist()))
         return original_variance(unit, population)
 
-    def recorded(basis, multiplier, response, n_unpenalized, inner):  # type: ignore[no-untyped-def]
+    def recorded(basis, multiplier, response, n_unpenalized, inner, *rest):  # type: ignore[no-untyped-def]
         SELECTIONS.append(
             {
                 "basis": np.asarray(basis),
@@ -622,7 +622,7 @@ def test_no_validation_row_reaches_its_folds_nuisance_or_selection_fits(
                 "k": n_unpenalized,
             }
         )
-        chosen = original(basis, multiplier, response, n_unpenalized, inner)
+        chosen = original(basis, multiplier, response, n_unpenalized, inner, *rest)
         # Keep every column, so the row-id column reaches the refit and the steps.
         return replace(chosen, selected=np.arange(basis.shape[1], dtype=np.int64))
 

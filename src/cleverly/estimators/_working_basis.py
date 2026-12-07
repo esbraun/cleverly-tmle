@@ -492,30 +492,36 @@ class WorkingDictionary:
             dtype=np.int64,
         )
         bias_on_rows = np.flatnonzero(on_bias)
+        q = phi_keep.size
         if controls_only or np.array_equal(bias_on_rows, np.arange(n)):
             # The bias rows' factors are the selection rows' when every row is a bias row,
             # and the control rows' when the external data are controls only.
             control, treated_factor = factors[0][:, kept], factors[1][:, kept]
+            del factors
         else:
+            del factors
             control, treated_factor = (
-                f[:, np.searchsorted(phi_supported, phi_keep)]
+                f[:, kept]
                 for f in _arm_factors(
                     fitted, covariates[bias_on_rows], width, phi_supported, treated[bias_on_rows]
                 )
             )
         if controls_only:
-            bias_factor = control
+            bias_factor = control[:, psi_supported]
         else:
             # On the control rows [phi, A phi] is [P0, 0], on the treated rows [P1, P1]: its
-            # Gram is that of [[R0, 0], [R1, R1]], reordered to [1, A, phi_-0, A phi_-0].
-            zeros = np.zeros_like(control)
-            stacked = np.block([[control, zeros], [treated_factor, treated_factor]])
-            q = phi_keep.size
-            order = np.r_[0, q, np.arange(1, q), q + np.arange(1, q)]
-            bias_factor = stacked[:, order]
-        psi_keep = psi_supported[
-            independent_columns(bias_factor[:, psi_supported], 1 if controls_only else 2)
-        ]
+            # Gram is that of [[R0, 0], [R1, R1]], reordered to [1, A, phi_-0, A phi_-0]. It
+            # is filled in place, at its supported columns only (X141).
+            order = np.r_[0, q, np.arange(1, q), q + np.arange(1, q)][psi_supported]
+            plain = order < q
+            top = control.shape[0]
+            bias_factor = np.zeros((top + treated_factor.shape[0], order.size))
+            bias_factor[:top, plain] = control[:, order[plain]]
+            bias_factor[top:, plain] = treated_factor[:, order[plain]]
+            bias_factor[top:, ~plain] = treated_factor[:, order[~plain] - q]
+        del control, treated_factor
+        psi_keep = psi_supported[independent_columns(bias_factor, 1 if controls_only else 2)]
+        del bias_factor
         return cls(
             fitted,
             phi_keep,

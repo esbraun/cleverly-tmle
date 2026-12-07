@@ -34,6 +34,7 @@ plug-ins.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import warnings
@@ -289,9 +290,11 @@ class _RLoss:
         multiplier: FloatArray,
         response: FloatArray,
         n_unpenalized: int,
+        lars_columns: int = 5_800,
     ) -> None:
         columns = _as_columns(basis)
         self.columns = columns
+        self.lars_columns = int(lars_columns)
         self.multiplier = np.asarray(multiplier, dtype=float)
         self.response = np.asarray(response, dtype=float)
         self.k = k = int(n_unpenalized)
@@ -453,7 +456,7 @@ class _RLoss:
                     if (
                         not tried
                         and steps[0] > _STALLED_STEPS
-                        and self.usable.size <= _LARS_COLUMNS
+                        and self.usable.size <= self.lars_columns
                     ):
                         # Warm starts down the grid stopped being close: the LARS path gives
                         # a start at every later penalty (audit finding X154-F2).
@@ -514,6 +517,7 @@ _STALLED_STEPS = 8
 #: copies of the Gram and a path array; a fixed width, not the memory free at run time, keeps
 #: a fit's solver path the same on every machine (X141).
 _LARS_COLUMNS = 5_800
+_LARS_FACTOR = 8
 
 #: The bytes of the segment points feature-sign search evaluates at once.
 _SEGMENT_BYTES = 64 * 1024**2
@@ -982,6 +986,7 @@ def select_working_model(
     response: FloatArray,
     n_unpenalized: int,
     inner: IntArray,
+    lars_columns: int = 5_800,
 ) -> Selection:
     """Choose a working model by the cross-validated R-loss lasso.
 
@@ -1004,6 +1009,9 @@ def select_working_model(
         The number of leading columns that carry no penalty.
     inner : ndarray of int
         The inner fold of each selection row.
+    lars_columns : int, default=5800
+        The widest problem whose path may take LARS warm starts; :func:`lars_columns` gives
+        the selection's own, which the memory guard counts.
 
     Returns
     -------
@@ -1015,8 +1023,12 @@ def select_working_model(
     CapabilityError
         When the solution at the chosen penalty misses the Karush-Kuhn-Tucker tolerance.
     """
-    problem = _RLoss(basis, multiplier, response, n_unpenalized)
+    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
     grid = problem.grid()
+    total = problem.total
+    # One problem's moments are held at a time: the full problem is built again for the
+    # final path, from the same blocks in the same order, so its moments are identical.
+    del problem
     assignment = np.asarray(inner, dtype=np.int64)
     columns = _as_columns(basis)
     multiplier = np.asarray(multiplier, dtype=float)
@@ -1025,12 +1037,15 @@ def select_working_model(
     if grid.size > 1:
         for fold in np.unique(assignment):
             held = assignment == fold
-            sub = _RLoss(columns.take(~held), multiplier[~held], response[~held], n_unpenalized)
+            sub = _RLoss(
+                columns.take(~held), multiplier[~held], response[~held], n_unpenalized, lars_columns
+            )
             # The fold paths compute no KKT residual: only the final solution's is read.
             path = sub.path(grid)
             del sub
             loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
-    risk = loss / problem.total
+    risk = loss / total
+    problem = _RLoss(basis, multiplier, response, n_unpenalized, lars_columns)
     index = int(np.flatnonzero(risk == risk.min())[0])
     penalty = float(grid[index])
     coef = problem.path(grid[: index + 1])[-1]
@@ -2657,7 +2672,15 @@ def _fit_kept(
             ).assignment
             fitted = None if budget is None else budget.bases[index]
             dictionary, effect, bias = _select(
-                data, rows, values, inner, controls_only, basis, random_state, force_arm, fitted=fitted
+                data,
+                rows,
+                values,
+                inner,
+                controls_only,
+                basis,
+                random_state,
+                force_arm,
+                fitted=fitted,
             )
         chosen.append((dictionary, effect, bias, inner))
     # The working units are built at the selected widths, over every unit the form holds;
@@ -2726,16 +2749,48 @@ def _fit_kept(
 _BUDGET_FACTOR = 1.5
 
 
+def _dictionary_elements(q_e: int, q_b: int) -> int:
+    """The dictionary phase in float64 elements: the larger of the effect screen (two arm
+    factors, their stacked copy and ``independent_columns`` at four times its input) and the
+    bias screen (the bias factor and ``independent_columns`` on it)."""
+    return max(12 * q_e * q_e, 5 * q_b * q_b)
+
+
 def _dictionary_bytes(q_e: int, q_b: int) -> int:
-    """The dictionary phase: per-arm R factors on two row sets, the bias factor and its QR."""
-    return 8 * (4 * q_e * q_e + 4 * q_b * q_b) + _BLOCK_BYTES
+    """The dictionary phase in bytes, with a TSQR block and its QR copy."""
+    return 8 * _dictionary_elements(q_e, q_b) + 2 * _BLOCK_BYTES
 
 
-def _lasso_bytes(q: int) -> int:
-    """The lasso phase of a ``q``-column problem: its Gram, the partialling-out temporary,
-    and LARS's buffers and path where the path computes LARS starts."""
-    lars = 6 * q * q + q * (_LARS_STEPS_PER_COLUMN * q + 100) if q <= _LARS_COLUMNS else 0
-    return 8 * (2 * q * q + lars) + _SEGMENT_BYTES + _BLOCK_BYTES
+def lars_columns(q_e: int, q_b: int) -> int:
+    """The widest problem of a selection whose path may take LARS warm starts.
+
+    LARS with its path and the problem's Gram holds about ``8 q^2`` elements. Above
+    5,800 columns LARS runs only where that stays within the dictionary phase that the
+    memory guard already counts, so it never raises the predicted peak. The rule reads the
+    pre-screen widths only, so the guard and the solver apply the same one.
+
+    Parameters
+    ----------
+    q_e : int
+        The effect dictionary width before the screens.
+    q_b : int
+        The bias dictionary width before the screens.
+
+    Returns
+    -------
+    int
+        The column limit.
+    """
+    return max(_LARS_COLUMNS, math.isqrt(_dictionary_elements(q_e, q_b) // _LARS_FACTOR))
+
+
+def _lasso_bytes(q: int, lars: int) -> int:
+    """The lasso phase of a problem of at most ``q`` columns: its Gram, the partialling-out
+    temporary and feature-sign's active-set buffers, or LARS's buffers and path with the
+    Gram where the path may compute LARS starts (at most ``lars`` columns)."""
+    plain = 5 * q * q
+    with_lars = _LARS_FACTOR * min(q, lars) ** 2
+    return 8 * max(plain, with_lars) + _SEGMENT_BYTES + _BLOCK_BYTES
 
 
 @dataclass(frozen=True)
@@ -2825,7 +2880,13 @@ def selection_budget(
         q_b = q_e if controls_only else 2 * q_e
         bases.append(fitted)
         widths.append((q_e, q_b))
-        peak = max(peak, _dictionary_bytes(q_e, q_b), _lasso_bytes(q_b), _lasso_bytes(q_e))
+        limit = lars_columns(q_e, q_b)
+        peak = max(
+            peak,
+            _dictionary_bytes(q_e, q_b),
+            _lasso_bytes(min(q_b, selection.size), limit),
+            _lasso_bytes(min(q_e, selection.size), limit),
+        )
     return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
 
 
@@ -2967,7 +3028,9 @@ def _select(
     w = data.w[rows]
     # The dictionaries are streamed a block of rows at a time (X141).
     phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
-    effect = select_working_model(phi, a - values.g, response_a, 1, inner)
+    q_e = len(dictionary.names)
+    limit = lars_columns(q_e, q_e if controls_only else 2 * q_e)
+    effect = select_working_model(phi, a - values.g, response_a, 1, inner, limit)
     psi = _Columns(
         lambda at: dictionary.psi(w[at], a[at]), np.arange(rows.size), dictionary.psi_keep.size
     )
@@ -2991,6 +3054,7 @@ def _select(
         response_s[bias_rows],
         2 if force_arm else 1,
         inner[bias_rows],
+        limit,
     )
     return dictionary, effect, bias if force_arm else arm_hierarchy(bias, dictionary.psi_arm)
 
