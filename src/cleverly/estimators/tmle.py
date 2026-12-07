@@ -1107,10 +1107,10 @@ def score_verdict_support(
         return result, classification
     repeats = tuple(
         repeat
-        if repeat.projection is None
+        if repeat.estimates is None
         else replace(
             repeat,
-            projection=stamp_inference(repeat.projection, "influence_curve", None, updated),
+            estimates=stamp_inference(repeat.estimates, "influence_curve", None, updated),
         )
         for repeat in result.repeats
     )
