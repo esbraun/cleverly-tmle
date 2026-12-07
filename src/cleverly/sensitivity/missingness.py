@@ -105,6 +105,7 @@ from ..msm import solve_projection
 from ..targets.base import arm_alias, parameter_name, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_TARGET
 from ..utils.bounds import expit, logit
+from ..utils.grids import real_grid
 from ._objects import MissingnessTilt
 from ._parameters import ArmParameter, reported_arm_parameters, stratum_refusal
 from ._tilt_targeting import (
@@ -485,7 +486,7 @@ def fit_wide_tilt_refusal(result: Any) -> Refusal | None:
 
 def missingness_tilt(
     result: TMLEResult,
-    gamma: Sequence[float] | None = None,
+    gamma: float | Sequence[float] | None = None,
     *,
     estimands: Sequence[str] | None = None,
     arm_gamma: Mapping[Any, float] | None = None,
@@ -534,8 +535,10 @@ def missingness_tilt(
     ----------
     result : TMLEResult
         A fitted result whose outcomes are missing for some rows.
-    gamma : sequence of float or None
-        Tilt values on the logit scale.  ``None`` uses :data:`DEFAULT_GAMMA_GRID`.
+    gamma : float, sequence of float, or None
+        Tilt values on the logit scale, each finite; one number is a grid of one, as
+        :func:`~cleverly.sensitivity.marginal_sensitivity_bounds` reads its ``gamma``.
+        ``None`` uses :data:`DEFAULT_GAMMA_GRID`.
     estimands : sequence of str or None
         Restrict to a subset.  ``None`` sweeps every reported parameter the tilt
         re-mixes and skips the rest.
@@ -696,7 +699,7 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
 
 def _tilt_payload(
     result: TMLEResult,
-    gamma: Sequence[float] | None,
+    gamma: float | Sequence[float] | None,
     estimands: Sequence[str] | None,
     arm_gamma: Mapping[Any, float] | None,
     inputs: dict[int, TiltInputs] | None = None,
@@ -723,6 +726,15 @@ def _tilt_payload(
                 raise CapabilityError.from_refusal(conditional)
             if known_score_fit(result) and parameter_stem(name) in ("att", "atc"):
                 raise CapabilityError.from_refusal(known_score_reader_refusal("the MNAR tilt"))
+        # A name the tilt cannot re-mix is refused even beside one it can, so an explicit
+        # request is never answered in part.
+        untiltable = [name for name in requested if name not in tiltable]
+        if untiltable and len(untiltable) < len(requested):
+            raise CapabilityError(
+                f"estimands {untiltable} are not tiltable; the tilt applies to the parameters "
+                f"{sorted(tiltable)} of this fit",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
     targets = tuple(tiltable[name] for name in requested if name in tiltable)
     if not targets:
         raise CapabilityError(
@@ -732,7 +744,7 @@ def _tilt_payload(
         )
 
     direction = _tilt_direction(data, arm_gamma)
-    grid = tuple(DEFAULT_GAMMA_GRID if gamma is None else (float(g) for g in gamma))
+    grid = DEFAULT_GAMMA_GRID if gamma is None else real_grid(gamma, "gamma")
 
     inferential = _interval_targets(result, targets)
     if inputs is None:

@@ -117,6 +117,7 @@ from ..inference.delta import reference_quantile
 from ..inference.influence import ParameterEstimate
 from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit, variance_operator
 from ..utils.frames import emit_frame
+from ..utils.grids import real_grid
 from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._limits import bound_limits
 
@@ -415,6 +416,11 @@ def marginal_bound_refusal(result: Any) -> Refusal | None:
         return STRUCTURAL_REFUSAL
     if family == AUGMENTED_TRIAL_FAMILY:
         return augmented_trial_refusal("marginal_sensitivity_bounds", "bound")
+    if family in ("dose_response", "mediation"):
+        # These results keep no ``data``; their capability rows declare the record.
+        from ..assessment import family_bound_refusal
+
+        return family_bound_refusal(result)
     data = result.data
     config = result.config
     if getattr(data, "two_phase", None) is not None or getattr(data, "case_control", None):
@@ -949,10 +955,12 @@ def _default_estimand(result: TMLEResult) -> str:
     candidates = default_estimand_candidates(result)
     if len(candidates) == 1:
         return candidates[0]
-    raise ValueError(
+    # An undeclared choice, not a bad value: the sibling E-value raises the same type.
+    raise CapabilityError(
         "marginal_sensitivity_bounds answers for one estimand, and this fit leaves a "
         f"choice: pass estimand= with one of {list(candidates)}. A call without it bounds "
-        "only the one parameter the fit reported, never a parameter it did not report."
+        "only the one parameter the fit reported, never a parameter it did not report.",
+        reason=RefusalReason.INVALID_DECLARATION,
     )
 
 
@@ -1018,11 +1026,9 @@ def _resolve_target(result: TMLEResult, estimand: str | None) -> _Target:
 
 
 def _gammas(gamma: float | Sequence[float]) -> tuple[float, ...]:
-    values = (gamma,) if isinstance(gamma, (int, float)) else tuple(gamma)
-    if not values:
-        raise ValueError("gamma needs at least one value")
-    out = tuple(sorted({float(value) for value in values}))
-    if any(not np.isfinite(value) or value < 1.0 for value in out):
+    values = real_grid(gamma, "gamma")
+    out = tuple(sorted(set(values)))
+    if any(value < 1.0 for value in out):
         raise ValueError(f"every gamma must be a finite number of at least 1; got {values!r}")
     return out
 
@@ -1427,7 +1433,8 @@ def marginal_sensitivity_bounds(
         stratum-conditional alias such as ``"ate[V=1]"``. The fit need not have reported
         it. ``None`` bounds the fit's own reported parameter: the ATE when the fit reports
         it, else the one reported parameter the bounds can take. A fit that reports two or
-        more of them and no ATE (or none of them) raises ``ValueError`` naming the choices.
+        more of them and no ATE (or none of them) raises ``CapabilityError``
+        (``invalid_declaration``) naming the choices.
     level : float, default=0.95
         The coverage level of the set interval.
     quantile_learner : callable, optional
@@ -1450,10 +1457,13 @@ def marginal_sensitivity_bounds(
     ------
     CapabilityError
         When :func:`marginal_bound_refusal` refuses the fit, when ``att`` or ``atc`` is
-        asked of a fit with more than two arms, or when a ratio's outcome scale does not
-        fit it or an arm bound has no logarithm.
+        asked of a fit with more than two arms, when a ratio's outcome scale does not
+        fit it or an arm bound has no logarithm, or when ``estimand=None`` leaves a choice.
     ValueError
-        When ``gamma`` holds a value below 1, or ``estimand`` or ``level`` is invalid.
+        When ``gamma`` holds a value below 1 or a value that is not a finite real number,
+        or ``estimand`` or ``level`` is invalid.
+    TypeError
+        When ``gamma`` is a string.
 
     See Also
     --------

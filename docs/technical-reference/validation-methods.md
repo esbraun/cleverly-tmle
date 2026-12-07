@@ -3389,6 +3389,14 @@ regression by out-of-fold pinball loss. The default tail learner selects a linea
 a shallow booster by out-of-fold squared loss. `quantile_learner=` and `pseudo_outcome_learner=`
 replace them. A fit with fewer than three folds gets its own five-fold split for these regressions.
 
+**Cost.** A binary outcome fits no regression of its own. On a continuous outcome the linear
+candidate of the default quantile learner is `QuantileRegressor(solver="highs")`, an exact linear
+program whose time grows as about $n^{1.7}$ to $n^{2.1}$. With 100 covariates (355 encoded columns),
+one non-unit $\Gamma$ took 231 s at 10,000 rows and 1,487 s at 30,000 rows on one thread, and the
+default grid extrapolates to 6 to 13 hours at 100,000 rows (audit finding X176-F2, which X143
+fixes). The capability row reads cost `expensive` on a continuous outcome. At large $n$, pass
+`quantile_learner=` a learner that scales, such as a gradient-boosted quantile regression.
+
 | property | condition |
 | --- | --- |
 | valid bound | $\hat e$ is consistent, or both $\hat\mu$ and $\hat c$ are consistent |
@@ -3459,6 +3467,7 @@ largest grid $\Gamma$ at which the ratio is defined.
 | `att` or `atc` on more than two arms, a controlled direct effect, a missing treatment | `implementation_gap`, [X87](../roadmap.md#x87-marginal-sensitivity-model-bounds-that-need-a-second-sensitivity-parameter) |
 | `or` on a Gaussian outcome, `rr` on an outcome with negative values | `invalid_declaration` |
 | a longitudinal fit | `implementation_gap`, [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) |
+| a kernel-smoothed dose-response fit; a mediation fit (natural or interventional effects), whose identification rests on three no-confounding conditions | `implementation_gap`, [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator): the free function and the capability row raise one record |
 | a continuous treatment, a policy, a regime, an incremental intervention, an MSM, a structural nested mean model | `different_estimand` |
 | a fit whose estimate has no influence-curve inference | `inference_gap`. A selecting `CTMLE` is exempt, because the refit replaces its selected mechanism |
 | a bounded estimate whose own status withholds its interval, such as `constant_arm_cell_plugin`, or an unreported estimate that reads an arm with one observed outcome value | `inference_gap`, with the status text. At $\Gamma = 1$ the set interval would be a confidence interval for that estimate. `tests/unit/test_constant_target_in_fold.py` checks it, and its mutation drops the check and sees the interval return |
