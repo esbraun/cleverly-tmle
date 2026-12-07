@@ -293,7 +293,9 @@ derived column.
 
 An EP fit reads `supported` only in a composition a
 registered study measured (`EP_MEASURED` and `EP_MEASURED_OUTCOME` in
-`cleverly/estimators/ep.py`): a declared schedule with `model=None` on a continuous outcome on the
+`cleverly/estimators/ep.py`): the declared schedule the studies ran,
+$k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$ (`measured_schedule`; a schedule reads it when it gives
+the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with `model=None` on a continuous outcome on the
 difference scale (`ep-cate`) or a binary outcome on the log-ratio scale (`ep-crr`), or a fixed
 size with `model=` declared on a binary outcome on the difference scale (`ep-cate`'s
 `ep_fixed_obs_4k` cells), each with one outcome regression per arm, two arms, an estimated
