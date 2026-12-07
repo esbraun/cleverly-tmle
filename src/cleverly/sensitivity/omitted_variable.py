@@ -3478,6 +3478,9 @@ def _confounding_strength(cf_y: float, cf_d: float, rho: float) -> float:
     and the bound is finite at ``cf_y = 1`` (Theorem 2 of Chernozhukov et al., 2026).
     ``cf_d = 1`` divides by zero, so ``cf_d`` lies in ``[0, 1)``.
     """
+    for name, value in (("cf_y", cf_y), ("cf_d", cf_d), ("rho", rho)):
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"{name} must be a number; got the boolean {value!r}")
     if not 0.0 <= cf_y <= 1.0:
         raise ValueError(f"cf_y must lie in [0, 1]; got {cf_y}")
     if not 0.0 <= cf_d < 1.0:
@@ -3620,8 +3623,9 @@ def omitted_variable_bounds(
     ------
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, if ``cf_y`` lies
-        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, or if
-        ``level`` lies outside ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
+        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, if
+        ``cf_y``, ``cf_d`` or ``rho`` is a boolean, or if ``level`` lies outside
+        ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
         ``cf_d=`` is passed, or if the benchmark is of another estimand or another fit.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
@@ -4216,8 +4220,8 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     Raises
     ------
     DataError
-        If the request names no covariate, names an indicator column, or names a
-        covariate the fit does not adjust for.
+        If the request names no covariate, names one twice, names an indicator column,
+        or names a covariate the fit does not adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4225,6 +4229,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             "benchmark needs at least one covariate to drop; covariates= names none, and a "
             "refit that drops nothing measures nothing"
         )
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise DataError(f"covariates= names {repeated} more than once; name each covariate once")
     sources = result.data.indicator_sources
     for name in names:
         if name in sources:
@@ -4500,9 +4507,9 @@ def benchmark(
     Raises
     ------
     DataError
-        If ``covariates`` is empty, names an indicator column of an encoded covariate, or
-        names a covariate the fit does not adjust for.  The argument is checked before any
-        refusal.
+        If ``covariates`` is empty, names a covariate twice, names an indicator column of an
+        encoded covariate, or names a covariate the fit does not adjust for.  The argument
+        is checked before any refusal.
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``nu_regressor`` is
         given for an estimand other than the value of the optimal rule or its contrast.
@@ -4992,8 +4999,8 @@ def contour_data(
     ValueError
         If ``bound`` is not ``"lower"`` or ``"upper"``, if ``nu2_estimator`` is not one
         of :data:`NU2_ESTIMATORS`, if a ``cf_y`` value lies outside ``[0, 1]`` or a
-        ``cf_d`` value outside ``[0, 1)``, or if
-        ``|rho|`` exceeds one.
+        ``cf_d`` value outside ``[0, 1)``, if ``|rho|`` exceeds one or ``rho`` is a
+        boolean, or if ``grid_size`` is not an integer of at least 2.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
         refuses, an estimand the bound does not cover, or a doubly robust estimate of
@@ -5003,6 +5010,13 @@ def contour_data(
     refuse_continuous_survival(result, "contour_data")
     if bound not in ("lower", "upper"):
         raise ValueError(f"bound must be 'lower' or 'upper'; got {bound!r}")
+    if isinstance(grid_size, (bool, np.bool_)) or not isinstance(grid_size, (int, np.integer)):
+        raise ValueError(f"grid_size must be an integer of at least 2; got {grid_size!r}")
+    if grid_size < 2:
+        raise ValueError(
+            "grid_size must be at least 2, so each axis runs from zero to its bound; "
+            f"got {grid_size}"
+        )
     draws = _bound_draws(
         result,
         estimand,
