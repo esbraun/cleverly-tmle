@@ -44,6 +44,7 @@ covariate; both rule learners refuse there (X11 (j2)).
 from __future__ import annotations
 
 import copy
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -2759,6 +2760,20 @@ def _ep_modifier_refusal(
         return replace(
             EP_RULE_MODIFIER_REFUSAL,
             condition=f"{outside} are not adjustment columns. {EP_RULE_MODIFIER_REFUSAL.condition}",
+        )
+    counts = Counter(read)
+    repeated = [
+        f"{column!r} copies {name!r}"
+        for column, name in zip(columns, read, strict=True)
+        if column in twin_of and counts[name] > 1
+    ]
+    if repeated:
+        return replace(
+            EP_RULE_MODIFIER_REFUSAL,
+            condition=(
+                f"The modifiers name one column twice ({', '.join(repeated)}; the copy was "
+                "dropped at ingestion). Name the retained column once."
+            ),
         )
     if optimal and set(read) != set(adjustment):
         missing = [column for column in adjustment if column not in read]

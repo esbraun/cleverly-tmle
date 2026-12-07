@@ -19,7 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly as cv
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
-from cleverly.exceptions import DataError
+from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import LearnedRule
 from cleverly.interventions.learned import rule_inputs
 from cleverly.methods import CollaborativeTMLEMethod
@@ -156,3 +156,31 @@ def test_a_rule_that_reads_the_copy_reads_its_twin() -> None:
     rule = LearnedRule(loss="ep", modifiers=Modifiers(["copy"], domains={"copy": (-4.0, 4.0)}))
     assert rule_inputs(rule, ["W1", "W2"]) == ()
     assert rule_inputs(rule, ["W1", "W2"], {"copy": "W1"}) == ("W1",)
+
+
+def test_a_rule_naming_the_copy_beside_its_twin_is_refused_by_name() -> None:
+    rule = LearnedRule(
+        loss="ep",
+        modifiers=Modifiers(["W1", "copy"], domains={"W1": (-4.0, 4.0), "copy": (-4.0, 4.0)}),
+    )
+    engine = TMLE(
+        learned_rule=rule,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        q_bounds=(-20.0, 20.0),
+        random_state=0,
+    )
+    with pytest.raises(CapabilityError, match=r"'copy' copies 'W1'"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        engine.fit(_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "copy"])
+
+
+def test_the_optimal_rule_benchmark_drops_the_copy_with_its_twin() -> None:
+    from cleverly.sensitivity import omitted_variable as ov
+
+    domains = {"copy": (-4.0, 4.0), "W2": (-4.0, 4.0)}
+    rule = LearnedRule(loss="ep", modifiers=Modifiers(["copy", "W2"], domains=domains))
+    short = ov._short_optimal_estimator(TMLE(learned_rule=rule), ("W1",), {"copy": "W1"})
+    assert tuple(short.learned_rule.modifiers.columns) == ("W2",)
+    kept = ov._short_optimal_estimator(TMLE(learned_rule=rule), ("W2",), {"copy": "W1"})
+    assert tuple(kept.learned_rule.modifiers.columns) == ("copy",)
