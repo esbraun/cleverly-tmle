@@ -632,3 +632,21 @@ def test_the_censoring_masses_read_a_censoring_at_the_last_time_as_past_the_cut(
     )
     np.testing.assert_allclose(cut[1], np.r_[np.full(6, 1 / 6), np.zeros(4)])
     np.testing.assert_allclose(cut[0], plain[0])
+
+
+def test_the_report_path_hands_the_fit_s_last_time_to_the_masses(
+    witness: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shipped reading passes the fit's last time down to the bin masses, so the local test
+    # reads the censoring run as the global test does. Continuous draws put no censoring at the
+    # last time, so the readings alone cannot see this plumbing; the calls are recorded instead.
+    seen: list[Any] = []
+    original = _pit.contributions
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("last"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(_pit, "contributions", recording)
+    local_calibration(witness[1])
+    assert seen == [survival_diagnostics._last(witness[1])] * 2

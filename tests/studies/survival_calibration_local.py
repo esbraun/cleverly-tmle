@@ -56,16 +56,19 @@ the D1 key reads its survival run a second time with the rows of ``X`` permuted,
 fits.
 
 **Declared state.** P0 (:data:`P0_SUMMARY`) fixed :data:`GAMMA`, and the design test reads its
-summary against the rule. The first P0 (``claude/x131b-p0-ckpt`` 04e8915f) and the declared run
-at ``4e179ed7`` ran before Fix-21, which fits the engine's nuisance hazards on the window up to
-the last target time; every fit they read moved, so that run is a pilot only and P0 reran on the
-windowed fits (2026-12-07) under the same rule and seeds. It selected the same sizes: ``INT55c``
-read 0.475, 0.67 and 0.885 at 0.55, 0.6 and 0.7, ``CINT`` 0.975 and ``CINTc`` 0.915 at 0.55
-(the first P0 read 0.50, 0.69, 0.895, 0.97 and 0.925). ``INT55`` keeps 0.55 on the Part B
-pilot's 91 of 91 and the pre-fix run's D1 of 0.995; the window moved its neighbours by at most
-0.025. On P0's windowed fits Part A's global test rejected the selected laws' broken runs in at
-most 3.5% of fits (Wilson upper limits at most 0.070), so their misses are invisible to it. The study design review passed with
-its amendments adopted, so :data:`DECLARATION_PENDING` is empty and the declared run may start.
+summary against the rule. The first P0 (``claude/x131b-p0-ckpt`` 04e8915f) and the declared run at
+``4e179ed7`` ran before Fix-21, which fits the engine's nuisance hazards on the window up to the
+last target time; every fit they read moved, so that run is a pilot only and P0 reran on the
+windowed fits (2026-12-07) under the same rule and seeds, at ``a5216542`` (its records were drawn
+there; the summary was committed at ``7aa0c192``). It selected the same sizes: ``INT55c`` read
+0.475, 0.67 and 0.885 at 0.55, 0.6 and 0.7, ``CINT`` 0.975 and ``CINTc`` 0.915 at 0.55 (the first P0
+read 0.50, 0.69, 0.895, 0.97 and 0.925). The rule does not refit ``INT55``, so it keeps 0.55; the
+Part B pilot's 91 of 91 and the pre-fix run's D1 of 0.995 support it, and the window moved its
+neighbours by at most 0.025. On P0's windowed fits Part A's global test rejected the selected laws'
+broken runs in at most 3.5% of fits (Wilson upper limits at most 0.070), so their misses are
+invisible to it. The rerun's design check (cleverly-beta-plans
+``rows/X131/study-B-window-check.md``) passed with its amendments adopted, so
+:data:`DECLARATION_PENDING` is empty and the declared run may start.
 
 **The primary phase** is Part A's sanity row on fresh seeds: :data:`PRIMARY_REPLICATES` fits of
 law ``C``, each reporting the risk difference at ``t80`` against its exact value. It shows the

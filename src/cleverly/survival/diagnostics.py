@@ -863,7 +863,8 @@ LOCAL_CAVEATS: Final[tuple[str, ...]] = (
     "The test reads only under the estimator's own assumption that censoring is independent "
     "of the event times given treatment and baseline covariates, and only through the "
     "covariates the fit received.",
-    "It tests the fitted curves on [0, last] at ten bins: a miss that keeps every bin's "
+    "It tests the fitted curves on [0, last], the censoring curve on [0, last) since its fit "
+    "stops short of last, at ten bins: a miss that keeps every bin's "
     "local mass at 1/10 is invisible, and heavy censoring hides misses at late times.",
     "Its power is the regressor's: a pattern the regressor cannot learn from half the rows "
     "is not detected. A non-rejection never certifies a curve.",

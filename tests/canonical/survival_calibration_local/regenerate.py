@@ -61,8 +61,13 @@ library no longer makes and stands as a pilot only, not because of any verdict (
 passed). This run is declared in full on the windowed fits, with the local test reading the
 censoring run up to the last time (``last``) as the global test does. P0 reran on the windowed
 fits under the same rule and seeds and selected the same interaction sizes. The cells, counts,
-gates, seeds and streams do not move. The switch laws NPH and CW (D5 to D7, readings) are Part A's
-laws, whose knots moved inside the window in Part A's second rerun. What this run reads stands.
+gates, seeds and streams do not move. The switch laws NPH and CW (D6 and D7, readings) are Part
+A's laws, whose knots moved inside the window in Part A's second rerun, so the old D6 and D7 read
+other laws and are no baseline. The oracle cells O1 to O3 and the mutation control M1 read no fit,
+so their per-key records must reproduce the recorded run's exactly (16 keys checked before the
+declaration); a difference is a defect suspect that blocks registration until diagnosed. The fit
+cells, M2, the L1 cells and the primary are expected to move. This is the only rerun: what it
+reads stands.
 """
 
 import sys
