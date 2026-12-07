@@ -67,11 +67,11 @@ BOUNDED: Final[tuple[str, ...]] = ("gaussian", "bounded")
 _WALD: Final[frozenset[Kind]] = frozenset({"point", "wald"})
 _WALD_T: Final[frozenset[Kind]] = frozenset({"point", "wald_t"})
 _POINT: Final[frozenset[Kind]] = frozenset({"point"})
-#: Why a continuous-dose MSM licenses no interval (X158-F1): its registered cells measure bias
-#: only, and the measured slope intervals under-cover.
+#: Why no row licenses a continuous-dose MSM interval (X158-F1): its registered cells measure
+#: bias only, and the measured slope intervals under-cover.
 DOSE_MSM_INTERVAL_LIMIT: Final[str] = (
-    "The continuous-dose MSM interval is withheld: the registered dose cells measure bias only, "
-    "and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
+    "No study licenses the continuous-dose MSM interval: the registered dose cells measure bias "
+    "only, and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
 )
 
 
@@ -537,8 +537,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
     )
     # X158-F1: the continuous-dose cells of this study are robustness cells that measure bias
     # only, and their slope intervals covered 0.83 to 0.86 (SE ratio 0.69 to 0.75), so these
-    # rows license the point estimate and no interval until X158-F2 is fixed and a calibration
-    # cell is registered.
+    # rows license the point estimate and no interval. Roadmap: X158-F2 (cleverly-beta-plans fix
+    # table), whose calibration family is the only route back to a licensed interval.
     rows.append(
         point_row(
             "T16.dose_logit",

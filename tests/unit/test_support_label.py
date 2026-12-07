@@ -745,7 +745,8 @@ class TestAContinuousDoseMSMWithholdsTheInterval:
     """X158-F1: the registered dose cells measure bias only, and their slope intervals cover
     0.83 to 0.86, so no continuous-dose MSM coefficient reads ``supported``.  The control is the
     same stratified identity MSM on a binary treatment (row T17), which still licenses its
-    interval, so the witness fails if the dose fit stops classifying onto its own rows."""
+    interval, so the change is not a blanket downgrade; the positive test's ``Row ... licenses no
+    Wald interval`` assertion pins the dose fit to its own rows."""
 
     @staticmethod
     def _fit(link: str, *, dose: bool) -> Any:
@@ -793,7 +794,8 @@ class TestAContinuousDoseMSMWithholdsTheInterval:
             assert support.label == "experimental", name
             assert f"Row {row} licenses no Wald interval" in support.reason
             assert any(
-                "continuous-dose MSM interval is withheld" in limit for limit in support.limits
+                "No study licenses the continuous-dose MSM interval" in limit
+                for limit in support.limits
             )
 
     def test_the_binary_arm_twin_still_reads_supported(self) -> None:
