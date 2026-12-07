@@ -1,22 +1,22 @@
 === survival-calibration-continuous declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/survival_calibration_continuous/regenerate.py --output /tmp/x131-rerun/merged --jobs 4
-commit: 3e63b5b146f19a7654dd2ae36c257faf02f821ce; upstream 3e63b5b146f19a7654dd2ae36c257faf02f821ce
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/survival_calibration_continuous/regenerate.py --output /tmp/x131a-window/merged --jobs 4
+commit: 8e4cda89abb2fb5c3cdb39d500a62fa682f29ab7; upstream 8e4cda89abb2fb5c3cdb39d500a62fa682f29ab7
 clean tree: True
 cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
 python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
 installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-03T12:31:33+00:00
-finished: 2026-12-03T12:31:39+00:00
-wall seconds: 5.7
+started: 2026-12-07T07:20:08+00:00
+finished: 2026-12-07T07:20:14+00:00
+wall seconds: 6.5
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 gates.csv: 23a9b333e85c11646565bbcaeaaaf8ddba004a83a84853f412580197a44d0f58
-sha256 manifest.json: 7e4cc1a5ce38fd2519bf3a0f2262dd2f3773f467feeccd4e6dd6c399e2fc27f6
-sha256 performance-tests.csv: 54a733990cd386355caba01016b95f005264ddc2d77d249c62646fc1b4012f7c
-sha256 properties.csv: fd86c60fdd49965a8fa7ca1c664c087b46ec48e6b0e4e5e98939be031e095407
-sha256 property-replicates.parquet: 5fe992826607124b40ff5d91da6d1a55410ef1e9321ba3765996c424d6c582e2
-sha256 replicates.parquet: 8274b71f706d74a46d744ae924a2f75f924d6115733c7b2ec6708936d79e6b07
-sha256 summary.csv: 5f56da71efb45bda6ced16f8f688252d6fc2255a2607c9b6d1a35a24ffe5133e
+sha256 gates.csv: 4acbe8509552a21d96cb57a478f3536f3480d628cc3f1a177feb64394afc2aff
+sha256 manifest.json: 00871df75d61217fdc0beaec11d4b30bb21514e8bb1921917388f607b316a34d
+sha256 performance-tests.csv: 2f2c7ba1a2f0860df24bf5ef2368a9044ed399eb409bab51d2b4856290541032
+sha256 properties.csv: d68ec962e5b3a1ca1fbaaee2b0fcc7e7d882b9b1f2b3fc1b55a9576238e41eda
+sha256 property-replicates.parquet: 58048d645fec190bb2e8025b5f14225983da039ec0a539802c9d06801ef2ad57
+sha256 replicates.parquet: 636cdd9e593cf34ed220d67cea04b2f0dc7fb7968d938735230fe267c16a249f
+sha256 summary.csv: a32238658d7598fd07a2c8ed1bb35b8a39def2ffc1ed9eaafbbc5ff61c32c9ca
 
