@@ -312,15 +312,55 @@ def test_an_explicit_regressor_prints_no_verdict(replayed: tuple[Any, pd.Series]
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "technical-reference"
 
 
-def test_the_page_states_the_committed_rates() -> None:
-    """The method-evidence page quotes ``gates.csv`` and the records: the size, oracle, power,
-    global-test and L1 rates written by hand there are the run's, at the digits printed."""
+def test_the_pages_state_the_committed_rates() -> None:
+    """The method-evidence page, the grid row and the technical reference quote ``gates.csv`` and
+    the records: the size, oracle, power, global-test and control rates written by hand there are
+    the run's, at the digits printed, in the phrases that name them."""
     page = (DOCS / "method-evidence" / "survival-calibration-local.md").read_text()
+    grid = next(
+        line
+        for line in (DOCS / "method-evidence" / "validation-grid.md").read_text().splitlines()
+        if "(survival-calibration-local.md)" in line
+    )
+    reference = (DOCS / "continuous-time-survival.md").read_text()
     for curve in RUNS:
         assert _span([_rate(cell, curve) for cell in SIZE_CELLS], 4) in page, curve
         assert _span([_rate(cell, curve) for cell in ("O1", "O2", "O3")], 4) in page, curve
-    for curve, cells in POWER_CELLS.items():
-        for cell in cells:
-            assert f"{_rate(cell, curve):.3f}" in page, cell
-            assert f"{_global_rate(cell, curve):.3f}" in page, cell
-    assert f"{_rate('M2', 'survival'):.3f}" in page
+    power = {cell: _rate(cell, curve) for curve, cells in POWER_CELLS.items() for cell in cells}
+    missed = {
+        cell: _global_rate(cell, curve) for curve, cells in POWER_CELLS.items() for cell in cells
+    }
+    assert (
+        f"{power['D1']:.3f} (INT55) and {power['D2']:.3f} (INT55c) of fits on the\nsurvival run"
+        in page
+    )
+    assert f"{power['D3']:.3f} (CINT) and {power['D4']:.3f} (CINTc)" in page
+    rejected = ", ".join(f"{missed[cell]:.3f}" for cell in ("D1", "D2", "D3"))
+    assert f"rejected {rejected} and {missed['D4']:.3f}" in " ".join(page.split())
+    assert f"in {_rate('M2', 'survival'):.3f} of fits against D1's {power['D1']:.3f}" in " ".join(
+        page.split()
+    )
+    others = [
+        _rate(cell, run)
+        for cell in ("D1", "D2", "D3", "D4", "D5", "D5c", "D6", "D7")
+        for run in RUNS
+        if study.CELLS[cell].role(run) == study.READING and study.CELLS[cell].null(run)
+    ]
+    assert f"reject in {_span(others, 3)} of fits" in " ".join(page.split())
+    fitted = [_rate(cell, run) for cell in SIZE_CELLS for run in RUNS]
+    oracle = [_rate(cell, run) for cell in ("O1", "O2", "O3") for run in RUNS]
+    spans = (
+        f"fitted-curve rates {_span(fitted, 3)}, true-curve rates {_span(oracle, 3)}",
+        f"in {_span(list(power.values()), 3)} of fits where the global censored PIT rejects "
+        f"{_span(list(missed.values()), 3)}",
+        f"drops D1's detection to {_rate('M2', 'survival'):.3f}",
+    )
+    for span in spans:
+        assert span in grid, span
+    flat = " ".join(reference.split())
+    assert (
+        f"rejection rate of {_span(fitted, 3)} in each run, and {_span(oracle, 3)} on the true"
+        in flat
+    )
+    assert f"omits in {_span(list(power.values()), 3)} of fits" in flat
+    assert f"rejected {_span(list(missed.values()), 3)} of the same fits" in flat

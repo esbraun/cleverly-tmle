@@ -123,11 +123,11 @@ the cell's rejection count.
 ## Result
 
 Every gated cell passes, and no reading is a defect suspect. On the fitted curves the size cells
-reject in 0.0243 to 0.0320 of fits (survival) and 0.0257 to 0.0297 (censoring), below 0.05: the
-test is mildly conservative on an efficient, correctly specified fit. The oracle cells, which read
+reject in 0.0243 to 0.0320 of fits (survival) and 0.0257 to 0.0297 (censoring), about half to two
+thirds of 0.05: the test is conservative on an efficient, correctly specified fit. The oracle cells, which read
 the true curves, are the binding size check. They reject in 0.0457 to 0.0510 (survival) and
 0.0367 to 0.0420 (censoring), each inside its gate. At $n = 8000$ (L1) the fitted curves read
-0.032 and 0.030, so the conservative tendency does not grow with $n$ there.
+0.032 and 0.030 on 500 fits each, with no sign that the conservatism grows with $n$.
 
 The power cells detect the omitted interaction in 0.993 (INT55) and 0.870 (INT55c) of fits on the
 survival run, and in 0.978 (CINT) and 0.935 (CINTc) on the censoring run. On the same fits the
@@ -227,7 +227,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes a censored local calibration test. This is Python property evidence only |
-| The fitted-curve size cells are mildly conservative | A correctly specified fit rejects in 2% to 3% of fits. The oracle cells estimate the test's own size at 0.037 to 0.051, inside the gate's Wilson upper limit of 0.075; another learner's estimation error can move the size either way |
+| The fitted-curve size cells are conservative | A correctly specified fit rejects in 2% to 3% of fits against a nominal 5%. The oracle cells estimate the test's own size at 0.037 to 0.051, inside the gate's Wilson upper limit of 0.075; another learner's estimation error can move the size either way |
 | One kind of omitted interaction | The power cells omit one product of two covariates in one hazard, at the smallest size P0 selected. Another miss of the same size, or a miss that keeps every bin's local mass at 1/10, may be harder to see. A non-rejection never certifies a curve |
 | The default regressor only | Its power is the regressor's. A reading with any other regressor prints its p-value with no verdict |
 | One size, one fold count, one covariate ratio | The rows cover ten-fold cross-fitted fits at $n \ge 2000$ and at most 0.0015 covariates per row, a bound that scales with $n$. The study measured three covariates at $n = 2000$, and read $n = 8000$ without a gate. A smaller fit, another fold count, an in-sample fit or more covariates per row prints no verdict |

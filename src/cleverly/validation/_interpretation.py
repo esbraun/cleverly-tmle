@@ -1732,8 +1732,9 @@ _CENSORED_PIT_LOCAL_STUDY = "survival-calibration-local"
 
 #: Its declared gates (X131 plan-B rev 4, sections 2 and 5), shared by both rules.
 _CENSORED_PIT_LOCAL_THEORY = (
-    "X131 plan-B rev 4, sections 2 and 5. Under a calibrated curve each row's bin masses have "
-    "mean 1/B given its arm and baseline covariates; the held-out studentized mean of the "
+    "X131 plan-B rev 4, sections 2 and 5. Under a calibrated curve, and censoring independent "
+    "of the event times given the arm and baseline covariates, each row's bin masses have mean "
+    "1/B given its arm and baseline covariates; the held-out studentized mean of the "
     "split regression is asymptotically normal under that null (Kim and Ramdas 2024, Lemma "
     "2.1), so its size is measured, not proved. Size: 3,000 fits per law, the 95% Wilson upper "
     "limit of the rejection rate at most 0.075, on fitted curves and, as study-level gates, on "
@@ -1752,23 +1753,24 @@ _CENSORED_PIT_LOCAL_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float
     "survival": (
         ("F1", "F2", "F3", "D1", "D2"),
         (0.1735, 0.5685),
-        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
+        "Measured at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
         "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, "
         "the default regressor, events of any cause at or before the grid's end in 17% to 57% "
         "of the rows. The study measured a false-alarm rate of 0.024 to 0.032 on the fitted "
         "curves (0.032 at n = 8,000) and 0.046 to 0.051 on the true curves, and detected an "
-        "interaction between covariates that the event model omits in 87% to 99% of fits, where "
+        "interaction between covariates of size 0.55 (0.7 with a competing cause) that the event "
+        "model omits in 87% to 99% of fits, where "
         "the global censored PIT rejected 2% of them.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D4"),
         (0.2355, 0.636),
-        "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
+        "Measured at n = 2,000 on registered Weibull-type laws with one cause and two: "
         "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
         "models, the default regressor, censorings at or before the grid's end in 24% to 64% of "
         "the rows. The study measured a false-alarm rate of 0.026 to 0.030 on the fitted curves "
         "(0.030 at n = 8,000) and 0.037 to 0.042 on the true curves, and detected an interaction "
-        "between covariates that the censoring model omits in 94% to 98% of fits, where the "
+        "between covariates of size 0.55 that the censoring model omits in 94% to 98% of fits, where the "
         "global censored PIT rejected 2% to 3% of them.",
     ),
 }

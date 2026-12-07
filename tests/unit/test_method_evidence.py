@@ -1399,6 +1399,8 @@ class TestPublishedVerdicts:
                 verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
                 if verdict["role"] == declared.READING:
                     assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                else:
+                    assert row.role != property_verdicts.DIAGNOSTIC_ROLE, row.cell
                 expected = verdict["verdict"] in {"pass", "reading"}
                 assert bool(row.passed) is expected, (
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
