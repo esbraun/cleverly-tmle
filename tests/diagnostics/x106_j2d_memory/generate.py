@@ -144,7 +144,8 @@ def constants() -> dict[str, dict[str, float]]:
 
 
 #: The pooled-phase records (X168-F6, refitted by X137 part 1 on stacks built by index), from
-#: plans ``rows/X168/fixes/F6/cal/grid.py`` and ``rows/X137/cal/fit2.py``: ``cells.jsonl``
+#: plans ``rows/X137/cal/grid_x137.py`` (X168-F6's grid with high-at-risk sets) and
+#: ``rows/X137/cal/fit5.py``: ``cells.jsonl``
 #: (one row per cell), ``fit.out`` and ``constants.json``.
 POOLED_DIR = HERE / "pooled"
 

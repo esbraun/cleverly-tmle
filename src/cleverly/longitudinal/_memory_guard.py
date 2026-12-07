@@ -1116,16 +1116,16 @@ EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {
 }
 POOLED: dict[str, dict[str, float]] = {
     "default": {
-        "c0": 2484490.8108199295,
-        "stack": 0.13203340906962246,
-        "rows": 4.632406469959442,
-        "design": 2.4351276886254776,
+        "c0": 11662456.739714576,
+        "stack": 0.881203833429477,
+        "rows": 4.351043417891854,
+        "design": 1.4008043289463668,
     },
     "sdr": {
         "c0": 0.0,
-        "stack": 0.600509285438252,
-        "rows": 7.377966777343751,
-        "design": 2.7474418052306064,
+        "stack": 0.6159965717608071,
+        "rows": 7.450171848958333,
+        "design": 2.6701493677584667,
     },
 }
 POOLED_FAMILIES: tuple[str, ...] = ("hazard_one_node", "ltmle", "sdr")

@@ -24,11 +24,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.datasets import make_point_survival
-from cleverly.longitudinal import LTMLE, LongitudinalData, _memory_guard
+from cleverly.longitudinal import LTMLE, SDR, LongitudinalData, _memory_guard
 from cleverly.longitudinal._memory_guard import FitCounts
 from tests.diagnostics.x106_j2d_memory import generate
 
@@ -61,8 +62,8 @@ def _panel(
 ) -> LongitudinalData:
     frame, _ = make_point_survival(n=n, seed=7, n_times=n_times, causes=causes)
     rng = np.random.default_rng(3)
-    for k in range(extra):
-        frame[f"X{k}"] = rng.normal(size=n)
+    extras = pd.DataFrame({f"X{k}": rng.normal(size=n) for k in range(extra)}, index=frame.index)
+    frame = pd.concat([frame, extras], axis=1)
     return LongitudinalData.from_time_to_event(
         frame,
         time="time",
@@ -82,7 +83,7 @@ def _engine(
     folds: int = 2,
     regimens: dict[str, Any] | None = None,
     causes: int = 1,
-) -> LTMLE:
+) -> LTMLE | SDR:
     kw: dict[str, Any] = {
         "treatment_learner": LogisticRegression(max_iter=1000),
         "censoring_learner": LogisticRegression(max_iter=1000),
@@ -100,6 +101,8 @@ def _engine(
         kw.update(outcome_learner=LinearRegression(), pseudo_learner=LinearRegression())
     if regimens is not None:
         kw["targeting"] = "one_step"
+    if model == "sdr":
+        return SDR({"a1": 1, "a0": 0}, **kw)
     return LTMLE({"a1": 1, "a0": 0} if regimens is None else regimens, **kw)
 
 
@@ -315,7 +318,7 @@ def test_workers_and_replicates_rebuild_the_stacks() -> None:
 # ------------------------------------------------------------------ traced bound and mutation
 
 
-def _traced(engine: LTMLE, data: LongitudinalData) -> tuple[int, FitCounts]:
+def _traced(engine: LTMLE | SDR, data: LongitudinalData) -> tuple[int, FitCounts]:
     seen: list[_memory_guard.Prediction] = []
     real = _memory_guard.check_fit
 
@@ -342,25 +345,36 @@ def _traced(engine: LTMLE, data: LongitudinalData) -> tuple[int, FitCounts]:
     return peak, seen[0].counts
 
 
-@pytest.mark.parametrize("model", ["hazard", "iterated_mean"])
+@pytest.mark.parametrize(
+    ("model", "n", "columns", "group"),
+    [
+        ("hazard", 2000, 48, None),
+        ("iterated_mean", 4000, 198, "default"),
+        ("sdr", 4000, 198, "sdr"),
+    ],
+)
 def test_the_pooled_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
-    model: str, monkeypatch: pytest.MonkeyPatch
+    model: str, n: int, columns: int, group: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # 2,000 units, 8 nodes, 51 design columns, two folds. Before X168-F6 the node-wise
-    # prediction read 0.50 (hazard) and 0.36 (iterated mean) of the traced peak.  Since the
-    # stacks are built by index (X137) the pooled phase still sets the iterated-mean fit's
-    # peak, and the hazard fit's recursion sets its own.
-    peak, counts = _traced(_engine(model), _panel(2000, 8, 48))
+    # 8 nodes, two folds. Before X168-F6 the node-wise prediction read 0.50 (hazard) and 0.36
+    # (iterated mean) of the traced peak at 2,000 units and 51 design columns.  Since the stacks
+    # are built by index (X137) the hazard fit's recursion sets its own peak, and the pooled
+    # phase sets the peak of the other two only on a wide design: at 4,000 units and 201
+    # columns the node-wise prediction reads about 0.80 (iterated mean) and 0.87 (``SDR``,
+    # whose pooled censoring runs inside its recursion).  At 2,000 units the default group's
+    # ``c0`` alone covers the peak, so the cells are larger.
+    peak, counts = _traced(_engine(model), _panel(n, 8, columns))
     assert counts.pooled
     predicted = _memory_guard.predicted_bytes(counts)
     assert peak <= predicted <= _memory_guard.FACTOR * peak, predicted / peak
     node = _memory_guard.predicted_bytes(replace(counts, pooled=()))
-    if model == "hazard":
+    if group is None:
         assert node >= peak, node / peak
         return
-    # Mutation control: without the pooled term the prediction misses the peak.
+    assert _memory_guard.pooled_bytes(counts) > _memory_guard.draw_bytes(counts)
+    # Mutation control: without the group's pooled term the prediction misses the peak.
     for name in ("stack", "rows", "design"):
-        monkeypatch.setitem(_memory_guard.POOLED["default"], name, 0.0)
+        monkeypatch.setitem(_memory_guard.POOLED[group], name, 0.0)
     mutated = _memory_guard.predicted_bytes(counts)
     assert mutated < peak, mutated / peak
     assert node < peak, node / peak
