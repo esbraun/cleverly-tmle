@@ -79,6 +79,13 @@ arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
 
+A regression role refuses a learner that only classifies: a classifier, a `SuperLearner` declared
+`task="classification"`, or one with no task whose every candidate is a classifier. The outcome
+regression of an outcome whose family is not binomial reads `predict`, and a classifier's
+`predict` returns a class label, one per distinct outcome value. The point `TMLE`,
+`DoseResponseTMLE` and `MediationTMLE` fits refuse such an `outcome_learner=` before any learner
+([wrong by construction](scope-and-refusals.md#wrong-by-construction)).
+
 On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
 whose `library` is `None` fits the default library plus two candidates,
 `dose_second_order_c1` and `dose_second_order_c100`. Each is a ridge-penalized logistic

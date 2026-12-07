@@ -19,7 +19,7 @@ from sklearn.pipeline import Pipeline
 
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import MethodConfigurationError
+from ..exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from ..utils.random import note_learner_fit
 from ._keeping import file_fit, inside_learner
 from ._threads import thread_limit
@@ -85,6 +85,89 @@ def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
         if declared in ("classifier", "regressor"):
             return declared
         return "classifier" if hasattr(learner, "predict_proba") else "regressor"
+
+
+def only_classifies(learner: Any) -> bool:
+    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
+
+    A learner with a ``task`` attribute is read from it: ``"classification"`` only classifies,
+    and any other declared task does not.  A :class:`~cleverly.learners.SuperLearner` with no
+    declared task only classifies when every candidate does.  Any other learner is read with
+    :func:`estimator_type`, which also reads a learner that implements the estimator protocol
+    without subclassing scikit-learn's base class.
+
+    Parameters
+    ----------
+    learner : object
+        The learner.
+
+    Returns
+    -------
+    bool
+        Whether the learner only classifies.
+    """
+    from .super_learner import SuperLearner
+
+    task = getattr(learner, "task", None)
+    if task is not None:
+        return task == "classification"
+    if isinstance(learner, SuperLearner):
+        members = [
+            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
+        ]
+        return bool(members) and all(only_classifies(member) for member in members)
+    return estimator_type(learner) == "classifier"
+
+
+def refuse_classifier_outcome(learner: Any, family: str, *, slot: str = "outcome_learner") -> None:
+    """Refuse a learner that only classifies as the regression of a non-binomial outcome.
+
+    An outcome of another family is regressed, and the regression reads the learner's
+    ``predict``.  A classifier fitted on such an outcome learns one class per distinct value,
+    so ``predict`` returns a class label rather than a conditional mean, and the fit would read
+    a step function as its outcome regression without a word (X156-F6).  scikit-learn's
+    classifiers fail on a target with non-integer values, but not on a few-valued integer
+    target or a binary outcome declared ``"gaussian"``, and a learner that takes float labels
+    (CatBoost's classifier) fits one class per value whatever the values.  A
+    :class:`~cleverly.learners.SuperLearner` whose every candidate is a classifier is refused
+    with them (:func:`only_classifies`).  A learner that declares neither type (``GLM``, a
+    ``SuperLearner`` with a regressor among its candidates) serves either task and passes.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner passed for the slot; ``None`` (the default library) passes.
+    family : str
+        The outcome family of the prepared data.
+    slot : str, default="outcome_learner"
+        The argument the learner was passed as, named in the refusal.
+
+    Raises
+    ------
+    CapabilityError
+        With reason ``invalid_declaration``, when ``learner`` only classifies.
+    """
+    if learner is None or family == "binomial" or not only_classifies(learner):
+        return
+    name = type(learner).__name__
+    ensemble = getattr(learner, "task", None) is None and estimator_type(learner) != "classifier"
+    raise CapabilityError(
+        f"{slot}={name} "
+        + ("holds only classifiers" if ensemble else "is a classifier")
+        + f", but the outcome family is {family!r}, so its regression needs a conditional mean. "
+        "A classifier's predict() returns a class label, one per distinct outcome value.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            (
+                "Pass regressors as the ensemble's candidates, or a SuperLearner over "
+                "regression learners with task='regression'. "
+                if ensemble
+                else f"Pass a regressor as {slot}=, such as LinearRegression() or "
+                "CatBoostRegressor(). "
+            )
+            + "For a 0/1 outcome declared gaussian, declare its family as 'binomial' instead."
+        ),
+    )
 
 
 def clone_learner(estimator: Learner) -> Learner:
