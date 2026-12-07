@@ -3825,8 +3825,9 @@ because its call counted the replicates.
 `CausalStudy` passes `Runtime(max_memory_bytes=)`, or the `max_memory_bytes=` keyword of
 `estimate()`, to the estimator it builds, and guards at the default budget without it. The guard covers `LTMLE` with every outcome form and every survival model (the iterated mean, and
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
-arms), `SDR`, `IPSI`, and every route that builds them. It does not cover `SurvivalCTMLE` and
-`SurvivalDRTMLE`, whose memory is their own, the [sequential baselines](sequential-baselines.md),
+arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
+and every route that builds them. It does not cover `SurvivalCTMLE`, whose memory is its own, the
+[sequential baselines](sequential-baselines.md),
 `ParametricGFormula` or `StructuralNestedMean`. `CausalStudy.planned_fits` still counts the learner
 fits of the baselines and `ParametricGFormula` before they run
 (`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
@@ -4044,6 +4045,36 @@ design with one decision, which it refuses, and hazard fits over several decisio
 so neither is calibrated. `tests/unit/test_longitudinal_memory_guard_pooled.py` counts the stacks
 each kind of pooled fit builds against the guard's phases, and holds a traced fit that the node-wise
 prediction misses and the pooled term covers.
+
+### The drift correction in the guard
+
+`SurvivalDRTMLE` fits the hazard nuisances as hazard `LTMLE` does, keeps them, and then runs the
+drift correction of Díaz (2019) for one arm and horizon after another, so the guard reads its
+nuisances as the `hazard_one_node` family and adds the drift loop as a separate phase (audit finding
+X168-F7). The arrays live when the loop starts are the panel and the kept nuisances, and the loop
+at the largest horizon $\tau$ holds the fixed products of eq. (9), stored packed in
+$\tau(\tau + 1)$ columns of $n$, its state, covariates and submodel arrays, and the arm's view:
+
+$$
+\text{drift} = c_0 + 8 n \left( p\, c_{w} + T c_{T} + p T c_{wT} \right) + 8 n \left( \tau (\tau + 1) + \tau c_{\tau} + T c_{\text{view}} \right).
+$$
+
+A draw peaks at the larger of the drift phase, the pooled phase of a pooled fit, and the node-wise
+draw. The loop runs in the parent after the fold workers return, and the fit takes one repeat and no
+bootstrap, so the worker term keeps the draw. The first constants solve the linear program over the
+bytes live at the loop's start and the others over the loop's own `tracemalloc` peak, as the pooled
+constants do, on X168-F7's grid (`rows/X168/fixes/F7/cal/grid.py`): `make_point_survival` with
+censoring, extra baseline columns and logistic learners, node hazards scaled by $6 / T$ from 20
+nodes on so units stay at risk, two arms and one worker:
+
+DRIFT_TABLE
+
+DRIFT_PHRASES A drift fit is inside the calibrated range when its units, nodes, largest horizon,
+columns and folds are within the bounds above, which replace the family's node bound, and every
+other field is within the family's range. The drift term sets the prediction only at long horizons
+on narrow designs; elsewhere the nuisances' draw does. `guard=()` is hazard `LTMLE` and predicts as
+it. `tests/unit/test_longitudinal_memory_guard_drift.py` replays the records and holds a traced fit
+where the drift loop sets the peak.
 
 ### The density route
 

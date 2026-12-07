@@ -1,0 +1,200 @@
+"""The memory guard's drift-correction phase (``SurvivalDRTMLE``, X168-F7).
+
+``SurvivalDRTMLE`` fits the hazard nuisances, keeps them, and then runs the drift loop of
+Díaz (2019) for one arm and horizon after another; before X168-F7 it ran no memory guard and
+refused ``max_memory_bytes=``. These tests hold:
+
+- the installed drift literals against the drift calibration records, and the reference;
+- the drift term's arithmetic, with a nonzero witness for each part of it;
+- that ``guard=()`` (hazard ``LTMLE``) and every other fit predict as before;
+- the max form of the whole call and the worker term;
+- a traced bound on a fit whose peak the drift loop sets, and the mutation that drops the
+  drift term and breaks it;
+- the in-range predicate, the preview and the refusal of a drift fit.
+"""
+
+from __future__ import annotations
+
+import gc
+import tracemalloc
+import warnings
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sklearn.linear_model import LogisticRegression
+
+from cleverly.datasets import make_point_survival
+
+from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalDRTMLE, _memory_guard
+from cleverly.longitudinal._memory_guard import FitCounts, LongitudinalMemoryError
+from tests.diagnostics.x106_j2d_memory import generate
+
+REFERENCE = Path(__file__).parents[2] / "docs" / "technical-reference" / "longitudinal-tmle.md"
+
+
+def _counts(**changes: Any) -> FitCounts:
+    base = FitCounts(
+        estimator="SurvivalDRTMLE",
+        family="hazard_one_node",
+        n=20_000,
+        n_times=20,
+        plans=2,
+        horizons=(5, 10, 15, 20),
+        causes=1,
+        folds=10,
+        width=21,
+        bins=0,
+        msm=False,
+        repeats=1,
+        bootstrap=0,
+        jobs=1,
+        panel_bytes=0,
+        censored=True,
+        drift=20,
+    )
+    return replace(base, **changes)
+
+
+def _panel(n: int, n_times: int) -> LongitudinalData:
+    scale = {k: 6.0 / n_times for k in range(1, n_times + 1)} if n_times >= 20 else None
+    frame, _ = make_point_survival(n=n, seed=11, n_times=n_times, hazard_scale=scale)
+    return LongitudinalData.from_time_to_event(
+        frame,
+        time="time",
+        event="event",
+        treatment="A",
+        baseline=["W1", "W2"],
+        grid=list(range(1, n_times + 1)),
+    )
+
+
+def _learners() -> dict[str, Any]:
+    return {
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "censoring_learner": LogisticRegression(max_iter=1000),
+        "outcome_learner": LogisticRegression(max_iter=1000),
+    }
+
+
+def _drift(horizons: tuple[int, ...], **kw: Any) -> SurvivalDRTMLE:
+    settings: dict[str, Any] = {"n_folds": 2, "random_state": 0, **_learners(), **kw}
+    return SurvivalDRTMLE({"a1": 1, "a0": 0}, reference="a0", horizons=list(horizons), **settings)
+
+
+# ------------------------------------------------------------------ calibration literals
+
+
+def test_the_installed_drift_literals_are_the_drift_records() -> None:
+    assert generate.drift_constants() == _memory_guard.DRIFT
+    assert generate.drift_range() == _memory_guard.DRIFT_RANGE
+    assert min(_memory_guard.DRIFT.values()) >= 0.0
+
+
+def test_the_reference_carries_the_drift_table() -> None:
+    assert generate.drift_table() in REFERENCE.read_text()
+
+
+def test_the_reference_quotes_the_drift_readings() -> None:
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.drift_phrases() if phrase not in text]
+    assert not missing, missing
+
+
+def test_every_drift_cell_reads_between_its_peak_and_the_factor() -> None:
+    for row in generate.drift_cells():
+        ratio = _memory_guard.predicted_bytes(generate.drift_counts(row)) / row["peak"]
+        assert 1.0 <= ratio <= _memory_guard.FACTOR, (row["case"], ratio)
+
+
+# ------------------------------------------------------------------ the drift term
+
+
+def test_the_drift_term_grows_with_the_packed_products() -> None:
+    """One more horizon node adds ``8 n (2 (tau + 1) + c_tau)`` bytes: the packed r and l."""
+    a = _memory_guard.drift_bytes(_counts(drift=19))
+    b = _memory_guard.drift_bytes(_counts(drift=20))
+    assert b - a == pytest.approx(8.0 * 20_000 * (2 * 20 + _memory_guard.DRIFT["tau"]))
+
+
+def test_each_part_of_the_drift_term_carries_weight() -> None:
+    """Nonzero witnesses: the nodes, the columns and the units each move the term."""
+    base = _memory_guard.drift_bytes(_counts())
+    assert _memory_guard.drift_bytes(_counts(n=40_000)) > base
+    if _memory_guard.DRIFT["view"] or _memory_guard.DRIFT["ret_T"]:
+        assert _memory_guard.drift_bytes(_counts(n_times=30)) > base
+    if _memory_guard.DRIFT["ret_w"] or _memory_guard.DRIFT["ret_wT"]:
+        assert _memory_guard.drift_bytes(_counts(width=101)) > base
+
+
+def test_a_fit_without_the_drift_correction_has_no_drift_term() -> None:
+    counts = _counts(drift=0, estimator="LTMLE")
+    assert _memory_guard.drift_bytes(counts) == 0.0
+    assert _memory_guard.predict(counts).drift == 0.0
+
+
+def test_the_guard_reads_the_drift_loop_only_with_both_blocks() -> None:
+    """``guard=()`` is hazard LTMLE: no drift term, and the counts of hazard LTMLE."""
+    data = _panel(400, 8)
+    drift = _drift((4, 8))._planned_fits(data)
+    hazard = _drift((4, 8), guard=())._planned_fits(data)
+    plain = LTMLE(
+        {"a1": 1, "a0": 0},
+        horizons=[4, 8],
+        survival_model="hazard",
+        simultaneous=False,
+        n_folds=2,
+        random_state=0,
+        **_learners(),
+    )._planned_fits(data)
+
+    def bytes_of(plan: Any) -> int:
+        note = next(note for note in plan.notes if "predicted to need" in note)
+        return int(note.split("(")[1].split(" bytes")[0].replace(",", ""))
+
+    assert bytes_of(hazard) == bytes_of(plain)
+    assert bytes_of(drift) >= bytes_of(hazard)
+    assert "the drift correction" in next(n for n in drift.notes if "predicted to need" in n)
+    assert not any("drift" in note for note in hazard.notes)
+
+
+def test_the_drift_phase_composes_with_the_draw_and_the_pooled_stacks() -> None:
+    counts = _counts(pooled=((5, 20), (3, 20)))
+    prediction = _memory_guard.predict(counts)
+    largest = max(prediction.draw, prediction.pooled, prediction.drift)
+    assert prediction.predicted == pytest.approx(
+        _memory_guard.MARGIN * (largest + prediction.band + prediction.learner), rel=1e-9, abs=1
+    )
+
+
+def test_the_worker_term_keeps_the_draw() -> None:
+    """The drift loop runs in the parent after the fold workers return."""
+    narrow = _counts(width=3, n_times=40, drift=40, jobs=4)
+    prediction = _memory_guard.predict(narrow)
+    assert prediction.drift > prediction.draw  # the drift loop sets the draw part here
+    without = _memory_guard.predict(replace(narrow, drift=0))
+    assert prediction.workers == without.workers
+
+
+# ------------------------------------------------------------------ range, preview, refusal
+
+
+def test_a_calibrated_drift_fit_carries_no_drift_clause() -> None:
+    low, high = _memory_guard.DRIFT_RANGE["tau"]
+    counts = _counts(drift=high, n_times=high, horizons=(high,))
+    reason = _memory_guard.outside_range(counts)
+    assert reason is None or "drift correction" not in reason
+
+
+def test_a_drift_fit_past_the_drift_box_is_named() -> None:
+    top = _memory_guard.DRIFT_RANGE["tau"][1] + 10
+    reason = _memory_guard.outside_range(_counts(drift=top, n_times=top, horizons=(top,)))
+    assert reason is not None and f"horizon {top} with the drift correction" in reason
+
+
+def test_the_refusal_names_the_drift_fit() -> None:
+    with pytest.raises(LongitudinalMemoryError) as raised:
+        _drift((4, 8), max_memory_bytes=1).fit(_panel(400, 8))
+    text = str(raised.value)
+    assert "SurvivalDRTMLE" in text and "the drift correction" in text

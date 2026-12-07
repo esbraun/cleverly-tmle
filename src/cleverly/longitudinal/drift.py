@@ -1550,8 +1550,8 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     parameter is below :math:`10^{-4} n^{-3/5}`.  The interval is the Wald interval from the
     corrected influence curve of Theorem 2 of the source.  The module docstring of
     :mod:`cleverly.longitudinal.drift` states the algorithm and its departures.  The memory
-    guard of :class:`LTMLE` does not check this fit: its memory is outside that guard's
-    calibration.  A non-empty ``restricted_horizons=`` raises
+    guard of :class:`LTMLE` checks this fit with a term of its own for the drift loop
+    (``max_memory_bytes=``).  A non-empty ``restricted_horizons=`` raises
     :class:`~cleverly.exceptions.CapabilityError` at construction (roadmap X62): the drift
     correction regresses residuals on scalar indices of the initial fits, and the remainder of
     that pattern has not been audited for a restricted mean.
@@ -1659,8 +1659,11 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: A constant node keeps the constant-node status: the curve subtracts residual-regression
     #: terms at each node, which the boundary-node supplement does not bound.
     _boundary_kind: ClassVar[str | None] = "drift"
-    #: Not guarded: its memory is its own (X106 J3), outside the J2d calibration.
-    _retention_guard: ClassVar[bool] = False
+    #: Guarded: the hazard nuisances' draw, and the drift loop's own term (X168-F7).
+    _retention_guard: ClassVar[bool] = True
+    #: Read by the memory guard's ``fit_counts``: the fit runs the drift loop after its
+    #: nuisances when ``guard=("Q", "g")``.
+    _drift_phase: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -1731,13 +1734,6 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self._pending: dict[tuple[str, int], DriftRecord] | None = None
         if tuple(refused.pop("restricted_horizons", ())):
             raise CapabilityError.from_refusal(RMST_REFUSAL)
-        if refused.pop("max_memory_bytes", None) is not None:
-            # Its memory is its own, outside the guard's calibration, and it fits static arms
-            # only, so the hazard path limit never runs: the budget would be read by nothing.
-            from ..exceptions import MethodConfigurationError
-            from ..methods import memory_budget_refusal
-
-            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalDRTMLE"))
         super().__init__(
             regimens,
             reference=reference,

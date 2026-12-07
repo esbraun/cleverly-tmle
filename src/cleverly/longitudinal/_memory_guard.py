@@ -215,6 +215,10 @@ class FitCounts:
         Under ``hazard_pooling="pooled"``, one ``(stacks, nodes)`` pair per pooled phase: the
         stacked designs the phase builds and the nodes it stacks (:func:`pooled_phases`);
         empty for a node-wise fit.  :func:`pooled_bytes` counts them.
+    drift : int
+        Under :class:`~cleverly.longitudinal.SurvivalDRTMLE`'s drift correction, the largest
+        horizon, whose arm-and-horizon loop holds the most (:func:`drift_bytes`); 0 for any
+        other fit, a ``guard=()`` fit included (X168-F7).
     """
 
     estimator: str
@@ -244,6 +248,7 @@ class FitCounts:
     learned_nodes: int = 0
     refits: int = 0
     pooled: tuple[tuple[int, int], ...] = ()
+    drift: int = 0
 
     @property
     def steps(self) -> int:
@@ -313,6 +318,11 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     node-design cell, in units of 8 n bytes (:func:`pooled_bytes`).
 # POOLED_FAMILIES: the families the pooled calibration fitted.
 # POOLED_RANGE: ``(low, high)`` of each pooled field over the pooled calibration's fitted cells.
+# DRIFT: the drift correction's constants (X168-F7): ``c0`` in bytes, and in units of 8 n bytes
+#     ``ret_w`` per design column, ``ret_T`` per node and ``ret_wT`` per node-design cell for the
+#     arrays live when the loop starts, and ``tau`` per horizon node and ``view`` per node for
+#     the loop's own (:func:`drift_bytes`).
+# DRIFT_RANGE: ``(low, high)`` of each drift field over the drift calibration's fitted cells.
 CONSTANTS: dict[str, dict[str, float]] = {
     "hazard_backward": {
         "FRT": 2.269589843748443,
@@ -1137,6 +1147,21 @@ POOLED_RANGE: dict[str, tuple[int, int]] = {
     "plans": (2, 3),
     "causes": (1, 2),
 }
+DRIFT: dict[str, float] = {
+    "c0": 0.0,
+    "ret_w": 0.0,
+    "ret_T": 0.0,
+    "ret_wT": 0.0,
+    "tau": 0.0,
+    "view": 0.0,
+}
+DRIFT_RANGE: dict[str, tuple[int, int]] = {
+    "n": (0, 0),
+    "T": (0, 0),
+    "tau": (0, 0),
+    "width": (0, 0),
+    "folds": (0, 0),
+}
 
 
 def share(family: str, folds: int) -> tuple[float, float]:
@@ -1252,6 +1277,39 @@ def pooled_bytes(counts: FitCounts) -> float:
     )
 
 
+def drift_bytes(counts: FitCounts) -> float:
+    """The predicted traced peak of the drift correction's phase, before :data:`MARGIN`.
+
+    :class:`~cleverly.longitudinal.SurvivalDRTMLE` fits its nuisances, keeps them, and then
+    runs the drift loop for one arm and horizon after another (X168-F7).  The bytes live when
+    the loop starts are the panel and the kept nuisances,
+    ``c0 + 8 n (width ret_w + T ret_T + width T ret_wT)``.  The loop at horizon ``tau`` holds
+    the packed fixed products of eq. (9), ``tau (tau + 1)`` columns of ``n``, its state,
+    covariates and submodel arrays, ``tau`` columns each, and the arm's view over the ``T``
+    nodes: ``8 n (tau (tau + 1) + tau * tau_c + T * view)`` with ``tau_c``, ``view`` the
+    constants of :data:`DRIFT`.  The largest horizon sets the phase, and the arms and horizons
+    free their loop in turn, so neither count enters.
+
+    Parameters
+    ----------
+    counts : FitCounts
+        The fit's counts.
+
+    Returns
+    -------
+    float
+        Bytes, 0 for any fit without the drift correction.
+    """
+    if not counts.drift:
+        return 0.0
+    tau, nodes, width = counts.drift, counts.n_times, counts.width
+    retained = DRIFT["c0"] + 8.0 * counts.n * (
+        width * DRIFT["ret_w"] + nodes * DRIFT["ret_T"] + width * nodes * DRIFT["ret_wT"]
+    )
+    loop = 8.0 * counts.n * (tau * (tau + 1) + tau * DRIFT["tau"] + nodes * DRIFT["view"])
+    return float(retained + loop)
+
+
 @dataclass(frozen=True)
 class Prediction:
     """The predicted peak of one guarded call and its parts.
@@ -1275,8 +1333,11 @@ class Prediction:
         The default learner library's bytes over every fitting process (:func:`learner_bytes`),
         before :data:`MARGIN`; 0 without it.
     predicted : int
-        :data:`MARGIN` times ``max(repeats * draw, (repeats - 1) * draw + pooled) +
+        :data:`MARGIN` times ``max(repeats * draw, (repeats - 1) * draw + max(pooled, drift)) +
         max(workers, bootstrap) + band + learner``, in whole bytes.
+    drift : float
+        The drift correction's phase (:func:`drift_bytes`), before :data:`MARGIN`; 0 for any
+        other fit.
 
     Attributes
     ----------
@@ -1291,6 +1352,7 @@ class Prediction:
     band: float
     learner: float
     predicted: int
+    drift: float = 0.0
 
     @property
     def parallel(self) -> bool:
@@ -1417,10 +1479,15 @@ def predict(counts: FitCounts) -> Prediction:
     if jobs > 1 and replicates:
         fitting = max(fitting, min(jobs, replicates))
     learner = (1 + fitting) * learner_bytes(counts)
-    # Repeats keep their draws, but each rebuilds and frees the stacks in turn.
-    kept = max(counts.repeats * draw, (counts.repeats - 1) * draw + pooled)
+    # Repeats keep their draws, but each rebuilds and frees the stacks in turn.  The drift
+    # loop runs in the parent after the fold workers return, on the kept nuisances (X168-F7);
+    # the drift fit takes one repeat and no bootstrap, so the worker term keeps ``draw``.
+    drift = drift_bytes(counts)
+    kept = max(counts.repeats * draw, (counts.repeats - 1) * draw + max(pooled, drift))
     predicted = math.ceil(MARGIN * (kept + max(workers, bootstrap) + band + learner))
-    return Prediction(counts, draw, pooled, workers, bootstrap, band, learner, int(predicted))
+    return Prediction(
+        counts, draw, pooled, workers, bootstrap, band, learner, int(predicted), drift
+    )
 
 
 def predicted_bytes(counts: FitCounts) -> int:
@@ -1472,7 +1539,10 @@ def outside_range(counts: FitCounts) -> str | None:
     minimum to the largest value over that extension's checked cells (:data:`EXTENSIONS`).
     A pooled fit (``hazard_pooling="pooled"``) is in range only on one worker, in a family
     the pooled calibration fitted (:data:`POOLED_FAMILIES`) and with every field of
-    :data:`POOLED_RANGE` within its bounds, besides the family's own range.
+    :data:`POOLED_RANGE` within its bounds, besides the family's own range.  A drift fit
+    (:class:`~cleverly.longitudinal.SurvivalDRTMLE`, X168-F7) reads its node count against
+    :data:`DRIFT_RANGE` in place of the family's, and its units, columns, folds and largest
+    horizon against :data:`DRIFT_RANGE` too.
 
     Parameters
     ----------
@@ -1505,6 +1575,22 @@ def outside_range(counts: FitCounts) -> str | None:
         if pooled_out:
             phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in pooled_out)
             reasons.append(f"{phrase} with hazard_pooling='pooled'")
+    if counts.drift:
+        drift_values = {**{name: values[name] for name in ("n", "T", "width", "folds")}}
+        drift_values["tau"] = counts.drift
+        drift_out = [
+            name
+            for name, (low, high) in DRIFT_RANGE.items()
+            if not low <= drift_values[name] <= high
+        ]
+        if drift_out:
+            phrase = ", ".join(
+                f"horizon {drift_values[name]}"
+                if name == "tau"
+                else _FIELD_NAMES[name](drift_values[name])
+                for name in drift_out
+            )
+            reasons.append(f"{phrase} with the drift correction")
     if counts.adaptive_density:
         learner = [
             name for name, (low, high) in LEARNER_RANGE.items() if not low <= values[name] <= high
@@ -1513,6 +1599,9 @@ def outside_range(counts: FitCounts) -> str | None:
             phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in learner)
             reasons.append(f"{phrase} with the default learner library")
     bounds = FITTED[counts.family]
+    if counts.drift:
+        # The drift calibration reached further in nodes than the family's own (X168-F7).
+        bounds = {**bounds, "T": DRIFT_RANGE["T"]}
     over = [
         name for name, value in values.items() if not bounds[name][0] <= value <= bounds[name][1]
     ]
@@ -1583,6 +1672,8 @@ def _described(counts: FitCounts) -> str:
         parts.append(f"n_jobs {counts.jobs}")
     if counts.pooled:
         parts.append("hazard_pooling='pooled'")
+    if counts.drift:
+        parts.append("the drift correction")
     return ", ".join(parts)
 
 
@@ -1590,6 +1681,8 @@ def _whole_call(prediction: Prediction) -> str:
     parts = ["the prepared panel"]
     if prediction.pooled > prediction.draw:
         parts.append("the pooled stacks")
+    if prediction.drift > max(prediction.draw, prediction.pooled):
+        parts.append("the drift correction's loop")
     if prediction.band:
         parts.append("the simultaneous band")
     if prediction.parallel:
@@ -1980,6 +2073,13 @@ def fit_counts(
         ),
         # The mechanism stacks the checked plans and the levels, never the separable plans.
         pooled=pooled_phases(estimator, data, plans=int(plans) - int(separable), levels=levels),
+        # The drift correction's loop (X168-F7); a guard=() fit is hazard LTMLE.
+        drift=(
+            max(int(h) for h in horizons)
+            if getattr(estimator, "_drift_phase", False)
+            and tuple(getattr(estimator, "guard", ())) == ("Q", "g")
+            else 0
+        ),
     )
 
 
