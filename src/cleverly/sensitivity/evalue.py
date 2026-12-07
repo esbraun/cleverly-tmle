@@ -196,16 +196,41 @@ def _refuse(status: AssessmentStatus, refusal: Refusal) -> _EValueRefusal:
 def evalue_from_rr(risk_ratio: float) -> float:
     """E-value for a risk ratio.
 
+    A ratio of 0 or infinity has an infinite E-value: no confounder of finite strength
+    explains it away.  A negative ratio or ``nan`` is not a risk ratio and raises.
+
+    Raises
+    ------
+    ValueError
+        For a negative ratio or ``nan``.
+
+    Examples
+    --------
     >>> round(evalue_from_rr(2.0), 4)
     3.4142
     >>> evalue_from_rr(1.0)
     1.0
     >>> round(evalue_from_rr(0.5), 4)   # symmetric under inversion
     3.4142
+    >>> evalue_from_rr(float("inf"))
+    inf
     """
     rr = float(risk_ratio)
-    if not np.isfinite(rr) or rr <= 0:
+    if np.isnan(rr) or rr < 0.0:
+        raise ValueError(f"risk_ratio must be a nonnegative number; got {risk_ratio!r}")
+    return _evalue_of_ratio(rr)
+
+
+def _evalue_of_ratio(rr: float) -> float:
+    """The E-value of a ratio, ``nan`` for one outside the parameter space.
+
+    The estimate's own path reports ``nan`` for a ratio it could not form, rather than
+    raising on the caller's fit.
+    """
+    if np.isnan(rr) or rr < 0.0:
         return float("nan")
+    if rr == 0.0 or np.isinf(rr):
+        return float("inf")
     if rr < 1.0:
         rr = 1.0 / rr
     return float(rr + np.sqrt(rr * (rr - 1.0)))
@@ -231,8 +256,8 @@ def _evalue_for_limit(limit: float, *, above_null: bool) -> float:
     if np.isnan(limit):
         return float("nan")
     if above_null:
-        return 1.0 if limit <= 1.0 else evalue_from_rr(limit)
-    return 1.0 if limit >= 1.0 else evalue_from_rr(limit)
+        return 1.0 if limit <= 1.0 else _evalue_of_ratio(limit)
+    return 1.0 if limit >= 1.0 else _evalue_of_ratio(limit)
 
 
 @dataclass(frozen=True, repr=False)
@@ -1154,10 +1179,10 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         # the square root, after the branch's own conversion to the risk-ratio scale. The
         # square root keeps a limit on its side of the null.
         parts.append(("per_arm", _PER_ARM_CONDITIONS))
-        point = evalue_from_rr(float(np.sqrt(rr)))
+        point = _evalue_of_ratio(float(np.sqrt(rr)))
         limit_value = _evalue_for_limit(float(np.sqrt(limit)), above_null=above_null)
     else:
-        point = evalue_from_rr(rr)
+        point = _evalue_of_ratio(rr)
         limit_value = _evalue_for_limit(limit, above_null=above_null)
     return EValue(
         estimand=reported_estimand,

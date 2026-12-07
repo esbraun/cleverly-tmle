@@ -239,7 +239,7 @@ The test is of that printed, clipped number.
 | null-form scale | `smd_weighted_se` $= \sqrt{\sum_i \sum_a s_a(W_i)(\mathrm{IF}_i(a) - c_i)^2}/n$, with $\mathrm{IF}_i(a)$ the delta-method influence value of the SMD that row $i$ would have at arm $a$ and $c_i = \sum_a s_a \mathrm{IF}_i(a)$. The influence curve stacks the two Hajek means and the spread's arm variances, with the spread term $-\mathrm{SMD}\, \mathrm{IF}_s/s_X$ |
 | clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
 | plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
-| cost, work cap and large-call reference (`"normal_large"`) | a call costs about $6 B n m$ multiply-adds. $B$ defaults to $\max(2000, 800m)$, reduced to stay within a fixed count of $6 \cdot 10^{10}$ (about 30 seconds on one thread) but to no fewer than $200 m$. A call that would need fewer, $n m^2 > 5 \cdot 10^7$ at the default, uses the normal reference with the plug-in centre and the null-form scale. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget |
+| cost, work cap and large-call reference (`"normal_large"`) | each draw sums every arm's units through one product of the arm's indicator with a block of per-unit columns, $W$ in all: $K(3m' + 3)$ for the ATE, $(K - 1)(3m' + 3)$ for the ATT and $(2m' + 2) + (K - 1)(m' + 1)$ for the ATC, with $m'$ the contrast's columns (covariates and declared functions) and $K$ the arms. A draw is priced at $n(c_u + c_a K + c_w W) + c_b n W / b$ picoseconds, with $b$ the draws per batch, since the columns are rebuilt once per batch; the integer constants are an upper envelope of one-thread timings (`draw_price` in `_balance_bands.py`), so the price is a deterministic count that replays on any machine. $B$ defaults to $\max(2000, 800m)$, reduced so the call's price stays within 30 seconds but to no fewer than $200 m$. A call that would need fewer uses the normal reference with the plug-in centre and the null-form scale; a binary call with one covariate reaches it between $n = 5 \cdot 10^6$ and $10^7$. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget, the per-unit columns and weights built one row chunk at a time |
 | seed | `random_state=`, else the fit's seed, else fresh entropy; the draws use `SeedSequence([seed, 0x42414C31])`, a tag apart from every named seed tag of the package. `seed` records it, and passing it back replays the bands. The normal references run no draws and resolve no seed |
 | declared functions | `functions={"name": callable}` adds a row per function in every contrast, standardized by its own spread. The callable receives the covariate frame in the data's backend, numeric covariates by name and each categorical covariate as one column of levels, over every row; the recorded-treatment mask is applied after |
 
@@ -296,7 +296,7 @@ with its own factor floored at `OWN_FLOOR`, and an eliminated-cause row the comp
 | term | over time |
 | --- | --- |
 | family | the per-stratum rows with a null law whose stratum expects at least $e_{\min}$ rows in each group under the fitted law, and whose covariate varies in the stratum. $e_{\min}$ is the smallest $e$ with $e^{-e}(1 + e) < 0.05/(4m)$, $m$ the candidate rows, so every row of the family can reach a finding; it reads scores, never labels. A row in the family whose observed group is too small for an SMD keeps no finding |
-| draws and cost | $B = \max(2000, 800 m)$. One draw costs $6 K_e n_e p_e$ multiply-adds per stratum, the stratum's contrasts, rows and covariates; above Part A's work cap $B$ is reduced to no fewer than $200 m$. Below that, and on a clustered fit (where independent redraws would understate the variance), each row prints the null-form error of its stratum's per-arm weight table, with the within-cluster cross-products when clustered, and no band, p-value or finding: over time the weights are cumulative products, and in strata of a few hundred to a few thousand rows that linearized error missed the redraw spread of the SMD by up to half, in both directions, so the normal reference's tail at the family level is not the nominal one (`NORMAL_UNCALIBRATED`; in the registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md), 122 of 400 null data sets of 2,000 units in 200 clusters gave a finding, 0.305). `draws=` forces redraws above the cap |
+| draws and cost | $B = \max(2000, 800 m)$. One draw costs $6 K_e n_e p_e$ multiply-adds per stratum, the stratum's contrasts, rows and covariates; above the longitudinal work cap of $6 \cdot 10^{10}$ multiply-adds (`_WORK_CAP` in `_balance_time_bands.py`) $B$ is reduced to no fewer than $200 m$. Below that, and on a clustered fit (where independent redraws would understate the variance), each row prints the null-form error of its stratum's per-arm weight table, with the within-cluster cross-products when clustered, and no band, p-value or finding: over time the weights are cumulative products, and in strata of a few hundred to a few thousand rows that linearized error missed the redraw spread of the SMD by up to half, in both directions, so the normal reference's tail at the family level is not the nominal one (`NORMAL_UNCALIBRATED`; in the registered [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md), 122 of 400 null data sets of 2,000 units in 200 clusters gave a finding, 0.305). `draws=` forces redraws above the cap |
 | streams | an exposure draws from `SeedSequence([seed, BALANCE_TAG, crc32("<diagnostic>:<exposure>")])`, so a row's p-value does not depend on which other exposures the call bands, and the point table's stream does not move |
 | feedback rows | no band: a later covariate may depend on the earlier treatment, so its weighted SMD is not zero under a correct mechanism, and no null law follows from the mechanism alone |
 | averages | `average()` and the summary's tables average over strata by stabilized person-time, whose numerator depends on the node's labels, so the averages carry no band; `to_frame()` holds each stratum's band, p-value and `finding` |
@@ -321,6 +321,7 @@ inverse-weight ones: balance on finitely many functions is a necessary condition
 | witness | what it checks |
 | --- | --- |
 | `tests/unit/test_covariate_balance_bands.py` | the influence curve against a numerical derivative for the ATE, ATT and ATC with two and three arms; the spread term in the scale and in the draws; the clustered cross-products; the null-form scale by hand; the clipped SMD of a correct score on an exact law; the redraw p-value against the enumerated null of six rows; the integer rule's agreement with the band; the unclipped draws and the per-draw tilted weights; the memory budget; the work cap, the large-call reference and its plug-in centre against forced redraws; the seed rule and the stream tag; each with a deliberate-mutation control |
+| `tests/unit/test_balance_redraw_pass.py` | the redraw pass against `math.fsum` sums on two, three and five arms, the ATE, ATT and ATC, with and without data weights and a binding bound, a longitudinal layer and declared functions (and the pass it replaced, at a looser bound); identical tail counts and bands over five seeds; the empty arm's `nan`, including the ATT rest arm on 1,000 rows; the GEMM width of each estimand, the price and the default draws it gives; the memory budget at five arms, one full batch at 3,000,000 rows included, and a longitudinal stratum's batch set by each layer's chunk; categorical level columns; a zero bound refused; five deliberate mutations (the tilt ratio swapped, the squared weight dropped, the rest widened, the ATE weight unclipped, and arm 0 as total minus arm 1), each caught |
 
 ### Truncation stability
 
@@ -2403,7 +2404,14 @@ point rule runs.
 Every binary calibration uses the unpenalized fit, numeric covariates included, so one report
 reads one fit. Complete or quasi-complete separation leaves no maximum-likelihood fit (Albert and
 Anderson 1984). The surface tests for it with the linear programme of Konis (2007), extended to
-$K$ classes. A separated fit reports a `nan` strength. A fit that stops at its iteration limit
+$K$ classes.
+
+The programme has one constraint per row and other class, so it is solved by
+constraint generation: a subset of constraints at a time, adding the ones the subset's solution
+violates, which ends at the whole programme's optimum and keeps memory to the subset. Each target
+is tested and fitted once for every benchmarked covariate.
+
+A separated fit reports a `nan` strength. A fit that stops at its iteration limit
 also reports `nan`, with its own method text. `summary()` counts both kinds of row. A block
 strength is unsigned and a numeric Gaussian strength is signed, and `summary()` says so.
 
@@ -3388,9 +3396,24 @@ For each predicted fold, the quantile trains on one half of the other folds, and
 regression trains on the other half. So no training pseudo-outcome reads a quantile fitted on
 its own row. The authors' code uses the same split (`DVDS.R`, `semiadaptive = FALSE`). The
 default quantile learner selects a linear quantile regression or a shallow boosted quantile
-regression by out-of-fold pinball loss. The default tail learner selects a linear regression or
+regression by out-of-fold pinball loss.
+
+The linear quantile regression is the exact unpenalized
+fit, solved through the linear-programming dual of the check-loss programme, which has one
+constraint per coefficient rather than one per row; on a nearly collinear design, or when the
+dual solution fails its feasibility and duality-gap checks, it solves the primal programme with
+scikit-learn's `QuantileRegressor` instead.
+
+The default tail learner selects a linear regression or
 a shallow booster by out-of-fold squared loss. `quantile_learner=` and `pseudo_outcome_learner=`
 replace them. A fit with fewer than three folds gets its own five-fold split for these regressions.
+
+**Cost.** A binary outcome fits no regression of its own: its quantile and tail are closed forms
+of the outcome regression. A continuous outcome fits a quantile and a tail regression for each fold
+half, side, arm and non-unit $\Gamma$, each a selection over the default candidates, so the bounds
+cost many times the fit at large $n$. The capability row reads cost `expensive` on a continuous
+outcome. `quantile_learner=` and `pseudo_outcome_learner=` replace the default learners with ones
+whose cost suits the data.
 
 | property | condition |
 | --- | --- |
@@ -3462,6 +3485,7 @@ largest grid $\Gamma$ at which the ratio is defined.
 | `att` or `atc` on more than two arms, a controlled direct effect, a missing treatment | `implementation_gap`, [X87](../roadmap.md#x87-marginal-sensitivity-model-bounds-that-need-a-second-sensitivity-parameter) |
 | `or` on a Gaussian outcome, `rr` on an outcome with negative values | `invalid_declaration` |
 | a longitudinal fit | `implementation_gap`, [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) |
+| a kernel-smoothed dose-response fit; a mediation fit (natural or interventional effects), whose identification rests on three no-confounding conditions | `implementation_gap`, [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator): the free function and the capability row raise one record |
 | a continuous treatment, a policy, a regime, an incremental intervention, an MSM, a structural nested mean model | `different_estimand` |
 | a fit whose estimate has no influence-curve inference | `inference_gap`. A selecting `CTMLE` is exempt, because the refit replaces its selected mechanism |
 | a bounded estimate whose own status withholds its interval, such as `constant_arm_cell_plugin`, or an unreported estimate that reads an arm with one observed outcome value | `inference_gap`, with the status text. At $\Gamma = 1$ the set interval would be a confidence interval for that estimate. `tests/unit/test_constant_target_in_fold.py` checks it, and its mutation drops the check and sees the interval return |
@@ -4947,14 +4971,35 @@ competing-risk fit refuses the control, because the event indicators define the 
 A control fit is an auxiliary fit, so `refute()` sets its outcome bounds. A binary control takes
 no bounds. A continuous control takes its observed range on a cross-fitted fit, or on a fit that
 declares `q_bounds`. This is the usual TMLE choice (Gruber and van der Laan 2010). The report
-prints the bounds. A continuous control on a fit with a classifier outcome learner uses the
-pseudo-outcome learner of the fit.
+prints the bounds.
+
+A continuous control on a fit whose outcome learner only classifies (a classifier, a pipeline
+ending in one, or a Super Learner of classifiers) needs a regression learner. A longitudinal fit
+uses its pseudo-outcome learner, or `negative_control_learner=` when given. A point fit has no
+regressor, so the request is refused before any refit unless `negative_control_learner=` declares
+one. A classifier that accepts float labels, such as CatBoost's, fits one class per distinct
+value, so it cannot stand in. The keyword is ignored, with a warning, where no such control is
+regressed (`tests/unit/test_negative_control_learner.py`).
 
 The detail of the negative-control and future-treatment tests names the control fit's outcome
-learner and family, and says when the pseudo-outcome learner stood in. No refutation reads a
-simultaneous band, so the future-treatment control fit builds none, and neither does any refit of
-a point fit that built one; a fit that built no band refits unchanged
+learner and family, and says when the pseudo-outcome learner or the declared control learner
+stood in. No refutation reads a simultaneous band, so the future-treatment control fit builds
+none, and neither does any refit of a point fit that built one; a fit that built no band refits
+unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
+
+**A control the adjustment set determines.** If the control is a function of the adjustment set,
+its adjusted contrast is 0 whatever the confounding, so the test cannot detect bias: the estimate
+and its standard error are both rounding error. The default kind refuses only exact degeneracy
+before any refit: a control equal to an adjustment column, a constant control, or a linear
+residual share below `1e-8`. A control that the adjustment set explains almost entirely but whose
+small residual carries the unmeasured cause still detects the bias, so the default kind applies no
+larger floor. The control fit's Wald test then withholds `z` when its standard error is below
+`1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
+ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
+every node of a repeated outcome. `tests/unit/test_negative_control_degenerate.py` holds the
+refusals, the guard, and a control mostly in the adjustment set that must still run and detect
+the bias.
 
 `negative_control_kind="pre_treatment"` declares a control that precedes the first treatment. The
 form applies to point and longitudinal fits. `refute()` refuses the control in two cases.

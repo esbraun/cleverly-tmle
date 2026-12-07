@@ -325,6 +325,7 @@ class TestOtherLabels:
             "mode": "schedule",
             "target": "curve",
             "outcome": "continuous",
+            "measured_rule": True,
             "declared_learner": False,
             "weighted": False,
             "clustered": False,

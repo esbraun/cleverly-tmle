@@ -857,3 +857,38 @@ def test_the_coupling_stream_aliases_no_other_child_stream() -> None:
         for name in _CHILD_SEED_TAGS:
             assert coupling not in _generated_child_seeds(root, name, 4)
     assert survival.COUPLING_SEED_TAG not in (1, 2, 3, 4)
+
+
+def test_the_event_model_is_tested_for_separation_once_for_every_covariate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X143: the replay's event-model separation test runs once, not once per covariate."""
+    import importlib
+
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    seen: list[int] = []
+    original = surface_module._classes_separate
+
+    def counted(design: Any, target: Any) -> bool:
+        seen.append(int(np.shape(design)[0]))
+        return original(design, target)
+
+    monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    frame, columns = _panel(800, 4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result: Any = _hazard_ltmle().fit(frame, **columns)
+        grid = ConfounderStrengthGrid((0.0,), (0.0,))
+        one = simulated_confounding(
+            result, "risk_regimen[a1 @ t=3]", grid=grid, benchmark_covariates=("W2",)
+        )
+        single = list(seen)
+        seen.clear()
+        two = simulated_confounding(
+            result, "risk_regimen[a1 @ t=3]", grid=grid, benchmark_covariates=("W1", "W2")
+        )
+    assert sorted(seen) == sorted(single)
+    assert max(single) > 800  # the pooled person-node design is among them
+    by_name = {(row.covariate, row.role, row.component): row for row in two.calibrations}
+    for row in one.calibrations:
+        assert by_name[row.covariate, row.role, row.component] == row

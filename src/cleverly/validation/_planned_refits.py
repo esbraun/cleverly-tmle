@@ -484,6 +484,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
         negative_control_outcome=a["negative_control_outcome"],
         negative_control_kind=a["negative_control_kind"],
         negative_control_floor=a["negative_control_floor"],
+        negative_control_learner=a["negative_control_learner"],
         future_treatment_control=a["future_treatment_control"],
         future_treatment_node=a["future_treatment_node"],
         dummy_outcome=a["dummy_outcome"],
@@ -693,11 +694,15 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
         elif name == "negative_control_outcome":
             test = _Test(name, 1)
-            if a["negative_control_kind"] == "pre_treatment":
-                matrix, _, kept = module._adjustment_set(data, longitudinal)
-                values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
-                test.preparation = module._residual_check_fits(values[kept], matrix[kept])
-                test.notes.append(_CONTROL_CHECK_NOTE)
+            # The preflight's residual check runs on either kind, under the same gates:
+            # one finite value per unit, and no repeated outcome.
+            values = np.asarray(a["negative_control_outcome"], dtype=float).reshape(-1)
+            panel = longitudinal or structural
+            if values.size == data.n and not (panel and data.is_repeated):
+                matrix, _, kept = module._adjustment_set(data, panel)
+                if np.all(np.isfinite(values[kept])):
+                    test.preparation = module._residual_check_fits(values[kept], matrix[kept])
+                    test.notes.append(_CONTROL_CHECK_NOTE)
             replacement = data.with_outcome(
                 a["negative_control_outcome"], name="negative_control_outcome"
             )
@@ -717,6 +722,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
                     estimator,
                     str(replacement.family),
                     module._control_values(replacement, longitudinal),
+                    a["negative_control_learner"],
                 )
                 test.add(
                     _preview(

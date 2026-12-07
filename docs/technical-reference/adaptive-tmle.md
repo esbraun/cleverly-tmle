@@ -364,8 +364,8 @@ few observations.
 
 ## Result surface
 
-`AdaptiveTMLEResult` supports `estimate`, `estimates`, `to_frame`, `summary`, `covariance`,
-`influence_curves`, `contrast`, `save` and `load`. `support_report()`, `score_report()`,
+`AdaptiveTMLEResult` supports `estimate`, `estimates`, `to_frame`, `summary`, `plot` (a forest
+plot), `covariance`, `influence_curves`, `contrast`, `save` and `load`. `support_report()`, `score_report()`,
 `nuisance_report()` and `corrections_report()` return the plain reports in
 `cleverly.estimators.atmle_result`. `score_equations` gates $|P_n D|$ against the engine's own
 stopping rule and refuses an explicit `tolerance=`. Replay is `summarize` and

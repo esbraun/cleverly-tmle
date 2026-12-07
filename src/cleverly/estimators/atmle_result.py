@@ -767,6 +767,26 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
 
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the trial effect with its interval (a forest plot).
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :func:`cleverly.plotting.forest`: ``labels=``, ``title=``,
+            ``subtitle=``, ``outcome_label=``, ``units=``, ``truth=``, ``include_null=``
+            and ``ax=``.
+
+        Returns
+        -------
+        Figure
+            One row for the trial effect. The interval covers the working-model projection,
+            and the row carries the experimental label.
+        """
+        from ..plotting import forest
+
+        return forest(self, **kwargs)
+
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The estimate, the trial and external rows, and what the interval covers.
 
