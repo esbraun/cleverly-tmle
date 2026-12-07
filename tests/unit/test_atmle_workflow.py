@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import inspect
+import itertools
 import warnings
 from pathlib import Path
 from typing import Any
@@ -636,7 +637,7 @@ def test_the_fold_centred_terms_weight_each_fold_by_its_size() -> None:
     sizes = (10, 30, 60)
     curve = rng.standard_exponential(sum(sizes)) * np.repeat([1.0, 2.0, 0.5], sizes)
     bounds = np.cumsum((0, *sizes))
-    folds = tuple(np.arange(a, b) for a, b in zip(bounds[:-1], bounds[1:], strict=True))
+    folds = tuple(np.arange(a, b) for a, b in itertools.pairwise(bounds))
     partition = FoldPartition(folds, form="fold_centered")
     terms = _fold_centered_terms(curve, folds)
     n = curve.size
