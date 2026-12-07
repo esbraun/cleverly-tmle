@@ -394,7 +394,8 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
 
     What the nuisance window allocates beyond the data the fit builds first is bounded by the
     nuisance term and the fitted models it keeps, and the term is within a quarter of it once the
-    Cox design dominates.
+    Cox design dominates and the window to the last target time holds most of follow-up (the
+    fits read only that window, Fix-21).
     """
     data = _data(N, causes, covariates=covariates)
     library = [CoxHazard(terms)]  # type: ignore[arg-type]
@@ -444,11 +445,11 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
     else:
         # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
         # within 2.25 times the growth.  A control that the budget misses the growth without
-        # those vectors held only while the fits kept baselines over follow-up past the last
-        # target time, which the fitted models' allowance (grid times only) never counted; on
-        # the window (Fix-21) the allowance is exact and the budget without the vectors covers
-        # the growth (333 kB grown against 371 kB at n = 2,000, 1.24 MB against 1.49 MB at
-        # 8,000), so no fixture separates them. The baselines' control above stays.
+        # those vectors held on all follow-up by 4 to 11 kB (306,880 < 317,999 and
+        # 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow less (305,051 and
+        # 332,369), so the budget without the vectors covers the growth and no fixture here
+        # separates them.  The baselines' control above stays; narrow designs have no witness
+        # for the vectors term.
         assert term <= 2.25 * grown
 
 
