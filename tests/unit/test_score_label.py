@@ -82,6 +82,22 @@ class TestTheVerdict:
         monkeypatch.setattr(score_module, "score_check", refuse)
         assert _labels(_fit(max_iter=0)) == {"supported"}
 
+    def test_a_constant_arm_cell_is_left_to_its_status(self) -> None:
+        # The cell's equation cannot be solved, and constant_arm_cell_plugin already withholds
+        # the intervals that read it; ey0 keeps its interval and its label.
+        from tests.unit._capability_sweep_support import fit_constant_arm_cell
+
+        result = fit_constant_arm_cell()
+        assert not result.score_verdict.passed
+        assert _counts(result) == {0}
+        assert result.estimates["ey0"].support.label == "supported"
+
+    def test_the_projections_carry_the_fit_record(self) -> None:
+        result = _fit(max_iter=0, cross_fit=True, cv_evaluation=True, estimands=("ate",))
+        assert result.cv_targeting is not None
+        for name, estimate in result.cv_targeting.pooled.items():
+            assert estimate.support == result.estimates[name].support
+
     def test_the_reason_skips_rows_that_are_not_equations(self) -> None:
         from types import SimpleNamespace
 

@@ -3064,8 +3064,8 @@ SCORE_OPENING: Final[str] = "Targeting did not solve the score equation for "
 
 #: The advice the score condition gives.
 SCORE_ALTERNATIVE: Final[str] = (
-    "Raise max_iter (and max_outer on DRTMLE), and read score_check() and the positivity "
-    "diagnostics."
+    "Raise max_iter (and max_outer on DRTMLE), and read result.diagnostics.score_equations() "
+    "and the positivity diagnostics."
 )
 
 #: Score-check row kinds that are not an unsolved equation: a software-defect identity, and

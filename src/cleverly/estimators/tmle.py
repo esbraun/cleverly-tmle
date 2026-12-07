@@ -1036,10 +1036,12 @@ def score_verdict_support(
     """``result`` and ``classification`` with the score condition of the fit's own check.
 
     A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
-    the unsolved equations (X150-F6). The estimates, the draws' projections and the
-    fold-level reports are stamped again from the new classification, so every record equals
-    what a later :func:`~cleverly._support.support_for` call builds. A check that refuses or
-    fails to run adds nothing, so the fit never raises here.
+    the unsolved equations (X150-F6). A fit with a constant arm cell is left to its
+    ``constant_arm_cell_plugin`` status, which is the documented handling of that case. The
+    estimates, the draws' projections and the fold-level reports are stamped again from the
+    new classification, so every record equals what a later
+    :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
+    adds nothing, so the fit never raises here.
 
     Parameters
     ----------
@@ -1053,7 +1055,11 @@ def score_verdict_support(
     tuple of TMLEResult and Classification or None
         Both, unchanged when the check passes.
     """
-    if classification is None:
+    if classification is None or any(
+        estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
+    ):
+        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
+        # status already withholds the intervals that read the cell and keeps the others.
         return result, classification
     try:
         from ..validation.score import score_check
@@ -4522,7 +4528,7 @@ class TMLE:
         # Before the band and the bootstrap, which read the classification (X150-F6).
         result, classification = score_verdict_support(result, classification)
 
-        result = self._with_simultaneous(result, repeats, classification)
+        result = self._with_simultaneous(result, result.repeats, classification)
 
         if self.n_bootstrap:
             bootstrap = run_bootstrap(
