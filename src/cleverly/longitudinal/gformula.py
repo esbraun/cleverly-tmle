@@ -72,7 +72,7 @@ from ..data.known_mechanism import divided_treatment_at, tilted_treatment_at
 from ..data.validate import arm_indicators
 from ..estimators._nuisance import ConstantClassFit, ConstantFit
 from ..exceptions import CapabilityError, DataError, RefusalReason
-from ..interventions.base import Stochastic, _as_array, check_regime_density
+from ..interventions.base import Stochastic, _as_array, _frame_by_level, check_regime_density
 from ..interventions.incremental import Incremental
 from ..interventions.policy import (
     POLICY_TYPES,
@@ -92,7 +92,7 @@ from ..learners.glm import GLM
 from ..utils.bounds import OutcomeScaler
 from .baselines import _solve
 from .data import LongitudinalData
-from .regimen import DynamicRegimen, Plan, Regimen, _frame_by_level
+from .regimen import DynamicRegimen, Plan, Regimen
 from .sequential import (
     _FILLER,
     FitSimulation,

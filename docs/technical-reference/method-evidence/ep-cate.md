@@ -360,8 +360,8 @@ the readings `tests/canonical/hte3_ep/comparison.csv`, and the run is reproduced
 | No registered comparator | The hte3 comparison above is not a registered comparator; the row's verdict rests on the oracle comparisons and the truth tests |
 | Every covariate is a modifier | Each schedule law takes $V = W$. A modifier set smaller than the adjustment set rests on the theory alone (EPL Examples 1 and 2) |
 | The rescue depends on the noise | The rescue gates hold at App B.2's noise (SD 2). At hte3's SD of 1 the misspecified EP reads above $\log 3$, so with a wrong outcome regression and little noise the curve can be far from oracle |
-| One schedule, one sieve, one learner | Every gated cell uses $k(n) = 3, 4, 5$ additive cosines and the ensemble. Another schedule or sieve reads supported and rests on EPL's conditions, which the user must judge |
-| Laws, sizes and outcomes | n runs from 1,000 to 4,000 on hte3's laws with a bounded continuous outcome, binary treatment and complete outcomes. The fixed-size cell uses a binary outcome. Weights, clusters, missing outcomes, three arms and a known treatment mechanism were not measured and read experimental |
+| One schedule, one sieve, one learner | Every gated cell uses $k(n) = 3, 4, 5$ additive cosines and the ensemble. Another schedule or sieve on a continuous outcome reads supported and rests on EPL's conditions, which the user must judge |
+| Laws, sizes and outcomes | n runs from 1,000 to 4,000 on hte3's laws with a bounded continuous outcome, binary treatment and complete outcomes. The fixed-size cell uses a binary outcome. So the curve at a schedule reads supported on a continuous outcome only, and the fixed-size coefficients on a binary outcome only (`EP_MEASURED_OUTCOME`). Weights, clusters, missing outcomes, three arms and a known treatment mechanism were not measured and read experimental |
 | Compositions outside the theorems | The size chosen by cross-validation, the default, and a declared final learner are reported and read experimental; a fixed size with `model=None` was not measured and reads experimental |
 
 ## Reproduction

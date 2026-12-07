@@ -830,7 +830,8 @@ class RieszLTMLE(LTMLE):
         covariate history, read on every row before any learner, and the key holds the one
         kind every node shares, else the first non-default kind in
         :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
-        default sieve is never covered by a row of the default dictionary.
+        default sieve is never covered by a row of the default dictionary. A declared sieve and
+        a changed theorem tuning key apart from the studied defaults, as on a point fit.
 
         Parameters
         ----------
@@ -854,13 +855,15 @@ class RieszLTMLE(LTMLE):
             names = tuple(data.history_names(time))
             observed = np.asarray(data.covariate_history(time), dtype=float)
             continuous = history_kinds(observed, np.ones(len(observed), dtype=bool))
-            kinds.add(dictionary_kind(strategy.dictionary, names, continuous))
+            kinds.add(
+                strategy.support_dictionary(dictionary_kind(strategy.dictionary, names, continuous))
+            )
         options["dictionary"] = (
             kinds.pop()
             if len(kinds) == 1
             else next(kind for kind in RIESZ_OPTION_VALUES["dictionary"] if kind in kinds)
         )
-        options["tuning"] = strategy.tuning
+        options["tuning"] = strategy.support_tuning
         return options
 
     def _fit_mechanism(

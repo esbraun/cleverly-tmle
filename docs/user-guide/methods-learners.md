@@ -215,9 +215,10 @@ cases.
 states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
 fits it with recorded chances.
 
-A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
-`n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
+A cross-fitted fit refits each estimated mechanism once for each unordered pair of folds, so
+`n_folds=10` adds 45 fits per estimated factor. With the default learner library, a fit takes about 20
+minutes at 3,000 rows and five covariates on one core, so pass explicit learners when the cost
+matters. Fitting in sample (`cross_fit=False`)
 is faster too, but with a flexible learner such as the default library its interval reads
 `experimental`.
 
@@ -992,7 +993,9 @@ labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
 
 Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
 its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
-over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+over time); bootstrap replicates, replicate-weight refits and later refits keep none. A
+two-phase fit also keeps its sampling model (`"sampling"`) and its phase-one regressions
+(`"phase_one"`), and its first pass under `scope="first-pass"`. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
 lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers
@@ -1006,8 +1009,9 @@ lists every key and fold label, and the fits that refuse the option.
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
-  refuses a simultaneous band, because the band needs the joint influence curves of one draw. Pass
-  `simultaneous=False` to a repeated point-treatment fit. A longitudinal fit accepts `repeats` and
+  builds no simultaneous band, because the band needs the joint influence curves of one draw. With
+  `simultaneous` unset it reports pointwise intervals and `summary()` says why, and
+  `simultaneous=True` refuses before any model is fitted. A longitudinal fit accepts `repeats` and
   builds the band from every draw, as
   [repeated fold draws](../technical-reference/longitudinal-tmle.md#repeated-fold-draws) states.
 - `enabled=False` sets a one-fold analysis with no cross-fitting.
@@ -1029,6 +1033,11 @@ A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
 in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
+
+The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
+or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
+than an average, so passing one as `outcome_learner=` is refused before any learner
+([wrong by construction](../technical-reference/scope-and-refusals.md#wrong-by-construction)).
 
 Because the split reads no treatment, it cannot keep a rare arm in every training complement. The
 fit checks the realized draw instead, before the first learner. Each arm must appear in at least
@@ -1140,7 +1149,11 @@ the whole contract: the counts, the row binding, what validation checks, and eve
 ## Targeting and bounds
 
 `g_bounds="auto"` chooses target-aware treatment-mechanism truncation. The bound changes the
-finite-sample estimating procedure and should be reported with support diagnostics. The logistic
+finite-sample estimating procedure and should be reported with support diagnostics. A fixed bound
+narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
+the fit experimental. Such a bound truncates the propensity inside the range of its true values,
+which leaves a first-order remainder that the interval does not include, so the estimate is no
+longer doubly robust. The support label names the bound. The logistic
 submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

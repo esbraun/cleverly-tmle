@@ -12,6 +12,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import matplotlib
@@ -31,9 +32,11 @@ from cleverly._inference_status import status_record
 from cleverly._support import Support
 from cleverly.datasets import make_missing_outcome
 from cleverly.estimators import TMLE
+from cleverly.exceptions import CapabilityError
 from cleverly.plotting import (
     PALETTE,
     _core,
+    curve,
     forest,
     notes,
     overlap,
@@ -510,8 +513,12 @@ def test_truncation_plot_of_an_experimental_fit_says_so(binary_fit: Any) -> None
 
     curve = fit_ctmle_oat_shared().diagnostics.truncation_curve()
     assert "ate: experimental." in _core.note_text(curve.plot())
-    # Control: a supported fit's curve carries no such note.
-    assert "experimental" not in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
+    # Control: a supported fit's curve at bounds its study covers carries no such note. The
+    # default sweep also runs bounds narrower than the study's, which read experimental for
+    # their truncation (X182-F5).
+    covered = binary_fit.diagnostics.truncation_curve([0.005, 0.01])
+    assert "experimental" not in _core.note_text(covered.plot())
+    assert "g_bounds=" in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
 
 
 def test_truncation_curve_from_the_combined_report_plots(binary_fit: Any) -> None:
@@ -1453,3 +1460,183 @@ def test_a_plot_drawn_on_a_callers_axes_keeps_the_callers_figure_size(binary_fit
     bounds.plot(ax=ax, figsize=(9.0, 9.0), title="Mine")
     assert tuple(fig.get_size_inches()) == (4.0, 3.0)
     assert ax.get_title(loc="left") == "Mine"
+
+
+# ------------------------------------------------- refusals, empty results, names (X180)
+
+
+def test_a_result_with_no_estimates_is_refused_before_a_figure_is_made() -> None:
+    # X180-F1: an empty result raised matplotlib's ValueError (forest) or an IndexError (curve)
+    empty = SimpleNamespace(parameter_keys={}, estimates={})
+    open_before = plt.get_fignums()
+    with pytest.raises(ValueError, match="holds no estimates"):
+        curve(empty)
+    with pytest.raises(ValueError, match="hold no estimates"):
+        forest({})
+    assert plt.get_fignums() == open_before
+
+
+def test_a_refusal_after_drawing_closes_the_figure_it_made(binary_fit: Any) -> None:
+    # X180-F2: the caller never receives the figure, so the plot closes it
+    open_before = plt.get_fignums()
+    with pytest.raises(CapabilityError, match="truth="):
+        forest(binary_fit, truth={"no such row": 1.0})
+    with pytest.raises(ValueError, match="xlabel gives 9 labels"):
+        forest(binary_fit, xlabel=["a"] * 9)
+    assert plt.get_fignums() == open_before
+
+
+def test_a_refusal_on_the_callers_axes_leaves_the_callers_figure_open(binary_fit: Any) -> None:
+    fig, ax = plt.subplots()
+    with pytest.raises(CapabilityError, match="truth="):
+        forest(binary_fit["ate"], truth={"no such row": 1.0}, ax=ax)
+    assert fig.number in plt.get_fignums()
+
+
+def test_a_dollar_in_a_column_name_is_drawn_as_a_dollar(tmp_path: Path) -> None:
+    # X180-F4: two $ in a name started mathtext: the label changed, or savefig failed
+    rng = np.random.default_rng(3)
+    w = rng.normal(size=300)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    name = "cost_$x^{2$"
+    frame = pd.DataFrame({"W": w, "A": a, name: w + a + rng.normal(size=300)})
+    fit = (
+        CausalStudy(frame, design=PointTreatment(outcome=name, treatment="A", adjustment=("W",)))
+        .identify(ATE())
+        .estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
+    )
+    fig = forest(fit, title="Effect in $\\mu$g")
+    label = fig.axes[0].xaxis.label
+    assert label._preprocess_math(label.get_text()) == ("Difference in mean cost $x^{2$", False)
+    fig.savefig(tmp_path / "dollar.png")
+    shown = [text.get_text() for text in fig.findobj(Text) if "mu" in text.get_text()]
+    assert shown == ["Effect in $\\mu$g"]  # the caller's own mathtext is kept
+
+
+@pytest.fixture(scope="module")
+def survival_ltmle() -> Any:
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.longitudinal import LTMLE
+
+    frame, _ = make_longitudinal_survival(n=300, seed=0)
+    return LTMLE(
+        {"always": 1, "never": 0},
+        n_folds=1,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+    ).fit(
+        frame,
+        outcome=["Y1", "Y2"],
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+        censoring=["C1", "C2"],
+    )
+
+
+def test_a_cause_on_a_fit_with_one_event_is_refused(survival_ltmle: Any) -> None:
+    # X180-F5: the made-up cause was drawn in the subtitle
+    for scale in ("risk", "survival"):
+        with pytest.raises(ValueError, match="declares no causes"):
+            curve(survival_ltmle, scale=scale, cause="relapse")
+
+
+def test_truth_on_the_survival_view_is_keyed_by_the_views_own_names(survival_ltmle: Any) -> None:
+    # X180-F6: a risk keyed by its risk name was drawn on the survival axis
+    shown = survival_ltmle.curve(scale="survival")
+    name, survival = str(shown["estimand"].iloc[0]), float(shown["psi"].iloc[0])
+    fig = curve(survival_ltmle, scale="survival", truth={name: survival})
+    marks = [
+        float(y)
+        for axis in fig.axes
+        for line in axis.get_lines()
+        if "truth" in str(line.get_gid())
+        for y in np.atleast_1d(line.get_ydata())
+    ]
+    assert marks == [pytest.approx(survival)]
+    with pytest.raises(CapabilityError, match="names no estimate this figure draws"):
+        curve(survival_ltmle, scale="survival", truth={str(shown["parameter"].iloc[0]): 0.1})
+
+
+def test_labels_must_name_the_fits_regimens(survival_ltmle: Any) -> None:
+    # X180-F7: an unknown key was passed over without a word
+    with pytest.raises(ValueError, match="not regimens of this fit"):
+        curve(survival_ltmle, labels={"nope": "X"})
+
+
+def test_the_options_of_a_fit_over_time_are_refused_on_a_curve_without_time() -> None:
+    # X180-F7: scale=, cause=, regimens=, labels= were ignored on a dose-response curve
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=400)
+    dose = rng.normal(2.5 + 0.6 * w, 1.2)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(-1 + 0.5 * dose - 0.08 * dose * dose + 0.4 * w))))
+    from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
+
+    fit = DoseResponseTMLE(
+        DoseResponse.spanning((1.0, 4.0), 3, fractions=(0.25,)),
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        random_state=0,
+        n_folds=2,
+    ).fit(pd.DataFrame({"Y": y, "A": dose, "W": w}), outcome="Y", treatment="A", covariates=["W"])
+    for option in ({"scale": "risk"}, {"cause": "x"}, {"regimens": ["a"]}, {"labels": {"a": "b"}}):
+        with pytest.raises(ValueError, match="fit over time"):
+            curve(fit, **option)
+
+
+def test_a_dollar_in_a_row_label_is_drawn_as_a_dollar(binary_fit: Any, tmp_path: Path) -> None:
+    # X180-F4 (review): row labels come from a tick formatter written at draw time
+    fig = forest({"cost_$x^{2$": binary_fit["ate"]})
+    fig.savefig(tmp_path / "rows.png")
+    rows = [label.get_text() for label in fig.axes[0].get_yticklabels()]
+    assert rows == ["cost_\\$x^{2\\$"]
+
+
+def test_the_callers_own_mathtext_is_kept(binary_fit: Any) -> None:
+    fig, ax = plt.subplots()
+    fig.suptitle(r"My $\alpha$ study")
+    words = ax.text(0.5, 0.5, r"$x^2$")
+    forest(binary_fit["ate"], ax=ax)
+    assert fig.get_suptitle() == r"My $\alpha$ study"
+    assert words.get_text() == r"$x^2$"
+    long = r"A long title about the effect of the offer on spending, in $\mu$g per day " * 2
+    fig = forest(binary_fit["ate"], title=long)
+    assert r"\$" not in fig.axes[0].get_title(loc="left")
+
+
+def test_a_figure_with_escaped_row_labels_still_pickles(binary_fit: Any) -> None:
+    import pickle
+
+    fig = forest({"cost_$x^{2$": binary_fit["ate"]})
+    again = pickle.loads(pickle.dumps(fig))
+    again.canvas.draw()
+    assert [label.get_text() for label in again.axes[0].get_yticklabels()] == ["cost_\\$x^{2\\$"]
+    pickle.loads(pickle.dumps(forest(binary_fit)))  # ratio panels on a log axis
+
+
+def test_the_callers_own_tick_formatter_is_kept(binary_fit: Any) -> None:
+    from matplotlib.ticker import FuncFormatter
+
+    _fig, ax = plt.subplots()
+    mine = FuncFormatter(lambda value, _: f"${value:g}$")
+    ax.xaxis.set_major_formatter(mine)
+    forest(binary_fit["ate"], ax=ax)
+    assert ax.xaxis.get_major_formatter() is mine
+
+
+def test_a_formatter_wrapped_by_an_earlier_plot_is_rewrapped_with_the_new_strings() -> None:
+    from matplotlib.ticker import FuncFormatter
+
+    fig, ax = plt.subplots()
+    ax.set_xticks([0.0])
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: "a$b$ and $c$"))
+    _core.literal_dollars(fig, kept=())
+    _core.literal_dollars(fig, kept=("$c$",))
+    wrapped = ax.xaxis.get_major_formatter()
+    assert wrapped(0.0, 0) == "a\\$b\\$ and $c$"  # escaped once, the caller's $c$ kept

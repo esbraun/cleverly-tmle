@@ -39,6 +39,7 @@ the model that produced them, which the package never sees.
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
@@ -323,9 +324,11 @@ class BootstrapResult:
         Raises
         ------
         ValueError
-            When ``interval`` is not one of the two, or ``"bca"`` lacks ``estimate`` or
-            ``acceleration``.
+            When ``alpha`` is not strictly between 0 and 1, ``interval`` is not one of the
+            two, or ``"bca"`` lacks ``estimate`` or ``acceleration``.
         """
+        if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha!r}")
         if interval not in ("percentile", "bca"):
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):

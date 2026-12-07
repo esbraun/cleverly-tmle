@@ -429,7 +429,9 @@ def fit_point(
     dictionaries : tuple of StageDictionary
         Each fold's dictionary, from :func:`plan_dictionaries`.
     seed : int or None
-        The draw's seed, from which each fold's and member's inner folds are drawn.
+        The draw's seed, from which each fold's inner folds are drawn. Every member of the
+        stage shares them, so relabelling the arms or reordering the policies relabels the
+        representers and changes nothing else (X155-F3).
 
     Returns
     -------
@@ -480,7 +482,7 @@ def fit_point(
                     c3=c3,
                     max_iter=max_iter,
                     inner_folds=int(strategy.inner_folds),
-                    rng=np.random.default_rng([0 if seed is None else int(seed), fold, index]),
+                    rng=np.random.default_rng([0 if seed is None else int(seed), fold]),
                     low=(
                         _low(dictionary, history, level, rows)
                         if strategy.tuning == "appendix"

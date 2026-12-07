@@ -873,8 +873,12 @@ class TestTheoryAndOptions:
             assert {name: options.get(name) for name in expected} == expected, row.id
 
     def test_the_allowlist_holds_the_declared_options(self) -> None:
-        declared = {"g_bounds", "n_folds", "learner_folds", "random_state", "n_jobs", "run_id"}
+        declared = {"n_folds", "learner_folds", "random_state", "n_jobs", "run_id"}
         assert declared <= set(OPTION_ALLOWLIST)
+        # A fixed bound narrower than the studied one makes a fit experimental through the
+        # truncation condition (X182-F5), so ``g_bounds`` is not an option a study covers at
+        # every value.
+        assert "g_bounds" not in OPTION_ALLOWLIST
 
 
 def test_the_counts() -> None:

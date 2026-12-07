@@ -367,8 +367,8 @@ class TestEachRemedyRunsAsWritten:
     def test_the_static_arm_remedy_fits_the_contrast(self) -> None:
         """An arm estimand is told to declare the arm as ``Static``, and that call fits.
 
-        The call runs with the constructor's defaults, ``simultaneous=True`` among them,
-        because the remedy prints no other setting.
+        The call runs with the constructor's defaults, an unset ``simultaneous`` (a band
+        wherever the fit defines one) among them, because the remedy prints no other setting.
         """
         message = _refused(lambda: _engine(estimands=("ate",)), "interventions=[Static(1)]")
         assert "with estimands=None" in message
@@ -435,7 +435,8 @@ def _default_fit(**overrides: Any) -> Any:
         **support.FOLD_EVALUATED,
         **overrides,
     )
-    assert estimator.simultaneous
+    # The default asks for a band wherever the fit defines one (X150-F3).
+    assert estimator.simultaneous is None
     return estimator.fit(
         support.law_frame(), outcome="Y", treatment="A", covariates=support.COVARIATES
     ).single()

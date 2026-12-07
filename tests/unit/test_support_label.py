@@ -15,6 +15,9 @@ Each class names a component that can vanish and a witness that fails when it do
 * ``TestAWithheldStatusWinsOverAShownOne`` pins the two-tier precedence.
 * ``TestAShownStatus`` and ``TestFewClusterT`` pin the shown statuses and the t reference.
 * ``TestRepeats`` pins the label of a median over fold draws.
+* ``TestAContinuousDoseMSMWithholdsTheInterval`` pins X158-F1: the stratified continuous-dose
+  MSM rows license the point only, while the binary-arm twin of the same study still reads
+  ``supported``.
 """
 
 from __future__ import annotations
@@ -271,7 +274,7 @@ def assert_golden_summary(result: Any, name: str) -> None:
     )
     # The old text printed the no-band line whether or not bands were asked for; these fits
     # ask for none, so the line now prints only where bands were asked for.
-    asked = bool(result.estimator.simultaneous)
+    asked = result.estimator.simultaneous is not False
     assert (NO_T_REFERENCE_BANDS in settings) == (golden["no_band"] and asked)
 
 
@@ -736,3 +739,67 @@ class TestADerivedEstimate:
         ratio = result.ratio("ey1", "ey0")
         assert ratio.support.label == "experimental"
         assert ratio.support == combine_support([result["ey1"].support, result["ey0"].support])
+
+
+class TestAContinuousDoseMSMWithholdsTheInterval:
+    """X158-F1: the registered dose cells measure bias only, and their slope intervals cover
+    0.83 to 0.86, so no continuous-dose MSM coefficient reads ``supported``.  The control is the
+    same stratified identity MSM on a binary treatment (row T17), which still licenses its
+    interval, so the change is not a blanket downgrade; the positive test's ``Row ... licenses no
+    Wald interval`` assertion pins the dose fit to its own rows."""
+
+    @staticmethod
+    def _fit(link: str, *, dose: bool) -> Any:
+        from cleverly import CausalStudy, MSMProjection, PointTreatment
+        from cleverly.msm import MSM
+
+        rng = np.random.default_rng(158)
+        n = 400
+        v = rng.integers(0, 3, n)
+        w = rng.normal(size=n)
+        a = 0.5 * w - 0.4 * v + rng.normal(size=n)
+        if not dose:
+            a = (a > 0).astype(float)
+        eta = 0.2 + 0.4 * a + 0.3 * w - 0.2 * v
+        y = rng.binomial(1, 1 / (1 + np.exp(-eta))) if link == "logit" else eta + rng.normal(size=n)
+        frame = pd.DataFrame({"V": v.astype(str), "W": w, "A": a, "Y": y})
+        design = PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=["W", "V"],
+            strata=["V"],
+            treatment_kind="continuous" if dose else "discrete",
+        )
+        model = MSM.linear(doses=(-1.0, 0.0, 1.0) if dose else (), link=link)
+        outcome = (
+            LogisticRegression(C=1e6, max_iter=5000) if link == "logit" else LinearRegression()
+        )
+        return CausalStudy(frame, design=design).estimate(
+            MSMProjection(model),
+            outcome_learner=outcome,
+            treatment_learner=LogisticRegression(C=1e6, max_iter=5000),
+            density_bins=5,
+            cross_fit=False,
+            random_state=0,
+        )
+
+    @pytest.mark.parametrize(
+        ("link", "row"), [("identity", "T16.dose_identity"), ("logit", "T16.dose_logit")]
+    )
+    def test_each_dose_coefficient_reads_experimental(self, link: str, row: str) -> None:
+        result = self._fit(link, dose=True)
+        assert len(result) > 0
+        for name in result:
+            support = result[name].support
+            assert support.label == "experimental", name
+            assert f"Row {row} licenses no Wald interval" in support.reason
+            assert any(
+                "No study licenses the continuous-dose MSM interval" in limit
+                for limit in support.limits
+            )
+
+    def test_the_binary_arm_twin_still_reads_supported(self) -> None:
+        result = self._fit("identity", dose=False)
+        for name in result:
+            assert result[name].support.label == "supported", name
+            assert "Row T17 covers this configuration" in result[name].support.reason

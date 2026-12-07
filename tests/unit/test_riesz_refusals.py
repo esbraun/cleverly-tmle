@@ -901,7 +901,9 @@ def test_the_flat_shortcuts_route_into_the_riesz_groups() -> None:
     method = RieszTMLEMethod().with_overrides(
         submodel="weighted", fluctuation="linear", submodel_alpha=0.99, n_folds=4
     )
-    assert method.targeting == RieszTargeting(submodel="weighted", kind="linear", alpha=0.99)
+    assert method.targeting == RieszTargeting(
+        submodel="weighted", kind="linear", submodel_alpha=0.99
+    )
     assert method.cross_fitting.n_folds == 4
     with pytest.raises(MethodConfigurationError, match="unsupported riesz_tmle option"):
         RieszTMLEMethod().with_overrides(representers=DirectRiesz())

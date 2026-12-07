@@ -195,6 +195,38 @@ class DirectRiesz:
         """The strategy's name in a support key."""
         return "direct"
 
+    @property
+    def support_tuning(self) -> Literal["theorem", "appendix", "user"]:
+        """The tuning a support key names: ``"user"`` for a changed theorem tuning.
+
+        The registered direct studies ran the theorem tuning at the defaults: ``penalty="cv"``,
+        ``c2=0.1`` and ``inner_folds=5``. A theorem tuning with any of them set to another value
+        keys as ``"user"``, so no row of the studied tuning covers it (X155-F4): a fixed penalty
+        shrinks the representer and its standard error with no evidence that the interval
+        covers.
+        """
+        if self.tuning == "theorem" and any(
+            getattr(self, name) != default for name, default in _STUDIED_TUNING.items()
+        ):
+            return "user"
+        return self.tuning
+
+    def support_dictionary(self, kind: str) -> str:
+        """The dictionary a support key names, given its :func:`dictionary_kind` ``kind``.
+
+        A user :class:`~cleverly.bases.Sieve` of kind ``"sieve"`` meets the same theorem
+        conditions as the default, but no registered study ran one, so it keys as
+        ``"declared_sieve"`` and no row of the default dictionary covers it (X155-F4).
+        """
+        if kind == "sieve" and self.dictionary is not None:
+            return "declared_sieve"
+        return kind
+
+
+#: The theorem-tuning settings every registered direct study ran
+#: (:attr:`DirectRiesz.support_tuning`).
+_STUDIED_TUNING: dict[str, Any] = {"penalty": "cv", "c2": 0.1, "inner_folds": 5}
+
 
 def _stage_arrays(name: str, values: Any) -> tuple[np.ndarray, ...]:
     """One finite one-dimensional float array per stage, innermost first."""

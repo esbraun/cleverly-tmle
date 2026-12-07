@@ -408,12 +408,20 @@ def wald_ci(
         The lower and upper limits, ``nan`` when the standard error is not finite or is
         negative.
 
+    Raises
+    ------
+    ValueError
+        If ``margin`` is negative.
+
     Examples
     --------
     >>> from cleverly.inference import wald_ci
     >>> [round(limit, 4) for limit in wald_ci(1.0, 0.5, df=10)]
     [-0.1141, 2.1141]
     """
+    # A nan margin (a nan estimate's remaining score) propagates to a nan interval.
+    if margin < 0:
+        raise ValueError(f"margin must be non-negative; got {margin!r}")
     critical = reference_quantile(alpha, df)
     if not np.isfinite(std_error) or std_error < 0:
         return (float("nan"), float("nan"))
@@ -675,7 +683,15 @@ def wald_statistic(
     pvalue : float
         ``2 * Phi(-d)``, or ``2 * F_t(-d; df)``, with
         ``d = max(0, |statistic| - margin / std_error)``; ``nan`` when the statistic is ``nan``.
+
+    Raises
+    ------
+    ValueError
+        If ``margin`` is negative.
     """
+    # A nan margin (a nan estimate's remaining score) propagates to a nan interval.
+    if margin < 0:
+        raise ValueError(f"margin must be non-negative; got {margin!r}")
     normal = _normal_reference(df)
     if not np.isfinite(std_error) or std_error <= 0:
         return float("nan"), float("nan")
@@ -800,6 +816,13 @@ def delta_method(
         ``(n,)`` influence curve of that value, carrying the correlation between
         the inputs.
 
+    Raises
+    ------
+    ValueError
+        If the influence curves differ in length, their count differs from the estimates',
+        or ``function`` does not return one number, or returns a non-finite one at finite
+        estimates.
+
     Examples
     --------
     A ratio of two estimands, with the correlation between their influence curves
@@ -817,7 +840,11 @@ def delta_method(
     (4,)
     """
     psi = np.asarray(estimates, dtype=float)
-    curves = np.column_stack([np.asarray(ic, dtype=float).reshape(-1) for ic in influence_curves])
+    columns = [np.asarray(ic, dtype=float).reshape(-1) for ic in influence_curves]
+    lengths = sorted({column.shape[0] for column in columns})
+    if len(lengths) > 1:
+        raise ValueError(f"the influence curves must share one length; got lengths {lengths}")
+    curves = np.column_stack(columns)
     if curves.shape[1] != psi.shape[0]:
         raise ValueError(f"got {psi.shape[0]} estimate(s) but {curves.shape[1]} influence curve(s)")
 
@@ -831,7 +858,10 @@ def delta_method(
             forward, backward = psi.copy(), psi.copy()
             forward[j] += h
             backward[j] -= h
-            grad[j] = (float(function(forward)) - float(function(backward))) / (2.0 * h)
+            # The value check above admits a shape-(1,) return, which float() refuses.
+            upper = np.asarray(function(forward), dtype=float).reshape(-1)[0]
+            lower = np.asarray(function(backward), dtype=float).reshape(-1)[0]
+            grad[j] = (float(upper) - float(lower)) / (2.0 * h)
     if grad.shape[0] != psi.shape[0]:
         raise ValueError(f"gradient has length {grad.shape[0]}, expected {psi.shape[0]}")
     return value, np.asarray(curves @ grad, dtype=float)

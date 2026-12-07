@@ -1803,13 +1803,15 @@ def test_a_derived_result_starts_with_an_empty_cache_it_owns():
     sensitivity analysis reads.
     """
     result = _fit(_study(), ATE())
-    before = result.validate()
+    result.validate()
     assert result.assessment_cache
 
     clone = replace(result, fitted_method="drtmle", solved_corrections=True)
     assert clone.assessment_cache is not result.assessment_cache
     assert clone.assessment_cache == {}
-    assert clone.validate() is not before
+    # The clone computes its own answer into its own cache, not the source's.
+    clone.validate()
+    assert any(key.startswith("validate") for key in clone.assessment_cache)
 
     # Writing through the derived result does not reach the original.
     keys = set(result.assessment_cache)
