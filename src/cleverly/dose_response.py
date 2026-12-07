@@ -172,7 +172,7 @@ def density_breaks(edges: FloatArray) -> FloatArray:
     """The break points a binned density needs in a quadrature rule: its edges and bin centres.
 
     The package's binned density is log-linear between a bin edge and a bin centre
-    (:mod:`cleverly.nuisance.density`), so a rule with a break at each of them integrates a
+    (:mod:`cleverly.learners.density`), so a rule with a break at each of them integrates a
     smooth function of the density on every piece.
 
     Parameters

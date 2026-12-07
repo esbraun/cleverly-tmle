@@ -387,6 +387,7 @@ from ..targets.population_intervention import (
 )
 from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
 from ..utils.frames import as_frame, is_dataframe
+from ..utils.memory import check_max_memory_bytes
 from ..utils.parallel import map_parallel
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
@@ -1394,6 +1395,12 @@ class TMLE:
         ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
         result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         ``False`` (default) keeps none. Keeping changes no reported number.
+    max_memory_bytes:
+        The memory, in bytes, a continuous-dose MSM's quadrature arms may need
+        (:func:`~cleverly.msm.continuous_msm_memory`).  ``None`` (default) is the memory
+        available now.  A fit predicted above it is refused before any learner, and
+        :meth:`planned_fits` refuses it too.  Any other fit refuses a value, since it runs
+        no memory guard.
 
     Notes
     -----
@@ -1642,6 +1649,7 @@ class TMLE:
         phase_one_learner: Learner | None = None,
         sampling_bounds: float | None = None,
         keep_learners: bool = False,
+        max_memory_bytes: int | None = None,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
             raise MethodConfigurationError(
@@ -1739,6 +1747,7 @@ class TMLE:
         self.random_state = random_state
         self.n_jobs = n_jobs
         self.keep_learners = check_keep_learners(keep_learners)
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
         self._validate_settings()
@@ -5074,8 +5083,18 @@ class TMLE:
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
         check_stratified_targets(data, incremental=bool(self.incremental), msm=self.msm)
-        if self.msm is not None and self.msm.doses and data.is_continuous_treatment:
-            refuse_continuous_msm_memory(self.msm, data, self.density_bins)
+        continuous_msm = self.msm is not None and self.msm.doses and data.is_continuous_treatment
+        if self.max_memory_bytes is not None and not continuous_msm:
+            from ..methods import memory_budget_refusal
+
+            raise MethodConfigurationError.from_refusal(
+                memory_budget_refusal("A point-treatment fit without a continuous-dose MSM")
+            )
+        if continuous_msm:
+            assert self.msm is not None
+            refuse_continuous_msm_memory(
+                self.msm, data, self.density_bins, budget=self.max_memory_bytes
+            )
         conditions: list[Refusal] = []
         estimands = self._resolve_natural_course_contract(data, conditions)
         self._resolve_arm_indexed_missing_contract(data, estimands, conditions)

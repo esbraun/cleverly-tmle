@@ -1106,8 +1106,12 @@ def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSM
     from .dose_response import density_breaks
     from .learners.density import bin_edges, default_density_bins
 
-    n_bins = default_density_bins(data.n) if density_bins is None else int(density_bins)
-    edges = bin_edges(np.asarray(data.treatment, dtype=float), n_bins, name=data.treatment_name)
+    doses = np.asarray(data.treatment, dtype=float)
+    if data.two_phase is not None:
+        # The density reads its edges from the phase-two rows it trains on.
+        doses = doses[np.asarray(data.weights > 0.0)]
+    n_bins = default_density_bins(doses.size) if density_bins is None else int(density_bins)
+    edges = bin_edges(doses, n_bins, name=data.treatment_name)
     breaks = np.concatenate([np.asarray(msm.doses, dtype=float), density_breaks(edges)])
     return MSMRule.build(msm.doses[0], msm.doses[-1], breaks, msm.nodes_per_piece)
 
@@ -1604,7 +1608,9 @@ def continuous_msm_memory(n: int, n_arms: int, n_terms: int, n_strata: int) -> i
     return int(n * n_arms * 8 * per_cell)
 
 
-def refuse_continuous_msm_memory(msm: MSM, data: CausalData, density_bins: int | None) -> None:
+def refuse_continuous_msm_memory(
+    msm: MSM, data: CausalData, density_bins: int | None, *, budget: int | None = None
+) -> None:
     """Refuse, before any learner, a continuous MSM whose quadrature arms would not fit in memory.
 
     Parameters
@@ -1615,11 +1621,13 @@ def refuse_continuous_msm_memory(msm: MSM, data: CausalData, density_bins: int |
         The data of the fit.
     density_bins : int or None
         The fit's ``density_bins``.
+    budget : int or None
+        The fit's ``max_memory_bytes``; ``None`` is the memory available now.
 
     Raises
     ------
     MethodConfigurationError
-        When :func:`continuous_msm_memory` exceeds the memory available now.
+        When :func:`continuous_msm_memory` exceeds the budget.
     """
     from .utils.memory import available_memory
 
@@ -1627,18 +1635,21 @@ def refuse_continuous_msm_memory(msm: MSM, data: CausalData, density_bins: int |
     arms = int(rule.nodes.size + rule.fine_nodes.size)
     strata = data.n_strata if data.has_strata else 1
     predicted = continuous_msm_memory(data.n, arms, len(msm.terms), strata)
-    budget = available_memory()
+    source = "set by max_memory_bytes" if budget is not None else "available now"
+    if budget is None:
+        budget = available_memory()
     if budget is None or predicted <= budget:
         return
     raise MethodConfigurationError(
         f"the continuous MSM integrates over {arms:,} quadrature doses ({rule.nodes.size:,} "
         f"and their doubled rule's {rule.fine_nodes.size:,}), and holding its arrays at "
         f"{data.n:,} rows would need about {predicted / 1024.0**3:,.1f} GiB, above the "
-        f"{budget / 1024.0**3:,.1f} GiB available now. The prediction may exceed the true peak "
+        f"{budget / 1024.0**3:,.1f} GiB {source}. The prediction may exceed the true peak "
         "by up to a factor of 1.15.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=(
             "Lower nodes_per_piece on the MSM (two is the least), declare fewer density_bins "
+            "or a larger max_memory_bytes where the machine has the memory "
             "(each bin adds two quadrature pieces), or narrow the doses= range. A tiled "
             "evaluation that removes this limit is planned (X158-F2 part B)."
         ),

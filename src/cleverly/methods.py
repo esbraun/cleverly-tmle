@@ -1085,10 +1085,11 @@ class Runtime:
         Maximum parallel jobs requested by the fit.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR or IPSI
-        fit and the continuous-time TMLE run before any learner. ``None`` reads the memory
-        available when the fit starts. The budget sets how a fit runs, never what it returns;
-        see :class:`~cleverly.longitudinal.LTMLE` and
-        :class:`~cleverly.survival.ContinuousSurvivalTMLE`. Every other fit runs no memory
+        fit, the continuous-time TMLE and a continuous-dose MSM run before any learner.
+        ``None`` reads the memory available when the fit starts. The budget sets how a fit
+        runs, never what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
+        :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.MSM`. Every
+        other fit runs no memory
         guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
@@ -1442,8 +1443,9 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     """
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
-        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR and IPSI fits and "
-        f"of the continuous-time TMLE. {estimator} {verb} no memory guard, so the setting would "
+        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR and IPSI fits, "
+        "of the continuous-time TMLE and of a continuous-dose MSM (TMLE(msm=...) with doses=). "
+        f"{estimator} {verb} no memory guard, so the setting would "
         "change nothing. The max_memory_bytes= keyword of targeting_curve() is a separate "
         "budget for the curve.",
         alternative="Remove it.",
@@ -1867,10 +1869,6 @@ class TMLEMethod:
             raise MethodConfigurationError.from_refusal(_POINT_VARIANCE)
         if inference.bootstrap_interval != "percentile":
             raise MethodConfigurationError.from_refusal(_POINT_BOOTSTRAP_INTERVAL)
-        if runtime.max_memory_bytes is not None:
-            raise MethodConfigurationError.from_refusal(
-                memory_budget_refusal("A point-treatment fit")
-            )
         if models.survival_model not in (None, "iterated_mean") or targeting.isotonic:
             raise MethodConfigurationError(
                 "survival_model= and isotonic= apply to a survival curve over time nodes, and "
@@ -1885,6 +1883,8 @@ class TMLEMethod:
                 "sampling_learner": models.sampling_learner,
                 "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
+                # The continuous-dose MSM's guard reads it; TMLE refuses it on any other fit.
+                "max_memory_bytes": runtime.max_memory_bytes,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
                 "min_retain": models.min_retain,
@@ -2063,6 +2063,22 @@ class EPMethod(TMLEMethod):
                     "nuisances from one split, and fits no fold-level update.",
                 )
             )
+
+    def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
+        """The point translation's keywords, refusing a memory budget the EP learner never reads.
+
+        Parameters
+        ----------
+        longitudinal : bool
+            Passed through to :meth:`TMLEMethod.estimator_kwargs`.
+
+        Returns
+        -------
+        dict
+            The keywords.
+        """
+        _refuse_unguarded_memory(self, "The EP learner")
+        return super().estimator_kwargs(longitudinal=longitudinal)
 
     def with_overrides(self, **overrides: Any) -> EPMethod:
         """Return a copy with flat shortcuts normalized by concern.
