@@ -27,7 +27,7 @@ without a fit.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal
 
@@ -313,10 +313,12 @@ def _chunk_rows(n: int, width: int) -> int:
 def _checked_clip(lay: BalanceLayout) -> None:
     clipped = lay.clipped
     if not (np.all(np.isfinite(clipped)) and np.all(clipped > 0.0)):
+        bad = ~(np.isfinite(clipped) & (clipped > 0.0))
+        row, arm = (int(i) for i in np.argwhere(bad)[0])
         raise ValueError(
             "the bounded treatment probabilities the balance weights divide by must be finite "
-            "and positive; a lower bound of zero, or an unbounded score with a zero, leaves a "
-            "unit with no finite weight"
+            f"and positive; arm {arm} of row {row} is {clipped[row, arm]!r}, so the lower "
+            "bound is zero or the score is unbounded there, and that unit has no finite weight"
         )
 
 
@@ -325,10 +327,12 @@ def _fill_block(
     cols: _Columns,
     arm: int,
     rows: slice,
-    weights: dict[tuple[int, int | None], FloatArray],
     out: FloatArray,
 ) -> None:
-    """Arm ``arm``'s block of ``M`` on ``rows``, written into ``out`` (``(c, W_a)``)."""
+    """Arm ``arm``'s block of ``M`` on ``rows``, written into ``out`` (``(c, W_a)``).
+
+    The weights are computed on the chunk alone, so no full-length array is held.
+    """
     m = int(lay.matrix.shape[1])
     x = lay.matrix[rows]
     base = lay.base[rows]
@@ -341,7 +345,7 @@ def _fill_block(
     for pair, start in cols.weight.items():
         if pair[0] != arm:
             continue
-        omega = weights[pair][rows]
+        omega = _arm_weight(lay, arm, pair[1], rows)
         np.multiply(omega[:, None], x, out=out[:, start : start + m])
         out[:, start + m] = omega
 
@@ -355,7 +359,6 @@ def _arm_sums(lay: BalanceLayout, cols: _Columns, treatment: IntArray) -> dict[i
     """
     draws, n = treatment.shape
     chunk = _chunk_rows(n, cols.total)
-    weights = {pair: _arm_weight(lay, *pair) for pair in cols.weight}
     sums = {arm: np.zeros((draws, width)) for arm, width in cols.width.items()}
     products = {arm: np.empty((draws, width)) for arm, width in cols.width.items()}
     blocks = {arm: np.empty((chunk, width)) for arm, width in cols.width.items()}
@@ -368,7 +371,7 @@ def _arm_sums(lay: BalanceLayout, cols: _Columns, treatment: IntArray) -> dict[i
         labels = treatment[:, rows]
         for arm in cols.width:
             block = blocks[arm][:size]
-            _fill_block(lay, cols, arm, rows, weights, block)
+            _fill_block(lay, cols, arm, rows, block)
             np.equal(labels, arm, out=hit[:, :size])
             np.copyto(indicator[:, :size], hit[:, :size])
             np.matmul(indicator[:, :size], block, out=products[arm])
@@ -486,7 +489,7 @@ def draw_price(lay: BalanceLayout) -> int:
         Picoseconds.
     """
     n, width = lay.n, gemm_columns(lay)
-    batch = batch_size(n, width, lay.arms)
+    batch = batch_size(n, lay.arms, [(n, width)])
     per_unit = _PRICE_DRAW + _PRICE_ARM * lay.arms + _PRICE_COLUMN * width
     return n * per_unit + -(-(_PRICE_BUILD * n * width) // batch)
 
@@ -542,24 +545,25 @@ def _uniform_draws(n: int) -> int:
     return max(1, _MEMORY_BUDGET // (8 * 9 * max(n, 1)))
 
 
-def batch_size(n: int, width: int, arms: int, extra: int = 0) -> int:
+def batch_size(n: int, arms: int, layers: Sequence[tuple[int, int]], extra: int = 0) -> int:
     """Draws per batch within :data:`_MEMORY_BUDGET`.
 
-    The largest ``b`` with ``t b n + 9 s n + 9 b c + 8 c W + 16 b W + b e <= budget``: the
-    drawn treatments and one comparison (``t`` bytes per element, 2 with ``int8`` codes and 3
-    with ``int16`` at 127 arms or more), ``s`` uniform vectors and their comparison
-    (:func:`_uniform_draws`), the ``(b, c)`` indicator and mask of a chunk of ``c`` rows,
-    that chunk of ``M``, the product and its accumulator, and ``e`` bytes per draw a caller
-    holds beside them.
+    The largest ``b`` with ``t b n + 9 s n + max_l (9 b c_l + 8 c_l W_l + 16 b W_l) + b e <=
+    budget``: the drawn treatments (``t`` is the code's bytes plus one byte of headroom: 2 with
+    ``int8`` codes, 3 with ``int16`` at 127 arms or more), ``s`` uniform vectors and their
+    comparison (:func:`_uniform_draws`), and, for the widest layer, the ``(b, c_l)`` indicator
+    and mask of a chunk of ``c_l`` rows (:func:`_chunk_rows`), that chunk of ``M``, the product
+    and its accumulator, and ``e`` bytes per draw a caller holds beside them. Layers are summed
+    one at a time, so the largest one counts.
 
     Parameters
     ----------
     n : int
-        The rows of the data.
-    width : int
-        ``W``, the GEMM columns (the largest over the layers that share the batch).
+        The rows the treatments are drawn for.
     arms : int
         The arms, which set the treatment code's width.
+    layers : sequence of (int, int)
+        Each layer's rows and GEMM columns ``W`` (:func:`gemm_columns`); a point call has one.
     extra : int
         Bytes per draw the caller holds besides (a longitudinal layer's copy of its labels).
 
@@ -570,9 +574,9 @@ def batch_size(n: int, width: int, arms: int, extra: int = 0) -> int:
     """
     n = max(n, 1)
     code = 2 if arms < 127 else 3
-    chunk = _chunk_rows(n, width)
-    fixed = 9 * _uniform_draws(n) * n + 8 * chunk * width
-    per_draw = code * n + 9 * chunk + 16 * width + extra
+    chunks = [(_chunk_rows(max(rows, 1), width), width) for rows, width in layers]
+    fixed = 9 * _uniform_draws(n) * n + max(8 * c * w for c, w in chunks)
+    per_draw = code * n + max(9 * c + 16 * w for c, w in chunks) + extra
     return max(1, (_MEMORY_BUDGET - fixed) // per_draw)
 
 
@@ -600,8 +604,9 @@ def _smd_null_draws(lay: BalanceLayout, draws: int, rng: np.random.Generator) ->
 
     The treatments are drawn from the unclipped score; the weights, the Hajek means and the
     spread are recomputed from the clipped score in every draw. Draws run in batches sized
-    by :func:`batch_size`, so memory stays within :data:`_MEMORY_BUDGET` at any ``n``; the
-    stream does not depend on the batch size.
+    by :func:`batch_size`, so memory stays within :data:`_MEMORY_BUDGET` wherever one draw
+    fits in it (the layout itself, held by the caller, is not counted); the stream does not
+    depend on the batch size.
 
     Parameters
     ----------
@@ -619,7 +624,7 @@ def _smd_null_draws(lay: BalanceLayout, draws: int, rng: np.random.Generator) ->
     """
     cumulative = np.cumsum(lay.score, axis=1)
     out = np.empty((draws, lay.rows))
-    size = batch_size(lay.n, gemm_columns(lay), lay.arms)
+    size = batch_size(lay.n, lay.arms, [(lay.n, gemm_columns(lay))])
     for start in range(0, draws, size):
         stop = min(draws, start + size)
         treatment = _drawn_treatments(cumulative, stop - start, rng)
@@ -802,14 +807,17 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
     )
 
 
-def _arm_weight(lay: BalanceLayout, arm: int, focal: int | None) -> FloatArray:
-    """``omega_i(a)``: the clipped weight each row would have at ``arm``."""
+def _arm_weight(
+    lay: BalanceLayout, arm: int, focal: int | None, rows: slice = slice(None)
+) -> FloatArray:
+    """``omega_i(a)``: the clipped weight each row would have at ``arm``, on ``rows``."""
+    base, clipped = lay.base[rows], lay.clipped[rows]
     with np.errstate(divide="ignore", invalid="ignore"):
         if focal is None:
-            return lay.base / lay.clipped[:, arm]
+            return base / clipped[:, arm]
         if arm == focal:
-            return lay.base.copy()
-        return lay.base * lay.clipped[:, focal] / lay.clipped[:, arm]
+            return base.copy()
+        return base * clipped[:, focal] / clipped[:, arm]
 
 
 def _influence_at(

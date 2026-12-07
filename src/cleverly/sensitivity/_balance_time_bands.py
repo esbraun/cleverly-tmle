@@ -531,12 +531,12 @@ def stratum_null_draws(stratum: _Stratum, draws: int, rng: np.random.Generator) 
     """
     cumulative = np.cumsum(stratum.law, axis=1)
     outputs = [np.empty((draws, layer.lay.rows)) for layer in stratum.layers]
-    # One batch serves every layer, so it is sized by the widest layer, with each layer's copy
-    # of its labels held beside the stratum's.
+    # One batch serves every layer, and the layers run one at a time, so the batch is sized by
+    # the largest layer's chunk, with each layer's copy of its labels held beside the stratum's.
     size = batch_size(
         stratum.law.shape[0],
-        max(gemm_columns(layer.lay) for layer in stratum.layers),
         stratum.law.shape[1],
+        [(layer.lay.n, gemm_columns(layer.lay)) for layer in stratum.layers],
         extra=max(layer.lay.n for layer in stratum.layers),
     )
     for start in range(0, draws, size):

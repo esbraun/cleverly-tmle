@@ -205,6 +205,23 @@ def test_declared_functions_and_many_columns_match_exact_sums() -> None:
     assert _close(bb.smd(lay, treatment), _exact_smd(lay, treatment), 1e-12)
 
 
+def test_categorical_levels_match_exact_sums() -> None:
+    """Indicator columns of a three-level factor and an integer code, as a categorical
+    covariate's design columns are: sums of repeated small values, with rare levels."""
+    rng = np.random.default_rng(11)
+    levels = rng.choice(3, size=400, p=[0.6, 0.3, 0.1])
+    matrix = np.column_stack(
+        [(levels == 1).astype(float), (levels == 2).astype(float), rng.integers(0, 5, 400)]
+    )
+    base = _law(400, 3, "ate", seed=11)
+    for estimand in ("ate", "att", "atc"):
+        lay = bb.layout(base.score, base.clipped, base.base, matrix, _contrasts(3, estimand))
+        treatment = _draws(lay, 6, seed=6)
+        exact = _exact_smd(lay, treatment)
+        assert np.isfinite(exact).any()
+        assert _close(bb.smd(lay, treatment), exact, 1e-12)
+
+
 def test_the_bands_replay_with_identical_tail_counts() -> None:
     """On continuous covariates at moderate ``n`` the previous and the new pass give the same
     tail counts and bands for five seeds."""
@@ -251,10 +268,12 @@ def test_swapped_tilt_ratio_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     lay = _law(300, 3, "att", seed=2)
     weight = bb._arm_weight
 
-    def swapped(lay: bb.BalanceLayout, arm: int, focal: int | None) -> np.ndarray:
+    def swapped(
+        lay: bb.BalanceLayout, arm: int, focal: int | None, rows: slice = slice(None)
+    ) -> np.ndarray:
         if focal is None or arm == focal:
-            return weight(lay, arm, focal)
-        return lay.base * lay.clipped[:, arm] / lay.clipped[:, focal]
+            return weight(lay, arm, focal, rows)
+        return lay.base[rows] * lay.clipped[rows, arm] / lay.clipped[rows, focal]
 
     reference = _exact_smd(lay, _draws(lay, 6, 3))
     monkeypatch.setattr(bb, "_arm_weight", swapped)
@@ -268,8 +287,8 @@ def test_base_in_place_of_its_square_fails_on_a_weighted_law(
     assert not _fails_e1(lay)
     fill = bb._fill_block
 
-    def mutated(lay: bb.BalanceLayout, cols: Any, arm: int, rows: slice, weights: Any, out: Any):
-        fill(lay, cols, arm, rows, weights, out)
+    def mutated(lay: bb.BalanceLayout, cols: Any, arm: int, rows: slice, out: Any) -> None:
+        fill(lay, cols, arm, rows, out)
         offset = cols.spread.get(arm)
         if offset is not None:
             m = lay.matrix.shape[1]
@@ -280,6 +299,8 @@ def test_base_in_place_of_its_square_fails_on_a_weighted_law(
 
 
 def test_a_rest_of_every_other_arm_fails_on_three_arms() -> None:
+    """Mutation (c) is made on the layout, not the pass: the rest widened to every other arm
+    must move the SMD away from the exact sums of the declared rest."""
     lay = _law(300, 3, "att", seed=6)
     treatment = _draws(lay, 6, 3)
     exact = _exact_smd(lay, treatment)
@@ -303,10 +324,12 @@ def test_the_unclipped_score_in_the_ate_weight_fails_on_a_binding_bound(
     assert not np.array_equal(lay.score, lay.clipped)
     weight = bb._arm_weight
 
-    def unclipped(lay: bb.BalanceLayout, arm: int, focal: int | None) -> np.ndarray:
+    def unclipped(
+        lay: bb.BalanceLayout, arm: int, focal: int | None, rows: slice = slice(None)
+    ) -> np.ndarray:
         if focal is None:
-            return lay.base / lay.score[:, arm]
-        return weight(lay, arm, focal)
+            return lay.base[rows] / lay.score[rows, arm]
+        return weight(lay, arm, focal, rows)
 
     reference = _exact_smd(lay, _draws(lay, 6, 3))
     monkeypatch.setattr(bb, "_arm_weight", unclipped)
@@ -324,9 +347,8 @@ def test_arm_zero_as_total_minus_arm_one_loses_the_empty_arm(
     def shortcut(lay: bb.BalanceLayout, cols: Any, treatment: np.ndarray) -> dict[int, Any]:
         out = sums(lay, cols, treatment)
         if 0 in cols.width:
-            weights = {pair: bb._arm_weight(lay, *pair) for pair in cols.weight}
             block = np.empty((lay.n, cols.width[0]))
-            bb._fill_block(lay, cols, 0, slice(0, lay.n), weights, block)
+            bb._fill_block(lay, cols, 0, slice(0, lay.n), block)
             ones = (treatment == 1).astype(float)
             out[0] = block.sum(axis=0) - ones @ block
         return out
@@ -367,7 +389,7 @@ def test_the_gemm_width_of_each_estimand(arms: int, columns: int) -> None:
 def test_the_price_is_its_formula() -> None:
     lay = _law(5000, 3, "att", columns=4)
     width = bb.gemm_columns(lay)
-    batch = bb.batch_size(lay.n, width, lay.arms)
+    batch = bb.batch_size(lay.n, lay.arms, [(lay.n, width)])
     per_unit = bb._PRICE_DRAW + bb._PRICE_ARM * 3 + bb._PRICE_COLUMN * width
     build = -(-(bb._PRICE_BUILD * lay.n * width) // batch)
     assert bb.draw_price(lay) == lay.n * per_unit + build
@@ -401,7 +423,7 @@ def test_the_draws_stay_within_the_memory_budget(arms: int, estimand: str, n: in
     """At 200,000 rows binary, and five-arm ATE where ``M`` is widest, the draws keep their
     peak traced allocation within 256 MB plus a margin."""
     lay = _law(n, arms, estimand, seed=1)
-    draws = 2 * bb.batch_size(lay.n, bb.gemm_columns(lay), lay.arms) + 1
+    draws = 2 * bb.batch_size(lay.n, lay.arms, [(lay.n, bb.gemm_columns(lay))]) + 1
     tracemalloc.start()
     try:
         tracemalloc.reset_peak()
@@ -410,3 +432,31 @@ def test_the_draws_stay_within_the_memory_budget(arms: int, estimand: str, n: in
     finally:
         tracemalloc.stop()
     assert peak < 2**28 + 64 * 2**20, peak / 2**20
+
+
+def test_one_full_batch_at_five_arms_and_millions_of_rows_stays_within_the_budget() -> None:
+    """Five-arm ATE at 3,000,000 rows, one full batch: the weights of each pair are built per
+    row chunk, so the peak stays under the budget (full-length weights held 345 MiB here)."""
+    lay = _law(3_000_000, 5, "ate", seed=1)
+    draws = bb.batch_size(lay.n, lay.arms, [(lay.n, bb.gemm_columns(lay))])
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        bb._smd_null_draws(lay, draws, bb.balance_stream(0))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 2**28 + 16 * 2**20, peak / 2**20
+
+
+def test_a_longitudinal_stratum_sizes_its_batch_by_each_layers_own_chunk() -> None:
+    """Each layer is summed in its own chunks, so the batch must fit the largest chunk of any
+    layer: a narrow layer's longer chunk counts as much as a wide layer's block of ``M``."""
+    wide, narrow = (40_000, 300), (40_000, 9)
+    both = bb.batch_size(40_000, 3, [wide, narrow])
+    assert both <= min(bb.batch_size(40_000, 3, [wide]), bb.batch_size(40_000, 3, [narrow]))
+    chunks = [(bb._chunk_rows(rows, width), width) for rows, width in (wide, narrow)]
+    fixed = 9 * bb._uniform_draws(40_000) * 40_000 + max(8 * c * w for c, w in chunks)
+    per_draw = 2 * 40_000 + max(9 * c + 16 * w for c, w in chunks)
+    assert both == (bb._MEMORY_BUDGET - fixed) // per_draw
+    assert bb.batch_size(40_000, 3, [wide, narrow], extra=40_000) < both
