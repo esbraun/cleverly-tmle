@@ -268,12 +268,22 @@ def test_the_switch_search_is_the_declared_method() -> None:
 
 @pytest.mark.parametrize("law", sorted(switch.BROKEN_RUN))
 def test_each_switch_size_is_the_first_to_reach_the_target(law: str) -> None:
-    """From the stated size up in steps of 0.1, every limit fit converged, and the declared size
+    """From the stated size up in steps of 0.1, every limit fit converged, and the search's size
     is the first whose median ``lambda`` of the broken run reaches 20 (power at least 0.90 at
-    its degrees of freedom)."""
+    its degrees of freedom). The declared size is the search's, or above it by the pilot's switch
+    rule: each smaller size read below the floor on 400 windowed fits in an earlier round."""
     search = _artifact()["laws"][law]
     assert not search["capped"]
-    assert search["chosen"] == pytest.approx(laws.SWITCH[law])
+    declared = laws.SWITCH[law]
+    assert declared >= search["chosen"] - 1e-9
+    if declared > search["chosen"] + 1e-9:
+        summary = json.loads(pilot.SWITCH_SUMMARY.read_text(encoding="utf-8"))
+        earlier = [r["groups"][f"win-{law}"] for r in summary["earlier_rounds"]]
+        sizes = sorted(g["switch"] for g in earlier)
+        steps_up = round((declared - search["chosen"]) / switch.STEP)
+        assert sizes == pytest.approx([search["chosen"] + switch.STEP * k for k in range(steps_up)])
+        m = str(study.MERGE_EVENTS)
+        assert all(g["m"][m][switch.BROKEN_RUN[law]]["rate"] < pilot.SWITCH_FLOOR for g in earlier)
     steps = search["steps"]
     assert steps[0]["size"] == pytest.approx(laws.STATED_SWITCH[law])
     for previous, step in itertools.pairwise(steps):

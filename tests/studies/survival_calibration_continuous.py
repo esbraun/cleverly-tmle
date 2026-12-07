@@ -115,7 +115,8 @@ commit: each knot now halves its proportional base law's occurrences before ``t8
 (:mod:`tests.studies._survival_calibration_laws`), the noncentrality search reruns on windowed
 limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2), and P0's ``switch`` part confirms each size on
 400 windowed fits under the pilot's switch rule (a law below 0.85 steps up by 0.1), all before
-the declared run: NPH read 0.77 and NPHc 0.81 there, so they stepped to 0.8 and 1.2. The switch
+the declared run: NPH read 0.77 and NPHc 0.81 there, so they stepped to 0.8 and 1.2, where both
+read 0.94 (CW 0.87, CWc 0.87). The switch
 laws' target times and shares follow from the new laws. Cells, counts, gates, seeds and streams do not move. The oracle cells O1 to O3 read no fit and their
 laws did not change, so their per-key records must reproduce the registered run's exactly (a
 difference is a defect suspect, diagnosed before anything registers); F1 to F3, D1 to D6, M1 and
@@ -308,9 +309,7 @@ WILSON_Z: Final[float] = float(stats.norm.ppf(0.975))
 #: ``regenerate.py`` refuses a declared run while it is set. Empty: P0 fixed ``m``, the
 #: reference and the role of F3 and O3, and Eric chose to proceed on the pooled oracle
 #: evidence (plan Q6, 2026-12-02).
-DECLARATION_PENDING: Final[str] = (
-    "P0's switch part confirms the switch sizes on the windowed fits (second rerun declaration)"
-)
+DECLARATION_PENDING: Final[str] = ""
 
 #: The independent oracle readings of ``C`` at ``m = 10`` under the chi-square reference, 20,000
 #: draws each, ``(survival, censoring)`` rejection rates: the abandoned seed root, P0's draws
