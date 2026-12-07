@@ -499,6 +499,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "support_key",
         "support_label",
         "support_review_fixes",
+        "truncation_label",
     }
 )
 
