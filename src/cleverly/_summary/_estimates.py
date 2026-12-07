@@ -126,6 +126,14 @@ def plain_support_reason(reason: str) -> str:
         if options is not None:
             # Keep the differing settings by name, so the reader can find the keyword to change.
             return f"{vocabulary.SUPPORT_AXES['options']} ({options[1]})"
+        missing = re.fullmatch(r"missing \(([^)]*)\)", axis)
+        if missing is not None:
+            structures = [
+                vocabulary.SUPPORT_MISSING.get(name.strip(), name.strip())
+                for name in missing[1].split(" and ")
+                if name.strip()
+            ]
+            return " and ".join(structures) or vocabulary.SUPPORT_AXES["missing"]
         named = re.fullmatch(r"qualifiers \(([^)]*)\)", axis)
         if named is None:
             return vocabulary.SUPPORT_AXES.get(axis, axis)

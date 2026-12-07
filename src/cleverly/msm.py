@@ -993,6 +993,10 @@ class MSMSet:
         object stays arrays-and-scalars: it is what a saved fit writes and what
         :meth:`cleverly.TMLE.retarget` reads, and a callable in either place would make a
         loaded result a different thing from a fresh one.
+    linear:
+        Whether the design is the one :meth:`MSM.linear` builds, by
+        :func:`reads_numeric_levels`.  Only there is the term named ``a`` the treatment, so
+        only there do ``a`` and its ``a:*`` interactions have a null of zero.
     """
 
     terms: tuple[str, ...]
@@ -1005,6 +1009,7 @@ class MSMSet:
     observed_design: FloatArray | None = None
     observed_weights: FloatArray | None = None
     dose_values: tuple[float, ...] = ()
+    linear: bool = False
 
     def __post_init__(self) -> None:
         link_for(str(self.link))
@@ -1125,6 +1130,7 @@ class MSMSet:
                 observed_design=_arm_design(msm, data.treatment, frame, data.n),
                 observed_weights=observed_weights,
                 dose_values=msm.doses,
+                linear=reads_numeric_levels(msm),
             )
         designs: list[FloatArray] = []
         weights: list[FloatArray] = []
@@ -1138,6 +1144,7 @@ class MSMSet:
             np.column_stack(weights),
             tuple(float(code) for code in data.arm_codes),
             msm.link,
+            linear=reads_numeric_levels(msm),
         )
 
     # ------------------------------------------------------------------ access

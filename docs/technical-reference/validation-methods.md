@@ -909,7 +909,8 @@ approximately, and the reported influence curve is then not mean zero.
 influence curves and compares it against a tolerance scaled to the score's own units
 ([`validation/score.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/score.py)).
 A point-treatment fit compares the score in the outcome's units against
-`tolerance * se / sqrt(n)`. A longitudinal fit bounds each node's relative score.
+`tolerance * se / sqrt(n)`. The fluctuation solves its equation on the outcome rescaled to [0, 1],
+so each fluctuation, mechanism and reduced row multiplies that score by the outcome's span first. A longitudinal fit bounds each node's relative score.
 
 **What it does not tell you.** `score_check` is necessary and not sufficient. A clever covariate
 that is wrong in the same way in both the targeting step and the reported curve solves its own
@@ -1120,14 +1121,16 @@ reports a bare `ate` settles the `"ate"` default. A multi-arm fit reports `ate[h
 | `elements` | sensitivity | `"ate"` |
 | `benchmark` | sensitivity | `"ate"` |
 | `contour` | sensitivity | `"ate"` |
-| `tipping_gamma` | sensitivity | `"ate"` |
 | `refute` | diagnostics | `"ate"` |
+| `tipping_gamma` | sensitivity | `None`, resolved by the same `"ate"` rule |
 | `evalue` | sensitivity | `None` |
 | `marginal_bounds` | sensitivity | `None`, the fit's reported parameter |
 
 The library reads that default from the routed signature. `benchmark` takes `covariates` first and
 `estimand` by keyword, and the keyword default is as ambiguous as a positional one. `evalue`
 selects its own contrast from a `None` default, and defers when two contrasts qualify.
+`tipping_gamma` defaults to `None` and resolves it inside the call by the rule above: a reported
+`ate`, else the one parameter the tilt re-mixes. It raises on several, and its row defers on them.
 `marginal_bounds` reads the [default parameter](#marginal-sensitivity-model-bounds) rule of its
 own section. It can bound an arm parameter the fit did not report, so a fit that reports none it
 can take defers rather than reads `unavailable`.
@@ -1785,8 +1788,8 @@ and 0.1 and above half the gain of `W2`, which moves $g$
 (`test_an_unrelated_covariate_reads_a_positive_uniform_gain`). Read a small uniform gain against
 that floor.
 
-A stratum value refuses a covariate of its strata, on the learned-rule value and on the value of
-the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
+A stratum value refuses a covariate of its strata, on every fit: an arm contrast such as `ate[S=1]`,
+the learned-rule value and the value of the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
 stratum's value, and the short model would pool its regressions across the strata. The call and
 the row read the request's `estimand`, and the marginal value benchmarks the covariate.
 
@@ -1954,7 +1957,7 @@ before every refusal.
 | 3 | a `nu2_estimator` outside the three accepted values | `ValueError` |
 | 4 | a fit that the table above refuses | `CapabilityError` with that table's sentence |
 | 5 | an estimand that the bound does not cover, or that the fit did not report | `CapabilityError` from `resolve_parameter` |
-| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads or, on a stratum value, a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
+| 6 | every covariate of the fit, on a learned-rule fit a covariate that a rule reads, or on a stratum value a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | 7 | `nu_regressor=` on an estimand other than the value of the optimal rule or its contrast | `ValueError` |
 
 Name an encoded categorical covariate by its column. The refit then drops the whole block of
@@ -2402,7 +2405,14 @@ point rule runs.
 Every binary calibration uses the unpenalized fit, numeric covariates included, so one report
 reads one fit. Complete or quasi-complete separation leaves no maximum-likelihood fit (Albert and
 Anderson 1984). The surface tests for it with the linear programme of Konis (2007), extended to
-$K$ classes. A separated fit reports a `nan` strength. A fit that stops at its iteration limit
+$K$ classes.
+
+The programme has one constraint per row and other class, so it is solved by
+constraint generation: a subset of constraints at a time, adding the ones the subset's solution
+violates, which ends at the whole programme's optimum and keeps memory to the subset. Each target
+is tested and fitted once for every benchmarked covariate.
+
+A separated fit reports a `nan` strength. A fit that stops at its iteration limit
 also reports `nan`, with its own method text. `summary()` counts both kinds of row. A block
 strength is unsigned and a numeric Gaussian strength is signed, and `summary()` says so.
 
@@ -3387,9 +3397,24 @@ For each predicted fold, the quantile trains on one half of the other folds, and
 regression trains on the other half. So no training pseudo-outcome reads a quantile fitted on
 its own row. The authors' code uses the same split (`DVDS.R`, `semiadaptive = FALSE`). The
 default quantile learner selects a linear quantile regression or a shallow boosted quantile
-regression by out-of-fold pinball loss. The default tail learner selects a linear regression or
+regression by out-of-fold pinball loss.
+
+The linear quantile regression is the exact unpenalized
+fit, solved through the linear-programming dual of the check-loss programme, which has one
+constraint per coefficient rather than one per row; on a nearly collinear design, or when the
+dual solution fails its feasibility and duality-gap checks, it solves the primal programme with
+scikit-learn's `QuantileRegressor` instead.
+
+The default tail learner selects a linear regression or
 a shallow booster by out-of-fold squared loss. `quantile_learner=` and `pseudo_outcome_learner=`
 replace them. A fit with fewer than three folds gets its own five-fold split for these regressions.
+
+**Cost.** A binary outcome fits no regression of its own: its quantile and tail are closed forms
+of the outcome regression. A continuous outcome fits a quantile and a tail regression for each fold
+half, side, arm and non-unit $\Gamma$, each a selection over the default candidates, so the bounds
+cost many times the fit at large $n$. The capability row reads cost `expensive` on a continuous
+outcome. `quantile_learner=` and `pseudo_outcome_learner=` replace the default learners with ones
+whose cost suits the data.
 
 | property | condition |
 | --- | --- |
@@ -3461,6 +3486,7 @@ largest grid $\Gamma$ at which the ratio is defined.
 | `att` or `atc` on more than two arms, a controlled direct effect, a missing treatment | `implementation_gap`, [X87](../roadmap.md#x87-marginal-sensitivity-model-bounds-that-need-a-second-sensitivity-parameter) |
 | `or` on a Gaussian outcome, `rr` on an outcome with negative values | `invalid_declaration` |
 | a longitudinal fit | `implementation_gap`, [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) |
+| a kernel-smoothed dose-response fit; a mediation fit (natural or interventional effects), whose identification rests on three no-confounding conditions | `implementation_gap`, [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator): the free function and the capability row raise one record |
 | a continuous treatment, a policy, a regime, an incremental intervention, an MSM, a structural nested mean model | `different_estimand` |
 | a fit whose estimate has no influence-curve inference | `inference_gap`. A selecting `CTMLE` is exempt, because the refit replaces its selected mechanism |
 | a bounded estimate whose own status withholds its interval, such as `constant_arm_cell_plugin`, or an unreported estimate that reads an arm with one observed outcome value | `inference_gap`, with the status text. At $\Gamma = 1$ the set interval would be a confidence interval for that estimate. `tests/unit/test_constant_target_in_fold.py` checks it, and its mutation drops the check and sees the interval return |
@@ -3504,6 +3530,16 @@ for the unobserved outcomes, and mixes it with $\bar{Q}^*$ by the estimated miss
 probability. At $\gamma = 0$ it reproduces the missing-at-random estimate by construction, which is
 the control that says the tilt is wired in. `arm_gamma=` gives per-arm tilt directions and must
 name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
+
+The search looks for a crossing of `null_hypothesis`, which defaults to the parameter's own null:
+0 for a difference (an arm contrast, a regime contrast, `par`, `paf`, and the treatment term `a`
+and its `a:*` interactions of `MSM.linear`), and 1 for `rr` and `or`. A level has no null of its
+own: an arm mean, `ey_obs`, a regime mean, the intercept and modifier terms of `MSM.linear`, and
+every coefficient of a design the user wrote, where a term named `a` need not be the treatment.
+For a level the call raises `invalid_declaration` until `null_hypothesis` names the threshold, and
+its capability row reads `deferred` with `null_hypothesis` among the required arguments. The
+combined report prints the null it searched. `tests/unit/test_tipping_null.py` checks each kind,
+and checks that a ratio tips where its difference does on a law where both cross (X176-F3).
 
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.
@@ -3583,8 +3619,9 @@ Both are defined there, so the formula does not change. The tilt holds the treat
 condition fixed: it moves the outcome's recording away from missing at random and leaves the
 treatment's recording at it.
 
-A bare `tipping_gamma()` on a fit with several tiltable parameters reads `deferred` and requires
-`estimand`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
+A bare `tipping_gamma()` searches a reported `ate`. On a fit with several tiltable parameters and
+no `ate` it reads `deferred` and requires `estimand`, and the free function raises the same choice. On a fit whose resolved parameter is a level it reads `deferred` and requires
+`null_hypothesis`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
 
 The omitted-variable bound also answers on a fit with a response mechanism, with a joint strength
 over the treatment and response mechanisms
@@ -3747,6 +3784,17 @@ On a [replicate-weight design](replicate-weights.md), `bootstrap_measurement_err
 `bootstrap_stability` refuse with `invalid_declaration`. Each draws rows with replacement, and a
 duplicated row would carry its replicate weights twice, so the columns would no longer describe
 the design.
+
+**The placebo on a sampling design.** A two-phase fit permutes the recorded treatment among the
+phase-two rows and keeps every phase-one fill; phase two is selected on phase-one data, so the
+placebo is independent of $(W, Y)$ under the design weights. A case-control fit permutes the whole
+column. Its weights read only the outcome (and the matched set and matching level in design II),
+never the treatment, and the permutation does not depend on the data, so
+$E_w[Y \mid A', W] = E_w[Y \mid W]$ under the weighted law and every contrast is exactly 0. A
+permutation within outcome strata would keep $P(A' \mid Y) = P(A \mid Y)$, the crude association,
+and one within matched sets leaks through each unit's own treatment when the adjustment set holds
+more than the matching variable. The exact-law witnesses are
+`TestRefutations` in `tests/unit/test_case_control.py`.
 
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo
 law. The table names the two cases. The code reads the case from the realised design and weight
@@ -4924,14 +4972,35 @@ competing-risk fit refuses the control, because the event indicators define the 
 A control fit is an auxiliary fit, so `refute()` sets its outcome bounds. A binary control takes
 no bounds. A continuous control takes its observed range on a cross-fitted fit, or on a fit that
 declares `q_bounds`. This is the usual TMLE choice (Gruber and van der Laan 2010). The report
-prints the bounds. A continuous control on a fit with a classifier outcome learner uses the
-pseudo-outcome learner of the fit.
+prints the bounds.
+
+A continuous control on a fit whose outcome learner only classifies (a classifier, a pipeline
+ending in one, or a Super Learner of classifiers) needs a regression learner. A longitudinal fit
+uses its pseudo-outcome learner, or `negative_control_learner=` when given. A point fit has no
+regressor, so the request is refused before any refit unless `negative_control_learner=` declares
+one. A classifier that accepts float labels, such as CatBoost's, fits one class per distinct
+value, so it cannot stand in. The keyword is ignored, with a warning, where no such control is
+regressed (`tests/unit/test_negative_control_learner.py`).
 
 The detail of the negative-control and future-treatment tests names the control fit's outcome
-learner and family, and says when the pseudo-outcome learner stood in. No refutation reads a
-simultaneous band, so the future-treatment control fit builds none, and neither does any refit of
-a point fit that built one; a fit that built no band refits unchanged
+learner and family, and says when the pseudo-outcome learner or the declared control learner
+stood in. No refutation reads a simultaneous band, so the future-treatment control fit builds
+none, and neither does any refit of a point fit that built one; a fit that built no band refits
+unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
+
+**A control the adjustment set determines.** If the control is a function of the adjustment set,
+its adjusted contrast is 0 whatever the confounding, so the test cannot detect bias: the estimate
+and its standard error are both rounding error. The default kind refuses only exact degeneracy
+before any refit: a control equal to an adjustment column, a constant control, or a linear
+residual share below `1e-8`. A control that the adjustment set explains almost entirely but whose
+small residual carries the unmeasured cause still detects the bias, so the default kind applies no
+larger floor. The control fit's Wald test then withholds `z` when its standard error is below
+`1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
+ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
+every node of a repeated outcome. `tests/unit/test_negative_control_degenerate.py` holds the
+refusals, the guard, and a control mostly in the adjustment set that must still run and detect
+the bias.
 
 `negative_control_kind="pre_treatment"` declares a control that precedes the first treatment. The
 form applies to point and longitudinal fits. `refute()` refuses the control in two cases.

@@ -182,8 +182,9 @@ fit accepts a false `"known"` declaration. The [scope page](../technical-referen
 gives the size of that error on one exact law.
 
 `Stochastic` takes the assignment *density*, not a scalar probability. The density is a function
-of the covariate frame. It returns one column per arm in `data.treatment_levels` order, and its
-rows sum to one. For this API, choose it independently of the analysis sample, and declare
+of the covariate frame. It returns an array with one column per arm in `data.treatment_levels`
+order, or a dataframe whose columns are exactly the treatment's labels in any order, and its rows
+sum to one. A polars frame names its columns with text, so on numeric labels return an array. For this API, choose it independently of the analysis sample, and declare
 `density_kind="known"`.
 
 `Stochastic` raises `CapabilityError` for a density with no declaration and for a density declared

@@ -595,7 +595,8 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
     from .simulated_confounding import (
         _NUMERIC_GAUSSIAN_METHOD,
         ObservedConfounderCalibration,
-        _binary_calibration,
+        _binary_model,
+        _block_strength,
         _continuous_calibration,
         _weights_are_constant,
     )
@@ -609,15 +610,37 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
     else:
         design = StandardScaler().fit(baseline, sample_weight=weights).transform(baseline)
 
+    # The separation test, the fit and the baseline prediction of a binary node do not read
+    # the benchmarked covariate. Each binary target is prepared once and read for every name
+    # before the next is prepared, so one masked design copy is alive at a time.
+    binary_strengths: dict[tuple[str, str | None, str], tuple[float, str]] = {}
+
+    def prepare(target: np.ndarray[Any, Any], role: str, node: str | None) -> None:
+        keep = np.isfinite(target)
+        every = bool(np.all(keep))
+        kept = design if every else design[keep]
+        kept_weights = weights if every else weights[keep]
+        kept_target = target if every else target[keep]
+        fitted = _binary_model(kept, kept_target, kept_weights)
+        for name in request.calibration_names:
+            index = list(data.baseline_names).index(name)
+            binary_strengths[role, node, name] = _block_strength(
+                fitted, kept, [index], kept_weights
+            )
+
+    for position, (node, kind) in enumerate(zip(request.nodes, request.kinds, strict=True)):
+        if kind == "binary":
+            prepare(data.treatment[:, position], "treatment", node)
+    if not request.survival and data.family == "binomial":
+        prepare(np.asarray(data.outcome, dtype=float), "outcome", None)
+
     def row(
         name: str, target: np.ndarray[Any, Any], binary: bool, role: Any, node: str | None
     ) -> Any:
         index = list(data.baseline_names).index(name)
         keep = np.isfinite(target)
         if binary:
-            strength, method = _binary_calibration(
-                design[keep], target[keep], [index], weights[keep]
-            )
+            strength, method = binary_strengths[role, node, name]
             family: Literal["binomial", "gaussian"] = "binomial"
         else:
             strength = _continuous_calibration(baseline[keep, index], target[keep], weights[keep])
@@ -632,11 +655,12 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
         )
 
     rows = []
+    separated: list[bool] = []
     for name in request.calibration_names:
         for position, (node, kind) in enumerate(zip(request.nodes, request.kinds, strict=True)):
             rows.append(row(name, data.treatment[:, position], kind == "binary", "treatment", node))
         if request.survival:
-            rows.append(_survival_outcome_row(data, name, models))
+            rows.append(_survival_outcome_row(data, name, models, separated))
             continue
         rows.append(
             row(
@@ -654,16 +678,22 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
 _REPLAY_FIT_FAILED_METHOD = "the replay's event model could not be fitted; strength not defined"
 
 
-def _survival_outcome_row(data: Any, name: str, models: Any) -> Any:
-    """The outcome row of a survival fit: a coefficient of the replay's event model."""
-    from ._simulated_confounding_survival import calibration_strength
+def _survival_outcome_row(data: Any, name: str, models: Any, separated: list[bool]) -> Any:
+    """The outcome row of a survival fit: a coefficient of the replay's event model.
+
+    ``separated`` holds the event model's separation verdict once the first row has
+    computed it, so the test runs once for every benchmarked covariate.
+    """
+    from ._simulated_confounding_survival import calibration_strength, event_model_separates
     from .simulated_confounding import ObservedConfounderCalibration
 
     index = list(data.baseline_names).index(name)
     if models is None:
         strength, method = float("nan"), _REPLAY_FIT_FAILED_METHOD
     else:
-        strength, method = calibration_strength(models.event, index)
+        if not separated:
+            separated.append(event_model_separates(models.event))
+        strength, method = calibration_strength(models.event, index, separated=separated[0])
     return ObservedConfounderCalibration(
         covariate=name,
         role="outcome",

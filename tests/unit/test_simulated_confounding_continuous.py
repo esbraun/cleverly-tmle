@@ -1267,3 +1267,47 @@ def test_t14i_the_sweep_runs_the_row_on_both_continuous_kinds() -> None:
 
     for kind in ("continuous_survival", "continuous_survival+restricted"):
         assert "simulated_confounding" in KINDS[kind].must_run
+
+
+def test_the_treatment_calibration_fits_once_for_every_covariate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X143: the treatment's separation test and fit run once for two covariates."""
+    import importlib
+
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    calls = {"separate": 0}
+    original = surface_module._classes_separate
+
+    def counted(*args: Any) -> bool:
+        calls["separate"] += 1
+        return original(*args)
+
+    monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    law = _constant_law(600, 21, censored=True)
+    noise = np.random.default_rng(31).normal(size=law["time"].size)
+    frame = pd.DataFrame(
+        {
+            "time": law["time"],
+            "event": law["cause_index"] + 1,
+            "A": law["a"],
+            "W": law["w"],
+            "N": noise,
+        }
+    )
+    result = _quiet(
+        lambda: ContinuousSurvivalTMLE(
+            [1.0],
+            cross_fit=False,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+            random_state=0,
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["W", "N"])
+    )
+    name = next(iter(result.estimates))
+    surface = _surface(
+        result, name, ConfounderStrengthGrid((0.0,), (0.0,)), benchmark_covariates=("W", "N")
+    )
+    assert calls["separate"] == 1
+    treatment = [row for row in surface.calibrations if row.role == "treatment"]
+    assert len(treatment) == 2 and all(np.isfinite(row.strength) for row in treatment)

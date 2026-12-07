@@ -901,6 +901,23 @@ def test_t9_the_qualifier_attaches_only_where_balance_fails() -> None:
     assert not unbalanced_psu_folds(TMLE(cross_fit=False), unbalanced)
 
 
+def test_the_summary_names_strata_as_what_reduced_the_folds() -> None:
+    """X151-F9: two PSUs per stratum split a requested 5 folds into 2, and the note says why.
+
+    The same declaration without ``strata=`` keeps 5 folds and prints no such note, so the
+    note cannot be printed for a fold count the strata did not reduce.
+    """
+    frame, design = _brr_frame(L=16, per=10)
+    stratified = ReplicateDesign(design.columns, "BRR", strata="st")
+    reduced = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=stratified))
+    assert (reduced.config.crossfit.n_folds, reduced.config.n_folds) == (5, 2)
+    text = str(reduced.summary(detail="full"))
+    assert "smallest stratum holds 2 PSUs with positive weight" in " ".join(text.split())
+    kept = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=design))
+    assert kept.config.n_folds == 5
+    assert "folds_reduced" not in kept.summary(detail="full").note_codes
+
+
 def test_t9_a_declared_split_plan_is_read_for_balance_within_strata() -> None:
     """M3: the split-plan case of unbalanced_psu_folds, on BRR with its design strata."""
     from cleverly.learners.crossfit import SplitPlan

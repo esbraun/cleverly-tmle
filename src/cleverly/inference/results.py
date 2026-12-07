@@ -93,7 +93,16 @@ def sole_estimate(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstima
 def select_estimates(
     estimates: Mapping[str, ParameterEstimate], names: Sequence[str] | None
 ) -> tuple[str, ...]:
-    """Normalize and validate a requested ordered subset of estimates."""
+    """Normalize and validate a requested ordered subset of estimates.
+
+    A bare string is refused rather than split into its characters: ``names`` is a sequence
+    of names, so one name is passed as ``["ate"]``.
+    """
+    if isinstance(names, str):
+        raise TypeError(
+            f"parameter names are a sequence of names; got the string {names!r}. Pass "
+            f"[{names!r}] for one parameter. This result reports {list(estimates)}"
+        )
     chosen = tuple(estimates) if names is None else tuple(names)
     if not chosen:
         raise ValueError(f"no parameters selected; this result reports {list(estimates)}")

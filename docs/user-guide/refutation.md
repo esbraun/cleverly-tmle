@@ -274,7 +274,11 @@ share your outcome's confounding. The test cannot say which, and a zero estimate
 that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
-(survival or competing risks) refuses it. `negative_control_kind="pre_treatment"` declares a control
+(survival or competing risks) refuses it. A control that the covariates you adjust for fully
+determine is refused, or reported without a test statistic, because its estimate is 0 whatever the
+bias. If your outcome model is a classifier and the control is continuous, pass a regression model
+for the control with `negative_control_learner=`, for example
+`negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
 measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
 or one the covariates predict so well that less than `negative_control_floor` of its variance is
 left (by default 0.01, so 1%). The "Negative controls" part of [refutation
@@ -559,7 +563,7 @@ which fits get a pass or fail.
 | `placebo_mode` | shuffle (`"permute"`), draw (`"draw"`), or draw a treatment history (`"markov"`) |
 | `seed_spread` | extra `random_common_cause` refits at fresh seeds |
 | `noise_nodes` | a noise column at every time point of a fit over time |
-| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor` | the control outcome, when it was measured, and the least share of its variance the covariates must leave |
+| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor`, `negative_control_learner` | the control outcome, when it was measured, the least share of its variance the covariates must leave, and a regression model for a continuous control when the outcome model is a classifier |
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
