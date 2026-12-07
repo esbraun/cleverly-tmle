@@ -312,6 +312,8 @@ def contributions(
     grid_end: float,
     curve: Curve,
     bins: int = DEFAULT_BINS,
+    *,
+    last: float | None = None,
 ) -> FloatArray:
     """Each row's mass in each bin in one run of the censored PIT.
 
@@ -331,6 +333,9 @@ def contributions(
         The run.
     bins : int, default=DEFAULT_BINS
         The number of equal bins of :math:`[0, 1]`.
+    last : float or None, default=None
+        The fit's last time :math:`\\tau`, as in :func:`pit_reading`: the censoring run reads
+        every row with :math:`\\tilde T \\ge \\tau` as censored at :math:`G(\\tau^-)`.
 
     Returns
     -------
@@ -338,7 +343,7 @@ def contributions(
         ``(n, bins)`` the rows' bin masses, each row summing to one. Under a calibrated curve
         each column's mean given the covariates is ``1 / bins``.
     """
-    lo, hi, _ = _intervals(before, through, time, status, grid_end, curve)
+    lo, hi, _ = _intervals(before, through, time, status, grid_end, curve, None, last)
     return interval_bins(lo, hi, bins)
 
 
@@ -702,6 +707,7 @@ def local_reading(
     regressor: Any,
     seed: Any,
     *,
+    last: float | None = None,
     _mutation: LocalMutation | None = None,
 ) -> SplitReading:
     """Run the local calibration test of one curve on each row's values.
@@ -730,6 +736,8 @@ def local_reading(
         A scikit-learn regressor, cloned once per bin.
     seed : int or numpy.random.SeedSequence
         The split's seed.
+    last : float or None, default=None
+        The fit's last time, as in :func:`pit_reading`.
     _mutation : str or None
         Private: a deliberate error (:data:`LocalMutation`) for a mutation control.
 
@@ -738,5 +746,5 @@ def local_reading(
     SplitReading
         The statistic, its p-value and the held-out predictions.
     """
-    masses = contributions(before, through, time, status, grid_end, curve, DEFAULT_BINS)
+    masses = contributions(before, through, time, status, grid_end, curve, DEFAULT_BINS, last=last)
     return split_test(masses, X, regressor, seed, curve, _mutation=_mutation)

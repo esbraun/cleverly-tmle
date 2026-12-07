@@ -509,9 +509,12 @@ def read_oracle(
             X,
             regressor,
             split_seed,
+            last=TARGET_TIME[law],
             _mutation=cast("_pit.LocalMutation | None", mutation),
         )
-        global_ = _pit.pit_reading(*arrays[run], time_, status, grid_end, run)
+        global_ = _pit.pit_reading(
+            *arrays[run], time_, status, grid_end, run, last=TARGET_TIME[law]
+        )
         predicted = reading.predicted if reading.n_test else None
         out[run] = _run_fields(reading.statistic, reading.p_value, predicted, global_)
     return grid_end, out, math.nan
@@ -529,7 +532,9 @@ def read_fit(
     for run in RUNS:
         local = survival_diagnostics._local_reading(result, run, None, None)
         arrays = survival_diagnostics._curve_arrays(result.record, run)
-        global_ = _pit.pit_reading(*arrays, time_, status, grid_end, run)
+        global_ = _pit.pit_reading(
+            *arrays, time_, status, grid_end, run, last=survival_diagnostics._last(result)
+        )
         out[run] = _run_fields(local.statistic, local.p_value, None, global_)
         if local.where is not None:
             out[run]["top_deviation"] = float(local.where[-1]["deviation"])

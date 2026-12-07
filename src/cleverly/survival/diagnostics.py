@@ -1145,6 +1145,7 @@ def _local_reading(
         X,
         template,
         split_seed,
+        last=_last(result),
         _mutation=_mutation,
     )
     if reading.n_test == 0:
