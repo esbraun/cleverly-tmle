@@ -522,11 +522,21 @@ def test_the_units_are_checked_again_at_the_selected_widths(
     assert FITS
 
 
+N_TIGHT, P_TIGHT = 800, 20
+
+
+class _Measured(Exception):
+    """Stops a fit once its first selection has been measured."""
+
+
 def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """p = 20, n = 800, cv: a selection's 640 rows exceed its bias dictionary's pre-screen
+    width, so the screen keeps nearly every column and the ``q^2`` terms are exercised."""
     _small_buffers(monkeypatch)
     monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
     calls = _spy_checks(monkeypatch)
     peaks: list[int] = []
+    kept: list[int] = []
     original = atmle._select
 
     def measured(*args: Any, **kwargs: Any) -> Any:
@@ -537,13 +547,27 @@ def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyP
             peaks.append(tracemalloc.get_traced_memory()[1] - start)
         finally:
             tracemalloc.stop()
-        return out
+        kept.append(int(out[0].psi_keep.size))
+        raise _Measured
 
     monkeypatch.setattr(atmle, "_select", measured)
-    _guarded_fit(_trial(3, 2_000, 30), max_memory_bytes=2**40)
+    with pytest.raises(_Measured):
+        _guarded_fit(_trial(3, N_TIGHT, P_TIGHT), max_memory_bytes=2**40)
+    _, q_b = next(iter(calls_widths(calls)))
+    assert kept[0] >= 0.9 * q_b
     prediction = next(c for c in calls if c[0].startswith("Selecting"))[1]
-    assert max(peaks) <= prediction
-    assert max(peaks) >= prediction / atmle._BUDGET_FACTOR
+    assert peaks[0] <= prediction
+    assert peaks[0] >= prediction / atmle._BUDGET_FACTOR
+
+
+def calls_widths(calls: list[tuple[str, int]]) -> list[tuple[int, int]]:
+    """The effect and bias widths the selection check names."""
+    import re
+
+    text = next(c for c in calls if c[0].startswith("Selecting"))[0]
+    found = re.search(r"on ([\d,]+) effect and ([\d,]+) bias", text)
+    assert found is not None
+    return [(int(found[1].replace(",", "")), int(found[2].replace(",", "")))]
 
 
 def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
