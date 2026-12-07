@@ -1389,6 +1389,9 @@ _FINEST_PROBES = 1025
 _EXPIT_CURVATURE = 1.0 / (6.0 * np.sqrt(3.0))
 #: The factor that covers the targeting step's own movement with gamma.
 _TARGETING_SLACK = 2.0
+#: An interval is refined when its nearer end lies within this many widths of the largest
+#: secant slope nearby, the heuristic rule of :func:`_first_crossing`.
+_SECANT_WIDTHS = 4.0
 
 
 def _probe_grid(lower: float, upper: float, magnitudes: Sequence[float], count: int) -> FloatArray:
@@ -1589,7 +1592,7 @@ def _first_crossing(
 
     def hides(left: TiltPoint, right: TiltPoint, width: float, slope: float) -> bool:
         low = min(abs(left.psi - null), abs(right.psi - null))
-        if low <= 4.0 * width * slope:
+        if low <= _SECANT_WIDTHS * width * slope:
             return True
         if curvature is None:
             return False
