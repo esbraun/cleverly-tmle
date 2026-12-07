@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import ATE, CausalStudy, Inference, PointTreatment, Targeting
+from cleverly import ATE, ATT, CausalStudy, Inference, PointTreatment, Targeting
 from cleverly.datasets import make_binary_outcome, make_linear_ate
 from cleverly.estimators import TMLE
 from cleverly.exceptions import DataError, MethodConfigurationError
@@ -68,6 +68,13 @@ def test_a_malformed_setting_refuses_at_construction_by_its_own_name(
 ) -> None:
     with pytest.raises(MethodConfigurationError, match=fragment):
         make()
+
+
+def test_numpy_scalars_pass_the_construction_checks() -> None:
+    # A value read from an array is a NumPy scalar, not a Python float.
+    assert Targeting(submodel_alpha=np.float32(0.999)).submodel_alpha == np.float32(0.999)
+    assert Targeting(g_bounds=np.float64(0.01)).g_bounds == 0.01
+    assert Inference(alpha=np.float64(0.05)).alpha == 0.05
 
 
 def test_a_cumulative_bound_pair_stays_valid_for_the_longitudinal_engines() -> None:
@@ -155,6 +162,42 @@ def test_moderate_weights_still_fit() -> None:
         )
     )
     assert np.isfinite(result.psi("ate"))
+
+
+def test_an_att_fit_alone_uses_its_fixed_bound_and_still_fits() -> None:
+    # The ATT reads the fixed 0.025 bound, which no effective size saturates, so the
+    # saturation refusal does not apply to it.
+    frame, _ = make_binary_outcome(n=400, seed=0)
+    # Kish size 549^2 / (150^2 + 399), about 13: saturated for the mean family, above the
+    # floor of 3 that every fit needs.
+    frame = frame.assign(w=np.where(np.arange(len(frame)) == 0, 150.0, 1.0))
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y",
+            treatment="A",
+            adjustment=tuple(c for c in frame.columns if c not in {"Y", "A", "w"}),
+            weights="w",
+        ),
+    )
+    with pytest.raises(DataError, match="effective sample size"):
+        study.identify(ATE(reference=0)).estimate(
+            outcome_learner=_CountingClassifier(), treatment_learner=_CountingClassifier()
+        )
+    result = study.identify(ATT(reference=0)).estimate(
+        outcome_learner=_CountingClassifier(),
+        treatment_learner=_CountingClassifier(),
+        cross_fit=False,
+    )
+    assert np.isfinite(result.psi("att"))
+
+
+def test_an_unset_band_on_a_repeated_riesz_fit_asks_only_where_one_is_defined() -> None:
+    from cleverly.methods import CrossFitting, RieszTMLEMethod
+
+    repeated = RieszTMLEMethod(cross_fitting=CrossFitting(repeats=2)).estimator_kwargs()
+    assert repeated["simultaneous"] is None
+    assert RieszTMLEMethod().estimator_kwargs()["simultaneous"] is True
 
 
 def test_the_methods_table_names_the_setting_a_continuous_outcome_needs() -> None:

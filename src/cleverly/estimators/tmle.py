@@ -377,6 +377,7 @@ from ..targets.population_intervention import (
     POPULATION_INTERVENTION_TARGETS,
 )
 from ..utils.bounds import (
+    CONDITIONAL_GROUPS,
     OutcomeScaler,
     auto_g_bounds_saturated,
     g_bounds_for,
@@ -4037,7 +4038,10 @@ class TMLE:
             # ``None`` asks for a band only where the fit defines one, so a repeated fit
             # skips it there and ``summary()`` says why.  A learned-rule fit reports the
             # mean over splits, and a projection fit takes the repeated band of
-            # ``median_bands``, so both are exempt here as they are there.
+            # ``median_bands``, so both are exempt here as they are there.  The count does
+            # not read the reasons a band is skipped (a t reference, a selector status), so
+            # an explicit request refuses even where the default would have skipped the
+            # band: asking for a band a repeated fit cannot give is refused either way.
             refuse_after_repeats(
                 self.repeats,
                 operation="simultaneous=True",
@@ -4085,12 +4089,16 @@ class TMLE:
         if (
             isinstance(self.g_bounds, str)
             and data.is_weighted
+            and any(group not in CONDITIONAL_GROUPS for group in self._groups(estimands, data))
             and auto_g_bounds_saturated(self._bounds_n(data))
         ):
             # The automatic bound is resolved at the Kish effective size; when a few
             # dominant weights shrink it to about 15 the bound reaches one half, every
             # propensity is truncated to 0.5 and the treatment mechanism is discarded
-            # (X150-F2).
+            # (X150-F2).  The ATT and ATC use a fixed bound, so a fit of those alone
+            # never saturates.  This catches exact saturation of the whole-sample bound
+            # only: a bound just short of one half, or a collaborative fit resolving
+            # ``auto`` at a selection fold's smaller effective size, still runs.
             raise DataError(
                 "g_bounds='auto' at this fit's effective sample size of "
                 f"{self._bounds_n(data):.3g} (from {data.n} rows and their sampling weights) "
@@ -4573,7 +4581,8 @@ class TMLE:
         estimates = result.estimates
         data = result.data
         # A simultaneous band is a joint confidence statement, so a fit that supplies no inference
-        # builds none.  Skipped rather than raised, because ``simultaneous`` defaults to ``True``:
+        # builds none.  Skipped rather than raised, because an unset ``simultaneous`` asks for a
+        # band only where one is defined:
         # raising would stop every default-configured selector-path collaborative fit over an output
         # that the selector status refuses to report anyway.  The omission is not silent --
         # ``summary()`` prints the reason, and ``simultaneous_bands()`` called directly still

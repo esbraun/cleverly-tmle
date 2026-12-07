@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
+from numbers import Real
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
@@ -748,14 +749,14 @@ def _check_targeting_bounds(targeting: Targeting) -> None:
     (a point propensity bound below one half) stay with that engine.
     """
     alpha = targeting.submodel_alpha
-    if isinstance(alpha, bool) or not (isinstance(alpha, (int, float)) and 0.5 < alpha < 1.0):
+    if isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0):
         raise MethodConfigurationError(
             f"submodel_alpha must lie in (0.5, 1); got {alpha!r}. It bounds predicted "
             "probabilities into [1 - submodel_alpha, submodel_alpha].",
             reason=RefusalReason.INVALID_DECLARATION,
         )
     spec = targeting.g_bounds
-    if isinstance(spec, (int, float)) and not isinstance(spec, bool):
+    if isinstance(spec, Real) and not isinstance(spec, bool):
         if not 0.0 < spec < 1.0:
             resolve_g_bounds(spec, _CHECK_N)
     else:
@@ -976,9 +977,11 @@ class Inference:
         :class:`DRTMLEMethod` on an event outcome over time (the
         :class:`~cleverly.longitudinal.SurvivalCTMLE` and
         :class:`~cleverly.longitudinal.SurvivalDRTMLE` routes), and a band wherever the
-        engine can build one elsewhere.  A repeated point fit (``repeats`` above 1) builds
-        one only for an effect-modification projection; ``True`` refuses the other
-        repeated point fits before any learner.
+        engine can build one elsewhere.  A repeated point or Riesz fit (``repeats`` above
+        1) builds one only for an effect-modification projection or a learned rule's
+        stratified value; ``True`` refuses the other repeated fits that report several
+        estimates, before any learner where the targets show the count, even when the band
+        would have been skipped for another reason (a Student t reference, say).
     n_multiplier : int, default=10_000
         Multiplier draws for simultaneous bands, on every engine.
     multiplier_kind : {"rademacher", "mammen", "normal"}, default="mammen"
@@ -1066,7 +1069,7 @@ class Inference:
 
     def __post_init__(self) -> None:
         if isinstance(self.alpha, bool) or not (
-            isinstance(self.alpha, (int, float)) and 0.0 < self.alpha < 1.0
+            isinstance(self.alpha, Real) and 0.0 < self.alpha < 1.0
         ):
             raise MethodConfigurationError(
                 f"alpha (the interval significance level) must lie in (0, 1); got {self.alpha!r}",
@@ -4156,6 +4159,10 @@ class RieszTMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
         }
+        if inference.simultaneous is None and cross.repeats > 1:
+            # The same reading as the point route: an unset value on a repeated fit asks
+            # for a band only where the engine defines one (X150-F3).
+            kwargs["simultaneous"] = None
         if runtime.keep_learners:
             # Forwarded so the engine refuses it with its own record (``RieszTMLE``).
             kwargs["keep_learners"] = True

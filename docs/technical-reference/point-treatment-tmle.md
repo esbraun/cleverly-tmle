@@ -432,9 +432,12 @@ variance is $\operatorname{var}(D_a)/n$ with the $n-1$ denominator. `covariance(
 [covariance rules](inference.md#covariance-rules). The stacked natural-course mean keeps the
 `"second_moment"` rule. The two rules agree to first order.
 
-A band is built by default (`Inference(simultaneous=None)`, a band wherever the fit defines one;
-a repeated fit with `repeats` above 1 defines none and reports pointwise intervals, and an explicit
-`simultaneous=True` refuses it before any learner). The band draws multipliers on the matrix of centered
+A band is built by default: `Inference(simultaneous=None)` asks for one wherever the fit defines
+one. A repeated fit with `repeats` above 1 defines none and reports pointwise intervals. The
+exceptions are an effect-modification projection (`median_bands`) and a learned rule's stratified
+value band. An explicit `simultaneous=True` on a repeated fit refuses. It refuses before any
+learner when the fit's targets already show several estimates, and otherwise where the band would
+be built. The band draws multipliers on the matrix of centered
 curves. The default multipliers are Mammen's, and `multiplier_kind="rademacher"` or `"normal"` also
 fits. The band takes the max-t quantile of those draws, scaled by the pointwise standard errors,
 and by default builds the limits of a probability on its logit scale

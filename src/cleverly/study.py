@@ -7837,7 +7837,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                     None
                     if not collaborative
                     else "strategy='derivative'"
-                    + ("" if scale_needed is None else f", with {scale_needed}")
+                    + ("" if scale_needed is None else f" and either {scale_needed}")
                     if isinstance(design, PointTreatment) and design.cluster is not None
                     else scale_needed
                 ),

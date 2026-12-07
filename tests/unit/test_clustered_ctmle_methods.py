@@ -36,7 +36,7 @@ def test_a_clustered_study_lists_only_the_derivative_strategy() -> None:
     record = _record(question)
     # The outcome is continuous, so the cross-fitted default also needs its support (X150-F7).
     assert record.available and record.only == (
-        "strategy='derivative', with q_bounds=(lower, upper) or cross_fit=False"
+        "strategy='derivative' and either q_bounds=(lower, upper) or cross_fit=False"
     )
     assert "only with strategy='derivative'" in str(question.available_methods().summary())
     with warnings.catch_warnings(), pytest.raises(CapabilityError, match="no clustered result"):

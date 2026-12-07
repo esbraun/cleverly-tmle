@@ -271,7 +271,7 @@ def assert_golden_summary(result: Any, name: str) -> None:
     )
     # The old text printed the no-band line whether or not bands were asked for; these fits
     # ask for none, so the line now prints only where bands were asked for.
-    asked = bool(result.estimator.simultaneous)
+    asked = result.estimator.simultaneous is not False
     assert (NO_T_REFERENCE_BANDS in settings) == (golden["no_band"] and asked)
 
 
