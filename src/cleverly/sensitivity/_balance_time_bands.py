@@ -676,12 +676,21 @@ def _redraws(
     rank = band_rank(draws, family)
     for source in sources:
         rng = exposure_stream(seed, source.diagnostic, source.exposure)
+        banded = [
+            stratum
+            for stratum in source.strata
+            if any(layer.eligible.any() for layer in stratum.layers)
+        ]
+        if not banded:
+            continue
         matrix = _source_matrix(source)
-        for stratum in source.strata:
-            if not any(layer.eligible.any() for layer in stratum.layers):
-                continue
-            # The stratum's layouts are gathered once, before its batches, and dropped after.
+        for number, stratum in enumerate(banded):
+            # The stratum's layouts are gathered once, before its batches, and dropped after;
+            # the matrix goes once the last stratum's layouts are gathered.
             layouts = [layer.layout(matrix) for layer in stratum.layers]
+            if number == len(banded) - 1:
+                del matrix
+                matrix = None
             drawn_all = stratum_null_draws(stratum, draws, rng, layouts)
             del layouts
             for layer, drawn in zip(stratum.layers, drawn_all, strict=True):
