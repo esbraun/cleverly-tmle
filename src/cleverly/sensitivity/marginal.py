@@ -638,8 +638,8 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
     ``sum_i w_i rho_tau(y_i - b_0 - x_i' b)``, the estimator of
     :class:`sklearn.linear_model.QuantileRegressor` with ``alpha=0``.  That class hands the
     primal programme to HiGHS: ``m`` equality rows and ``2m + 2(p + 1)`` columns, whose
-    simplex basis is ``m x m``.  This one solves the dual (Koenker 2005, section 6.2):
-    maximize ``y'd`` subject to ``Z'd = 0`` and ``-(1 - tau) w_i <= d_i <= tau w_i``, with
+    simplex basis is ``m x m``.  This one solves the linear-programming dual of that
+    programme: maximize ``y'd`` subject to ``Z'd = 0`` and ``-(1 - tau) w_i <= d_i <= tau w_i``, with
     ``Z = [1, X]`` over the rows of positive weight: ``p + 1`` equality rows and ``m``
     bounded columns.  HiGHS's interior point method with crossover ends at an optimal basis,
     and the coefficients are the dual values of the equality rows, which are the primal
