@@ -41,6 +41,7 @@ from .inference.multiplier import (
     BandReference,
     BandScale,
     MultiplierKind,
+    check_band_draws,
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
@@ -386,6 +387,9 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         One record per method.
     question : str or None, default=None
         The question in plain words, which the summary prints. Equality ignores it.
+    backend : str or None, default=None
+        The dataframe backend of the study the records came from, which :meth:`to_frame`
+        returns by default. Equality ignores it.
 
     See Also
     --------
@@ -403,16 +407,22 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
     """
 
     question: str | None
+    backend: str | None
 
     def __new__(
-        cls, records: Iterable[MethodAvailability] = (), *, question: str | None = None
+        cls,
+        records: Iterable[MethodAvailability] = (),
+        *,
+        question: str | None = None,
+        backend: str | None = None,
     ) -> MethodAvailabilities:
         made = super().__new__(cls, records)
         made.question = question
+        made.backend = backend
         return made
 
     def __getnewargs_ex__(self) -> tuple[tuple[Any, ...], dict[str, Any]]:
-        return (tuple(self),), {"question": self.question}
+        return (tuple(self),), {"question": self.question, "backend": self.backend}
 
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the methods.
@@ -437,8 +447,8 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         Parameters
         ----------
         backend : {"pandas", "polars", "pyarrow"} or None, default=None
-            Dataframe backend to return. ``None`` uses pandas when installed, then the
-            first available backend.
+            Dataframe backend to return. ``None`` uses the backend of the study the records
+            came from, else pandas when installed, then the first available backend.
 
         Returns
         -------
@@ -460,7 +470,7 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
                 ],
                 "reason": [record.reason for record in self],
             },
-            backend=backend,
+            backend=backend if backend is not None else self.backend,
         )
 
     def __repr__(self) -> str:
@@ -1085,6 +1095,12 @@ class Inference:
                 f"alpha (the interval significance level) must lie in (0, 1); got {self.alpha!r}",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        try:
+            check_band_draws(self.n_multiplier, self.alpha, draws="n_multiplier")
+        except ValueError as error:
+            raise MethodConfigurationError(
+                str(error), reason=RefusalReason.INVALID_DECLARATION
+            ) from None
         if self.bootstrap_interval not in ("percentile", "bca"):
             raise MethodConfigurationError(
                 "bootstrap_interval must be 'percentile' or 'bca'; got "
@@ -1525,11 +1541,20 @@ ENGINE_ONLY: Mapping[str, Refusal] = {
     "joint_learner": Refusal(
         RefusalReason.API_REDIRECTION,
         "joint_learner= replaces every sequential regression and unset mechanism of an LTMLE "
-        "fit with one Deep LTMLE network per fold. No method object carries it, and its fits "
-        "read experimental.",
+        "fit with one Deep LTMLE network per fold. No method object carries it. A fit with "
+        'joint_initial="stack" has a support row; a fit of the network alone reads experimental.',
         alternative=(
             "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer()).fit(frame, ...), "
             "with TDTransformer from cleverly.learners.torch."
+        ),
+    ),
+    "joint_initial": Refusal(
+        RefusalReason.API_REDIRECTION,
+        'joint_initial="stack" chooses how the joint_learner= fit forms each initial sequential '
+        "mean, so it exists only beside joint_learner=, which no method object carries.",
+        alternative=(
+            "Fit the estimator: LTMLE(regimens, joint_learner=TDTransformer(), "
+            'joint_initial="stack").fit(frame, ...).'
         ),
     ),
     "restricted_horizons": Refusal(
@@ -3833,8 +3858,9 @@ class RieszTargeting:
         same score equation and is the shipped LTMLE update.
     kind : {"logistic", "linear"}, default="logistic"
         The fluctuation's link on the outcome's bounded scale.
-    alpha : float, default=0.9995
-        The bound that keeps the logistic submodel's predictions inside ``[1 - alpha, alpha]``.
+    submodel_alpha : float, default=0.9995
+        The bound that keeps the logistic submodel's predictions inside
+        ``[1 - submodel_alpha, submodel_alpha]``, named as on :class:`Targeting`.
     max_iter : int, default=20
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
@@ -3858,7 +3884,7 @@ class RieszTargeting:
 
     submodel: Literal["covariate", "weighted"] = "covariate"
     kind: Literal["logistic", "linear"] = "logistic"
-    alpha: float = 0.9995
+    submodel_alpha: float = 0.9995
     max_iter: int = 20
     tol: float = 1e-10
     q_bounds: tuple[float, float] | None = None
@@ -3872,9 +3898,9 @@ class RieszTargeting:
             raise MethodConfigurationError(
                 f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
             )
-        if not 0.5 < float(self.alpha) < 1.0:
+        if not 0.5 < float(self.submodel_alpha) < 1.0:
             raise MethodConfigurationError(
-                f"submodel alpha must lie inside (0.5, 1); got {self.alpha!r}"
+                f"submodel_alpha must lie inside (0.5, 1); got {self.submodel_alpha!r}"
             )
         if (
             isinstance(self.max_iter, bool)
@@ -3894,7 +3920,7 @@ RIESZ_TARGETING_SHORTCUTS: Mapping[str, str] = MappingProxyType(
     {
         "submodel": "submodel",
         "fluctuation": "kind",
-        "submodel_alpha": "alpha",
+        "submodel_alpha": "submodel_alpha",
         "max_iter": "max_iter",
         "tol": "tol",
         "q_bounds": "q_bounds",
@@ -4149,7 +4175,7 @@ class RieszTMLEMethod:
             "representer": self.representer,
             "submodel": self.targeting.submodel,
             "fluctuation": self.targeting.kind,
-            "alpha": self.targeting.alpha,
+            "alpha": self.targeting.submodel_alpha,
             "max_iter": self.targeting.max_iter,
             "tol": self.targeting.tol,
             "q_bounds": self.targeting.q_bounds,

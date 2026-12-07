@@ -33,6 +33,13 @@ union, ensemble, search or Super Learner library. So is a non-empty CatBoost `ca
 name or by index, since the matrix holds no categorical column
 (`tests/unit/test_learner_input_refusals.py`).
 
+A learner may write to the matrix it receives, for example to centre it in place. Inside a
+longitudinal fit the history design is built once and shared, read-only, by every node that reads
+it, so `fit_learner`, `predict_mean` and `predict_probabilities` hand a learner its own copy of a
+read-only matrix for the call, in the same memory order (`owned` in
+`src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
+`tests/unit/test_survival_memory.py`).
+
 A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
 and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
 that resamples internally without them splits a cluster across its inner folds. That learner has a
@@ -71,6 +78,14 @@ its task, that learner reads only a 0/1 target as classification. On a treatment
 arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
+
+A regression role refuses a learner that only classifies: a classifier, a `SuperLearner` declared
+`task="classification"`, or one with no task whose every candidate is a classifier. The outcome
+regression of an outcome whose family is not binomial reads `predict`, and a classifier's
+`predict` returns a class label, one per distinct outcome value. The point `TMLE`,
+`DoseResponseTMLE`, `MediationTMLE` and adaptive TMLE (`AdaptiveTMLEMethod`, and its engine
+`fit_adaptive_tmle`) fits refuse such an `outcome_learner=` before any learner
+([wrong by construction](scope-and-refusals.md#wrong-by-construction)).
 
 On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
 whose `library` is `None` fits the default library plus two candidates,
@@ -269,7 +284,7 @@ maps a fold label to the fitted learner. A result that keeps nothing returns `No
 
 | key field | what it indexes |
 | --- | --- |
-| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, the structural nested mean's `"outcome"` and `"treatment"`, and a two-phase fit's `"sampling"` (the fitted sampling probability) and `"phase_one"` (one regression per basis curve, by `term`). Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, `"joint"` for the fold networks of the Deep LTMLE joint learner (role `"joint_learner"`, one network per fold for every node, regimen and horizon), and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
+| `nuisance` | the name the fit's diagnostics give the nuisance: `"propensity"`, `"outcome"`, `"missingness"`, `"treatment_observation"`, `"intermediate"`, `"density"`, `"ratio"`, `"tuner"`, `"rule"`, a reduced regression, A-TMLE's `"g"`, `"pi"`, `"pibar"`, `"theta"`, `"qt"`, `"q"` and `"delta"`, EP's `"final"`, or `"ratio"` on the log-ratio scale, the structural nested mean's `"outcome"` and `"treatment"`, and a two-phase fit's `"sampling"` (the fitted sampling probability) and `"phase_one"` (one regression per basis curve, by `term`). Over time: `"treatment"`, `"censoring"`, `"competing"`, `"density"` and `"ratio"` for the mechanisms, `"outcome"` for the regression at the horizon, `"pseudo_outcome"` for each earlier sequential regression, `"hazard"` and `"continuation"` for the hazard fits, `"tuner"`, `"joint"` for the fold networks of the Deep LTMLE joint learner (role `"joint_learner"`, one network, or `n_networks` seeded members, per fold for every node, regimen and horizon), and the parametric g-formula's `"covariate"`, `"outcome"`, `"treatment"` and `"hazard"` models |
 | `node`, `horizon` | the time node, and the horizon, of a longitudinal or structural nested mean's nuisance. A pooled mechanism or hazard over the nodes has no node |
 | `cause` | the cause label of a competing-risks regression or hazard |
 | `arm`, `level`, `regimen`, `stratum` | the arm, intermediate level, regimen or baseline stratum of a nuisance fit separately for each |
@@ -354,7 +369,7 @@ its own; the continuous-time survival engine; a mediation fit; and `rank_exposur
 | the density and classifier routes | interval calibration of a point modified treatment policy through the classifier ratio, and through the binned density with an oracle hazard learner, which isolates the grid and the reading from the learner | the gated [density tails](method-evidence/mtp-density-tails.md) study |
 | weights reaching the learners | with linear and logistic learners, the plug-in from weighted nuisance fits is on target for the weighted population and the unweighted plug-in is not; R `tmle` agrees on the same samples | the gated [learned weighted point-treatment TMLE](method-evidence/learned-weighted-point-treatment-tmle.md) study |
 | the PyTorch training core | one seed gives bitwise-equal fits and two seeds differ, with the caller's random state and thread count untouched; each access hook acts (a nonzero witness) and has a control; live objects, caching factories and batch-reading modules are refused; a held-out row leaves its fold's network unchanged; a hooked fit is a function of its seed, with a mutation that removes the generator fork failing; a load without PyTorch names the learner and its hooks. The tests drive the core through a test-only regressor | `tests/unit/test_torch_core.py`, run by the CI torch job |
-| the Deep LTMLE joint learner | the seam reproduces the shipped `LTMLE` when the network is replaced by the shipped fit's own initials; the loss with a position-dependent module, each overwrite of the regimen pass, the detached target, the causality probe, predictions from the stored weights and each hook have a witness and a control. No study measures its interval yet | `tests/unit/test_joint_seam.py`, and `tests/unit/test_torch_joint_learner.py` in the CI torch job |
+| the Deep LTMLE joint learner | the seam reproduces the shipped `LTMLE` when the network is replaced by the shipped fit's own initials; the loss with a position-dependent module, each overwrite of the regimen pass, the detached target, the causality probe, predictions from the stored weights and each hook have a witness and a control; the stacked initial (`joint_initial="stack"`) weights each node against the shipped recursion on held-out risk, with a witness that it moves the initial. Interval calibration of the stacked fit on a five-node censored survival panel | `tests/unit/test_joint_seam.py`, `tests/unit/test_joint_stack.py`, and `tests/unit/test_torch_joint_learner.py` in the CI torch job; the reporting [stacked Deep LTMLE](method-evidence/deep-ltmle-stack.md) study |
 | rule learners | interval calibration of the learned-rule value with the blip and weighted-classification learners | the gated [rule learners](method-evidence/learned-rule-learners.md) study |
 
 [Nuisance model quality](validation-methods.md#nuisance-model-quality) reports the loss,

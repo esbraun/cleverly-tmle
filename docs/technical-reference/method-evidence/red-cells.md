@@ -155,12 +155,14 @@ The test fails on four states.
 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) | 3 | full-refit bootstrap and derived contrasts |
 | [`X41-negative-control`](../../roadmap.md#red-cell-owners) | 3 | sequential g-computation and IPW |
 | [`adaptive-iptw-flexible-learner`](../../roadmap.md#red-cell-owners) | 3 | adaptive-propensity IPTW |
+| [`X94-stack-conservative-se`](../../roadmap.md#red-cell-owners) | 2 | stacked Deep LTMLE joint initial |
+| [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) | 4 | stacked Deep LTMLE joint initial |
 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 3 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X93-failure-worst-case`](../../roadmap.md#red-cell-owners) | 1 | kernel-smoothed dose-response CV-TMLE against npcausal ctseff |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X54-training-floor`](../../roadmap.md#red-cell-owners) | 3 | the centred fold cluster variance at few clusters per fold |
-| total | 578 | 47 studies |
+| total | 584 | 48 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -240,6 +242,12 @@ same text as the "measured" column of its study page.
 | [longitudinal incremental propensity-score interventions under dropout](longitudinal-incremental-interventions-dropout.md) | property | `interval_calibration/competing_contrast_x2_h3__correctly_specified` | positive | its own rule | coverage 0.9491 to 0.9681, SE ratio 1.0124 to 1.0830, empirical efficiency ratio 0.9239 to 0.9884, reported efficiency ratio 1.0005 to 1.0007 | [`X19-competing-calibration`](../../roadmap.md#red-cell-owners) |
 | [cross-fitted weighted end-of-study longitudinal TMLE](cross-fitted-weighted-end-of-study-longitudinal-tmle.md) | property | `double_robustness/static__both_wrong` | control | its own rule | bias -0.0251 to -0.0151, margin 0.0167, SE ratio 0.6640 | [`RM18-boundary`](../../roadmap.md#red-cell-owners) |
 | [cross-fitted weighted end-of-study longitudinal TMLE](cross-fitted-weighted-end-of-study-longitudinal-tmle.md) | property | `interval_calibration/static__correctly_specified` | positive | its own rule | coverage 0.9278 to 0.9529, SE ratio 0.9430 to 1.0203, empirical efficiency ratio 1.0195 to 1.1006, reported efficiency ratio 1.0333 to 1.0442 | [`RM18-fixed-weights`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | truth | `cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/ate_regimen[always vs never @ t=3]` | cleverly-deep-ltmle-stack | its truth gate | bias 0.0026 to 0.0058, coverage 0.9530, SE ratio 1.0182 | [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | truth | `cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/ate_regimen[always vs never @ t=5]` | cleverly-deep-ltmle-stack | its truth gate | bias 0.0036 to 0.0079, coverage 0.9350, SE ratio 0.9760 | [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | truth | `cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/risk_regimen[always @ t=5]` | cleverly-deep-ltmle-stack | its truth gate | bias 0.0015 to 0.0041, coverage 0.9440, SE ratio 1.0271 | [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | property | `interval_calibration/risk_always_t3__stacked_initial` | positive | its own rule | coverage 0.9548 to 0.9712, SE ratio 1.0277 to 1.0903 | [`X94-stack-conservative-se`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | property | `interval_calibration/risk_always_t5__stacked_initial` | positive | its own rule | coverage 0.9520 to 0.9689, SE ratio 1.0234 to 1.0858 | [`X94-stack-conservative-se`](../../roadmap.md#red-cell-owners) |
+| [stacked Deep LTMLE joint initial](deep-ltmle-stack.md) | property | `standardized_bias/ate_t5__stacked_initial` | positive | its own rule | bias 0.0044 to 0.0066, margin 0.0063 | [`X94-stack-learner-remainder`](../../roadmap.md#red-cell-owners) |
 | [long-horizon sequentially doubly robust estimation](long-horizon-sequentially-doubly-robust-estimation.md) | truth | `cleverly-long-horizon-sdr/sdr_categorical_k5_switch/ey_regimen[switch]` | cleverly-long-horizon-sdr | its truth legs; a reporting row, with n below the tail size | bias -0.0015 to 0.0038, coverage 0.9133, SE ratio 0.9624 | [`X39-below-tail-size`](../../roadmap.md#red-cell-owners) |
 | [the boundary-node supplement of LTMLE](boundary-node-ltmle.md) | truth | `cleverly/interior_n200/ate_regimen[always vs never @ t=4]` | cleverly | its truth gate | bias -0.0037 to 0.0133, coverage 0.9470, SE ratio 1.1713 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) |
 | [the boundary-node supplement of LTMLE](boundary-node-ltmle.md) | truth | `cleverly/interior_n200/risk_regimen[always @ t=4]` | cleverly | its truth gate | bias -0.000905 to 0.0124, coverage 0.9270, SE ratio 1.2605 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) |

@@ -273,6 +273,7 @@ continuous-time-survival
 cross-fitted-competing-risk-longitudinal-tmle
 cross-fitted-point-treatment-survival
 cross-fitted-survival-curve-longitudinal-tmle
+deep-ltmle-stack
 eliminated-competing-events
 hazard-msm
 hazard-mtp

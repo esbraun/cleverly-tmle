@@ -321,9 +321,13 @@ gives its exact effect, and `PRICE_BANDS` holds the band.
 
 The label (`supported` or `experimental`) checks the method, the number of time points, whether
 the fit uses out-of-fold predictions, whether customers drop out, the outcome type, how the ratio
-is learned and whether the cap comes from the data. It does not check your plan, your classifier
-or your band. The price study learned the ratio with a logistic classifier on squares and
-products, like the example's.
+is learned and whether the cap comes from the data. It does not check your classifier or your
+band. It checks your plan in some cases. For example, the studies of a cap that comes from the
+data moved prices by adding a fixed amount, so such a plan that multiplies prices or changes them
+piece by piece reads `experimental`
+([limits of the continuous-policy evidence](../technical-reference/longitudinal-tmle.md#limits-of-the-continuous-policy-evidence)).
+The price study learned the ratio with a logistic classifier on squares and products, like the
+example's.
 
 With the default way of learning the ratio, the
 [price study](../technical-reference/method-evidence/mtp-pricing.md) covers two and three time

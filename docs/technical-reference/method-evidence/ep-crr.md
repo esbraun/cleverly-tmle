@@ -273,8 +273,8 @@ and the diagnosis route of a red reading are in `tests/studies/ep_hte3.py`, and 
 | No interval | The study measures the curve's ISE against the oracle's, not any interval: the EP curve has none. The intervals of the log-CRR projection come from the projection TMLE |
 | No registered comparator | The hte3 comparison above is not a registered comparator; the row's verdict rests on the oracle comparisons and the truth tests |
 | Weak signal on the ensemble cells | The log CRR varies by about 0.1 per unit of $W$, so the oracle carries much of the pseudo-outcome's noise and the T-learner beats it. The ensemble cells show EP at the oracle's level, and only the rescue cells show what the debiasing adds |
-| One schedule, one sieve, one learner | Every gated cell uses $k(n) = 3, 5$ additive cosines with the ensemble and $V = W$. Another schedule, sieve or modifier set reads supported and rests on EPL's conditions, which the user must judge |
-| Laws, sizes and compositions | n is 1,000 and 4,000 on hte3's laws with binary treatment, a binary outcome and complete outcomes. Weights, clusters, missing outcomes, three arms and a known treatment mechanism were not measured and read experimental |
+| One schedule, one sieve, one learner | Every gated cell uses $k(n) = 3, 5$ additive cosines with the ensemble and $V = W$. Another schedule, sieve or modifier set on a binary outcome reads supported and rests on EPL's conditions, which the user must judge |
+| Laws, sizes and compositions | n is 1,000 and 4,000 on hte3's laws with binary treatment, a binary outcome and complete outcomes, so a continuous outcome on `q_bounds=(0, upper)` reads experimental. Weights, clusters, missing outcomes, three arms and a known treatment mechanism were not measured and read experimental |
 | Fixed size and cross-validation | A fixed size on the log-ratio scale was not measured, and its debiasing does not solve the projection's efficient score, so it reads experimental. The size chosen by cross-validation is reported and reads experimental |
 
 ## Reproduction

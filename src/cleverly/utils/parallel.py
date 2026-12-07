@@ -15,6 +15,7 @@ from typing import Any, TypeVar
 from joblib import Parallel, delayed
 
 from .._warnings import merge, run_recorded
+from ..exceptions import MethodConfigurationError
 from .random import note_parallel
 
 __all__ = ["available_cpus", "map_parallel", "resolve_n_jobs"]
@@ -123,7 +124,7 @@ def resolve_n_jobs(n_jobs: int | None) -> int:
     if n_jobs is None:
         return 1
     if n_jobs == 0:
-        raise ValueError("n_jobs must be a positive integer, -1, or None")
+        raise MethodConfigurationError("n_jobs must be a positive integer, -1, or None")
     return int(n_jobs)
 
 
@@ -170,8 +171,9 @@ def map_parallel(
             )
         )
     values = []
+    foreign = not (jobs == 1 or len(items) <= 1)
     for value, records in outcomes:
-        merge(records)
+        merge(records, foreign=foreign)
         values.append(value)
     return values
 
@@ -208,8 +210,9 @@ def _map_in_frame(
             )
         )
     values = []
+    foreign = not (jobs == 1 or len(items) <= 1)
     for value, records, entries in outcomes:
-        merge(records)
+        merge(records, foreign=foreign)
         merge_entries(entries)
         values.append(value)
     return values

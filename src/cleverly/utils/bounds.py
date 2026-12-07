@@ -95,7 +95,7 @@ def shrink_probabilities(p: FloatArray, alpha: float) -> FloatArray:
     fluctuation step degenerate.
     """
     if not 0.5 < alpha < 1.0:
-        raise ValueError(f"alpha must lie in (0.5, 1); got {alpha}")
+        raise MethodConfigurationError(f"alpha must lie in (0.5, 1); got {alpha}")
     return bound(p, 1.0 - alpha, alpha)
 
 
@@ -236,12 +236,14 @@ def resolve_cumulative_g_bounds(spec: CumulativeGBounds) -> tuple[float, float]:
     if isinstance(spec, (int, float)) and not isinstance(spec, bool):
         lower = float(spec)
         if not 0.0 < lower < 1.0:
-            raise ValueError(f"scalar cumulative g_bounds must lie in (0, 1); got {lower}")
+            raise MethodConfigurationError(
+                f"scalar cumulative g_bounds must lie in (0, 1); got {lower}"
+            )
         return lower, 1.0
 
     lower, upper = (float(v) for v in cast("tuple[float, float]", spec))
     if not 0.0 < lower < upper <= 1.0:
-        raise ValueError(
+        raise MethodConfigurationError(
             f"cumulative g_bounds pair must satisfy 0 < lower < upper <= 1; got {(lower, upper)}"
         )
     return lower, upper
@@ -291,7 +293,7 @@ class OutcomeScaler:
         finite = np.asarray(y, dtype=float)
         finite = finite[np.isfinite(finite)]
         if finite.size == 0:
-            raise ValueError("cannot derive outcome bounds: no finite outcome values")
+            raise DataError("cannot derive outcome bounds: no finite outcome values")
 
         if bounds is not None:
             lower, upper = _bounds_pair(bounds, "q_bounds")

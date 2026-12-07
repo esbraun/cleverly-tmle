@@ -33,7 +33,7 @@ import os
 import pickle
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
@@ -47,8 +47,10 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
+from .._saved_version import warn_on_version_mismatch
 from .._summary import Detail, Summary
 from .._typing import FloatArray
+from .._version import __version__
 from .._warnings import suppressed as _suppressed
 from ..estimators.base import TMLEResultSet
 from ..estimators.direct_effect import check_level
@@ -57,6 +59,9 @@ from ..utils.parallel import map_parallel
 from ..utils.random import note_fresh_entropy
 from ._failures import failure_call, recordable
 from ._seeds import sample_seed_streams, validate_sample_seeds
+
+#: The header a :class:`DirectoryCheckpoint` file starts with, before the outcome.
+_CHECKPOINT_FORMAT = "cleverly-replication-checkpoint"
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..datasets.synthetic import DGP
@@ -216,6 +221,10 @@ class DirectoryCheckpoint:
     nothing else, so a study with the same seed and another ``n``, data-generating process or
     estimator reads the stored results.  Give each configuration its own directory.
 
+    Each file records the cleverly version that wrote it. A file written by another version
+    loads as saved with a :class:`~cleverly.exceptions.VersionMismatchWarning`, and a file
+    that holds anything but a replication outcome raises a ``ValueError`` naming it.
+
     Parameters
     ----------
     directory : str or os.PathLike
@@ -253,6 +262,10 @@ class DirectoryCheckpoint:
     """
 
     directory: str | os.PathLike[str]
+    #: The versions whose files this checkpoint has read, so a mismatch warns once per version.
+    _versions_read: set[str | None] = field(
+        default_factory=set, init=False, repr=False, compare=False
+    )
 
     def _path(self, replicate: int) -> Path:
         return Path(self.directory) / f"replication-{replicate:09d}.pkl"
@@ -274,7 +287,30 @@ class DirectoryCheckpoint:
         if not path.exists():
             return None
         with path.open("rb") as handle:
-            return cast("ReplicationOutcome", pickle.load(handle))
+            stored = pickle.load(handle)
+        outcome = stored.get("outcome") if isinstance(stored, dict) else None
+        if (
+            not isinstance(stored, dict)
+            or stored.get("format") != _CHECKPOINT_FORMAT
+            or not (
+                isinstance(outcome, ReplicationFailure)
+                or (
+                    isinstance(outcome, tuple)
+                    and all(isinstance(record, ReplicationRecord) for record in outcome)
+                )
+            )
+        ):
+            raise ValueError(
+                f"checkpoint file {str(path)!r} is not a replication outcome that "
+                "DirectoryCheckpoint wrote; point the study at a directory only CoverageStudy "
+                "writes to"
+            )
+        saved = stored.get("cleverly_version")
+        if saved not in self._versions_read:
+            # Once per version a checkpoint reads, not once per file.
+            self._versions_read.add(saved)
+            warn_on_version_mismatch(saved, what="checkpointed replication")
+        return cast("ReplicationOutcome", outcome)
 
     def save(self, replicate: int, outcome: ReplicationOutcome) -> None:
         """Store the outcome of ``replicate``.
@@ -290,7 +326,12 @@ class DirectoryCheckpoint:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(f".{os.getpid()}.tmp")
         with temporary.open("wb") as handle:
-            pickle.dump(outcome, handle, protocol=pickle.HIGHEST_PROTOCOL)
+            stored = {
+                "format": _CHECKPOINT_FORMAT,
+                "cleverly_version": __version__,
+                "outcome": outcome,
+            }
+            pickle.dump(stored, handle, protocol=pickle.HIGHEST_PROTOCOL)
         os.replace(temporary, path)
 
 
@@ -461,6 +502,25 @@ def summarize_replications(
     records that took different statuses summarize together, under the status
     :func:`~cleverly._inference_status.precedent_status` gives, and the summary names the
     statuses it read in :attr:`EstimandSummary.status_counts`.
+
+    Parameters
+    ----------
+    records : sequence of ReplicationRecord
+        Records of the successful draws, for any estimands.
+    estimand : str
+        The estimand whose records are summarized.
+    n : int
+        Sample size of each replication.
+
+    Returns
+    -------
+    EstimandSummary
+        Bias, coverage, rejection rate and their Monte Carlo errors for ``estimand``.
+
+    Raises
+    ------
+    ValueError
+        If no record is for ``estimand``.
     """
     selected = tuple(record for record in records if record.estimand == estimand)
     if not selected:
@@ -518,7 +578,7 @@ class StudyResult:
     n : int
         Sample size per replication.
     n_replicates : int
-        Replications requested.
+        Replications that succeeded; the declared count is this plus ``n_failed``.
     alpha : float
         Significance level coverage was measured at.
     label : str
@@ -537,6 +597,11 @@ class StudyResult:
     def n_failed(self) -> int:
         """Return the number of failed replications."""
         return len(self.failures)
+
+    @property
+    def n_declared(self) -> int:
+        """Return the number of replications the study ran: those that succeeded and failed."""
+        return self.n_replicates + self.n_failed
 
     def __getitem__(self, estimand: str) -> EstimandSummary:
         return self.summaries[estimand]
