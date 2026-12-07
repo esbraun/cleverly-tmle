@@ -668,3 +668,109 @@ def test_the_arm_factors_do_not_grow_with_the_rows() -> None:
     columns = np.arange(width)
     for factor in basis_module._arm_factors(basis, w, width, columns, treated):
         assert factor.shape == (width, width)
+
+
+# ------------------------------------------------------------ 13. Newton fallback
+
+
+def _rank_deficient() -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
+    """Twenty columns that are exact sums of pairs of thirty, as a dictionary's hinges and
+    products can be, and the warm start down the grid at the penalty where feature-sign
+    search fails to reach the slack within its step budget."""
+    rng = np.random.default_rng(0)
+    n = 120
+    base = rng.normal(size=(n, 30))
+    z = np.column_stack([base] + [base[:, i] + base[:, i + 1] for i in range(20)])
+    z = (z - z.mean(axis=0)) / z.std(axis=0)
+    y = z[:, :6] @ rng.normal(size=6) + rng.normal(size=n)
+    gram, linear = z.T @ z / n, z.T @ y / n
+    top = float(np.max(np.abs(linear)))
+    c = np.zeros(z.shape[1])
+    for penalty in top * np.exp(np.linspace(0.0, np.log(1e-4), 100)):
+        stalled = atmle._feature_sign(gram, linear, float(penalty), c)
+        if atmle._optimality(gram, linear, float(penalty), stalled) > atmle._slack(
+            linear, float(penalty)
+        ):
+            return gram, linear, float(penalty), c
+        c = atmle._lasso(gram, linear, float(penalty), c)
+    raise AssertionError("the witness no longer stalls feature-sign search")
+
+
+def test_the_newton_fallback_solves_a_rank_deficient_stall(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gram, linear, penalty, start = _rank_deficient()
+    assert np.linalg.matrix_rank(gram) < gram.shape[0]
+    slack = atmle._slack(linear, penalty)
+    solution = atmle._lasso(gram, linear, penalty, start)
+    assert atmle._optimality(gram, linear, penalty, solution) <= slack
+    # The fit and the l1 norm do not depend on the start; the coefficients need not.
+    cold = atmle._newton(gram, linear, penalty, np.zeros_like(start))
+    assert atmle._optimality(gram, linear, penalty, cold) <= slack
+    gap = solution - cold
+    assert float(np.sqrt(gap @ gram @ gap)) <= 1e-8
+    assert np.sum(np.abs(cold)) == pytest.approx(np.sum(np.abs(solution)), rel=1e-6)
+    # Control: without the fallback the stalled point is returned.
+    monkeypatch.setattr(atmle, "_newton", lambda gram, linear, penalty, c: c)
+    assert atmle._optimality(gram, linear, penalty, atmle._lasso(gram, linear, penalty, start)) > (
+        slack
+    )
+
+
+def test_the_shift_makes_a_support_wider_than_the_rank_factorable() -> None:
+    gram, _, _, _ = _rank_deficient()
+    support = np.arange(gram.shape[0])
+    assert np.linalg.matrix_rank(gram) < support.size
+    atmle._shifted_factor(gram, support, 1e7)
+    with pytest.raises(np.linalg.LinAlgError):
+        scipy.linalg.cho_factor(gram[np.ix_(support, support)], lower=True)
+
+
+def test_the_refinement_polishes_the_right_support_and_refuses_a_wrong_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gram, linear, penalty, start = _rank_deficient()
+    exact = atmle._lasso(gram, linear, penalty, start)
+    slack = atmle._slack(linear, penalty)
+    nudged = exact.copy()
+    nudged[exact != 0.0] += 1e-9 * np.random.default_rng(1).normal(size=np.count_nonzero(exact))
+    refined = atmle._refine(gram, linear, penalty, nudged, 1e3, slack)
+    assert refined is not None
+    assert atmle._optimality(gram, linear, penalty, refined) <= slack
+    np.testing.assert_array_equal(refined != 0.0, exact != 0.0)
+    # A column that must be zero at the solution: no point, never a wrong one.
+    wrong = exact.copy()
+    zero = int(np.flatnonzero(exact == 0.0)[0])
+    wrong[zero] = 1e-3
+    assert atmle._refine(gram, linear, penalty, wrong, 1e3, slack) is None
+    # Control: a correction of the wrong sign never reaches the slack.
+    solve = scipy.linalg.cho_solve
+    monkeypatch.setattr(scipy.linalg, "cho_solve", lambda *a, **k: -solve(*a, **k))
+    flipped = atmle._refine(gram, linear, penalty, nudged, 1e3, slack)
+    assert flipped is None
+
+
+def test_newton_matches_the_reference_on_a_well_conditioned_problem() -> None:
+    for seed in range(3):
+        gram, linear = _well_conditioned(seed, 300, 20)
+        penalty = 0.05 * float(np.max(np.abs(linear)))
+        new = atmle._newton(gram, linear, penalty, np.zeros(20))
+        old = dense._lasso(gram, linear, penalty, np.zeros(20))
+        assert atmle._optimality(gram, linear, penalty, new) <= atmle._slack(linear, penalty)
+        assert _relative(new, old) < 1e-10
+
+
+def test_every_penalty_through_newton_keeps_the_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    x, m, r = _problem(17, 300, 10, 1)
+    inner = np.arange(300) % 5
+    reference = atmle.select_working_model(x, m, r, 1, inner)
+    monkeypatch.setattr(atmle, "_FEATURE_SIGN_STEPS", 1)
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", 10**9)
+    through = atmle.select_working_model(x, m, r, 1, inner)
+    assert through.penalty == reference.penalty
+    np.testing.assert_array_equal(through.selected, reference.selected)
+    assert _relative(through.coef, reference.coef) < 1e-8
+    # Control: with the fallback disabled too, the one-step search misses and refuses.
+    monkeypatch.setattr(atmle, "_newton", lambda gram, linear, penalty, c: c)
+    with pytest.raises(CapabilityError):
+        atmle.select_working_model(x, m, r, 1, inner)
