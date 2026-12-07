@@ -247,6 +247,8 @@ Each refusal raises `DataError` before any learner. A message about one unit nam
 | an `outcome` that varies within a customer | an end-of-study outcome holds one value per unit. A per-row event indicator is `event=` |
 | `outcome=Repeated([...])` | a long panel takes one outcome column. Declare a repeated outcome on a wide frame |
 | one column in two roles, or a covariate that equals the outcome or the row's event | a rule could read the outcome under another name |
+| a declared column whose name is a number, such as an integer column `1` | the reader names each time point's column by joining the name with the time, so a column name must be text. Rename the columns first, as in `frame.columns = [str(c) for c in frame.columns]` |
+| weights whose effective sample size is below three rows | the estimate would be one or two customers' outcome, with no defined standard error. [Observation weights](data-design.md#observation-weights-are-not-estimand-weights) gives the rule |
 | a time-varying column with no value at a node after its first recorded node | the column would leave that node's adjustment set |
 | `baseline=` with no column | the package fits no intercept-only nuisance design. The refusal has code `implementation_gap`, and [X63](../roadmap.md#x63-missing-data-intermediates-and-designs) part (c) tracks it. The wide layout refuses the same declaration |
 | a treatment that never changes within a customer | that is one baseline decision held over every node. Build the wide frame and declare `treatment="A"` |
