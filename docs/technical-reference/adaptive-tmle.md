@@ -352,6 +352,7 @@ lists the codes.
 | `CrossFitting(repeats > 1)` | `inference_gap` | no source combines adaptive working-model fits across splits |
 | `form="cv"` with fewer than three folds, or with cross-fitting off | `invalid_declaration` | the form selects and targets on other folds |
 | a setting the method does not read (bootstrap, simultaneous band, outcome fluctuation, `n_jobs`) | `invalid_declaration` | each is refused by name with its reason |
+| a classifier `outcome_learner` (or a `SuperLearner` of classifiers) on an outcome that is not binary | `invalid_declaration` | the outcome regressions are conditional means, and a classifier's `predict()` returns a class label |
 | `weights=`, `cluster=`, `strata=`, `intermediate=`, `treatment_missingness=` on `TrialWithExternalData` | `implementation_gap`, F40 | no weighted, clustered, stratum, held-intermediate or missing-treatment form is derived |
 | `treatment_probabilities=` on `TrialWithExternalData` | `implementation_gap`, F40 | the fit estimates the pooled $g$ and $\Pi$, which a known trial probability does not fix, and no estimator attains the smaller influence function of the model that knows it |
 | the sensitivity analyses, refutation and truncation curves | `inference_gap` or `api_redirection` | their bounds assume a point-treatment fit; each fit refuses with its reason |
