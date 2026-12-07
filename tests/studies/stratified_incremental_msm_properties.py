@@ -28,6 +28,13 @@ family                              cells                                       
 ``interval_calibration``            ``natural_<scope>``: the cross-fitted natural-course mean     2,000  2,000
 (natural course)                    of L1 with a missing outcome, marginal and stratum, with
                                     controls
+``interval_calibration`` (dose)     ``dose_<link>_n<n>_<scope>_<term>``: the L2 dose MSMs with    8,000  3,600
+                                    the correct outcome regression and the interval-normal
+                                    hazard, with controls; gated at n = 8,000, diagnostic at      2,000  2,000
+                                    n = 2,000
+``double_robustness`` (dose,        ``dose_<link>_<scope>_<term>__treatment_correct``: the        2,000  1,200
+wrong outcome)                      outcome regression on ``(A, W)`` and the interval-normal
+                                    hazard, against ``__untargeted``, the initial projection
 ==================================  ============================================================  =====  =====
 
 One configuration shares one fit per replication, seeded by
@@ -72,6 +79,19 @@ the mechanism block and the stratum MSM blocks instead
 
 The study claims calibration, not efficiency: no efficiency ratio is published.  The efficiency
 bounds size the noise controls only.
+
+X158-F2 (declared in Rev 7 of the row's study declaration).  The dose estimand is the integral
+over the dose range, and the calibration cells fit :class:`IntervalNormalHazard`, which
+contains L2's binned density, with the correct outcome regression, in sample, four quadrature
+nodes per piece.  Replicate ``r`` of ``dose_<link>_n<n>`` reads index ``1,000 + r`` of its
+stream.  The n = 8,000 cells gate; the n = 2,000 cells and their derived controls are
+``diagnostic`` readings.  Every calibration reading of the dose rows is published, read on the
+dose rows alone.  The wrong-outcome cells read the union-model bias rule: the slopes gate and
+the intercepts are ``diagnostic``; each ``__untargeted`` control is the untargeted projection of
+the same fit's initial regression with the fit's standard error, and the logit ``v1`` slope's
+control is ``diagnostic`` (about 0.15 TMLE SD off, it cannot discriminate).  Every dose fit
+checks that the density read the edges the hazard was given, and records its quadrature shift
+and the hazard's convergence; each wrong-outcome positive records its first-order remainder.
 """
 
 from __future__ import annotations
