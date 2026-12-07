@@ -268,10 +268,12 @@ def test_incremental_provenance_corruption_refuses_before_draw(
             },
         )
     elif field.startswith("typed-"):
+        # An empty tilt list no longer builds (X156-F1), so the corrupted declaration drops
+        # one tilt: still a well-formed request, and no longer the one that was fitted.
         result = with_typed(
             result,
             **{
-                ("interventions" if part == "declaration" else part): ()
+                ("interventions" if part == "declaration" else part): _TILTS[1:]
                 if part == "declaration"
                 else "wrong"
             },

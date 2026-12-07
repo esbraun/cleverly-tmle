@@ -3009,7 +3009,12 @@ Each moving piece must be strictly monotone, and its declared inverse must inver
 declared derivative of the inverse must equal $1 / d'(a)$ from a central difference of the map.
 `policy_kind="known"` declares that the map does not
 depend on the observed-data law, and a fit accepts no other value. A policy that fails these
-checks is refused before any nuisance fit.
+checks is refused before any nuisance fit. `ModifiedTreatmentPolicyEffect` contrasts each
+policy with a reference policy, so it needs at least two policies, and two policies may not share
+a name, since each estimate is labelled by its policy's name. Both are refused
+(`invalid_declaration` and `DataError`) when the request is built
+(`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
+`RegimeContrast`.
 
 A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
 target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
@@ -3028,7 +3033,9 @@ are evaluated under fold $v$'s returned policy.
 
 On a categorical treatment the ratio is the discrete formula
 $g^d(b \mid w) = \sum_a 1\{d(a, w) = b\}\, g(a \mid w)$, and a map must return a level of the
-treatment. `RiskRatioTilt` reports on its own axis, `ey_rr_tilt` and `ate_rr_tilt`, and needs the
+treatment. A map that returns a value outside the treatment's levels, such as a `Shift` on a
+binary treatment, is refused in the shared preflight before any nuisance fit, so `planned_fits`
+refuses it too. `RiskRatioTilt` reports on its own axis, `ey_rr_tilt` and `ate_rr_tilt`, and needs the
 levels 0 and 1. A randomized policy reports one mean. That mean and its influence curve are the
 mixtures of the branch means and curves, with the known probabilities as weights.
 
