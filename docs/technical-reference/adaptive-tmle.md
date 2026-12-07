@@ -322,9 +322,10 @@ owns a testable oracle condition. The fit reports `result.working_models` for ev
 reader can see which columns carried the bias.
 
 An unclustered estimate of a continuous outcome takes the skew-widened $t$ of [small-sample
-scale](inference.md#small-sample-scale). An effect on a binary outcome records no bounds and no arm
-components, so it keeps the identity normal interval; the `interval_scale` column of `to_frame()`
-names the one each estimate used.
+scale](inference.md#small-sample-scale). On the cross-validated form its df and acceleration
+read each row's deviation from its validation fold's mean, the terms the variance sums. An effect
+on a binary outcome records no bounds and no arm components, so it keeps the identity normal
+interval; the `interval_scale` column of `to_frame()` names the one each estimate used.
 
 ## Exact reductions
 
