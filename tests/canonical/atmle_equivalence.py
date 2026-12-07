@@ -5,21 +5,32 @@ runs the study's ``regenerate.py`` with ``<arguments>`` (a declared run's ``--ou
 ``--jobs``, or a smoke run's ``--replicates`` and ``--output``). Inside every replicate each
 call of ``select_working_model`` and ``WorkingDictionary.fit`` is also computed by the dense
 ``bcf54f01`` code (``tests/unit/_atmle_dense_reference.py`` and
-``tests/unit/_atmle_dense_basis_reference.py``) on the same inputs. The hook is read-only: it
-returns the candidate's result and records one comparison per call. Records are JSON lines in
-``DIR``, one file per worker process, one line per replicate.
-``python -m tests.canonical.atmle_equivalence summarize DIR`` reads them back.
+``tests/unit/_atmle_dense_basis_reference.py``) on the same inputs. The hook returns the
+candidate's result, or raises the candidate's error, and records one comparison per call, so
+the study's values are the candidate's; its timing columns include the reference's seconds.
+Records are JSON lines in ``DIR``, one file per worker process, one line per replicate.
+``python -m tests.canonical.atmle_equivalence summarize {trial,selective} DIR`` reads them back.
 
 The workers are loky processes, so the hook travels with the replicate function: the study's
 ``_primary`` is replaced by :class:`HookedPrimary`, which pickles by reference to this module,
 and each worker installs the hook on its first replicate. The record directory reaches the
-workers through ``CLEVERLY_ATMLE_EQUIVALENCE``. The run log notes this module's hash.
+workers through ``CLEVERLY_ATMLE_EQUIVALENCE``. The run log notes the hashes of this module
+and of the two reference modules.
 
-A replicate matches when every call agrees: identical kept dictionary columns, the same grid
-size, the same penalty index, identical selected sets, and coefficients within ``1e-8``
-norm-relative (``rows/X141/plan.md`` section 5, C1). A study control that replaces
-``select_working_model`` itself (the K2 unpenalized mutation of ``_atmle_laws``) leaves only
-its dictionary calls compared.
+The declared rule (``rows/X141/plan.md`` section 5, C1):
+
+- A dictionary call matches when the kept and dropped column sets and the names are identical
+  and the kept columns' values (``phi``, ``psi`` at the observed arm and at both arms, and the
+  ``columns=`` subsets) agree to ``1e-12`` relative.
+- A selection call matches when the grids agree to ``1e-12`` relative, the penalty index and
+  the selected set are identical, and the coefficients agree to ``1e-8`` norm-relative.
+- A call where the candidate raises matches only if the reference raises the same class.
+- A replicate matches when it raised nothing and every call matches; the run matches when
+  every expected replicate was recorded and matches (``summarize``'s ``match``).
+
+A study control that replaces ``select_working_model`` itself (the K2 and K4 mutations of
+``_atmle_laws``) leaves only its dictionary calls compared. A mismatching selection call saves
+its inputs under ``DIR/mismatch/`` for a one-call replay.
 """
 
 from __future__ import annotations
@@ -31,7 +42,7 @@ import os
 import runpy
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -39,19 +50,33 @@ import numpy as np
 
 ENVIRONMENT = "CLEVERLY_ATMLE_EQUIVALENCE"
 COEFFICIENT_TOLERANCE = 1e-8
+VALUE_TOLERANCE = 1e-12
 HERE = Path(__file__).resolve()
+ROOT = HERE.parents[2]
+REFERENCES = (
+    ROOT / "tests" / "unit" / "_atmle_dense_reference.py",
+    ROOT / "tests" / "unit" / "_atmle_dense_basis_reference.py",
+)
 STUDIES = {
     "trial": "tests/canonical/adaptive_tmle_trial/regenerate.py",
     "selective": "tests/canonical/adaptive_tmle_selective/regenerate.py",
 }
+#: The solver paths whose use each selection call counts: the LARS starts, and the
+#: semismooth Newton fallback with its support refinement.
+COUNTED = ("_lars_starts", "_newton", "_refine")
 
 #: The replicate the current process is fitting, and its comparisons so far.
 _CURRENT: dict[str, Any] = {"key": None, "calls": []}
-_INSTALLED = False
+_COUNTS: dict[str, int] = dict.fromkeys(COUNTED, 0)
+_SHIPPED: dict[str, Any] = {}
 
 
-def module_hash() -> str:
-    return hashlib.sha256(HERE.read_bytes()).hexdigest()
+def module_hashes() -> dict[str, str]:
+    """The sha256 of this module and of the two reference modules."""
+    return {
+        path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (HERE, *REFERENCES)
+    }
 
 
 def _relative(left: np.ndarray, right: np.ndarray) -> float:
@@ -59,48 +84,132 @@ def _relative(left: np.ndarray, right: np.ndarray) -> float:
     return float(np.linalg.norm(left - right)) / (scale if scale > 0.0 else 1.0)
 
 
+def _value_relative(left: Any, right: Any) -> float | None:
+    """The largest entry gap relative to the largest entry, or ``None`` for a shape mismatch."""
+    left, right = np.asarray(left, dtype=float), np.asarray(right, dtype=float)
+    if left.shape != right.shape:
+        return None
+    if not left.size:
+        return 0.0
+    scale = float(np.max(np.abs(right)))
+    return float(np.max(np.abs(left - right))) / (scale if scale > 0.0 else 1.0)
+
+
 def _index(selection: Any) -> int:
     where = np.flatnonzero(selection.grid == selection.penalty)
     return int(where[0]) if where.size else -1
 
 
+def _risk_gap(risk: Any) -> float | None:
+    """The relative gap between the smallest risk and the next distinct value."""
+    values = np.unique(np.asarray(risk, dtype=float))
+    if values.size < 2:
+        return None
+    return float((values[1] - values[0]) / max(abs(values[0]), 1e-300))
+
+
 def compare_selections(candidate: Any, reference: Any) -> dict[str, Any]:
     """One selection call's comparison, with ``match`` as the declared rule."""
-    same_grid = candidate.grid.size == reference.grid.size
-    coef = _relative(np.asarray(candidate.coef), np.asarray(reference.coef))
     index = [_index(candidate), _index(reference)]
+    grid = _value_relative(candidate.grid, reference.grid)
     record: dict[str, Any] = {
         "kind": "selection",
         "grid_size": [int(candidate.grid.size), int(reference.grid.size)],
+        "grid_relative": grid,
         "index": index,
         "selected_equal": bool(np.array_equal(candidate.selected, reference.selected)),
         "selected": [int(candidate.selected.size), int(reference.selected.size)],
-        "coef_relative": coef,
-        "risk_relative": _relative(candidate.risk, reference.risk) if same_grid else None,
         "kkt": [float(candidate.kkt), float(reference.kkt)],
         "inexact": int(getattr(candidate, "inexact", 0)),
         "worst": float(getattr(candidate, "worst", 0.0)),
+        "risk_gap": [_risk_gap(candidate.risk), _risk_gap(reference.risk)],
     }
-    record["match"] = bool(
-        same_grid
-        and index[0] == index[1]
-        and record["selected_equal"]
-        and coef <= COEFFICIENT_TOLERANCE
-    )
+    reasons = []
+    if grid is None:
+        reasons.append("grid shape")
+    elif grid > VALUE_TOLERANCE:
+        reasons.append("grid values")
+    if np.shape(candidate.coef) != np.shape(reference.coef):
+        record["coef_relative"] = None
+        reasons.append("coefficient shape")
+    else:
+        record["coef_relative"] = _relative(np.asarray(candidate.coef), np.asarray(reference.coef))
+        if record["coef_relative"] > COEFFICIENT_TOLERANCE:
+            reasons.append("coefficients")
+    if grid is not None:
+        record["risk_relative"] = _relative(candidate.risk, reference.risk)
+        # Both codes' risks at both chosen indices: a near-tie shows as two close values.
+        record["risk_at"] = [
+            [float(candidate.risk[i]) if i >= 0 else None for i in index],
+            [float(reference.risk[i]) if i >= 0 else None for i in index],
+        ]
+    if index[0] != index[1]:
+        reasons.append("penalty index")
+    if not record["selected_equal"]:
+        reasons.append("selected set")
+    record["reasons"] = reasons
+    record["match"] = not reasons
     return record
 
 
-def compare_dictionaries(candidate: Any, reference: Any) -> dict[str, Any]:
-    """One dictionary fit's comparison: identical kept effect and bias columns."""
-    phi = bool(np.array_equal(candidate.phi_keep, reference.phi_keep))
-    psi = bool(np.array_equal(candidate.psi_keep, reference.psi_keep))
+def compare_dictionaries(
+    candidate: Any, reference: Any, covariates: Any, treatment: Any
+) -> dict[str, Any]:
+    """One dictionary fit's comparison: identical column sets and names, equal values."""
+    reasons = []
+    for name in ("phi_keep", "psi_keep", "phi_unsupported", "psi_unsupported"):
+        if not np.array_equal(getattr(candidate, name), getattr(reference, name)):
+            reasons.append(name)
+    if tuple(candidate.names) != tuple(reference.names):
+        reasons.append("names")
+    w = np.asarray(covariates, dtype=float)
+    a = np.asarray(treatment, dtype=float)
+    values: dict[str, float | None] = {
+        "phi": _value_relative(candidate.phi(w), reference.phi(w)),
+        "psi": _value_relative(candidate.psi(w, a), reference.psi(w, a)),
+        "psi_0": _value_relative(candidate.psi(w, 0.0), reference.psi(w, 0.0)),
+        "psi_1": _value_relative(candidate.psi(w, 1.0), reference.psi(w, 1.0)),
+    }
+    # The columns= path the working units use, on every other kept column.
+    phi_columns = np.arange(0, candidate.phi_keep.size, 2)
+    psi_columns = np.arange(0, candidate.psi_keep.size, 2)
+    values["phi_columns"] = _value_relative(
+        candidate.phi(w, phi_columns), reference.phi(w)[:, phi_columns]
+    )
+    values["psi_columns"] = _value_relative(
+        candidate.psi(w, a, psi_columns), reference.psi(w, a)[:, psi_columns]
+    )
+    for name, gap in values.items():
+        if gap is None or gap > VALUE_TOLERANCE:
+            reasons.append(f"{name} values")
     return {
         "kind": "dictionary",
         "phi_kept": [int(candidate.phi_keep.size), int(reference.phi_keep.size)],
         "psi_kept": [int(candidate.psi_keep.size), int(reference.psi_keep.size)],
-        "phi_equal": phi,
-        "psi_equal": psi,
-        "match": phi and psi,
+        "values_relative": values,
+        "reasons": reasons,
+        "match": not reasons,
+    }
+
+
+def _refused(kind: str, candidate: BaseException, reference: Any) -> dict[str, Any]:
+    entry: dict[str, Any] = {"kind": kind, "candidate_error": repr(candidate)}
+    if isinstance(reference, BaseException):
+        entry["reference_error"] = repr(reference)
+        entry["match"] = type(reference) is type(candidate)
+    else:
+        entry["reference_error"] = None
+        entry["match"] = False
+    entry["reasons"] = [] if entry["match"] else ["candidate refused"]
+    return entry
+
+
+def _reference_refused(kind: str, reference: BaseException) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "match": False,
+        "reasons": ["reference refused"],
+        "reference_error": repr(reference),
     }
 
 
@@ -109,17 +218,41 @@ def _record(entry: dict[str, Any], started: float) -> None:
     _CURRENT["calls"].append(entry)
 
 
+def _save_inputs(arrays: dict[str, Any]) -> str | None:
+    directory = os.environ.get(ENVIRONMENT)
+    if not directory:
+        return None
+    folder = Path(directory) / "mismatch"
+    folder.mkdir(exist_ok=True)
+    key = "-".join(str(part) for part in (_CURRENT["key"] or ["unkeyed"]))
+    path = folder / f"{key}-{len(_CURRENT['calls'])}-{os.getpid()}.npz"
+    np.savez_compressed(path, **{k: np.asarray(v) for k, v in arrays.items()})
+    return str(path)
+
+
+def _counting(name: str, function: Callable[..., Any]) -> Callable[..., Any]:
+    def counted(*args: Any, **kwargs: Any) -> Any:
+        _COUNTS[name] += 1
+        return function(*args, **kwargs)
+
+    return counted
+
+
 def install() -> None:
-    """Wrap the two functions in this process; idempotent."""
-    global _INSTALLED
-    if _INSTALLED:
+    """Wrap the two functions and the counted solver paths in this process; idempotent."""
+    if _SHIPPED:
         return
     import cleverly.estimators.atmle as atmle
     from tests.unit import _atmle_dense_basis_reference as dense_basis
     from tests.unit import _atmle_dense_reference as dense
 
-    shipped_select = atmle.select_working_model
-    shipped_dictionary = atmle.WorkingDictionary
+    _SHIPPED.update(
+        select_working_model=atmle.select_working_model,
+        WorkingDictionary=atmle.WorkingDictionary,
+        **{name: getattr(atmle, name) for name in COUNTED},
+    )
+    shipped_select = _SHIPPED["select_working_model"]
+    shipped_dictionary = _SHIPPED["WorkingDictionary"]
 
     def select(
         basis: Any,
@@ -129,16 +262,43 @@ def install() -> None:
         inner: Any,
         *rest: Any,
     ) -> Any:
-        candidate = shipped_select(basis, multiplier, response, n_unpenalized, inner, *rest)
+        before = dict(_COUNTS)
+        candidate: Any
+        try:
+            candidate = shipped_select(basis, multiplier, response, n_unpenalized, inner, *rest)
+        except Exception as error:
+            candidate = error
+        counts = {name: _COUNTS[name] - before[name] for name in COUNTED}
         started = time.perf_counter()
+        matrix = np.asarray(basis)
+        reference: Any
         try:
             reference = dense.select_working_model(
-                np.asarray(basis), multiplier, response, n_unpenalized, inner
+                matrix, multiplier, response, n_unpenalized, inner
             )
+        except Exception as error:  # the reference refusing is recorded
+            reference = error
+        if isinstance(candidate, Exception):
+            entry = _refused("selection", candidate, reference)
+        elif isinstance(reference, Exception):
+            entry = _reference_refused("selection", reference)
+        else:
             entry = compare_selections(candidate, reference)
-        except Exception as error:  # the reference refusing is a recorded mismatch
-            entry = {"kind": "selection", "match": False, "reference_error": repr(error)}
+        entry["counts"] = counts
+        if not entry["match"]:
+            entry["inputs"] = _save_inputs(
+                {
+                    "basis": matrix,
+                    "multiplier": multiplier,
+                    "response": response,
+                    "n_unpenalized": n_unpenalized,
+                    "inner": inner,
+                    "rest": np.asarray(rest),
+                }
+            )
         _record(entry, started)
+        if isinstance(candidate, Exception):
+            raise candidate
         return candidate
 
     class Dictionary:
@@ -146,21 +306,59 @@ def install() -> None:
 
         @classmethod
         def fit(cls, basis: Any, *args: Any, fitted: Any = None, **options: Any) -> Any:
-            candidate = shipped_dictionary.fit(basis, *args, fitted=fitted, **options)
+            candidate: Any
+            try:
+                candidate = shipped_dictionary.fit(basis, *args, fitted=fitted, **options)
+            except Exception as error:
+                candidate = error
             started = time.perf_counter()
+            reference: Any
             try:
                 reference = dense_basis.WorkingDictionary.fit(
                     basis if fitted is None else fitted, *args, **options
                 )
-                entry = compare_dictionaries(candidate, reference)
             except Exception as error:
-                entry = {"kind": "dictionary", "match": False, "reference_error": repr(error)}
+                reference = error
+            if isinstance(candidate, Exception):
+                entry = _refused("dictionary", candidate, reference)
+            elif isinstance(reference, Exception):
+                entry = _reference_refused("dictionary", reference)
+            else:
+                try:
+                    entry = compare_dictionaries(candidate, reference, args[0], args[1])
+                except Exception as error:
+                    entry = {
+                        "kind": "dictionary",
+                        "match": False,
+                        "reasons": ["comparison raised"],
+                        "comparison_error": repr(error),
+                    }
             _record(entry, started)
+            if isinstance(candidate, Exception):
+                raise candidate
             return candidate
 
     atmle.select_working_model = select  # type: ignore[assignment]
     atmle.WorkingDictionary = Dictionary  # type: ignore[assignment,misc]
-    _INSTALLED = True
+    for name in COUNTED:
+        setattr(atmle, name, _counting(name, _SHIPPED[name]))
+
+
+def uninstall() -> None:
+    """Put the shipped functions back (for tests)."""
+    if not _SHIPPED:
+        return
+    import cleverly.estimators.atmle as atmle
+
+    for name, value in _SHIPPED.items():
+        setattr(atmle, name, value)
+    _SHIPPED.clear()
+
+
+def begin(key: Any) -> list[dict[str, Any]]:
+    """Start recording a replicate; returns its list of calls."""
+    _CURRENT["key"], _CURRENT["calls"] = list(key), []
+    return _CURRENT["calls"]
 
 
 class HookedPrimary:
@@ -170,7 +368,7 @@ class HookedPrimary:
         from tests.studies import adaptive_tmle_trial
 
         install()
-        _CURRENT["key"], _CURRENT["calls"] = list(key), []
+        begin(key)
         error = None
         try:
             original = getattr(adaptive_tmle_trial, "_unhooked_primary", None)
@@ -183,6 +381,11 @@ class HookedPrimary:
             _write(record, error)
 
 
+def line_matches(error: str | None, calls: list[dict[str, Any]]) -> bool:
+    """The replicate rule: nothing raised and every call matches."""
+    return error is None and all(call["match"] for call in calls)
+
+
 def _write(record: Any, error: str | None) -> None:
     directory = os.environ.get(ENVIRONMENT)
     if not directory:
@@ -190,15 +393,20 @@ def _write(record: Any, error: str | None) -> None:
     line = {
         "study": getattr(record, "slug", None),
         "key": _CURRENT["key"],
+        "written_ns": time.time_ns(),
         "error": error,
         "calls": _CURRENT["calls"],
-        "match": all(call["match"] for call in _CURRENT["calls"]),
+        "match": line_matches(error, _CURRENT["calls"]),
     }
     path = Path(directory) / f"{os.getpid()}.jsonl"
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(line) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def _reference_seconds(directory: Path) -> float:
+    return sum(call.get("seconds", 0.0) for line in records(directory) for call in line["calls"])
 
 
 def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
@@ -213,43 +421,93 @@ def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
     shipped = declared_run.regenerate
 
     def noted(*args: Any, **kwargs: Any) -> Any:
-        declared_run.RUN_NOTES.append(
-            f"X141 C1 equivalence hook: tests/canonical/atmle_equivalence.py sha256 "
-            f"{module_hash()}, records in {record_dir}"
-        )
-        return shipped(*args, **kwargs)
+        # regenerate.main clears RUN_NOTES when it starts and the run log is written from them
+        # after it returns, so the note is added once it has returned or raised.
+        try:
+            return shipped(*args, **kwargs)
+        finally:
+            hashes = ", ".join(
+                f"{path} sha256 {digest}" for path, digest in module_hashes().items()
+            )
+            declared_run.RUN_NOTES.append(
+                f"X141 C1 equivalence hook ({hashes}); records in {record_dir}; the timing "
+                f"columns include {_reference_seconds(record_dir):.0f} s of reference fits"
+            )
 
     declared_run.regenerate = noted
-    script = HERE.parents[2] / STUDIES[study]
+    script = ROOT / STUDIES[study]
     sys.argv = [str(script), *arguments]
     runpy.run_path(str(script), run_name="__main__")
 
 
-def records(directory: Path) -> Iterator[dict[str, Any]]:
-    """Each replicate's last record (a replicate rerun after a restart is written again)."""
-    last: dict[tuple[Any, ...], dict[str, Any]] = {}
+def records(directory: Path, conflicts: list[Any] | None = None) -> Iterator[dict[str, Any]]:
+    """Each replicate's latest record (a replicate rerun after a restart is written again).
+
+    A replicate written more than once with different verdicts is appended to ``conflicts``.
+    """
+    latest: dict[tuple[Any, ...], dict[str, Any]] = {}
     for path in sorted(directory.glob("*.jsonl")):
         for text in path.read_text(encoding="utf-8").splitlines():
-            if text.strip():
-                line = json.loads(text)
-                last[(line["study"], *line["key"])] = line
-    yield from last.values()
+            if not text.strip():
+                continue
+            line = json.loads(text)
+            key = (line["study"], *line["key"])
+            earlier = latest.get(key)
+            if earlier is not None and conflicts is not None and earlier["match"] != line["match"]:
+                conflicts.append(line["key"])
+            if earlier is None or line.get("written_ns", 0) >= earlier.get("written_ns", 0):
+                latest[key] = line
+    yield from latest.values()
 
 
-def summarize(directory: Path) -> dict[str, Any]:
-    lines = list(records(directory))
+def expected_replicates(study: str) -> int:
+    """The declared run's replicates: the study's replicates times its scenarios."""
+    if study == "trial":
+        from tests.studies import adaptive_tmle_trial as module
+    else:
+        from tests.studies import adaptive_tmle_selective as module  # type: ignore[no-redef]
+    return int(module.STUDY.replicates) * len(module.STUDY.scenarios)
+
+
+def summarize(directory: Path, expected: int | None = None) -> dict[str, Any]:
+    """The run's verdict: ``match`` needs every expected replicate recorded and matching."""
+    conflicts: list[Any] = []
+    lines = list(records(directory, conflicts))
     mismatched = [line for line in lines if not line["match"]]
     calls = [call for line in lines for call in line["calls"]]
     selections = [call for call in calls if call["kind"] == "selection" and "index" in call]
+    gaps = [c["risk_gap"][0] for c in selections if c["risk_gap"][0] is not None]
+    complete = expected is not None and len(lines) == expected
     return {
         "replicates": len(lines),
+        "expected": expected,
+        "complete": complete,
         "replicates_failed": sum(line["error"] is not None for line in lines),
         "replicates_mismatched": len(mismatched),
+        "match": complete and not mismatched,
+        "conflicting_duplicates": conflicts,
         "calls": len(calls),
         "selection_calls": sum(call["kind"] == "selection" for call in calls),
         "dictionary_calls": sum(call["kind"] == "dictionary" for call in calls),
-        "largest_coef_relative": max((c["coef_relative"] for c in selections), default=0.0),
+        "largest_coef_relative": max(
+            (c["coef_relative"] for c in selections if c.get("coef_relative") is not None),
+            default=0.0,
+        ),
+        "largest_value_relative": max(
+            (
+                gap
+                for c in calls
+                if c["kind"] == "dictionary"
+                for gap in c.get("values_relative", {}).values()
+                if gap is not None
+            ),
+            default=0.0,
+        ),
+        "smallest_risk_gap": min(gaps, default=None),
         "inexact_solutions": sum(c.get("inexact", 0) for c in selections),
+        "solver_paths": {
+            name: sum(c.get("counts", {}).get(name, 0) for c in calls) for name in COUNTED
+        },
         "reference_seconds": sum(call.get("seconds", 0.0) for call in calls),
         "mismatches": [
             {
@@ -269,14 +527,24 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("study", choices=sorted(STUDIES))
     run.add_argument("--record", type=Path, required=True)
     summary = commands.add_parser("summarize")
+    summary.add_argument("study", choices=sorted(STUDIES))
     summary.add_argument("directory", type=Path)
+    summary.add_argument(
+        "--expected", type=int, default=None, help="replicates expected (default: declared run)"
+    )
+    summary.add_argument("--output", type=Path, default=None, help="write UTF-8 JSON here")
     known, rest = parser.parse_known_args(argv)
     if known.command == "run":
         _run(known.study, known.record, rest)
+        return
+    if rest:
+        parser.error(f"unrecognized arguments: {rest}")
+    expected = expected_replicates(known.study) if known.expected is None else known.expected
+    text = json.dumps(summarize(known.directory, expected), indent=1)
+    if known.output is None:
+        print(text)
     else:
-        if rest:
-            parser.error(f"unrecognized arguments: {rest}")
-        print(json.dumps(summarize(known.directory), indent=1))
+        known.output.write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

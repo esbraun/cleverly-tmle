@@ -1,0 +1,169 @@
+"""The X141 C1 equivalence hook detects what it claims to (C1 design review 1, M7).
+
+Each test fits one small public adaptive TMLE with the hook installed. The first shows every
+call recorded and matching; the deliberate mutations then show that a dropped column, a
+perturbed dictionary value and a candidate refusal each record a mismatch, and the summary
+tests show the replicate rule, the latest-record dedup and the completeness check.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+import cleverly.estimators._working_basis as working_basis
+import cleverly.estimators.atmle as atmle
+from cleverly import (
+    AdaptiveTMLEMethod,
+    CausalStudy,
+    CrossFitting,
+    ModelSpec,
+    TrialATE,
+    TrialWithExternalData,
+)
+from cleverly.exceptions import NO_ALTERNATIVE, CapabilityError, RefusalReason
+from tests.canonical import atmle_equivalence as hook
+
+
+def _frame(n: int = 600, seed: int = 3) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    s = rng.binomial(1, 0.5, n)
+    w = rng.normal(size=(n, 2))
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), rng.binomial(1, 0.3, n))
+    y = 1.0 + a + w[:, 0] + 0.5 * (1 - s) * (1 + a) * (1 + w[:, 1]) + rng.normal(size=n)
+    return pd.DataFrame({"Y": y, "A": a, "W1": w[:, 0], "W2": w[:, 1], "S": s})
+
+
+def _fit(frame: pd.DataFrame) -> Any:
+    method = AdaptiveTMLEMethod(
+        form="cv",
+        models=ModelSpec(
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+        ),
+        cross_fitting=CrossFitting(n_folds=3, learner_folds=3),
+    ).with_overrides(random_state=11)
+    design = TrialWithExternalData(outcome="Y", treatment="A", adjustment=["W1", "W2"], source="S")
+    return CausalStudy(frame, design=design).identify(TrialATE(population="trial")).estimate(method)
+
+
+@pytest.fixture
+def hooked(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
+    """Install the hook after the test's own mutations; yields the replicate's calls."""
+    monkeypatch.delenv(hook.ENVIRONMENT, raising=False)
+    yield hook.begin(["test"])
+    hook.uninstall()
+
+
+def _install_and_fit(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    hook.install()
+    try:
+        _fit(_frame())
+    finally:
+        hook.uninstall()
+    return calls
+
+
+def test_every_call_is_recorded_and_matches(hooked: list[dict[str, Any]]) -> None:
+    calls = _install_and_fit(hooked)
+    kinds = [call["kind"] for call in calls]
+    # Three cross-fitting folds, each one dictionary and two selections.
+    assert kinds.count("dictionary") == 3 and kinds.count("selection") == 6
+    assert all(call["match"] for call in calls), [c["reasons"] for c in calls]
+    values = [v for c in calls if c["kind"] == "dictionary" for v in c["values_relative"].values()]
+    assert values and max(values) <= hook.VALUE_TOLERANCE
+    assert hook.line_matches(None, calls)
+    # The hook put the shipped functions back.
+    assert atmle.select_working_model is not None
+    assert atmle.WorkingDictionary is working_basis.WorkingDictionary
+
+
+def test_a_dropped_selected_column_is_a_mismatch(
+    hooked: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shipped = atmle.select_working_model
+
+    def dropped(*args: Any) -> Any:
+        selection = shipped(*args)
+        if selection.selected.size > args[3]:
+            return dataclasses.replace(selection, selected=selection.selected[:-1])
+        return dataclasses.replace(selection, selected=np.append(selection.selected, args[3]))
+
+    monkeypatch.setattr(atmle, "select_working_model", dropped)
+    calls = _install_and_fit(hooked)
+    selections = [c for c in calls if c["kind"] == "selection"]
+    assert selections and not any(c["match"] for c in selections)
+    assert all("selected set" in c["reasons"] for c in selections)
+
+
+def test_a_perturbed_dictionary_value_is_a_mismatch(
+    hooked: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shipped = working_basis.WorkingDictionary.phi
+
+    def perturbed(self: Any, covariates: Any, columns: Any = None) -> Any:
+        out = shipped(self, covariates, columns)
+        out[:, -1] += 1e-9
+        return out
+
+    monkeypatch.setattr(working_basis.WorkingDictionary, "phi", perturbed)
+    calls = _install_and_fit(hooked)
+    dictionaries = [c for c in calls if c["kind"] == "dictionary"]
+    assert dictionaries and not any(c["match"] for c in dictionaries)
+    assert all("phi values" in c["reasons"] for c in dictionaries)
+
+
+def test_a_candidate_refusal_is_recorded_and_fails_the_replicate(
+    hooked: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuses(*args: Any) -> Any:
+        raise CapabilityError(
+            "injected", reason=RefusalReason.IMPLEMENTATION_GAP, alternative=NO_ALTERNATIVE
+        )
+
+    monkeypatch.setattr(atmle, "select_working_model", refuses)
+    with pytest.raises(Exception):  # noqa: B017 - the public fit wraps the refusal
+        _install_and_fit(hooked)
+    refused = [c for c in hooked if "candidate_error" in c]
+    assert refused and not refused[0]["match"]
+    assert refused[0]["candidate_error"].startswith("CapabilityError")
+    assert refused[0]["reasons"] == ["candidate refused"]
+    assert not hook.line_matches("CapabilityError('injected')", hooked)
+
+
+def _line(key: list[int], match: bool, written: int, error: str | None = None) -> str:
+    return json.dumps(
+        {
+            "study": "s",
+            "key": key,
+            "written_ns": written,
+            "error": error,
+            "calls": [{"kind": "dictionary", "match": match, "values_relative": {"phi": 0.0}}],
+            "match": match and error is None,
+        }
+    )
+
+
+def test_the_summary_keeps_the_latest_record_and_checks_completeness(tmp_path: Path) -> None:
+    # The stale mismatching line sorts last by file name but was written first.
+    (tmp_path / "1.jsonl").write_text(_line([0], True, 20) + "\n" + _line([1], True, 5) + "\n")
+    (tmp_path / "2.jsonl").write_text(_line([0], False, 10) + "\n")
+    summary = hook.summarize(tmp_path, expected=2)
+    assert summary["replicates"] == 2 and summary["complete"]
+    assert summary["replicates_mismatched"] == 0 and summary["match"]
+    assert summary["conflicting_duplicates"] == [[0]]
+    incomplete = hook.summarize(tmp_path, expected=3)
+    assert not incomplete["complete"] and not incomplete["match"]
+
+
+def test_a_failed_replicate_fails_the_run(tmp_path: Path) -> None:
+    (tmp_path / "1.jsonl").write_text(_line([0], True, 1, error="DataError('x')") + "\n")
+    summary = hook.summarize(tmp_path, expected=1)
+    assert summary["replicates_failed"] == 1 and not summary["match"]

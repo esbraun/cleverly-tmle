@@ -16,15 +16,15 @@ import numpy as np
 import scipy.linalg
 
 from cleverly._typing import FloatArray, IntArray
-from cleverly.estimators.atmle import (
-    _N_LAMBDA,
-    _RANK_TOLERANCE,
-    KKT_TOLERANCE,
-    LassoSolution,
-    Selection,
-)
+from cleverly.estimators.atmle import LassoSolution, Selection
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.utils.memos import without_memos
+
+# The bcf54f01 constants, pinned here so that a change to the shipped ones cannot move the
+# reference with them (X141 C1 design review, minor 6).
+KKT_TOLERANCE = 1e-8
+_N_LAMBDA = 100
+_RANK_TOLERANCE = 1e-10
 
 
 class _RLoss:
