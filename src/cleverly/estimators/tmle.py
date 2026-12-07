@@ -4438,7 +4438,11 @@ class TMLE:
             fitted_method=self._assessment_method,
             solved_corrections=self._uses_corrections(),
             provenance=provenance_record(
-                data, fold_draws, random_state=self.random_state, run_id=self.run_id
+                data,
+                fold_draws,
+                random_state=self.random_state,
+                run_id=self.run_id,
+                learners=(self,),
             ),
             intermediate_value=intermediate_value,
             extra=extra if cv_detail is None else {**extra, "cv_tmle": cv_detail},

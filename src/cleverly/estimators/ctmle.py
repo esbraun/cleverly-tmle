@@ -743,7 +743,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         _anything,
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
-    "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "learner_folds": (
+        _anything,
+        "any value CrossFitting accepts; the parametric learners have no inner folds",
+    ),
     "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "phase_one_learner": (
         _anything,
@@ -4372,10 +4375,14 @@ default="greedy"
                 roadmap="F5",
             )
         if is_selector_strategy(self.strategy) and self.selection_estimand not in estimands:
-            raise ValueError(
+            raise MethodConfigurationError(
                 f"selection_estimand={self.selection_estimand!r} is not among the requested "
                 f"estimands {list(estimands)}; the selection has to be made for an estimand "
-                "you are actually reporting."
+                "you are actually reporting.",
+                alternative=(
+                    f"Set selection_estimand to one of {list(estimands)}, or leave it unset on "
+                    "a study fit, which selects for the identified estimand."
+                ),
             )
         supported = {"ate", "ey", "rr", "or"}
         if data.is_binary_treatment:

@@ -3986,8 +3986,8 @@ def _validate_node_measurement(data: Any, declaration: BootstrapMeasurementError
             if finite.size and bool(np.all(np.isin(finite, (0.0, 1.0)))):
                 raise CapabilityError(
                     f"bootstrap_measurement_error cannot perturb {name!r} at {where}: its "
-                    "values are all 0 or 1, and a panel carries no categorical metadata, so "
-                    "relative Gaussian noise would make a binary column real-valued",
+                    "values are all 0 or 1, so relative Gaussian noise would make a binary "
+                    "column real-valued",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
             if not finite.size or float(np.std(finite)) == 0.0:

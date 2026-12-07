@@ -31,6 +31,7 @@ import numpy as np
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
 from .._typing import FloatArray, IntArray
+from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import (
@@ -45,7 +46,7 @@ from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_R
 from ..learners._fitting import seed_unset
 from ..learners._threads import thread_limit
 from ..provenance import build as provenance_build
-from ..provenance import fingerprint_array, fold_fingerprint
+from ..provenance import design_fingerprint, fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
 from ..utils.parallel import available_cpus, map_parallel
 from ..utils.random import note_fresh_entropy
@@ -780,6 +781,7 @@ class ContinuousSurvivalTMLE:
 
     # --------------------------------------------------------------------- fit
 
+    @records_fit
     def fit(
         self,
         data: Any,
@@ -860,6 +862,7 @@ class ContinuousSurvivalTMLE:
         )
         return container
 
+    @records_fit
     def fit_data(self, data: Any) -> ContinuousSurvivalResult:
         """Fit a :class:`~cleverly.survival.data.ContinuousSurvivalData` container.
 
@@ -1047,6 +1050,8 @@ class ContinuousSurvivalTMLE:
                 data.time, data.event, data.treatment, data.baseline
             ),
             fold_fingerprint=fold_fingerprint([initial.folds]),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )

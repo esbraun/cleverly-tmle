@@ -97,7 +97,11 @@ Some learners, such as gradient-boosted models and linear models built on numeri
 start several threads inside one fit. `cleverly` limits those threads to one per model fit by
 default, so a parallel run spreads across jobs rather than inside each model. A random forest's
 threads are set by its own `n_jobs` argument, which this limit does not change; the default
-library builds its forests with one.
+library builds its forests with one. CatBoost and LightGBM run their own thread pools, which the
+limit cannot reach either: they use all cores (LightGBM all physical cores) unless you set
+CatBoost's `thread_count` or LightGBM's `n_jobs` yourself. Raising `n_jobs` as well trains
+several models at once, each with its own threads and working memory, so peak memory grows with
+`n_jobs` while a model that already uses every core gains little time.
 
 ```python
 from cleverly.learners import get_thread_limit, set_thread_limit, thread_limit

@@ -79,7 +79,9 @@ print(result.summary())
 
 Give `pseudo_learner` a learner of a real-valued target. A transform can leave $[0, 1]$, so a
 level can leave the outcome range too. The fit then warns with `ParameterSpaceWarning`, and
-`ratio()` refuses a scale that is undefined at that level.
+`ratio()` refuses a scale that is undefined at that level. A classifier passed as
+`outcome_learner` cannot fill in for `pseudo_learner`, so without one a fit over more than one
+time point refuses before fitting.
 [The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
 states the contract and what differs from the default method. The
 [weekly orders tutorial](../examples/weekly-outcomes.ipynb) fits it beside `LTMLE` on a repeated
@@ -379,7 +381,9 @@ print(result.simulation.summary())
 
 `gformula()` is the one-call form. The fit refuses an undeclared time-varying column that is not
 coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `"categorical"` or
-`"normal"`.
+`"normal"`. A text column with three or more levels measured after the first decision is refused
+too: recode it as integer codes and declare it `"categorical"`
+([text and category columns](longitudinal.md#text-and-category-columns)).
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
@@ -437,7 +441,11 @@ so declare it in `baseline=` to keep it.
 `LTMLE(hazard_pooling="pooled")` fits one censoring model over every node, with the time as a column,
 in place of one model per node. On a hazard survival fit it also fits each cause's hazard once.
 Through a study, pass `ModelSpec(hazard_pooling="pooled")`. The option needs one baseline
-treatment and no covariate measured after the first time point.
+treatment and no covariate measured after the first time point. Pooling stacks one copy of the
+data per time point for each regimen and treatment level, so a pooled fit can need several times
+the memory of the per-node fit: about 10 GB for a hazard fit on 100,000 people, 20 time points
+and 100 covariates. The memory check before the fit counts these copies
+([pooled hazards in the guard](../technical-reference/longitudinal-tmle.md#pooled-hazards-in-the-guard)).
 
 `LTMLE(node_bounds={t: (lower, upper)})` declares the known range of the outcome regression at chosen
 nodes, keyed by grid time. Through a study, pass `Targeting(node_bounds=...)`. The node's

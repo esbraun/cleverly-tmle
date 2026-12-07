@@ -787,6 +787,24 @@ def test_t75_b1_each_stratum_reads_its_own_tuner_and_the_marginal_is_their_mixtu
         np.testing.assert_allclose(cells, np.asarray(thetas)[data["S"]], atol=1e-8)
 
 
+def test_a_stratum_column_dropped_as_a_duplicate_reads_through_its_twin(frame: Any) -> None:
+    """X147-F1: a stratum column dropped as an exact copy of an earlier covariate keeps its
+    stratum caps, read through the retained copy, and fits as the undropped design does."""
+    data = _strata_frame(frame)
+    kept = _fit_strata(_policies("population"), data, 1)
+    copied = data.assign(S_copy=data["S"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = TMLE(policies=_policies("population"), n_folds=2, cross_fit=False, **_settings())
+        twin = model.fit(
+            copied, strata=["S"], **{**COLUMNS, "covariates": ["W", "S_copy", "S"]}
+        ).single()
+    assert twin.data.dropped_covariates == ("S",)
+    for code in range(3):
+        name = f"{STRATUM_NAME}[S={code}]"
+        assert twin.psi(name) == pytest.approx(kept.psi(name), abs=1e-12)
+
+
 def test_m75_b1_b2_a_pooled_tuner_or_a_second_share_division_moves_the_stratum_terms(
     frame: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
