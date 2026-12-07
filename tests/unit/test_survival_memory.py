@@ -20,6 +20,7 @@ pooled fit holds more than one stack's worth of rows beside the node-wise peak a
 
 from __future__ import annotations
 
+import itertools
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
@@ -548,12 +549,14 @@ def test_a_hazard_state_reads_its_logits_only() -> None:
     logits = rng.normal(size=(50, 4, 2, 2)) - 2.0
     full = np.zeros((4, 2), dtype=bool)
     full[3, 1] = True
-    for held in (None, full):
-        frozen = logits.copy()
+    # C logits take the in-place quotient; F logits keep the shipped expression.
+    for order, held in itertools.product("CF", (None, full)):
+        source = np.array(logits, order=order)
+        frozen = source.copy(order="K")
         frozen.flags.writeable = False
         state = HazardState(frozen, held)
         reference = HazardState.__new__(HazardState)
-        object.__setattr__(reference, "logits", logits.copy())
+        object.__setattr__(reference, "logits", source.copy(order="K"))
         object.__setattr__(reference, "full", held)
         object.__setattr__(reference, "node_bounds", None)
         _old_post_init(reference)
