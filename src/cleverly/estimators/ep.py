@@ -80,6 +80,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "EP_INTERVAL_REFUSAL",
     "EP_MEASURED",
+    "EP_MEASURED_OUTCOME",
     "EP_RATIO_LEARNER_API_REFUSAL",
     "INNER_FOLDS",
     "Debiasing",
@@ -772,12 +773,23 @@ EP_MEASURED: dict[tuple[str, str, str], str] = {
     ("log_ratio", "schedule", "curve"): "ep-crr",
 }
 
+#: The outcome type each measured configuration was measured on (X159-F1): ``ep-cate`` drew
+#: continuous outcomes for the curve at a schedule and fitted its fixed-size cell on
+#: conditional-projection's binary outcome; ``ep-crr`` drew binary outcomes.  A fit on the other
+#: outcome type reads experimental, as the projection TMLE's support rows read the outcome type.
+EP_MEASURED_OUTCOME: dict[tuple[str, str, str], str] = {
+    ("difference", "schedule", "curve"): "continuous",
+    ("difference", "fixed", "projection"): "binary",
+    ("log_ratio", "schedule", "curve"): "binary",
+}
+
 
 def ep_status(
     *,
     scale: str,
     mode: str,
     target: str,
+    outcome: str,
     declared_learner: bool,
     weighted: bool,
     clustered: bool,
@@ -801,6 +813,8 @@ def ep_status(
         The sieve size rule.
     target : {"curve", "projection"}
         ``"curve"`` for ``model=None``; ``"projection"`` when the estimand declared a model.
+    outcome : {"binary", "continuous"}
+        The outcome type: ``"binary"`` for a binomial outcome, ``"continuous"`` otherwise.
     declared_learner : bool
         Whether a declared final learner fitted the curve.
     weighted : bool
@@ -869,6 +883,18 @@ def ep_status(
                 "ep-cate study measures a fixed size with a declared model, and the curve at a "
                 "declared schedule."
             )
+    measured_outcome = EP_MEASURED_OUTCOME.get((scale, mode, target))
+    if (
+        mode != "cv"
+        and not declared_learner
+        and measured_outcome is not None
+        and outcome != measured_outcome
+    ):
+        reasons.append(
+            f"The registered {EP_MEASURED[(scale, mode, target)]} study measures this "
+            f"configuration on a {measured_outcome} outcome only, and this outcome is "
+            f"{outcome}."
+        )
     if truncation is not None:
         reasons.append(truncation)
     if reasons:
@@ -1923,6 +1949,7 @@ class EPEstimator:
             scale=spec.scale,
             mode=self.mode,
             target=self.target,
+            outcome="binary" if str(data.family) == "binomial" else "continuous",
             declared_learner=self.final_learner is not None,
             weighted=bool(data.is_weighted),
             clustered=data.cluster is not None,
