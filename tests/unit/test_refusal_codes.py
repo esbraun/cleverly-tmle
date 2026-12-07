@@ -326,6 +326,11 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/sensitivity/positivity.py",
+        "bounds is empty, so the curve has no row to evaluate",
+    ): "truncation_curve malformed argument (X177-F2): an explicit empty grid names no bound "
+    "to evaluate, so the call is malformed; bounds=None gives the default grid",
+    (
         "src/cleverly/survival/cox.py",
         "but the learner has no attribute",
     ): "_clone malformed learner: a user subclass of CoxHazard or StratifiedNelsonAalen whose "
