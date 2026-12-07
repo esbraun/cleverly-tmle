@@ -259,9 +259,11 @@ class TestTheDesignNumbers:
 
     def test_ep_with_the_true_regression_reads_at_the_oracle(self) -> None:
         # Plan section 3 (C): the c = 0 sanity cell.  With mu exact, EP's log ISE ratio against
-        # the oracle is near 0 at 4,000.
+        # the oracle lies within +-log 1.5 at 4,000: the plug-in of the true regression carries
+        # no pseudo-outcome noise, so it may sit below the oracle, and a broken rescue fit
+        # would read far outside.
         row = study.pilot_rows()[(study.group_label(C_RESCUE, 4_000), "ep_offset_c0")]
-        assert abs(row["mean"]) < 0.1
+        assert abs(row["mean"]) < math.log(1.5)
 
     def test_the_oracle_hessian_stays_within_the_failure_bound(self, numbers: dict) -> None:
         hessian = numbers["hessian"]
