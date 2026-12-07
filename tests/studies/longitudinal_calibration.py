@@ -182,9 +182,7 @@ EFFECTS: Final[Mapping[str, float]] = {
 }
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = (
-    "P0 has not fixed EFFECTS, and the study design review has not passed (plan-C section 6)"
-)
+DECLARATION_PENDING: Final[str] = ""
 
 
 def law_of(name: str, effects: Mapping[str, float] | None = None) -> Any:

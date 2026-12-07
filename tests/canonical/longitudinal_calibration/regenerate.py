@@ -10,9 +10,11 @@ cost; the last shard also fits the primary phase. The design is that of
 container starts.
 
 Pending. While ``DECLARATION_PENDING`` is set the declared run is refused (a smoke run, which
-passes ``--replicates``, is not): pilot P0
-(:mod:`tests.studies.longitudinal_calibration_pilot`) fixes the power laws' sizes, and the
-study design review comes before the declaration.
+passes ``--replicates``, is not). It is empty: pilot P0
+(:mod:`tests.studies.longitudinal_calibration_pilot`, ``longitudinal_calibration_p0.json``) fixed
+the power laws' sizes on Fix-21's windowed fits, and the study design review and the post-window
+design check (cleverly-beta-plans ``rows/X131/study-C-review.md``, ``study-C-window-check.md``)
+are remediated.
 
 Scope. The global (censored PIT on the paths, Wald on unit or cluster sums) and per-step (the
 residual regressed on the full observed history, unit sums read one-sided) readings of

@@ -41,6 +41,9 @@ slightly liberal on law CT: CO1 alone read 169 of 3,000, 0.056, Wilson upper 0.0
 with CO2 233 of 4,000, 0.058 (0.051 to 0.066), under the gate, where a 1,000-key screen fires
 with probability about 0.47. No law or gate moves; the oracle cells take 6,000 draws
 (``ORACLE_REPLICATES``) so that the gated size readings pass together with more than 0.89.
+The primary's 200 pilot keys read a bias of -0.0028 (2 SE, -0.14 SD); the post-window design
+check asked for more before declaring, and on 1,000 keys it read 0.00025 (0.01 SD), coverage
+0.951 and SE ratio 1.01, so the primary's learners stay.
 
 **The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1), 1,000 of
 CO2 and 3,000 of each oracle cell (LO1, CO1, and LC at its selected frailty) at the declared
