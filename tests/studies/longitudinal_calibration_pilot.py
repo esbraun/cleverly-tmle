@@ -35,9 +35,12 @@ to ``n = 8000``, with the two candidates nearest its peak, 1.5 and 2.0 (``archiv
 The oracle screen's stop rule fired on CO2's global survival reading (65 of 1,000, Wilson upper
 0.082); the diagnosis re-read 130 of CO2's draws (its 65 rejections and 65 others) on the true
 curves directly, as CO1 reads them: the two p-values correlate at 0.9993 and 64 of the 65
-rejections reject there too, so the engine's pass adds nothing and CO2 drew a high-rate sample of
-the oracle statistic. Pooled with CO1 (169 of 3,000), the oracle global survival reading on law
-CT is 233 of 4,000, 0.058, Wilson upper 0.066, under the gate; nothing moves.
+rejections reject there too (no non-rejection turns into one; a paired Wilcoxon test reads
+0.96), so the engine's pass adds nothing: CO2 read the oracle statistic itself. That statistic is
+slightly liberal on law CT: CO1 alone read 169 of 3,000, 0.056, Wilson upper 0.065, and pooled
+with CO2 233 of 4,000, 0.058 (0.051 to 0.066), under the gate, where a 1,000-key screen fires
+with probability about 0.47. No law or gate moves; the oracle cells take 6,000 draws
+(``ORACLE_REPLICATES``) so that the gated size readings pass together with more than 0.89.
 
 **The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1), 1,000 of
 CO2 and 3,000 of each oracle cell (LO1, CO1, and LC at its selected frailty) at the declared

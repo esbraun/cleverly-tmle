@@ -296,12 +296,12 @@ class CT:
     visits : int
         The visits after which no visit occurs.
     end : float
-        The end of follow-up: none. The engines fit each nuisance on all follow-up, so the
-        registered law's end at day 30, after the clocks' end at day 20, entered the censoring
-        fit as a mass of censorings at one time that no proportional hazards fit carries (its
-        coefficient of :math:`L` read about 0.18 for 0.6 in P0, and the per-step censoring
-        reading rejected about 11% of correct fits). Without an end every intensity is
-        proportional over all follow-up.
+        The end of follow-up: none. Before Fix-21 the engines fit each nuisance on all
+        follow-up, so the registered law's end at day 30, after the clocks' end at day 20,
+        entered the censoring fit as a mass of censorings at one time that no proportional
+        hazards fit carries (its coefficient of :math:`L` read about 0.18 for 0.6 in P0). The
+        engines now fit on the window up to day 20, so an end after it would not matter; the
+        laws keep none, which P0 ran.
     """
 
     death_scale: float = 1.0

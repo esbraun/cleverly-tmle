@@ -18,7 +18,8 @@ Scope. The global (censored PIT on the paths, Wald on unit or cluster sums) and 
 residual regressed on the full observed history, unit sums read one-sided) readings of
 :func:`cleverly.survival.diagnostics.censored_pit` and
 :func:`cleverly.survival.diagnostics.local_calibration` on the clocks of ``longitudinal`` and
-``continuous_longitudinal`` fits at ``n = 2000``. The cells, their laws, counts and gates are the
+``continuous_longitudinal`` fits at ``n = 2000`` (4,000 for CF5d, 8,000 for CF5c and the L1
+cells). The cells, their laws, counts and gates are the
 study module's table; the red-cell readings are its docstring's, declared before any run.
 """
 

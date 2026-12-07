@@ -64,8 +64,11 @@ def test_the_cells_are_the_plans() -> None:
     replicates = {
         name: cell.replicates for name, cell in study.CELLS.items() if cell.source is None
     }
-    size_cells = {"LF1", "LF5", "LF6", "LF7", "LO1", "CF1", "CO1", "CO2", "LC"}
-    assert {replicates[n] for n in size_cells} == {3000}
+    fitted_size = {"LF1", "LF5", "LF6", "LF7", "CF1"}
+    oracle_size = {"LO1", "CO1", "CO2", "LC"}
+    size_cells = fitted_size | oracle_size
+    assert {replicates[n] for n in fitted_size} == {3000}
+    assert {replicates[n] for n in oracle_size} == {6000}
     assert {replicates[n] for n in ("L1LD", "L1CT")} == {500}
     assert all(r == 1000 for n, r in replicates.items() if n not in {*size_cells, "L1LD", "L1CT"})
     assert {name for name, c in study.CELLS.items() if c.n != study.N} == {
@@ -77,7 +80,7 @@ def test_the_cells_are_the_plans() -> None:
     assert study.CELLS["L1LD"].n == study.CELLS["L1CT"].n == study.LARGE_N
     assert study.CELLS["CF5d"].n == study.DRIFT_N["CF5d"] == 4_000
     assert study.CELLS["CF5c"].n == study.DRIFT_N["CF5c"] == 8_000
-    assert study.fits() == 6 * 3000 + 9 * 1000 + 2 * 500
+    assert study.fits() == 5 * 3000 + 6000 + 9 * 1000 + 2 * 500
 
 
 def test_the_derived_cells_read_their_sources() -> None:
