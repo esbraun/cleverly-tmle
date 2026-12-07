@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 from scipy import stats
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 from sklearn.pipeline import Pipeline
 
 import cleverly
@@ -1231,3 +1231,127 @@ def _null_cluster_test(rng: np.random.Generator, *, clusters: int, terms: int) -
         scale="difference",
         cluster=labels,
     )
+
+
+# ---------------------------------------------------------------- X159 audit minors
+
+
+@pytest.mark.parametrize("alpha", [1.5, 1.0, 0.0, -0.1])
+def test_effect_curve_refuses_an_alpha_outside_the_unit_interval(
+    projection_fit: Any, alpha: float
+) -> None:
+    with pytest.raises(ValueError, match=r"alpha must lie in \(0, 1\)"):
+        projection_fit.effect_curve(alpha=alpha)
+
+
+def test_predict_on_no_rows_returns_no_predictions(projection_fit: Any) -> None:
+    curve = projection_fit.effect_curve()
+    assert curve.predict({"W": np.array([], dtype=float)}).shape == (0,)
+
+
+@pytest.mark.parametrize(
+    ("column", "values", "message"),
+    [
+        ("K", 1.0, "dropped from the adjustment set because it is constant"),
+        (
+            "G",
+            "categorical",
+            "'G' was dropped from the adjustment set as an exact duplicate of 'D'",
+        ),
+        ("V", None, "exact duplicate of 'W'; declare 'W' as the modifier instead"),
+    ],
+)
+def test_a_modifier_the_fit_dropped_is_refused_with_why(
+    column: str, values: Any, message: str
+) -> None:
+    frame = law.frame()
+    adjustment: tuple[str, ...] = ("W", column)
+    if values == "categorical":
+        # A two-level category whose one indicator copies a numeric column ``D``.
+        frame["D"] = (frame["W"] > 0).astype(float)
+        frame[column] = np.where(frame["D"] > 0, "y", "x")
+        adjustment = ("W", "D", column)
+        modifiers = Modifiers([column], levels={column: ("x", "y")})
+        model: Any = Indicators(column)
+    else:
+        frame[column] = frame["W"] if values is None else values
+        modifiers = Modifiers([column], domains={column: (0.0, 2.0)})
+        model = Linear([column])
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=adjustment)
+    )
+    contrast = ConditionalContrast(modifiers, model=model)
+    NeverFit.calls = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(DataError, match=message):
+            study.identify(contrast).estimate(**never())
+    assert NeverFit.calls == 0
+
+
+def test_a_modifier_named_like_a_generated_term_is_refused() -> None:
+    from cleverly.bases import Additive, interactions
+
+    modifiers = Modifiers(["a", "b", "a:b"], domains=dict.fromkeys(["a", "b", "a:b"], (0.0, 2.0)))
+    basis = interactions(Additive(Linear(["a"]), Linear(["b"]), Linear(["a:b"])), order=2)
+    with pytest.raises(DataError, match=r"more than one term \['a:b'\]"):
+        ConditionalContrast(modifiers, model=basis)
+    # The EP route checks its sieve's family the same way, at the fit.
+    frame = law.frame()
+    for column in ("a", "b", "a:b"):
+        frame[column] = frame["W"] * (1.0 + len(column) / 10.0)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("a", "b", "a:b"))
+    )
+    with pytest.raises(DataError, match=r"more than one term \['a:b'\]"):
+        study.identify(ConditionalContrast(modifiers)).estimate(
+            "ep", sieve=Sieve(basis, size=1), **never()
+        )
+
+
+def test_the_reports_name_the_compared_arms() -> None:
+    """String arms sort, so the default pair is the later label against the earlier one."""
+    frame = law.frame()
+    frame["A"] = np.where(frame["A"] == 1, "coupon", "none")
+    study = CausalStudy(frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(linear_contrast()).estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        )
+    assert "(none compared with coupon)" in fit.summary().facts["Question"]
+    assert "(none compared with coupon)" in fit.effect_curve().summary().facts["Question"]
+    # A one-coefficient projection reports its coefficient's meaning, and names the arms too.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        constant = study.identify(
+            ConditionalContrast(Modifiers(["W"], domains={"W": (-1.0, 1.0)}), model=Constant())
+        ).estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        )
+    assert "(none compared with coupon)" in constant.summary().facts["Question"]
+
+
+def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:
+    """A constant continuous outcome gives every coefficient a zero influence curve, so the
+    joint covariance has rank 0 and the Wald statistic has no inverse to read."""
+    frame = law.frame().assign(Y=3.0, V=lambda f: f["W"] * 0.5)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "V"))
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(
+            ConditionalContrast(Modifiers(["V"], domains={"V": (-1.0, 1.0)}), model=Linear(["V"]))
+        ).estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(-8.0, 8.0),
+            random_state=0,
+        )
+    with pytest.raises(DataError, match="has rank 0"):
+        fit.heterogeneity_test()

@@ -218,8 +218,9 @@ keys, and any other multiplier kind, draw count or key reads `experimental`.
 chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
 coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
-that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused. The test is of
-the absence of variation along the basis, not the absence of heterogeneity.
+that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
+joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
+of the absence of variation along the basis, not the absence of heterogeneity.
 
 ## The EP learner
 
@@ -842,6 +843,8 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
+| a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
+| a basis that names two terms alike (a modifier column named like a generated product, such as `a:b`) | each coefficient is reported under its term's name, so two terms with one name would collapse into one estimate | `invalid_declaration` |
 | a continuous or vector treatment | a conditional contrast compares two arms, and a dose has none; the effect of two fixed doses is not pathwise differentiable in a nonparametric model | `invalid_declaration` |
 | a bare `ConditionalContrast` on a design with an intermediate | the projection of the total effect would ignore the intermediate the design declares; wrap the contrast in `ControlledDirectEffect(intermediate=z, contrast=...)` | `invalid_declaration` |
 | `strata=` with an intermediate | the stratified projection's clever covariate with the intermediate mechanism has no exact-law test and no study cell | `implementation_gap`, roadmap X63 |

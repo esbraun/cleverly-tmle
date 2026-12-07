@@ -976,7 +976,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         :math:`d_{j,r}` draw :math:`r`'s distance from the median point.  This is
         :math:`\operatorname{median}_r \sigma_{j,r}`, the same rule with
         :math:`d_{j,r} = 0`; the gap between the two is what the split variability adds.
-        Empty on any other fit.
+        Empty on any other fit. A coefficient whose status withholds its standard error, in
+        the reported fit or in any draw, has no entry, as it has no standard error.
 
         Returns
         -------
@@ -990,6 +991,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             name: float(np.median([draw[name].std_error for draw in draws]))
             for name in draws[0]
             if name in self.estimates
+            and self.estimates[name].supplies_inference
+            and all(draw[name].supplies_inference for draw in draws)
         }
 
     def contrast(
@@ -1653,6 +1656,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         CapabilityError
             If this fit projects no conditional contrast, or its basis has no intercept
             column or no non-constant term.
+        DataError
+            If the tested coefficients' joint covariance is singular, as when the outcome is
+            constant within each arm.
         """
         from ..effect_curves import heterogeneity_test
 
@@ -1718,8 +1724,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ------
         CapabilityError
             If this fit projects no conditional contrast.
+        ValueError
+            If ``alpha`` is not in ``(0, 1)``.
         """
         from ..effect_curves import EffectCurveResult, ProjectionCurve, ProjectionDraw
+
+        if not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
 
         contrast, names = self._projection_names(stratum)
         spec = contrast.spec
