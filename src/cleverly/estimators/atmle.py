@@ -467,6 +467,9 @@ class _RLoss:
         # The active-set solves are small, so extra BLAS threads only add hand-offs, and
         # under a busy core they stall each one (audit finding X154-F3).
         with thread_limit(1):
+            # One active-set factor serves the whole path: each penalty starts from the
+            # previous solution, so its active set is mostly the factor's.
+            factor = _ActiveCholesky(gram)
             starts: list[FloatArray] | None = None
             tried = False
             for index, lam in enumerate(values):
@@ -481,7 +484,7 @@ class _RLoss:
                         ):
                             start = candidate
                     steps = [0]
-                    standardized = _lasso(gram, linear, float(lam), start, steps)
+                    standardized = _lasso(gram, linear, float(lam), start, steps, factor)
                     # The solver's work is capped, so a solution that still misses the
                     # tolerance is refused, not scored or used (X141).
                     residual = _optimality(gram, linear, float(lam), standardized)
@@ -524,10 +527,16 @@ def _slack(linear: FloatArray, penalty: float) -> float:
 
 
 def _gradient(gram: FloatArray, linear: FloatArray, c: FloatArray) -> FloatArray:
-    """``G c - b``, from the columns of ``G`` where ``c`` is nonzero."""
+    """``G c - b``, from the columns of ``G`` where ``c`` is nonzero.
+
+    Above a quarter of the columns the whole product is cheaper than copying the active
+    columns out of ``G`` (X154-F2).
+    """
     active = np.flatnonzero(c)
     if not active.size:
         return -np.asarray(linear, dtype=float)
+    if 4 * active.size > c.size:
+        return np.asarray(gram @ c - linear, dtype=float)
     return np.asarray(gram[:, active] @ c[active] - linear, dtype=float)
 
 
@@ -625,6 +634,7 @@ def _lasso(
     penalty: float,
     start: FloatArray,
     steps: list[int] | None = None,
+    factor: _ActiveCholesky | None = None,
 ) -> FloatArray:
     """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` to the slack of :func:`_slack`.
 
@@ -635,13 +645,9 @@ def _lasso(
     ``lambda > 0``, so a stall is a solver failure: after :data:`_FEATURE_SIGN_STEPS` steps
     the search continues by the semismooth Newton method of :func:`_newton`, and the point
     with the smaller optimality residual is returned. ``steps``, when given, receives the number of
-    active-set steps feature-sign search took.
+    active-set steps feature-sign search took; ``factor`` is passed to it.
     """
-    c = (
-        _feature_sign(gram, linear, penalty, start)
-        if steps is None
-        else _feature_sign(gram, linear, penalty, start, steps)
-    )
+    c = _feature_sign(gram, linear, penalty, start, steps, factor)
     slack = _slack(linear, penalty)
     residual = _optimality(gram, linear, penalty, c)
     if residual <= slack:
@@ -816,6 +822,116 @@ def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatAr
     return best if exact is None else exact
 
 
+class _ActiveCholesky:
+    """A Cholesky factor of ``G`` on an active set, kept across feature-sign steps.
+
+    Feature-sign search changes its active set by one entering column, or by the columns a
+    step drops at zero, so the factor of ``G_AA`` is updated rather than refactored: a
+    column enters by one row of the factor (``O(a^2)``), and leaves by Givens rotations that
+    restore the triangle (``O(a^2)``), where an LU solve of ``G_AA`` costs ``O(a^3)``
+    (X154-F2, the plan's first remedy for a missed run-time cell). The factor keeps its own
+    column order; :meth:`solve` maps to the sorted active set. Where ``G_AA`` is not
+    positive definite in floating point the factor is unavailable and the caller solves
+    ``G_AA`` as before.
+    """
+
+    #: Refactor from scratch after this many updates, so rounding cannot accumulate, or
+    #: when more than this share of the columns change at once.
+    REFRESH = 64
+    CHANGED_SHARE = 0.25
+
+    def __init__(self, gram: FloatArray) -> None:
+        self.gram = gram
+        self.index = np.empty(0, dtype=np.int64)
+        self.factor = np.zeros((0, 0))
+        self.updates = 0
+        self.valid = True
+
+    def _refactor(self, active: IntArray) -> None:
+        self.index = np.array(active, dtype=np.int64)
+        self.updates = 0
+        try:
+            self.factor = scipy.linalg.cholesky(
+                self.gram[np.ix_(active, active)], lower=True, check_finite=False
+            )
+            self.valid = bool(np.all(np.isfinite(self.factor)))
+        except np.linalg.LinAlgError:
+            self.valid = False
+
+    def _add(self, j: int) -> None:
+        a = self.index.size
+        column = self.gram[self.index, j]
+        row = (
+            scipy.linalg.solve_triangular(self.factor, column, lower=True, check_finite=False)
+            if a
+            else np.zeros(0)
+        )
+        pivot = float(self.gram[j, j] - row @ row)
+        if not (pivot > 0.0 and np.isfinite(pivot)):
+            self.valid = False
+            return
+        factor = np.zeros((a + 1, a + 1))
+        factor[:a, :a] = self.factor
+        factor[a, :a] = row
+        factor[a, a] = np.sqrt(pivot)
+        self.factor = factor
+        self.index = np.append(self.index, j)
+
+    def _remove(self, position: int) -> None:
+        # Dropping row ``position`` leaves a lower Hessenberg matrix; rotations on the
+        # column pairs (k, k + 1) zero its superdiagonal, and the last column is then zero.
+        m = np.delete(self.factor, position, axis=0)
+        for k in range(position, m.shape[0]):
+            x, y = m[k, k], m[k, k + 1]
+            r = float(np.hypot(x, y))
+            if r == 0.0:
+                continue
+            cos, sin = x / r, y / r
+            left, right = m[k:, k].copy(), m[k:, k + 1].copy()
+            m[k:, k] = cos * left + sin * right
+            m[k:, k + 1] = -sin * left + cos * right
+        self.factor = np.ascontiguousarray(m[:, :-1])
+        self.index = np.delete(self.index, position)
+
+    def follow(self, active: IntArray) -> bool:
+        """Bring the factor to the columns ``active``; whether it is available."""
+        held = set(self.index.tolist())
+        wanted = set(active.tolist())
+        leaving = [p for p, j in enumerate(self.index) if j not in wanted]
+        entering = [j for j in active if j not in held]
+        changed = len(leaving) + len(entering)
+        if (
+            not self.valid
+            or self.updates + changed > self.REFRESH
+            or changed > self.CHANGED_SHARE * max(active.size, 1) + 1
+        ):
+            self._refactor(active)
+            return self.valid
+        for position in reversed(leaving):
+            self._remove(position)
+        for j in entering:
+            self._add(int(j))
+            if not self.valid:
+                return False
+        self.updates += changed
+        return True
+
+    def order(self, active: IntArray) -> IntArray:
+        """The positions in ``active`` (sorted) of the factor's columns."""
+        return np.asarray(np.searchsorted(active, self.index), dtype=np.int64)
+
+    def solve(self, active: IntArray, rhs: FloatArray) -> FloatArray:
+        where = self.order(active)
+        out = np.empty_like(rhs)
+        out[where] = scipy.linalg.cho_solve((self.factor, True), rhs[where], check_finite=False)
+        return out
+
+    def curvature(self, active: IntArray, direction: FloatArray) -> float:
+        """``d' G_AA d`` as ``|L' d|^2``."""
+        projected = self.factor.T @ direction[self.order(active)]
+        return float(projected @ projected)
+
+
 def _active_solve(sub: FloatArray, rhs: FloatArray) -> FloatArray:
     """Solve the quadratic on an active set, by least squares when it is singular."""
     try:
@@ -834,7 +950,7 @@ def _lasso_objective_at(
 
 
 def _segment_values(
-    sub: FloatArray,
+    curvature: float,
     linear: FloatArray,
     gradient: FloatArray,
     current: FloatArray,
@@ -846,14 +962,13 @@ def _segment_values(
     """The objective at the points ``c + t d`` of a feature-sign segment, in closed form.
 
     With ``g = G c - b`` at ``c`` the quadratic part at ``c + t d`` is its value at ``c``
-    plus ``t g'd + t^2 d'G d / 2``, so one product with ``G``'s active block serves every
-    crossing (audit finding X154-F2). A coefficient that crosses zero at the step is set to
-    exactly zero, and the l1 term is taken at the points so set. All arrays are on the active
-    set; the result is the values and the points.
+    plus ``t g'd + t^2 d'G d / 2``, so one curvature ``d'G d`` serves every crossing (audit
+    finding X154-F2). A coefficient that crosses zero at the step is set to exactly zero, and
+    the l1 term is taken at the points so set. All arrays are on the active set; the result
+    is the values and the points.
     """
     base = float(0.5 * current @ (gradient + linear) - linear @ current)
     slope = float(gradient @ direction)
-    curvature = float(direction @ (sub @ direction))
     # At most two (t, active) arrays at a time: the points, and their absolute values.
     points = np.multiply.outer(t, direction)
     points += current
@@ -868,6 +983,7 @@ def _feature_sign(
     penalty: float,
     start: FloatArray,
     steps: list[int] | None = None,
+    factor: _ActiveCholesky | None = None,
 ) -> FloatArray:
     """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` exactly by feature-sign search.
 
@@ -885,10 +1001,12 @@ def _feature_sign(
     crosses zero too early in the segment to lower the objective in floating point, the
     search moves to that crossing and drops it. The search ends when the optimality
     conditions hold to the slack of :func:`_slack`, or when it can make no progress; the
-    caller checks them again.
+    caller checks them again. ``factor``, when given, keeps the active block's Cholesky
+    factor across the steps and across the calls of one path (:class:`_ActiveCholesky`).
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
+    factor = _ActiveCholesky(gram) if factor is None else factor
     for iteration in range(_FEATURE_SIGN_STEPS):
         if steps is not None:
             steps[0] = iteration
@@ -909,11 +1027,20 @@ def _feature_sign(
         if settled and entering < 0:
             return c
         active = np.flatnonzero(signs)
-        sub = gram[np.ix_(active, active)]
         rhs = linear[active] - penalty * signs[active]
-        target = _active_solve(sub, rhs)
+        factored = factor.follow(active)
+        if factored:
+            target = factor.solve(active, rhs)
+        else:
+            sub = gram[np.ix_(active, active)]
+            target = _active_solve(sub, rhs)
         current = c[active]
         direction = target - current
+        curvature = (
+            factor.curvature(active, direction)
+            if factored
+            else float(direction @ (sub @ direction))
+        )
         moving = (current != 0.0) & (direction != 0.0)
         crossing = np.full(current.size, np.inf)
         crossing[moving] = -current[moving] / direction[moving]
@@ -927,7 +1054,14 @@ def _feature_sign(
         for first in range(0, ts.size, chunk):
             t = ts[first : first + chunk]
             values, points = _segment_values(
-                sub, linear[active], gradient[active], current, direction, crossing, t, penalty
+                curvature,
+                linear[active],
+                gradient[active],
+                current,
+                direction,
+                crossing,
+                t,
+                penalty,
             )
             lowest = int(np.argmin(values))
             if values[lowest] < best_value:

@@ -381,7 +381,14 @@ def test_the_closed_form_segment_objective_equals_the_objective() -> None:
         gradient = atmle._gradient(gram, linear, c)
         sub = gram[np.ix_(active, active)]
         values, points = atmle._segment_values(
-            sub, linear[active], gradient[active], current, direction, crossing, t, penalty
+            float(direction @ sub @ direction),
+            linear[active],
+            gradient[active],
+            current,
+            direction,
+            crossing,
+            t,
+            penalty,
         )
         for value, point in zip(values, points, strict=True):
             full = np.zeros(q)
@@ -1010,3 +1017,69 @@ def test_a_failed_factorization_ends_the_outer_step(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(atmle, "_shifted_factor", refuse)
     found = atmle._newton(gram, linear, penalty, start)
     assert found.shape == start.shape and np.all(np.isfinite(found))
+
+
+# ------------------------------------------------------- 14. the active-set factor
+
+
+def test_the_active_factor_follows_entering_and_leaving_columns() -> None:
+    # The updated factor solves G_AA as a fresh one does, through every kind of change:
+    # one entering column, one and several leaving, a refresh, and a wide change.
+    rng = np.random.default_rng(21)
+    x = rng.normal(size=(300, 40))
+    gram = x.T @ x / 300
+    factor = atmle._ActiveCholesky(gram)
+    sequence = [
+        np.arange(5),
+        np.arange(6),
+        np.array([0, 2, 3, 4, 5]),
+        np.array([0, 3, 5, 7, 9, 11]),
+        np.array([3, 5, 7, 9, 11, 12, 13]),
+        np.arange(10, 40),
+        np.arange(11, 40),
+    ]
+    for _ in range(12):  # past REFRESH updates
+        sequence.append(np.union1d(sequence[-1], [int(rng.integers(0, 10))]))
+    for active in sequence:
+        assert factor.follow(active)
+        rhs = rng.normal(size=active.size)
+        exact = np.linalg.solve(gram[np.ix_(active, active)], rhs)
+        assert _relative(factor.solve(active, rhs), exact) < 1e-10
+        direction = rng.normal(size=active.size)
+        curvature = float(direction @ gram[np.ix_(active, active)] @ direction)
+        assert factor.curvature(active, direction) == pytest.approx(curvature, rel=1e-10)
+
+
+def test_a_dependent_entering_column_leaves_the_solve_to_the_dense_path() -> None:
+    rng = np.random.default_rng(22)
+    x = rng.normal(size=(100, 5))
+    x = np.column_stack([x, x[:, 0] + x[:, 1]])
+    gram = x.T @ x / 100
+    factor = atmle._ActiveCholesky(gram)
+    assert factor.follow(np.arange(5))
+    assert not factor.follow(np.arange(6))
+    # A later set without the dependent column is factored again from scratch.
+    assert factor.follow(np.arange(4))
+    assert factor.valid
+
+
+def test_the_kept_factor_leaves_the_path_unchanged() -> None:
+    # The factor kept across a path gives the path a fresh LU solve per step gives.
+    x, m, r = _problem(23, 400, 60, 1)
+    problem = atmle._RLoss(x, m, r, 1)
+    grid = problem.grid()
+    kept = problem.path(grid)
+
+    class Fresh(atmle._ActiveCholesky):
+        def follow(self, active: Any) -> bool:
+            return False
+
+    original = atmle._ActiveCholesky
+    try:
+        atmle._ActiveCholesky = Fresh  # type: ignore[misc]
+        fresh = problem.path(grid)
+    finally:
+        atmle._ActiveCholesky = original  # type: ignore[misc]
+    for left, right in zip(kept, fresh, strict=True):
+        assert np.array_equal(left != 0.0, right != 0.0)
+        assert _relative(left, right) < 1e-9
