@@ -1918,6 +1918,21 @@ class _Fit:
 
     def run(self) -> Any:
         est, data = self.est, self.data
+        fits = self._cap_fits()
+        # The continuation's selection folds, by unit, drawn after the nuisance fits so the
+        # draws before them follow the baseline engine's order.
+        self.continuation_folds = nuisance.unit_folds(
+            data.event, max(2, est.learner_folds), self.rng
+        )
+        return self._target(fits)
+
+    def _cap_fits(self) -> dict[int, _CapFits]:
+        """The grid, the memory check and each visit cap's cross-fitted nuisance fits.
+
+        Everything the calibration clocks read (:meth:`_clock_rows`) is fixed here; the regime
+        passes that follow draw nothing these fits use.
+        """
+        est, data = self.est, self.data
         self._preflight()
         n = data.n
         last = est.horizons[-1]
@@ -1977,12 +1992,12 @@ class _Fit:
             if self.resident is None
             else f"{self.resident} of each node's blocks kept between passes",
         )
-        fits = {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
-        # The continuation's selection folds, by unit, drawn after the nuisance fits so the
-        # draws before them follow the baseline engine's order.
-        self.continuation_folds = nuisance.unit_folds(
-            data.event, max(2, est.learner_folds), self.rng
-        )
+        return {cap: self._fit_cap(cap) for cap in sorted(set(self.caps))}
+
+    def _target(self, fits: dict[int, _CapFits]) -> Any:
+        """Each regime's initial and targeted passes, and the result."""
+        est, data = self.est, self.data
+        n = data.n
         cutoff = default_cutoff(n) if est.tol is None else float(est.tol)
         everyone = np.ones(n, dtype=bool)
         psis, curves, initial_psi, node_scores, steps = [], [], [], [], []

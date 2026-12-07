@@ -47,6 +47,7 @@ import pandas as pd
 from scipy.special import expit
 from sklearn.base import BaseEstimator, ClassifierMixin, clone
 
+from cleverly.survival import CoxHazard
 from tests.studies import continuous_time_longitudinal_law as ct_law
 
 K: Final[int] = 6
@@ -394,6 +395,9 @@ def draw_ct(law: CT, n: int, seed: int | np.random.Generator) -> CTDraw:
     return CTDraw(frame)
 
 
+#: The window column of :math:`L` in a CT fit's hazard design.
+L_COLUMN: Final = 3
+
 #: The ``fit`` keywords of a CT frame.
 CT_COLUMNS: Final[dict[str, Any]] = {
     "id": "id",
@@ -461,17 +465,35 @@ class KeepColumns(ClassifierMixin, BaseEstimator):
         return np.asarray(self.model_.predict(self._reduce(X)))
 
 
-class TimeVarying(BaseEstimator):
-    """Drop the history's time-varying covariates from an LD design.
+class CoxWithout(CoxHazard):
+    """``CoxHazard("main")`` fitted without one column of the continuous-time window.
 
-    An LD node's design is :math:`(W, L_1, \\dots, L_k, A)`; keeping only :math:`W` and
-    :math:`A` omits every :math:`L`, which is what the wrong fits of ``LF2`` and ``LF3`` do.
+    The window is :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k]`
+    (:func:`cleverly.survival._longitudinal_nuisance.design`); ``column=3`` omits :math:`L`,
+    which is what the wrong fits of ``CF2`` to ``CF4`` do.
+
+    Parameters
+    ----------
+    column : int
+        The window column dropped.
     """
 
-    @staticmethod
-    def drop(width: int) -> tuple[int, ...]:
-        """The LD design columns of :math:`L_1, \\dots, L_k` at a design of ``width``."""
-        return tuple(range(1, width - 1))
+    def __init__(self, column: int = L_COLUMN) -> None:
+        super().__init__("main")
+        self.column = column
+
+    def _drop(self, X: Any) -> np.ndarray:
+        return np.delete(np.asarray(X, dtype=float), self.column, axis=1)
+
+    def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxWithout:
+        super().fit(self._drop(X), time, event, entry)
+        return self
+
+    def linear_predictor(self, X: Any) -> np.ndarray:
+        return super().linear_predictor(self._drop(X))
+
+    def _standardized_eta(self, X: Any) -> np.ndarray:
+        return super()._standardized_eta(self._drop(X))
 
 
 class OmitL(KeepColumns):
