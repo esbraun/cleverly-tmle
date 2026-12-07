@@ -156,8 +156,16 @@ class TestTheDeclaredLearners:
 
 
 class TestTheDeclaration:
+    def test_c_is_declared_and_not_run(self) -> None:
+        assert [law.outcome for law in study.RUN_LAWS] == ["binary"] * 6
+        assert {group.law for group in study.GROUPS} == {
+            *(law.label for law in study.RUN_LAWS),
+            study.FIXED_LAW,
+        }
+        assert not study.PROPERTY_CELLS.get(study.HESSIAN)
+
     def test_the_roles(self) -> None:
-        for law in study.LAWS:
+        for law in study.RUN_LAWS:
             large = study.oracle_cells(study.GROUP_BY_LABEL[study.group_label(law.label, 4_000)])
             assert large[f"{law.label}_4k__ep"] == "positive"
             for learner in law.rescue_learners:
@@ -165,7 +173,7 @@ class TestTheDeclaration:
                 assert large[f"{law.label}_4k__t_{learner}"] == "control"
             small = study.oracle_cells(study.GROUP_BY_LABEL[study.group_label(law.label, 1_000)])
             assert set(small.values()) == {study.DIAGNOSTIC}
-        assert [law.label for law in study.LAWS if law.rescue] == [A_RESCUE, C_RESCUE]
+        assert [law.label for law in study.RUN_LAWS if law.rescue] == [A_RESCUE]
         assert LAW[A_RESCUE].rescue_learners == ("offset",)
         assert LAW[C_RESCUE].rescue_learners == ("offset", "misspecified")
         roles = study.fixed_roles()
@@ -175,23 +183,15 @@ class TestTheDeclaration:
             assert roles[f"continuous_fixed_4k_{term}"] == (study.BIAS, "positive")
             assert roles[f"continuous_fixed_4k_rescue_{term}"] == (study.BIAS, "positive")
 
-    def test_the_hessian_check_is_cs_only(self) -> None:
-        for group in study.GROUPS:
-            has = bool(study.hessian_cells(group))
-            assert has == (group.kind != "fixed" and LAW[group.law].outcome == "nonnegative")
-
     def test_the_two_thousand_row_groups_are_descriptive(self) -> None:
         middle = [group for group in study.GROUPS if group.n == 2_000]
-        assert len(middle) == 8
+        assert len(middle) == 4
         for group in middle:
             assert group.kind == "descriptive"
             assert group.replicates == study.DESCRIPTIVE_REPLICATES
 
     def test_the_offset_growth_is_reported(self) -> None:
-        assert {
-            f"{A_RESCUE}__ep_offset_growth",
-            f"{C_RESCUE}__ep_offset_growth",
-        } == study.REPORTED_GROWTH_CELLS
+        assert {f"{A_RESCUE}__ep_offset_growth"} == study.REPORTED_GROWTH_CELLS
 
     def test_the_margins_are_the_plans(self) -> None:
         assert math.isclose(study.RESCUE_MARGIN, math.log(1.5))
@@ -233,7 +233,7 @@ class TestTheDesignNumbers:
     def numbers(self) -> dict:
         return study.design_numbers()
 
-    @pytest.mark.parametrize("label", [law.label for law in study.LAWS])
+    @pytest.mark.parametrize("label", [law.label for law in study.RUN_LAWS])
     def test_the_declared_r_is_the_sizing_rules(self, numbers: dict, label: str) -> None:
         row = numbers["laws"][label]
         assert study.REPLICATES[label] == row["replicates"]
@@ -247,8 +247,7 @@ class TestTheDesignNumbers:
         assert fixed["product"] >= study.LAW_TARGET
 
     def test_every_witness_is_detected(self, numbers: dict) -> None:
-        for label in (A_RESCUE, C_RESCUE):
-            assert numbers["laws"][label]["mutation_detected"] > 0.99, label
+        assert numbers["laws"][A_RESCUE]["mutation_detected"] > 0.99
         assert numbers["fixed"]["mutation_detected"] > 0.99
 
     @pytest.mark.parametrize("label", [law.label for law in study.LAWS])
@@ -265,11 +264,12 @@ class TestTheDesignNumbers:
         row = study.pilot_rows()[(study.group_label(C_RESCUE, 4_000), "ep_offset_c0")]
         assert abs(row["mean"]) < math.log(1.5)
 
-    def test_the_oracle_hessian_stays_within_the_failure_bound(self, numbers: dict) -> None:
-        hessian = numbers["hessian"]
-        assert hessian["pilot"]["failures"] == 0
-        assert hessian["family_pass"] > 0.999
-        assert hessian["family_pass_upper"] > 0.99
+    def test_c_is_predicted_red_on_the_mean(self, numbers: dict) -> None:
+        # The reason (C) is not run (NOT_RUN_READING): its complex laws cannot reach the
+        # family target at the largest candidate R.
+        not_run = numbers["not_run"]
+        assert not_run["nonnegative_d3_complex_moderate"] < 0.1
+        assert not_run["nonnegative_d3_complex_limited"] < study.LAW_TARGET
 
     def test_the_pilot_ran_the_declared_replicates(self) -> None:
         rows = study.pilot_rows()
@@ -280,11 +280,9 @@ class TestTheDesignNumbers:
         assert rows[(study.FIXED_LABEL, "ep_W3")]["replicates"] == pilot.FIXED_REPLICATES
 
 
-def synthetic_rows(ep_mean: float, control_mean: float, *, non_pd: int = 0) -> pd.DataFrame:
+def synthetic_rows(ep_mean: float, control_mean: float) -> pd.DataFrame:
     """Rows of every declared cell, with the gated means given.
 
-    ``non_pd`` replicates of ``nonnegative_d3_complex_limited_4k`` read a non-PD oracle Hessian
-    and their EP ratios are set far above the margin, so only their exclusion keeps them green.
     (B)'s positive bias rows sit at the truth and its control ``control_mean`` above it.
     """
     rng = np.random.default_rng(8)
@@ -300,18 +298,15 @@ def synthetic_rows(ep_mean: float, control_mean: float, *, non_pd: int = 0) -> p
                     else oracle_roles.get(cell, property_verdicts.DIAGNOSTIC_ROLE)
                 )
                 for r in range(group.replicates):
-                    bad = group.label == f"{C_RESCUE}_4k" and r < non_pd
                     noise = 0.1 * rng.standard_normal()
-                    if family == study.HESSIAN:
-                        value = 0.0 if bad else 1.0
-                    elif family == study.BIAS:
+                    if family == study.BIAS:
                         value = (0.1 * control_mean if role == "control" else 0.0) + noise
                     elif role == "control":
                         value = control_mean + noise
                     elif role == "positive" or cell.endswith(
                         ("__ep", "__ep_offset", "__ep_misspecified")
                     ):
-                        value = 10.0 if bad else ep_mean + noise
+                        value = ep_mean + noise
                     else:
                         value = noise
                     rows.append(
@@ -346,44 +341,25 @@ class TestTheVerdicts:
 
     def test_an_ep_above_the_margin_fails(self) -> None:
         failed = self.failed(synthetic_rows(0.6, 2.0))
-        for law in study.LAWS:
+        for law in study.RUN_LAWS:
             assert f"{law.label}_4k__ep" in failed
         assert f"{A_RESCUE}_4k__ep_offset" in failed
-        assert f"{C_RESCUE}_4k__ep_misspecified" in failed
 
     def test_a_control_that_does_not_detect_fails(self) -> None:
         assert self.failed(synthetic_rows(0.05, 0.2)) == {
             f"{A_RESCUE}_4k__t_offset",
-            f"{C_RESCUE}_4k__t_offset",
-            f"{C_RESCUE}_4k__t_misspecified",
             "continuous_fixed_4k_plug_in_W3",
         }
 
     def test_the_offset_growth_is_reported_not_gated(self) -> None:
         rows = synthetic_rows(0.05, 2.0)
-        small = rows["cell"].isin(
-            [
-                f"{A_RESCUE}_1k__ep_offset",
-                f"{C_RESCUE}_1k__ep_offset",
-                f"{C_RESCUE}_1k__ep_misspecified",
-            ]
-        )
-        rows.loc[small, "estimate"] -= 0.35
+        rows.loc[rows["cell"] == f"{A_RESCUE}_1k__ep_offset", "estimate"] -= 0.35
         summary = properties.summarize_properties(rows)
-        failed = set(summary.loc[~summary["passed"].astype(bool), "cell"])
-        assert failed == {f"{C_RESCUE}__ep_misspecified_growth"}
+        assert summary["passed"].astype(bool).all()
+        rows.loc[rows["cell"] == f"{A_RESCUE}_1k__ep", "estimate"] -= 0.35
+        assert self.failed(rows) == {f"{A_RESCUE}__ep_growth"}
 
     def test_a_fixed_bias_off_the_truth_fails(self) -> None:
         rows = synthetic_rows(0.05, 2.0)
         rows.loc[rows["cell"] == "continuous_fixed_4k_rescue_W3", "estimate"] += 0.05
         assert self.failed(rows) == {"continuous_fixed_4k_rescue_W3"}
-
-    def test_non_pd_replicates_are_excluded_within_the_bound(self) -> None:
-        allowed = math.floor(study.FAILURE_BOUND * study.REPLICATES[C_RESCUE])
-        assert not self.failed(synthetic_rows(0.05, 2.0, non_pd=allowed))
-
-    def test_more_non_pd_replicates_than_the_bound_turn_the_group_red(self) -> None:
-        allowed = math.floor(study.FAILURE_BOUND * study.REPLICATES[C_RESCUE])
-        failed = self.failed(synthetic_rows(0.05, 2.0, non_pd=allowed + 1))
-        assert f"{C_RESCUE}_4k__ep" in failed
-        assert f"{C_RESCUE}__ep_growth" in failed

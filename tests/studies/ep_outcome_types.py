@@ -17,6 +17,12 @@ the other outcome type, so a composition that passes here reads ``supported`` on
   family): the paired log ISE ratio of the log CRR against the one-step log-CRR risk minimiser
   at the true nuisances (:func:`tests.studies.ep_crr.oracle_fit`), with its Hessian check.
 
+**What runs.**  (A) and (B).  (C) is declared and piloted, and not run: its pilot predicts
+its complex laws' Thm 5 and growth gates red on the mean (:data:`NOT_RUN_READING`), so the run
+could not return it to supported; its label stays experimental and its diagnosis is the row's
+fix item (X159 thread, 2026-12-07).  Its laws, learners and pilot rows stay declared here, as
+the record of that reading and the base of the diagnosis.
+
 **Signal floor** (plan section 2, review B1).  A difference-scale law whose CATE variance is
 below the oracle's ISE cannot tell a debiased fit from a constant.  The design test pins
 ``Var(CATE) / mean oracle ISE`` at n = 4,000 of at least :data:`SIGNAL_FLOOR` on every d = 3
@@ -252,6 +258,29 @@ LAWS: tuple[Law, ...] = (
     ),
 )
 LAW_BY_LABEL: Mapping[str, Law] = {law.label: law for law in LAWS}
+
+#: The laws this run fits: (A)'s.  (C) is declared, piloted and not run (X159 thread,
+#: 2026-12-07, option 2): its pilot predicts its complex laws red on the mean, so the run could
+#: not return (C) to supported, and (C)'s diagnosis is the row's fix item.  The reading is
+#: :data:`NOT_RUN_READING`.
+RUN_LAWS: tuple[Law, ...] = tuple(law for law in LAWS if law.outcome == BINARY)
+
+#: Why (C) is not run, from the committed pilot (30 draws per end; ``design_numbers`` gives
+#: ``not_run``).  EP against the oracle at 4,000 reads 0.45 (SD 0.30) on
+#: ``nonnegative_d3_complex_moderate`` and 0.27 (SD 0.43) on ``nonnegative_d3_complex_limited``,
+#: growing from 0.13 and 0.14 at 1,000, so the Thm 5 and growth gates' assurance product at
+#: ``R`` = 600 is about 0.004 and 0.54, and no ``R`` up to 1,200 lifts it: the gate fails on
+#: the mean, not on the replicate count.  The T-learner on the same ensemble reads 0.03 and
+#: -0.13, and EP with the true regression (``c = 0``) -0.21, so EP is worse than the plug-in on
+#: these laws with this ensemble.  A paired probe on 8 draws moved EP from 0.57 to 0.43 when the
+#: ensemble's clip floor rose from 1e-3 to 1e-2 (the true scaled mean stays above 0.013): the
+#: floor explains part of the excess, not all.  The simple (C) laws and both rescue pairs read
+#: green; the Hessian check saw no non-PD oracle in the pilot.
+NOT_RUN_READING = (
+    "(C) nonnegative outcome on the log ratio is not run: its pilot predicts the complex laws' "
+    "Thm 5 and growth gates red on the mean (EP 0.45 and 0.27 above the oracle at 4,000), so "
+    "the label stays experimental and the excess is diagnosed as the row's fix item."
+)
 
 #: The learners whose growth row is reported, not gated (``ep-crr``'s amendment rev 2.5): with
 #: ``mu`` wrong outside the sieve, the remainder is first order in the error of ``pi``.
@@ -741,12 +770,8 @@ REPLICATES: Mapping[str, int] = {
     "binary_d3_complex_limited": 300,
     "binary_d20_simple": 300,
     "binary_d20_complex": 300,
-    "nonnegative_d3_simple_moderate": 300,
-    "nonnegative_d3_simple_limited": 300,
-    "nonnegative_d3_complex_moderate": 300,
-    "nonnegative_d3_complex_limited": 300,
 }
-FIXED_REPLICATES = 1_200
+FIXED_REPLICATES = 2_400
 
 group_label = ep_cate.group_label
 
@@ -764,7 +789,7 @@ GROUPS: tuple[Group, ...] = (
             replicates_at(law, n),
             "gated" if n in law.gated_n else "descriptive",
         )
-        for law in LAWS
+        for law in RUN_LAWS
         for n in law.sizes
     ),
     Group(FIXED_LABEL, FIXED_LAW, FIXED_N, FIXED_REPLICATES, "fixed"),
@@ -860,7 +885,7 @@ def growth_rows() -> list[tuple[str, tuple[int, int], str]]:
     """``(law, (1k, 4k), estimator)`` of every growth row, gated or reported."""
     return [
         (law.label, law.gated_n, estimator)
-        for law in LAWS
+        for law in RUN_LAWS
         for estimator in ("ep", *(f"ep_{learner}" for learner in law.rescue_learners))
     ]
 
@@ -1194,41 +1219,6 @@ def signal_ratios() -> dict[str, dict[str, float]]:
     return out
 
 
-def hessian_rate(
-    pilot: Mapping[tuple[str, str], Mapping[str, float]],
-) -> dict[str, float]:
-    """(C)'s pooled pilot non-PD count, its Jeffreys rate and one-sided 95% upper limit."""
-    from cleverly.utils.quantiles import beta_quantile
-
-    checks = failures = 0
-    for law in LAWS:
-        if law.outcome != NONNEGATIVE:
-            continue
-        for n in law.gated_n:
-            row = pilot[(group_label(law.label, n), "oracle_pd")]
-            m = int(row["replicates"])
-            checks += m
-            failures += round(m * (1.0 - row["mean"]))
-    upper = float(beta_quantile(0.95, failures + 0.5, checks - failures + 0.5))
-    return {
-        "failures": float(failures),
-        "checks": float(checks),
-        "rate": (failures + 0.5) / (checks + 1.0),
-        "upper": upper,
-    }
-
-
-def hessian_family_pass(rate: float) -> float:
-    """P(every gated (C) group stays within the failure bound) at ``rate``."""
-    passes = []
-    for group in GROUPS:
-        if group.kind != "gated" or not hessian_cells(group):
-            continue
-        allowed = math.floor(FAILURE_BOUND * group.replicates + 1e-9)
-        passes.append(float(stats.binom.cdf(allowed, group.replicates, rate)))
-    return float(np.prod(passes))
-
-
 def cost_hours(pilot: Mapping[tuple[str, str], Mapping[str, float]]) -> dict[str, float]:
     """CPU-hours of the declared run, from the pilot's per-replicate seconds.
 
@@ -1254,7 +1244,7 @@ def design_numbers() -> dict[str, Any]:
     """Every computed number the declaration fixes before the run."""
     pilot = pilot_rows()
     laws = {}
-    for law in LAWS:
+    for law in RUN_LAWS:
         replicates, powered = sized_replicates(law, pilot)
         gates = law_assurance(law, pilot, replicates)
         laws[law.label] = {
@@ -1265,8 +1255,6 @@ def design_numbers() -> dict[str, Any]:
         }
         if law.rescue:
             laws[law.label]["mutation_detected"] = mutation_detected(law, pilot, replicates)
-        if law.outcome == NONNEGATIVE:
-            laws[law.label]["max_beta_mean"] = max_beta_mean(law)
     replicates, powered = fixed_replicates(pilot)
     gates = fixed_gates(pilot, replicates)
     fixed = {
@@ -1276,17 +1264,16 @@ def design_numbers() -> dict[str, Any]:
         "product": float(np.prod(list(gates.values()))),
         "mutation_detected": fixed_mutation_detected(pilot, replicates),
     }
-    rate = hessian_rate(pilot)
     whole = float(np.prod([row["product"] for row in laws.values()]) * fixed["product"])
     return {
         "laws": laws,
         "fixed": fixed,
         "whole_study": whole,
         "signal": signal_ratios(),
-        "hessian": {
-            "pilot": rate,
-            "family_pass": hessian_family_pass(rate["rate"]),
-            "family_pass_upper": hessian_family_pass(rate["upper"]),
+        "not_run": {
+            law.label: law_product(law_assurance(law, pilot, R_CANDIDATES[-1]))
+            for law in LAWS
+            if law not in RUN_LAWS
         },
         "cost": cost_hours(pilot),
         "confidence": CONFIDENCE,
