@@ -182,7 +182,7 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         ContinuousLongitudinalData
             The container.
         """
-        from ..utils.frames import as_frame, backend_of, is_dataframe
+        from ..utils.frames import as_frame, backend_of, is_dataframe, refuse_non_numeric
 
         if not is_dataframe(data):
             raise DataError("ContinuousLongitudinalData expects a pandas or polars DataFrame")
@@ -202,6 +202,7 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
                 "ContinuousLongitudinalTMLE names at least one time-varying covariate; with "
                 "none, ContinuousSurvivalTMLE fits a baseline treatment."
             )
+        refuse_non_numeric(frame, [*baseline, *time_varying], "ContinuousLongitudinalTMLE")
         ids_raw = frame[names[0]].to_numpy()
         starts = frame[names[1]].to_numpy().astype(float)
         stops = frame[names[2]].to_numpy().astype(float)

@@ -132,6 +132,30 @@ include. A bound at least as wide, such as a lower bound below `0.01`, keeps the
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
+`share_truncated` reads the followers only, and a node-level positivity failure hides from them:
+a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
+nearly impossible are the ones that stop following.
+
+The column `share_at_risk_below_bound` reads
+every unit at risk at the node instead, as the point family's positivity check reads every unit.
+That is a unit observed at the node that followed the plan through the node before. It reports
+the share of them whose node factor is below a threshold: the probability of the plan's own arm,
+or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
+lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
+reads, with $n$ the Kish effective sample size, the number of units when the weights are
+constant. Neither factor is divided out of the cumulative product, so an exact zero is counted.
+A depth-driven cumulative below the bound does not raise it.
+
+The automatic term matters for a penalized logistic fit, which floors a separated arm's
+probability just above the fixed 0.01: about 0.012 for scikit-learn's default on a
+deterministic node of 2,000 units. The limit alone would miss it.
+
+Above 5% at any node the fit raises one `PositivityWarning`
+naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
+the support check for attention. On a repeated fit the share is the largest over the draws. The
+share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
+on a hazard fit and on a fit with no backward recursion, which the check does not cover.
+
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
 through their effect on the estimate: per-node calibration slopes, the history test of each
 binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
@@ -1136,6 +1160,7 @@ contract. The targeting options apply at each node, as they do on the wide layou
 | generated column | `"column@t"` for the treatment, each time-varying column, the censoring column, each event column and each known probability column. `PanelLayout` keeps the original time labels |
 | unit order | the sorted unit identifiers. Unsorted input gives the same container |
 | history | the baseline columns and the time-varying columns of nodes 1 to $t$. Every $L_t$ block adds columns to the history design of every later node |
+| text and category covariates | expanded on the long frame, before the reshape, into indicators `f"{column}__{level}"` for every sorted non-null level but the first, so a time-varying column has one level set at every node. A null is `nan` in each indicator. The wide layout encodes the same way, and `LongitudinalData.encodings` records both. A category of numbers is read as labels. More than 50 levels, or a level containing `@`, is refused |
 | leaving the study | censoring 0 on the last row of a unit that left, or the event row. A row after that row is refused |
 | event and censoring | an event value on a row whose censoring is 0 is refused on both layouts, because the order at a node is $A_t, C_t, Y_t$ |
 | leading missing values | a time-varying column with no value at the first nodes starts at its first recorded node. `PanelLayout.omitted` records the nodes left out |
@@ -2757,7 +2782,7 @@ engine sends the fresh fold seed to its learners at one draw. The two engines di
 
 | report | what it reads |
 | --- | --- |
-| `support()`, `nuisance_models()` | draw 1. The report states `n_repeats` and `reported_repeat`. `support()` also holds `draw_max_share_truncated` and `draw_converged`, one value per draw, and the `support` row of `validate()` grades truncation on every draw and names the draw. `nuisance_models()` also carries one `repeat_spread` row per name |
+| `support()`, `nuisance_models()` | draw 1. The report states `n_repeats` and `reported_repeat`. `support()` also holds `draw_max_share_truncated`, `draw_max_share_at_risk_below_bound` and `draw_converged`, one value per draw, and the `support` row of `validate()` grades truncation on every draw and names the draw. `nuisance_models()` also carries one `repeat_spread` row per name |
 | `score_equations()` | every draw. Its frame gains a `draw` column, one-based, only when `R` is above 1 |
 | `truncation_curve()` | a replay of every draw at each bound. Each row reports the median rule over the draws, and the score-cell counts sum over the draws |
 | `converged` | true only when every node of every draw converged |

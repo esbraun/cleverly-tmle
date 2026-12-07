@@ -376,6 +376,13 @@ from scikit-learn or derives from its `BaseEstimator`, screened (`screen_treatme
 not. cleverly copies the model once per fold with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
 rejected so the configuration always identifies the actual model being fitted.
 
+Your model receives a plain numeric array, not your data frame. Numeric covariates come first,
+then each text or category column as 0/1 indicator columns, one per level except the first in
+sorted order, and `study.data.covariate_names` lists the columns in that order. So a pipeline
+step that picks columns, such as `ColumnTransformer`, picks them by position; one that picks them
+by name is refused when you build the configuration
+([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
+
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
 for a mean regression or L1 logistic cross-validation for a probability). When the method

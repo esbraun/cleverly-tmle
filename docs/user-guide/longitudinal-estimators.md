@@ -72,7 +72,9 @@ print(result.summary())
 
 Give `pseudo_learner` a learner of a real-valued target. A transform can leave $[0, 1]$, so a
 level can leave the outcome range too. The fit then warns with `ParameterSpaceWarning`, and
-`ratio()` refuses a scale that is undefined at that level.
+`ratio()` refuses a scale that is undefined at that level. A classifier passed as
+`outcome_learner` cannot fill in for `pseudo_learner`, so without one a fit over more than one
+time point refuses before fitting.
 [The sequentially doubly robust estimator](../technical-reference/longitudinal-tmle.md#the-sequentially-doubly-robust-estimator)
 states the contract and what differs from the default method. The
 [weekly orders tutorial](../examples/weekly-outcomes.ipynb) fits it beside `LTMLE` on a repeated
@@ -372,7 +374,9 @@ print(result.simulation.summary())
 
 `gformula()` is the one-call form. The fit refuses an undeclared time-varying column that is not
 coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `"categorical"` or
-`"normal"`.
+`"normal"`. A text column with three or more levels measured after the first decision is refused
+too: recode it as integer codes and declare it `"categorical"`
+([text and category columns](longitudinal.md#text-and-category-columns)).
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit

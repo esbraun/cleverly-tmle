@@ -101,6 +101,7 @@ from tests.conftest import (
     OracleTreatment,
 )
 from tests.unit._functional_tampering import DESIGN_BOUND_FIELDS, DESIGN_FREE_FIELDS
+from tests.unit._natural_course_support import NeverFit
 
 
 def _study() -> CausalStudy:
@@ -989,6 +990,90 @@ def test_a_controlled_direct_effect_refuses_the_variants_before_fitting(monkeypa
     for name in ("collaborative_tmle", "drtmle"):
         with pytest.raises(CapabilityError, match="controlled direct effect"):
             effect.estimate(method=name)
+
+
+class _CapturedEngine(Exception):
+    """Raised by an engine stand-in, carrying the keywords the study built it with."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__("captured")
+        self.kwargs = kwargs
+
+
+@pytest.mark.parametrize(
+    ("estimand", "target"),
+    [(ATE(), "ate"), (RiskRatio(), "rr"), (OddsRatio(), "or"), (CounterfactualMean(), "ey")],
+)
+def test_a_listed_collaborative_tmle_selects_for_the_identified_estimand(
+    monkeypatch: pytest.MonkeyPatch, estimand: Any, target: str
+) -> None:
+    """X147-F2: ``available_methods`` lists collaborative TMLE for these estimands, so the
+    default selection is made for the estimand the study reports, not a fixed ``'ate'``.  An
+    explicit value passes through unchanged."""
+    from cleverly import CollaborativeTMLEMethod
+
+    frame, _ = make_binary_outcome(n=200, seed=3)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    ).identify(estimand)
+    methods = {record.name: record for record in effect.available_methods()}
+    assert methods["collaborative_tmle"].available
+
+    def capture(**kwargs: Any) -> None:
+        raise _CapturedEngine(**kwargs)
+
+    monkeypatch.setattr("cleverly.study.CTMLE", capture)
+    with pytest.raises(_CapturedEngine) as caught:
+        effect.estimate(method="collaborative_tmle")
+    assert caught.value.kwargs["selection_estimand"] == target
+    with pytest.raises(_CapturedEngine) as caught:
+        effect.estimate(CollaborativeTMLEMethod(selection_estimand="ey"))
+    assert caught.value.kwargs["selection_estimand"] == "ey"
+    # strategy="oat" selects nothing, so its default stays the engine's own.
+    with pytest.raises(_CapturedEngine) as caught:
+        effect.estimate(CollaborativeTMLEMethod(strategy="oat"))
+    assert caught.value.kwargs["selection_estimand"] == "ate"
+
+
+def test_a_projection_keeps_the_collaborative_selection_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A conditional-contrast projection is no point mean, so the study leaves the engine's
+    default and the engine refuses the strategy with its own reason (review of X147-F2)."""
+    from cleverly import ConditionalContrast
+    from cleverly.bases import Linear, Modifiers
+
+    frame, _ = make_binary_outcome(n=200, seed=3)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    ).identify(ConditionalContrast(Modifiers(["W1"]), model=Linear(["W1"])))
+
+    def capture(**kwargs: Any) -> None:
+        raise _CapturedEngine(**kwargs)
+
+    monkeypatch.setattr("cleverly.study.CTMLE", capture)
+    with pytest.raises(_CapturedEngine) as caught:
+        effect.estimate(method="collaborative_tmle")
+    assert caught.value.kwargs["selection_estimand"] == "ate"
+
+
+def test_a_collaborative_selection_for_an_unreported_estimand_is_a_refusal() -> None:
+    """An explicit selection estimand the fit does not report is a configuration error that
+    carries a refusal, raised before any learner fits."""
+    from cleverly import CollaborativeTMLEMethod
+
+    frame, _ = make_binary_outcome(n=200, seed=3)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3"))
+    ).identify(RiskRatio())
+    with pytest.raises(MethodConfigurationError, match="not among the requested") as caught:
+        effect.estimate(
+            CollaborativeTMLEMethod(selection_estimand="ate"),
+            outcome_learner=NeverFit(),
+            treatment_learner=NeverFit(),
+        )
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert "leave it unset" in (caught.value.refusal.alternative or "")
 
 
 class _MustNotConstruct:

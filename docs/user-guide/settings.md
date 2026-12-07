@@ -182,7 +182,7 @@ of their own.
 | `selection_inner_folds` | `2` | the inner folds a learner uses during the selection |
 | `loss` | `'auto'` | the loss that scores candidates |
 | `penalty` | `True` | whether a larger candidate pays a complexity penalty |
-| `selection_estimand` | `'ate'` | the quantity the selection targets. Over time, `'ate'` selects for each treatment option |
+| `selection_estimand` | `None` | the quantity the selection targets. `None` selects for the average the study estimates, such as `'rr'` for a risk ratio, and is `'ate'` for any other question. Over time it selects for each treatment option |
 | `oat_design` | `None` | the treatment design of `strategy="oat"`; `None` fits one model per treatment option |
 | `lambdas` | `None` | the penalty grid of `strategy="lasso"`, or the penalty pair of `strategy="derivative"` |
 | `treatment_candidates` | `None` | the declared learners of `strategy="learners"`, least to most flexible |
