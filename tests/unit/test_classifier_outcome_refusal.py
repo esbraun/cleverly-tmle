@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
-from sklearn.tree import DecisionTreeRegressor
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from cleverly import ATE, CausalStudy, PointTreatment, SuperLearner
 from cleverly.data.mediation_data import MediationData
@@ -112,7 +112,7 @@ def test_a_binary_outcome_declared_gaussian_refuses_and_names_the_family() -> No
             family="gaussian",
             q_bounds=(0.0, 1.0),
         ).fit(frame, outcome="Y", treatment="A", covariates=covariates)
-    assert "declare it binomial" in str(caught.value.refusal.alternative)
+    assert "declare its family as 'binomial'" in str(caught.value.refusal.alternative)
     assert FITS == []
 
 
@@ -126,6 +126,15 @@ def test_a_binary_outcome_declared_gaussian_refuses_and_names_the_family() -> No
 def test_each_way_a_learner_declares_classification_refuses(learner: Any) -> None:
     with pytest.raises(CapabilityError, match="is a classifier"):
         refuse_classifier_outcome(learner, "gaussian")
+
+
+def test_an_ensemble_of_classifiers_alone_refuses_and_one_regressor_lets_it_fit() -> None:
+    classifiers = SuperLearner([LogisticRegression(), ("tree", DecisionTreeClassifier())])
+    with pytest.raises(CapabilityError, match="holds only classifiers") as caught:
+        refuse_classifier_outcome(classifiers, "gaussian", slot="pseudo_learner")
+    assert "task='regression'" in str(caught.value.refusal.alternative)
+    refuse_classifier_outcome(SuperLearner([LogisticRegression(), LinearRegression()]), "gaussian")
+    refuse_classifier_outcome(classifiers, "binomial")
 
 
 @pytest.mark.parametrize(
