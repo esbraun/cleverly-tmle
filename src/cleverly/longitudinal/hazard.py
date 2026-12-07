@@ -2634,7 +2634,9 @@ def _per_survivor(value: FloatArray, survival: FloatArray) -> FloatArray:
 
     Each numerator is zero where the survival is zero, so the ratio is zero there as well.
     """
-    return _per_survivor_into(value, survival, np.zeros(np.broadcast_shapes(value.shape, survival.shape)))
+    return _per_survivor_into(
+        value, survival, np.zeros(np.broadcast_shapes(value.shape, survival.shape))
+    )
 
 
 def _per_survivor_into(value: FloatArray, survival: FloatArray, out: FloatArray) -> FloatArray:

@@ -230,7 +230,8 @@ class StackedRows:
         if index is None:
             # One array filled block by block, in the order ``np.vstack`` of the node blocks
             # gives (F when the node design is F-ordered), so the whole stack is held once.
-            order = "F" if self.design.flags.f_contiguous and not self.design.flags.c_contiguous else "C"
+            fortran = self.design.flags.f_contiguous and not self.design.flags.c_contiguous
+            order: Literal["C", "F"] = "F" if fortran else "C"
             whole = np.empty(self.shape, dtype=float, order=order)
             for position, time in enumerate(self.times):
                 whole[position * n : (position + 1) * n, :width] = self.design

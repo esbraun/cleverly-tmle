@@ -66,7 +66,11 @@ def frames() -> dict[int, pd.DataFrame]:
     out = {}
     for causes in (1, 2):
         data, _ = make_point_survival(
-            n=600, seed=11, layout="wide", causes=causes, n_times=NODES,
+            n=600,
+            seed=11,
+            layout="wide",
+            causes=causes,
+            n_times=NODES,
         )
         out[causes] = data
     return out
@@ -317,7 +321,9 @@ def _old_direction(
         for j in range(n_causes):
             weighted = by_node[:, r, j][:, :, None] * incidence[..., j]
             expected = np.flip(np.cumsum(np.flip(weighted, axis=1), axis=1), axis=1)
-            spill = _per_survivor(expected - incidence[..., j] * tail[:, r, j][:, :, None], survival)
+            spill = _per_survivor(
+                expected - incidence[..., j] * tail[:, r, j][:, :, None], survival
+            )
             inner -= spill[..., None]
             inner[..., j] += tail[:, r, j][:, :, None]
         if inputs.weighted:
@@ -450,7 +456,12 @@ def _fit_wide(frame: pd.DataFrame, model: str, folds: int, **settings: Any) -> L
 
 #: The pooled excess bound in stacks, by outer folds: measured, and with the path before X137
 #: (the mutation control), in the comments of the tests below.
-POOLED_BOUND = {1: 1.2, 3: 1.2}
+POOLED_BOUND = {
+    ("iterated_mean", 1): 0.5,
+    ("iterated_mean", 3): 0.4,
+    ("hazard", 1): 0.8,
+    ("hazard", 3): 0.6,
+}
 
 
 def _pooled_excess(frame: pd.DataFrame, model: str, folds: int) -> float:
@@ -470,7 +481,7 @@ def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
     # Cross-fitted, one gathered fold block of training rows; one fold, one whole stack,
     # predicted one plan at a time.  Measured with this learner: 0.11 and 0.49 stacks on one
     # fold (iterated mean, hazard), 0.0 and 0.22 cross-fitted.
-    assert _pooled_excess(wide, model, folds) < POOLED_BOUND[folds]
+    assert _pooled_excess(wide, model, folds) < POOLED_BOUND[model, folds]
 
 
 @pytest.mark.usefixtures("materialised_stacks")
@@ -480,7 +491,36 @@ def test_the_memory_test_sees_whole_stacks(wide: pd.DataFrame, model: str, folds
     # The mutation control: the path before X137 held R + 1 = 3 whole stacks (the plans and
     # the observed arms) beside the training copy, which the bound above refuses.  Measured
     # 2.43 and 4.33 stacks on one fold, 2.11 and 4.25 cross-fitted.
-    assert _pooled_excess(wide, model, folds) >= POOLED_BOUND[folds]
+    assert _pooled_excess(wide, model, folds) >= POOLED_BOUND[model, folds]
+
+
+@pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
+def test_the_memory_test_sees_a_whole_stack_built_twice(
+    wide: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    # The second mutation control: one fold predicts at ``rows(None)``, and building it as
+    # node blocks then ``vstack`` holds the stack twice (measured 1.18 and 1.40 stacks).
+    monkeypatch.setattr(StackedRows, "rows", _vstack_rows)
+    assert _pooled_excess(wide, model, 1) >= POOLED_BOUND[model, 1]
+
+
+def _vstack_rows(self: StackedRows, index: Any = None) -> np.ndarray:
+    whole = _materialised(self)
+    return whole if index is None else whole[np.asarray(index)]
+
+
+def test_a_ratio_past_the_last_survivor_is_zero() -> None:
+    # The mask of ``_per_survivor_into``: where the survival is zero the ratio is zero, even
+    # when it writes over a numerator that is not zero there.  It vanishes wherever every cell
+    # has survivors, so this witness gives the numerator a nonzero value at a dead cell.
+    survival = np.array([[1.0, 0.5, 0.0], [0.8, 0.0, 0.0]])
+    value = np.array([[0.2, 0.1, 0.3], [0.4, -0.2, 0.5]])
+    want = _per_survivor(value, survival)
+    assert np.array_equal(want, [[0.2, 0.2, 0.0], [0.5, 0.0, 0.0]])
+    in_place = value.copy()
+    got = hazard_module._per_survivor_into(in_place, survival, in_place)
+    assert got is in_place or np.shares_memory(got, in_place)
+    assert np.array_equal(got, want)
 
 
 def test_the_history_is_built_once() -> None:

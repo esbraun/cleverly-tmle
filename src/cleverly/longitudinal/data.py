@@ -3451,9 +3451,7 @@ class LongitudinalData:
 
     def _covariate_history(self, time: int) -> FloatArray:
         """:meth:`covariate_history` built in one array, filled in place."""
-        present = [
-            block for block in (self.baseline, *self.time_varying[:time]) if block.shape[1]
-        ]
+        present = [block for block in (self.baseline, *self.time_varying[:time]) if block.shape[1]]
         # One copy: the stacked matrix is filled in place, in the memory order hstack gives it.
         return np.nan_to_num(np.hstack(present), copy=False, nan=0.0, posinf=0.0, neginf=0.0)
 
