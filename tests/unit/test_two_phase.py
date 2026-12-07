@@ -503,6 +503,12 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
         VECTOR,
         two_phase.CLASSIFIER_REFUSAL,
     ),
+    # X151-F8: a classifier in the regression slot of the phase-one curves.
+    "phase_one_classifier": (
+        lambda: _refusing(phase_one_learner=LogisticRegression()),
+        {},
+        two_phase.PHASE_ONE_CLASSIFIER_REFUSAL,
+    ),
     # Review 1, minor 8: a policy on a discrete multi-valued treatment, classifier route.
     "discrete_classifier": (
         lambda: _refusing(policies=[Shift(1.0, cap=2.0)], ratio="classifier"),

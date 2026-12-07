@@ -458,6 +458,10 @@ and pass it as `certain=`. The fit estimates the selection chance with `sampling
 the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
 learners ([settings](settings.md)). Each defaults to the default library.
 
+`phase_one_learner=` predicts a signed contribution, so it must be a regression learner, and a
+classifier is refused before any fit
+([refusals](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+
 The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
 is selected on its own, given those columns. A phase two drawn as a fixed number of units without
 replacement is not covered by the interval.

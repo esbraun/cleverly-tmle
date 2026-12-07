@@ -763,6 +763,7 @@ experimental.
 | `mechanism_law="sample"` | `invalid_declaration` | the population effect needs the declared chances under the target law |
 | a nuisance learner without `sample_weight` | `invalid_declaration` | the design reaches the learners only through their weights |
 | a fitted $\pi_n$ at the upper bound on a row not certain, or a declared $\pi$ below 1 on a certain row | `invalid_declaration` | declare the certainty stratum, or correct the column |
+| a classifier as `phase_one_learner` | `invalid_declaration` | the phase-one regression's target is a signed full-data curve, so it needs a regressor |
 | `weights=` beside a case-control sample | `invalid_declaration` | a tilt of the population needs the prevalence under the tilt |
 | a non-binary outcome, or a prevalence outside $(0, 1)$, or none in design I | `invalid_declaration` | the case-control sample does not identify the prevalence (van der Laan 2008, pp. 4-5) |
 | design II without $q_0(1 \mid m)$ for a level, or with `prevalence_se` above 0 | `invalid_declaration` | the normalisation removes $q_0$, and no read source covers uncertainty in $q_0(1 \mid m)$ |

@@ -1376,7 +1376,9 @@ class TMLE:
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
         ``sampling_probability=`` is declared, and the regression of each full-data curve
         on the phase-one columns among phase-two rows.  Default to the concrete default
-        :class:`~cleverly.learners.SuperLearner` of each task.  See
+        :class:`~cleverly.learners.SuperLearner` of each task.  A classifier as
+        ``phase_one_learner`` is refused before any learner, since its target is a signed
+        curve.  See
         :mod:`cleverly.estimators.two_phase`.
     sampling_bounds:
         The lower bound of the sampling probability of a two-phase design, on the rows not

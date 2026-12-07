@@ -186,6 +186,17 @@ SAMPLE_WEIGHT_REFUSAL: Final = _invalid(
     "carry weight zero and case-control rows carry the design weights, so a learner that "
     "ignores sample_weight would fit the sample as drawn."
 )
+#: A classifier passed as ``phase_one_learner``.
+PHASE_ONE_CLASSIFIER_REFUSAL: Final = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "phase_one_learner= is a classifier. It regresses each full-data influence curve, a "
+    "signed continuous target, on the phase-one columns among the phase-two rows, so it "
+    "needs a regressor.",
+    alternative=(
+        "Pass a regressor as phase_one_learner=, such as LinearRegression(), or leave it "
+        "None for the default. The classifier slot of a two-phase fit is sampling_learner=."
+    ),
+)
 #: A sampling probability at its upper bound on a row not declared certain.
 UPPER_BOUND_REFUSAL: Final = _invalid(
     "The fitted sampling probability reached 1 on rows not declared certain. Declare the "
@@ -262,6 +273,7 @@ DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "sample_law": SAMPLE_LAW_REFUSAL,
     "sample_weight": SAMPLE_WEIGHT_REFUSAL,
     "upper_bound": UPPER_BOUND_REFUSAL,
+    "phase_one_classifier": PHASE_ONE_CLASSIFIER_REFUSAL,
     "case_control_weights": CASE_CONTROL_WEIGHTS_REFUSAL,
     "binary_outcome": BINARY_OUTCOME_REFUSAL,
     "prevalence": PREVALENCE_REFUSAL,
@@ -1049,7 +1061,20 @@ def design_refusal(
     for learner in (estimator.outcome_learner, estimator.treatment_learner):
         if learner is not None and not supports_sample_weight(learner):
             return SAMPLE_WEIGHT_REFUSAL
+    if data.two_phase is not None and _is_classifier(estimator.phase_one_learner):
+        return PHASE_ONE_CLASSIFIER_REFUSAL
     return None
+
+
+def _is_classifier(learner: Any) -> bool:
+    """Whether an explicitly passed learner predicts classes."""
+    from ..learners._fitting import estimator_type
+
+    if learner is None or isinstance(learner, str):
+        return False
+    if getattr(learner, "task", None) == "classification":
+        return True
+    return estimator_type(learner) == "classifier"
 
 
 def refuse_design(estimator: Any, data: CausalData, estimands: Sequence[str] = ()) -> None:
