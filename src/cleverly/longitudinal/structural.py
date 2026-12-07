@@ -105,6 +105,7 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._fitting import only_classifies, refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
@@ -336,6 +337,22 @@ class _Learners:
                     n_jobs=1,
                 )
             else:
+                if task == "regression" and only_classifies(spec):
+                    # A target outside {0, 1} (a non-binary outcome, a dose, or a product with a
+                    # dose or a continuous feature) needs a conditional mean, and a classifier's
+                    # predict() returns a class label.
+                    raise CapabilityError(
+                        f"{self.field(role)}={type(spec).__name__} only classifies, but a "
+                        "structural nested mean regresses every target outside {0, 1} (a "
+                        "non-binary outcome, a continuous treatment, or a blip feature product "
+                        "with a dose or a continuous feature) with it, and a classifier's "
+                        "predict() returns a class label.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                        alternative=(
+                            "Pass a regressor as regression_learner=, such as "
+                            "LinearRegression() or CatBoostRegressor()."
+                        ),
+                    )
                 self._cache[key] = resolve_learner(
                     spec,
                     task=task,  # type: ignore[arg-type]
@@ -1279,6 +1296,7 @@ class StructuralNestedMean:
             continuous_treatment=continuous_treatment,
         )
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
         regimens = _static_regimens(self.regimens, prepared)
         reads_covariates = _reads_covariate(nodes)
@@ -1377,6 +1395,26 @@ class StructuralNestedMean:
         template._frozen_folds = None
         template._frozen_seed = None
         return template
+
+    def _refuse_classifier_regression(self, data: LongitudinalData) -> None:
+        """Refuse a classifier as the regression of a non-binomial outcome, before any learner.
+
+        A non-binomial outcome is regressed with ``regression_learner``, which defaults to
+        ``outcome_learner``; a classifier there returns class labels from ``predict()``.  On a
+        binary outcome a dose or continuous-feature target is checked when its regression
+        learner is resolved (``_Learners.get``).
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        """
+        if self.regression_learner is not None:
+            refuse_classifier_outcome(
+                self.regression_learner, data.family, slot="regression_learner"
+            )
+        else:
+            refuse_classifier_outcome(self.outcome_learner, data.family)
 
     @staticmethod
     def _refuse_design(data: LongitudinalData) -> None:
@@ -1478,6 +1516,7 @@ class StructuralNestedMean:
             If a static regimen assigns a value that is not a dose or a level.
         """
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         _parse_blip_features(prepared, self.blip_features)
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
@@ -1665,6 +1704,7 @@ class StructuralNestedMean:
         from .._summary._learners import learner_name
 
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
         regimens = _static_regimens(self.regimens, prepared)
         if regimens and _reads_covariate(nodes):

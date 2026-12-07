@@ -283,7 +283,12 @@ from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
-from ..learners._fitting import estimator_type, seed_unset, supports_sample_weight
+from ..learners._fitting import (
+    only_classifies,
+    refuse_classifier_outcome,
+    seed_unset,
+    supports_sample_weight,
+)
 from ..learners._keeping import (
     DrawHandle,
     KeepingError,
@@ -728,24 +733,6 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
         "whose node models read the window."
     ),
 )
-
-
-def _only_classifies(learner: Any) -> bool:
-    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
-
-    Read with :func:`~cleverly.learners._fitting.estimator_type`, which also reads a learner
-    that implements the estimator protocol without subclassing scikit-learn's base class.  A
-    :class:`SuperLearner` declared ``task="classification"`` only classifies, and so does one
-    with no declared task whose every candidate is a classifier.
-    """
-    if isinstance(learner, SuperLearner):
-        if learner.task is not None:
-            return learner.task == "classification"
-        members = [
-            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
-        ]
-        return bool(members) and all(_only_classifies(member) for member in members)
-    return estimator_type(learner) == "classifier"
 
 
 GFORMULA_PSEUDO_REFUSAL = Refusal(
@@ -7018,6 +7005,27 @@ class _SequentialEstimator:
     #: Whether a fit regresses a pseudo-outcome before the horizon at all.
     _regresses_pseudo: ClassVar[bool] = True
 
+    def _refuse_classifier_outcome(self, data: LongitudinalData) -> None:
+        """Refuse, before any learner, a classifier as the regression of a non-binary outcome.
+
+        The last node regresses the outcome itself with ``outcome_learner``.  On an outcome
+        that is not binomial that is a conditional mean, and a classifier's ``predict`` returns
+        a class label, one per distinct outcome value: scikit-learn's classifiers fail on the
+        scaled outcome, and one that takes float labels (CatBoost's) fits a step function
+        without a word.  The parametric g-formula reads the same learner as its outcome model.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Raises
+        ------
+        CapabilityError
+            When ``outcome_learner`` only classifies and the outcome family is not binomial.
+        """
+        refuse_classifier_outcome(self.outcome_learner, data.family)
+
     def _refuse_classifier_pseudo(self, data: LongitudinalData) -> None:
         """Refuse, before any learner, a classifier left to regress the pseudo-outcomes.
 
@@ -7042,7 +7050,7 @@ class _SequentialEstimator:
             or self.pseudo_learner is not None
             or getattr(self, "joint_learner", None) is not None
             or learner is None
-            or not _only_classifies(learner)
+            or not only_classifies(learner)
             or not self._fits_pseudo_regression(data)
             # A pseudo-outcome is regressed at every node before the last one reported.
             or max(self._horizons(data)) < 2
@@ -7906,6 +7914,7 @@ class _SequentialEstimator:
             stopping=getattr(self, "stopping", "relative"),
             pseudo_learner=self.pseudo_learner is not None,
         )
+        self._refuse_classifier_outcome(prepared)
         self._refuse_classifier_pseudo(prepared)
         reference = self._reference(regimens)
         # The declared support and the declared atoms of each continuous dose, and the
