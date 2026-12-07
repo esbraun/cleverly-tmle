@@ -675,8 +675,10 @@ def _refine(
     The proximal point iteration ``c_J += (G_JJ + I / sigma)^{-1} (b_J - lambda s - G_JJ c_J)``
     for the quadratic on the support ``J`` with signs ``s``. It contracts by
     ``1 / (1 + sigma mu)`` along each eigen-direction of ``G_JJ`` with eigenvalue
-    ``mu > 0``; along its null space the residual has no component in exact arithmetic, so a
-    dependent support moves there only by rounding.
+    ``mu > 0``. Along the null space of ``G_JJ`` it moves by ``sigma`` times the residual's
+    component there, which is not zero when the signs disagree with a dependency of the
+    support; the iterate then drifts until a sign changes, and the sign check returns
+    ``None``.
     It removes the cancellation error of the outer step's soft threshold, whose argument
     carries ``sigma`` times the gradient. A sign change, or a point that misses the
     optimality conditions on any column, gives ``None``, so a wrong support costs one
@@ -1206,7 +1208,7 @@ def select_working_model(
             sub = _RLoss(
                 columns.take(~held), multiplier[~held], response[~held], n_unpenalized, lars_columns
             )
-            # The fold paths compute no KKT residual: only the final solution's is read.
+            # Each fold path checks every solution against the tolerance (_RLoss.path).
             path = sub.path(grid)
             inexact, worst = inexact + sub.inexact, max(worst, sub.worst)
             del sub

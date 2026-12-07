@@ -821,4 +821,34 @@ def test_the_last_resort_stays_within_the_lasso_share(monkeypatch: pytest.Monkey
         tracemalloc.stop()
     assert calls
     assert atmle._optimality(gram, linear, penalty, found) <= atmle._slack(linear, penalty)
-    assert peak <= 3 * 8 * q * q
+    # Within the lasso share less the Gram (4 q^2); a full SVD of the block reads about 8.
+    assert peak <= 4 * 8 * q * q
+
+
+def test_solutions_accepted_outside_the_slack_are_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    x, m, r = _problem(18, 200, 8, 1)
+    inner = np.arange(200) % 4
+    clean = atmle.select_working_model(x, m, r, 1, inner)
+    assert clean.inexact == 0 and clean.worst == 0.0
+    original = atmle._lasso
+
+    def nudged(gram: Any, linear: Any, penalty: float, start: Any, *rest: Any) -> Any:
+        # A relative error of 1e-10 on the coefficients: outside the 1e-12 slack, inside the
+        # 1e-8 tolerance.
+        return original(gram, linear, penalty, start, *rest) * (1.0 + 1e-10)
+
+    monkeypatch.setattr(atmle, "_lasso", nudged)
+    noisy = atmle.select_working_model(x, m, r, 1, inner)
+    assert noisy.inexact > 0
+    assert 0.0 < noisy.worst <= 1.0
+
+
+def test_a_failed_factorization_ends_the_outer_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    gram, linear, penalty, start = _rank_deficient()
+
+    def refuse(*args: Any) -> Any:
+        raise np.linalg.LinAlgError("not positive definite")
+
+    monkeypatch.setattr(atmle, "_shifted_factor", refuse)
+    found = atmle._newton(gram, linear, penalty, start)
+    assert found.shape == start.shape and np.all(np.isfinite(found))
