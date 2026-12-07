@@ -243,8 +243,8 @@ def test_the_rows_state_the_measured_rates_and_the_blind_spot() -> None:
     assert f"{min(o_censoring):.3f} to {max(o_censoring):.3f}" in censoring
     power = {curve: [rates[cell, curve] for cell in POWER_CELLS[curve]] for curve in RUNS}
     for curve, sentence in (("survival", survival), ("censoring", censoring)):
-        low, high = sorted(power[curve])
-        assert f"{round(100 * low)}% to {round(100 * high)}%" in sentence
+        low, high = (round(100 * rate) for rate in sorted(power[curve]))
+        assert (f"{low}% to {high}%" if low != high else f"{low}% of fits") in sentence
     assert "interaction" in survival and "interaction" in censoring
 
 

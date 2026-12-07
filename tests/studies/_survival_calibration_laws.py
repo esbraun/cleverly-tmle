@@ -13,11 +13,11 @@ law        construction
 ``Cc``     ``C`` with a competing cause ``eta_2 = -0.3 L1 + 0.4 L3`` at :data:`COMPETING_SCALE`
 ``Ch``     ``C`` with the censoring scale raised for an event share of about 0.20
 ``C10``    ``C`` with the censoring scale raised for an event share of about 0.10 (pilot only)
-``NPH``    ``C`` with the event coefficient of ``L1`` at ``0.2 + h`` before the median
-           :func:`event_median` of ``C``'s event time and ``0.2 - h`` after it
+``NPH``    ``C`` with the event coefficient of ``L1`` at ``0.2 + h`` before the knot
+           :func:`event_knot` and ``0.2 - h`` after it
 ``INT``    ``C`` with ``gamma L1 L2`` added to the event ``eta`` (:data:`INTERACTION`)
-``CW``     ``C`` with the censoring coefficient of ``L2`` at ``+b`` before the median
-           :func:`censoring_median` of ``C``'s censoring time and ``-b`` after it
+``CW``     ``C`` with the censoring coefficient of ``L2`` at ``+b`` before the knot
+           :func:`censoring_knot` and ``-b`` after it
 ``NPHc``,  each wrong law with ``Cc``'s competing cause
 ``INTc``,
 ``CWc``
@@ -29,8 +29,12 @@ of their own, and ``CINT`` and ``CINTc`` are ``C`` and ``Cc`` with ``gamma_c L1 
 censoring ``eta_c``, the omitted censoring interaction a main-terms censoring model misses.
 
 ``h`` and ``b`` are the switch sizes (:data:`SWITCH`), which the design test sizes by the
-large-sample noncentrality method (plan section 5). The event share (events of any cause before
-the cut over ``n``), the 80th percentile ``t80`` of the observed time and the medians are
+large-sample noncentrality method (plan section 5). A switch's knot splits the window the fits
+read: the time before which half of the proportional base law's occurrences before its ``t80``
+fall (events of any cause for ``NPH``, censorings for ``CW``), the base being ``Cc`` for a ``c``
+law and ``C`` otherwise. The fits stop at the target time, so a knot past it, or near it, would
+leave a switch the window cannot see. The event share (events of any cause before the cut over
+``n``), the 80th percentile ``t80`` of the observed time and the knots are
 computed from the law by a Gauss-Hermite sum over ``(L1, L2)`` and an exact sum over ``(L3,
 A)``; the event share splits each step of a time grid by the hazard increments (:func:`shares`).
 """
@@ -66,7 +70,7 @@ STATED_SWITCH: Final[Mapping[str, float]] = {"NPH": 0.7, "NPHc": 0.7, "CW": 1.1,
 #: The declared switch sizes: the first size of the noncentrality search
 #: (:mod:`tests.studies.survival_calibration_continuous_switch`) whose median ``lambda`` reaches
 #: 20 at ``n = 2000``, read off ``survival_calibration_continuous_switch.json``.
-SWITCH: Final[Mapping[str, float]] = {"NPH": 0.9, "NPHc": 1.6, "CW": 1.3, "CWc": 1.3}
+SWITCH: Final[Mapping[str, float]] = {"NPH": 0.8, "NPHc": 1.2, "CW": 1.1, "CWc": 1.2}
 
 COVARIATES: Final[tuple[str, ...]] = ("L1", "L2", "L3")
 TREATMENT: Final[str] = "A"
@@ -226,7 +230,7 @@ def cumulative_hazards(
             EVENT_SCALE * np.exp(rest),
             (NPH_CENTRE + h) * L1,
             (NPH_CENTRE - h) * L1,
-            event_median(),
+            event_knot(law.competing),
         )
     else:
         eta = 0.5 * L1 + rest + law.interaction * L1 * L2
@@ -236,7 +240,7 @@ def cumulative_hazards(
     scale = CENSORING_SCALE[law.censoring] * np.exp(_censoring_rest(A, L1))
     if law.censoring_kind == "cw":
         b = law.switch
-        censoring = _piecewise_cumulative(t, scale, b * L2, -b * L2, censoring_median())
+        censoring = _piecewise_cumulative(t, scale, b * L2, -b * L2, censoring_knot(law.competing))
     else:
         censoring = scale * np.exp(0.4 * L2 + law.censoring_interaction * L1 * L2) * t**k
     return event, censoring
@@ -268,7 +272,7 @@ def draw(name: str | Law, n: int, seed: int) -> pd.DataFrame:
             EVENT_SCALE * np.exp(rest),
             (NPH_CENTRE + h) * L1,
             (NPH_CENTRE - h) * L1,
-            event_median(),
+            event_knot(law.competing),
         )
     else:
         eta = 0.5 * L1 + rest + law.interaction * L1 * L2
@@ -280,7 +284,7 @@ def draw(name: str | Law, n: int, seed: int) -> pd.DataFrame:
     scale = CENSORING_SCALE[law.censoring] * np.exp(_censoring_rest(A, L1))
     if law.censoring_kind == "cw":
         b = law.switch
-        c = _piecewise_draw(ec, scale, b * L2, -b * L2, censoring_median())
+        c = _piecewise_draw(ec, scale, b * L2, -b * L2, censoring_knot(law.competing))
     else:
         c = (ec / (scale * np.exp(0.4 * L2 + law.censoring_interaction * L1 * L2))) ** (1.0 / k)
     t = np.minimum(t1, t2)
@@ -359,16 +363,26 @@ def _quantile(law: Law, which: str, level: float) -> float:
     )
 
 
-@functools.cache
-def event_median() -> float:
-    """The median of ``C``'s cause-1 event time, the knot of the ``NPH`` switch."""
-    return _quantile(Law("median"), "event", 0.5)
+def _window_median(competing: bool, which: str) -> float:
+    """The time before which half of the base law's ``which`` occurrences before its ``t80``
+    fall: the base is ``Cc`` when ``competing`` and ``C`` otherwise."""
+    base = Law("base", competing=competing)
+    half = 0.5 * shares(base)[which]
+    return float(
+        optimize.brentq(lambda t: shares(base, t)[which] - half, 1e-6, t80(base), xtol=1e-12)
+    )
 
 
 @functools.cache
-def censoring_median() -> float:
-    """The median of ``C``'s censoring time, the knot of the ``CW`` switch."""
-    return _quantile(Law("median"), "censoring", 0.5)
+def event_knot(competing: bool) -> float:
+    """The knot of the ``NPH`` switch: the window median of the base law's events, any cause."""
+    return _window_median(competing, "event")
+
+
+@functools.cache
+def censoring_knot(competing: bool) -> float:
+    """The knot of the ``CW`` switch: the window median of the base law's censorings."""
+    return _window_median(competing, "censored")
 
 
 def t80(name: str | Law) -> float:
@@ -387,7 +401,14 @@ def shares(name: str | Law, cut: float | None = None) -> dict[str, float]:
     law = resolve(name)
     cut = t80(law) if cut is None else cut
     A, L1, L2, L3, weight = _nodes()
-    knots = [t for t in (event_median(), censoring_median()) if 0.0 < t < cut]
+    knots = [
+        knot
+        for knot in (
+            event_knot(law.competing) if law.event == "nph" else None,
+            censoring_knot(law.competing) if law.censoring_kind == "cw" else None,
+        )
+        if knot is not None and 0.0 < knot < cut
+    ]
     grid = np.unique(np.concatenate([np.linspace(0.0, cut, TIME_POINTS + 1), knots]))
     with np.errstate(over="ignore", invalid="ignore"):
         event, censoring = cumulative_hazards(
@@ -418,10 +439,10 @@ __all__ = [
     "SWITCH",
     "TREATMENT",
     "Law",
-    "censoring_median",
+    "censoring_knot",
     "cumulative_hazards",
     "draw",
-    "event_median",
+    "event_knot",
     "interaction_law",
     "resolve",
     "shares",

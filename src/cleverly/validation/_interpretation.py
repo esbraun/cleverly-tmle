@@ -1667,10 +1667,10 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
         "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, 10 "
         "bins, events of any cause at or before the grid's end in 17% to 57% of the rows. The "
-        "study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 to "
+        "study measured a false-alarm rate of 0.009 to 0.016 on the fitted curves and 0.048 to "
         "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
-        "88% to 94% of fits. It rejected an event model that omits an interaction between "
-        "covariates in only 1% to 3% of fits: this global test does not see that error.",
+        "93% to 94% of fits. It rejected an event model that omits an interaction between "
+        "covariates in only 2% to 5% of fits: this global test rarely sees that error.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D6"),
@@ -1678,9 +1678,9 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
         "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
         "models, 10 bins, censorings at or before the grid's end in 24% to 64% of the rows. The "
-        "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
+        "study measured a false-alarm rate of 0.012 to 0.015 on the fitted curves and 0.056 to "
         "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
-        "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
+        "over time in 88% of fits. An omitted interaction between covariates can leave "
         "the curve close to the law given fewer covariates, which this global test passes.",
     ),
 }
@@ -1722,6 +1722,96 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                 ),
                 sentence=sentence,
                 study=(_CENSORED_PIT_STUDY, *(f"{cell}/{curve}" for cell in cells)),
+            )
+        )
+    return tuple(rows)
+
+
+#: The registered study of the local calibration test of the same curves (X131 Part B).
+_CENSORED_PIT_LOCAL_STUDY = "survival-calibration-local"
+
+#: Its declared gates (X131 plan-B rev 4, sections 2 and 5), shared by both rules.
+_CENSORED_PIT_LOCAL_THEORY = (
+    "X131 plan-B rev 4, sections 2 and 5. Under a calibrated curve, and censoring independent "
+    "of the event times given the arm and baseline covariates, each row's bin masses have mean "
+    "1/B given its arm and baseline covariates; the held-out studentized mean of the "
+    "split regression is asymptotically normal under that null (Kim and Ramdas 2024, Lemma "
+    "2.1), so its size is measured, not proved. Size: 3,000 fits per law, the 95% Wilson upper "
+    "limit of the rejection rate at most 0.075, on fitted curves and, as study-level gates, on "
+    "the true curves. Power: 1,000 fits per law, the Wilson lower limit at least 0.75. A "
+    "mutation that fits the regression on the rows it tests rejects on all 500 draws of each "
+    "run, and a control that permutes the covariates' rows rejects D1's fits in 0.035, under "
+    "its 0.20 ceiling. Python property evidence only: no maintained package computes a "
+    "censored local calibration test, so the study has no comparator."
+)
+
+#: Each rule: its passing size and power cells, the observed-share range of the size cells'
+#: fits (rounded outward to :data:`EVENT_SHARE_STEP`), and the sentence. The cells and ranges
+#: are those of the committed run (``tests/canonical/survival_calibration_local``);
+#: ``tests/unit/test_survival_calibration_local_registry.py`` recomputes them.
+_CENSORED_PIT_LOCAL_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, float], str]]] = {
+    "survival": (
+        ("F1", "F2", "F3", "D1", "D2"),
+        (0.1735, 0.5685),
+        "Measured at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
+        "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, "
+        "the default regressor, events of any cause at or before the grid's end in 17% to 57% "
+        "of the rows. The study measured a false-alarm rate of 0.024 to 0.032 on the fitted "
+        "curves (0.032 at n = 8,000) and 0.046 to 0.051 on the true curves, and detected an "
+        "interaction between covariates of size 0.55 (0.7 with a competing cause) that the event "
+        "model omits in 87% to 99% of fits, where "
+        "the global censored PIT rejected 2% of them.",
+    ),
+    "censoring": (
+        ("F1", "F2", "F3", "D3", "D4"),
+        (0.2355, 0.636),
+        "Measured at n = 2,000 on registered Weibull-type laws with one cause and two: "
+        "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
+        "models, the default regressor, censorings at or before the grid's end in 24% to 64% of "
+        "the rows. The study measured a false-alarm rate of 0.026 to 0.030 on the fitted curves "
+        "(0.030 at n = 8,000) and 0.037 to 0.042 on the true curves, and detected an interaction "
+        "between covariates of size 0.55 that the censoring model omits in 94% to 98% of fits, where the "
+        "global censored PIT rejected 2% to 3% of them.",
+    ),
+}
+
+
+def _censored_pit_local_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the X131 Part B study's passing size and power cells license.
+
+    The scope is Part A's (:func:`_censored_pit_rows`) with the local instrument's kind and
+    inference tag. The default regressor is the only one licensed, and the reading checks that
+    before the registry is asked (:mod:`cleverly.survival.diagnostics`).
+    """
+    rows: list[VerdictEvidence] = []
+    for curve, (cells, shares, sentence) in _CENSORED_PIT_LOCAL_READINGS.items():
+        rows.append(
+            VerdictEvidence(
+                instrument=CENSORED_PIT_LOCAL_INSTRUMENT,
+                rule=curve,
+                rung="L2",
+                theory=_CENSORED_PIT_LOCAL_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({"ContinuousSurvivalTMLE"}),
+                    estimand_kinds=frozenset({CENSORED_PIT_LOCAL_KIND}),
+                    outcome_families=frozenset({"survival", "competing_risks"}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    in_sample_adaptive=False,
+                    coarsened=False,
+                    cross_fitting=frozenset({"folds=10"}),
+                    inference=frozenset({CENSORED_PIT_LOCAL_INSTRUMENT}),
+                    known_mechanism=frozenset({False}),
+                    arms=frozenset({2}),
+                    replicates=frozenset({None}),
+                    nodes=frozenset({None}),
+                    n_min=2000,
+                    covariates_per_row_max=0.0015,
+                    causes=frozenset({1, 2}),
+                    observed_share_range=shares,
+                    variances=frozenset({None}),
+                ),
+                sentence=sentence,
+                study=(_CENSORED_PIT_LOCAL_STUDY, *(f"{cell}/{curve}" for cell in cells)),
             )
         )
     return tuple(rows)
@@ -2503,6 +2593,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_band_rows(),
     *_continuous_survival_rows(),
     *_censored_pit_rows(),
+    *_censored_pit_local_rows(),
     *_sg_rows(),
     *_lr_rows(),
     *_sh_rows(),

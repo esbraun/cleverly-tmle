@@ -402,18 +402,25 @@ def _witness_fit(frame: pd.DataFrame) -> Any:
 def witness() -> tuple[Any, Any, dict[str, np.ndarray]]:
     """A fit of the treatment witness with string arm labels; its record arrays swapped for the
     reduction curve ``S(t | L)`` and the true censoring curve, so only the arm column can show
-    the survival curve's miss and the censoring curve is calibrated."""
+    the survival curve's miss and the censoring curve is calibrated. The curves are read up to
+    the fit's own grid end, the last observed time at or before its target time, as a fit's are."""
     frame, draw = _witness_frame(1000, 0)
     fit = _witness_fit(frame)
-    retention = np.exp(-0.3 * np.exp(0.3 * draw["X"][:, 1]) * draw["time"])
+    time = draw["time"]
+    end = float(time[time <= survival_diagnostics._last(fit)].max())
+    read = np.minimum(time, end)
+    L, rates = draw["X"][:, 1], 0.5 * np.exp(np.outer(np.array([0.0, 2.0]), draw["X"][:, 1]))
+    survival = 0.5 * np.exp(-rates[0] * read) + 0.5 * np.exp(-rates[1] * read)
+    retention = np.exp(-0.3 * np.exp(0.3 * L) * read)
     record = dataclasses.replace(
         fit.record,
-        survival_before_time=draw["S"],
-        survival_through_time=draw["S"],
+        survival_before_time=survival,
+        survival_through_time=survival,
         retention_at_time=retention,
         retention_through_time=retention,
-        grid_end=float(draw["end"]),
+        grid_end=end,
     )
+    draw = {**draw, "S": survival, "end": np.asarray(end)}
     return fit, dataclasses.replace(fit, record=record), draw
 
 
@@ -464,6 +471,7 @@ def test_each_run_reads_its_own_curve_with_the_derived_seeds(witness: Any) -> No
             X,
             regressor,
             split_seed,
+            last=survival_diagnostics._last(swapped),
         )
         assert reading.statistic == direct.statistic
     assert readings["survival"].statistic != readings["censoring"].statistic
@@ -611,3 +619,38 @@ def test_the_plot_refuses_what_a_reading_does_not_hold(crossfit: Any) -> None:
     with pytest.raises(CapabilityError, match="no table to draw"):
         plotting.calibration(withheld)
     plt.close("all")
+
+
+def test_the_censoring_masses_read_a_censoring_at_the_last_time_as_past_the_cut() -> None:
+    # The censoring fit stops short of the last time, so the local test's masses, like the
+    # global test's, read a censoring there on [0, G(last-)]; without ``last`` it is an
+    # observed censoring, spread over its jump [G(last), G(last-)].
+    before = np.array([0.9, 0.6])
+    through = np.array([0.9, 0.3])
+    time = np.array([0.5, 1.0])
+    status = np.array([1, 0])
+    plain = _pit.contributions(before, through, time, status, 1.0, "censoring", 10)
+    cut = _pit.contributions(before, through, time, status, 1.0, "censoring", 10, last=1.0)
+    np.testing.assert_allclose(
+        plain[1], np.r_[np.zeros(3), np.full(3, 1 / 3), np.zeros(4)], atol=1e-12
+    )
+    np.testing.assert_allclose(cut[1], np.r_[np.full(6, 1 / 6), np.zeros(4)])
+    np.testing.assert_allclose(cut[0], plain[0])
+
+
+def test_the_report_path_hands_the_fit_s_last_time_to_the_masses(
+    witness: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shipped reading passes the fit's last time down to the bin masses, so the local test
+    # reads the censoring run as the global test does. Continuous draws put no censoring at the
+    # last time, so the readings alone cannot see this plumbing; the calls are recorded instead.
+    seen: list[Any] = []
+    original = _pit.contributions
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs.get("last"))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(_pit, "contributions", recording)
+    local_calibration(witness[1])
+    assert seen == [survival_diagnostics._last(witness[1])] * 2

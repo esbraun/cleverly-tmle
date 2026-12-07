@@ -16776,10 +16776,10 @@ _SCC_LAWS = {
     "O1": "law C, read on the true curves (no fit)",
     "O2": "law Cc, read on the true curves (no fit)",
     "O3": "law Ch, read on the true curves (no fit)",
-    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "D1": "law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted "
     "with a proportional-hazards event model",
     "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
-    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "D3": "law CW (the censoring coefficient of L2 changes sign at a knot inside the window), "
     "fitted with a proportional-hazards censoring model",
     "D4": "law NPHc, NPH with a competing cause",
     "D5": "law INTc, INT with a competing cause",
@@ -16826,6 +16826,98 @@ def _scc_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_scc_cells())
+
+
+#: ``survival-calibration-local`` (X131 Part B): the local calibration test of a continuous-time
+#: survival fit's survival and censoring curves. The laws and cells are those of
+#: ``tests/studies/survival_calibration_local.py`` and
+#: ``tests/studies/_survival_calibration_laws.py``, which this module does not import.
+_SCL_SLUG = "survival-calibration-local"
+IMPLEMENTATIONS["cleverly-censored-pit-local"] = (
+    "`cleverly` `ContinuousSurvivalTMLE`, ten-fold cross-fitted with main-terms Cox hazard and "
+    "censoring models, the primary phase of the local calibration study: a sanity row on the "
+    "law that no verdict reads"
+)
+STUDY_SCENARIOS[(_SCL_SLUG, "C")] = STUDY_SCENARIOS[(_SCC_SLUG, "C")]
+STUDY_ESTIMANDS[(_SCL_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")] = STUDY_ESTIMANDS[
+    (_SCC_SLUG, "ate_regimen[1 vs 0 @ t=1.29545]")
+]
+PROPERTIES["censored_pit_local"] = (
+    "the local calibration test of a fitted survival or censoring curve, a split regression of "
+    "each row's censored PIT bin masses on its arm and baseline covariates, holds its size when "
+    "the curve's model is correct and rejects a curve that omits an interaction between "
+    "covariates"
+)
+_SCL_LAWS = {
+    "F1": "law C (one cause, about 36% censored before t80), fitted",
+    "F2": "law Cc (two causes), fitted",
+    "F3": "law Ch (one cause, heavy censoring: about 20% of rows have an event before t80), fitted",
+    "O1": "law C, read on the true curves (no fit)",
+    "O2": "law Cc, read on the true curves (no fit)",
+    "O3": "law Ch, read on the true curves (no fit)",
+    "D1": "law INT55 (an L1 L2 interaction of size 0.55 in the event hazard), fitted with main "
+    "terms",
+    "D2": "law INT55c, INT55 with a competing cause and an interaction of size 0.7",
+    "D3": "law CINT (an L1 L2 interaction of size 0.55 in the censoring hazard), fitted with main "
+    "terms",
+    "D4": "law CINTc, CINT with a competing cause",
+    "D5": "law INT (an L1 L2 interaction of size 1 in the event hazard), fitted with main terms",
+    "D5c": "law INTc, INT with a competing cause",
+    "D6": "law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted "
+    "with a proportional-hazards event model",
+    "D7": "law CW (the censoring coefficient of L2 changes sign at a knot inside the window), "
+    "fitted with a proportional-hazards censoring model",
+    "M1": "law C, read on the true curves by the test with the regression fitted and evaluated "
+    "on the same half (a mutation)",
+    "M2": "law INT55, D1's fits, read with the rows of the covariates permuted (a control)",
+    "L1": "law C at n = 8,000, fitted",
+}
+_SCL_ROLES = {
+    "F1": ("size", "size"),
+    "F2": ("size", "size"),
+    "F3": ("size", "size"),
+    "O1": ("size", "size"),
+    "O2": ("size", "size"),
+    "O3": ("size", "size"),
+    "D1": ("power", "reading"),
+    "D2": ("power", "reading"),
+    "D3": ("reading", "power"),
+    "D4": ("reading", "power"),
+    "D5": ("reading", "reading"),
+    "D5c": ("reading", "reading"),
+    "D6": ("reading", "reading"),
+    "D7": ("reading", "reading"),
+    "M1": ("mutation", "mutation"),
+    "M2": ("control", None),
+    "L1": ("reading", "reading"),
+}
+_SCL_RULES = {
+    **_SCC_RULES,
+    "control": "95% Wilson upper limit of the rejection rate at most 0.20",
+}
+
+
+def _scl_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for cell, law in _SCL_LAWS.items():
+        roles = _SCL_ROLES[cell]
+        for run, role in zip(("survival", "censoring"), roles, strict=True):
+            if role is None:
+                continue
+            curve = "all-cause survival curve" if run == "survival" else "censoring curve"
+            cells[(_SCL_SLUG, "censored_pit_local", f"{cell}__{run}")] = (
+                f"{law}: the rejection rate at 5% of the local test of the {curve}",
+                _SCL_RULES[role],
+            )
+        if None not in roles and "mutation" not in roles:
+            cells[(_SCL_SLUG, "censored_pit_local", f"{cell}__either")] = (
+                f"{law}: the share of fits in which either run rejects",
+                _SCL_RULES["reading"],
+            )
+    return cells
+
+
+STUDY_CELLS.update(_scl_cells())
 
 #: ``learner-assessment-reassignment`` (X130 A3): the fail-only readings of the ``reassignment``
 #: refutation, read on pipelines of known status. Its property rows map the committed rows of the

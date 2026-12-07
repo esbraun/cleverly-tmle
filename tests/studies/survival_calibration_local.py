@@ -55,11 +55,20 @@ mutation reading, the unfavourable side of each; ``gates.csv`` counts the withhe
 the D1 key reads its survival run a second time with the rows of ``X`` permuted, so M2 adds no
 fits.
 
-**Declared state.** P0 (:data:`P0_SUMMARY`, committed from ``claude/x131b-p0-ckpt`` 04e8915f)
-fixed :data:`GAMMA`, and the design test reads its summary against the rule. On P0's fits Part
-A's global test rejected the selected laws' broken runs in at most 2.5% of fits (Wilson upper
-limits at most 0.057), so their misses are invisible to it. The study design review passed with
-its amendments adopted, so :data:`DECLARATION_PENDING` is empty and the declared run may start.
+**Declared state.** P0 (:data:`P0_SUMMARY`) fixed :data:`GAMMA`, and the design test reads its
+summary against the rule. The first P0 (``claude/x131b-p0-ckpt`` 04e8915f) and the declared run at
+``4e179ed7`` ran before Fix-21, which fits the engine's nuisance hazards on the window up to the
+last target time; every fit they read moved, so that run is a pilot only and P0 reran on the
+windowed fits (2026-12-07) under the same rule and seeds, at ``a5216542`` (its records were drawn
+there; the summary was committed at ``7aa0c192``). It selected the same sizes: ``INT55c`` read
+0.475, 0.67 and 0.885 at 0.55, 0.6 and 0.7, ``CINT`` 0.975 and ``CINTc`` 0.915 at 0.55 (the first P0
+read 0.50, 0.69, 0.895, 0.97 and 0.925). The rule does not refit ``INT55``, so it keeps 0.55; the
+Part B pilot's 91 of 91 and the pre-fix run's D1 of 0.995 support it, and the window moved its
+neighbours by at most 0.025. On P0's windowed fits Part A's global test rejected the selected laws'
+broken runs in at most 3.5% of fits (Wilson upper limits at most 0.070), so their misses are
+invisible to it. The rerun's design check (cleverly-beta-plans
+``rows/X131/study-B-window-check.md``) passed with its amendments adopted, so
+:data:`DECLARATION_PENDING` is empty and the declared run may start.
 
 **The primary phase** is Part A's sanity row on fresh seeds: :data:`PRIMARY_REPLICATES` fits of
 law ``C``, each reporting the risk difference at ``t80`` against its exact value. It shows the
@@ -116,9 +125,9 @@ SEED: Final[int] = 2026120631
 RESAMPLING_SEED: Final[int] = 2026120632
 
 #: The interaction size of each Part B law, fixed by P0 (plan section 5, "Interaction sizes";
-#: :data:`P0_SUMMARY`): ``INT55c`` read 0.50 at 0.55 and 0.69 at 0.6 and was selected at 0.7
-#: (0.895 of 200 fits); ``CINT`` (0.97) and ``CINTc`` (0.925) keep 0.55; ``INT55`` keeps 0.55
-#: on the Part B pilot's 91 of 91. The names stay whatever size the rule selects.
+#: :data:`P0_SUMMARY`, on the windowed fits): ``INT55c`` read 0.475 at 0.55 and 0.67 at 0.6 and
+#: was selected at 0.7 (0.885 of 200 fits); ``CINT`` (0.975) and ``CINTc`` (0.915) keep 0.55;
+#: ``INT55`` keeps 0.55 on the Part B pilot's 91 of 91. The names stay whatever size the rule selects.
 GAMMA: Final[Mapping[str, float]] = {"INT55": 0.55, "INT55c": 0.7, "CINT": 0.55, "CINTc": 0.55}
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
@@ -509,9 +518,12 @@ def read_oracle(
             X,
             regressor,
             split_seed,
+            last=TARGET_TIME[law],
             _mutation=cast("_pit.LocalMutation | None", mutation),
         )
-        global_ = _pit.pit_reading(*arrays[run], time_, status, grid_end, run)
+        global_ = _pit.pit_reading(
+            *arrays[run], time_, status, grid_end, run, last=TARGET_TIME[law]
+        )
         predicted = reading.predicted if reading.n_test else None
         out[run] = _run_fields(reading.statistic, reading.p_value, predicted, global_)
     return grid_end, out, math.nan
@@ -529,7 +541,9 @@ def read_fit(
     for run in RUNS:
         local = survival_diagnostics._local_reading(result, run, None, None)
         arrays = survival_diagnostics._curve_arrays(result.record, run)
-        global_ = _pit.pit_reading(*arrays, time_, status, grid_end, run)
+        global_ = _pit.pit_reading(
+            *arrays, time_, status, grid_end, run, last=survival_diagnostics._last(result)
+        )
         out[run] = _run_fields(local.statistic, local.p_value, None, global_)
         if local.where is not None:
             out[run]["top_deviation"] = float(local.where[-1]["deviation"])

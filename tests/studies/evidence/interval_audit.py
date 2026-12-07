@@ -543,6 +543,11 @@ NOT_INTERVALS: dict[tuple[str, str], str] = {
         "censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered "
         "and rejected record the test's rejection, not an interval, so the screen skips them"
     ),
+    ("survival-calibration-local", "censored_pit_local"): (
+        "censored_pit_local rows hold a p-value in estimate and a placeholder std_error of 1; "
+        "covered and rejected record the test's rejection, not an interval, so the screen skips "
+        "them"
+    ),
     ("inverse-weight-calibration", "inverse_weight"): (
         "inverse_weight rows hold a test's finding flag in estimate and a placeholder "
         "std_error of 1; covered and rejected record the test's rejection, not an interval, so "

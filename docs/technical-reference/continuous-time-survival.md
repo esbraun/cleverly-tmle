@@ -554,7 +554,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves. The [local calibration test](#local-calibration-of-the-fitted-curves) is a separate call, `survival.diagnostics.local_calibration(result)` |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.023 to 0.031 of correctly specified fitted curves. The [local calibration test](#local-calibration-of-the-fitted-curves) is a separate call, `survival.diagnostics.local_calibration(result)` |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -679,12 +679,12 @@ to 0.6375 for the censoring run. A covered reading prints `passed=False` on a re
 `passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
 its p-value with `passed=None`, and `reason` names how the fit differs.
 
-On correctly specified fitted curves the study measured a rejection rate of 0.007 to 0.015 in each
+On correctly specified fitted curves the study measured a rejection rate of 0.009 to 0.016 in each
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
 each cell's Wilson upper limit at 0.075. It detected a covariate effect that changes sign over time
-in 0.884 to 0.970 of fits. It rejected an event model that omits an interaction between covariates
-in 0.010 to 0.032 of fits. That rate is below the nominal 5% and far below the power. At 0.032 it
-is still about twice a correctly specified fit's rate.
+in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
+in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below the power. At
+0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:
@@ -739,6 +739,7 @@ and early stopping off, cloned once per bin; `regressor=` accepts any scikit-lea
 its reading prints a p-value with no verdict, even when it equals the default (only
 `regressor=None` reads the registry). The split and the regressor's seed derive from the
 fit's recorded `random_state`, so a repeated call reads the same split; `seed=` overrides it.
+`LocalCalibration.n_train` and `n_test` count the rows of the two halves.
 
 `LocalCalibration.where` sorts the held-out rows into ten groups of rising predicted deviation
 $\lVert \hat r(X_i) - w \rVert^2$ and gives each group's predicted and observed bin masses and the
@@ -763,8 +764,18 @@ deviation. Another learner's error can move the test either way.
 
 The test is withheld on an in-sample fit,
 on a result without its data or its estimator, with fewer than 200 rows, and when every held-out
-term is the same. Until the study `survival-calibration-local` registers its rules, every reading
-prints its p-value with `passed=None`. What a reading cannot show is printed with it
+term is the same.
+
+A reading prints a verdict only with the default regressor and only inside the
+scope of the registered study [`survival-calibration-local`](method-evidence/survival-calibration-local.md):
+a ten-fold cross-fitted fit of at least 2,000 rows, at most 0.0015 covariates per row, one or two
+causes and an observed share inside its size cells' range. Elsewhere it prints its p-value with
+`passed=None`, and `reason` names how the fit differs. On correctly specified fitted curves the
+study measured a rejection rate of 0.024 to 0.032 in each run, and 0.037 to 0.051 on the true
+curves. It detected an interaction between covariates that the fitted hazard omits in 0.870 to
+0.993 of fits, where the global censored PIT rejected 0.016 to 0.030 of the same fits.
+
+What a reading cannot show is printed with it
 (`LocalCalibration.caveats`): a miss that keeps every bin's local mass at its width, a pattern the
 regressor cannot learn from half the rows, and a miss hidden by heavy censoring at late times. A
 non-rejection never certifies a curve.

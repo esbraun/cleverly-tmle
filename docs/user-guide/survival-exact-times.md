@@ -194,8 +194,10 @@ To look for such a difference, `local_calibration(exact_risks)` from
 `cleverly.survival.diagnostics` learns, on half of the people, how each person's places depend on
 their treatment and covariates, and tests on the other half whether that pattern is real. It prints
 a p-value and a table that sorts the held-out people into ten groups by how uneven their places
-are predicted to be, and `calibration` draws it. It
-gives no pass or fail until its own simulation study is registered
+are predicted to be, and `calibration` draws it. It gives a pass or fail only with its default
+settings and only for fits like those its
+[simulation study](../technical-reference/method-evidence/survival-calibration-local.md) checked,
+such as ten-fold cross-fitting with at least 2,000 people
 ([local calibration](../technical-reference/continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
 When some people had almost no chance of one treatment, the intervals of a study cell at 4,000 people

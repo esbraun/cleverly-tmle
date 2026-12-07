@@ -481,7 +481,8 @@ covariates, the analyst can also run `survival.diagnostics.local_calibration(res
 tests the same bin masses given the arm and the baseline covariates with a sample-split regression
 and shows where a miss lies
 ([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). Its
-non-rejection certifies no learner either.
+registered [study](method-evidence/survival-calibration-local.md) licenses its verdict with the
+default regressor inside its scope, and its non-rejection certifies no learner either.
 
 On the longitudinal families the same two calls read
 the fitted event, censoring and visit hazards along each unit's observed path, with no verdict yet

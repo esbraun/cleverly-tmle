@@ -921,6 +921,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.survival_calibration_continuous import (
         STUDY as SURVIVAL_CALIBRATION_CONTINUOUS,
     )
+    from tests.studies.survival_calibration_local import STUDY as SURVIVAL_CALIBRATION_LOCAL
     from tests.studies.survival_ctmle import STUDY as SURVIVAL_CTMLE
     from tests.studies.survival_dr_tmle import STUDY as SURVIVAL_DR_TMLE
     from tests.studies.targeting_curves import STUDY as TARGETING_CURVES
@@ -1133,6 +1134,7 @@ def registered() -> tuple[StudyRecord, ...]:
         REFUTER_CALIBRATION_CONTINUOUS_SURVIVAL,
         REFUTER_SAMPLED,
         SURVIVAL_CALIBRATION_CONTINUOUS,
+        SURVIVAL_CALIBRATION_LOCAL,
         DEFAULT_SIMULTANEOUS_BANDS,
         BAND_T_REFERENCE,
         BAND_T_REFERENCE_HELD_OUT,
