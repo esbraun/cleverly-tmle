@@ -168,9 +168,12 @@ def test_the_floor_constants_are_pending_until_the_run() -> None:
         assert survival_result.MEASURED_N == 1_000
         return
     values = readings.floor_values(pd.read_csv(study.STUDY.artifact(study.FLOORS_FILE)))
-    assert values["r_prim"] == survival_result.MEASURED_REL_SD
-    assert values["share_floor"] == survival_result.MEASURED_EVENT_SHARE[0]
-    assert values["r_cal"] == survival_result.MEASURED_REL_SD_EARLY
+    # Last-digit tolerance: a library release can move the reading's rounding, not its value.
+    assert values["r_prim"] == pytest.approx(survival_result.MEASURED_REL_SD, rel=1e-12)
+    assert values["share_floor"] == pytest.approx(
+        survival_result.MEASURED_EVENT_SHARE[0], rel=1e-12
+    )
+    assert values["r_cal"] == pytest.approx(survival_result.MEASURED_REL_SD_EARLY, rel=1e-12)
     assert values["measured_n"] == survival_result.MEASURED_N
 
 

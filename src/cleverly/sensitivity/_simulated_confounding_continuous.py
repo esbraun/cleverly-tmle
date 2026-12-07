@@ -297,9 +297,15 @@ def fit_replay_models(
         for c, label in zip(codes, labels, strict=True)
     )
     censoring = None
-    if np.any(code == 0):
+    # A censoring at the end of follow-up is the end itself, which the replay draws on its own
+    # (``replay_cell``'s ``end_of_study``), not a censoring hazard: in the fit it would be a mass
+    # of censorings at one time that bends a proportional hazards fit. ``_on_jump`` draws a unit
+    # censored there past the model's last atom.
+    end = float(np.max(time)) if time.size else 0.0
+    censored = (code == 0) & (time < end)
+    if np.any(censored):
         moved = np.where(code > 0, time - censoring_shift(time), time)
-        censoring = _fit_cox("censoring hazard", X, moved, (code == 0).astype(float))
+        censoring = _fit_cox("censoring hazard", X, moved, censored.astype(float))
     models = ReplayModels(causes, censoring, X, standardized)
     return replace(models, failure=check_models(models, time, code, codes))
 
@@ -347,7 +353,8 @@ def check_models(
             eta = models.censoring.eta(X)
             if not np.all(np.isfinite(eta)):
                 return "the linear predictor of censoring is not finite for some unit"
-            rows = code == 0
+            # A censoring at the end of follow-up is the end, not a jump of the model.
+            rows = (code == 0) & (time < float(np.max(time)))
             if models.censoring.atomic:
                 h = np.exp(eta[rows]) * models.censoring.jump(time[rows])
                 if not np.all(np.isfinite(h) & (h > 0.0)):

@@ -3093,7 +3093,9 @@ are any finite real number, and treatment strengths are flip shares in $[0, 0.5]
 each with Breslow ties and the Breslow baseline, on the design $[A, \tilde L]$, where $\tilde L$ is
 the baseline block standardized to unit standard deviation. The censoring fit moves each event
 unit's time back by half the smallest gap between distinct times, so an event unit is at risk of
-censoring up to $T^-$.
+censoring up to $T^-$. A censoring at the last observed time $E$ is the end of follow-up, which the
+replay draws itself, so the censoring fit leaves it out, and with no censoring before $E$ the
+surface fits no censoring model.
 
 Each fit is read as a grouped proportional-hazards law (Prentice & Gloeckler 1978): at an atom
 $u$ of the baseline, the event probability given survival to $u^-$ is $1 - \exp\{-h(u)\}$, with
@@ -4529,6 +4531,11 @@ the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6%
 sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
 of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
 
+**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
+cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
+hazard only up to the last target time, and are tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
+
 On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
@@ -4823,6 +4830,11 @@ calibrates the placebo `t` and the subset `rho` on a risk difference, and a fit 
 gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.095, above the
 nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
 reading is descriptive: `passed` is `None`.
+
+**Rerun pending.** The [continuous-time survival refutation
+study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
+fits every continuous-time hazard only up to the last target time, and is tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 | test | draw | reference |
 | --- | --- | --- |
@@ -5198,7 +5210,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095 |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095. Rerun pending: the [study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which fits every continuous-time hazard only up to the last target time |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio
