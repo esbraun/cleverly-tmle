@@ -317,7 +317,8 @@ def drift_constants() -> dict[str, float]:
 def drift_range() -> dict[str, tuple[int, int]]:
     """The bounds of each drift field over the fitted cells."""
     fitted = [row["counts"] for row in drift_cells() if not drift_checked(row["case"])]
-    names = {"n": "n", "T": "n_times", "tau": "drift", "width": "width", "folds": "folds"}
+    # The loop runs on the kept nuisances, whatever the folds; the family's box reads them.
+    names = {"n": "n", "T": "n_times", "tau": "drift", "width": "width"}
     return {
         field: (min(int(c[key]) for c in fitted), max(int(c[key]) for c in fitted))
         for field, key in names.items()
@@ -340,7 +341,6 @@ def drift_table() -> str:
         "T": "nodes",
         "tau": "largest horizon",
         "width": "design columns $p$",
-        "folds": "folds",
     }
     rows = ["| constant | value |", "| --- | --- |"]
     rows += [f"| {labels[key]} | {_number(value)} |" for key, value in constants.items()]
@@ -387,7 +387,7 @@ def drift_phrases() -> tuple[str, ...]:
     r = drift_readings()
     return (
         f"Every fitted cell reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times its traced peak",
-        f"the check cells read {_two(r['checked'][0])} to {_two(r['checked'][1])}",
+        f"read {_two(r['checked'][0])} to {_two(r['checked'][1])}",
         f"Without the drift term the same cells read {_two(r['before'][0])} to {_two(r['before'][1])}",
     )
 

@@ -4067,9 +4067,23 @@ constants do, on X168-F7's grid (`rows/X168/fixes/F7/cal/grid.py`): `make_point_
 censoring, extra baseline columns and logistic learners, node hazards scaled by $6 / T$ from 20
 nodes on so units stay at risk, two arms and one worker:
 
-DRIFT_TABLE
+| constant | value |
+| --- | --- |
+| $c_0$, bytes | 32,116 |
+| $c_{w}$ | 0 |
+| $c_{T}$ | 19.2 |
+| $c_{wT}$ | 0.000101 |
+| $c_{\tau}$ | 10 |
+| $c_{\text{view}}$ | 25.2 |
 
-DRIFT_PHRASES A drift fit is inside the calibrated range when its units, nodes, largest horizon,
+| range | value |
+| --- | --- |
+| units | 5,000 to 100,000 |
+| nodes | 4 to 40 |
+| largest horizon | 4 to 40 |
+| design columns $p$ | 5 to 101 |
+
+Every fitted cell reads 1.41 to 2.83 times its traced peak with the margin, and five held-out cells (50,000 units at 12 nodes, in sample, pooled hazards, two short horizons, no censoring) read 2.04 to 2.41 (`drift/fit.out`). Without the drift term the same cells read 1.05 to 2.83: from 30 nodes on a narrow design the nuisances' draw covers the loop with little to spare, and below 1,000 units at 36 nodes it misses it (the traced test below). A drift fit is inside the calibrated range when its units, nodes, largest horizon,
 columns and folds are within the bounds above, which replace the family's node bound, and every
 other field is within the family's range. The drift term sets the prediction only at long horizons
 on narrow designs; elsewhere the nuisances' draw does. `guard=()` is hazard `LTMLE` and predicts as

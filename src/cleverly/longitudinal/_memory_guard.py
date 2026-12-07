@@ -1148,19 +1148,18 @@ POOLED_RANGE: dict[str, tuple[int, int]] = {
     "causes": (1, 2),
 }
 DRIFT: dict[str, float] = {
-    "c0": 0.0,
+    "c0": 32116.090909090908,
     "ret_w": 0.0,
-    "ret_T": 0.0,
-    "ret_wT": 0.0,
-    "tau": 0.0,
-    "view": 0.0,
+    "ret_T": 19.1670794921875,
+    "ret_wT": 0.00010091974431823473,
+    "tau": 10.0408328125,
+    "view": 25.2309734375,
 }
 DRIFT_RANGE: dict[str, tuple[int, int]] = {
-    "n": (0, 0),
-    "T": (0, 0),
-    "tau": (0, 0),
-    "width": (0, 0),
-    "folds": (0, 0),
+    "n": (5000, 100000),
+    "T": (4, 40),
+    "tau": (4, 40),
+    "width": (5, 101),
 }
 
 
@@ -1541,8 +1540,8 @@ def outside_range(counts: FitCounts) -> str | None:
     the pooled calibration fitted (:data:`POOLED_FAMILIES`) and with every field of
     :data:`POOLED_RANGE` within its bounds, besides the family's own range.  A drift fit
     (:class:`~cleverly.longitudinal.SurvivalDRTMLE`, X168-F7) reads its node count against
-    :data:`DRIFT_RANGE` in place of the family's, and its units, columns, folds and largest
-    horizon against :data:`DRIFT_RANGE` too.
+    :data:`DRIFT_RANGE` in place of the family's, and its units, columns and largest horizon
+    against :data:`DRIFT_RANGE` too.
 
     Parameters
     ----------
@@ -1576,7 +1575,7 @@ def outside_range(counts: FitCounts) -> str | None:
             phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in pooled_out)
             reasons.append(f"{phrase} with hazard_pooling='pooled'")
     if counts.drift:
-        drift_values = {**{name: values[name] for name in ("n", "T", "width", "folds")}}
+        drift_values = {name: values[name] for name in ("n", "T", "width")}
         drift_values["tau"] = counts.drift
         drift_out = [
             name

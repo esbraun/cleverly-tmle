@@ -15,15 +15,20 @@ refused ``max_memory_bytes=``. These tests hold:
 
 from __future__ import annotations
 
+import gc
+import tracemalloc
+import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.datasets import make_point_survival
-from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalDRTMLE, _memory_guard
+from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalDRTMLE, _kernel, _memory_guard
+from cleverly.longitudinal import drift as drift_module
 from cleverly.longitudinal._memory_guard import FitCounts, LongitudinalMemoryError
 from tests.diagnostics.x106_j2d_memory import generate
 
@@ -171,6 +176,63 @@ def test_the_worker_term_keeps_the_draw() -> None:
     assert prediction.drift > prediction.draw  # the drift loop sets the draw part here
     without = _memory_guard.predict(replace(narrow, drift=0))
     assert prediction.workers == without.workers
+
+
+# ------------------------------------------------------------------ a traced fit
+
+
+def _fast_smooth(x: np.ndarray, y: np.ndarray, rows: np.ndarray) -> _kernel.SmoothFit:
+    """A stand-in for the kernel smoother: the same ``(n,)`` result for a fraction of the time.
+
+    The smoother's own temporaries are a few bins wide, so the arrays the guard counts are the
+    same (500 units, 36 nodes: 15.0 MB traced with it, 15.1 MB with the smoother), and the fit
+    takes about 3 s instead of 34.
+    """
+    return _kernel.SmoothFit(
+        values=np.clip(0.5 * x + 0.01, 0.0, 1.0),
+        bandwidth=0.1,
+        degenerate=False,
+        rows=int(rows.sum()),
+    )
+
+
+def _traced(monkeypatch: pytest.MonkeyPatch) -> tuple[int, _memory_guard.Prediction]:
+    monkeypatch.setattr(drift_module, "smooth", _fast_smooth)
+    seen: dict[str, _memory_guard.Prediction] = {}
+    original = _memory_guard.check_fit
+
+    def spy(*args: Any, **kwargs: Any) -> _memory_guard.Prediction:
+        seen["prediction"] = original(*args, **kwargs)
+        return seen["prediction"]
+
+    monkeypatch.setattr(_memory_guard, "check_fit", spy)
+    data = _panel(500, 36)
+    estimator = _drift((36,))
+    gc.collect()
+    tracemalloc.start()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            estimator.fit(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    return peak, seen["prediction"]
+
+
+def test_the_drift_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At 36 nodes and 500 units the drift loop, not the nuisances, sets the peak.
+
+    The margined prediction covers the traced peak (1.19 times at calibration); without the
+    drift term the nuisances' draw alone reads 0.92 of it, so dropping the term fails.
+    """
+    peak, prediction = _traced(monkeypatch)
+    assert prediction.drift > prediction.draw  # premise: the drift phase sets the draw part
+    assert prediction.predicted >= peak
+    without = _memory_guard.predict(replace(prediction.counts, drift=0))
+    assert without.predicted < peak
 
 
 # ------------------------------------------------------------------ range, preview, refusal
