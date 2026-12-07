@@ -837,7 +837,7 @@ those predictions with its usual targeting step. It needs the optional extra
 package's simulation its standard error came out 8 to 16% too large on average, so its intervals
 were wider than needed and covered the truth 95.4 to 96.4% of the time
 ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-The stacked fit described below is supported on the configuration its study measured.
+The stacked fit described below is supported on a cross-fitted survival panel of five time points.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is
@@ -907,9 +907,16 @@ The stacked fit has a registered simulation study: a five-time-point survival la
 people, the five-network ensemble and a quadratic logistic chain, with 3,600 simulated data sets
 ([the study](../technical-reference/method-evidence/deep-ltmle-stack.md)). Its estimates carry
 the `supported` label, with two limits stated on it. The standard error of the always-treat risk
-runs up to about 6% too large, so that interval is slightly wide. The risk difference at the
-last time point kept a bias of about 0.2 of the estimate's standard deviation, from the
-network's prediction error. A joint fit without the stack stays `experimental`.
+runs about 5 to 6% too large (up to 9% within the study's uncertainty), so that interval is
+slightly wide. The always-treat risk at the last time point and both risk differences kept a bias
+of about 0.15 to 0.22 of the estimate's standard deviation, from the network's prediction error,
+and the interval does not account for it. A joint fit without the stack stays `experimental`.
+
+The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
+treatment at each of five time points, cross-fitting, always or never treat, the Wald interval,
+and the stack. Any such fit carries `supported`, whatever its network, chain of regressions,
+sample size or data. The study measured one network, one chain, 2,000 people and one simulated
+population, so check your own learners' fit before you lean on the label.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps

@@ -166,7 +166,7 @@ Each red row has an owner in the [roadmap](../../roadmap.md#red-cell-owners) and
 | owner | rows | reading |
 | --- | --- | --- |
 | `X94-stack-conservative-se` | `interval_calibration/risk_always_t3__stacked_initial` and `interval_calibration/risk_always_t5__stacked_initial` | `conservative`: SE ratio 1.058 (99% interval 1.028 to 1.090) and 1.053 (1.023 to 1.086), coverage 0.964 and 0.961. The same excess shows on `JS0` (1.058 and 1.051) and on every arm that estimates the mechanism, and not on `KS`, so it traces to the estimated mechanism |
-| `X94-stack-learner-remainder` | `standardized_bias/ate_t5__stacked_initial`, and the primary rows of both risk differences and the always-treat risk by node 5 | `remainder_limit`: bias 0.218 SD. `KS`'s row passes on the same draws, and the paired `JS - KS` is 0.00541 (99% interval 0.00510 to 0.00572) against a bias of 0.00550. The primary phase reads 0.18 to 0.22 SD on 1,000 fits, where the 99% interval reaches past the margin on three rows |
+| `X94-stack-learner-remainder` | `standardized_bias/ate_t5__stacked_initial`, and the primary rows of both risk differences and the always-treat risk by node 5 | `remainder_limit`: bias 0.218 SD. `KS`'s row passes on the same draws, and the paired `JS - KS` is 0.00541 (99% interval 0.00510 to 0.00572) against a bias of 0.00550. On 1,000 fits the three primary rows read 0.18 to 0.22 SD, and each 99% interval reaches past the margin. They borrow the property phase's basis: `KS` passes at `ate_t3`, `ate_t5` and `risk_always_t5`, and the paired `JS - KS` intervals are 0.00276 to 0.00322, 0.00510 to 0.00572 and 0.00247 to 0.00279 |
 
 The bias is the learner remainder of `TDTransformer.full_path_ensemble()` as the stack selects it
 with the degree-2 recursion, at n = 2,000 on this law. The stack still cuts the network's bias.
@@ -256,8 +256,8 @@ the committed results and checked at the precision printed.
 | --- | --- |
 | No cross-implementation evidence | No maintained package fits a stacked Deep LTMLE initial. The row rests on accuracy against the truth, the true-mechanism arm and the controls |
 | One law, one size, one network, one recursion | The study fits n = 2,000 on one censored five-node survival law, with five folds, `TDTransformer.full_path_ensemble()` and a degree-2 quasibinomial $S$ on the law's own Markov set. Neither the network nor $S$ is in the key, so another choice keeps the row and rests on the analyst's validation of the learners. `JSn` shows a library outside the Markov set: bias 0.28 SD at the risk difference by node 5 |
-| A conservative interval at the always-treat risks | The SE runs up to about 6% above the spread of the estimates there, from the estimated mechanism. The interval over-covers slightly (0.961 to 0.964) |
-| A learner-remainder bias | The risk difference by node 5 carries a bias of 0.22 SD at n = 2,000, from the network the stack selected. The other targets read 0.09 to 0.18 SD. The interval does not account for it |
+| A conservative interval at the always-treat risks | The SE runs about 5 to 6% above the spread of the estimates there (99% interval up to 9%), from the estimated mechanism. The interval over-covers slightly (0.961 to 0.964) |
+| A learner-remainder bias | The bias runs about 0.15 to 0.22 SD at n = 2,000 on the always-treat risk by node 5 and both risk differences, from the network the stack selected. In the property phase the risk difference by node 5 reads 0.22 SD and the other targets 0.09 to 0.18 SD; in the primary phase the risk difference by node 3 reads 0.214 SD. The interval does not account for it |
 | No theorem that the network meets the rate conditions | The interval rests on cross-fitting and the stated rate assumption. The study measures one network at one size and gives no rate |
 | Static regimens and one cause | The study fits always and never treat with one event and censoring. Competing risks and a visit process stay refused on the joint path |
 

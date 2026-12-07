@@ -359,6 +359,46 @@ def test_the_support_key_names_the_construction_and_no_setting() -> None:
     assert "td_lambda" not in text and "n_networks" not in text
 
 
+class _Keyed(Exception):
+    """Carries the key a fit reached, so the fit stops before any learner runs."""
+
+
+def _row(nodes: int, **settings: Any) -> str | None:
+    """The support row a joint fit of ``nodes`` censored survival nodes matches, or ``None``."""
+    import cleverly.longitudinal.estimator as estimator_module
+    from cleverly._support import classify_key, longitudinal_key
+
+    def reached(estimator: Any, data: Any, **kwargs: Any) -> None:
+        kwargs.pop("source", None)
+        raise _Keyed(longitudinal_key(estimator, data, **kwargs))
+
+    estimator = LTMLE(
+        REGIMENS,
+        n_folds=5,
+        horizons=(nodes - 2, nodes),
+        joint_learner=TDTransformer(),
+        random_state=0,
+        **settings,
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(estimator_module, "classify_longitudinal_fit", reached)
+        with pytest.raises(_Keyed) as keyed:
+            estimator.fit(simulate(400, n_nodes=nodes, seed=1), **fit_kwargs(nodes))
+    key, learners = keyed.value.args[0]
+    row = classify_key(key, learners).row
+    return None if row is None else row.id
+
+
+def test_only_a_stacked_five_node_fit_matches_its_row() -> None:
+    """``G68`` keys structure alone: the stack, five censored survival nodes, cross-fitting.
+
+    The plain joint fit and a stacked fit at three nodes are its negative controls.
+    """
+    assert _row(5, joint_initial="stack", outcome_learner=GLM()) == "G68"
+    assert _row(5) != "G68"
+    assert _row(3, joint_initial="stack", outcome_learner=GLM()) != "G68"
+
+
 def test_the_stacked_recursion_learners_reach_the_qualifiers() -> None:
     outcome, pseudo = GLM(), GLM()
     estimator = _stacked(outcome_learner=outcome, pseudo_learner=pseudo)

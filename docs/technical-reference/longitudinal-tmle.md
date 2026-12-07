@@ -2930,9 +2930,11 @@ row `G68`, which the
 and the Wald interval. On its law, with `TDTransformer.full_path_ensemble()` and a degree-2
 quasibinomial recursion at n = 2,000, the fit with the true mechanism declared is calibrated and
 unbiased on every target. The shipped fit's SE ratio is 1.053 to 1.058 at the always-treat
-risks, which the row states as a conservative limit traced to the estimated mechanism, and the
-five-step risk difference keeps a learner-remainder bias of 0.22 SD, which the row also states.
-Neither `td_lambda` nor `n_networks` is in the key. A joint fit with the network's initial alone
+risks (99% intervals up to 1.090), which the row states as a conservative limit traced to the
+estimated mechanism. Its learner-remainder bias of about 0.15 to 0.22 SD on the always-treat risk
+by node 5 and both risk differences is the row's other stated limit. The key holds the structure
+alone, so any such stacked fit matches `G68` whatever its network, recursion, sample size or law,
+and neither `td_lambda` nor `n_networks` is in it. A joint fit with the network's initial alone
 keys no `joint_initial` option and reads experimental.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,

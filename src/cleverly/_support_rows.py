@@ -8214,12 +8214,14 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
             "TDTransformer.full_path_ensemble() and a degree-2 quasibinomial recursion on the "
             "baseline and the node's own covariate. The network and the recursion are the "
             "analyst's, and the study validates the stacked construction, not either learner.",
-            "The interval is conservative at the always-treat risks: its standard error is up "
-            "to about 6% above the spread of the estimates, from the estimated mechanism. The "
-            "same fits with the true mechanism declared are calibrated.",
-            "The risk difference by node 5 carries a learner-remainder bias of 0.22 empirical "
-            "SDs at n = 2,000, from the network the stack selected; the fit with the true "
-            "mechanism declared is unbiased on the same draws.",
+            "The interval is conservative at the always-treat risks: its standard error is "
+            "about 5 to 6% above the spread of the estimates (99% interval up to 9%), from the "
+            "estimated mechanism. The same fits with the true mechanism declared are "
+            "calibrated.",
+            "The estimate carries a learner-remainder bias of about 0.15 to 0.22 empirical SDs "
+            "on the always-treat risk by node 5 and on both risk differences at n = 2,000, from "
+            "the network the stack selected, and the interval does not account for it. The fit "
+            "with the true mechanism declared is unbiased on the same draws.",
             "A joint fit with the network's initial alone (joint_initial='network') matches no "
             "row and reads experimental.",
         ],
