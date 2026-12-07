@@ -259,6 +259,65 @@ JACKKNIFE_BAND_REFUSAL = Refusal(
     roadmap="F28",
 )
 
+
+def cluster_codes_refusal(names: Sequence[str], given: int | None, needed: int) -> Refusal:
+    """Why a band over clustered estimates needs the fit's cluster codes (X149-F1).
+
+    Parameters
+    ----------
+    names : sequence of str
+        The clustered estimates of the family.
+    given : int or None
+        The distinct codes passed as ``cluster``, ``None`` when none were passed.
+    needed : int
+        The largest cluster count among ``names``.
+
+    Returns
+    -------
+    Refusal
+        The refusal, with code ``invalid_declaration``.
+    """
+    passed = "no cluster codes were passed" if given is None else f"cluster holds {given} codes"
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"{', '.join(names)} read the cluster variance of {needed} clusters, but {passed}. "
+        "The multiplier draws must perturb whole clusters, the unit the standard errors "
+        "read; one draw per row gives a critical value that ignores the within-cluster "
+        "correlation, and the band can be narrower than the pointwise intervals.",
+        alternative=(
+            "Pass the fit's cluster codes, cluster=result.data.cluster, or use the fit's own "
+            "band in result.simultaneous."
+        ),
+    )
+
+
+def _check_cluster_codes(
+    items: Sequence[tuple[str, ParameterEstimate]], cluster: IntArray | None
+) -> None:
+    """Refuse a band whose multiplier unit is not the clustered estimates' unit (X149-F1).
+
+    An estimate is clustered when it reads fewer clusters than rows. The given codes must
+    then hold at least that many clusters, and fewer than the rows: a band drawn per row, or
+    over a coarser grouping, standardizes the draws by the wrong unit. A finer grouping that
+    is not one code per row is not detected; an estimate built on a subset of the fit's
+    codes needs fewer clusters than the codes hold, so the count cannot be matched exactly.
+    """
+    clustered = [
+        (name, int(estimate.n_clusters))
+        for name, estimate in items
+        if estimate.n_clusters is not None and estimate.n_clusters < estimate.n
+    ]
+    if not clustered:
+        return
+    needed = max(count for _, count in clustered)
+    given = None if cluster is None else int(np.unique(np.asarray(cluster).reshape(-1)).size)
+    rows = items[0][1].n
+    if given is None or given < needed or (given >= rows and needed < rows):
+        raise CapabilityError.from_refusal(
+            cluster_codes_refusal([name for name, _ in clustered], given, needed)
+        )
+
+
 #: Why no band covers the known-regime values or contrasts of a learned-rule fit (X11 (c2)).
 KNOWN_REGIME_BAND_REFUSAL = Refusal(
     RefusalReason.INFERENCE_GAP,
@@ -770,7 +829,9 @@ def simultaneous_bands(
     random_state : int or None
         Seed for those draws.
     cluster : ndarray or None
-        ``(n,)`` cluster codes. Weights are drawn per cluster when given.
+        ``(n,)`` cluster codes. Weights are drawn per cluster when given. Required when an
+        estimate reads fewer clusters than rows (a fit with ``id=``): pass the fit's codes,
+        ``result.data.cluster``.
     band_scale : {"logit", "identity"}, default="logit"
         The scale of the band of a bounded estimate. Every other estimate keeps its own
         inference scale.
@@ -815,7 +876,11 @@ def simultaneous_bands(
         defined. Also, with code ``inference_gap``, if any estimate reads a treatment arm
         whose observed outcomes in its stratum take a single value (status
         ``"constant_arm_cell_plugin"``): its standard error leaves that arm's variance out,
-        and a band over the other estimates would cover a different family.
+        and a band over the other estimates would cover a different family. Also, with code
+        ``invalid_declaration``, if an estimate reads fewer clusters than rows and
+        ``cluster`` is ``None``, holds fewer distinct codes than the estimate's clusters, or
+        holds one code per row: draws per row would ignore the correlation the standard
+        errors read.
     """
     _check_band_scale(band_scale)
     check_band_reference(band_reference)
@@ -837,6 +902,7 @@ def simultaneous_bands(
             band_scale=band_scale,
             band_reference=band_reference,
         )
+    _check_cluster_codes(items, cluster)
     critical = multiplier_critical_value(
         ic,
         se,
@@ -1448,7 +1514,8 @@ def median_bands(
     random_state : int or None
         Seed for those draws, the same for every draw of the split.
     cluster : ndarray or None
-        ``(n,)`` cluster codes. Weights are drawn per cluster when given.
+        ``(n,)`` cluster codes. Weights are drawn per cluster when given. Required for
+        clustered estimates, as in :func:`simultaneous_bands`.
     band_scale : {"logit", "identity"}, default="logit"
         The scale of the band of a bounded estimate, as in :func:`simultaneous_bands`.
     band_reference : {"normal", "t"}, default="normal"
@@ -1500,6 +1567,7 @@ def median_bands(
             band_reference=band_reference,
             draw_critical_values=tuple(replicate_values),
         )
+    _check_cluster_codes(items, cluster)
     critical_values: list[float] = []
     for draw in stamped:
         draw_items = _checked_items(draw)
