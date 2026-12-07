@@ -672,7 +672,8 @@ class LongitudinalData:
             Observation weights: one column, one value per unit, present at every row.
             The estimand becomes the causal parameter in the tilted population
             ``dP_w = w dP / E[w]`` -- see :mod:`cleverly.data.weighting`, which states it
-            for the point-treatment estimator in the same terms it holds here.
+            for the point-treatment estimator in the same terms it holds here.  Weights whose
+            Kish effective sample size is below three are refused.
         weights_type:
             How to read ``weights``, as for
             :meth:`cleverly.data.CausalData.from_frame`.  ``"frequency"`` -- counts of
@@ -882,7 +883,7 @@ class LongitudinalData:
         ] + list(censoring_columns.values())
         missing = [name for name in [*wanted, *probability_names] if name not in columns]
         if missing:
-            raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+            raise _missing_columns(missing, columns)
         _refuse_duplicates(wanted)
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
@@ -1738,7 +1739,7 @@ class LongitudinalData:
         probability_names = [name for _, name in known_columns] + list(censoring_columns.values())
         missing = [name for name in [*wanted, *probability_names] if name not in columns]
         if missing:
-            raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+            raise _missing_columns(missing, columns)
         _refuse_duplicates(wanted)
         overlap = sorted(set(probability_names) & set(wanted))
         if overlap:
@@ -4827,6 +4828,31 @@ def _encode_covariate_columns(
         return frame, list(baseline), [list(block) for block in blocks], ()
     frame = frame.with_columns(*(series.alias(name) for name, series in added.items()))
     return frame, new_baseline, new_blocks, tuple(encodings)
+
+
+def _missing_columns(missing: Sequence[Any], columns: Sequence[Any]) -> DataError:
+    """The error for declared names the frame does not hold.
+
+    The containers name every node column by joining a string name with its time
+    (``"L@2"``), so a frame column must be named by a string.  A declared name whose text
+    matches a non-string column, such as the integer column ``1`` declared as ``1``, gets a
+    refusal that says so rather than a "not found" that lists the column it names.
+    """
+    texts = {str(column): column for column in columns if not isinstance(column, str)}
+    clashing = list(dict.fromkeys(texts[str(name)] for name in missing if str(name) in texts))
+    absent = list(dict.fromkeys(name for name in missing if str(name) not in texts))
+    if clashing:
+        also = f" The frame also has no column {absent}." if absent else ""
+        return DataError(
+            f"the frame's column(s) {clashing} are not named by strings, and the longitudinal "
+            f"containers name each node column by joining a string name with its time.{also}",
+            alternative=(
+                "Rename the columns to strings first, such as "
+                "frame.columns = [str(column) for column in frame.columns], and declare the "
+                "string names."
+            ),
+        )
+    return DataError(f"columns not found in the frame: {list(missing)}; available: {list(columns)}")
 
 
 def _name_sources(error: DataError, encodings: Sequence[CategoricalEncoding]) -> DataError:

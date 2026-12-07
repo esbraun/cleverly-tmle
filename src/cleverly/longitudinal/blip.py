@@ -110,7 +110,7 @@ from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_part
 from ..learners.library import _validate_learner
 from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
-from ..provenance import Provenance, fingerprint_array
+from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ..utils.bounds import OutcomeScaler
 from ._blip_features import _Node, _parse_blip_features, _phi
@@ -1844,6 +1844,8 @@ class BlipProjection:
                 *data.time_varying,
             ),
             fold_fingerprint=fingerprint_array(folds.assignment),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )
@@ -1978,6 +1980,9 @@ class BlipProjectionResult:
 
     #: The assessment family (:data:`cleverly.assessment.ASSESSMENT_CAPABILITIES`).
     assessment_family: ClassVar[str] = "blip"
+    #: The projection keeps no fold learners of its own (each node fit keeps its own), so
+    #: this is always ``None``.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
 

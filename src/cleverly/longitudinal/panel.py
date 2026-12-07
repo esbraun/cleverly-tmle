@@ -532,8 +532,18 @@ def from_long_panel(
         probability_columns.append(str(censoring_probabilities))
     missing = [name for _, name in roles if name not in columns]
     missing += [name for name in probability_columns if name not in columns]
-    if missing:
-        raise DataError(f"columns not found in the frame: {missing}; available: {columns}")
+    # ``columns`` holds the names as text, so a declared ``1`` matches an integer column
+    # ``1`` here and fails later on a lookup by text; refuse it now, as the wide reader does.
+    unnamed = {str(name) for name in frame.columns if not isinstance(name, str)}
+    clashing = [
+        str(name)
+        for name in [*(name for _, name in roles), *probability_columns]
+        if str(name) in unnamed
+    ]
+    if missing or clashing:
+        from .data import _missing_columns
+
+        raise _missing_columns([*clashing, *missing], list(frame.columns))
     owner: dict[str, str] = {}
     for role, name in [*roles, *(("a probability", name) for name in probability_columns)]:
         if name in owner:

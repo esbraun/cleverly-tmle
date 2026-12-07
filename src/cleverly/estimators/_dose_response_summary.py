@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from .._summary import Detail, Summary, SummarySection, count_text, note, vocabulary
 from .._summary._estimates import estimates_table, plain_support_reason
 from .._summary._setup import _protocol_section
+from ._point_summary import _warning_notes
 
 if TYPE_CHECKING:
     from .dose_response import DoseResponseResult
@@ -116,6 +117,10 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
                 ),
             )
         )
+    # The low-support note above restates the fit's Kish warning; every other recorded
+    # warning, such as a quadrature shift, prints as its note.
+    kept = [record for record in result.fit_warnings if "Kish effective size" not in record.message]
+    notes.extend(_warning_notes(kept))
     sections: list[SummarySection] = []
     if detail == "full":
         effect = result.identified_effect

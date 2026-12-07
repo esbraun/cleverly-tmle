@@ -651,7 +651,13 @@ weights and calibration of each prediction model by time point.
 ### Other diagnostics of a fit over time
 
 Longitudinal results provide cumulative support, targeting-score, and nuisance-model reports by
-node. Call `regimes.diagnostics.support()` for leverage and truncation by stage.
+node. Call `regimes.diagnostics.support()` for leverage and truncation by stage. Its column
+`share_at_risk_below_bound` reads every unit still following a plan at a time point, not only those
+who took the plan's treatment there. It gives the share whose predicted chance of the plan's
+treatment, or of staying in the study, is below a small threshold: the fit's lower limit (0.01
+by default) or, when larger, the limit a single-decision fit would use. Above 5%
+the fit warns with `PositivityWarning` and the `overlap` row asks for attention, because the
+estimate then leans on the outcome model for units the data hardly cover.
 
 The nuisance report separates four roles. Each fitted treatment and censoring model appears once
 per node. Outcome and pseudo-outcome models appear per fitted regimen, cause, horizon, and node.

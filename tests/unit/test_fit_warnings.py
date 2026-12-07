@@ -208,3 +208,62 @@ def test_the_source_check_finds_both_forms(tmp_path: Path) -> None:
     sample = tmp_path / "sample.py"
     sample.write_text("import warnings\nfrom warnings import warn\nwarnings.warn('x')\n")
     assert len(_direct_warn_calls(sample)) == 2
+
+
+def _dose_fit() -> Any:
+    """A dose-response fit with two pairs below the Kish floor, so it raises a DataWarning."""
+    from tests.unit.test_plotting_result_matrix import _dose_response
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _dose_response()
+
+
+def test_every_saved_result_family_holds_fit_warnings() -> None:
+    """``attach`` skips a result with no ``fit_warnings`` field, so every family has one
+    (X148-F5); every family also answers ``fitted_learners`` (X148-F1)."""
+    from cleverly.estimators.serialize import _saved_result_classes
+
+    for family in _saved_result_classes():
+        assert "fit_warnings" in family.__dataclass_fields__, family.__name__
+        assert hasattr(family, "fitted_learners") or (
+            "fitted_learners" in family.__dataclass_fields__
+        ), family.__name__
+
+
+def test_a_dose_response_fit_records_its_warning_without_printing_it_twice() -> None:
+    result = _dose_fit()
+    (record,) = [item for item in result.fit_warnings if item.category == "DataWarning"]
+    assert "Kish effective size" in record.message
+    # The low-support note restates it, so no second note quotes the message.
+    assert record.message not in str(result.summary())
+
+
+def test_a_continuous_time_fit_records_and_prints_its_warning() -> None:
+    from tests.unit import _capability_sweep_support as sweep
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = sweep.fit_continuous_longitudinal()
+    (record,) = [item for item in result.fit_warnings if "fewer than 30" in item.message]
+    assert " ".join(record.message.split())[:60] in " ".join(str(result.summary()).split())
+
+
+def test_a_stopped_walk_prints_once_as_its_note() -> None:
+    """The not-converged note restates the walk warning, so the record does not print twice;
+    another recorded warning still prints."""
+    from dataclasses import replace
+
+    from tests.unit.summary_fixtures.survival_continuous import stopped_early
+
+    stopped = _warnings.FitWarning(
+        "ConvergenceWarning", "The targeting walk stopped after 9 steps without reaching it."
+    )
+    other = _warnings.FitWarning("UserWarning", "another recorded warning")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = replace(stopped_early(), fit_warnings=(stopped, other))
+    text = str(result.summary())
+    assert "continuous_not_converged" in result.summary().note_codes
+    assert stopped.message not in text
+    assert other.message in text

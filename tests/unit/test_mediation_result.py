@@ -56,7 +56,7 @@ def test_contrasts_read_the_joint_influence_curves() -> None:
 
 def test_the_frame_and_the_summary_report_every_row() -> None:
     result = _result()
-    assert list(result.to_frame(backend="pandas")["name"]) == list(result.estimates)
+    assert list(result.to_frame(backend="pandas")["estimand"]) == list(result.estimates)
     text = str(result.summary(detail="full"))
     for line in ("Mediation effects", "Mediators:", "Confounder:", "cross-world")[:3]:
         assert line in text

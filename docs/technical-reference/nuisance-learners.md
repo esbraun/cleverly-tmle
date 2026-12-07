@@ -29,7 +29,9 @@ with an intermediate variable gets that column appended. A longitudinal learner 
 design at time `t`, named by `LongitudinalData.history_names(t)`. A column transformer that selects
 columns by name, whether by string, by a sequence holding strings or by `make_column_selector`, is
 refused at configuration time with `MethodConfigurationError`, at any depth of a pipeline, feature
-union, ensemble, search or Super Learner library (`tests/unit/test_learner_input_refusals.py`).
+union, ensemble, search or Super Learner library. So is a non-empty CatBoost `cat_features`, by
+name or by index, since the matrix holds no categorical column
+(`tests/unit/test_learner_input_refusals.py`).
 
 A learner may write to the matrix it receives, for example to centre it in place. Inside a
 longitudinal fit the history design is built once and shared, read-only, by every node that reads
