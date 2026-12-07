@@ -228,8 +228,8 @@ for the outcome, the treatment or the censoring model leaves every row.
 
 | row | configuration | licensed |
 | --- | --- | --- |
-| `G29.g1` | end-of-study binary outcome with censoring, two arms at three nodes, static, rule and odds-tilt regimens | point, Wald, with a stated limit: the treat-all calibration cell reads an SE ratio of 0.9259 to 1.0000 against a lower bound of 0.93 (owner `X45-finite-sample`) |
-| `G29.g2_g5` | end-of-study Gaussian outcome with complete data, two arms at three nodes, static, rule, known stochastic and odds-tilt regimens | point, Wald |
+| `G29.g1` | end-of-study binary outcome with censoring, two arms at three nodes, static, rule and odds-tilt regimens (tilt ratio up to 2) | point, Wald, with a stated limit: the treat-all calibration cell reads an SE ratio of 0.9259 to 1.0000 against a lower bound of 0.93 (owner `X45-finite-sample`) |
+| `G29.g2_g5` | end-of-study Gaussian outcome with complete data, two arms at three nodes, static, rule, known stochastic and odds-tilt regimens (tilt ratio up to 2) | point, Wald |
 | `G29.g3` | competing-risk cumulative incidence with censoring, two arms at four nodes, static regimens | point, Wald |
 | `G29.g4` | end-of-study Gaussian outcome with complete data, continuous dose at three nodes, shift, fixed-dose and rule-set-dose regimens | point, Wald |
 
@@ -242,6 +242,11 @@ include one: `G29.g1` (a rule on a binary covariate), `G29.g4` (a rule that sets
 label is per fit: every estimate of a fit that adds such a rule to fixed plans reads
 `experimental`. Estimators that follow a rule on observed histories, such as `LTMLE`, key a known
 rule with the static plans.
+
+The policies of `G29.g4` are the additive shifts `Shift(0.0)` and `Shift(0.5)`. The fit simulates
+a policy node through the branch code of its map, so a fit there with a `Scale`, `Piecewise` or
+declared `ModifiedPolicy` keeps its row and reads `experimental`, while a `Shift` with any cap
+keeps the label.
 
 The study fits no survival outcome, no cluster, no weight, no declared mechanism and no
 `n_draws` above `10` for these rows. The rows are in `cleverly._support_rows`, and each has a case

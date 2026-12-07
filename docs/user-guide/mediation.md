@@ -167,7 +167,8 @@ continuous outcome the study checked the interval with correct models only. The 
 look at your models: the registered study validates the interval with correct models, so the claim
 holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
 the natural and incremental effects of a continuous outcome and the natural effects as ratios
-(`nde_rr` and its siblings) read `experimental`; the
+(`nde_rr` and its siblings) read `experimental`, and so does a fixed `g_bounds` above the
+`"auto"` value, which truncates the treatment probabilities inside their range; the
 [technical reference](../technical-reference/mediation.md) gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the
@@ -182,9 +183,10 @@ interval covered 73% to 81% of the time (as little as 68% with a second model al
 
 The [incremental study](../technical-reference/method-evidence/incremental-mediation-effects.md)
 found the interval of the incremental effects calibrated on both of its laws, at odds multipliers
-of 0.5 and 2 with 2,000 rows. The label reads `supported` for any multiplier and any number of
-rows, but a multiplier far from 1 and fewer rows were not checked: at 500 rows a pilot found the
-standard error of the direct and indirect effects 6% to 10% short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
+of 0.5 and 2 with 2,000 rows. The label reads `supported` for multipliers from 0.5 to 2 at any
+number of rows, and `experimental` for a multiplier outside that range. Fewer rows were not
+checked: at 500 rows a pilot found the standard error of the direct and indirect effects 6% to 10%
+short of their real spread. On the law with the confounder, the reported standard error of the direct and indirect
 effects was a few percent smaller than their real spread at 2,000 rows, and close to it at 8,000.
 
 ## What is not supported yet

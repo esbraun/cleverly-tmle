@@ -86,7 +86,9 @@ class DirectRiesz:
         sieve: the full tensor product of cosine bases of the ECDF-transformed continuous
         history columns, crossed with the joint categorical cells and the intervention cell.
         Any other dictionary that is not dense withholds the interval. A sieve declares an
-        integer size or a schedule; a size chosen by cross-validation is refused.
+        integer size or a schedule; a size chosen by cross-validation is refused. A dictionary
+        of more than 4,096 columns at any stage, default or declared, is refused before any
+        learner (R-D4).
     penalty : "cv" or float, default "cv"
         The penalty scale ``c1``. ``"cv"`` chooses it by cross-validation inside each outer
         training fold. A positive number fixes it.
@@ -192,6 +194,48 @@ class DirectRiesz:
     def kind(self) -> Literal["direct"]:
         """The strategy's name in a support key."""
         return "direct"
+
+    @property
+    def support_tuning(self) -> Literal["theorem", "appendix", "user"]:
+        """The tuning a support key names: ``"user"`` for a changed theorem tuning.
+
+        The registered direct studies ran the theorem tuning at the defaults: ``penalty="cv"``,
+        ``c2=0.1`` and ``inner_folds=5``. A theorem tuning with any of them set to another value
+        keys as ``"user"``, so no row of the studied tuning covers it (X155-F4): a fixed penalty
+        shrinks the representer and its standard error with no evidence that the interval
+        covers.
+        """
+        if self.tuning == "theorem" and any(
+            getattr(self, name) != default for name, default in _STUDIED_TUNING.items()
+        ):
+            return "user"
+        return self.tuning
+
+    def support_dictionary(self, kind: str) -> str:
+        """The dictionary a support key names, given its :func:`dictionary_kind` ``kind``.
+
+        A user :class:`~cleverly.bases.Sieve` of kind ``"sieve"`` meets the same theorem
+        conditions as the default, but no registered study ran one, so it keys as
+        ``"declared_sieve"`` and no row of the default dictionary covers it (X155-F4).
+
+        Parameters
+        ----------
+        kind : str
+            The dictionary kind, as :func:`dictionary_kind` gives it.
+
+        Returns
+        -------
+        str
+            The kind the support key names.
+        """
+        if kind == "sieve" and self.dictionary is not None:
+            return "declared_sieve"
+        return kind
+
+
+#: The theorem-tuning settings every registered direct study ran
+#: (:attr:`DirectRiesz.support_tuning`).
+_STUDIED_TUNING: dict[str, Any] = {"penalty": "cv", "c2": 0.1, "inner_folds": 5}
 
 
 def _stage_arrays(name: str, values: Any) -> tuple[np.ndarray, ...]:

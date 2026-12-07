@@ -265,7 +265,7 @@ class TestBoundsAndScaling:
 
         curve = result.diagnostics.truncation_curve(bounds=[0.05, 0.01, 0.05])
 
-        assert len(curve) == 6
+        assert len(curve) == 4
         assert curve.columns[:8].to_list() == [
             "bound",
             "estimand",
@@ -276,8 +276,8 @@ class TestBoundsAndScaling:
             "truncated_fraction",
             "is_fitted_bound",
         ]
-        assert curve["bound"].to_list() == [0.01, 0.01, 0.05, 0.05, 0.05, 0.05]
-        assert curve["upper_bound"].to_list() == [0.99, 0.99, 0.95, 0.95, 0.95, 0.95]
+        assert curve["bound"].to_list() == [0.01, 0.01, 0.05, 0.05]
+        assert curve["upper_bound"].to_list() == [0.99, 0.99, 0.95, 0.95]
         assert not curve["is_fitted_bound"].any()
         assert set(curve.loc[curve["estimand"] == "ate", "fitted_lower_bound"]) == {
             result.config.g_bounds[0]

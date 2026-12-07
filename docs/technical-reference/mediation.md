@@ -21,7 +21,7 @@ available to read, so the page does not say whether it differs.
 | three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs and reads `experimental` |
 | a natural effect with $Z$ declared | refused: not identified |
 | a confounder $Z$ with more than two values | refused, [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder) |
-| the incremental blocks $\theta_{1,0}$, $\theta_{1,\delta}$ and $\theta_{2,\delta}$ and the effects `de_ipsi`, `ie_ipsi` and `te_ipsi` of [2], with or without $Z$, binary treatment, cross-fitted | ships, `supported` for a binary outcome. A bounded continuous outcome reads `experimental` |
+| the incremental blocks $\theta_{1,0}$, $\theta_{1,\delta}$ and $\theta_{2,\delta}$ and the effects `de_ipsi`, `ie_ipsi` and `te_ipsi` of [2], with or without $Z$, binary treatment, cross-fitted | ships, `supported` for a binary outcome with every $\delta$ in $[0.5, 2]$, the range the study measured (`MEDIATION_MEASURED_TILT_RATIO`). A bounded continuous outcome, or a $\delta$ outside that range, reads `experimental` |
 | incremental effects on the ratio scale, or of a treatment with more than two levels | refused |
 
 The [user guide](../user-guide/mediation.md) runs an analysis end to end. The validation studies
@@ -371,14 +371,16 @@ levels, and its functional and outcome type are among those `MEDIATION_MEASURED`
 | interventional | binary | `mediation-static`, laws S and Sv |
 | interventional | bounded continuous | `mediation-static`, law S-cont, calibration cells only |
 | natural | binary | `mediation-static`, law S0, difference scale only |
-| incremental | binary | `mediation-incremental`, laws S and S0, difference scale only |
+| incremental | binary | `mediation-incremental`, laws S and S0, difference scale only, every $\max(\delta, 1/\delta)$ at most `MEDIATION_MEASURED_TILT_RATIO` (2) |
 
 The natural effects on the ratio scale read `experimental`, with a reason that names the missing
 ratio row; the blocks of that fit are measured and read `supported`. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
 holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
 of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
-which a user checks for their own learners. Any other
+which a user checks for their own learners. The studies ran `g_bounds="auto"`, so a lower bound
+above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ inside its range
+and leaves a first-order remainder the interval does not include. Any other
 configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`

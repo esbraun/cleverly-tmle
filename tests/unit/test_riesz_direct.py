@@ -21,6 +21,7 @@ import pickle
 import time
 import warnings
 from collections.abc import Callable
+from copy import copy as shallow_copy
 from functools import cache
 from typing import Any, ClassVar
 
@@ -47,6 +48,7 @@ from cleverly.bases import (
     Cosine,
     Indicators,
     Interactions,
+    Linear,
     Sieve,
     Tensor,
     UserBasis,
@@ -60,6 +62,7 @@ from cleverly.exceptions import (
     ConvergenceWarning,
     DataError,
     MethodConfigurationError,
+    PositivityWarning,
     RefusalReason,
 )
 from cleverly.interventions import ModifiedPolicy, Piece, Piecewise, PolicySet, Shift, Support
@@ -912,6 +915,61 @@ def test_an_oversized_default_dictionary_is_refused_before_any_learner(
         _fit(frame, adjustment=adjustment, learner=_Refusing())
     assert raised.value.refusal.roadmap == "R2"
     assert f"{DICTIONARY_LIMIT:,}" in str(raised.value)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=adjustment)
+    ).identify(ATE())
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", outcome_learner=_Refusing(), n_folds=5)
+    assert planned.value.refusal == raised.value.refusal
+
+
+def test_an_oversized_declared_dictionary_is_refused_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-D4 holds for a declared dictionary too, with its own text (X155-F2).
+
+    A tensor of two 70-term cosine bases is over the 4,096-column limit. Before the fix only
+    the default dictionary was sized, so this one built its n x p Gram and, wider, died with
+    numpy's bare ``MemoryError`` while ``planned_fits`` reported an exact plan.
+    """
+
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame = _arm_law(400, 3)[0]
+    wide = Tensor(*(Cosine([name], 70, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")))
+    assert 1 + wide.n_terms > DICTIONARY_LIMIT
+    representer = DirectRiesz(dictionary=wide)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(frame, learner=_Refusing(), representer=representer)
+    assert raised.value.refusal.roadmap == "R2"
+    assert "declared dictionary" in str(raised.value)
+    assert f"{1 + wide.n_terms} columns" in str(raised.value)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE())
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits(
+            "riesz_tmle", outcome_learner=_Refusing(), n_folds=5, representer=representer
+        )
+    assert planned.value.refusal == raised.value.refusal
+
+
+def test_a_wide_default_dictionary_is_sized_without_naming_its_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 30 continuous columns give 1 + 4**30 columns: naming them exhausted memory before the
+    # size guard ran (X155-F1). The guard must count them, never enumerate them.
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame = _wide(30, 0)
+    adjustment = tuple(c for c in frame.columns if c not in ("A", "Y"))
+    with pytest.raises(CapabilityError) as raised:
+        _fit(frame, adjustment=adjustment, learner=_Refusing())
+    assert f"has {default_columns(30, 1, 4)} columns" in str(raised.value)
 
 
 def _growing(n: int) -> int:
@@ -920,6 +978,61 @@ def _growing(n: int) -> int:
 
 COSINES = {name: Cosine([name], 3, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
 SPLINES = {name: BSpline([name], 2, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
+
+
+@pytest.mark.parametrize(("k", "warns"), [(1.5, False), (4.0, True)])
+def test_a_direct_fit_warns_when_its_weights_have_extreme_tails(k: float, warns: bool) -> None:
+    """The direct fit's overlap flag reaches the reader as a ``PositivityWarning`` (X155-F6).
+
+    A direct fit fits no propensity, so the shipped truncation warning never runs; the
+    learned representer's ``Tails.extreme`` flag, which ``riesz-weak-overlap`` calibrated,
+    was only in ``representer_frame()``. At ``k = 4`` the smallest propensity is 0.013 and
+    the flag fires; at ``k = 1.5`` (smallest 0.13) it stays quiet.
+    """
+    frame = _arm_law(400, 3, k)[0]
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = study.identify(ATE()).estimate(
+            "riesz_tmle", outcome_learner=LogisticRegression(), random_state=0, n_folds=5
+        )
+    messages = [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+    frame_flags = result.diagnostics.nuisance_models().representer_frame()["extreme"]
+    assert bool(frame_flags.any()) is warns
+    assert len(messages) == int(warns)
+    if warns:
+        assert "extreme tails" in messages[0]
+        assert "representer_frame()" in messages[0]
+        # The analytic route keeps the shipped propensity warning and adds no tails warning.
+        with warnings.catch_warnings(record=True) as analytic:
+            warnings.simplefilter("always")
+            study.identify(ATE()).estimate(
+                "riesz_tmle",
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                representer=AnalyticRepresenter(),
+                random_state=0,
+                n_folds=5,
+            )
+        assert not [w for w in analytic if "extreme tails" in str(w.message)]
+
+
+def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
+    """Every member of a stage draws the same inner folds, so ``A -> 1 - A`` negates the ATE.
+
+    Each arm's penalty search drew its inner folds by member position, so a relabelled arm
+    searched another split and the ATE moved by 0.12 SE on the audit's law (X155-F3). The
+    representers are now the same problems on the same folds; only the outcome learner's
+    solver tolerance separates the two fits.
+    """
+    frame = _arm_law(400, 3)[0]
+    flipped = frame.assign(A=1.0 - frame["A"])
+    (ate,) = _fit(frame).estimates.values()
+    (flip,) = _fit(flipped).estimates.values()
+    assert abs(ate.psi + flip.psi) < 1e-4
+    assert abs(ate.std_error - flip.std_error) < 1e-4
 
 
 @pytest.mark.parametrize(
@@ -971,6 +1084,64 @@ def test_a_saturated_dictionary_needs_declared_levels_over_a_categorical_history
     assert dictionary_kind(saturated, names, flags) == "saturated"
     assert dictionary_kind(Tensor(Indicators("B1"), Indicators("B2")), names, flags) == "fixed"
     assert dictionary_kind(saturated, names, (True, False)) == "fixed"
+
+
+@cache
+def _studied_fit() -> Any:
+    """The direct ATE on the studied defaults, which row ``RZ01`` covers."""
+    return _fit(_arm_law(400, 3)[0])
+
+
+@pytest.mark.parametrize(
+    ("representer", "dictionary", "tuning"),
+    [
+        (DirectRiesz(), "sieve", "theorem"),
+        (DirectRiesz(penalty=0.5), "sieve", "user"),
+        (DirectRiesz(c2=0.2), "sieve", "user"),
+        (DirectRiesz(inner_folds=3), "sieve", "user"),
+        (
+            DirectRiesz(dictionary=Sieve(Tensor(COSINES["W1"], COSINES["W2"]), _growing)),
+            "declared_sieve",
+            "theorem",
+        ),
+    ],
+    ids=["studied defaults", "fixed penalty", "c2", "inner folds", "declared sieve"],
+)
+def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
+    representer: DirectRiesz, dictionary: str, tuning: str
+) -> None:
+    """Only the studied direct settings match ``RZ01`` (X155-F4).
+
+    Every registered direct arm ran ``penalty="cv"``, ``c2=0.1``, five inner folds and the
+    default sieve. A theorem tuning that changes any of them keys as ``user``, and a declared
+    sieve of the default's kind as ``declared_sieve``, so neither borrows the row. The declared sieve is a
+    full cosine tensor that :func:`dictionary_kind` reads as ``sieve``: without the key change
+    it matched ``RZ01`` and read supported.
+    """
+    result = _studied_fit()
+    estimator = shallow_copy(result.estimator)
+    estimator.representer = representer
+    classification = _support.classify(estimator, result.data, result.config.estimands)
+    options = dict(classification.key.options)
+    assert (options["dictionary"], options["tuning"]) == (dictionary, tuning)
+    studied = (dictionary, tuning) == ("sieve", "theorem")
+    assert (classification.row.id if classification.row else None) == ("RZ01" if studied else None)
+    if not studied:
+        assert classification.nearest == ("RZ01", ("options",))
+
+
+def test_a_fixed_penalty_fit_reads_experimental() -> None:
+    """A fit at a fixed penalty reads experimental and names the tuning (X155-F4).
+
+    At ``penalty=5`` the probe's SE was two thirds of the cross-validated one, with no study
+    of its coverage. The studied fit on the same law reads supported, so the label moves with
+    the setting alone.
+    """
+    (studied,) = _studied_fit().estimates.values()
+    assert (studied.support.label, studied.support.row) == ("supported", "RZ01")
+    (estimate,) = _fit(_arm_law(400, 3)[0], representer=DirectRiesz(penalty=0.5)).estimates.values()
+    assert estimate.support.label == "experimental"
+    assert "tuning='user'" in estimate.support.reason
 
 
 @pytest.mark.parametrize(
@@ -1495,6 +1666,22 @@ def _two_shifts() -> Any:
     return _fit(_dose_law(400, 15), ModifiedTreatmentPolicy(policies), design=design)
 
 
+def test_reordering_the_policies_reorders_the_direct_representers() -> None:
+    """Each policy member draws the stage's one inner split, so policy order is immaterial.
+
+    Before X155-F3 the second policy drew another inner split and its mean moved.
+    """
+    design = {"treatment": "D", "treatment_kind": "continuous", "treatment_support": DOSE_SUPPORT}
+    up, down = Shift(0.5, cap=None, name="up"), Shift(-0.2, cap=None, name="down")
+    frame = _dose_law(400, 15)
+    forward = _fit(frame, ModifiedTreatmentPolicy([up, down]), design=design)
+    backward = _fit(frame, ModifiedTreatmentPolicy([down, up]), design=design)
+    psi = {name: estimate.psi for name, estimate in forward.estimates.items()}
+    assert psi
+    for name, estimate in backward.estimates.items():
+        assert estimate.psi == pytest.approx(psi[name], abs=1e-9)
+
+
 def test_a_policy_representer_is_read_at_each_policy_state() -> None:
     result = _two_shifts()
     representer = result.stacks[0][0].direct
@@ -1584,6 +1771,68 @@ def test_the_population_solve_on_a_saturated_dictionary_returns_the_policy_ratio
     # Mutation: the unshifted dose at the intervention state gives alpha = 1.
     unshifted, _ = _saturated_solve(observed, observed, weights)
     assert np.max(np.abs(unshifted - truth)) > 1e-3
+
+
+def test_the_default_codes_are_the_sorted_joint_levels_of_the_training_rows() -> None:
+    """The array-held levels code each row as the sorted Python tuples did (X155-F5).
+
+    Three binary columns (one of them ``{0, 2}`` with some ``-0.0``) beside one continuous
+    column. Each row's code is its joint level's rank among the training rows'
+    sorted distinct levels; a level held only off the training rows is unknown, zero on
+    every crossed column.
+    """
+    rng = np.random.default_rng(5)
+    n = 600
+    history = np.column_stack(
+        [
+            rng.normal(size=n),
+            rng.integers(0, 2, n),
+            rng.integers(0, 2, n),
+            rng.choice([0.0, 2.0], n),
+        ]
+    ).astype(float)
+    history[:5, 3] = -0.0
+    rows = np.ones(n, dtype=bool)
+    rows[history[:, 1] + history[:, 2] + history[:, 3] == 4.0] = False  # (1, 1, 2) unseen
+    names = ("W1", "B1", "B2", "C")
+    dictionary = fit_dictionary(
+        None, history, rows, names=names, declared_continuous=(True, False, False, False), n_max=n
+    )
+    reference = sorted({tuple(float(v) + 0.0 for v in row) for row in history[rows][:, 1:]})
+    assert isinstance(dictionary.levels, np.ndarray)
+    assert [tuple(level) for level in dictionary.levels] == reference
+    codes, known = dictionary._codes(history)
+    lookup = {level: code for code, level in enumerate(reference)}
+    expected = [lookup.get(tuple(float(v) + 0.0 for v in row), -1) for row in history[:, 1:]]
+    assert np.array_equal(known, np.array(expected) >= 0)
+    assert np.array_equal(codes[known], np.array(expected, dtype=float)[known])
+    assert not known.all()
+    assert np.all(dictionary.evaluate(history)[~known, 1:] == 0.0)
+    # The appendix start reads each categorical column's training values.
+    assert [list(values) for values in dictionary.column_values] == [[0, 1], [0, 1], [0, 2]]
+
+
+def test_a_declared_dictionary_holds_no_joint_levels() -> None:
+    """A declared dictionary never codes the joint levels, so a fold keeps none (X155-F5).
+
+    On 20,000 rows of 30 binary columns nearly every row is its own joint level. The fold's
+    dictionary held them as about 20 MB of Python tuples, four times the design, before any
+    learner; it now holds the knots of the one continuous column and the per-column values.
+    """
+    rng = np.random.default_rng(0)
+    n, k = 20_000, 30
+    history = np.column_stack([rng.normal(size=n), rng.integers(0, 2, (n, k))]).astype(float)
+    names = tuple(f"X{c}" for c in range(k + 1))
+    dictionary = fit_dictionary(
+        Linear(list(names)),
+        history,
+        np.ones(n, dtype=bool),
+        names=names,
+        declared_continuous=(False,) * (k + 1),
+        n_max=n,
+    )
+    assert dictionary.levels.shape == (0, k)
+    assert len(pickle.dumps(dictionary)) < history.nbytes / 20
 
 
 # ------------------------------------------------------------------ M2: no propensity to report

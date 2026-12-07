@@ -625,6 +625,10 @@ ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,bias equivalent,affine
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,coverage floor,none
 ctmle-oat-per-arm-strata-missing,root_n_and_efficiency,se ratio sanity,se_high
 ctmle-oat-per-arm-strata-missing,root_n_rate,slope in root-n band,contract
+deep-ltmle-stack,interval_calibration,coverage in calibration band,bias
+deep-ltmle-stack,interval_calibration,se ratio in calibration band,none
+deep-ltmle-stack,interval_calibration,shifted-read coverage below band,pair_collapse
+deep-ltmle-stack,standardized_bias,bias equivalent,none
 default-simultaneous-bands,simultaneous_coverage,joint coverage below nominal,se_low
 default-simultaneous-bands,simultaneous_coverage,joint coverage in calibration band,none
 deterministic-regimes,double_robustness,bias discriminated,pair_collapse

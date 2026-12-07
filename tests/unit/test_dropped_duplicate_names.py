@@ -1,0 +1,123 @@
+"""A name that ingestion dropped as an exact copy of another covariate (X147-F13).
+
+``CausalData`` drops a covariate that copies another one and records the pair in
+``duplicate_covariates``. The fit never adjusts for the copy, so a request that names it (a
+modifier, a learned rule's modifier, a benchmark, a calibration covariate, a C-TMLE candidate or
+ordering) is refused with the retained twin's name rather than as an unknown column.
+"""
+
+from __future__ import annotations
+
+import warnings
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+import cleverly as cv
+from cleverly.bases import Linear, Modifiers
+from cleverly.estimators import TMLE
+from cleverly.exceptions import CapabilityError, DataError
+from cleverly.interventions import LearnedRule
+from cleverly.methods import CollaborativeTMLEMethod
+from cleverly.sensitivity import ConfounderStrengthGrid
+
+LEARNERS = {
+    "outcome_learner": LinearRegression(),
+    "treatment_learner": LogisticRegression(),
+    "random_state": 0,
+}
+
+
+def _frame(n: int = 400, seed: int = 0) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    w1 = rng.normal(size=n)
+    w2 = rng.normal(size=n)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w1)))
+    y = a * (1 + w1) + w2 + rng.normal(size=n)
+    # ``copy`` repeats W1 and comes after it, so ingestion drops it and keeps W1.
+    return pd.DataFrame({"W1": w1, "W2": w2, "copy": w1, "A": a, "Y": y})
+
+
+@pytest.fixture(scope="module")
+def study() -> cv.CausalStudy:
+    design = cv.PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "copy"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return cv.CausalStudy(_frame(), design=design)
+
+
+@pytest.fixture(scope="module")
+def ate(study: cv.CausalStudy) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.estimate(cv.ATE(), cross_fit=False, **LEARNERS)
+
+
+def _contrast(study: cv.CausalStudy, modifier: str) -> Any:
+    estimand = cv.ConditionalContrast(
+        Modifiers([modifier], domains={modifier: (-4.0, 4.0)}), model=Linear([modifier])
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.identify(estimand).estimate(cross_fit=False, **LEARNERS)
+
+
+def test_the_data_records_the_copy_and_its_twin(ate: Any) -> None:
+    assert ate.data.duplicate_covariates == (("copy", "W1"),)
+    assert "copy" not in ate.data.covariate_names
+
+
+def test_a_modifier_named_by_the_copy_names_its_twin(study: cv.CausalStudy) -> None:
+    with pytest.raises(DataError, match=r"exact duplicate of 'W1'; declare 'W1'"):
+        _contrast(study, "copy")
+
+
+def test_a_benchmark_of_the_copy_names_its_twin(ate: Any) -> None:
+    with pytest.raises(
+        DataError, match=r"'copy' was dropped at ingestion as an exact copy of 'W1'"
+    ):
+        ate.sensitivity.benchmark(covariates=["copy"])
+
+
+def test_a_calibration_covariate_of_the_copy_names_its_twin(ate: Any) -> None:
+    grid = ConfounderStrengthGrid(treatment=(0.0, 0.5), outcome=(0.0, 0.5))
+    with pytest.raises(ValueError, match=r"'copy' was dropped .* exact copy of 'W1'; name 'W1'"):
+        ate.sensitivity.simulated_confounding(grid=grid, benchmark_covariates=["copy"])
+
+
+@pytest.mark.parametrize(
+    ("argument", "method"),
+    [
+        ("ordering", CollaborativeTMLEMethod(strategy="ordered", ordering=("W1", "W2", "copy"))),
+        ("candidates", CollaborativeTMLEMethod(strategy="discrete", candidates=(("copy", "W2"),))),
+    ],
+)
+def test_a_collaborative_search_naming_the_copy_names_its_twin(
+    study: cv.CausalStudy, argument: str, method: CollaborativeTMLEMethod
+) -> None:
+    with pytest.raises(ValueError, match=rf"{argument} names \['copy'\].*'copy' copies 'W1'"):
+        study.estimate(cv.ATE(), method=method, cross_fit=False, **LEARNERS)
+
+
+def _rule_engine(*modifiers: str) -> TMLE:
+    domains = dict.fromkeys(modifiers, (-4.0, 4.0))
+    rule = LearnedRule(loss="ep", modifiers=Modifiers(list(modifiers), domains=domains))
+    return TMLE(
+        learned_rule=rule,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        q_bounds=(-20.0, 20.0),
+        random_state=0,
+    )
+
+
+@pytest.mark.parametrize("modifiers", [("copy",), ("W1", "copy")])
+def test_a_learned_rule_on_the_copy_names_its_twin(modifiers: tuple[str, ...]) -> None:
+    with pytest.raises(CapabilityError, match=r"'copy' copies 'W1'"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _rule_engine(*modifiers).fit(
+            _frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "copy"]
+        )

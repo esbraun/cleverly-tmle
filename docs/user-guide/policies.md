@@ -40,6 +40,12 @@ result = dose_study.estimate(
 )
 ```
 
+The effect compares each policy with a reference policy, the first unless `reference=` names
+another, so list at least two. `Shift(0.0, cap=None)` leaves every dose as observed, so it serves
+as the reference. Give each policy its own name: two shifts that differ only in their cap share a
+default name, so pass `name=` to one of them. A request with one policy or a repeated name is
+refused when you build it, before any model is fitted.
+
 A shifted dose above the cap holds the row at its own dose. The example cap of 4.0 lies inside
 the observed doses. The fit issues a `PositivityWarning` when a declared cap lies above the largest
 observed dose and the policy assigns a dose above that maximum.
@@ -247,6 +253,13 @@ keys are read against the levels of each node in turn.
 A fit with three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`.
+
+The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
+by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
+two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
+is labelled `experimental`, and the label's reason gives both numbers.
+[Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
+lists the rows and their measured ranges.
 
 ```python
 from cleverly import IncrementalEffect

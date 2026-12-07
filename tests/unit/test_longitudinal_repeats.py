@@ -1619,6 +1619,11 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
         "test_each_draw_of_a_repeated_fit_trains_its_own_networks",
         None,
     ),
+    "joint_initial": (
+        "tests.unit.test_joint_stack",
+        "test_each_draw_of_a_repeated_stacked_fit_stacks_on_its_own_folds",
+        None,
+    ),
     "keep_learners": (
         "tests.unit.test_keep_learners_longitudinal",
         "test_each_draw_of_a_repeated_tuned_fit_keeps_its_own_learners",

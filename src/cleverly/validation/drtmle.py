@@ -356,6 +356,27 @@ class CorrectionCheck:
     things coincide on every row, and it is worth stating as one fact rather than three:
     the equation was solved, :attr:`CorrectionRow.stored` is finite, and the term is in the
     curve.
+
+    Parameters
+    ----------
+    rows : tuple of CorrectionRow
+        One row per arm, draw and correction.
+    tolerance : float
+        Multiplier of ``std_error / sqrt(n)`` that a correction's mean may reach.
+    identity_tolerance : float
+        Bar for an identity residual before it is put on the reported scale.
+    n : int
+        Rows of the fit.
+    std_error : float
+        Standard error the correction bar uses.
+    scale : float, default 1.0
+        The outcome scale the rows are reported on; dividing by it gives the ``[0, 1]``
+        quantities the equations were solved in.
+    backend : str or None, default None
+        Dataframe backend of the fit's data, which :meth:`to_frame` returns.
+    cross_fitted : bool
+        Whether any draw cross-fitted its nuisances. Theorem 1 covers the non-cross-fitted
+        estimator, so a cross-fitted fit uses its construction without its guarantee.
     """
 
     rows: tuple[CorrectionRow, ...]
@@ -387,7 +408,13 @@ class CorrectionCheck:
         return float(self.identity_tolerance * max(1.0, self.scale))
 
     def identity_failures(self) -> tuple[CorrectionRow, ...]:
-        """Rows where the solver's expression and the curve's are not the same one."""
+        """Rows where the solver's expression and the curve's are not the same one.
+
+        Returns
+        -------
+        tuple of CorrectionRow
+            Rows whose identity residual exceeds :attr:`identity_threshold`.
+        """
         return tuple(
             row
             for row in self.rows
@@ -403,11 +430,20 @@ class CorrectionCheck:
         :attr:`CorrectionRow.solved`.  Dropping the ``row.solved`` here fails a correct
         single-guard fit, a mutation the partial-guard tests were watched
         against.
+
+        Returns
+        -------
+        tuple of CorrectionRow
+            Solved rows whose reported correction exceeds :attr:`threshold`.
         """
         return tuple(row for row in self.rows if row.solved and abs(row.reported) > self.threshold)
 
     @property
     def passed(self) -> bool:
+        """Whether no row fails its identity bar and no solved row fails the correction bar.
+
+        True on an empty check: a fit that reports no corrections has nothing to fail.
+        """
         return not self.identity_failures() and not self.correction_failures()
 
     def __bool__(self) -> bool:
@@ -539,6 +575,18 @@ class CorrectionCheck:
         return "bound-active" if self.truncations_active else "theorem"
 
     def to_frame(self, data: Any = None) -> Any:
+        """Return one row per arm, draw and correction, in the fit's dataframe backend.
+
+        Parameters
+        ----------
+        data : Any, default None
+            A frame whose backend the result follows; ``None`` uses the fit's own backend.
+
+        Returns
+        -------
+        DataFrame
+            The rows' fields, with ``solved`` marking the rows :attr:`passed` judges.
+        """
         payload = {
             "draw": [row.draw for row in self.rows],
             "arm": [row.label for row in self.rows],
@@ -603,6 +651,23 @@ def correction_check(
     The treatment, the observation indicator and the mechanism come through
     :func:`~cleverly.estimators.composite.targeting_inputs`, so a composite-indicator fit is
     checked at the composite indicator and the composite mechanism it was targeted with.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        A fitted point-treatment result.
+    tolerance : float
+        Multiplier of ``se / sqrt(n)`` that a correction's mean may reach and still pass.
+    identity_tolerance : float, default 1e-12
+        Bar for an identity residual, on the reported scale for outcomes whose span is at most
+        one and scaled by the span otherwise.
+    std_error : float or None, default None
+        Standard error the bar uses; ``None`` reads the fit's own reference standard error.
+
+    Returns
+    -------
+    CorrectionCheck
+        One row per arm and correction; empty for a fit that reports no corrections.
     """
     refuse_augmented_trial(result, "correction_check", "report")
     refuse_continuous_survival(result, "correction_check")

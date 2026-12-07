@@ -1503,6 +1503,44 @@ NONCONVERGENCE_METHOD = "unpenalized logistic fit did not converge; strength not
 #: can leave noise of that order in each margin, so the threshold scales with the rows.
 _SEPARATION_TOLERANCE = 1e-6
 
+#: The most negative margin a pair outside the restricted programme may show at its solution
+#: and still count as satisfied: HiGHS's default primal feasibility tolerance, so the accepted
+#: point is as feasible as the solver's own answer on the whole programme.
+_MARGIN_FEASIBILITY = 1e-7
+
+#: The fewest margin pairs the restricted separation programme starts with and adds per round.
+_SEPARATION_BATCH = 1000
+
+#: Rows per block when a fitted model predicts on a design with one covariate block removed.
+_PREDICTION_ROWS = 65_536
+
+
+def _margin_matrix(
+    design: np.ndarray[Any, Any],
+    codes: np.ndarray[Any, Any],
+    rows: np.ndarray[Any, Any],
+    others: np.ndarray[Any, Any],
+    n_classes: int,
+) -> Any:
+    """The sparse margin rows of the pairs ``(rows[j], others[j])`` of the Konis programme.
+
+    The coefficient block of the row's own class gets ``+x_i`` and the block of the other
+    class gets ``-x_i``, with ``x_i`` the row with a leading intercept.
+    """
+    from scipy import sparse
+
+    width = design.shape[1] + 1
+    x = np.column_stack((np.ones(rows.size), design[rows]))
+    data = np.concatenate((x, -x), axis=1).ravel()
+    offsets = np.arange(width)
+    columns = np.concatenate(
+        (codes[rows, None] * width + offsets, others[:, None] * width + offsets), axis=1
+    ).ravel()
+    pointer = np.arange(0, 2 * width * rows.size + 1, 2 * width)
+    matrix = sparse.csr_array((data, columns, pointer), shape=(rows.size, n_classes * width))
+    matrix.sort_indices()
+    return matrix
+
 
 def _classes_separate(design: np.ndarray[Any, Any], target: np.ndarray[Any, Any]) -> bool:
     """Whether some linear rule separates the classes completely or quasi-completely.
@@ -1513,6 +1551,20 @@ def _classes_separate(design: np.ndarray[Any, Any], target: np.ndarray[Any, Any]
     ``(b_{y_i} - b_k) . x_i >= 0`` for every row ``i`` and every other class ``k``, and
     maximize the sum of those margins inside the box ``|b| <= 1``.  A positive optimum
     is a direction along which the likelihood rises without bound.
+
+    The programme has one constraint per pair ``(i, k)``, ``n (K - 1)`` in all, so it is
+    solved by constraint generation rather than handed to the solver whole.  The objective,
+    the sum of every margin row, is ``K S_j - T`` in block ``j``, with ``S_j`` the sum of
+    class ``j``'s rows and ``T`` the sum of all rows.  A restricted programme over a subset
+    of pairs is a relaxation, so its optimum bounds the whole programme's from above; when
+    its solution satisfies every other pair's margin, that solution is feasible for the
+    whole programme and therefore optimal for it.  Otherwise the most violated pairs join
+    the subset and the programme is solved again.  The subset only grows, so the loop ends,
+    and the optimum it returns is the whole programme's: the verdict does not depend on the
+    subset.  A restricted optimum already at or below the threshold proves the verdict
+    ``False`` without further rounds.  Memory is the subset's sparse rows and ``O(n K)``
+    margins, not ``n (K - 1)`` dense rows of width ``K (p + 1)``; in the worst case the subset
+    grows to every pair over ``n (K - 1) / batch`` rounds, with the dense programme's nonzeros.
 
     Parameters
     ----------
@@ -1525,34 +1577,137 @@ def _classes_separate(design: np.ndarray[Any, Any], target: np.ndarray[Any, Any]
     -------
     bool
         ``True`` when a separating direction exists.
+
+    Raises
+    ------
+    ValueError
+        When ``target`` holds fewer than two classes.
     """
+    from scipy import sparse
     from scipy.optimize import linprog
 
     classes, codes = np.unique(target, return_inverse=True)
     n_classes = classes.size
-    rows = np.column_stack((np.ones(design.shape[0]), design))
-    width = rows.shape[1]
-    blocks = []
-    for other in range(n_classes):
-        keep = codes != other
-        if not np.any(keep):
-            continue
-        # One margin row per (row, other class): the coefficient block of the row's own
-        # class gets +x_i and the block of the other class gets -x_i.
-        kept = rows[keep]
-        block = np.zeros((kept.shape[0], n_classes, width))
-        block[np.arange(kept.shape[0]), codes[keep]] = kept
-        block[:, other] = -kept
-        blocks.append(block.reshape(kept.shape[0], n_classes * width))
-    margins = np.vstack(blocks)
-    solved = linprog(
-        -margins.sum(axis=0),
-        A_ub=-margins,
-        b_ub=np.zeros(margins.shape[0]),
-        bounds=(-1.0, 1.0),
-        method="highs",
+    if n_classes < 2:
+        raise ValueError("the separation check needs at least two classes")
+    n, width = design.shape[0], design.shape[1] + 1
+    indicator = sparse.csr_array((np.ones(n), (codes, np.arange(n))), shape=(n_classes, n))
+    sums = np.column_stack((np.bincount(codes, minlength=n_classes), indicator @ design))
+    objective = (n_classes * sums - sums.sum(axis=0)).ravel()
+    # Pair j is row j // (K - 1) against the j % (K - 1)-th class other than its own.
+    pairs = n * (n_classes - 1)
+    pair_rows = np.repeat(np.arange(n), n_classes - 1)
+    rank = np.tile(np.arange(n_classes - 1), n)
+    pair_others = rank + (rank >= codes[pair_rows])
+    batch = max(_SEPARATION_BATCH, 2 * n_classes * width)
+    active = np.zeros(pairs, dtype=bool)
+    active[np.unique(np.linspace(0, pairs - 1, min(pairs, batch)).astype(np.intp))] = True
+    while True:
+        chosen = np.flatnonzero(active)
+        margins = _margin_matrix(design, codes, pair_rows[chosen], pair_others[chosen], n_classes)
+        solved = linprog(
+            -objective,
+            A_ub=-margins,
+            b_ub=np.zeros(chosen.size),
+            bounds=(-1.0, 1.0),
+            method="highs",
+        )
+        if solved.status != 0:
+            return False
+        if -solved.fun <= _SEPARATION_TOLERANCE * pairs:
+            # The restricted optimum bounds the whole programme's from above, so the whole
+            # programme's optimum is below the threshold too.
+            return False
+        coefficients = solved.x.reshape(n_classes, width)
+        scores = design @ coefficients[:, 1:].T + coefficients[:, 0]
+        own = scores[np.arange(n), codes]
+        slack = own[pair_rows] - scores[pair_rows, pair_others]
+        slack[active] = np.inf
+        violated = np.flatnonzero(slack < -_MARGIN_FEASIBILITY)
+        if violated.size == 0:
+            return bool(-solved.fun > _SEPARATION_TOLERANCE * pairs)
+        if violated.size > batch:
+            violated = violated[np.argpartition(slack[violated], batch)[:batch]]
+        active[violated] = True
+
+
+@dataclass(frozen=True)
+class _BinaryModel:
+    """The covariate-independent part of a binary calibration of one target.
+
+    Parameters
+    ----------
+    model : LogisticRegression or None
+        The unpenalized fit, or ``None`` when the strength is not defined.
+    baseline : ndarray or None
+        The fit's predicted class of each row.
+    method : str
+        The method text of every row calibrated against this target.
+    constant : bool
+        Whether the row masses are all equal.
+    """
+
+    model: Any
+    baseline: np.ndarray[Any, Any] | None
+    method: str
+    constant: bool
+
+
+def _binary_model(
+    design: np.ndarray[Any, Any],
+    target: np.ndarray[Any, Any],
+    weights: np.ndarray[Any, Any],
+) -> _BinaryModel:
+    """Test separation, fit and predict once for one target, for every covariate block.
+
+    Nothing here reads the benchmarked covariate, so the callers build it once per target
+    and pass it to :func:`_block_strength` for each covariate.  See
+    :func:`_binary_calibration` for the rule.
+    """
+    constant = _weights_are_constant(weights)
+    carried = weights > 0.0
+    if bool(np.all(carried)):
+        separated = _classes_separate(design, target)
+    else:
+        separated = _classes_separate(design[carried], target[carried])
+    if separated:
+        return _BinaryModel(None, None, SEPARATION_METHOD, constant)
+    model = LogisticRegression(C=np.inf, max_iter=1000)
+    if constant:
+        model.fit(design, target)
+    else:
+        model.fit(design, target, sample_weight=weights)
+    if int(np.max(model.n_iter_)) >= model.max_iter:
+        return _BinaryModel(None, None, NONCONVERGENCE_METHOD, constant)
+    method = (
+        "unpenalized logistic class-prediction change fraction"
+        if np.unique(target).size <= 2
+        else "unpenalized multinomial class-prediction change fraction"
     )
-    return bool(solved.status == 0 and -solved.fun > _SEPARATION_TOLERANCE * margins.shape[0])
+    return _BinaryModel(model, model.predict(design), method, constant)
+
+
+def _block_strength(
+    fitted: _BinaryModel,
+    design: np.ndarray[Any, Any],
+    block: list[int],
+    weights: np.ndarray[Any, Any],
+) -> tuple[float, str]:
+    """The weighted share of rows whose predicted class changes when ``block`` is zeroed.
+
+    The removed design is built and predicted in row blocks, so no full copy is held.
+    """
+    if fitted.model is None or fitted.baseline is None:
+        return float("nan"), fitted.method
+    changed = np.empty(design.shape[0], dtype=bool)
+    for start in range(0, design.shape[0], _PREDICTION_ROWS):
+        stop = min(start + _PREDICTION_ROWS, design.shape[0])
+        removed = design[start:stop].copy()
+        removed[:, block] = 0.0
+        changed[start:stop] = fitted.model.predict(removed) != fitted.baseline[start:stop]
+    if fitted.constant:
+        return float(np.mean(changed)), fitted.method
+    return float(np.average(changed, weights=weights)), fitted.method
 
 
 def _binary_calibration(
@@ -1576,6 +1731,10 @@ def _binary_calibration(
     with :data:`SEPARATION_METHOD`.  A fit that stops at its iteration limit without
     separation reports ``nan`` with :data:`NONCONVERGENCE_METHOD`.
 
+    Callers that calibrate several covariates against one target build
+    :func:`_binary_model` once and call :func:`_block_strength` per covariate, which gives
+    the same values.
+
     Parameters
     ----------
     design : ndarray
@@ -1592,30 +1751,7 @@ def _binary_calibration(
     tuple of (float, str)
         The strength and the method text.
     """
-    carried = weights > 0.0
-    if _classes_separate(design[carried], target[carried]):
-        return float("nan"), SEPARATION_METHOD
-    model = LogisticRegression(C=np.inf, max_iter=1000)
-    constant = _weights_are_constant(weights)
-    if constant:
-        model.fit(design, target)
-    else:
-        model.fit(design, target, sample_weight=weights)
-    baseline = model.predict(design)
-    classes = np.unique(target).size
-    method = (
-        "unpenalized logistic class-prediction change fraction"
-        if classes <= 2
-        else "unpenalized multinomial class-prediction change fraction"
-    )
-    if int(np.max(model.n_iter_)) >= model.max_iter:
-        return float("nan"), NONCONVERGENCE_METHOD
-    removed = design.copy()
-    removed[:, block] = 0.0
-    changed = model.predict(removed) != baseline
-    if constant:
-        return float(np.mean(changed)), method
-    return float(np.average(changed, weights=weights)), method
+    return _block_strength(_binary_model(design, target, weights), design, block, weights)
 
 
 def _continuous_calibration(
@@ -1672,44 +1808,101 @@ def _block_columns(data: Any, name: str) -> list[int]:
     ]
 
 
-def _calibration_row(
+@dataclass(frozen=True)
+class _CalibrationTarget:
+    """One perturbed variable of the calibration table, prepared once for every covariate.
+
+    Parameters
+    ----------
+    target : ndarray
+        The variable on the rows that record it.
+    recorded : ndarray
+        Which rows of the fit record it.
+    design : ndarray
+        The standardized design on those rows.
+    weights : ndarray
+        The fixed row masses on those rows.
+    binary : bool
+        Whether the variable is calibrated on the class-prediction scale.
+    role : {"treatment", "outcome"}
+        The perturbed variable.
+    component : str or None
+        The treatment component of a vector treatment.
+    fitted : _BinaryModel or None
+        The covariate-independent binary calibration, when ``binary``.
+    """
+
+    target: np.ndarray[Any, Any]
+    recorded: np.ndarray[Any, Any]
+    design: np.ndarray[Any, Any]
+    weights: np.ndarray[Any, Any]
+    binary: bool
+    role: Literal["treatment", "outcome"]
+    component: str | None
+    fitted: _BinaryModel | None
+
+
+def _calibration_target(
     data: Any,
     design: np.ndarray[Any, Any],
-    name: str,
-    block: list[int],
     target: np.ndarray[Any, Any],
     binary: bool,
     role: Literal["treatment", "outcome"],
+    masked: dict[bytes, np.ndarray[Any, Any]],
     component: str | None = None,
-) -> ObservedConfounderCalibration:
-    """One calibration row of one covariate against one perturbed variable.
+) -> _CalibrationTarget:
+    """Prepare one perturbed variable: its recorded rows, and its binary fit when binary.
 
     A missing outcome or a missing treatment leaves placeholder values on its unrecorded
-    rows, so the row reads the rows that record ``target`` only.
+    rows, so the rows that record ``target`` are the only ones read.  ``masked`` holds one
+    design copy per recorded-row mask, which the components of a vector treatment share.
     """
-    categorical = any(encoding.column == name for encoding in data.encodings)
-    recorded = data.observed if role == "outcome" else data.treatment_recorded
-    covariates = data.covariates[recorded]
-    weights = data.weights[recorded]
-    design, target = design[recorded], target[recorded]
-    if binary:
-        strength, method = _binary_calibration(design, target, block, weights)
-        family: Literal["binomial", "gaussian"] = "binomial"
-    elif categorical:
-        strength = _block_continuous_calibration(covariates[:, block], target, weights)
-        method = _BLOCK_GAUSSIAN_METHOD
-        family = "gaussian"
+    recorded = np.asarray(data.observed if role == "outcome" else data.treatment_recorded)
+    every = bool(np.all(recorded))
+    if every or not binary:
+        # Only the binary calibration reads the design; a Gaussian row reads its columns.
+        rows_design = design
     else:
-        strength = _continuous_calibration(covariates[:, block[0]], target, weights)
-        method = _NUMERIC_GAUSSIAN_METHOD
+        key = recorded.tobytes()
+        if key not in masked:
+            masked[key] = design[recorded]
+        rows_design = masked[key]
+    rows_target = target if every else target[recorded]
+    weights = data.weights if every else data.weights[recorded]
+    fitted = _binary_model(rows_design, rows_target, weights) if binary else None
+    return _CalibrationTarget(
+        rows_target, recorded, rows_design, weights, binary, role, component, fitted
+    )
+
+
+def _calibration_row(
+    data: Any, prepared: _CalibrationTarget, name: str, block: list[int]
+) -> ObservedConfounderCalibration:
+    """One calibration row of one covariate against one prepared perturbed variable."""
+    if prepared.binary and prepared.fitted is not None:
+        strength, method = _block_strength(
+            prepared.fitted, prepared.design, block, prepared.weights
+        )
+        family: Literal["binomial", "gaussian"] = "binomial"
+    else:
+        categorical = any(encoding.column == name for encoding in data.encodings)
+        columns = data.covariates[:, block]
+        if not bool(np.all(prepared.recorded)):
+            columns = columns[prepared.recorded]
+        if categorical:
+            strength = _block_continuous_calibration(columns, prepared.target, prepared.weights)
+            method = _BLOCK_GAUSSIAN_METHOD
+        else:
+            strength = _continuous_calibration(columns[:, 0], prepared.target, prepared.weights)
+            method = _NUMERIC_GAUSSIAN_METHOD
         family = "gaussian"
     return ObservedConfounderCalibration(
         covariate=name,
-        role=role,
+        role=prepared.role,
         family=family,
         strength=strength,
         method=method,
-        component=component,
+        component=prepared.component,
     )
 
 
@@ -1722,43 +1915,45 @@ def _calibrate(result: Any, names: tuple[str, ...]) -> tuple[ObservedConfounderC
     else:
         scaler = StandardScaler().fit(data.covariates, sample_weight=data.weights)
         design = scaler.transform(data.covariates)
+    # The separation test, the fit and the baseline prediction of a binary target do not
+    # read the benchmarked covariate, so each target is prepared once for every name.
+    treatments: list[_CalibrationTarget] = []
+    masked: dict[bytes, np.ndarray[Any, Any]] = {}
+    if data.treatment_kind == "vector":
+        # One treatment row per component, by that component's law.
+        for position, (column, levels) in enumerate(
+            zip(data.component_names, data.component_levels, strict=True)
+        ):
+            treatments.append(
+                _calibration_target(
+                    data,
+                    design,
+                    data.treatment_components[:, position],
+                    bool(levels),
+                    "treatment",
+                    masked,
+                    component=column,
+                )
+            )
+    else:
+        treatments.append(
+            _calibration_target(
+                data,
+                design,
+                data.treatment,
+                not data.is_continuous_treatment,
+                "treatment",
+                masked,
+            )
+        )
+    outcome = _calibration_target(
+        data, design, data.outcome, data.family == "binomial", "outcome", masked
+    )
     rows: list[ObservedConfounderCalibration] = []
     for name in names:
         block = _block_columns(data, name)
-        if data.treatment_kind == "vector":
-            # One treatment row per component, by that component's law.
-            for position, (column, levels) in enumerate(
-                zip(data.component_names, data.component_levels, strict=True)
-            ):
-                rows.append(
-                    _calibration_row(
-                        data,
-                        design,
-                        name,
-                        block,
-                        data.treatment_components[:, position],
-                        bool(levels),
-                        "treatment",
-                        component=column,
-                    )
-                )
-        else:
-            rows.append(
-                _calibration_row(
-                    data,
-                    design,
-                    name,
-                    block,
-                    data.treatment,
-                    not data.is_continuous_treatment,
-                    "treatment",
-                )
-            )
-        rows.append(
-            _calibration_row(
-                data, design, name, block, data.outcome, data.family == "binomial", "outcome"
-            )
-        )
+        rows.extend(_calibration_row(data, prepared, name, block) for prepared in treatments)
+        rows.append(_calibration_row(data, outcome, name, block))
     return tuple(rows)
 
 

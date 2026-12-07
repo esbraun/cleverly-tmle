@@ -434,6 +434,9 @@ all_cached = result.diagnostics.run_all()
 `LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
 training: its epochs, the epoch it kept and its loss curves
 ([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
+With `joint_initial="stack"`, its `stacks` gives, for each regimen and horizon, the weight the
+network's prediction took at each time point against the shipped sequential fit, and each one's
+held-out risk.
 `corrections()` applies to a `DRTMLE` fit (a TMLE variant whose interval aims to stay valid
 when one of the two models is wrong) fitted with a guard, an extra term the fit subtracts to protect
 that interval, and to an adaptive TMLE fit of a [trial with external data](trial-with-external-data.md),
@@ -496,7 +499,9 @@ analyses `missingness()` and `tipping_gamma()` are retargets on a fit with missi
 The weight-cap curve of a `DRTMLE` fit with a guard refits the smaller regressions that the guard
 needs (its reduced regressions) at every cap, and that of a treatment over time reruns its whole
 backward recursion (the step-by-step fit from the last time point to the first), so both ask for
-`include_refits=True`. An E-value that needs one more outcome regression is a refit too. On a fit of
+`include_refits=True`. An E-value that needs one more outcome regression is a refit too, and so is
+an E-value derived from a risk ratio on a guarded `DRTMLE` or an `AdaptiveIPTW` fit, which refits
+the smaller regressions its guard needs to recompute the ratio. On a fit of
 a treatment over time, a check whose formulas have not been worked out for that kind of fit reads
 `unavailable`, and its reason says why; the package does not reuse the formulas for a treatment
 given once.
@@ -748,7 +753,9 @@ quality](../technical-reference/validation-methods.md#nuisance-model-quality) st
 A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
 stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
 largest weight, the share of the effective sample size the weights leave and whether the tail
-check flagged them. When the fit learned the representer directly, with no treatment model, the
+check flagged them. When the tail check flags the learned weights, the fit also warns with
+`PositivityWarning`, as a fit with a treatment model does when its predicted chances reach the
+bounds. When the fit learned the representer directly, with no treatment model, the
 report has no treatment or censoring rows, and the checks that read a predicted chance of
 treatment, such as
 the overlap table, stop with an error that says so. [Riesz TMLE

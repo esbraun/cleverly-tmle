@@ -393,6 +393,16 @@ class EffectModification:
                 f"the basis reads {unread}, which are not declared modifiers "
                 f"{self.modifiers.columns}"
             )
+        terms = tuple(basis.terms)
+        repeated = sorted({term for term in terms if terms.count(term) > 1})
+        if repeated:
+            # Each coefficient is keyed by its term's name, so two terms with one name would
+            # collapse into one estimate (a modifier named like a generated product, "a:b").
+            raise DataError(
+                f"the basis names more than one term {repeated}; each coefficient is reported "
+                "under its term's name, so rename the modifier column whose name matches a "
+                "generated term, or remove the repeated component"
+            )
         object.__setattr__(self, "basis", basis)
 
     @property
@@ -474,12 +484,33 @@ class ModifierReader:
         Raises
         ------
         DataError
-            If a modifier is not an adjustment column of ``data``.
+            If a modifier is not an adjustment column of ``data``, or was dropped from it as
+            constant or as an exact duplicate.
         """
         names = tuple(data.covariate_names)
         encodings = tuple(data.encodings)
         encoded = {encoding.column for encoding in encodings}
+        # The caller's names: a categorical modifier whose indicators were all dropped reads
+        # as the column it encodes, and a twin that is an indicator reads as its column.
+        sources = data.covariate_sources
+        dropped = set(data.dropped_sources)
+        twins = {
+            sources.get(name, name): sources.get(twin, twin)
+            for name, twin in data.duplicate_covariates
+        }
         for column in columns:
+            if column not in names and column not in encoded and column in dropped:
+                if column in twins:
+                    raise DataError(
+                        f"the modifier {column!r} was dropped from the adjustment set as an "
+                        f"exact duplicate of {twins[column]!r}; declare {twins[column]!r} as "
+                        "the modifier instead"
+                    )
+                raise DataError(
+                    f"the modifier {column!r} was dropped from the adjustment set because it "
+                    "is constant in these rows, so the effect cannot vary with it; remove it "
+                    "from the modifiers"
+                )
             if column not in names and column not in encoded:
                 raise DataError(
                     f"the modifier {column!r} is not an adjustment column of this fit; the "

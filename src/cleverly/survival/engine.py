@@ -42,9 +42,14 @@ from ..exceptions import (
     MethodConfigurationError,
     PositivityWarning,
 )
-from ..inference.multiplier import DEFAULT_BAND_SCALE, DEFAULT_KIND, DEFAULT_N_REPLICATES
+from ..inference.multiplier import (
+    DEFAULT_BAND_SCALE,
+    DEFAULT_KIND,
+    DEFAULT_N_REPLICATES,
+    check_band_draws,
+)
 from ..learners._fitting import seed_unset
-from ..learners._threads import thread_limit
+from ..learners._threads import carries_threads, check_threads_per_fit, thread_limit
 from ..provenance import build as provenance_build
 from ..provenance import design_fingerprint, fingerprint_array, fold_fingerprint
 from ..utils.memory import available_memory, check_max_memory_bytes
@@ -579,16 +584,22 @@ class ContinuousSurvivalTMLE:
     n_jobs : int or None
         The threads the nuisance fits and the targeting walk's blocks of units run on.  The
         nuisance phase runs one job per fold and model (each cause's hazard, the censoring
-        hazard, the treatment model), each under the package's native thread limit
-        (:func:`cleverly.learners.set_thread_limit`, one thread by default).  ``-1`` takes the
+        hazard, the treatment model), each at ``threads_per_fit`` native threads (with
+        ``None``, the CPUs divided by ``n_jobs`` when several run).  ``-1`` takes the
         CPUs the process may use (its affinity, capped by a control group quota) and ``None``
         one.  A learner the package does not ship (a user hazard learner or treatment learner)
-        is called by one thread at a time, in the nuisance fits and in the walk.  The result is
-        bit for bit the same at any value for the shipped learners and for seeded scikit-learn
-        learners; a learner that draws from NumPy's global generator is not covered.  Each
+        is called by one thread at a time, in the nuisance fits and in the walk.  At an
+        integer ``threads_per_fit`` the result is bit for bit the same at any value for the
+        shipped learners and for seeded scikit-learn learners; a learner that draws from
+        NumPy's global generator is not covered.  Each
         thread holds one fit's or one block's working arrays, which the memory budget counts.
         With ``n_bootstrap``, the bootstrap refits run on this many worker processes, each
         walking on one thread.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     n_bootstrap : int
         Full-refit bootstrap replicates, ``0`` for none and otherwise at least 2.  Each replicate
         resamples units with replacement and reruns the whole fit: the folds, every nuisance
@@ -635,6 +646,7 @@ class ContinuousSurvivalTMLE:
         variance: Literal["switched", "influence_curve"] = "switched",
         max_memory_bytes: int | None = None,
         n_jobs: int | None = 1,
+        threads_per_fit: int | None = None,
         n_bootstrap: int = 0,
         bootstrap_interval: Literal["percentile", "bca"] = "percentile",
     ) -> None:
@@ -698,6 +710,7 @@ class ContinuousSurvivalTMLE:
         self.max_iter = int(max_iter)
         self.step_size = float(step_size)
         self.tol = tol
+        check_band_draws(n_multiplier, float(alpha), draws="n_multiplier")
         self.alpha = float(alpha)
         self.random_state = random_state
         self.run_id = run_id
@@ -709,6 +722,7 @@ class ContinuousSurvivalTMLE:
         self.variance: Literal["switched", "influence_curve"] = variance
         self.max_memory_bytes = budget
         self.n_jobs = int(n_jobs)
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.n_bootstrap = int(n_bootstrap)
         self.bootstrap_interval: Literal["percentile", "bca"] = bootstrap_interval
         #: The outer cross-fitting label of each row, recorded on the estimator a result
@@ -782,6 +796,7 @@ class ContinuousSurvivalTMLE:
     # --------------------------------------------------------------------- fit
 
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -878,6 +893,7 @@ class ContinuousSurvivalTMLE:
         """
         return self._fit_data(data)
 
+    @carries_threads
     def refit(
         self,
         data: Any,
@@ -929,6 +945,7 @@ class ContinuousSurvivalTMLE:
         estimator = self._copy(random_state)
         return estimator._fit_data(data, folds=folds, plan=plan)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: Any,
@@ -948,6 +965,7 @@ class ContinuousSurvivalTMLE:
             data, folds=folds, plan=plan, nominal=nominal
         )
 
+    @carries_threads
     def _refit_split(
         self, data: Any, frozen: Any, frozen_plan: FoldPlan | None
     ) -> tuple[Any, FoldPlan | None]:
@@ -979,6 +997,7 @@ class ContinuousSurvivalTMLE:
             return None, plan
         return self._refit_folds(data, frozen), None
 
+    @carries_threads
     def _refit_folds(self, data: Any, frozen: Any) -> Any:
         """The outer labels a refit on ``data`` reuses, or ``None`` for a fresh draw."""
         override = self._fold_override
@@ -1147,6 +1166,7 @@ class ContinuousSurvivalTMLE:
             budget = available
         return max(1, int(budget // self._bootstrap_workers()))
 
+    @carries_threads
     def _bootstrap(
         self, result: ContinuousSurvivalResult, initial: _Initial, seed: int
     ) -> ContinuousSurvivalResult:
@@ -1658,9 +1678,9 @@ class ContinuousSurvivalTMLE:
         }
 
         def limited(k: int) -> Any:
-            # Threads across fits, and each fit under the package's native thread limit
-            # (``learners._threads``: one thread by default), at every ``n_jobs``, so a fit's
-            # BLAS reductions are the same whatever runs beside it.
+            # Threads across fits, and each fit at the thread setting in force
+            # (``learners._threads``), so at an integer setting a fit's BLAS reductions are
+            # the same whatever runs beside it.
             kind = jobs[k][1]
             lock = foreign[kind if isinstance(kind, str) else "cause"]
             with thread_limit(), _LEARNER_LOCK if lock else contextlib.nullcontext():

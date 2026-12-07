@@ -566,7 +566,7 @@ class TestTheCompositions:
             "intermediate_learner": LogisticRegression(max_iter=2000),
         }
         fit = identified.estimate(**learners, cross_fit=True, n_folds=3, repeats=3, random_state=4)
-        draws = [repeat.projection for repeat in fit.repeats]
+        draws = [repeat.estimates for repeat in fit.repeats]
         assert len(draws) == 3
         for key, estimate in fit.estimates.items():
             values = [draw[key].psi for draw in draws]
