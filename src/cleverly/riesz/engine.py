@@ -550,7 +550,7 @@ class RieszTMLE(TMLE):
         stacks = [
             self._stage_fits(result.data, result, index) for index in range(len(result.repeats))
         ]
-        warn_extreme_tails(record for stack in stacks for record in stack)
+        warn_extreme_tails(stacks, stacklevel=3)
         return RieszResult.from_fit(
             result, stacks, strategy=self.representer.kind, submodel=self.submodel
         )

@@ -10,7 +10,7 @@ propensity: the tails are read off the representer itself.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -114,45 +114,50 @@ def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
     )
 
 
-def warn_extreme_tails(records: Iterable[Any], *, stacklevel: int = 2) -> None:
-    """Warn once when a direct representer's tails meet the extreme-weight flag (X155-F6).
+def warn_extreme_tails(draws: Sequence[Iterable[Any]], *, stacklevel: int = 2) -> None:
+    """Warn once per fit when a direct representer's tails meet the extreme-weight flag.
 
     A direct fit fits no treatment model, so the shipped propensity truncation, which warns
     with :class:`~cleverly.exceptions.PositivityWarning`, never runs. The learned
     representer's :class:`Tails` flag is the direct fit's overlap check (study
     ``riesz-weak-overlap``); this warning brings it to the reader as the shipped warning
-    does. It names each flagged stage with its largest weight, Kish share and leverage.
+    does (X155-F6). It names each flagged member and stage, with its draw when the fit has
+    several, and the stage's largest weight, Kish share and leverage.
 
     Parameters
     ----------
-    records : iterable of RieszStageFit
-        A fit's stage records. Only direct records with diagnostics are read.
+    draws : sequence of iterables of RieszStageFit
+        Each cross-fitting draw's stage records. Only direct records with diagnostics are
+        read.
     stacklevel : int, default 2
         Passed to the warning.
     """
-    flagged = [
-        record
-        for record in records
-        if record.representer == "direct"
-        and record.diagnostics is not None
-        and record.diagnostics.tails.extreme
-    ]
-    if not flagged:
-        return
     parts = []
-    for record in flagged:
-        tail = record.diagnostics.tails
-        parts.append(
-            f"member {record.member!r} at stage {record.stage} (largest |weight| "
-            f"{tail.max_abs:.3g}, Kish share {tail.ess_share:.2f}, leverage {tail.leverage:.2f})"
-        )
+    for draw, records in enumerate(draws):
+        for record in records:
+            if not (
+                record.representer == "direct"
+                and record.diagnostics is not None
+                and record.diagnostics.tails.extreme
+            ):
+                continue
+            tail = record.diagnostics.tails
+            where = f"draw {draw}, " if len(draws) > 1 else ""
+            parts.append(
+                f"{where}member {record.member!r} at stage {record.stage} (largest |weight| "
+                f"{tail.max_abs:.3g}, Kish share {tail.ess_share:.2f}, leverage "
+                f"{tail.leverage:.2f})"
+            )
+    if not parts:
+        return
     _warn(
-        "the learned weights of the direct representer have extreme tails, the sign of "
-        f"weak overlap between the compared groups: {'; '.join(parts)}. The estimate leans "
-        f"on few rows (flag: Kish share below {TAIL_ESS_SHARE:g} or one row above "
-        f"{TAIL_LEVERAGE:g} of the squared weight). Read "
-        "result.diagnostics.nuisance_models().representer_frame(), and check the overlap "
-        "of the groups with method='tmle' and plotting.overlap.",
+        "the learned weights of the direct representer have extreme tails: "
+        f"{'; '.join(parts)}. The estimate leans on few rows (flag: Kish share below "
+        f"{TAIL_ESS_SHARE:g}, or one row above {TAIL_LEVERAGE:g} of the squared weight). This "
+        "is the sign of weak overlap of the treatment, regimen or policy, of a rare observed "
+        "state, or of a cell with few rows. Read "
+        "result.diagnostics.nuisance_models().representer_frame(), and on a binary treatment "
+        "check the overlap with method='tmle' and plotting.overlap.",
         PositivityWarning,
         stacklevel=stacklevel,
     )

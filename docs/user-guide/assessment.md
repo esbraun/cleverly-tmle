@@ -748,7 +748,9 @@ quality](../technical-reference/validation-methods.md#nuisance-model-quality) st
 A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
 stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
 largest weight, the share of the effective sample size the weights leave and whether the tail
-check flagged them. When the fit learned the representer directly, with no treatment model, the
+check flagged them. When the tail check flags the learned weights, the fit also warns with
+`PositivityWarning`, as a fit with a treatment model does when its predicted chances reach the
+bounds. When the fit learned the representer directly, with no treatment model, the
 report has no treatment or censoring rows, and the checks that read a predicted chance of
 treatment, such as
 the overlap table, stop with an error that says so. [Riesz TMLE

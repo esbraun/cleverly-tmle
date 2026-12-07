@@ -948,6 +948,18 @@ def test_a_direct_fit_warns_when_its_weights_have_extreme_tails(k: float, warns:
     if warns:
         assert "extreme tails" in messages[0]
         assert "representer_frame()" in messages[0]
+        # The analytic route keeps the shipped propensity warning and adds no tails warning.
+        with warnings.catch_warnings(record=True) as analytic:
+            warnings.simplefilter("always")
+            study.identify(ATE()).estimate(
+                "riesz_tmle",
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                representer=AnalyticRepresenter(),
+                random_state=0,
+                n_folds=5,
+            )
+        assert not [w for w in analytic if "extreme tails" in str(w.message)]
 
 
 @pytest.mark.parametrize(

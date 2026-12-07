@@ -448,7 +448,7 @@ def test_a_direct_regimen_fit_warns_on_extreme_tails(monkeypatch: pytest.MonkeyP
     """A regimen node whose learned weights meet the tails flag warns (X155-F6).
 
     The panel's weights are moderate, so the fit is quiet; with the Kish-share threshold
-    raised to 1 every node is flagged, and the fit warns once per regimen with its nodes.
+    raised to 1 every node is flagged, and the fit warns once, naming both regimens.
     """
     from cleverly.exceptions import PositivityWarning
     from cleverly.riesz import diagnostics
@@ -463,8 +463,8 @@ def test_a_direct_regimen_fit_warns_on_extreme_tails(monkeypatch: pytest.MonkeyP
     assert fit() == []
     monkeypatch.setattr(diagnostics, "TAIL_ESS_SHARE", 1.01)
     messages = fit()
-    assert len(messages) == 2
-    assert all("member 'always'" in m or "member 'never'" in m for m in messages)
+    assert len(messages) == 1
+    assert "member 'always'" in messages[0] and "member 'never'" in messages[0]
 
 
 def test_a_direct_longitudinal_fit_reads_its_row() -> None:

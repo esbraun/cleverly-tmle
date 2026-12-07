@@ -687,7 +687,6 @@ def fit_regimen_riesz(
             )
         )
         carried = np.where(node.at_risk, step.value, _FILLER)
-    warn_extreme_tails(records)
     steps.reverse()
     fit = _finish_regimen_fit(
         data,
@@ -1099,6 +1098,9 @@ class RieszLTMLE(LTMLE):
     def _fit_preflighted(self, state: Any) -> LongitudinalResult:
         """The shipped fit, named ``riesz_tmle``, with the interval withheld where unsolved.
 
+        A direct node whose learned weights meet the extreme-tails flag warns once for the fit
+        (:func:`~cleverly.riesz.diagnostics.warn_extreme_tails`).
+
         A node whose score equation was left unsolved, or a direct solve that stopped at its
         sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
         is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
@@ -1110,6 +1112,18 @@ class RieszLTMLE(LTMLE):
             for fit in repeat.fits.values()
             if isinstance(fit, RieszRegimenFit)
         ]
+        warn_extreme_tails(
+            [
+                [
+                    stage
+                    for fit in repeat.fits.values()
+                    if isinstance(fit, RieszRegimenFit)
+                    for stage in fit.stages
+                ]
+                for repeat in result.repeats
+            ],
+            stacklevel=3,
+        )
         applied: list[str] = []
         if not all(fit.solved for fit in regimen_fits):
             applied.append(UNSOLVED)
