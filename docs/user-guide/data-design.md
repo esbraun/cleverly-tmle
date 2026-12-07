@@ -580,8 +580,9 @@ estimating equation. These three roles are deliberately separate.
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
 the survey weight, that let you compute a standard error without seeing the full sampling design.
 Pass them with `replicates=`. The survey weight column still sets the population the answer
-describes, so the estimate does not change. Only its standard error, interval and p-value come
-from the replicate columns.
+describes, so an in-sample estimate does not change. Only its standard error, interval and p-value
+come from the replicate columns. A cross-fitted fit with `strata=` splits the rows differently, as
+the `strata=` item below says, so its estimate comes from that split.
 
 ```python
 import numpy as np
@@ -621,7 +622,8 @@ study = CausalStudy(
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
-  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
+  splits the rows into folds. The fold count is then at most the smallest stratum's PSU count,
+  2 for BRR, whatever `n_folds` asks for, and the summary says so when it falls. `degf=` declares the design's degrees of freedom from the agency's
   documentation, and caps the count the package makes.
 
 Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`

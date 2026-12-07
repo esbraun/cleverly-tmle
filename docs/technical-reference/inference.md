@@ -833,7 +833,9 @@ declared baseline stratum, and refuses below it ([Replicate weights](#replicate-
 `replicates=` (`cleverly.ReplicateDesign`) declares survey replicate weight columns $w_{r}$,
 $r=1,\dots,R$, beside the full-sample weight $w$. The estimand stays $\Psi(P_w)$ of
 [observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights),
-and the point estimate is unchanged. [Replicate weights](replicate-weights.md) states what
+and the point estimate is unchanged in sample. A cross-fitted fit with `strata=` deals whole PSUs
+to $\min(n_\text{folds},\min_h n_h)$ folds within strata, so its estimate is that split's.
+[Replicate weights](replicate-weights.md) states what
 the interval estimates, its conditions and when to choose each variance. With multipliers $m_{ri}=w_{ri}/w_i$ (0 where $w_i=0$) and
 the estimate's curve $\mathrm{IC}$, the default `replicate_variance="linearized"` reports
 

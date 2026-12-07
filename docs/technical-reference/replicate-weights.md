@@ -1,10 +1,14 @@
 # Replicate weights
 
 `replicates=` (`cleverly.ReplicateDesign`) declares the replicate weight columns $w_r$,
-$r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. The point
-estimate is unchanged. Only the variance, the interval, the p-value and the bands come from the
-replicate columns. This page states what that interval estimates, what it rests on, and when to
-choose each of the two variances. [Inference](inference.md#replicate-weights) gives the operator,
+$r=1,\dots,R$, that a survey agency publishes beside the full-sample weight $w$. An in-sample
+point estimate is unchanged. A cross-fitted fit with `strata=` draws its folds as whole PSUs dealt
+within strata, $V=\min(n_\text{folds},\min_h n_h)$ (2 for BRR), so its point estimate is that
+split's, and the summary states the fold count when it falls.
+
+Only the variance, the interval, the p-value and the bands come from the replicate columns. This
+page states what that interval estimates, what it rests on, and when to choose each of the two
+variances. [Inference](inference.md#replicate-weights) gives the operator,
 the constants of each type and the design degrees of freedom.
 [Replicate-weight designs](../user-guide/data-design.md#replicate-weight-designs) shows a
 declaration.
