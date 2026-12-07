@@ -167,8 +167,9 @@ def _witnessed(
 ) -> Any:
     """``exposure`` with witness values written into its covariate columns.
 
-    ``order`` is ``"F"`` or ``"C"`` for columns that are views of one matrix of that order (the
-    copy-a-run path of :func:`exposure_matrix`), or ``"own"`` for separate arrays (its fill path).
+    ``order`` is ``"F"`` or ``"C"`` for columns that are views of one ``(n, C)`` matrix of that
+    order, ``"T"`` for rows of one ``(C, n)`` matrix (the copy-a-run paths of
+    :func:`exposure_matrix`), or ``"own"`` for separate arrays (its one-column runs).
     """
     names = [(name, node) for name, node, _ in exposure.covariates]
     owner = np.array(np.column_stack([c for _, _, c in exposure.covariates]), order="F")
@@ -185,7 +186,11 @@ def _witnessed(
         owner[:, 3] = np.where(group >= 0, group, 0).astype(float)
     if order == "C":
         owner = np.ascontiguousarray(owner)
-    columns = [owner[:, j] if order != "own" else owner[:, j].copy() for j in range(count)]
+    if order == "T":  # the data's baseline block: each column a row of a (C, n) matrix
+        rows_owner = np.ascontiguousarray(owner.T)
+        columns = [rows_owner[j] for j in range(count)]
+    else:
+        columns = [owner[:, j] if order != "own" else owner[:, j].copy() for j in range(count)]
     return replace(
         exposure,
         covariates=[
@@ -232,7 +237,7 @@ def panel() -> dict[str, Any]:
     return _panel()
 
 
-@pytest.fixture(scope="module", params=["F", "C", "own"])
+@pytest.fixture(scope="module", params=["F", "C", "T", "own"])
 def witness(request: pytest.FixtureRequest, panel: dict[str, Any]) -> dict[str, Any]:
     order = str(request.param)
     return {**panel, "exposures": _witness_exposures(panel, order), "order": order}
@@ -680,3 +685,44 @@ def test_layers_hold_no_matrix_and_gather_it_once(
     assert len(gathered) == len(set(gathered)) > 0
     # One matrix per exposure to build its layers, one to gather their layouts.
     assert len(built) <= 2 * len(exposures)
+
+
+@pytest.mark.parametrize("order", ["F", "C", "T", "own"])
+def test_runs_of_a_matrix_are_copied_as_one_view(
+    panel: dict[str, Any], order: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Columns that are views of one matrix form a single run; separate arrays one run each."""
+    exposure = max(panel["exposures"], key=lambda e: len(e.covariates))
+    changed = _witnessed(exposure, np.random.default_rng(0), order)
+    owners = {id(bt._column_of(np.asarray(c))[0]) for _, _, c in changed.covariates}
+    if order == "own":
+        assert owners == {id(None)}
+    else:
+        assert len(owners) == 1 and id(None) not in owners
+    # A view at a row offset is not a column of the matrix; a view through a column slice is
+    # the column it reads.
+    matrix = np.arange(60.0).reshape(10, 6).copy()
+    assert bt._column_of(matrix[1:, 0])[0] is None
+    owner, view, index = bt._column_of(matrix[:, ::2][:, 1])
+    assert owner is matrix and index == 2 and np.shares_memory(view, matrix)
+    owner, view, index = bt._column_of(matrix.T.copy()[4])
+    assert owner is not None and index == 4 and _same(view[:, index], matrix[:, 4])
+
+
+@pytest.mark.parametrize("order", ["F", "C", "T", "own"])
+def test_a_gather_holds_the_columns(panel: dict[str, Any], order: str) -> None:
+    """Gathers of any rows and positions are the column stack's, F-ordered, read in place."""
+    rng = np.random.default_rng(4)
+    for exposure in _witness_exposures(panel, order):
+        columns = bt.ExposureColumns(exposure)
+        stacked = np.column_stack([np.asarray(c, dtype=float) for _, _, c in exposure.covariates])
+        assert _same(columns.complete, np.isfinite(stacked).all(axis=0))
+        assert _same(bt.exposure_matrix(exposure), stacked)
+        rows = np.sort(rng.choice(panel["n"], size=700, replace=False))
+        for positions in (
+            list(range(columns.count)),
+            sorted(rng.choice(columns.count, size=max(1, columns.count // 2), replace=False)),
+        ):
+            gathered = columns.fortran(rows, positions)
+            assert gathered.flags.f_contiguous
+            assert _same(np.ascontiguousarray(gathered), stacked[rows][:, positions])

@@ -311,7 +311,7 @@ def _sources(
         ): position
         for position, row in enumerate(rows)
     }
-    from .balance_time import exposure_matrix
+    from .balance_time import _GATHER_ELEMENTS, ExposureColumns, _stable_order
 
     sources: list[_Source] = []
     every: list[tuple[_Layer, int]] = []
@@ -320,18 +320,18 @@ def _sources(
         if exposure.law is None or exposure.denominators is None or number in omitted:
             continue
         read = np.flatnonzero(exposure.rows & (exposure.group >= 0))
-        read = read[np.argsort(exposure.strata[read], kind="stable")]
+        read = read[_stable_order(exposure.strata[read])]
         others = sorted(code for code in exposure.labels if code != exposure.reference)
         contrasts = tuple(
             Contrast(code, (exposure.reference,), None, (code, exposure.reference))
             for code in others
         )
         strata: list[_Stratum] = []
-        matrix = exposure_matrix(exposure) if read.size else None
-        complete = None if matrix is None else np.isfinite(matrix).all(axis=0)
+        columns = ExposureColumns(exposure)
+        complete = columns.complete if read.size else None
         cuts = np.flatnonzero(np.diff(exposure.strata[read])) + 1
         for inside in np.split(read, cuts) if read.size else []:
-            assert matrix is not None and complete is not None
+            assert complete is not None
             stratum = int(exposure.strata[inside[0]])
             law = np.asarray(exposure.law[inside], dtype=float)
             history = exposure.history_labels.get(stratum, "")
@@ -343,7 +343,7 @@ def _sources(
                         continue
                     key = every_row
                 else:
-                    finite = np.isfinite(matrix[inside, position])
+                    finite = np.isfinite(columns.columns[position][inside])
                     if finite.sum() < 2:
                         continue
                     key = finite.tobytes()
@@ -352,11 +352,14 @@ def _sources(
             for mask_bytes, positions in groups.items():
                 local = np.frombuffer(mask_bytes, dtype=bool).copy()
                 chosen = inside[local]
-                gathered = np.take(matrix, chosen, axis=0)
-                if len(positions) != matrix.shape[1]:
-                    gathered = gathered[:, positions]
-                constant = np.ptp(gathered, axis=0) == 0.0
-                del gathered
+                # A column is constant when its range is zero; max and min are exact, so the
+                # columns are read a block at a time.
+                constant = np.empty(len(positions), dtype=bool)
+                step = max(1, _GATHER_ELEMENTS // max(chosen.size, 1))
+                for start in range(0, len(positions), step):
+                    block = columns.fortran(chosen, positions[start : start + step])
+                    constant[start : start + step] = np.ptp(block, axis=0) == 0.0
+                    del block
                 keys: list[int | None] = []
                 eligible: list[bool] = []
                 for contrast in contrasts:
@@ -396,7 +399,6 @@ def _sources(
                 every.append((layer, count))
                 candidates += count
             strata.append(_Stratum(law=law, layers=layers))
-        del matrix
         sources.append(_Source(exposure.diagnostic, exposure.exposure, strata, exposure))
     return sources, every, candidates
 

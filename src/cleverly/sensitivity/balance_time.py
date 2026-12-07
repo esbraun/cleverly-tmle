@@ -678,11 +678,12 @@ def _moments(values: FloatArray, weights: FloatArray) -> tuple[float, float]:
 
 
 #: Rows per block when an exposure's covariate columns are copied into one matrix: a block of
-#: every column stays in cache while each column's slice is written into it.
-_FILL_ROWS = 4096
+#: the output stays in cache while every run of columns writes its part of it.
+_FILL_ROWS = 512
 
-#: The most elements of one gathered group block in :func:`_cells`.
-_GATHER_ELEMENTS = 2**22
+#: The most elements of one gathered block of covariates (:func:`_cells`, the band layers'
+#: range checks): 2 MB, so the reductions' passes over a block run in cache.
+_GATHER_ELEMENTS = 2**18
 
 
 def exposure_matrix(exposure: _Exposure) -> FloatArray:
@@ -701,46 +702,132 @@ def exposure_matrix(exposure: _Exposure) -> FloatArray:
     columns = [np.asarray(column, dtype=float) for _, _, column in exposure.covariates]
     n = int(exposure.rows.shape[0])
     out = np.empty((n, len(columns)))
+    # Runs of columns that are adjacent columns of one matrix (the data's baseline block, which
+    # is stored transposed, or a node's time-varying block) are copied as one ``(n, k)`` view.
+    runs: list[tuple[int, int, FloatArray]] = []
     position = 0
     while position < len(columns):
-        # A run of columns that are adjacent columns of one matrix (the data's baseline or a
-        # node's time-varying block) is copied as one slice of that matrix.
-        owner, first = _column_of(columns[position])
+        owner, view, first = _column_of(columns[position])
         stop = position + 1
         if owner is not None:
             while stop < len(columns):
-                next_owner, index = _column_of(columns[stop])
+                next_owner, _, index = _column_of(columns[stop])
                 if next_owner is not owner or index != first + stop - position:
                     break
                 stop += 1
-            out[:, position:stop] = owner[:, first : first + stop - position]
+            runs.append((position, stop, view[:, first : first + stop - position]))
         else:
-            for start in range(0, n, _FILL_ROWS):
-                out[start : start + _FILL_ROWS, position] = columns[position][
-                    start : start + _FILL_ROWS
-                ]
+            runs.append((position, stop, columns[position][:, None]))
         position = stop
+    # Row blocks, every run within each: a transposed source is read in short strides and the
+    # output block is written while it is in cache.
+    for start in range(0, n, _FILL_ROWS):
+        rows = slice(start, min(n, start + _FILL_ROWS))
+        for first_column, stop_column, source in runs:
+            out[rows, first_column:stop_column] = source[rows]
     return out
 
 
-def _column_of(column: FloatArray) -> tuple[FloatArray | None, int]:
-    """The float matrix ``column`` is a column view of, and the column's index there."""
+class ExposureColumns:
+    """An exposure's covariate columns, read in place for row gathers in F order.
+
+    Columns that are adjacent columns of one matrix (the data's baseline block, stored
+    transposed, or a node's time-varying block) form a run, held as a ``(k, n)`` view whose
+    rows are the columns; any other column is a run of its own. A gather copies the values it
+    reads, so every result holds the columns' values unchanged.
+
+    Parameters
+    ----------
+    exposure : _Exposure
+        The comparison.
+    """
+
+    def __init__(self, exposure: _Exposure) -> None:
+        columns = [np.asarray(column, dtype=float) for _, _, column in exposure.covariates]
+        self.columns = columns
+        self._where: list[tuple[int, int]] = []  # per position: its run and row there
+        self._runs: list[FloatArray] = []
+        position = 0
+        while position < len(columns):
+            owner, view, first = _column_of(columns[position])
+            stop = position + 1
+            if owner is not None:
+                while stop < len(columns):
+                    next_owner, _, index = _column_of(columns[stop])
+                    if next_owner is not owner or index != first + stop - position:
+                        break
+                    stop += 1
+                run = view[:, first : first + stop - position].T
+            else:
+                run = columns[position][None, :]
+            self._where.extend((len(self._runs), row) for row in range(stop - position))
+            self._runs.append(run)
+            position = stop
+        self._complete: BoolArray | None = None
+
+    @property
+    def count(self) -> int:
+        """The number of columns."""
+        return len(self.columns)
+
+    @property
+    def complete(self) -> BoolArray:
+        """Per column, whether it is finite on every row."""
+        if self._complete is None:
+            parts = [np.isfinite(run).all(axis=1) for run in self._runs]
+            self._complete = np.concatenate(parts) if parts else np.zeros(0, dtype=bool)
+        return self._complete
+
+    def fortran(self, rows: IntArray, positions: Sequence[int]) -> FloatArray:
+        """The columns at ``positions`` on ``rows``, as an F-ordered ``(rows, columns)`` copy."""
+        out = np.empty((len(positions), rows.shape[0]))
+        start = 0
+        while start < len(positions):
+            run, row = self._where[positions[start]]
+            stop = start + 1
+            while stop < len(positions) and self._where[positions[stop]] == (
+                run,
+                row + stop - start,
+            ):
+                stop += 1
+            source = self._runs[run][row : row + stop - start]
+            if source.flags.c_contiguous:
+                np.take(source, rows, axis=1, out=out[start:stop], mode="clip")
+            else:
+                # ``np.take`` would first copy a strided source whole; indexing reads its rows.
+                out[start:stop] = source.T[rows].T
+            start = stop
+        return out.T
+
+
+def _column_of(column: FloatArray) -> tuple[np.ndarray | None, FloatArray, int]:
+    """The float matrix ``column`` belongs to, that matrix as an ``(n, k)`` view, and the index.
+
+    A column is either a column of an ``(n, k)`` owner or a row of a ``(k, n)`` owner; the
+    view puts the column's values down its first axis either way. ``(None, column, -1)`` when
+    ``column`` is no such view.
+    """
     owner = column.base
+    none: tuple[np.ndarray | None, FloatArray, int] = (None, column, -1)
     if (
         not isinstance(owner, np.ndarray)
         or owner.ndim != 2
         or owner.dtype != np.float64
         or column.ndim != 1
-        or column.shape[0] != owner.shape[0]
-        or column.strides[0] != owner.strides[0]
-        or owner.strides[1] <= 0
     ):
-        return None, -1
-    offset = column.__array_interface__["data"][0] - owner.__array_interface__["data"][0]
-    index, remainder = divmod(offset, owner.strides[1])
-    if remainder or not 0 <= index < owner.shape[1]:
-        return None, -1
-    return owner, int(index)
+        return none
+    for view in (owner, owner.T):
+        if (
+            column.shape[0] != view.shape[0]
+            or column.strides[0] != view.strides[0]
+            or view.strides[1] <= 0
+        ):
+            continue
+        offset = column.__array_interface__["data"][0] - view.__array_interface__["data"][0]
+        index, remainder = divmod(offset, view.strides[1])
+        if not remainder and 0 <= index < view.shape[1]:
+            return owner, view, int(index)
+    return none
 
 
 def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
@@ -769,7 +856,7 @@ _Moments2 = tuple[tuple[float, float], tuple[float, float]]
 
 
 def _group_moments(
-    matrix: FloatArray,
+    columns: ExposureColumns,
     complete: BoolArray,
     index: IntArray,
     base: FloatArray,
@@ -780,14 +867,14 @@ def _group_moments(
     ``None`` where the covariate has no finite row there. The values are those of
     :func:`_moments` on the covariate's finite rows, in row order.
     """
-    columns = matrix.shape[1]
-    out: list[_Moments2 | None] = [None] * columns
+    count = columns.count
+    out: list[_Moments2 | None] = [None] * count
     plain_weights = base[index]
     weights = weighted[index]
     step = max(1, _GATHER_ELEMENTS // max(index.size, 1))
-    for start in range(0, columns, step):
-        stop = min(columns, start + step)
-        block = np.asfortranarray(matrix[index, start:stop])
+    for start in range(0, count, step):
+        stop = min(count, start + step)
+        block = columns.fortran(index, range(start, stop))
         finite = complete[start:stop].copy()
         if not finite.all():
             finite |= np.isfinite(block).all(axis=0)
@@ -814,9 +901,18 @@ def _group_moments(
     return out
 
 
-def _cells(
-    exposure: _Exposure, base: FloatArray, matrix: FloatArray | None = None
-) -> tuple[list[TimeBalanceRow], DroppedStrata]:
+def _stable_order(codes: IntArray) -> IntArray:
+    """``np.argsort(codes, kind="stable")``: narrow codes sort in a narrow type, the same order.
+
+    numpy sorts 16-bit integers with a radix sort and wider ones with timsort; both are stable,
+    so the permutation is the same.
+    """
+    if codes.size and int(codes.min()) >= 0 and int(codes.max()) < 2**15:
+        return np.argsort(codes.astype(np.int16), kind="stable")
+    return np.argsort(codes, kind="stable")
+
+
+def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow], DroppedStrata]:
     """Every row of one exposure, and the strata it had to drop.
 
     Each stratum's rows are found once, from a stable sort of the read rows by stratum, and
@@ -826,14 +922,13 @@ def _cells(
     """
     rows: list[TimeBalanceRow] = []
     read = np.flatnonzero(exposure.rows & (exposure.group >= 0))
-    read = read[np.argsort(exposure.strata[read], kind="stable")]
+    read = read[_stable_order(exposure.strata[read])]
     dropped_strata = 0
     dropped_units = 0
     if read.size == 0:
         return rows, DroppedStrata(exposure.diagnostic, exposure.exposure, 0, 0)
-    if matrix is None:
-        matrix = exposure_matrix(exposure)
-    complete = np.isfinite(matrix).all(axis=0)
+    columns = ExposureColumns(exposure)
+    complete = columns.complete
     weighted_base = base * exposure.weight
     stabilized_base = base * exposure.stabilized
     others = sorted(code for code in exposure.labels if code != exposure.reference)
@@ -848,8 +943,8 @@ def _cells(
             if group.size == 0 or reference.size == 0:
                 continue
             compared = True
-            first = _group_moments(matrix, complete, group, base, weighted_base)
-            rest = _group_moments(matrix, complete, reference, base, weighted_base)
+            first = _group_moments(columns, complete, group, base, weighted_base)
+            rest = _group_moments(columns, complete, reference, base, weighted_base)
             both = run[(codes == code) | (codes == exposure.reference)]
             totals: dict[bytes, tuple[int, float, float]] = {}
             for position, (name, node, _) in enumerate(exposure.covariates):
@@ -860,7 +955,7 @@ def _cells(
                     kept = both
                     key = b""
                 else:
-                    finite = np.isfinite(matrix[both, position])
+                    finite = np.isfinite(columns.columns[position][both])
                     kept = both[finite]
                     key = finite.tobytes()
                 if key not in totals:
