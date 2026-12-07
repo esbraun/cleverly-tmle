@@ -856,9 +856,9 @@ def test_v17_bootstrap_refusals(result: Any, single: Any) -> None:
 @pytest.mark.parametrize("level", [95, 0.0, 1.0, -0.1, True, "0.95"])
 def test_v17_bootstrap_refuses_a_level_outside_zero_and_one(result: Any, level: Any) -> None:
     """X181-F3: a percent or an end point names ``level``, not NumPy's quantile error."""
-    with pytest.raises(ValueError, match="level must lie strictly between 0 and 1"):
+    with pytest.raises(ValueError, match=r"level must lie in \(0, 1\)"):
         bootstrap(result.bootstrap, level=level)
-    with pytest.raises(ValueError, match="level must lie strictly between 0 and 1"):
+    with pytest.raises(ValueError, match=r"level must lie in \(0, 1\)"):
         bootstrap(result, level=level)
     plt.close("all")
 
@@ -867,7 +867,7 @@ def test_v17_bootstrap_refuses_a_level_outside_zero_and_one(result: Any, level: 
 def test_v17_a_bootstrap_interval_refuses_an_alpha_outside_zero_and_one(
     result: Any, alpha: Any
 ) -> None:
-    with pytest.raises(ValueError, match="alpha must lie strictly between 0 and 1"):
+    with pytest.raises(ValueError, match=r"alpha must lie in \(0, 1\)"):
         result.bootstrap.interval("ate", alpha)
 
 

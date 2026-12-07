@@ -328,10 +328,7 @@ class BootstrapResult:
             two, or ``"bca"`` lacks ``estimate`` or ``acceleration``.
         """
         if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
-            raise ValueError(
-                f"alpha must lie strictly between 0 and 1, such as 0.05 for a 95% interval; "
-                f"got {alpha!r}"
-            )
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha!r}")
         if interval not in ("percentile", "bca"):
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):

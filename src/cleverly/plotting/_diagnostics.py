@@ -1519,9 +1519,7 @@ def bootstrap(
     >>> plt.close(fig)
     """
     if isinstance(level, bool) or not isinstance(level, numbers.Real) or not 0.0 < level < 1.0:
-        raise ValueError(
-            f"level must lie strictly between 0 and 1, such as 0.95 for 95% limits; got {level!r}"
-        )
+        raise ValueError(f"level must lie in (0, 1); got {level!r}")
     result = source if hasattr(source, "estimates") else None
     if result is not None:
         if getattr(result, "fitted_method", None) == "riesz_tmle":
