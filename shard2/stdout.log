@@ -1,3 +1,4 @@
 shard 2/2: 14000 keys into /tmp/x131b-declared/s2
 /home/user/cleverly-tmle/.venv/lib/python3.13/site-packages/joblib/externals/loky/process_executor.py:787: UserWarning: A worker stopped while some jobs were given to the executor. This can be caused by a too short worker timeout or by a memory leak.
   warnings.warn(
+shard 2/2 wrote /tmp/x131b-declared/s2; complete: True
