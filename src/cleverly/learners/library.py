@@ -382,10 +382,11 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
     selector = _named_column_selector(value)
     if selector is not None:
         raise MethodConfigurationError(
-            f"{name} selects columns by name ({selector}), but a learner receives an unnamed "
-            "float matrix, so no name can be matched.",
+            f"{name} selects columns by name or declares categorical ones ({selector}), but a "
+            "learner receives an unnamed float matrix with every categorical covariate already "
+            "one-hot encoded, so neither a name nor a categorical column can be matched.",
             alternative=(
-                "Select columns by position. On a point-treatment fit, "
+                "Select columns by position and drop cat_features. On a point-treatment fit, "
                 "study.data.covariate_names names the columns in order (numeric covariates "
                 "first, then each categorical covariate one-hot encoded without its first sorted "
                 "level); a longitudinal learner's columns are LongitudinalData.history_names(t)."
@@ -413,11 +414,13 @@ def _names_columns(columns: Any) -> bool:
 
 
 def _named_column_selector(value: Any, depth: int = 0) -> str | None:
-    """The first column selection by name inside ``value``, described, or ``None``.
+    """The first column selection by name or categorical declaration inside ``value``, or ``None``.
 
-    The walk enters a column transformer's transformers, a Super Learner's library and every
-    learner-valued parameter of any other object, lists of (name, learner) pairs included
-    (pipelines, feature unions, stacking and voting ensembles), to a depth of eight.
+    A non-empty ``cat_features`` (CatBoost's categorical columns) counts too: the float matrix a
+    learner receives holds no categorical column, by name or by position. The walk enters a
+    column transformer's transformers, a Super Learner's library and every learner-valued
+    parameter of any other object, lists of (name, learner) pairs included (pipelines, feature
+    unions, stacking and voting ensembles), to a depth of eight.
     """
     if value is None or isinstance(value, type) or depth > 8:
         return None
@@ -439,6 +442,9 @@ def _named_column_selector(value: Any, depth: int = 0) -> str | None:
             params = dict(get_params(deep=False))
         except Exception:  # a best-effort walk never fails the configuration
             params = {}
+        categorical = params.get("cat_features")
+        if categorical is not None and np.asarray(categorical, dtype=object).size > 0:
+            return f"cat_features={categorical!r} of {type(value).__name__}"
         inner_learners += [inner for _, inner in _nested(params)]
     for inner in inner_learners:
         found = _named_column_selector(inner, depth + 1)

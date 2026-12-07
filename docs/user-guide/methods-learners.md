@@ -380,7 +380,8 @@ Your model receives a plain numeric array, not your data frame. Numeric covariat
 then each text or category column as 0/1 indicator columns, one per level except the first in
 sorted order, and `study.data.covariate_names` lists the columns in that order. So a pipeline
 step that picks columns, such as `ColumnTransformer`, picks them by position; one that picks them
-by name is refused when you build the configuration
+by name is refused when you build the configuration. For the same reason, leave CatBoost's
+`cat_features` unset: your categories arrive already as 0/1 columns
 ([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
