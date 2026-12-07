@@ -422,7 +422,10 @@ def _write(record: Any, error: str | None) -> None:
             return
         except OSError as failure:
             if attempt + 1 == WRITE_ATTEMPTS:
-                print(f"X141 C1: record of {line['key']} not written: {failure!r}", file=sys.stderr)
+                print(
+                    f"X141 C1: {path.name} held ({failure!r}); writing {line['key']} to a new file",
+                    file=sys.stderr,
+                )
                 break
             time.sleep(WRITE_WAIT)
     # A file still held after every attempt: write a new one; a failure there (a full disk)

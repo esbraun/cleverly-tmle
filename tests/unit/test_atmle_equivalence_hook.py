@@ -266,3 +266,28 @@ def test_a_record_file_held_throughout_is_written_to_a_new_file(
     hook._write(Record(), None)
     monkeypatch.setattr(Path, "open", shipped)
     assert hook.summarize(tmp_path, expected=1)["complete"]
+
+
+def test_a_record_that_cannot_be_written_anywhere_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The replicate must not be checkpointed without its record: the error leaves the hook.
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path))
+    monkeypatch.setattr(hook, "WRITE_WAIT", 0.0)
+    shipped = Path.open
+
+    def full(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.suffix == ".jsonl":
+            raise OSError("no space left on device")
+        return shipped(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", full)
+    hook.begin([4])
+
+    class Record:
+        slug = "s"
+
+    with pytest.raises(OSError, match="no space"):
+        hook._write(Record(), None)
+    monkeypatch.setattr(Path, "open", shipped)
+    assert not list(tmp_path.glob("*.jsonl"))
