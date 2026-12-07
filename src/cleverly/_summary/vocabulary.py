@@ -368,6 +368,9 @@ QUESTION_PHRASES: Final[Mapping[str, str]] = MappingProxyType(
 
 #: The Question fact when a table reports several rows; the key table says what each is.
 SEVERAL_ROWS_QUESTION: Final = "effect of {A} on {Y}; each row is defined below"
+SEVERAL_ROWS_PAIR_QUESTION: Final = (
+    "effect of {A} on {Y} ({t} compared with {r}); each row is defined below"
+)
 #: The Question fact of a controlled direct effect.
 DIRECT_EFFECT_QUESTION: Final = "effect of {A} on {Y} with {Z} held at {z} for every unit"
 #: The meaning of a projection coefficient of a controlled direct effect (P1 PR 2), which the

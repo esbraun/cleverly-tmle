@@ -1296,3 +1296,30 @@ def test_a_modifier_named_like_a_generated_term_is_refused() -> None:
     basis = interactions(Additive(Linear(["a"]), Linear(["b"]), Linear(["a:b"])), order=2)
     with pytest.raises(DataError, match=r"more than one term \['a:b'\]"):
         ConditionalContrast(modifiers, model=basis)
+    # The EP route checks its sieve's family the same way, at the fit.
+    frame = law.frame()
+    for column in ("a", "b", "a:b"):
+        frame[column] = frame["W"] * (1.0 + len(column) / 10.0)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("a", "b", "a:b"))
+    )
+    with pytest.raises(DataError, match=r"more than one term \['a:b'\]"):
+        study.identify(ConditionalContrast(modifiers)).estimate(
+            "ep", sieve=Sieve(basis, size=1), **never()
+        )
+
+
+def test_the_reports_name_the_compared_arms() -> None:
+    """String arms sort, so the default pair is the later label against the earlier one."""
+    frame = law.frame()
+    frame["A"] = np.where(frame["A"] == 1, "coupon", "none")
+    study = CausalStudy(frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(linear_contrast()).estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        )
+    assert "(none compared with coupon)" in fit.summary().facts["Question"]
+    assert "(none compared with coupon)" in fit.effect_curve().summary().facts["Question"]

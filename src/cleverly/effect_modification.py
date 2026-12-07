@@ -401,7 +401,7 @@ class EffectModification:
             raise DataError(
                 f"the basis names more than one term {repeated}; each coefficient is reported "
                 "under its term's name, so rename the modifier column whose name matches a "
-                "generated term"
+                "generated term, or remove the repeated component"
             )
         object.__setattr__(self, "basis", basis)
 

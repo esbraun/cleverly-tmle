@@ -278,7 +278,26 @@ def _question(result: TMLEResult, facts: SummaryFacts) -> str:
         if phrase is not None and getattr(key, "axis", "arm") == "arm":
             return _fill(phrase, result, key, target)
         return _meaning(result, name)
+    pair = contrasted_arms(result.nuisance, data)
+    if pair is not None:
+        return vocabulary.SEVERAL_ROWS_PAIR_QUESTION.format(
+            A=data.treatment_name, Y=data.outcome_name, t=pair[0], r=pair[1]
+        )
     return vocabulary.SEVERAL_ROWS_QUESTION.format(A=data.treatment_name, Y=data.outcome_name)
+
+
+def contrasted_arms(nuisance: Any, data: Any) -> tuple[Any, Any] | None:
+    """The user's labels of a conditional contrast's treated and reference arms, or ``None``.
+
+    A conditional contrast's coefficients are named by basis term only, so the report names
+    the arms in its question: with string labels the default pair (the higher arm against the
+    lower one, in sorted order) is otherwise invisible (X159 minors).
+    """
+    modification = getattr(nuisance, "effect_modification", None)
+    pair = getattr(modification, "pair", None)
+    if pair is None or len(pair) != 2:
+        return None
+    return data.arm_label(pair[0]), data.arm_label(pair[1])
 
 
 def _covariates(result: TMLEResult) -> str | None:
