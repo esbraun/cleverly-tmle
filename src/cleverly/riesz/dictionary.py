@@ -298,15 +298,14 @@ class StageDictionary:
         The default dictionary's joint categorical levels of the training rows, one row per
         level in code (lexicographic) order over the ``k`` categorical columns; one empty row
         when there are none. A declared dictionary never codes the joint levels, so it holds
-        none (shape ``(0, k)``). An array, not Python tuples, so a fold of a wide binary
-        history holds ``L x k`` floats, not ``L`` boxed tuples (X155-F5).
+        none (shape ``(0, k)``).
+    column_values : tuple of ndarray
+        The sorted training values of each categorical column, which the appendix start reads.
     terms : int or None
         ``J``, the cosine terms per continuous column of the default dictionary; ``None`` for
         a user dictionary.
     n_train : int
         The training size the member was chosen at.
-    column_values : tuple of ndarray
-        The sorted training values of each categorical column, which the appendix start reads.
     """
 
     names: tuple[str, ...]
@@ -315,9 +314,9 @@ class StageDictionary:
     basis: Any
     knots: tuple[FloatArray, ...]
     levels: FloatArray
+    column_values: tuple[FloatArray, ...]
     terms: int | None
     n_train: int
-    column_values: tuple[FloatArray, ...]
 
     @property
     def default(self) -> bool:
@@ -459,7 +458,7 @@ def fit_dictionary(
             member = dictionary
         levels = np.zeros((0, len(categorical)))
         return StageDictionary(
-            tuple(names), continuous, kind, member, knots, levels, None, n_train, column_values
+            tuple(names), continuous, kind, member, knots, levels, column_values, None, n_train
         )
     levels = np.unique(train[:, categorical] + 0.0, axis=0) if categorical else np.zeros((1, 0))
     sieve = default_sieve([names[c] for c in positions], len(levels), n_max)
@@ -471,9 +470,9 @@ def fit_dictionary(
         member,
         knots,
         levels,
+        column_values,
         terms_per_column(n_train),
         n_train,
-        column_values,
     )
 
 

@@ -1646,10 +1646,7 @@ def test_a_declared_dictionary_holds_no_joint_levels() -> None:
         n_max=n,
     )
     assert dictionary.levels.shape == (0, k)
-    held = sum(knots.nbytes for knots in dictionary.knots) + sum(
-        values.nbytes for values in dictionary.column_values
-    )
-    assert held < history.nbytes / 20
+    assert len(pickle.dumps(dictionary)) < history.nbytes / 20
 
 
 # ------------------------------------------------------------------ M2: no propensity to report
