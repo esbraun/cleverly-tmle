@@ -5705,9 +5705,9 @@ def vector_msm_refusal(treatment: str) -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         f"treatment {treatment!r} is a vector with a continuous component, and msm= projects "
-        "the dose-response curve of one dose: MSM(doses=...) declares a grid on one dose "
-        "axis, and the clever covariate integrates over it by the trapezoid rule. A vector "
-        "has no one dose axis, and this package defines no integration grid or cubature "
+        "the dose-response curve of one dose: MSM(doses=...) declares a dose range on one "
+        "axis, and the projection integrates over it by a Gauss-Legendre rule. A vector "
+        "has no one dose axis, and this package defines no integration range or cubature "
         "over a vector.",
         alternative="Fit the policy means and contrasts with policies=[JointPolicy(...), ...].",
     )

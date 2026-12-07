@@ -459,7 +459,9 @@ def refuse_untrainable_leave_two_out(
                 )
 
 
-def check_stratified_msm_design(msm: object, data: CausalData) -> None:
+def check_stratified_msm_design(
+    msm: object, data: CausalData, *, density_bins: int | None = None
+) -> None:
     """Refuse a working model whose projection is singular inside a baseline stratum.
 
     A stratum coefficient vector is the projection on the stratum's rows, so its Gram must
@@ -477,6 +479,10 @@ def check_stratified_msm_design(msm: object, data: CausalData) -> None:
         The declared working model.
     data : CausalData
         The data of the fit.  The check returns at once without baseline strata.
+    density_bins : int or None
+        On a continuous dose, the fit's ``density_bins``, which sets the quadrature's
+        breaks; ``None`` is the density's default.  The rank is read on the coarse rule
+        alone, without the doubled rule's arms.
 
     Raises
     ------
@@ -484,13 +490,18 @@ def check_stratified_msm_design(msm: object, data: CausalData) -> None:
         If the projection is singular inside a stratum.  The message is the shipped rank
         message with the stratum named first.
     """
-    from ..msm import MSM, MSMSet
+    from ..msm import MSM, MSMRule, MSMSet, msm_rule
 
     if not data.has_strata:
         return
     assert isinstance(msm, MSM)
     assert data.strata is not None
-    evaluated = MSMSet.evaluate(msm, data)
+    rule = None
+    if data.is_continuous_treatment and msm.doses:
+        full = msm_rule(msm, data, density_bins)
+        empty = np.empty(0)
+        rule = MSMRule(full.nodes, full.mass, empty, empty, full.breaks)
+    evaluated = MSMSet.evaluate(msm, data, rule=rule)
     for code in range(data.n_strata):
         rows = np.flatnonzero(data.strata == code).astype(np.int64)
         try:
@@ -560,7 +571,13 @@ def check_stratified_projection_rank(contrast: Any, data: CausalData) -> None:
             ) from error
 
 
-def check_stratified_targets(data: CausalData, *, incremental: bool, msm: object | None) -> None:
+def check_stratified_targets(
+    data: CausalData,
+    *,
+    incremental: bool,
+    msm: object | None,
+    density_bins: int | None = None,
+) -> None:
     """Refuse, before any learner, a stratified target whose stratum equations cannot be solved.
 
     Every target group fits baseline strata.  Two data conditions still refuse: an
@@ -577,6 +594,8 @@ def check_stratified_targets(data: CausalData, *, incremental: bool, msm: object
         Whether the fit targets an incremental intervention.
     msm : MSM or None
         The working model of the fit, or ``None``.
+    density_bins : int or None
+        The fit's ``density_bins`` (:func:`check_stratified_msm_design`).
 
     Raises
     ------
@@ -588,7 +607,7 @@ def check_stratified_targets(data: CausalData, *, incremental: bool, msm: object
     if incremental:
         refuse_absent_tilt_arms(data)
     if msm is not None:
-        check_stratified_msm_design(msm, data)
+        check_stratified_msm_design(msm, data, density_bins=density_bins)
 
 
 # ------------------------------------------------------------------ fold evaluation (X28)

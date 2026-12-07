@@ -4365,7 +4365,9 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
-        estimates = self._msm_quadrature_check(data, repeats[0], estimates)
+        estimates, quadrature = self._msm_quadrature_check(data, repeats[0], estimates)
+        if quadrature is not None:
+            extra = {**extra, "msm_quadrature": quadrature}
         if data.replicates is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
                 data,
@@ -4512,7 +4514,7 @@ class TMLE:
         data: CausalData,
         draw: RepeatFit,
         estimates: dict[str, ParameterEstimate],
-    ) -> dict[str, ParameterEstimate]:
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Any] | None]:
         """Compare a continuous MSM's coefficients on its rule and on the doubled rule.
 
         The doubled rule's nodes are arms of the fit with no weight in the projection, so
@@ -4521,11 +4523,15 @@ class TMLE:
         standard error, on the first draw, is the fit's ``quadrature_shift``.  Above
         :data:`~cleverly.msm.QUADRATURE_SHIFT_LIMIT` the fit warns and every coefficient
         reads ``experimental``: the influence curve does not cover quadrature error.
+
+        The record, ``result.extra["msm_quadrature"]``, holds the shift, the limit and the
+        doubled rule's coefficient for every coefficient checked; ``None`` without a doubled
+        rule.
         """
         msm = draw.nuisance.msm
         fluctuation = draw.fluctuations.get("msm")
         if msm is None or msm.fine_weights is None or fluctuation is None:
-            return estimates
+            return estimates, None
         targeted = fluctuation.targeted
         predictions = draw.nuisance.scaler.unscale_levels(
             np.column_stack([targeted.arms[arm] for arm in msm.arms])
@@ -4544,15 +4550,21 @@ class TMLE:
             msm, predictions, data.weights, [rows for _, rows in row_sets]
         )
         shift = 0.0
+        doubled: dict[str, float] = {}
         for position, (suffix, _) in enumerate(row_sets):
             for j, term in enumerate(msm.terms):
-                estimate = estimates.get(f"msm[{term}]{suffix}")
-                if estimate is None or not estimate.std_error > 0.0:
+                name = f"msm[{term}]{suffix}"
+                estimate = estimates.get(name)
+                if estimate is None:
+                    continue
+                doubled[name] = float(fine[position, j])
+                if not estimate.std_error > 0.0:
                     continue
                 change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
                 shift = max(shift, float(change))
+        record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
         if shift <= QUADRATURE_SHIFT_LIMIT:
-            return estimates
+            return estimates, record
         note = (
             f"doubling the continuous MSM's quadrature nodes moves a coefficient by {shift:.3f} "
             "standard errors, and the influence curve does not cover quadrature error; raise "
@@ -4574,7 +4586,7 @@ class TMLE:
                 else estimate
             )
             for name, estimate in estimates.items()
-        }
+        }, record
 
     def _with_simultaneous(
         self,
@@ -5082,7 +5094,6 @@ class TMLE:
                 raise CapabilityError.from_refusal(refusal)
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
-        check_stratified_targets(data, incremental=bool(self.incremental), msm=self.msm)
         continuous_msm = self.msm is not None and self.msm.doses and data.is_continuous_treatment
         if self.max_memory_bytes is not None and not continuous_msm:
             from ..methods import memory_budget_refusal
@@ -5095,6 +5106,13 @@ class TMLE:
             refuse_continuous_msm_memory(
                 self.msm, data, self.density_bins, budget=self.max_memory_bytes
             )
+        # After the memory guard, which reads the rule's size without building its arms.
+        check_stratified_targets(
+            data,
+            incremental=bool(self.incremental),
+            msm=self.msm,
+            density_bins=self.density_bins,
+        )
         conditions: list[Refusal] = []
         estimands = self._resolve_natural_course_contract(data, conditions)
         self._resolve_arm_indexed_missing_contract(data, estimands, conditions)

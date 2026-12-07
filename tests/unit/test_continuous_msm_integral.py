@@ -385,6 +385,10 @@ def test_a_rule_too_coarse_for_q_warns_and_withholds_the_label(
         support = result[f"msm[{term}]"].support
         assert support.label == "experimental"
         assert "Doubling the continuous MSM's quadrature" in support.reason
+    record = result.extra["msm_quadrature"]
+    assert record["shift"] > record["limit"] == 0.05
+    assert set(record["doubled_rule"]) == {f"msm[{term}]" for term in TERMS}
+    assert any("quadrature" in str(w) for w in result.fit_warnings)
 
 
 def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -393,6 +397,7 @@ def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.Monkey
         result = fit(monkeypatch)
     for term in TERMS:
         assert "quadrature" not in result[f"msm[{term}]"].support.reason
+    assert result.extra["msm_quadrature"]["shift"] < 0.05
 
 
 # ------------------------------------------------------------------ memory and the dose curve

@@ -194,7 +194,7 @@ class TestEvaluate:
         data = CausalData.from_frame(
             frame, outcome="Y", treatment="A", covariates=["W1"], treatment_kind="continuous"
         )
-        with pytest.raises(DataError, match="integration grid"):
+        with pytest.raises(DataError, match="declared dose range"):
             MSMSet.evaluate(constant_design(), data)
 
     def test_continuous_quadrature_and_observed_design_are_exact(self) -> None:

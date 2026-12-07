@@ -1293,7 +1293,7 @@ class MSMSet:
         if data.is_continuous_treatment:
             if not msm.doses:
                 raise DataError(
-                    "a continuous-treatment MSM needs a declared integration grid; pass "
+                    "a continuous-treatment MSM needs a declared dose range; pass "
                     "doses= to MSM.linear(...)"
                 )
             if rule is None:
