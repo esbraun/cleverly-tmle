@@ -3611,6 +3611,11 @@ def band_support(
             row, shortfalls=tuple(item for item in row.shortfalls if item[0] != "band")
         )
         classification = replace(classification, row=unbound)
+    supports = tuple(supports)
+    if supports and classification is not None and classification.conditions:
+        # Each estimate of the fit carries the fit's conditions already, so the band's own
+        # kind reads the row alone and the combination states each condition once.
+        classification = replace(classification, conditions=())
     kind_support = support_for(classification, status, None, kind=kind)
     option_reasons: list[str] = []
     if (
