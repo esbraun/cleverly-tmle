@@ -7834,13 +7834,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 None if collaborative else collaborative_blocker,
                 # Every strategy but the derivative one refuses id= before its first learner.
                 only=(
-                    "strategy='derivative'"
-                    if collaborative
-                    and isinstance(design, PointTreatment)
-                    and design.cluster is not None
+                    None
+                    if not collaborative
+                    else "strategy='derivative'"
+                    + ("" if scale_needed is None else f", with {scale_needed}")
+                    if isinstance(design, PointTreatment) and design.cluster is not None
                     else scale_needed
-                    if collaborative
-                    else None
                 ),
             ),
             MethodAvailability(

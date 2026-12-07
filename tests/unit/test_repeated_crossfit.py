@@ -1057,10 +1057,12 @@ class TestRefusedCombinations:
     def test_the_default_skips_the_band_of_a_repeated_fit_and_says_why(self, frame: Any) -> None:
         # ``simultaneous`` unset asks for a band wherever the fit defines one; the median
         # rule defines none, so the repeated fit reports pointwise intervals (X150-F3).
-        result = fast_tmle(repeats=2, estimands=["ey"]).fit(frame, **COLUMNS).single()
+        result = (
+            fast_tmle(repeats=2, simultaneous=None, estimands=["ey"]).fit(frame, **COLUMNS).single()
+        )
         assert result.n_repeats == 2
         assert result.simultaneous is None
-        assert NO_REPEATED_BANDS in str(result.summary(detail="full"))
+        assert NO_REPEATED_BANDS in " ".join(str(result.summary(detail="full")).split())
 
     def test_post_fit_covariance_is_refused(self, repeated: Any) -> None:
         with pytest.raises(CapabilityError, match="median-combined repeats"):
