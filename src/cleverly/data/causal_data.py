@@ -245,6 +245,10 @@ class CategoricalEncoding:
     generated: tuple[str, ...]
 
 
+#: Bytes of covariate rows :meth:`RowDesign.rows` copies at a time.
+_GATHER_BYTES = 8 << 20
+
+
 class RowDesign:
     """A counterfactual design matrix that is built for the rows asked, not held whole.
 
@@ -260,13 +264,17 @@ class RowDesign:
         ``(n, k)`` treatment block, already encoded and validated.
     covariates : ndarray
         ``(n, p)`` covariates, shared with the data and never written.
-    level : float or None
-        The intermediate level of the last column, or ``None`` for no such column.
+    level : float, ndarray or None
+        The intermediate variable's last column: one level for every row, the ``(n,)``
+        observed values (the observed design of :meth:`CausalData.observed_rows`), or
+        ``None`` for no such column.
     """
 
     __slots__ = ("covariates", "level", "treatment")
 
-    def __init__(self, treatment: FloatArray, covariates: FloatArray, level: float | None):
+    def __init__(
+        self, treatment: FloatArray, covariates: FloatArray, level: float | FloatArray | None
+    ):
         self.treatment = treatment
         self.covariates = covariates
         self.level = level
@@ -310,24 +318,62 @@ class RowDesign:
             ``counterfactual_design(...)[index]`` (C order for an index; for ``None`` the
             order of the full design, which follows the covariates').
         """
-        if index is None:
-            # A broadcast block (one value for everybody) is materialized first, so the
-            # stacked design takes the memory order the full block would have given it.
-            treatment = (
-                np.array(self.treatment, order="C")
-                if self.treatment.strides[0] == 0
-                else self.treatment
-            )
-            blocks = [treatment, self.covariates]
-        else:
-            blocks = [self.treatment[index], self.covariates[index]]
-        if self.level is not None:
+        if index is not None:
+            positions = np.asarray(index)
+            if positions.dtype == bool:
+                if positions.shape != (self.shape[0],):
+                    raise IndexError(
+                        f"a boolean row index needs {self.shape[0]} entries, got {positions.shape}"
+                    )
+                positions = np.flatnonzero(positions)
+            return self._gather(positions)
+        # A broadcast block (one value for everybody) is materialized first, so the
+        # stacked design takes the memory order the full block would have given it.
+        treatment = self.treatment
+        if treatment.strides[0] == 0:
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates]
+        if isinstance(self.level, np.ndarray):
+            column = self.level if index is None else self.level[index]
+            blocks.append(column.reshape(-1, 1))
+        elif self.level is not None:
             blocks.append(np.full((blocks[0].shape[0], 1), float(self.level)))
         return np.hstack(blocks)
 
+    def _gather(self, index: IntArray) -> FloatArray:
+        """``rows(index)``, written block by block into one C-ordered array.
+
+        ``np.hstack`` of the gathered blocks would hold the gathered covariates and the
+        stacked result at once, about twice the rows' bytes; a fold's training rows are most
+        of the sample, so that transient is a design's worth per concurrent fit.  Copying
+        the covariates in row chunks bounds it.  The bytes are those of
+        ``np.hstack([treatment[index], covariates[index], level])``: the same values, its
+        dtype and its C order.
+        """
+        level = self.level
+        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
+        if isinstance(level, np.ndarray):
+            parts.append(level[:0].reshape(-1, 1))
+        elif level is not None:
+            parts.append(np.full((0, 1), float(level)))
+        dtype = np.hstack(parts).dtype
+        k = self.treatment.shape[1]
+        p = self.covariates.shape[1]
+        out = np.empty((index.shape[0], k + p + (level is not None)), dtype=dtype)
+        out[:, :k] = self.treatment[index]
+        step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
+        for start in range(0, index.shape[0], step):
+            chunk = index[start : start + step]
+            out[start : start + chunk.shape[0], k : k + p] = self.covariates[chunk]
+        if isinstance(level, np.ndarray):
+            out[:, k + p] = level[index]
+        elif level is not None:
+            out[:, k + p] = float(level)
+        return out
+
 
 def _broadcast_row_design(
-    row: FloatArray, n: int, covariates: FloatArray, level: float | None
+    row: FloatArray, n: int, covariates: FloatArray, level: float | FloatArray | None
 ) -> RowDesign:
     """Rebuild a pickled :class:`RowDesign` whose treatment block is one row for everybody."""
     return RowDesign(np.broadcast_to(row, (n, row.shape[1])), covariates, level)
@@ -1650,6 +1696,47 @@ class CausalData:
         blocks = self._counterfactual_blocks(treatment_value, intermediate_value=intermediate_value)
         level = None if intermediate_value is None else float(intermediate_value)
         return RowDesign(blocks[0], blocks[1], level)
+
+    def observed_rows(
+        self, *, include_intermediate: bool = False, missing_as: float | None = None
+    ) -> RowDesign | FloatArray:
+        """:meth:`treatment_design`, built for the rows a fit or a prediction asks for.
+
+        The same validation runs here and now.  What comes back holds the treatment block
+        and a reference to the covariates (and to the intermediate variable) rather than an
+        ``(n, width)`` copy, and :meth:`RowDesign.rows` returns exactly the rows of
+        :meth:`treatment_design`, with the same memory order.  A cross-fitted outcome
+        regression then builds each fold's training rows from the blocks, so the fit never
+        holds the whole observed design, and a worker process is sent the covariates once
+        rather than inside both the observed and the counterfactual designs.  A vector
+        treatment gets the full design itself, as :meth:`counterfactual_rows` does.
+
+        Parameters
+        ----------
+        include_intermediate : bool
+            As :meth:`treatment_design`.
+        missing_as : float or None
+            As :meth:`treatment_design`.
+
+        Returns
+        -------
+        RowDesign or ndarray
+            The design, built on demand; the full design for a vector treatment.
+        """
+        if self.treatment_kind == "vector":
+            return self.treatment_design(
+                include_intermediate=include_intermediate, missing_as=missing_as
+            )
+        codes = self.treatment
+        if missing_as is not None:
+            self.arm_label(float(missing_as))  # validates the code against the support
+            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+        level: FloatArray | None = None
+        if include_intermediate:
+            if self.intermediate is None:
+                raise DataError("no intermediate variable was supplied")
+            level = self.intermediate
+        return RowDesign(self.treatment_block(codes), self.covariates, level)
 
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.
