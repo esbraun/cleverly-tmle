@@ -2550,6 +2550,36 @@ class TestCategoricalCovariate:
         assert abs(truth - frame.loc[frame["A1"] == 1, "Y"].mean()) > 1e-3
         assert result.simulation.covariate_types == ((2, "L2", "categorical"),)
 
+    def test_an_untasked_super_learner_fits_the_categorical_model_as_a_classifier(self) -> None:
+        """The covariate slot gives its task to a ``task=None`` SuperLearner (X146-F9).
+
+        Codes {0, 1, 2} read as a regression target, so without the task the ensemble fits a
+        regressor and the draw's ``predict_proba`` fails. The tasked twin is the reference: the
+        two must agree exactly, and the user's template must keep ``task=None``.
+        """
+        from sklearn.linear_model import LogisticRegression
+
+        frame = panel_cat(600, seed=12)
+        library = [("logistic", LogisticRegression(max_iter=500))]
+        untasked = cleverly.SuperLearner(library=library, n_folds=2, random_state=0)
+        tasked = cleverly.SuperLearner(
+            library=library, n_folds=2, random_state=0, task="classification"
+        )
+        fits = [
+            fit_with(
+                frame,
+                {"always": 1},
+                ROLES_CAT,
+                covariate_types={"L2": "categorical"},
+                covariate_learner=learner,
+                n_draws=5,
+            )
+            for learner in (untasked, tasked)
+        ]
+        name = "ey_regimen[always]"
+        assert fits[0].psi(name) == fits[1].psi(name)
+        assert untasked.task is None
+
 
 # ------------------------------------------------------------------------------------ the surface
 

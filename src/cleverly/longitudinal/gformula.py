@@ -89,6 +89,7 @@ from ..learners._fitting import (
 )
 from ..learners._keeping import file_fit, in_sample, inside_learner, kept_as
 from ..learners.glm import GLM
+from ..learners.super_learner import SuperLearner
 from ..utils.bounds import OutcomeScaler
 from .baselines import _solve
 from .data import LongitudinalData
@@ -1023,6 +1024,11 @@ def _fitted_response(
             )
         family = "binomial" if len(present) == 2 else "multinomial"
         learner = _instance(template, family)
+        if isinstance(learner, SuperLearner) and learner.task is None:
+            # The response is a class code; infer_task reads only a 0/1 target as
+            # classification, so codes {1, 2} would fit a regression ensemble with no
+            # predict_proba. _instance cloned the template, so the user's is untouched.
+            learner.set_params(task="classification")
         if isinstance(learner, GLM):
             with inside_learner():
                 learner.fit(xs, labels, ws)
