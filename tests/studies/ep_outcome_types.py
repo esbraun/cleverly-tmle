@@ -875,6 +875,7 @@ REPORTED_GROWTH_CELLS = frozenset(
 # ---------------------------------------------------------------- the study record
 
 PRIMARY_GROUP = "continuous_obs_4k"
+PRIMARY_SCENARIO = PRIMARY_GROUP
 PRIMARY_REPLICATES = 2_400
 PRIMARY_N = FIXED_N
 SCENARIOS = {PRIMARY_GROUP: tuple(f"cate_projection[{term}]" for term in projection.TERMS)}

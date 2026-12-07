@@ -54,6 +54,9 @@ __all__ = [
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
     "generate_property_rows",
+    "generate_shard_rows",
+    "shard_checkpoints",
+    "shard_payloads",
     "summarize_properties",
 ]
 
@@ -187,10 +190,30 @@ def payloads(budget: int | None = None) -> list[tuple[str, int]]:
     ]
 
 
-def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
-    """Fit every property replication; ``budget`` caps each group for a pre-run check."""
-    outcomes = fit_properties(
-        payloads(budget),
+def shard_payloads(shard: tuple[int, int], budget: int | None = None) -> list[tuple[str, int]]:
+    """Shard ``(index, total)`` of the run: the ``index``-th contiguous replicate block of every
+    group, so each shard carries its share of every group's cost.
+
+    Raises
+    ------
+    ValueError
+        When ``shard`` is not one of ``1/k`` to ``k/k``.
+    """
+    index, total = shard
+    if not 1 <= index <= total:
+        raise ValueError(f"shard {index}/{total} is not one of 1/{total} to {total}/{total}")
+    out = []
+    for label, replicate in payloads(budget):
+        group = study.GROUP_BY_LABEL[label]
+        count = group.replicates if budget is None else min(budget, group.replicates)
+        if replicate * total // count == index - 1:
+            out.append((label, replicate))
+    return out
+
+
+def _fit(keys: list[tuple[str, int]], n_jobs: int) -> list[Any]:
+    return fit_properties(
+        keys,
         splat_drawn(_replicate),
         draw=splat_draw(_draw),
         cells_of=_cells_of,
@@ -199,6 +222,27 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
         n_jobs=n_jobs,
         seed_of=lambda key: stream_seed(STUDY, STREAM, key[0], key[1]),
     )
+
+
+def generate_shard_rows(
+    shard: tuple[int, int], *, n_jobs: int = STUDY_JOBS, budget: int | None = None
+) -> pd.DataFrame:
+    """Fit one shard's property replications (:func:`shard_payloads`), for a split run."""
+    outcomes = _fit(shard_payloads(shard, budget), n_jobs)
+    return pd.DataFrame([row for records in outcomes for row in records])
+
+
+def shard_checkpoints(
+    shard: tuple[int, int] | None, budget: int | None = None
+) -> list[tuple[str, str, int]]:
+    """The ``(label, cell, replicate)`` of every property checkpoint of one shard, or the run."""
+    keys = payloads(budget) if shard is None else shard_payloads(shard, budget)
+    return [("properties", f"group/{label}", replicate) for label, replicate in keys]
+
+
+def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
+    """Fit every property replication; ``budget`` caps each group for a pre-run check."""
+    outcomes = _fit(payloads(budget), n_jobs)
     rows = pd.DataFrame([row for records in outcomes for row in records])
     if budget is not None:
         rows["requested_replicates"] = rows["requested_replicates"].clip(upper=budget)

@@ -1,7 +1,9 @@
 """Regenerate the ep-outcome-types evidence (X159) under the declared run form.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
-optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+optionally ``--jobs`` and ``--fresh``, and nothing else.  It may be split across machines with
+``--shard i/k`` (each shard the ``i``-th contiguous replicate block of every group; the last
+also fits the primary) and joined with ``--merge`` (:mod:`tests.canonical.sharded_run`).
 The study registers no comparator, so the run starts no container.  Laws, learners, schedule,
 margins, controls and replicate counts are those of :mod:`tests.studies.ep_outcome_types`,
 fixed before the run from the committed pilot.
@@ -50,10 +52,13 @@ controls included, is green.
 * No replicate count, law, learner, margin or seed moves after a verdict is seen.
 """
 
+import sys
 from pathlib import Path
 
-from tests.canonical.declared_run import run
+from tests.canonical.sharded_run import ShardedRun
 from tests.studies import ep_outcome_types, ep_outcome_types_properties
 
+RUN = ShardedRun(ep_outcome_types, ep_outcome_types_properties, Path(__file__).resolve().parent)
+
 if __name__ == "__main__":
-    run(ep_outcome_types, ep_outcome_types_properties, here=Path(__file__).resolve().parent)
+    RUN.main(sys.argv[1:])
