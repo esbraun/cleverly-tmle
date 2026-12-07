@@ -249,10 +249,9 @@ sensitivity model
 bounds](../technical-reference/validation-methods.md#marginal-sensitivity-model-bounds) gives the
 fits it covers, its conditions and each refusal.
 
-On a continuous outcome the bounds fit a quantile regression for each arm and each `gamma`, and the
-default one solves an exact linear program that slows sharply with the number of rows: about 25
-minutes for one `gamma` at 30,000 rows and 100 covariates. With large data, pass a faster
-`quantile_learner=`, for example
+On a continuous outcome the bounds fit a quantile regression for each arm and each `gamma`, so on
+large data they take many times as long as the fit. To control that cost, pass a
+`quantile_learner=` that suits your data, for example
 `lambda tau: HistGradientBoostingRegressor(loss="quantile", quantile=tau)`. A yes/no outcome needs
 no quantile regression.
 

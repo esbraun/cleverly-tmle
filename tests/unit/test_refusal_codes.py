@@ -480,9 +480,6 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "an internal invariant, not a request: a fitted replay model has a jump at every "
     "observed time (check_models), so this raises only for a hand-built step model; the "
     "surface records it as each moved cell's failure",
-    ("src/cleverly/sensitivity/marginal.py", "this fit leaves a choice"): "a missing "
-    "argument: the fit reports two or more parameters the bounds take, so the call must name "
-    "one; the sensitivity facade defers the same case and asks for estimand=",
     ("src/cleverly/validation/refute.py", "support only failure_policy='fail'"): "a "
     "malformed argument: the field's declared type admits 'fail' alone",
     ("src/cleverly/validation/refute.py", "has no empirical draw records"): _INTERNAL,

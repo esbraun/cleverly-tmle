@@ -29,6 +29,7 @@ from cleverly.sensitivity import (
     marginal_sensitivity_bounds,
     missingness_tilt,
 )
+from cleverly.sensitivity.evalue import _evalue_of_ratio
 from cleverly.utils.grids import real_grid
 from tests.unit._capability_sweep_support import fit_mediation_natural
 
@@ -63,12 +64,26 @@ class TestAGridArgument:
     def test_a_sequence_keeps_its_order(self) -> None:
         assert real_grid([1.5, np.int64(1)], "gamma") == (1.5, 1.0)
 
-    @pytest.mark.parametrize("value", ["12", "1.5", b"12"])
+    @pytest.mark.parametrize("value", ["12", "1.5", b"12", np.array("1")])
     def test_a_string_is_refused_by_name(self, value: Any) -> None:
         with pytest.raises(TypeError, match="gamma must be a number"):
             real_grid(value, "gamma")
 
-    @pytest.mark.parametrize("value", [[np.nan], [1.0, np.inf], ["1"], [True], []])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            [np.nan],
+            [1.0, np.inf],
+            ["1"],
+            [True],
+            True,
+            np.True_,
+            np.array(True),
+            [np.array("3")],
+            np.array(2 + 0j),
+            [],
+        ],
+    )
     def test_a_bad_value_is_refused_by_name(self, value: Any) -> None:
         with pytest.raises(ValueError, match="gamma"):
             real_grid(value, "gamma")
@@ -180,3 +195,11 @@ class TestTheEValueOfAnEdgeRatio:
         assert evalue_from_rr(1.0) == 1.0
         assert evalue_from_rr(2.0) == pytest.approx(2.0 + np.sqrt(2.0))
         assert evalue_from_rr(0.5) == pytest.approx(evalue_from_rr(2.0))
+
+    def test_the_estimate_path_agrees_at_the_edges(self) -> None:
+        """The E-value of a fit's own ratio reads the same edges, and reports ``nan``
+        rather than raising for a ratio it could not form."""
+        assert _evalue_of_ratio(0.0) == np.inf
+        assert _evalue_of_ratio(np.inf) == np.inf
+        assert np.isnan(_evalue_of_ratio(np.nan))
+        assert _evalue_of_ratio(2.0) == evalue_from_rr(2.0)

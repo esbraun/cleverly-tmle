@@ -199,6 +199,13 @@ def evalue_from_rr(risk_ratio: float) -> float:
     A ratio of 0 or infinity has an infinite E-value: no confounder of finite strength
     explains it away.  A negative ratio or ``nan`` is not a risk ratio and raises.
 
+    Raises
+    ------
+    ValueError
+        For a negative ratio or ``nan``.
+
+    Examples
+    --------
     >>> round(evalue_from_rr(2.0), 4)
     3.4142
     >>> evalue_from_rr(1.0)

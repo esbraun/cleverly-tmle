@@ -6562,8 +6562,7 @@ def _marginal_row(result: Any, family: str) -> AssessmentCapability:
         refusal = marginal_estimand_refusal(result)
     # A binary outcome's quantile and tail are closed forms of the outcome regression. A
     # continuous one fits a quantile and a tail regression per fold half, side, arm and
-    # Gamma, and the default exact linear-programming quantile regression grows faster than
-    # n: hours at 100,000 rows and 100 features (X176-F2, until X143 replaces it).
+    # Gamma, each a selection over the default candidates: many times the fit at large n.
     data = getattr(result, "data", None)
     continuous = refusal is None and getattr(data, "family", "binomial") != "binomial"
     return _capability(

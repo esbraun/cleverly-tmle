@@ -54,7 +54,14 @@ def real_grid(value: Any, name: str, *, finite: bool = True) -> tuple[float, ...
         raise TypeError(
             f"{name} must be a number or a sequence of numbers; got the string {value!r}"
         )
-    if isinstance(value, numbers.Real) or (isinstance(value, np.ndarray) and value.ndim == 0):
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
+    if isinstance(value, (str, bytes)):
+        raise TypeError(
+            f"{name} must be a number or a sequence of numbers; got the string {value!r}"
+        )
+    if isinstance(value, (numbers.Number, np.generic)):
+        # A scalar is a grid of one; the loop below refuses one that is not real.
         items: tuple[Any, ...] = (value,)
     else:
         try:
@@ -67,9 +74,9 @@ def real_grid(value: Any, name: str, *, finite: bool = True) -> tuple[float, ...
         raise ValueError(f"{name} needs at least one value")
     out = []
     for item in items:
-        if isinstance(item, (str, bytes, bool, np.bool_)) or not (
-            isinstance(item, numbers.Real) or (isinstance(item, np.ndarray) and item.ndim == 0)
-        ):
+        if isinstance(item, np.ndarray) and item.ndim == 0:
+            item = item.item()
+        if isinstance(item, (str, bytes, bool, np.bool_)) or not isinstance(item, numbers.Real):
             raise ValueError(f"every {name} must be a real number; got {item!r}")
         number = float(item)
         if finite and not np.isfinite(number):

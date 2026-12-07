@@ -3389,13 +3389,12 @@ regression by out-of-fold pinball loss. The default tail learner selects a linea
 a shallow booster by out-of-fold squared loss. `quantile_learner=` and `pseudo_outcome_learner=`
 replace them. A fit with fewer than three folds gets its own five-fold split for these regressions.
 
-**Cost.** A binary outcome fits no regression of its own. On a continuous outcome the linear
-candidate of the default quantile learner is `QuantileRegressor(solver="highs")`, an exact linear
-program whose time grows as about $n^{1.7}$ to $n^{2.1}$. With 100 covariates (355 encoded columns),
-one non-unit $\Gamma$ took 231 s at 10,000 rows and 1,487 s at 30,000 rows on one thread, and the
-default grid extrapolates to 6 to 13 hours at 100,000 rows (audit finding X176-F2, which X143
-fixes). The capability row reads cost `expensive` on a continuous outcome. At large $n$, pass
-`quantile_learner=` a learner that scales, such as a gradient-boosted quantile regression.
+**Cost.** A binary outcome fits no regression of its own: its quantile and tail are closed forms
+of the outcome regression. A continuous outcome fits a quantile and a tail regression for each fold
+half, side, arm and non-unit $\Gamma$, each a selection over the default candidates, so the bounds
+cost many times the fit at large $n$. The capability row reads cost `expensive` on a continuous
+outcome. `quantile_learner=` and `pseudo_outcome_learner=` replace the default learners with ones
+whose cost suits the data.
 
 | property | condition |
 | --- | --- |
