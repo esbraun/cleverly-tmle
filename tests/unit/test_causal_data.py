@@ -461,6 +461,44 @@ class TestWeightsAndClusters:
         assert data.n_clusters == data.n
 
 
+class TestTextInNumericRoles:
+    """A role read as a number refuses text and categories before the cast (X151-F7).
+
+    Each case's values all parse as numbers, so without the check the fit reads them as
+    numbers silently: that is the mutation the parsable cases catch.
+    """
+
+    @pytest.mark.parametrize("backend", ["pandas", "polars"])
+    @pytest.mark.parametrize("role", ["weights", "outcome", "delta"])
+    def test_a_parsable_text_column_is_refused_by_name(self, role: str, backend: str) -> None:
+        frame = _frame().assign(w="1", d="1")
+        column = {"weights": "w", "outcome": "Y", "delta": "d"}[role]
+        if role == "outcome":
+            frame["Y"] = (frame["Y"] > 0).astype(int).astype(str)
+        native: object = pl.from_pandas(frame) if backend == "polars" else frame
+        options = {"weights": {"weights": "w"}, "outcome": {}, "delta": {"delta": "d"}}[role]
+        with pytest.raises(DataError, match=rf"column '{column}' is read as numbers"):
+            CausalData.from_frame(
+                native, outcome="Y", treatment="A", covariates=["W1", "W2"], **options
+            )
+
+    def test_a_thousands_separator_is_named_not_a_backend_error(self) -> None:
+        frame = _frame().assign(w=lambda f: np.where(f["W1"] > 0, "1,200", "800"))
+        with pytest.raises(DataError, match=r"column 'w'.*thousands separators"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+
+    def test_a_category_weight_is_refused(self) -> None:
+        frame = _frame().assign(w=pd.Categorical(["1", "2"] * 100))
+        with pytest.raises(DataError, match="stored as Categorical"):
+            CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+
+    def test_an_object_column_of_numbers_is_still_read(self) -> None:
+        """The check reads the values of an ``object`` column, not its dtype alone."""
+        frame = _frame().assign(w=pd.Series([0.5, 1.5] * 100, dtype=object))
+        data = CausalData.from_frame(frame, outcome="Y", treatment="A", weights="w")
+        assert data.is_weighted
+
+
 class TestReshaping:
     def test_subset_renormalises_weights_and_recodes_clusters(self) -> None:
         frame = _frame(n=100)

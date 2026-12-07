@@ -669,7 +669,10 @@ der Laan (2011), Section 3.2.1, for a general $V$ (`fit_two_phase`).
 1. $\pi_n$ is declared or fitted out of fold on the rows not certain, with the columns of $V$
    that are constant there dropped (in a case-cohort study, $Y$), and bounded to
    $[\ell, 1 - 10^{-6}]$ on those rows. The lower bound $\ell$ is `sampling_bounds`, by default
-   $5/(\sqrt n \log n)$ at the cohort $n$.
+   $5/(\sqrt n \log n)$ at the cohort $n$. A declared $\pi$ is bounded the same way, unlike a
+   declared treatment mechanism, whose bounds are refused when they would move it. The fit then
+   raises a `PositivityWarning` that names the column and the rows moved; a `sampling_bounds`
+   below the smallest declared $\pi$ keeps the declaration.
 2. The first pass is the point TMLE at weights $C/\pi_n$. A column-pivoted QR at relative
    tolerance $10^{-10}$ selects a basis of its full-data curves $D^F_n = \mathrm{IC}/\tilde w$ on
    phase two, the arm curves of every contrast included, and `phase_one_learner` regresses each
@@ -698,7 +701,8 @@ equations within 200 steps raises `DataError`, and the message counts the rows a
 bound. A fitted $\pi_n$ that reaches the upper bound on a row not declared certain refuses.
 
 `result.extra["two_phase"]` records the cohort and phase-two counts, the sampling route, the
-bounds and the share at the lower bound, the tilt's steps and scores, the basis, the
+bounds and the share at the lower bound, the count of declared probabilities the bounds moved
+(`declared_moved`), the tilt's steps and scores, the basis, the
 out-of-fold $R^2$ of each $G_{n,j}$, and the first pass's estimates.
 Under `keep_learners=True` the fit keeps every learner of both passes, the sampling model and
 each $G_{n,j}$ in its one draw on the cohort folds; the first pass's nuisances carry scope
@@ -763,7 +767,8 @@ experimental.
 | request | code | reason |
 | --- | --- | --- |
 | an estimator other than the point `TMLE` | `implementation_gap` | the corrections need the full-data curve as the design weight times the curve at the tilted law, tested for the point TMLE only |
-| `id=` beside either design | `implementation_gap` | sampling inside clusters makes the cluster the sampling unit, with $C$ constant within it |
+| `id=` beside a two-phase design | `implementation_gap` | sampling inside clusters makes the cluster the sampling unit, with $C$ constant within it |
+| `id=` beside a case-control design | `implementation_gap` | the design weights $q_0/n_1$ and $(1-q_0)/n_0$ would apply to whole clusters; drop `id=`, or declare matched sets, whose variance is already the cluster variance over the sets |
 | `cv_evaluation=True`, `repeats` above 1, a learned rule, `msm=`, `incremental=`, effect modification, a conditional form, `strata=`, `intermediate=` or a natural-course target | `implementation_gap` | the option's curve is not the normalised weight times a curve at the tilted law |
 | `n_bootstrap` above 0, and the bootstrap refutations | `implementation_gap` | a replicate must redraw cohort units and refit both passes, or resample within the outcome strata or the sets |
 | `interventions=` or a regime | `implementation_gap` | no identity test covers a regime curve under these designs |
@@ -772,7 +777,8 @@ experimental.
 | `delta=`, `treatment_delta=` or a missing outcome | `invalid_declaration` | the design already declares what is unrecorded |
 | `mechanism_law="sample"` | `invalid_declaration` | the population effect needs the declared chances under the target law |
 | a nuisance learner without `sample_weight` | `invalid_declaration` | the design reaches the learners only through their weights |
-| a fitted $\pi_n$ at the upper bound on a row not certain, or a declared $\pi$ below 1 on a certain row | `invalid_declaration` | declare the certainty stratum, or correct the column |
+| a classifier as `phase_one_learner` | `invalid_declaration` | the phase-one regression's target is a signed full-data curve, so it needs a regressor |
+| a fitted $\pi_n$ at the upper bound on a row not certain, a declared $\pi$ of 1 on a row not certain (its own text, which names `certain=`), or a declared $\pi$ below 1 on a certain row | `invalid_declaration` | declare the certainty stratum, or correct the column |
 | `weights=` beside a case-control sample | `invalid_declaration` | a tilt of the population needs the prevalence under the tilt |
 | a non-binary outcome, or a prevalence outside $(0, 1)$, or none in design I | `invalid_declaration` | the case-control sample does not identify the prevalence (van der Laan 2008, pp. 4-5) |
 | design II without $q_0(1 \mid m)$ for a level, or with `prevalence_se` above 0 | `invalid_declaration` | the normalisation removes $q_0$, and no read source covers uncertainty in $q_0(1 \mid m)$ |

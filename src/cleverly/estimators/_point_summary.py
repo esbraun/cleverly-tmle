@@ -787,12 +787,16 @@ def _fit_notes(
             )
         )
     if config.cross_fit and config.crossfit.n_folds != config.n_folds:
+        # Replicate strata deal whole PSUs within strata, so the smallest stratum caps the
+        # folds (X151-F9).
+        replicates = getattr(result.data, "replicates", None)
+        within_strata = replicates is not None and replicates.strata is not None
         notes.append(
             note(
                 "folds_reduced",
-                vocabulary.NOTE_TEXTS["folds_reduced"].format(
-                    declared=config.crossfit.n_folds, used=config.n_folds
-                ),
+                vocabulary.NOTE_TEXTS[
+                    "folds_reduced_strata" if within_strata else "folds_reduced"
+                ].format(declared=config.crossfit.n_folds, used=config.n_folds),
             )
         )
     notes.extend(_score_notes(result))

@@ -10,7 +10,11 @@ treatment decided once; the designs at the end of the page have their own guides
 `CausalStudy` accepts pandas, polars, Arrow-backed pandas, and `pyarrow.Table` inputs through
 narwhals. Table-returning output comes back in the backend the study was built from, so
 `result.to_frame()` on a `pyarrow.Table` study returns a `pyarrow.Table`. Column-role and dtype
-validation happens before nuisance fitting.
+validation happens before nuisance fitting. A role read as a number, such as the outcome,
+`weights=`, `delta=` or `sampling_probability=`, needs a numeric or boolean column. A column stored
+as text, or as a pandas or polars categorical, is refused with its name, even when every value or
+category is a number, so convert it first: `pandas.to_numeric` after removing thousands
+separators, or `astype(float)` on a categorical of numbers.
 
 The input must have one row per independent observational unit unless `cluster=` declares the unit
 at which inference is independent. A cross-fitted fit needs each treatment arm in at least two of
@@ -469,6 +473,15 @@ and pass it as `certain=`. The fit estimates the selection chance with `sampling
 the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
 learners ([settings](settings.md)). Each defaults to the default library.
 
+`phase_one_learner=` predicts a signed contribution, so it must be a regression learner, and a
+classifier is refused before any fit
+([refusals](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+A declared chance of 1 is a unit sampled with certainty, so its row must be in `certain=`. The fit
+raises a declared chance below its lower bound to that bound, as it does a fitted one, and warns
+with the column and the number of rows it moved. The bound is `sampling_bounds=`
+([settings](settings.md)), by default 5/(√n log n), about 0.015 at n = 2,000. Pass a smaller value
+to keep every declared chance as declared.
+
 The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
 is selected on its own, given those columns. A phase two drawn as a fixed number of units without
 replacement is not covered by the interval.
@@ -594,8 +607,9 @@ defined.
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
 the survey weight, that let you compute a standard error without seeing the full sampling design.
 Pass them with `replicates=`. The survey weight column still sets the population the answer
-describes, so the estimate does not change. Only its standard error, interval and p-value come
-from the replicate columns.
+describes, so an in-sample estimate does not change. Only its standard error, interval and p-value
+come from the replicate columns. A cross-fitted fit with `strata=` splits the rows differently, as
+the `strata=` item below says, so its estimate comes from that split.
 
 ```python
 import numpy as np
@@ -635,8 +649,10 @@ study = CausalStudy(
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
-  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
-  documentation, and caps the count the package makes.
+  splits the rows into folds. The fold count is then at most the smallest stratum's count of
+  PSUs with positive weight, 2 for BRR, whatever `n_folds` asks for, and the summary says so when
+  it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
+  caps the count the package makes.
 
 Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
