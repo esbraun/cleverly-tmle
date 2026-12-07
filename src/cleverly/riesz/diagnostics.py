@@ -10,12 +10,15 @@ propensity: the tails are read off the representer itself.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray
+from .._warnings import warn as _warn
+from ..exceptions import PositivityWarning
 from .dictionary import DictionaryKind
 from .direct import DirectRepresenter
 
@@ -32,6 +35,7 @@ __all__ = [
     "held_out_balance",
     "held_out_loss",
     "tails",
+    "warn_extreme_tails",
 ]
 
 #: A representer is flagged extreme when the Kish effective share of its cell rows (the
@@ -107,6 +111,50 @@ def tails(omega: FloatArray, rows: BoolArray, weights: FloatArray) -> Tails:
         ess_share=ess,
         leverage=leverage,
         extreme=ess < TAIL_ESS_SHARE or leverage > TAIL_LEVERAGE,
+    )
+
+
+def warn_extreme_tails(records: Iterable[Any], *, stacklevel: int = 2) -> None:
+    """Warn once when a direct representer's tails meet the extreme-weight flag (X155-F6).
+
+    A direct fit fits no treatment model, so the shipped propensity truncation, which warns
+    with :class:`~cleverly.exceptions.PositivityWarning`, never runs. The learned
+    representer's :class:`Tails` flag is the direct fit's overlap check (study
+    ``riesz-weak-overlap``); this warning brings it to the reader as the shipped warning
+    does. It names each flagged stage with its largest weight, Kish share and leverage.
+
+    Parameters
+    ----------
+    records : iterable of RieszStageFit
+        A fit's stage records. Only direct records with diagnostics are read.
+    stacklevel : int, default 2
+        Passed to the warning.
+    """
+    flagged = [
+        record
+        for record in records
+        if record.representer == "direct"
+        and record.diagnostics is not None
+        and record.diagnostics.tails.extreme
+    ]
+    if not flagged:
+        return
+    parts = []
+    for record in flagged:
+        tail = record.diagnostics.tails
+        parts.append(
+            f"member {record.member!r} at stage {record.stage} (largest |weight| "
+            f"{tail.max_abs:.3g}, Kish share {tail.ess_share:.2f}, leverage {tail.leverage:.2f})"
+        )
+    _warn(
+        "the learned weights of the direct representer have extreme tails, the sign of "
+        f"weak overlap between the compared groups: {'; '.join(parts)}. The estimate leans "
+        f"on few rows (flag: Kish share below {TAIL_ESS_SHARE:g} or one row above "
+        f"{TAIL_LEVERAGE:g} of the squared weight). Read "
+        "result.diagnostics.nuisance_models().representer_frame(), and check the overlap "
+        "of the groups with method='tmle' and plotting.overlap.",
+        PositivityWarning,
+        stacklevel=stacklevel,
     )
 
 

@@ -84,7 +84,13 @@ from ..longitudinal.sequential import (
 )
 from ..utils.bounds import OutcomeScaler
 from ._refusals import R_L1, dictionary_size_refusal
-from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
+from .diagnostics import (
+    StageDiagnostics,
+    clipping,
+    direct_diagnostics,
+    tails,
+    warn_extreme_tails,
+)
 from .dictionary import StageDictionary, fit_dictionary, history_kinds
 from .direct import (
     DirectRepresenter,
@@ -681,6 +687,7 @@ def fit_regimen_riesz(
             )
         )
         carried = np.where(node.at_risk, step.value, _FILLER)
+    warn_extreme_tails(records)
     steps.reverse()
     fit = _finish_regimen_fit(
         data,

@@ -444,6 +444,29 @@ def test_the_direct_products_are_formed_innermost_first() -> None:
         )
 
 
+def test_a_direct_regimen_fit_warns_on_extreme_tails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A regimen node whose learned weights meet the tails flag warns (X155-F6).
+
+    The panel's weights are moderate, so the fit is quiet; with the Kish-share threshold
+    raised to 1 every node is flagged, and the fit warns once per regimen with its nodes.
+    """
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.riesz import diagnostics
+
+    def fit() -> list[str]:
+        settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _panel_study(600, 4).identify(CONTRAST).estimate("riesz_tmle", **settings)
+        return [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+
+    assert fit() == []
+    monkeypatch.setattr(diagnostics, "TAIL_ESS_SHARE", 1.01)
+    messages = fit()
+    assert len(messages) == 2
+    assert all("member 'always'" in m or "member 'never'" in m for m in messages)
+
+
 def test_a_direct_longitudinal_fit_reads_its_row() -> None:
     """The censored two-node panel on the default dictionary and tuning is row ``RZ05``.
 

@@ -49,7 +49,13 @@ from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refu
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler, g_bounds_for
 from ._refusals import direct_conditions, strategy_pending_refusal
-from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
+from .diagnostics import (
+    StageDiagnostics,
+    clipping,
+    direct_diagnostics,
+    tails,
+    warn_extreme_tails,
+)
 from .dictionary import dictionary_kind, history_kinds
 from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
 from .min_distance import APPENDIX_GRID, GRID
@@ -541,11 +547,12 @@ class RieszTMLE(TMLE):
 
     def _fit_single(self, data: CausalData, **kwargs: Any) -> TMLEResult:
         result = super()._fit_single(data, **kwargs)
+        stacks = [
+            self._stage_fits(result.data, result, index) for index in range(len(result.repeats))
+        ]
+        warn_extreme_tails(record for stack in stacks for record in stack)
         return RieszResult.from_fit(
-            result,
-            [self._stage_fits(result.data, result, index) for index in range(len(result.repeats))],
-            strategy=self.representer.kind,
-            submodel=self.submodel,
+            result, stacks, strategy=self.representer.kind, submodel=self.submodel
         )
 
     def _stage_fits(
