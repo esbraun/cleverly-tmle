@@ -60,6 +60,9 @@ study = CausalStudy(
   [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
   of each patient as the cluster.
 
+  Every row needs a cluster identifier: a missing one is refused rather than read as a cluster
+  of its own.
+
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. Below the fit's floor the interval carries the `experimental` label, and below 3
@@ -238,6 +241,10 @@ assigned. If it holds, the estimate stays on target when either model is right; 
 a right outcome model keeps it on target. The interval needs the assumption and both models to be
 reasonably accurate. To leave out a column that predicts who is treated and has no other path to
 the outcome, drop it from `adjustment` instead, which removes it from both models.
+
+An adjustment column that exactly copies an earlier one is dropped with a warning, because it adds
+no information. If `treatment_adjustment` names the copy, the treatment model reads the column it
+copies. A column dropped because it is constant is read by neither model.
 
 ```python
 restricted = CausalStudy(

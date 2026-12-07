@@ -67,6 +67,8 @@ from .engine import PropensitySelection
 from .longitudinal_result import FEW_FOLLOWERS, PAST_CAP_SHARE, build_result
 
 _LOG = logging.getLogger(__name__)
+#: The exit code the nuisance fits give a segment cut at the last target time: no event.
+_NO_EXIT: Final = -2
 
 __all__ = ["ContinuousLongitudinalRecord", "ContinuousLongitudinalTMLE"]
 
@@ -575,11 +577,13 @@ class ContinuousLongitudinalTMLE:
         Folds of each library's cross-validation, drawn per unit.
     hazard_library : sequence or None
         Learners for every cause's hazard; ``None`` takes three Cox models.  Each fits on the
-        segment rows with ``entry=``.
+        segment rows with ``entry=``, cut at the last target time: a segment that runs past it
+        ends there with no event, for every hazard.
     visit_library : sequence or None
         Learners for the visit intensity; ``None`` takes the same three.
     censoring_library : sequence or None
-        Learners for the censoring hazard; ``None`` takes the same three.
+        Learners for the censoring hazard; ``None`` takes the same three.  The fit stops
+        short of the last target time: a censoring at it is no event of the fit.
     treatment_learner : classifier or None
         The treatment model at baseline and the decision visits; ``None`` selects among a
         main-terms and three L1 logistic models by cross-validated log loss, each on the
@@ -1346,6 +1350,14 @@ class _Fit:
         seg = nuisance.segments(data, cap, last)
         X = nuisance.design(data, self.coded, seg.visit)
         delta = nuisance.shift(data)
+        # Follow-up after the last target time is not read, so every nuisance is fitted on the
+        # window up to it: a segment that runs past it ends there with no event. Read through,
+        # an administrative end after it would enter the censoring fit as a mass of censorings
+        # at one time and bend a proportional hazards fit on the window.
+        beyond = seg.stop > last
+        stop = np.where(beyond, last, seg.stop)
+        exit_code = np.where(beyond, _NO_EXIT, seg.exit)
+        censored = (exit_code == 0) & (stop < last)
         seed = self.seed
         hazard_library = tuple(seed_unset(m, seed) for m in est.hazard_library)
         visit_library = tuple(seed_unset(m, seed) for m in est.visit_library)
@@ -1375,8 +1387,8 @@ class _Fit:
                 selection = nuisance.fit_hazard(
                     hazard_library,
                     X[train],
-                    seg.stop[train],
-                    (seg.exit[train] == code).astype(float),
+                    stop[train],
+                    (exit_code[train] == code).astype(float),
                     seg.entry[train],
                     inner_rows[train],
                     None if row_weight is None else row_weight[train],
@@ -1387,12 +1399,12 @@ class _Fit:
             hazards.append(fold_hazards)
             if has_visit:
                 rows = train & visit_rows
-                stop_v = np.where(seg.exit > 0, seg.stop - delta, seg.stop)
+                stop_v = np.where(exit_code > 0, stop - delta, stop)
                 selection = nuisance.fit_hazard(
                     visit_library,
                     X[rows],
                     stop_v[rows],
-                    (seg.exit[rows] == -1).astype(float),
+                    (exit_code[rows] == -1).astype(float),
                     seg.entry[rows],
                     inner_rows[rows],
                     None if row_weight is None else row_weight[rows],
@@ -1402,12 +1414,12 @@ class _Fit:
                     records["visit"] = selection
             else:
                 visits.append(None)
-            stop_c = np.where(seg.exit != 0, seg.stop - delta, seg.stop)
+            stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
             selection = nuisance.fit_hazard(
                 censoring_library,
                 X[train],
                 stop_c[train],
-                (seg.exit[train] == 0).astype(float),
+                censored[train].astype(float),
                 seg.entry[train] - delta,
                 inner_rows[train],
                 None if row_weight is None else row_weight[train],

@@ -365,7 +365,11 @@ class ContinuousSurvivalRecord:
         observed time, at the arm it received, :math:`\\hat S_c(\\tau_i \\mid A_i, L_i) =
         \\prod_{u \\le \\tau_i}\\{1 - d\\hat\\Lambda_c(u \\mid A_i, L_i)\\}`, the companion of
         :attr:`retention_at_time`. A row followed past :math:`u_M` holds
-        :math:`\\hat S_c(u_M)`.
+        :math:`\\hat S_c(u_M)`. The censoring hazard is fitted on follow-up strictly before the
+        last target time or restricted horizon, so a learner whose cumulative hazard steps only
+        at its fit's censoring times (:class:`~cleverly.survival.CoxHazard`,
+        :class:`~cleverly.survival.StratifiedNelsonAalen`) has
+        no jump there.
     risk_at_targets : ndarray
         ``(J, n, n_target_times)`` each row's estimated risk of each cause by each target
         time at the arm it received, :math:`\\hat F_j(t_k \\mid A_i, L_i) = \\sum_{u \\le
@@ -516,9 +520,14 @@ class ContinuousSurvivalTMLE:
     learner_folds : int
         Folds of the cross-validation that selects each nuisance model.
     hazard_library : sequence or None
-        Hazard learners for every cause.  ``None`` takes three unstratified Cox models.
+        Hazard learners for every cause.  ``None`` takes three unstratified Cox models.  Each
+        fits on follow-up up to the last target time or restricted horizon, the window the
+        targets read: a row followed past it ends there with no event.
     censoring_library : sequence or None
-        Hazard learners for the censoring hazard.  ``None`` takes the same three.
+        Hazard learners for the censoring hazard.  ``None`` takes the same three.  Each fits
+        on follow-up strictly before the last target time or restricted horizon, since the
+        targets read the retention just before each time: a censoring at it, such as an
+        administrative end of follow-up there, is no event of the fit.
     treatment_learner : classifier or None
         The treatment model.  ``None`` selects between a main-terms logistic model and an L1
         logistic model by cross-validated log loss.  A user learner needs ``cross_fit=True``.
@@ -1565,7 +1574,17 @@ class ContinuousSurvivalTMLE:
         shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
         gap = np.diff(np.unique(T))
         shift = 0.5 * float(gap.min()) if gap.size else 0.5
-        censor_time = np.where(D > 0, T - shift, T)
+        # Every hazard is fitted on the window the targets read, up to the last target time
+        # or restricted horizon: follow-up after it enters no fit.  A row followed past it ends
+        # there with no event, and a censoring at it is not one the targets read (they divide
+        # by the retention just before each time), so the censoring fit stops short of it.
+        # Read through, an administrative end of follow-up would enter the censoring fit as a
+        # mass of censorings at one time and bend a proportional hazards fit on the window.
+        last = max((*self.horizons, *self.restricted_horizons))
+        beyond = last < T
+        fit_time = np.minimum(T, last)
+        censor_time = np.where(beyond, last, np.where(D > 0, T - shift, T))
+        censored = (D == 0) & (last > T)
         hazard_library = tuple(seed_unset(member, seed) for member in self.hazard_library)
         censoring_library = tuple(seed_unset(member, seed) for member in self.censoring_library)
 
@@ -1634,11 +1653,15 @@ class ContinuousSurvivalTMLE:
                     censoring_library,
                     Xt,
                     censor_time[train],
-                    (D[train] == 0).astype(float),
+                    censored[train].astype(float),
                     inner,
                 )
             return select_hazard(
-                hazard_library, Xt, T[train], (D[train] == codes[kind]).astype(float), inner
+                hazard_library,
+                Xt,
+                fit_time[train],
+                ((D[train] == codes[kind]) & ~beyond[train]).astype(float),
+                inner,
             )
 
         threads = self._threads()
