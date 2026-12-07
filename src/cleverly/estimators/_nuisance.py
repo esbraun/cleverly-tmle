@@ -1656,7 +1656,7 @@ def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
     A ``RowDesign`` builds only those rows, which is the point of it: the counterfactual
     designs of a fit are never all held at full size.  ``None`` means every row.
     """
-    if isinstance(design, RowDesign):
+    if not isinstance(design, np.ndarray):
         return design.rows(rows)
     return design if rows is None else design[rows]
 
@@ -1713,7 +1713,7 @@ def fit_on_rows(
     """
     return fit_learner(
         learner,
-        design[rows],
+        _design_rows(design, rows),
         as_target(target[rows], task),
         weights[rows],
         groups=None if groups is None else np.asarray(groups)[rows],

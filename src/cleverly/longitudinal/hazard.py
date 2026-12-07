@@ -1047,16 +1047,19 @@ class HazardState:
 
     def __post_init__(self) -> None:
         eta = np.asarray(self.logits, dtype=float)
-        expo = np.exp(eta)
-        events = expo.sum(axis=-1)
+        # The arrays are reused in place where the shipped expressions made a new one, so a
+        # state holds its four arrays and at most one temporary of their size.
+        hazards = np.exp(eta)
+        events = hazards.sum(axis=-1)
         if self.full is None:
-            denominator = 1.0 + events
+            denominator = np.add(events, 1.0, out=events)
             none = 1.0 / denominator
         else:
             held = _per_unit(np.asarray(self.full, dtype=bool), 3)
             denominator = np.where(held, events, 1.0 + events)
             none = np.where(held, 0.0, 1.0 / denominator)
-        hazards = expo / denominator[..., None]
+        np.divide(hazards, denominator[..., None], out=hazards)
+        del denominator, events
         bounds = self.node_bounds
         if bounds is not None and bounds.active:
             bounded = bounds.hazards(eta)
@@ -1064,10 +1067,15 @@ class HazardState:
             none = np.array(none, dtype=float)
             none[:, bounds.bounded] = 1.0 - bounded.sum(axis=-1)
         survival = np.cumprod(none, axis=1)
-        before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
+        del none
+        before = np.empty_like(survival)
+        before[:, :1] = 1.0
+        before[:, 1:] = survival[:, :-1]
         # A running sum of non-negative terms, so every unit's incidence is non-decreasing
         # over the nodes in floating point.
-        incidence = np.cumsum(before[..., None] * hazards, axis=1)
+        incidence = np.multiply(before[..., None], hazards)
+        del before
+        np.cumsum(incidence, axis=1, out=incidence)
         object.__setattr__(self, "hazards", hazards)
         object.__setattr__(self, "survival", survival)
         object.__setattr__(self, "incidence", incidence)
