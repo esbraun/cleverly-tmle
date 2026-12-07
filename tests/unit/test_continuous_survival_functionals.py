@@ -294,16 +294,18 @@ def _fit(restricted: tuple[float, ...] = (1.5,), causes: bool = True) -> Any:
         ).fit(frame, time="time", event="event", treatment="Z", baseline=["X3"])
 
 
-#: Estimates and standard errors of ``_fit()`` before the clever covariate's quotient was
-#: computed without cancellation (parent of that change); every survival there stays far from
-#: zero, so the stable form must reproduce them up to library rounding.
+#: Estimates and standard errors of ``_fit()``. First recorded before the clever covariate's
+#: quotient was computed without cancellation (parent of that change), which the stable form
+#: reproduced; recorded again when every hazard came to be fitted on the window up to the last
+#: time (Fix-21), which moves the nuisance fits and so these numbers. Every survival here stays
+#: far from zero, so the stable form must keep reproducing them up to library rounding.
 RECORDED = {
-    "cif_regimen[control, death @ t=1]": (0.09787623191311985, 0.020183014215883834),
-    "cif_regimen[treated, relapse @ t=0.5]": (0.07983061022969518, 0.020705287385061243),
-    "ate_regimen[treated vs control, death @ t=1]": (-0.046159024993418604, 0.027795305230947337),
-    "rmtl_regimen[control, relapse @ t=1.5]": (0.2335706969007289, 0.03774927003794807),
-    "rmtl_regimen[treated, death @ t=1.5]": (0.06196292929052488, 0.02112449184002268),
-    "rmtl_regimen[treated vs control, death @ t=1.5]": (-0.05955262315622592, 0.03172464850638993),
+    "cif_regimen[control, death @ t=1]": (0.09777746179308011, 0.020292640215367065),
+    "cif_regimen[treated, relapse @ t=0.5]": (0.08221953980226164, 0.02152474258077062),
+    "ate_regimen[treated vs control, death @ t=1]": (-0.04582181242775312, 0.0278767415683079),
+    "rmtl_regimen[control, relapse @ t=1.5]": (0.2326997026910858, 0.037805648360381375),
+    "rmtl_regimen[treated, death @ t=1.5]": (0.06217897465903319, 0.021192152850761314),
+    "rmtl_regimen[treated vs control, death @ t=1.5]": (-0.059311333479529965, 0.0318956555526669),
 }
 
 
