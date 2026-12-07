@@ -768,6 +768,7 @@ MEASURED = {
     "by_arm": True,
     "arms": 2,
     "known_mechanism": False,
+    "measured_rule": True,
 }
 
 
@@ -941,6 +942,10 @@ class TestTheMeasuredSchedule:
             (lambda n: 3, False),
             (lambda n: ep.measured_schedule(n) + 1, False),
             (((1_000, 3), (2_000, 4)), False),
+            # Right at the studies' sizes and wrong at the fit's own n.
+            (lambda n: ep.measured_schedule(n) if n in (1_000, 2_000, 4_000) else 2, False),
+            # A schedule that fails at a size the check reads is not the measured one.
+            (lambda n: {1_500: 3}[n], False),
         ],
     )
     def test_a_schedule_follows_the_measured_one_only_at_every_size(
@@ -953,8 +958,8 @@ class TestTheMeasuredSchedule:
         key = ("difference", "schedule", "curve")
         base = dict(zip(("scale", "mode", "target"), key, strict=True))
         base = {**base, **MEASURED, "outcome": ep.EP_MEASURED_OUTCOME[key]}
-        assert ep.ep_status(**base, measured_rule=True)[0] == "supported"
-        label, reason = ep.ep_status(**base, measured_rule=False)
+        assert ep.ep_status(**base)[0] == "supported"
+        label, reason = ep.ep_status(**{**base, "measured_rule": False})
         assert label == "experimental"
         assert "3 + floor(log2(n / 1000))" in reason
 

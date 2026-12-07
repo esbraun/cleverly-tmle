@@ -195,7 +195,7 @@ from cleverly.estimators.ep import measured_schedule  # 3 + floor(log2(n / 1000)
 effect = study.identify(ConditionalContrast(Modifiers(["age"], domains={"age": (18, 90)})))
 curve = effect.estimate(
     "ep",
-    sieve=Sieve(Cosine(["age"], 6), size=measured_schedule),  # set before the fit
+    sieve=Sieve(Cosine(["age"], 10), size=measured_schedule),  # set before the fit
     outcome_learner=LogisticRegression(max_iter=1000),
     treatment_learner=LogisticRegression(max_iter=1000),
     outcome_by_arm=True,
@@ -229,7 +229,7 @@ from sklearn.ensemble import GradientBoostingRegressor
 
 boosted = effect.estimate(
     "ep",
-    sieve=Sieve(Cosine(["age"], 6), size=measured_schedule),
+    sieve=Sieve(Cosine(["age"], 10), size=measured_schedule),
     final_learner=GradientBoostingRegressor(max_depth=2, n_estimators=50),
     outcome_learner=LogisticRegression(max_iter=1000),
     treatment_learner=LogisticRegression(max_iter=1000),

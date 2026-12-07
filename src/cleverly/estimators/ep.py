@@ -831,7 +831,8 @@ def follows_measured_schedule(sieve: Any, n: int) -> bool:
         try:
             if int(sieve.size_at(rows)) != measured_schedule(rows):
                 return False
-        except DataError:
+        except Exception:
+            # A user's schedule that fails at a size the check reads is not the measured one.
             return False
     return True
 
@@ -849,8 +850,8 @@ def ep_status(
     by_arm: bool,
     arms: int,
     known_mechanism: bool,
+    measured_rule: bool,
     truncation: str | None = None,
-    measured_rule: bool = True,
 ) -> tuple[str, str]:
     """The support label of an EP curve and its reason (P1 plan 2.6).
 
@@ -882,12 +883,12 @@ def ep_status(
         The number of treatment arms.
     known_mechanism : bool
         Whether the design declares the treatment probabilities.
+    measured_rule : bool
+        Under a schedule, whether it is :func:`measured_schedule` (see
+        :func:`follows_measured_schedule`); ignored for a fixed size or cross-validation.
     truncation : str or None, default None
         The sentences of :func:`cleverly._support.truncation_reason` when the pseudo-outcomes
         divide by a propensity truncated at a fixed bound narrower than the studies ran.
-    measured_rule : bool, default True
-        Under a schedule, whether it is :func:`measured_schedule` (see
-        :func:`follows_measured_schedule`); ignored for a fixed size or cross-validation.
 
     Returns
     -------
