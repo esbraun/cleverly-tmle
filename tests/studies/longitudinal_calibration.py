@@ -17,7 +17,7 @@ after baseline driving the event and the censoring), its variants ``LD-h``, ``LD
 (a cluster frailty), ``LT`` and ``LT1`` (a ``TimeToEvent`` grid, two causes or one) and ``CT``
 (the registered continuous-time law with its visits stopped after
 :data:`~tests.studies._longitudinal_calibration_laws.VISITS`), with its variants ``CT-d``,
-``CT-c``, ``CT-v`` and ``CTn``.
+``CT-c``, ``CT-v``, ``CTn-d`` and ``CTn-c``.
 
 **The fits.** ``LTMLE`` (hazard model, one-step targeting, ten folds) with unpenalized main-terms
 logistic learners, which contain each LD and LT law's node hazards and retention;
@@ -56,7 +56,8 @@ LF7        LDe             size, censoring clock (iterated mean)           3000 
 LO1        LD (true)       size, both readings, both clocks                3000   as LF1
 CF1        CT              size, both readings, three clocks               3000   as LF1
 CF2-CF4    CT-d, -c, -v    per-step power of the clock the fit gets wrong  1000   as LF2
-CF5        CTn             global power, survival and censoring            1000   as LF2
+CF5d       CTn-d           global survival power                           1000   as LF2
+CF5c       CTn-c           global censoring power                          1000   as LF2
 CO1        CT (true)       size, both readings, three clocks               3000   as LF1
 CO2        CT (true, fit)  size, both readings, three clocks               3000   as LF1
 M1         LF1's fits      global survival at a regime's level             3000   Wilson lower >= .90
@@ -151,7 +152,7 @@ CLUSTER_SIZE: Final[int] = 10
 #: The size of each power law's one moved value, fixed by P0 (plan-C section 6): the coefficient
 #: of :math:`L` the wrong fit omits (``LD-h``, ``LD-c``; ``CT-d`` as a factor on the causes'
 #: coefficients; ``CT-c``, ``CT-v``), the quadratic term the linear fit misses (``LDq-h``,
-#: ``LDq-c``), ``CTn``'s change of the coefficients of :math:`L` at the switch day, and ``LC``'s
+#: ``LDq-c``), ``CTn-d``'s and ``CTn-c``'s change of the coefficient of :math:`L` at the switch day, and ``LC``'s
 #: frailty.
 EFFECTS: Final[Mapping[str, float]] = {
     "LD-h": 0.8,
@@ -161,7 +162,8 @@ EFFECTS: Final[Mapping[str, float]] = {
     "CT-d": 1.0,
     "CT-c": laws.ct_law.COEFFICIENTS.censoring[1],
     "CT-v": laws.ct_law.COEFFICIENTS.visit[1],
-    "CTn": 0.7,
+    "CTn-d": 1.4,
+    "CTn-c": 2.5,
     "LC": 1.0,
 }
 
@@ -189,7 +191,8 @@ def law_of(name: str, effects: Mapping[str, float] | None = None) -> Any:
         "CT-d": laws.CT(death_scale=e["CT-d"]),
         "CT-c": laws.CT(censoring_l=e["CT-c"]),
         "CT-v": laws.CT(visit_l=e["CT-v"]),
-        "CTn": laws.CT(drift=e["CTn"]),
+        "CTn-d": laws.CT(drift=e["CTn-d"]),
+        "CTn-c": laws.CT(drift_censoring=e["CTn-c"]),
     }
     return variants[name]
 
@@ -291,9 +294,9 @@ class Cell:
             return False
         if self.wrong == clock:
             return False
-        if self.law in ("LDq-h", "CTn") and clock == "survival":
+        if self.law in ("LDq-h", "CTn-d") and clock == "survival":
             return False
-        return not (self.law in ("LDq-c", "CTn") and clock == "censoring")
+        return not (self.law in ("LDq-c", "CTn-c") and clock == "censoring")
 
 
 #: Every size cell's draws, fitted or oracle: at 1,000 a reading whose true rate is 0.05 passes
@@ -334,9 +337,8 @@ _CELLS: tuple[Cell, ...] = (
     Cell("CF2", "CT-d", "ct", POWER_REPLICATES, {"survival_step": POWER}, wrong="survival"),
     Cell("CF3", "CT-c", "ct", POWER_REPLICATES, {"censoring_step": POWER}, wrong="censoring"),
     Cell("CF4", "CT-v", "ct", POWER_REPLICATES, {"visit_step": POWER}, wrong="visit"),
-    Cell(
-        "CF5", "CTn", "ct", POWER_REPLICATES, {"survival_global": POWER, "censoring_global": POWER}
-    ),
+    Cell("CF5d", "CTn-d", "ct", POWER_REPLICATES, {"survival_global": POWER}),
+    Cell("CF5c", "CTn-c", "ct", POWER_REPLICATES, {"censoring_global": POWER}),
     Cell("CO1", "CT", "oracle", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("CO2", "CT", "ct_true", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("M1", "", "derived", SIZE_REPLICATES, {"m1_p": POWER}, source="LF1", mutation=True),

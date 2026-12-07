@@ -10,7 +10,12 @@ candidate value.
 **The rule.** Each candidate in :data:`CANDIDATES` takes 100 keys (stage 1). From the smallest
 candidate whose stage-1 rate reaches 0.75 upward, each candidate takes 100 more keys (stage 2)
 until one reaches :data:`TARGET` on its 200; that candidate is selected. A rate counts a withheld
-reading as no rejection. ``CTn`` reads the smaller of its two gated rates. ``LC`` is selected on
+reading as no rejection. The first P0 ran one law ``CTn`` with both drifts at once, gated on both
+global readings: at drifts 0.7, 1.0, 1.4 and 2.0 its survival reading rejected 0.39, 0.68, 0.94
+and 0.77 of 100 keys and its censoring reading 0.00, 0.00, 0.20 and 0.93, so no candidate met
+both, and the law was split, as LF4 is, into ``CTn-d`` and ``CTn-c``, each tuned on its own
+reading (the stage-1 rule's redesign clause; those keys stay in the P0 records as groups
+``CTn@<value>``). ``LC`` is selected on
 its unit-sum contrast instead: the smallest frailty whose unit-sum global survival rejection
 has a Wilson lower limit above the size gate on 200 keys, so that LC can show what clustering
 changes (plan-C review 3, finding 2). If the strongest candidate reads below its target, the
@@ -70,7 +75,8 @@ CANDIDATES: Final[Mapping[str, tuple[str, tuple[str, ...], tuple[float, ...]]]] 
     "CT-d": ("CF2", ("survival_step",), (0.5, 0.75, 1.0, 1.5)),
     "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0)),
     "CT-v": ("CF4", ("visit_step",), (0.4, 0.6, 0.8, 1.2)),
-    "CTn": ("CF5", ("survival_global", "censoring_global"), (0.7, 1.0, 1.4, 2.0)),
+    "CTn-d": ("CF5d", ("survival_global",), (1.0, 1.4, 1.8)),
+    "CTn-c": ("CF5c", ("censoring_global",), (2.0, 2.5, 3.0)),
     "LC": ("LC", ("survival_global_unit",), (0.5, 1.0, 1.5, 2.0)),
 }
 #: The size screen's cells and keys.
@@ -89,7 +95,9 @@ SCREEN: Final[Mapping[str, int]] = {
 ORACLES: Final[tuple[str, ...]] = ("LO1", "CO1", "CO2", "LC")
 PRIMARY: Final[str] = "PRIMARY"
 PRIMARY_KEYS: Final[int] = 200
-STANDIN: Final[tuple[str, ...]] = tuple(f"STANDIN:{c}" for c in ("CF1", "CF2", "CF3", "CF4", "CF5"))
+STANDIN: Final[tuple[str, ...]] = tuple(
+    f"STANDIN:{c}" for c in ("CF1", "CF2", "CF3", "CF4", "CF5d", "CF5c")
+)
 
 
 def group_name(law: str, value: float) -> str:

@@ -52,7 +52,8 @@ def test_the_cells_are_the_plans() -> None:
     assert gated["CF2"] == {"survival_step": "power"}
     assert gated["CF3"] == {"censoring_step": "power"}
     assert gated["CF4"] == {"visit_step": "power"}
-    assert gated["CF5"] == {"survival_global": "power", "censoring_global": "power"}
+    assert gated["CF5d"] == {"survival_global": "power"}
+    assert gated["CF5c"] == {"censoring_global": "power"}
     assert gated["M1"] == {"m1_p": "power"} and gated["M2"] == {"m2_p": "power"}
     assert set(gated["M3L"]) == {"m3_survival_p", "m3_censoring_p"}
     assert set(gated["M3C"]) == {f"m3_{clock}_p" for clock in study.CLOCKS}
@@ -68,7 +69,7 @@ def test_the_cells_are_the_plans() -> None:
     assert {replicates[n] for n in ("L1LD", "L1CT")} == {500}
     assert all(r == 1000 for n, r in replicates.items() if n not in {*size_cells, "L1LD", "L1CT"})
     assert {name for name, c in study.CELLS.items() if c.n != study.N} == {"L1LD", "L1CT"}
-    assert study.fits() == 6 * 3000 + 8 * 1000 + 2 * 500
+    assert study.fits() == 6 * 3000 + 9 * 1000 + 2 * 500
 
 
 def test_the_derived_cells_read_their_sources() -> None:
@@ -89,7 +90,8 @@ def test_the_null_of_each_reading_follows_its_model() -> None:
     cells = study.CELLS
     assert not cells["LF2"].null("survival_step") and cells["LF2"].null("censoring_step")
     assert not cells["LF4h"].null("survival_global") and cells["LF4h"].null("censoring_global")
-    assert not cells["CF5"].null("censoring_global") and cells["CF5"].null("visit_global")
+    assert not cells["CF5c"].null("censoring_global") and cells["CF5c"].null("survival_global")
+    assert not cells["CF5d"].null("survival_global") and cells["CF5d"].null("censoring_global")
     assert cells["CF4"].null("survival_step") and not cells["CF4"].null("visit_step")
     assert not cells["M1"].null("m1_p")
     # LC's unit sums are a contrast P0 makes reject; LF6's censoring model is collaborative.

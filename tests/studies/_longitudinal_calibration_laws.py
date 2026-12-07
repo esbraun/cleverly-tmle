@@ -30,8 +30,9 @@ expit(:math:`-2.6 + 0.5 W_2 + 0.3 A`) for :math:`k < 6`. ``LT1`` has cause 1 alo
 stopped after :data:`VISITS` of them, so that no fold's visit cap falls short of the visits
 (plan-C section 6). Its variants move one value: ``CT-d`` scales the coefficient of :math:`L`
 in both cause intensities, ``CT-c`` and ``CT-v`` set it in the censoring and the visit
-intensities, and ``CTn`` makes the coefficient of :math:`L` in the cause and censoring
-intensities :math:`\beta + d` before day :data:`SWITCH_DAY` and :math:`\beta - d` after it.
+intensities, and ``CTn-d`` (``CTn-c``) makes the coefficient of :math:`L` in the cause
+(censoring) intensities :math:`\beta + d` before day :data:`SWITCH_DAY` and
+:math:`\beta - d` after it.
 
 Every draw also returns its true hazards, so the oracle cells read the same at-risk rules and
 history as a fit (:func:`cleverly.survival._path_calibration.array_clocks` and
@@ -267,7 +268,7 @@ def draw_lt(law: LT, n: int, seed: int | np.random.Generator) -> Draw:
 #: The visits after which law CT stops visiting: below every fold's visit cap at ``n = 2000``
 #: (P0 checks the cap).
 VISITS: Final[int] = 3
-#: The day at which ``CTn``'s coefficient of :math:`L` switches.
+#: The day at which ``CTn-d``'s and ``CTn-c``'s coefficient of :math:`L` switches.
 SWITCH_DAY: Final[float] = 10.0
 #: The target times of the continuous-time fits; the last one is the clocks' end.
 CT_TIMES: Final[tuple[float, float]] = (10.0, 20.0)
@@ -286,8 +287,10 @@ class CT:
     visit_l : float
         The visit intensity's coefficient of :math:`L`.
     drift : float
-        ``CTn``'s change of the cause and censoring coefficients of :math:`L` at
-        :data:`SWITCH_DAY` (``+drift`` before, ``-drift`` after).
+        ``CTn-d``'s change of the causes' coefficients of :math:`L` at :data:`SWITCH_DAY`
+        (``+drift`` before, ``-drift`` after).
+    drift_censoring : float
+        ``CTn-c``'s change of the censoring's coefficient of :math:`L` at :data:`SWITCH_DAY`.
     visits : int
         The visits after which no visit occurs.
     """
@@ -296,18 +299,20 @@ class CT:
     censoring_l: float = ct_law.COEFFICIENTS.censoring[1]
     visit_l: float = ct_law.COEFFICIENTS.visit[1]
     drift: float = 0.0
+    drift_censoring: float = 0.0
     visits: int = VISITS
 
     def coefficients(self, epoch: int) -> ct_law.Coefficients:
         """The registered law's coefficients with this law's values, before (0) or after (1)
         :data:`SWITCH_DAY`."""
         c = ct_law.COEFFICIENTS
-        shift = self.drift if epoch == 0 else -self.drift
+        sign = 1.0 if epoch == 0 else -1.0
+        shift, shift_c = sign * self.drift, sign * self.drift_censoring
         b1, a1, l1, w1 = c.cause1
         b2, a2, l2, w12, w22 = c.cause2
         c1 = (b1, a1, l1 * self.death_scale + shift, w1)
         c2 = (b2, a2, l2 * self.death_scale + shift, w12, w22)
-        cens = (c.censoring[0], self.censoring_l + shift, c.censoring[2])
+        cens = (c.censoring[0], self.censoring_l + shift_c, c.censoring[2])
         visit = (c.visit[0], self.visit_l, c.visit[2])
         return dataclasses.replace(c, cause1=c1, cause2=c2, censoring=cens, visit=visit)
 
