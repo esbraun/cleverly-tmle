@@ -89,7 +89,6 @@ from __future__ import annotations
 
 import copy
 import enum
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -6529,11 +6528,12 @@ def refute(
         negative_control_learner=negative_control_learner,
     )
     if negative_control_learner is not None and not _reads_control_learner(result, request):
-        warnings.warn(
+        _package_warn(
             "negative_control_learner is ignored: it regresses only a continuous negative "
             "control on a fit whose outcome learner only classifies, and this request has none",
             UserWarning,
             stacklevel=2,
+            record=False,
         )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
