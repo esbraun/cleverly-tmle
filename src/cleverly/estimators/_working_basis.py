@@ -79,8 +79,21 @@ class WorkingBasis(TransformerMixin, BaseEstimator):
 
     See Also
     --------
-    WorkingDictionary : Adds the constant and the bias columns, and drops unsupported and
-        collinear columns.
+    cleverly.AdaptiveTMLEMethod : Takes a basis as ``working_basis=``; ``None`` is this
+        basis at its defaults.
+
+    Examples
+    --------
+    Without the pairwise products the width grows linearly in the number of covariates,
+    which is what a memory refusal of the default basis suggests:
+
+    >>> import numpy as np
+    >>> from cleverly import WorkingBasis
+    >>> X = np.random.default_rng(0).normal(size=(200, 3))
+    >>> WorkingBasis().fit(X).transform(X).shape
+    (200, 21)
+    >>> WorkingBasis(interactions=False).fit(X).transform(X).shape
+    (200, 18)
     """
 
     def __init__(self, n_knots: int = 5, interactions: bool = True) -> None:
@@ -454,6 +467,7 @@ class WorkingDictionary:
         bias_counts = np.zeros((2, 2, width), dtype=np.int64)
         for where, block in _blocks(fitted, covariates, width):
             nonzero = block != 0.0
+            del block
             arm = treated[where]
             arm_counts[1] += nonzero[arm].sum(axis=0)
             arm_counts[0] += nonzero[~arm].sum(axis=0)
@@ -492,7 +506,6 @@ class WorkingDictionary:
             dtype=np.int64,
         )
         bias_on_rows = np.flatnonzero(on_bias)
-        q = phi_keep.size
         if controls_only or np.array_equal(bias_on_rows, np.arange(n)):
             # The bias rows' factors are the selection rows' when every row is a bias row,
             # and the control rows' when the external data are controls only.
@@ -503,22 +516,10 @@ class WorkingDictionary:
             control, treated_factor = (
                 f[:, kept]
                 for f in _arm_factors(
-                    fitted, covariates[bias_on_rows], width, phi_supported, treated[bias_on_rows]
+                    fitted, covariates, width, phi_supported, treated[bias_on_rows], bias_on_rows
                 )
             )
-        if controls_only:
-            bias_factor = control[:, psi_supported]
-        else:
-            # On the control rows [phi, A phi] is [P0, 0], on the treated rows [P1, P1]: its
-            # Gram is that of [[R0, 0], [R1, R1]], reordered to [1, A, phi_-0, A phi_-0]. It
-            # is filled in place, at its supported columns only (X141).
-            order = np.r_[0, q, np.arange(1, q), q + np.arange(1, q)][psi_supported]
-            plain = order < q
-            top = control.shape[0]
-            bias_factor = np.zeros((top + treated_factor.shape[0], order.size))
-            bias_factor[:top, plain] = control[:, order[plain]]
-            bias_factor[top:, plain] = treated_factor[:, order[plain]]
-            bias_factor[top:, ~plain] = treated_factor[:, order[~plain] - q]
+        bias_factor = _bias_factor(control, treated_factor, psi_supported, controls_only)
         del control, treated_factor
         psi_keep = psi_supported[independent_columns(bias_factor, 1 if controls_only else 2)]
         del bias_factor
@@ -549,8 +550,9 @@ class WorkingDictionary:
         covariates = _as_matrix(covariates)
         width = len(self.names)
         out = np.empty((covariates.shape[0], keep.size))
-        for where, block in _blocks(self.basis, covariates, width):
-            out[where] = block[:, keep]
+        for where, block in _blocks(self.basis, covariates, width, share=_BUILD_SHARE):
+            np.take(block, keep, axis=1, out=out[where])
+            del block
         return out
 
     def psi(
@@ -577,11 +579,26 @@ class WorkingDictionary:
         covariates = _as_matrix(covariates)
         arm = np.broadcast_to(np.asarray(treatment, dtype=float), (covariates.shape[0],))
         out = np.empty((covariates.shape[0], keep.size))
-        step = _block_rows(self.phi_keep.size * 2)
+        q = self.phi_keep.size
+        if self.controls_only:
+            source, carries = keep, np.zeros(keep.size, dtype=bool)
+        else:
+            # Raw bias column j of [1, A, phi_-0, A phi_-0] is phi column source[j], times A
+            # where carries[j]. The columns are written into ``out`` directly (X141).
+            raw = np.r_[0, 0, np.arange(1, q), np.arange(1, q)]
+            source, carries = (
+                raw[keep],
+                np.r_[False, True, np.zeros(q - 1, bool), np.ones(q - 1, bool)][keep],
+            )
+        step = _block_rows(max(q * 2, len(self.names)), _BUILD_SHARE)
         for start in range(0, covariates.shape[0], step):
             where = slice(start, min(start + step, covariates.shape[0]))
             phi = self.phi(covariates[where])
-            out[where] = bias_columns(phi, arm[where], self.controls_only)[:, keep]
+            np.take(phi, source, axis=1, out=out[where])
+            del phi
+            if np.any(carries):
+                view = out[where]
+                view[:, carries] = view[:, carries] * arm[where][:, None]
         return out
 
     @property
@@ -627,38 +644,112 @@ class WorkingDictionary:
 _BLOCK_BYTES = 32 * 1024**2
 
 
-def _block_rows(width: int) -> int:
-    return max(1, _BLOCK_BYTES // (8 * max(int(width), 1)))
+#: The share of a block that :meth:`WorkingDictionary.phi` and :meth:`~WorkingDictionary.psi`
+#: give each of their own temporaries (the raw columns, their copy with the constant, the
+#: effect columns of a bias block), so that a block they build with everything they hold
+#: while building it stays within two blocks (X141).
+_BUILD_SHARE = 4
 
 
-def _blocks(basis: Any, covariates: FloatArray, width: int) -> Iterator[tuple[slice, FloatArray]]:
-    """``[1, basis(W)]`` a block of rows at a time, with the positions of each block."""
-    step = _block_rows(width)
-    for start in range(0, covariates.shape[0], step):
-        where = slice(start, min(start + step, covariates.shape[0]))
-        yield where, _with_constant(basis, covariates[where])
+def _block_rows(width: int, share: int = 1) -> int:
+    return max(1, _BLOCK_BYTES // (8 * share * max(int(width), 1)))
+
+
+def _blocks(
+    basis: Any,
+    covariates: FloatArray,
+    width: int,
+    rows: IntArray | None = None,
+    share: int = 1,
+) -> Iterator[tuple[slice, FloatArray]]:
+    """``[1, basis(W)]`` a block of rows at a time, with the positions of each block.
+
+    ``rows`` restricts ``W`` to those rows, taken a block at a time, without copying them
+    whole; the positions then count within ``rows``.
+    """
+    count = covariates.shape[0] if rows is None else rows.size
+    step = _block_rows(width, share)
+    for start in range(0, count, step):
+        where = slice(start, min(start + step, count))
+        block = _with_constant(basis, covariates[where if rows is None else rows[where]])
+        yield where, block
+        del block
 
 
 def _arm_factors(
-    basis: Any, covariates: FloatArray, width: int, columns: IntArray, treated: BoolArray
+    basis: Any,
+    covariates: FloatArray,
+    width: int,
+    columns: IntArray,
+    treated: BoolArray,
+    rows: IntArray | None = None,
 ) -> tuple[FloatArray, FloatArray]:
     """The R factors of the raw columns ``columns`` on the control and the treated rows.
 
     Sequential TSQR (Demmel, Grigori, Hoemmen and Langou 2008, Section 2.1): each block's
     rows are stacked under the factor so far and reduced by a QR. The factor has the Gram,
     and so the column norms, projections and pivoted QR, of the columns themselves.
+    ``rows`` restricts the factors to those rows of ``covariates``, and ``treated`` is then
+    given on them.
     """
     factors = [np.zeros((0, columns.size)), np.zeros((0, columns.size))]
-    for where, block in _blocks(basis, covariates, width):
+    for where, block in _blocks(basis, covariates, width, rows):
         arm = treated[where]
-        for t, rows in ((0, ~arm), (1, arm)):
-            if np.any(rows):
-                stacked = np.vstack([factors[t], block[rows][:, columns]])
-                # mode="r" returns the full (rows, q) trapezoid; only its first q rows
-                # are nonzero, and keeping the rest would grow the factor with the rows.
-                r = scipy.linalg.qr(stacked, mode="r", check_finite=False)[0]
-                factors[t] = r[: min(r.shape)]
+        parts = [block[np.ix_(~arm, columns)], block[np.ix_(arm, columns)]]
+        del block
+        for t in (0, 1):
+            if parts[t].shape[0]:
+                stacked = np.empty(
+                    (factors[t].shape[0] + parts[t].shape[0], columns.size), order="F"
+                )
+                stacked[: factors[t].shape[0]] = factors[t]
+                stacked[factors[t].shape[0] :] = parts[t]
+                parts[t] = factors[t] = np.zeros((0, 0))
+                # LAPACK's QR in place: R is the upper triangle of the first q rows; the
+                # rows below would grow the factor with the rows, and are dropped by copy.
+                qr = _r_in_place(stacked)
+                factors[t] = np.triu(qr[: min(qr.shape)])
+                del stacked, qr
     return factors[0], factors[1]
+
+
+def _bias_factor(
+    control: FloatArray, treated: FloatArray, supported: IntArray, controls_only: bool
+) -> FloatArray:
+    """A factor with the Gram of the bias dictionary's ``supported`` columns.
+
+    ``control`` and ``treated`` are R factors of the kept effect columns on the bias rows'
+    control and treated rows. With controls-only external data the bias dictionary is
+    ``phi`` on the control rows, so its factor is ``control``'s. Otherwise ``[phi, A phi]``
+    is ``[P0, 0]`` on the control rows and ``[P1, P1]`` on the treated rows: its Gram is that
+    of ``[[R0, 0], [R1, R1]]``, reordered to ``[1, A, phi_-0, A phi_-0]``. It is filled in
+    place, at the supported columns only (X141).
+    """
+    if controls_only:
+        return np.asarray(control[:, supported])
+    q = control.shape[1]
+    order = np.r_[0, q, np.arange(1, q), q + np.arange(1, q)][supported]
+    plain = order < q
+    top = control.shape[0]
+    factor = np.zeros((top + treated.shape[0], order.size))
+    factor[:top, plain] = control[:, order[plain]]
+    factor[top:, plain] = treated[:, order[plain]]
+    factor[top:, ~plain] = treated[:, order[~plain] - q]
+    return factor
+
+
+def _r_in_place(stacked: FloatArray) -> FloatArray:
+    """LAPACK's Householder QR of the Fortran-ordered ``stacked``, overwriting it.
+
+    The upper triangle of the result's first ``min(rows, columns)`` rows is ``R``.
+    """
+    (geqrf,) = scipy.linalg.get_lapack_funcs(("geqrf",), (stacked,))
+    work, info = geqrf(stacked, lwork=-1)[2:]
+    lwork = max(int(work[0].real), 1) if info == 0 else max(stacked.shape[1], 1)
+    qr, _, _, info = geqrf(stacked, lwork=lwork, overwrite_a=True)
+    if info != 0:
+        raise np.linalg.LinAlgError(f"the QR of a dictionary block failed (LAPACK info {info})")
+    return np.asarray(qr)
 
 
 def _with_constant(basis: Any, covariates: FloatArray) -> FloatArray:

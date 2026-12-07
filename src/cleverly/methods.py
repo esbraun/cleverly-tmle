@@ -1442,10 +1442,10 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     """
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
-        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR and IPSI fits and "
-        f"of the continuous-time TMLE. {estimator} {verb} no memory guard, so the setting would "
-        "change nothing. The max_memory_bytes= keyword of targeting_curve() is a separate "
-        "budget for the curve.",
+        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI and "
+        "adaptive TMLE fits and of the continuous-time TMLE. "
+        f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
+        "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
     )
 

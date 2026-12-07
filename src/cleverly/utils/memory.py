@@ -279,6 +279,8 @@ def check_memory_budget(
         return budget
 
     def size(count: int) -> str:
+        if count >= 1024**3:
+            return f"{count / 1024.0**3:,.1f} GiB"
         return f"{count / 1024.0**2:,.1f} MiB" if count >= 1024**2 else f"{count:,} bytes"
 
     source = (

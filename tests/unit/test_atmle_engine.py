@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import scipy.linalg
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, TransformerMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -244,22 +245,32 @@ def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_solves(
     # X141) ran 100,000 sweeps, about a second per call, because it moved along the
     # near-duplicate pair by steps the size of the optimality residual. The Newton method
     # either crosses the pair or ends in the exact solve on the support without the wrong
-    # column. Counting the least-squares solves keeps the guard independent of machine
-    # speed.
+    # column. Counting the least-squares solves and the Newton steps' Cholesky factors
+    # keeps the guard independent of machine speed: the method's own cap is 60 x 50
+    # factors, and it takes 27 (noise 1e-6) and 127 (1e-8, which ends in the last resort).
     gram, linear, penalty, start = _duplicate_problem(noise)
     slack = atmle._slack(linear, penalty)
     assert atmle._optimality(gram, linear, penalty, start) > slack
     solves = 0
+    factors = 0
     lstsq = np.linalg.lstsq
+    cho_factor = scipy.linalg.cho_factor
 
     def counted(*args: Any, **kwargs: Any) -> Any:
         nonlocal solves
         solves += 1
         return lstsq(*args, **kwargs)
 
+    def counted_factor(*args: Any, **kwargs: Any) -> Any:
+        nonlocal factors
+        factors += 1
+        return cho_factor(*args, **kwargs)
+
     monkeypatch.setattr(np.linalg, "lstsq", counted)
+    monkeypatch.setattr(scipy.linalg, "cho_factor", counted_factor)
     solution = atmle._newton(gram, linear, penalty, start)
     assert solves <= 10
+    assert 0 < factors <= 200
     assert atmle._optimality(gram, linear, penalty, solution) <= slack
     np.testing.assert_allclose(
         solution, atmle._lasso(gram, linear, penalty, np.zeros(8)), rtol=1e-9, atol=1e-12

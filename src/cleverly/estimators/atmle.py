@@ -243,6 +243,7 @@ class _Columns:
         out = np.empty(self.shape)
         for where, block in self.blocks():
             out[where] = block
+            del block
         return out if dtype is None else out.astype(dtype)
 
     def take(self, positions: IntArray | BoolArray) -> _Columns:
@@ -253,12 +254,19 @@ class _Columns:
         return max(1, _BLOCK_BYTES // (8 * max(self.width, 1)))
 
     def blocks(self) -> Iterator[tuple[slice, FloatArray]]:
-        """The positions and the columns of each block of rows, in row order."""
+        """The positions and the columns of each block of rows, in row order.
+
+        Each block is a fresh array that the caller may overwrite. The generator drops its
+        own reference before it builds the next block, so a caller that releases each block
+        at the end of its loop body holds one block at a time.
+        """
         step = self.block_rows()
         for start in range(0, self.n_rows, step):
             where = slice(start, min(start + step, self.n_rows))
             block = np.asarray(self.build(self.rows[where]), dtype=float)
-            yield where, block.reshape(block.shape[0], self.width)
+            block = block.reshape(block.shape[0], self.width)
+            yield where, block
+            del block
 
 
 def _as_columns(basis: FloatArray | _Columns) -> _Columns:
@@ -329,10 +337,14 @@ class _RLoss:
             unpenalized[where] = fixed * self.multiplier[where][:, None]
             ku += (fixed * w[:, None]).T @ penalized
             sums += w @ penalized
-            seen = penalized[informative[where]]
-            if seen.shape[0]:
-                low = np.minimum(low, seen.min(axis=0))
-                high = np.maximum(high, seen.max(axis=0))
+            seen = informative[where][:, None]
+            if np.any(seen):
+                # Reductions with where= read the informative rows without copying them.
+                np.minimum(low, np.min(penalized, axis=0, where=seen, initial=np.inf), out=low)
+                np.maximum(high, np.max(penalized, axis=0, where=seen, initial=-np.inf), out=high)
+            # The next block is built while this one is still referenced unless it is
+            # released here, which would hold two blocks at once.
+            del block, fixed, penalized
         self.ku = ku
         # The k unpenalized columns of x are n x k, held and factored as the dense problem
         # did, so its collinearity rule is unchanged.
@@ -359,13 +371,25 @@ class _RLoss:
         for where, block in columns.blocks():
             m, w, r = self.multiplier[where], weights[where], self.response[where]
             fixed, penalized = block[:, :k], block[:, k:]
-            centred = penalized - fixed @ projection if k else penalized
-            weighted = centred * m[:, None]
+            # One block-sized temporary at a time: the deviations from the mean, then the
+            # centred and weighted columns, which reuse a single buffer.
+            deviation = penalized - mean
+            deviation *= deviation
+            spread += w @ deviation
+            del deviation
+            if k:
+                weighted = fixed @ projection
+                np.subtract(penalized, weighted, out=weighted)
+            else:
+                weighted = penalized.copy()
+            weighted *= m[:, None]
             moments += weighted.T @ weighted
-            cross += (fixed * w[:, None]).T @ centred
-            spread += w @ (penalized - mean) ** 2
+            # (fixed * w)' centred = (fixed * m)' (centred * m), as w = m^2.
+            fixed_m = fixed * m[:, None]
+            cross += fixed_m.T @ weighted
             linear += weighted.T @ r
-            fixed_response += (fixed * m[:, None]).T @ r
+            fixed_response += fixed_m.T @ r
+            del block, fixed, penalized, weighted, fixed_m
         self.fixed_response = fixed_response
         scale = np.sqrt(spread / self.total)
         constant = ~(high > low)
@@ -408,9 +432,9 @@ class _RLoss:
     def kkt(self, coef: FloatArray, penalty: float) -> float:
         gradient = np.zeros(self.shape[1])
         for where, block in self.columns.blocks():
-            m = self.multiplier[where]
-            x = block * m[:, None]
-            gradient += x.T @ (x @ coef - self.response[where])
+            block *= self.multiplier[where][:, None]
+            gradient += block.T @ (block @ coef - self.response[where])
+            del block
         gradient /= self.total
         values = [float(np.max(np.abs(gradient[: self.k]))) if self.k else 0.0]
         if self.usable.size:
@@ -521,8 +545,9 @@ def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatAr
 
 #: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`). One
 #: step per column keeps scikit-learn from growing the path array, which copies it several
-#: times over (X141 plan review 5); penalties below an early-stopped path's last knot
-#: start from the previous solution.
+#: times over (X141 plan review 5); a penalty below an early-stopped path's last knot
+#: starts from that knot, or from the previous penalty's solution where that one is closer
+#: to optimal (:meth:`_RLoss.path` keeps the better of the two).
 _LARS_STEPS_PER_COLUMN = 1
 
 #: The active-set steps of feature-sign search from the previous penalty's solution above
@@ -829,7 +854,9 @@ def _segment_values(
     base = float(0.5 * current @ (gradient + linear) - linear @ current)
     slope = float(gradient @ direction)
     curvature = float(direction @ (sub @ direction))
-    points = current[None, :] + t[:, None] * direction[None, :]
+    # At most two (t, active) arrays at a time: the points, and their absolute values.
+    points = np.multiply.outer(t, direction)
+    points += current
     points[crossing[None, :] == t[:, None]] = 0.0
     values = base + t * slope + 0.5 * t**2 * curvature + penalty * np.sum(np.abs(points), axis=1)
     return values, points
@@ -895,7 +922,8 @@ def _feature_sign(
             c,
             _lasso_objective_at(current, gradient[active], linear[active], penalty),
         )
-        chunk = max(1, _SEGMENT_BYTES // (8 * max(current.size, 1)))
+        # A chunk's points and their absolute values fit in _SEGMENT_BYTES together.
+        chunk = max(1, _SEGMENT_BYTES // (16 * max(current.size, 1)))
         for first in range(0, ts.size, chunk):
             t = ts[first : first + chunk]
             values, points = _segment_values(
@@ -906,6 +934,7 @@ def _feature_sign(
                 best = np.zeros_like(c)
                 best[active] = points[lowest]
                 best_value = float(values[lowest])
+            del values, points
         if best is c and entering < 0:
             if ts[0] >= 1.0:
                 return c
@@ -1045,9 +1074,9 @@ def lasso_solutions(
     column that is constant on the rows takes no coefficient. The leading ``k`` columns are
     partialled out exactly, the rest are solved by feature-sign search, an
     active-set method that solves exactly on the active columns and their signs, along the
-    penalty grid. Where the search stalls short of the optimality conditions, coordinate
-    descent with an exact solve on its support continues from it, and the solution is
-    checked against the optimality conditions. A penalty of 0 gives least squares.
+    penalty grid. Where the search stalls short of the optimality conditions, a semismooth
+    Newton augmented Lagrangian method continues from it, and the solution is checked
+    against the optimality conditions. A penalty of 0 gives least squares.
 
     Parameters
     ----------
@@ -1130,6 +1159,7 @@ def _held_out_loss(
         for j, coef in enumerate(vectors):
             fitted = m * (block @ coef)
             totals[j] += float(np.sum((r - fitted) ** 2))
+        del block
     return np.asarray(totals[owner], dtype=float)
 
 
@@ -2879,6 +2909,10 @@ def _fit_kept(
             "columns)"
         ),
         factor=_BUDGET_FACTOR,
+        alternative=(
+            "Pass a working_basis= (basis= to fit_adaptive_tmle) with fewer columns, such as "
+            "cleverly.WorkingBasis(interactions=False), so fewer columns can be selected."
+        ),
     )
     for (fold, rows, values, evaluation), (dictionary, effect, bias, inner) in zip(
         selections, chosen, strict=True
@@ -2934,9 +2968,35 @@ def _dictionary_elements(q_e: int, q_b: int) -> int:
     return max(12 * q_e * q_e, 5 * q_b * q_b)
 
 
-def _dictionary_bytes(q_e: int, q_b: int) -> int:
-    """The dictionary phase in bytes, with a TSQR block and its QR copy."""
-    return 8 * _dictionary_elements(q_e, q_b) + 2 * _BLOCK_BYTES
+#: Block-sized arrays a phase holds at once: a block being built with the raw columns and
+#: the copy with the constant it is built from, or a block with one temporary of a pass
+#: (X141 implementation review 1, M1: measured at most 2.8 blocks).
+_BLOCK_COPIES = 3
+
+#: Float64 vectors over the selection rows held through a selection, in addition to the
+#: covariates: the treatment, source, responses, multipliers, weights, folds, masks and the
+#: unpenalized columns.
+_ROW_VECTORS = 12
+
+
+def _block_bytes(rows: int, width: int) -> int:
+    """One block of ``width`` columns: the whole ``rows`` when they fit in one."""
+    return min(_BLOCK_BYTES, 8 * rows * width)
+
+
+def _row_bytes(rows: int, covariates: int) -> int:
+    """The selection rows' copy of ``W`` and the vectors over them."""
+    return 8 * rows * (covariates + _ROW_VECTORS)
+
+
+def _dictionary_bytes(q_e: int, q_b: int, rows: int, covariates: int) -> int:
+    """The dictionary phase in bytes: the screens, the blocks the TSQR passes hold and the
+    selection rows' arrays."""
+    return (
+        8 * _dictionary_elements(q_e, q_b)
+        + _BLOCK_COPIES * _block_bytes(rows, q_e)
+        + _row_bytes(rows, covariates)
+    )
 
 
 def lars_columns(q_e: int, q_b: int) -> int:
@@ -2963,13 +3023,22 @@ def lars_columns(q_e: int, q_b: int) -> int:
     return max(_LARS_COLUMNS, math.isqrt(_dictionary_elements(q_e, q_b) // _LARS_FACTOR))
 
 
-def _lasso_bytes(q: int, lars: int) -> int:
-    """The lasso phase of a problem of at most ``q`` columns: its Gram, the partialling-out
-    temporary and feature-sign's active-set buffers, or LARS's buffers and path with the
-    Gram where the path may compute LARS starts (at most ``lars`` columns)."""
-    plain = 5 * q * q
-    with_lars = _LARS_FACTOR * min(q, lars) ** 2
-    return 8 * max(plain, with_lars) + _SEGMENT_BYTES + _BLOCK_BYTES
+def _lasso_bytes(q: int, lars: int, rows: int, covariates: int, raw: int) -> int:
+    """The lasso phase of a problem of at most ``q`` columns, as the largest of its stages,
+    with the selection rows' arrays held throughout.
+
+    - Building the problem: the moments (``q^2``) beside the blocks of the streamed passes,
+      whose build reads ``raw`` dictionary columns.
+    - Feature-sign search: the Gram, the partialling-out temporary and the active-set
+      buffers (``5 q^2``), with the segment points (at most ``q + 1`` crossings on ``q``
+      coefficients, twice).
+    - LARS starts, where the path may compute them (at most ``lars`` columns): its buffers
+      and path with the Gram.
+    """
+    building = 8 * q * q + _BLOCK_COPIES * _block_bytes(rows, max(q, raw))
+    searching = 8 * 5 * q * q + min(_SEGMENT_BYTES, 16 * (q + 1) * q)
+    starting = 8 * _LARS_FACTOR * min(q, lars) ** 2
+    return max(building, searching, starting) + _row_bytes(rows, covariates)
 
 
 @dataclass(frozen=True)
@@ -3060,11 +3129,12 @@ def selection_budget(
         bases.append(fitted)
         widths.append((q_e, q_b))
         limit = lars_columns(q_e, q_b)
+        n, p = selection.size, covariates.shape[1]
         peak = max(
             peak,
-            _dictionary_bytes(q_e, q_b),
-            _lasso_bytes(min(q_b, selection.size), limit),
-            _lasso_bytes(min(q_e, selection.size), limit),
+            _dictionary_bytes(q_e, q_b, n, p),
+            _lasso_bytes(min(q_b, n), limit, n, p, q_b),
+            _lasso_bytes(min(q_e, n), limit, n, p, q_e),
         )
     return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
 
@@ -3090,27 +3160,45 @@ def check_selection_budget(
     MethodConfigurationError
         When the prediction exceeds ``max_memory_bytes``, or the memory available now.
     """
+    from sklearn.base import clone
+
+    from ..exceptions import MethodConfigurationError
     from ..utils.memory import check_memory_budget
     from ._working_basis import WorkingBasis
 
     q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
-    alternative = "Pass a working_basis= transformer with fewer columns."
+    what = (
+        f"Selecting adaptive TMLE's working models on {q_e:,} effect and {q_b:,} bias "
+        "dictionary columns (the default WorkingBasis adds a product for every pair of "
+        "covariates, so its width grows with the square of their number)"
+    )
+    try:
+        check_memory_budget(
+            budget.peak_bytes, max_memory_bytes=max_memory_bytes, what=what, factor=_BUDGET_FACTOR
+        )
+        return
+    except MethodConfigurationError:
+        pass
+    # Only a refused selection pays for fitting the cheaper basis its refusal names.
+    alternative = (
+        "Pass a working_basis= (basis= to fit_adaptive_tmle) transformer with fewer columns."
+    )
     if basis is None or (isinstance(basis, WorkingBasis) and basis.interactions):
-        additive = WorkingBasis(n_knots=5 if basis is None else basis.n_knots, interactions=False)
+        additive = (
+            WorkingBasis(interactions=False)
+            if basis is None
+            else clone(basis).set_params(interactions=False)
+        )
         cheaper = selection_budget(covariates, split, form, additive, random_state, controls_only)
         alternative = (
-            "Pass working_basis=WorkingBasis(interactions=False), which has "
+            f"Pass working_basis=cleverly.{additive!r} (basis= to fit_adaptive_tmle), which has "
             f"{max(width for _, width in cheaper.widths):,} bias columns and needs about "
             f"{_size(cheaper.peak_bytes)}, or a transformer with fewer columns."
         )
     check_memory_budget(
         budget.peak_bytes,
         max_memory_bytes=max_memory_bytes,
-        what=(
-            f"Selecting adaptive TMLE's working models on {q_e:,} effect and {q_b:,} bias "
-            "dictionary columns (the default WorkingBasis adds a product for every pair of "
-            "covariates, so its width grows with the square of their number)"
-        ),
+        what=what,
         factor=_BUDGET_FACTOR,
         alternative=alternative,
     )
@@ -3189,11 +3277,11 @@ def _select(
 
     ``fitted`` is the working basis already fitted on these rows, or ``None`` to fit it.
     """
-    a, s = data.a[rows], data.s[rows]
+    a, s, w = data.a[rows], data.s[rows], data.w[rows]
     bias_rows = np.flatnonzero(a == 0.0) if controls_only else np.arange(rows.size)
     dictionary = WorkingDictionary.fit(
         basis,
-        data.w[rows],
+        w,
         a,
         s,
         bias_rows,
@@ -3204,7 +3292,6 @@ def _select(
     )
     observed = None if data.observed is None else data.observed[rows]
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)
-    w = data.w[rows]
     # The dictionaries are streamed a block of rows at a time (X141).
     phi = _Columns(lambda at: dictionary.phi(w[at]), np.arange(rows.size), dictionary.phi_keep.size)
     q_e = len(dictionary.names)

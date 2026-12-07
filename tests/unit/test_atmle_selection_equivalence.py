@@ -35,6 +35,7 @@ from cleverly.estimators.atmle import (
     penalty_grid,
     select_working_model,
 )
+from tests.unit import _atmle_dense_basis_reference as dense_basis
 from tests.unit import _atmle_dense_reference as dense
 
 
@@ -256,13 +257,47 @@ def test_a_streamed_selection_holds_less_than_one_copy_of_the_dictionary(
 # --- the public fit ---------------------------------------------------------------------------
 
 
-def _frame(n: int, seed: int) -> pd.DataFrame:
+def _frame(n: int, seed: int, kind: str = "continuous") -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     s = rng.binomial(1, 0.5, n)
     w = rng.normal(size=(n, 2))
     a = np.where(s == 1, rng.binomial(1, 0.5, n), rng.binomial(1, 0.3, n))
+    if kind == "controls-only":
+        a = np.where(s == 1, a, 0)
+    elif kind == "arm-dependent":
+        # A three-level covariate and W2 equal to W1 on the treated rows, so the screens'
+        # per-arm factors and the bias assembly decide what is kept (review 1, M3 and m3).
+        w[:, 1] = np.where(a == 1, w[:, 0], w[:, 1])
     y = 1.0 + a + w[:, 0] + 0.5 * (1 - s) * (1 + a) * (1 + w[:, 1]) + rng.normal(size=n)
-    return pd.DataFrame({"Y": y, "A": a, "W1": w[:, 0], "W2": w[:, 1], "S": s})
+    frame = pd.DataFrame({"Y": y, "A": a, "W1": w[:, 0], "W2": w[:, 1], "S": s})
+    if kind == "arm-dependent":
+        frame["W3"] = rng.integers(0, 3, n).astype(float)
+    return frame
+
+
+class _DenseDictionary:
+    """The ``bcf54f01`` dictionary, called as the candidate calls its own: ``fit`` takes the
+    already fitted basis, and ``phi`` and ``psi`` a column subset."""
+
+    def __init__(self, fitted: Any) -> None:
+        self._dense = fitted
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._dense, name)
+
+    @classmethod
+    def fit(cls, basis: Any, *args: Any, fitted: Any = None, **options: Any) -> Any:
+        return cls(
+            dense_basis.WorkingDictionary.fit(basis if fitted is None else fitted, *args, **options)
+        )
+
+    def phi(self, covariates: Any, columns: Any = None) -> Any:
+        out = self._dense.phi(covariates)
+        return out if columns is None else out[:, np.asarray(columns)]
+
+    def psi(self, covariates: Any, treatment: Any, columns: Any = None) -> Any:
+        out = self._dense.psi(covariates, treatment)
+        return out if columns is None else out[:, np.asarray(columns)]
 
 
 def _public_fit(frame: pd.DataFrame, form: str) -> Any:
@@ -273,7 +308,8 @@ def _public_fit(frame: pd.DataFrame, form: str) -> Any:
         ),
         cross_fitting=CrossFitting(n_folds=3, learner_folds=3),
     ).with_overrides(random_state=11)
-    design = TrialWithExternalData(outcome="Y", treatment="A", adjustment=["W1", "W2"], source="S")
+    adjustment = [column for column in frame.columns if column.startswith("W")]
+    design = TrialWithExternalData(outcome="Y", treatment="A", adjustment=adjustment, source="S")
     return CausalStudy(frame, design=design).identify(TrialATE(population="trial")).estimate(method)
 
 
@@ -318,14 +354,17 @@ def _close(left: Any, right: Any) -> bool:
     )
 
 
+@pytest.mark.parametrize("kind", ["continuous", "arm-dependent", "controls-only"])
 @pytest.mark.parametrize("form", ["cv", "pooled"])
 def test_a_public_fit_is_unchanged_when_the_reference_selects(
-    form: str, monkeypatch: pytest.MonkeyPatch
+    form: str, kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    frame = _frame(600, seed=3)
+    # Plan test 9: the dense reference both screens the dictionary and selects.
+    frame = _frame(600, seed=3, kind=kind)
     shipped = _public_fit(frame, form).fit
     select: Callable[..., Selection] = _reference_select
     monkeypatch.setattr(atmle, "select_working_model", select)
+    monkeypatch.setattr(atmle, "WorkingDictionary", _DenseDictionary)
     reference = _public_fit(frame, form).fit
     assert _close(shipped, reference)
 

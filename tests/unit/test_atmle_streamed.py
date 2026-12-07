@@ -157,19 +157,47 @@ def test_centring_holds_the_offset_columns_to_the_exact_moments() -> None:
     assert _relative(_uncentred_gram(x, m, r, 1), gram) > 1e-6
 
 
+def _schur_after(
+    x: np.ndarray, m: np.ndarray, r: np.ndarray, k: int, centre: np.ndarray
+) -> tuple[Any, Any]:
+    """The code's pass-2 algebra in float64 with the penalized columns centred by
+    ``centre`` (one row per row of ``x``), then the exact Schur correction on the span."""
+    w = m**2
+    total = float(w.sum())
+    fixed, penalized = x[:, :k], x[:, k:]
+    weighted = (penalized - centre) * m[:, None]
+    fixed_m = fixed * m[:, None]
+    cross = fixed_m.T @ weighted
+    factor = np.linalg.cholesky(fixed_m.T @ fixed_m)
+    solved = np.linalg.solve(factor.T, np.linalg.solve(factor, cross))
+    schur = weighted.T @ weighted - cross.T @ solved
+    linear = weighted.T @ r - solved.T @ (fixed_m.T @ r)
+    mean = (w @ penalized) / total
+    scale = np.sqrt((w @ (penalized - mean) ** 2) / total)
+    return schur / np.outer(scale, scale) / total, linear / scale / total
+
+
 def test_the_arm_offsets_are_centred_per_arm() -> None:
     x, m, r = _offset_problem(5, 400, 2, 1e-3)
     gram, linear = _exact_gram(x, m, r, 2)
     new = atmle._RLoss(x, m, r, 2)
     assert _relative(new.gram, gram) < 1e-9
     assert _relative(new.linear, linear) < 1e-9
-    # Mutation control: global centring of the A * offset column misses its arm means.
+    # The A * offset column (penalized column 0) has a diagonal near 1e-12 beside entries
+    # near 1, so a norm-relative check cannot see it: it is checked against itself.
+    assert abs(new.gram[0, 0] - gram[0, 0]) / gram[0, 0] < 1e-9
+    assert _relative(new.gram[0], gram[0]) < 1e-9
+    # Mutation control: the same algebra and Schur correction after centring on the
+    # global weighted mean instead of the span of [1, A] misses that column's moments.
     w = m**2
-    xg = x.copy()
-    xg[:, 2:] -= (w @ x[:, 2:]) / w.sum()
-    z = xg[:, 2:] * m[:, None]
-    scale = np.sqrt((w @ (x[:, 2:] - (w @ x[:, 2:]) / w.sum()) ** 2) / w.sum())
-    assert _relative(z.T @ z / np.outer(scale, scale) / w.sum(), gram) > 1e-4
+    mutant, _ = _schur_after(x, m, r, 2, (w @ x[:, 2:]) / w.sum())
+    assert abs(mutant[0, 0] - gram[0, 0]) / gram[0, 0] > 1e-4
+    # And the span centring in the same algebra is exact on it, so the control's
+    # failure is the centring's.
+    fixed_m = x[:, :2] * m[:, None]
+    projection = np.linalg.lstsq(fixed_m, x[:, 2:] * m[:, None], rcond=None)[0]
+    spanned, _ = _schur_after(x, m, r, 2, x[:, :2] @ projection)
+    assert abs(spanned[0, 0] - gram[0, 0]) / gram[0, 0] < 1e-9
 
 
 def test_the_response_is_partialled_out_of_the_unpenalized_span() -> None:
@@ -233,16 +261,31 @@ def test_tied_risks_choose_the_dense_penalty(monkeypatch: pytest.MonkeyPatch, ro
     np.testing.assert_array_equal(new.selected, old.selected)
 
 
-def test_a_tie_split_by_one_ulp_moves_the_choice() -> None:
+def test_the_scoring_of_identical_solutions_decides_the_tie(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Nonzero witness: the tie comes from _held_out_loss itself, which scores each distinct
+    # coefficient vector once. A kernel that scored identical vectors one ulp apart (the
+    # hazard of a batched product) moves the choice, so the exact tie is load-bearing.
     x, m, r, inner = _tie_fixture()
     chosen = atmle.select_working_model(x, m, r, 1, inner)
-    risk = chosen.risk.copy()
-    tied = np.flatnonzero(risk == risk.min())
+    tied = np.flatnonzero(chosen.risk == chosen.risk.min())
     assert tied.size >= 2 and tied[0] == 0
-    mutated = risk.copy()
-    mutated[tied[1:]] = np.nextafter(mutated[tied[1:]], -np.inf)
-    index = int(np.flatnonzero(risk == risk.min())[0])
-    assert int(np.flatnonzero(mutated == mutated.min())[0]) != index
+    shipped = atmle._held_out_loss
+
+    def unequal(columns: Any, multiplier: Any, response: Any, path: list[Any]) -> Any:
+        loss = shipped(columns, multiplier, response, path).copy()
+        seen: set[bytes] = set()
+        for index, coef in enumerate(path):
+            key = np.ascontiguousarray(coef).tobytes()
+            if key in seen:
+                loss[index] = np.nextafter(loss[index], -np.inf)
+            seen.add(key)
+        return loss
+
+    monkeypatch.setattr(atmle, "_held_out_loss", unequal)
+    mutated = atmle.select_working_model(x, m, r, 1, inner)
+    assert int(np.flatnonzero(mutated.grid == mutated.penalty)[0]) != int(tied[0])
 
 
 # ---------------------------------------------------------------- 5. path solver
@@ -413,18 +456,112 @@ def test_the_r_factor_screen_keeps_the_span_of_dependent_columns() -> None:
     )
 
 
-def test_the_assembled_bias_factor_has_the_bias_gram() -> None:
+@pytest.mark.parametrize("controls_only", [False, True])
+def test_the_assembled_bias_factor_has_the_bias_gram(controls_only: bool) -> None:
     rng = np.random.default_rng(13)
     phi = np.column_stack([np.ones(120), rng.normal(size=(120, 4))])
     a = rng.binomial(1, 0.5, 120).astype(float)
-    psi = np.column_stack([phi, a[:, None] * phi])
+    if controls_only:
+        a[:] = 0.0
+    psi = basis_module.bias_columns(phi, a, controls_only)
     r0 = np.linalg.qr(phi[a == 0], mode="r")
-    r1 = np.linalg.qr(phi[a == 1], mode="r")
-    assembled = np.block([[r0, np.zeros_like(r0)], [r1, r1]])
-    assert _relative(assembled.T @ assembled, psi.T @ psi) < 1e-12
-    # Mutation control: without R1 in the right block the Gram is another matrix.
-    wrong = np.block([[r0, np.zeros_like(r0)], [r1, np.zeros_like(r1)]])
-    assert _relative(wrong.T @ wrong, psi.T @ psi) > 1e-2
+    r1 = np.linalg.qr(phi[a == 1], mode="r") if not controls_only else np.zeros((0, 5))
+    # Every column, and a supported subset that drops a plain and an A-product column.
+    for supported in (np.arange(psi.shape[1]), np.setdiff1d(np.arange(psi.shape[1]), [3, 7])):
+        if controls_only:
+            supported = supported[supported < psi.shape[1]]
+        factor = basis_module._bias_factor(r0, r1, supported, controls_only)
+        target = psi[:, supported].T @ psi[:, supported]
+        assert _relative(factor.T @ factor, target) < 1e-12
+    if not controls_only:
+        # Mutation control: the A-product columns filled from the control factor (the
+        # wrong arm) give another Gram, so the comparison above sees an arm mix-up.
+        wrong = basis_module._bias_factor(r0, r0[: r1.shape[0]], np.arange(psi.shape[1]), False)
+        assert _relative(wrong.T @ wrong, psi.T @ psi) > 1e-2
+
+
+def _arm_dependent_inputs(kind: str, seed: int) -> tuple[Any, dict[str, Any]]:
+    """Dictionaries whose dependence differs by arm, which only a correct per-arm factor
+    and bias assembly screen as the dense basis does (implementation review 1, M3)."""
+    rng = np.random.default_rng([seed, sum(map(ord, kind))])
+    n = 300
+    a = rng.binomial(1, 0.5, n).astype(float)
+    s = rng.binomial(1, 0.5, n).astype(float)
+    w = rng.normal(size=(n, 3))
+    rows = np.arange(n)
+    controls_only = False
+    if kind == "equal-on-treated":
+        # W1 = W0 on the treated rows only: A * W1 duplicates A * W0.
+        w[a == 1, 1] = w[a == 1, 0]
+    elif kind == "one-hot-in-one-arm":
+        # A level indicator that is zero on every treated row: A * it is all zero.
+        level = rng.integers(0, 3, n)
+        level[a == 1] = rng.integers(1, 3, int(np.sum(a == 1)))
+        w = np.column_stack([w, level == 0, level == 1])
+    elif kind == "controls-only":
+        a[s == 0] = 0.0
+        w[a == 0, 2] = 2.0 * w[a == 0, 1]
+        rows = np.flatnonzero(a == 0.0)
+        controls_only = True
+    elif kind == "bias-subset":
+        # Bias rows a strict subset of the selection rows: W1 = W0 on those rows' treated.
+        rows = np.sort(rng.choice(n, 200, replace=False))
+        on = np.zeros(n, dtype=bool)
+        on[rows] = True
+        w[on & (a == 1), 1] = w[on & (a == 1), 0]
+    return (
+        (w, a, s, rows),
+        {"controls_only": controls_only, "covariate_names": None, "random_state": 0},
+    )
+
+
+def _spans_each_other(left: np.ndarray, right: np.ndarray) -> bool:
+    """Equal rank and each set of columns in the span of the other."""
+    if left.shape[1] != right.shape[1]:
+        return False
+    for x, y in ((left, right), (right, left)):
+        residual = y - x @ np.linalg.lstsq(x, y, rcond=None)[0]
+        if np.max(np.abs(residual)) > 1e-8 * max(1.0, float(np.max(np.abs(y)))):
+            return False
+    return True
+
+
+@pytest.mark.parametrize(
+    "kind", ["equal-on-treated", "one-hot-in-one-arm", "controls-only", "bias-subset"]
+)
+def test_arm_dependent_dictionaries_screen_as_the_dense_basis(kind: str) -> None:
+    # Exactly dependent columns may keep different members (plan section 5: same rank and
+    # span always), so the kept bias columns are compared by span on the bias rows.
+    for seed in range(3):
+        (w, a, s, rows), options = _arm_dependent_inputs(kind, seed)
+        basis = basis_module.WorkingBasis(interactions=False)
+        new = basis_module.WorkingDictionary.fit(basis, w, a, s, rows, **options)
+        old = dense_basis.WorkingDictionary.fit(
+            dense_basis.WorkingBasis(interactions=False), w, a, s, rows, **options
+        )
+        np.testing.assert_array_equal(new.phi_keep, old.phi_keep)
+        assert new.psi_keep.size == old.psi_keep.size
+        assert _spans_each_other(new.psi(w, a)[rows], old.psi(w, a)[rows])
+
+
+def test_the_arm_dependent_fixture_sees_a_wrong_arm_assembly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Mutation control: the A-product columns filled from the control factor keep a column
+    # the dense basis drops.
+    (w, a, s, rows), options = _arm_dependent_inputs("equal-on-treated", 0)
+    shipped = basis_module._bias_factor
+
+    def wrong_arm(control: Any, treated: Any, supported: Any, controls_only: bool) -> Any:
+        return shipped(control, control, supported, controls_only)
+
+    monkeypatch.setattr(basis_module, "_bias_factor", wrong_arm)
+    basis = basis_module.WorkingBasis(interactions=False)
+    new = basis_module.WorkingDictionary.fit(basis, w, a, s, rows, **options)
+    old = dense_basis.WorkingDictionary.fit(
+        dense_basis.WorkingBasis(interactions=False), w, a, s, rows, **options
+    )
+    assert new.psi_keep.size != old.psi_keep.size
 
 
 # ------------------------------------------------------------------ 10. the guard
@@ -529,11 +666,9 @@ class _Measured(Exception):
     """Stops a fit once its first selection has been measured."""
 
 
-def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """p = 14, n = 500, cv: a selection's 400 rows exceed its bias dictionary's pre-screen
-    width, so the screen keeps nearly every column and the ``q^2`` terms are exercised."""
-    _small_buffers(monkeypatch)
-    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
+def _selection_peak(monkeypatch: pytest.MonkeyPatch, n: int, p: int) -> tuple[int, int, int, int]:
+    """The first selection's tracemalloc peak, the guard's prediction, and the kept and
+    pre-screen bias widths."""
     calls = _spy_checks(monkeypatch)
     peaks: list[int] = []
     kept: list[int] = []
@@ -552,12 +687,33 @@ def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(atmle, "_select", measured)
     with pytest.raises(_Measured):
-        _guarded_fit(_trial(3, N_TIGHT, P_TIGHT), max_memory_bytes=2**40)
+        _guarded_fit(_trial(3, n, p), max_memory_bytes=2**40)
     _, q_b = next(iter(calls_widths(calls)))
-    assert kept[0] >= 0.9 * q_b
     prediction = next(c for c in calls if c[0].startswith("Selecting"))[1]
-    assert peaks[0] <= prediction
-    assert peaks[0] >= prediction / atmle._BUDGET_FACTOR
+    return peaks[0], prediction, kept[0], q_b
+
+
+def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """p = 14, n = 500, cv: a selection's 400 rows exceed its bias dictionary's pre-screen
+    width, so the screen keeps nearly every column and the ``q^2`` terms are exercised."""
+    _small_buffers(monkeypatch)
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
+    peak, prediction, kept, q_b = _selection_peak(monkeypatch, N_TIGHT, P_TIGHT)
+    assert kept >= 0.9 * q_b
+    assert peak <= prediction
+    assert peak >= prediction / atmle._BUDGET_FACTOR
+
+
+def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A narrow dictionary on many rows, at the shipped 32 MiB blocks: the block
+    temporaries and the row arrays dominate, which the ``q^2`` case above cannot see
+    (implementation review 1, M1: 2.5 times the old prediction)."""
+    peak, prediction, _, _ = _selection_peak(monkeypatch, 150_000, 4)
+    assert prediction >= 64 * 1024**2
+    assert peak <= prediction
+    assert peak >= prediction / atmle._BUDGET_FACTOR
 
 
 def calls_widths(calls: list[tuple[str, int]]) -> list[tuple[int, int]]:
@@ -668,6 +824,8 @@ def test_the_arm_factors_do_not_grow_with_the_rows() -> None:
     columns = np.arange(width)
     for factor in basis_module._arm_factors(basis, w, width, columns, treated):
         assert factor.shape == (width, width)
+        # Not a view of the stacked rows, which would keep them alive.
+        assert factor.base is None or factor.base.nbytes == factor.nbytes
 
 
 # ------------------------------------------------------------ 13. Newton fallback
