@@ -370,7 +370,8 @@ refined density, which kept replicate 398 and read the cell green.
 - The incremental and MSM fits are in sample. The cross-fitted forms of these targets are not
   measured here.
 - The dose fits use the package's binned density on six bins. They publish no calibration cell
-  and no band.
+  and no band, so the dose MSM rows license the point estimate only: each dose coefficient's
+  interval reads `experimental`.
 - The MSM and natural-course targets have no stratified comparator, so only the truth measures
   them.
 - `targeting_scheme="fold"` and `cv_evaluation=True` refuse strata, so neither is measured.

@@ -737,8 +737,9 @@ def select_working_model(
             "large for these rows.",
             reason=RefusalReason.INVALID_DECLARATION,
             alternative=(
-                "Pass a smaller or less collinear basis=, for example a transformer with fewer "
-                "knots and no pairwise products."
+                "Pass a smaller or less collinear dictionary as "
+                "AdaptiveTMLEMethod(working_basis=...), for example a scikit-learn transformer "
+                "with fewer knots and no pairwise products."
             ),
         )
     selected = np.union1d(
@@ -2173,6 +2174,9 @@ def fit_adaptive_tmle(
     CapabilityError
         When a refit's selected columns are collinear on the rows it reads.
     """
+    from ..learners._fitting import refuse_classifier_outcome
+
+    refuse_classifier_outcome(outcome_learner, outcome_family)
     checked = check_adaptive_inputs(
         outcome,
         treatment,

@@ -801,3 +801,63 @@ def test_the_benchmark_refits_a_response_fit() -> None:
         mechanisms="whether the outcome is recorded"
     )
     assert record.to_dict()["features"] == "response"
+
+
+def _stratified_linear_fit(adjustment: tuple[str, ...]) -> Any:
+    rng = np.random.default_rng(11)
+    n = 600
+    w = rng.normal(size=(n, 3))
+    s = (rng.uniform(size=n) < 0.4).astype(int)
+    a = rng.binomial(1, expit(0.6 * w[:, 0] - 0.4 * s)).astype(float)
+    y = a * (1.0 + 0.5 * s) + w[:, 0] + 0.5 * w[:, 1] + s + rng.normal(size=n)
+    frame = pd.DataFrame({"W1": w[:, 0], "W2": w[:, 1], "W3": w[:, 2], "S": s, "A": a, "Y": y})
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=adjustment, strata=("S",))
+    return CausalStudy(frame, design=design).estimate(
+        ATE(),
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        cross_fit=False,
+        random_state=0,
+    )
+
+
+def test_the_benchmark_of_a_stratum_value_refits_the_short_model() -> None:
+    """X175-F1: a stratum value benchmarks a covariate that is not a stratum.
+
+    The short refit carries no parameter keys of its own, so before the fix the call refitted
+    and then refused the stratum alias as "not requested". The record must equal the
+    elements of the short model fitted directly, and the stratum's elements must differ from
+    the marginal ones, so a record that read the marginal short model fails.
+    """
+    long = _stratified_linear_fit(("W1", "W2", "W3", "S"))
+    short = _stratified_linear_fit(("W2", "W3", "S"))
+    stratum = "ate[S=1]"
+    assert stratum in long.estimates
+    record = long.sensitivity.benchmark(estimand=stratum, covariates=("W1",), random_state=0)
+    expected = short.sensitivity.elements(estimand=stratum)
+    marginal = short.sensitivity.elements(estimand="ate")
+    assert record.estimand == stratum
+    assert record.features == ("stratum",)
+    assert record.psi_short == pytest.approx(short[stratum].psi, rel=1e-12)
+    assert record.sigma2_short == pytest.approx(expected.sigma2, rel=1e-12)
+    assert record.nu2_short == pytest.approx(expected.nu2, rel=1e-12)
+    assert abs(expected.nu2 - marginal.nu2) > 1e-3 * marginal.nu2
+    bound = long.sensitivity.omitted_confounding(estimand=stratum, benchmark=record)
+    assert bound.cf_y == record.cf_y and bound.cf_d == record.cf_d
+
+
+def test_the_benchmark_of_a_strata_covariate_on_a_stratum_value_refuses() -> None:
+    """Within a stratum its covariate is constant, so dropping it confounds nothing there.
+
+    The refusal held only on learned-rule fits; an arm contrast refused nothing and, after the
+    X175-F1 fix, returned gains of a short model pooled across the strata. The marginal value
+    still benchmarks the covariate, and ``benchmark_refusal``, which the capability row quotes, states the same refusal.
+    """
+    long = _stratified_linear_fit(("W1", "W2", "W3", "S"))
+    with pytest.raises(CapabilityError, match="a value within one stratum"):
+        long.sensitivity.benchmark(estimand="ate[S=1]", covariates=("S",), random_state=0)
+    with pytest.raises(CapabilityError, match="a value within one stratum"):
+        long.sensitivity.benchmark(estimand="ate[S=0]", covariates=("W1", "S"), random_state=0)
+    assert long.sensitivity.benchmark(estimand="ate", covariates=("S",), random_state=0).cf_y >= 0
+    refusal = ov.benchmark_refusal(long, ("S",), "ate[S=1]")
+    assert refusal is not None and "a value within one stratum" in refusal.condition

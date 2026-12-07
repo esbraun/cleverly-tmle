@@ -305,7 +305,9 @@ def curve(
         draw is passed over. A figure of one series also takes one value per x level, as
         a sequence in increasing order of the level or a mapping of level to value. A
         conditional effect curve takes a function of the modifier's values, drawn as a
-        dash-dot line. Values are on the scale the plot draws.
+        dash-dot line. Values are on the scale the plot draws, and the survival view of
+        a fit over time is keyed by the names it reports (the ``estimand`` column of
+        ``obj.curve(scale="survival")``).
     max_rug_points : int or None, default=None
         The most ticks the rug of a conditional effect curve draws in each panel (the short
         marks along the bottom at the rows' modifier values). With a number, a panel with
@@ -344,8 +346,10 @@ def curve(
         When ``obj`` is not a result this function draws.
     ValueError
         When an argument does not match the object: too many regimens or contrasts for one
-        axes, an unknown modifier, a held value that is missing, or a policy family with no
-        single parameter.
+        axes, a regimen, label or cause the fit does not have, an option of a fit over time
+        (``scale``, ``measure``, ``cause``, ``regimens``, ``labels``, ``time_label``) on a
+        curve with no time axis, an unknown modifier, a held value that is missing, a policy
+        family with no single parameter, or a result that holds no estimates.
     CapabilityError
         When the fit refuses the view (for example the survival view of a fit with several
         causes), with the fit's own reason, or when ``truth`` does not match what the plot
@@ -414,7 +418,16 @@ def curve(
     if band is False:
         band = "none"
     rug_limit = _core.display_limit(max_rug_points, "max_rug_points", 0)
+    over_time = {
+        "scale": scale,
+        "measure": None if measure == "curve" else measure,
+        "cause": cause,
+        "regimens": regimens,
+        "labels": labels,
+        "time_label": time_label,
+    }
     if isinstance(obj, DoseResponseResult):
+        _refuse_unused(over_time, "a dose-response curve")
         return _dose_response(
             obj,
             band=band,
@@ -455,6 +468,14 @@ def curve(
             title=title or None,
         )
     if isinstance(obj, LongitudinalResult):
+        if labels:
+            named = [str(regimen.label) for regimen in obj.config.regimens]
+            named += [str(plan.label) for plan in getattr(obj.config, "separable", ())]
+            unknown = [name for name in labels if name not in named]
+            if unknown:
+                raise ValueError(
+                    f"labels= names {unknown}, which are not regimens of this fit; it has {named}"
+                )
         if measure not in ("curve", "rmst", "rmtl"):
             raise ValueError(f"measure must be 'curve', 'rmst' or 'rmtl'; got {measure!r}")
         if measure == "curve":
@@ -482,6 +503,7 @@ def curve(
             truth=truth,
             title=title or None,
         )
+    _refuse_unused(over_time, "this fit")
     if isinstance(obj, EffectCurveResult):
         return _effect_curve(
             obj,
@@ -500,6 +522,8 @@ def curve(
         )
     keys = getattr(obj, "parameter_keys", None)
     if isinstance(keys, Mapping) and hasattr(obj, "estimates"):
+        if not obj.estimates:
+            raise ValueError("curve() has nothing to draw: the result holds no estimates")
         axes = {str(key.axis) for key in keys.values()}
         if axes == {"msm"}:
             if means is None:
@@ -564,6 +588,32 @@ class _Point:
     upper: float | None
     level: bool
     estimate: Any
+    #: the name this view reports the point by (``survival_...`` on the survival view), which
+    #: ``truth=`` keys; the fit's own estimate name when the view keeps it
+    view_name: str = ""
+
+
+def _refuse_unused(options: Mapping[str, Any], what: str) -> None:
+    """Refuse the options of a curve over time on a figure that has no time axis.
+
+    Parameters
+    ----------
+    options : mapping of str to Any
+        Each option of a fit over time, ``None`` when the caller left it out.
+    what : str
+        Words for the object drawn.
+
+    Raises
+    ------
+    ValueError
+        When any of them was given.
+    """
+    given = [f"{name}=" for name, value in options.items() if value is not None]
+    if given:
+        raise ValueError(
+            f"{', '.join(given)} choose among the views and regimens of a fit over time; "
+            f"{what} has none, so leave them out"
+        )
 
 
 def _read_curve(result: Any, view: str, cause: str | None) -> tuple[list[_Point], str | None]:
@@ -578,6 +628,7 @@ def _read_curve(result: Any, view: str, cause: str | None) -> tuple[list[_Point]
     low = _column(frame, "ci_lower") if "ci_lower" in names else [None] * len(psi)
     high = _column(frame, "ci_upper") if "ci_upper" in names else [None] * len(psi)
     causes = [str(value) for value in _column(frame, "cause")] if "cause" in names else None
+    shown = [str(value) for value in _column(frame, "estimand")] if "estimand" in names else None
     chosen = cause
     if causes is not None:
         distinct = list(dict.fromkeys(causes))
@@ -589,6 +640,10 @@ def _read_curve(result: Any, view: str, cause: str | None) -> tuple[list[_Point]
             chosen = distinct[0]
         elif chosen not in distinct:
             raise ValueError(f"cause {chosen!r} is not in this fit; it reports {distinct}")
+    elif chosen is not None:
+        raise ValueError(
+            f"this fit declares no causes, so cause={chosen!r} names none; leave cause=None"
+        )
     index = result.parameter_index or {}
     rows = []
     for i, name in enumerate(parameters):
@@ -607,6 +662,7 @@ def _read_curve(result: Any, view: str, cause: str | None) -> tuple[list[_Point]
                 float(high[i]) if drawn else None,
                 scales[i] == "level",
                 estimate,
+                name if shown is None else shown[i],
             )
         )
     return rows, chosen
@@ -960,14 +1016,20 @@ def _draw_line(
         last = len(points) - 1
         spots.extend(
             _truth.Spot(
-                ax, p.parameter, p.x, _beside(ax, ends) if i == last else ax.transData, p.regimen
+                ax,
+                p.view_name or p.parameter,
+                p.x,
+                _beside(ax, ends) if i == last else ax.transData,
+                p.regimen,
             )
             for i, p in enumerate(points)
         )
         return
     transform = _offset(ax, *dodge, gap=gap)
     beside = _beside(ax, transform)
-    spots.extend(_truth.Spot(ax, p.parameter, p.x, beside, p.regimen) for p in points)
+    spots.extend(
+        _truth.Spot(ax, p.view_name or p.parameter, p.x, beside, p.regimen) for p in points
+    )
     if box is not None:
         _dodged_brackets(
             ax,

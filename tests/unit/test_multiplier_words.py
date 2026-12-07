@@ -179,7 +179,7 @@ def _frozen_critical_value(
 
 
 @pytest.mark.parametrize("n", [999, 10_000])
-@pytest.mark.parametrize("n_replicates", [7, 10_000])
+@pytest.mark.parametrize("n_replicates", [21, 10_000])
 @pytest.mark.parametrize("clustered", [False, True])
 def test_the_critical_value_is_bitwise_unchanged(
     n: int, n_replicates: int, clustered: bool

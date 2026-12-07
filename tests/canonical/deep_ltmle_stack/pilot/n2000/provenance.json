@@ -1,0 +1,444 @@
+[
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "0",
+   "--draws",
+   "120",
+   "--jobs",
+   "4"
+  ],
+  "first": 0,
+  "git": {
+   "clean": true,
+   "head": "d829a8d90bf3850bc67666c3a6c9a80c617813fa"
+  },
+  "last": 119,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 28286.7,
+  "started": "2026-12-02T06:08:40+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "120",
+   "--draws",
+   "120",
+   "--jobs",
+   "4"
+  ],
+  "first": 120,
+  "git": {
+   "clean": true,
+   "head": "d829a8d90bf3850bc67666c3a6c9a80c617813fa"
+  },
+  "last": 239,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 28808.4,
+  "started": "2026-12-02T06:08:12+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "240",
+   "--draws",
+   "80",
+   "--jobs",
+   "4"
+  ],
+  "first": 240,
+  "git": {
+   "clean": true,
+   "head": "d829a8d90bf3850bc67666c3a6c9a80c617813fa"
+  },
+  "last": 319,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  },
+  "n": 2000,
+  "seconds": 18864.5,
+  "started": "2026-12-02T06:08:06+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "320",
+   "--draws",
+   "80",
+   "--jobs",
+   "4"
+  ],
+  "first": 320,
+  "git": {
+   "clean": true,
+   "head": "d829a8d90bf3850bc67666c3a6c9a80c617813fa"
+  },
+  "last": 399,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  },
+  "n": 2000,
+  "seconds": 18300.9,
+  "started": "2026-12-02T06:08:40+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "400",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 400,
+  "git": {
+   "clean": true,
+   "head": "de891b1c0a477fd4477a49b4eac1e5f755b87185"
+  },
+  "last": 599,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  },
+  "n": 2000,
+  "seconds": 16252.8,
+  "started": "2026-12-03T02:34:34+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "600",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 600,
+  "git": {
+   "clean": true,
+   "head": "3269e59f4bf9fca75e55dd3782b5d27d523c5eb4"
+  },
+  "last": 799,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  },
+  "n": 2000,
+  "seconds": 7909.0,
+  "started": "2026-12-03T00:51:15+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "800",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 800,
+  "git": {
+   "clean": true,
+   "head": "accac2ec41505d628541894850647365523df048"
+  },
+  "last": 999,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 26204.0,
+  "started": "2026-12-03T00:55:32+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "1000",
+   "--draws",
+   "200",
+   "--jobs",
+   "4",
+   "--chunk",
+   "4"
+  ],
+  "first": 1000,
+  "git": {
+   "clean": true,
+   "head": "e3d3e5e120ed6cdca707d41301db0cfe8acf6dd8"
+  },
+  "last": 1199,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 14609.2,
+  "started": "2026-12-03T05:23:15+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "1200",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 1200,
+  "git": {
+   "clean": true,
+   "head": "03cadfcbf6825be0cf66e98136898c9ea97360d8"
+  },
+  "last": 1399,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+  },
+  "n": 2000,
+  "seconds": 21381.8,
+  "started": "2026-12-03T00:48:38+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ },
+ {
+  "argv": [
+   "/home/user/cleverly-tmle/tests/studies/deep_ltmle_stack_pilot.py",
+   "--start",
+   "1400",
+   "--draws",
+   "200",
+   "--chunk",
+   "4",
+   "--jobs",
+   "4"
+  ],
+  "first": 1400,
+  "git": {
+   "clean": true,
+   "head": "34eeb0c3402b3ce7db2d3ad2161be2bef30b80f0"
+  },
+  "last": 1599,
+  "machine": {
+   "blas": [
+    "openblas 0.3.31.dev SkylakeX",
+    "openblas 0.3.34.106.0 SkylakeX"
+   ],
+   "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  },
+  "n": 2000,
+  "seconds": 17965.2,
+  "started": "2026-12-03T00:49:34+00:00",
+  "threads": {
+   "MKL_NUM_THREADS": "1",
+   "NUMEXPR_NUM_THREADS": "1",
+   "OMP_NUM_THREADS": "1",
+   "OPENBLAS_NUM_THREADS": "1",
+   "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "torch_threads": 1,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1",
+   "torch": "2.15.0+cu132"
+  }
+ }
+]

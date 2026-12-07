@@ -30,8 +30,15 @@ variance for other laws, weights, clusters, survival outcomes, or sample sizes.
 
 `LTMLE(joint_learner=TDTransformer(...))` replaces the backward regressions with one transformer
 network per fold ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-It needs the optional extra `cleverly[torch]`, and its results are marked experimental until its
-validation study registers. [One network for every time point](methods-learners.md#one-network-for-every-time-point)
+It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
+experimental. A fit that blends the network with a chain of regressions,
+`joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
+with censoring, always or never treat, and the Wald interval, with a slightly wide interval and a
+small bias stated as limits. The label does not read the network, the chain of regressions, the
+sample size or the data: the
+[validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured one
+network, one chain, 2,000 people and one simulated population.
+[One network for every time point](methods-learners.md#one-network-for-every-time-point)
 shows a fit.
 
 ## Fit the sequentially doubly robust estimator
@@ -434,10 +441,13 @@ so declare it in `baseline=` to keep it.
 `LTMLE(hazard_pooling="pooled")` fits one censoring model over every node, with the time as a column,
 in place of one model per node. On a hazard survival fit it also fits each cause's hazard once.
 Through a study, pass `ModelSpec(hazard_pooling="pooled")`. The option needs one baseline
-treatment and no covariate measured after the first time point. Pooling stacks one copy of the
-data per time point for each regimen and treatment level, so a pooled fit can need several times
-the memory of the per-node fit: about 10 GB for a hazard fit on 100,000 people, 20 time points
-and 100 covariates. The memory check before the fit counts these copies
+treatment and no covariate measured after the first time point.
+
+The pooled model is fitted on one row per person and time point, which the fit builds from each
+person's covariates as the model reads them rather than copying the data once per regimen. A pooled
+hazard fit on 100,000 people, 20 time points and 100 covariates allocated about 1.3 GB, against 10
+GB before the rows were built this way, and about 2.4 GB when nearly everyone stays at risk to the
+last time point. The memory check before the fit counts them
 ([pooled hazards in the guard](../technical-reference/longitudinal-tmle.md#pooled-hazards-in-the-guard)).
 
 `LTMLE(node_bounds={t: (lower, upper)})` declares the known range of the outcome regression at chosen

@@ -503,6 +503,10 @@ point estimate is $\sum_j A_j/\sum_j N_j$, a ratio of two cluster means. The var
 the delta-method variance of that ratio at $\mu_I$, so it holds at unequal sizes. A weighted fit
 replaces $N_j$ by the weight mass of the cluster.
 
+A cluster of zero weight mass has $S_j=0$. It stays in the sum and in $m$, the survey domain
+convention, so the variance reads every cluster of the data. The degrees of freedom under
+[few clusters](#few-clusters) count only the clusters of positive mass.
+
 At equal sizes the term $-N_j\hat\psi$ shifts
 every total by one constant, and the centered variance removes it. A study at equal sizes cannot
 see that term, so `tests/unit/test_cluster_ratio_variance.py` checks it at sizes 1 to 6.
@@ -834,7 +838,9 @@ declared baseline stratum, and refuses below it ([Replicate weights](#replicate-
 `replicates=` (`cleverly.ReplicateDesign`) declares survey replicate weight columns $w_{r}$,
 $r=1,\dots,R$, beside the full-sample weight $w$. The estimand stays $\Psi(P_w)$ of
 [observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights),
-and the point estimate is unchanged. [Replicate weights](replicate-weights.md) states what
+and the point estimate is unchanged in sample. A cross-fitted fit with `strata=` deals whole PSUs
+to $\min(n_\text{folds},\min_h n_h)$ folds within strata, so its estimate is that split's.
+[Replicate weights](replicate-weights.md) states what
 the interval estimates, its conditions and when to choose each variance. With multipliers $m_{ri}=w_{ri}/w_i$ (0 where $w_i=0$) and
 the estimate's curve $\mathrm{IC}$, the default `replicate_variance="linearized"` reports
 
@@ -953,12 +959,15 @@ and
 
 A fit that reports several correlated parameters needs error control over the family and not over
 each interval separately. The multiplier bootstrap draws from the joint influence matrix and
-estimates a familywise critical value.
+estimates a familywise critical value. The exact quantile of the max-$t$ statistic is at least
+$z_{1-\alpha/2}$, because the maximum dominates each member. On strongly correlated members the
+Monte Carlo quantile can fall below that bound, so a critical value below it is raised to it
+(`tests/unit/test_inference.py`, the three-copies test).
 
 | choice | what it does |
 | --- | --- |
 | `simultaneous=` | turns the familywise band on. The default depends on the estimator (below) |
-| `n_multiplier=` | the number of draws: 10,000 by default on every engine |
+| `n_multiplier=` | the number of draws: 10,000 by default on every engine. Fewer than $\lceil 1/\alpha \rceil$ are refused, because the $1-\alpha$ quantile would fall on or past the largest draw |
 | `multiplier_kind=` | the multiplier distribution: `mammen` (the default), `rademacher`, or `normal` |
 | `band_scale=` | the scale of the band of a probability or of a difference of two probabilities: `logit` (the default) or `identity` |
 | `band_reference=` | the reference each estimate's band slice is read on: `normal` (the default) or `t`, a Student $t$ per estimate ([The t reference](#the-t-reference)) |
@@ -1058,6 +1067,13 @@ The pointwise intervals keep the identity scale on every setting.
 the influence curves as well as the first two. The critical value keeps the standard errors fixed
 across draws. A bootstrap-$t$ that restudentizes each draw breaks on a sparse column: a draw that
 gives no weight to the few units carrying the column has a zero standard error.
+
+On a clustered fit the multiplier draws perturb whole clusters, the unit its standard errors
+read. A fit passes its own cluster codes. A direct call to `simultaneous_bands()` or
+`median_bands()` on estimates that read fewer clusters than rows needs them as `cluster=`, and
+refuses without them, with codes for fewer clusters than the estimates read, or with one code
+per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and gives a
+critical value too small for the cluster standard errors.
 
 Ordinary and cluster resampling both preserve the declared independent unit. Whole-cluster
 resampling gives each sampled occurrence a distinct cluster code. Repeated draws of one source
@@ -1294,7 +1310,8 @@ The BCa limits are those of DiCiccio and Efron (1996), with the nonparametric ac
 their display (6.6) read from the influence curve ([references](../references.md)). The bias correction is
 $z_0 = \Phi^{-1}(\#\{\psi^*_b < \hat\psi\} / B)$, with a draw equal to $\hat\psi$ counted as one
 half. The acceleration is $\hat a = \sum_i D_i^3 / \bigl(6 (\sum_i D_i^2)^{3/2}\bigr)$, with $D_i$
-the centred influence curve of the estimate, summed within each cluster under a cluster bootstrap.
+the centred influence curve of the estimate. Under a cluster bootstrap the curve is summed within
+each cluster first, and $D_i$ is the centred cluster total; on a mean-zero curve the two orders agree.
 That is the skewness of the curve over $6\sqrt n$.
 
 Each limit is read at the level $\Phi\bigl(z_0 + (z_0 + z_q) / (1 - \hat a (z_0 + z_q))\bigr)$ for

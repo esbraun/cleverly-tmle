@@ -190,11 +190,12 @@ When you have no shape in mind for the effect, leave `model=` out and fit `metho
 
 ```python
 from cleverly.bases import Cosine, Sieve
+from cleverly.estimators.ep import measured_schedule  # 3 + floor(log2(n / 1000)) functions
 
 effect = study.identify(ConditionalContrast(Modifiers(["age"], domains={"age": (18, 90)})))
 curve = effect.estimate(
     "ep",
-    sieve=Sieve(Cosine(["age"], 6), size=lambda n: 3 if n < 2000 else 5),  # set before the fit
+    sieve=Sieve(Cosine(["age"], 10), size=measured_schedule),  # set before the fit
     outcome_learner=LogisticRegression(max_iter=1000),
     treatment_learner=LogisticRegression(max_iter=1000),
     outcome_by_arm=True,
@@ -228,7 +229,7 @@ from sklearn.ensemble import GradientBoostingRegressor
 
 boosted = effect.estimate(
     "ep",
-    sieve=Sieve(Cosine(["age"], 6), size=lambda n: 3 if n < 2000 else 5),
+    sieve=Sieve(Cosine(["age"], 10), size=measured_schedule),
     final_learner=GradientBoostingRegressor(max_depth=2, n_estimators=50),
     outcome_learner=LogisticRegression(max_iter=1000),
     treatment_learner=LogisticRegression(max_iter=1000),
@@ -238,16 +239,21 @@ boosted = effect.estimate(
 ```
 
 The status line of `curve.summary()` reads `supported` for a fit like the one the EP simulation
-studies ran: a rule for the
-number of functions, one outcome model per arm (`outcome_by_arm=True`), two arms, an estimated
-treatment model and no weights, clusters or missing outcomes. The method's theory backs that
-label only under the paper's conditions on the models and the rule, which you have to judge.
+studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per
+modifier (3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model
+per arm
+(`outcome_by_arm=True`), two arms, an estimated treatment model and no weights, clusters or missing
+outcomes. The curve's studies drew a continuous outcome on the difference scale and a binary one on
+the log-ratio scale. Any other rule, a fixed number among them, reads `experimental`. The method's
+theory backs that label only under the paper's conditions on the models and the rule, which you
+have to judge.
 
 A fit outside that setting reads `experimental`. That covers the default, a number chosen by
-cross-validation, and a final learner you supply, which the theory does not cover. It also covers
-a pooled outcome model, weights, clusters, missing outcomes, three or more arms, treatment
-probabilities you declare, and a fixed number of functions with `model=None`. They are computed
-the same way, and no study has checked them.
+cross-validation, and a final learner you supply, which the theory does not cover. It also covers a
+curve on the other outcome type (a binary outcome on the difference scale, a continuous one on the
+log-ratio scale), a pooled outcome model, weights, clusters, missing outcomes, three or more arms,
+treatment probabilities you declare, and a fixed number of functions with `model=None`. They are
+computed the same way, and no study has checked them.
 
 The correction is what keeps the curve on target when the outcome model is wrong and the
 treatment model is right.
@@ -279,9 +285,9 @@ point to the default fit on `model=curve.model.basis`, which you fit yourself
 ([assessing a curve](../technical-reference/conditional-effects.md#assessing-a-curve)).
 
 With `model=` declared, `method="ep"` estimates the same projection as the default fit, without
-intervals. That fixed-basis fit reads `supported`, because the
-[EP study](../technical-reference/method-evidence/ep-cate.md) measured it, but the default fit is
-the better choice there, because it adds intervals.
+intervals. That fixed-basis fit reads `supported` on a binary outcome, because the
+[EP study](../technical-reference/method-evidence/ep-cate.md) measured it on one, but the default
+fit is the better choice there, because it adds intervals.
 
 `method="drtmle"` also fits the projection on the difference scale. Like the default fit, its
 estimate is on target when either the outcome model or the treatment model is right. It adds extra

@@ -3440,12 +3440,25 @@ class LongitudinalData:
         ``test_longitudinal_data.test_the_fill_cannot_reach_the_estimate`` pins that the
         fill cannot leak by replacing the filled entries with ``1e6`` and checking the
         estimate and every influence curve come back bit-for-bit identical.
+
+        Inside a fit the matrix is built once and shared by every node that reads it
+        (``_fit_cache.cached``), so it is read-only there: a caller that needs to change it
+        copies it, and the learners get a copy of it (``learners._fitting.owned``).
         """
         if not 1 <= time <= self.n_times:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
-        blocks = [self.baseline, *self.time_varying[:time]]
-        matrix = np.hstack([block for block in blocks if block.shape[1]])
-        return np.nan_to_num(matrix, nan=0.0, posinf=0.0, neginf=0.0)
+        # Nodes past the last non-empty covariate block share one history, and so one entry.
+        last = max(
+            (node for node in range(1, time + 1) if self.time_varying[node - 1].shape[1]),
+            default=0,
+        )
+        return cached("covariate_history", (self,), last, lambda: self._covariate_history(last))
+
+    def _covariate_history(self, time: int) -> FloatArray:
+        """:meth:`covariate_history` built in one array, filled in place."""
+        present = [block for block in (self.baseline, *self.time_varying[:time]) if block.shape[1]]
+        # One copy: the stacked matrix is filled in place, in the memory order hstack gives it.
+        return np.nan_to_num(np.hstack(present), copy=False, nan=0.0, posinf=0.0, neginf=0.0)
 
     def window_start(self, time: int) -> int:
         """The first covariate node the nuisance designs at ``time`` read.

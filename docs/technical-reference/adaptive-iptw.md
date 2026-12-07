@@ -52,8 +52,10 @@ print(estimated.inference_status, known.inference_status)
 ```
 
 The first fit prints `estimated_mechanism_plugin`. Its `std_error`, `ci` and `pvalue` raise
-`CapabilityError`. The second fit prints `influence_curve`. Pass explicit learners in a fit. The
-default learner library takes 30 to 120 seconds per fit.
+`CapabilityError`. The second fit prints `influence_curve`. Pass explicit learners in a fit. With
+the default learner library, a cross-fitted fit at the default 10 folds makes up to 475 Super
+Learner fits (`effect.planned_fits(method=AdaptiveIPTWMethod())` gives the count) and takes about 20 minutes at 3,000 rows and five
+covariates with a binary outcome on one core.
 
 The [randomized-pilot example](../examples/randomized-pilot.ipynb) fits `AdaptiveIPTWMethod` with
 recorded treatment probabilities and five folds, beside cross-fitted TMLE on the same declaration.

@@ -489,6 +489,12 @@ def check_outcome(
     """Validate the outcome, allowing missing values only where unobserved."""
     arr = np.asarray(y, dtype=float).reshape(-1)
     missing = ~np.isfinite(arr)
+    infinite = np.isinf(arr) if observed is None else np.isinf(arr) & observed
+    if infinite.any():
+        raise DataError(
+            f"{name} has {int(infinite.sum())} infinite value(s); an outcome must be finite, "
+            "and NaN, not inf, marks a missing outcome"
+        )
     if observed is None:
         if missing.any():
             raise DataError(
@@ -678,12 +684,14 @@ def check_covariates(
     # applies -- and still means the same thing -- if the reserved column ever travels
     # alongside another one.
     if drop_constant:
-        for j in range(matrix.shape[1]):
+        # One reduction over the whole matrix: a per-column ``np.ptp`` walks a row-major
+        # matrix with a stride of a whole row, once per column (X147-F12).
+        constant = matrix.min(axis=0) == matrix.max(axis=0)
+        for j in np.flatnonzero(constant).tolist():
             if names[j] == RANDOMIZED_INTERCEPT:
                 continue
-            if np.ptp(matrix[:, j]) == 0.0:
-                keep[j] = False
-                dropped.append(names[j])
+            keep[j] = False
+            dropped.append(names[j])
 
     # A fixed-size digest finds candidate duplicates without retaining every column's bytes
     # (about 8 * n * p of them); a digest match is confirmed byte for byte, so the test stays
@@ -707,7 +715,7 @@ def check_covariates(
     if dropped:
         _warn(
             f"dropped {len(dropped)} constant or duplicated covariate(s): {dropped}",
-            UserWarning,
+            DataWarning,
             stacklevel=3,
         )
 

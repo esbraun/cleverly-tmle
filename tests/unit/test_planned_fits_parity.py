@@ -421,9 +421,28 @@ _REFUSING = frozenset(
 )
 
 
+#: Functions that build a ``Refusal`` only as a group-A condition of the support label, which
+#: never stops a fit, so a preview has nothing of theirs to run (X182-F5, X156-F8, X150-F6).
+#: :func:`test_the_condition_builders_never_refuse` pins each one.
+_CONDITION_BUILDERS = frozenset(
+    {"_with_nuisance_floor", "_with_policy_maps", "_with_truncation", "with_score_condition"}
+)
+
+
 def _refuses(code: types.CodeType) -> bool:
     """Whether ``code`` raises a ``CleverlyError`` subclass or builds a ``Refusal``."""
+    if code.co_qualname in _CONDITION_BUILDERS:
+        return False
     return bool(_REFUSING & set(code.co_names))
+
+
+def test_the_condition_builders_never_refuse() -> None:
+    from cleverly import _support
+
+    for name in _CONDITION_BUILDERS:
+        code = getattr(_support, name).__code__
+        assert "Refusal" in code.co_names, name
+        assert not (_REFUSING - {"Refusal"}) & set(code.co_names), name
 
 
 class _Tuner(GradientBoostingRegressor):

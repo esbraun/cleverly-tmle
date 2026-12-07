@@ -3119,6 +3119,44 @@ def recorded_dose_rows(data: CausalData) -> BoolArray:
     return np.asarray(record.phase_two, dtype=bool)
 
 
+def preflight_discrete_policies(policies: Sequence[object], data: CausalData) -> None:
+    """Check that each policy maps levels to levels on a categorical treatment, before any learner.
+
+    The fit evaluates the same maps when it builds the policy ratio, after the outcome model
+    (:func:`discrete_assignments`). Running them here makes a map that leaves the levels, such as
+    a ``Shift`` of a 0/1 treatment, refuse before any learner and in ``planned_fits`` (X156-F2).
+
+    Parameters
+    ----------
+    policies : sequence of policy
+        The declared policies. A :class:`RiskRatioTilt` and a fitted policy keep their own checks.
+    data : CausalData
+        The validated data, with a categorical treatment.
+
+    Raises
+    ------
+    DataError
+        If a policy maps a row to a value that is not a level of the treatment.
+    """
+    declared = [
+        policy
+        for policy in policies
+        if isinstance(policy, (Shift, Scale, Piecewise, ModifiedPolicy, JointPolicy))
+    ]
+    if not declared or data.is_continuous_treatment or data.treatment_kind == "vector":
+        return
+    levels = tuple(data.arm_label(code) for code in data.arm_codes)
+    frame = lazy_frame(
+        lambda: data.frame_like(
+            {name: data.covariates[:, j] for j, name in enumerate(data.covariate_names)}
+        )
+    )
+    everyone = recorded_dose_rows(data)
+    where = f"treatment {data.treatment_name!r}"
+    for policy in declared:
+        _point_discrete_assignments(policy, data, levels, frame, everyone, where=where)
+
+
 def preflight_point_policies(
     policies: Sequence[object],
     data: CausalData,

@@ -91,6 +91,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
     band_member,
+    check_band_draws,
     check_band_reference,
     constant_arm_members,
     out_of_range,
@@ -1160,6 +1161,7 @@ class StructuralNestedMean:
         _validate_learner(regression_learner, "regression_learner")
         if not 0.0 < alpha_sig < 0.5:
             raise ValueError(f"alpha_sig must lie in (0, 0.5); got {alpha_sig}")
+        check_band_draws(n_multiplier, alpha_sig, draws="n_multiplier", level="alpha_sig")
         if n_folds < 1:
             raise ValueError(f"n_folds must be at least 1; got {n_folds}")
         if not 0.0 < positivity_margin < 0.5:
