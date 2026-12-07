@@ -163,15 +163,15 @@ CLUSTER_SIZE: Final[int] = 10
 #: ``LDq-c``), ``CTn-d``'s and ``CTn-c``'s change of the coefficient of :math:`L` at the switch day, and ``LC``'s
 #: frailty.
 EFFECTS: Final[Mapping[str, float]] = {
-    "LD-h": 0.8,
-    "LD-c": -0.6,
-    "LDq-h": 0.4,
+    "LD-h": 0.4,
+    "LD-c": -0.5,
+    "LDq-h": 0.6,
     "LDq-c": -0.4,
     "CT-d": 1.0,
-    "CT-c": laws.ct_law.COEFFICIENTS.censoring[1],
-    "CT-v": laws.ct_law.COEFFICIENTS.visit[1],
-    "CTn-d": 1.4,
-    "CTn-c": 2.5,
+    "CT-c": 1.0,
+    "CT-v": 0.4,
+    "CTn-d": 0.7,
+    "CTn-c": 1.5,
     "LC": 1.0,
 }
 
