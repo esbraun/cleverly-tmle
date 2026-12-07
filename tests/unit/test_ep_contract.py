@@ -878,6 +878,27 @@ class TestTheSupportLabel:
         assert binary_difference.status == "experimental"
         assert "on a continuous outcome only" in binary_difference.status_reason
 
+    def test_a_continuous_difference_curve_reads_supported_through_the_study_layer(self) -> None:
+        """The other half of the X159-F1 witness: ep-cate's own outcome type reads supported."""
+        rng = np.random.default_rng(3)
+        w = rng.uniform(0.0, 2.0, 600)
+        a = rng.binomial(1, 0.3 + 0.2 * w)
+        frame = pd.DataFrame({"W": w, "A": a, "Y": 0.5 * w + a * (1 + w) + rng.normal(size=600)})
+        effect = law_study(frame).identify(ConditionalContrast(MODIFIERS))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            curve = effect.estimate(
+                "ep",
+                sieve=Sieve(Cosine(["W"], 3), size=lambda n: 2),
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                outcome_by_arm=True,
+                q_bounds=(-6.0, 10.0),
+                n_folds=2,
+                random_state=0,
+            )
+        assert curve.status == "supported", curve.status_reason
+
     def test_a_narrow_bound_makes_the_curve_experimental(self) -> None:
         """The pseudo-outcomes divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
         settings = {
