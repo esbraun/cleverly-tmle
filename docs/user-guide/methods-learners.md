@@ -1008,8 +1008,9 @@ lists every key and fold label, and the fits that refuse the option.
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
-  refuses a simultaneous band, because the band needs the joint influence curves of one draw. Pass
-  `simultaneous=False` to a repeated point-treatment fit. A longitudinal fit accepts `repeats` and
+  builds no simultaneous band, because the band needs the joint influence curves of one draw. With
+  `simultaneous` unset it reports pointwise intervals and `summary()` says why, and
+  `simultaneous=True` refuses before any model is fitted. A longitudinal fit accepts `repeats` and
   builds the band from every draw, as
   [repeated fold draws](../technical-reference/longitudinal-tmle.md#repeated-fold-draws) states.
 - `enabled=False` sets a one-fold analysis with no cross-fitting.

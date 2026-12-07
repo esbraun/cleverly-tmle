@@ -2671,6 +2671,7 @@ T5_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "unbound_effect": "warning",
         "no_method": "warning",
         "other_methods": "note",
+        "methods_need": "note",
         "failed_replications": "warning",
         "measures_diagnostic": "warning",
         "mixed_statuses": "note",
@@ -2685,6 +2686,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The methods table lists the methods that fit. {count} other {methods} "
             "cannot estimate this question; the full summary says why."
         ),
+        "methods_need": "{methods} {fit} this question only with {setting}.",
         "further_conditions": (
             "The full summary states {count} further {conditions} the answer rests on."
         ),
@@ -2784,6 +2786,8 @@ ARMS_TITLE: Final = "Share of rows by treatment level"
 SHARE_COLUMN: Final = "share"
 HISTORY_TITLE: Final = "What each treatment time adjusts for"
 METHODS_TABLE_TITLE: Final = "Methods"
+#: The fits cell of a method that fits only with a setting; a note names the setting.
+METHOD_FITS_WITH_SETTING: Final = "yes, see note"
 STRATEGIES_TITLE: Final = "Treatment strategies"
 ELIGIBILITY_TITLE: Final = "Eligibility"
 WORKERS_TITLE: Final = "In parallel workers"

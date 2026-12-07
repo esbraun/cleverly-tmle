@@ -7829,8 +7829,17 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         iptw_reason = self._adaptive_iptw_refusal(design)
         if iptw_reason is None and estimated_declaration:
             iptw_reason = KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL
+        # The default fit is cross-fitted, and a cross-fitted fit of an outcome that is not
+        # binary refuses without a declared support (``TMLE._outcome_scale_refusal``), so
+        # the three engines that apply that rule name the setting they need (X150-F7).
+        data = getattr(self._study, "data", None)
+        scale_needed = (
+            "q_bounds=(lower, upper) or cross_fit=False"
+            if point and getattr(data, "family", "binomial") != "binomial"
+            else None
+        )
         records: tuple[MethodAvailability, ...] = (
-            MethodAvailability("tmle", tmle, tmle_reason),
+            MethodAvailability("tmle", tmle, tmle_reason, only=scale_needed if tmle else None),
             MethodAvailability("adaptive_iptw", iptw_reason is None, iptw_reason),
             MethodAvailability(
                 "collaborative_tmle",
@@ -7838,14 +7847,20 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 None if collaborative else collaborative_blocker,
                 # Every strategy but the derivative one refuses id= before its first learner.
                 only=(
-                    "strategy='derivative'"
-                    if collaborative
-                    and isinstance(design, PointTreatment)
-                    and design.cluster is not None
-                    else None
+                    None
+                    if not collaborative
+                    else "strategy='derivative'"
+                    + ("" if scale_needed is None else f" and either {scale_needed}")
+                    if isinstance(design, PointTreatment) and design.cluster is not None
+                    else scale_needed
                 ),
             ),
-            MethodAvailability("drtmle", drtmle, None if drtmle else drtmle_blocker),
+            MethodAvailability(
+                "drtmle",
+                drtmle,
+                None if drtmle else drtmle_blocker,
+                only=scale_needed if drtmle else None,
+            ),
             MethodAvailability("sdr", sdr, sdr_reason),
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),

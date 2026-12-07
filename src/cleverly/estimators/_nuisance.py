@@ -1162,8 +1162,8 @@ class RepeatFit:
         targeted outcome regression.
     psi : mapping of str to float, default={}
         This draw's own point estimates, per estimand -- the numbers the reported estimate
-        is the mean of.  The point estimates alone and not the whole
-        :class:`~cleverly.ParameterEstimate`: what they exist for is
+        is the median of (the mean, for a learned-rule value).  The point estimates alone
+        and not the whole :class:`~cleverly.ParameterEstimate`: what they exist for is
         :meth:`~cleverly.estimators.base.TMLEResult.repeat_spread`, and keeping ``R``
         further copies of every influence curve to compute a standard deviation of ``R``
         scalars would multiply the memory a fit holds for nothing.
