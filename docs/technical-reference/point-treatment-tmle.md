@@ -432,7 +432,9 @@ variance is $\operatorname{var}(D_a)/n$ with the $n-1$ denominator. `covariance(
 [covariance rules](inference.md#covariance-rules). The stacked natural-course mean keeps the
 `"second_moment"` rule. The two rules agree to first order.
 
-`Inference(simultaneous=True)` is the default. The band draws multipliers on the matrix of centered
+A band is built by default (`Inference(simultaneous=None)`, a band wherever the fit defines one;
+a repeated fit with `repeats` above 1 defines none and reports pointwise intervals, and an explicit
+`simultaneous=True` refuses it before any learner). The band draws multipliers on the matrix of centered
 curves. The default multipliers are Mammen's, and `multiplier_kind="rademacher"` or `"normal"` also
 fits. The band takes the max-t quantile of those draws, scaled by the pointwise standard errors,
 and by default builds the limits of a probability on its logit scale
@@ -2414,7 +2416,7 @@ the record describes it.
 | any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | supported (rows `T58.stochastic.<report>`, and `T58.combined.<report>` beside a natural course too), measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | `NaturalCourse()` beside the rule, on rows under either report with the same settings | supported (rows `T58.natural_course.<report>`), measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that no `T44` or `T58` row declares |
-| `simultaneous=True`, the default | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
+| `simultaneous` unset (the default) or `True` | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
 | `policies=`, `incremental=` or `msm=` | refused, X11 (c2), row 2 of the table below |
 | `repeats` above 1 with `id=`, and `strata=` with `id=` | refused, rows 8 and 7 |
 | the omitted-variable bound | the bound of each value runs, the learned-rule value with its limits and each known value as a regime bound. The bound of a contrast runs, with its limits, and representer $(g^\star - K)/g$ |
