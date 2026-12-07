@@ -210,8 +210,8 @@ CURRENT: dict[str, str] = {
     "9ae9e6bc)",
     "inverse-weight-calibration-longitudinal": "run under the shipped intervals (X132 Part B "
     "declared run at 07893b52)",
-    "survival-calibration-continuous": "run under the shipped intervals (X131 Part A rerun at "
-    "3e63b5b1)",
+    "survival-calibration-continuous": "run under the shipped intervals (X131 Part A second rerun at "
+    "8e4cda89)",
     "survival-calibration-local": "run under the shipped intervals (X131 Part B rerun at ef741538)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
     "primary run at d8ec2236)",
