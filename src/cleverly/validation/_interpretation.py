@@ -1658,7 +1658,7 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "study measured a false-alarm rate of 0.009 to 0.016 on the fitted curves and 0.048 to "
         "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
         "93% to 94% of fits. It rejected an event model that omits an interaction between "
-        "covariates in only 2% to 5% of fits: this global test does not see that error.",
+        "covariates in only 2% to 5% of fits: this global test rarely sees that error.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D6"),

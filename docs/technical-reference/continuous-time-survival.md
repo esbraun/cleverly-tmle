@@ -682,8 +682,8 @@ On correctly specified fitted curves the study measured a rejection rate of 0.00
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
 each cell's Wilson upper limit at 0.075. It detected a covariate effect that changes sign over time
 in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
-in 0.020 to 0.046 of fits. That rate is no more than the nominal 5% and far below the power. At
-0.046 it is still about three times a correctly specified fit's rate.
+in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below the power. At
+0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:

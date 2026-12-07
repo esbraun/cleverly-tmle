@@ -51,12 +51,12 @@ exactly, and only D4's gate rows differ.
 
 The engine then fitted every nuisance hazard on all follow-up, past the target time. A second
 library fix fits them on the window up to it ([Calibration of the fitted curves](../continuous-time-survival.md#calibration-of-the-fitted-curves)) and
-reads the censoring run only before it. That moved the old switch knots, the medians of law C's
-event and censoring times, to or past the switch laws' target times, where a fit no longer sees
-them. Before any run at the fixed commit the knots moved inside the window, the switch sizes were
+reads the censoring run only before it. That left the old switch knots, the medians of law C's
+event and censoring times, past the target times of NPHc and CWc and near the end of the window of
+NPH and CW, with little or no follow-up after the switch for a fit to see. Before any run at the fixed commit the knots moved inside the window, the switch sizes were
 searched again on windowed fits and confirmed on 400 fits per law, and the study was rerun in full.
-The oracle cells O1 to O3 read no fit, and every one of their 27,000 per-draw records reproduced
-the earlier run's exactly; the fitted cells moved as declared.
+The oracle cells O1 to O3 read no fit, and all 27,000 of their property rows (9,000 draws,
+three readings each) reproduced the earlier run's exactly in every column but the timing; the fitted cells moved as declared.
 
 ## Accuracy against known truth
 
@@ -133,10 +133,10 @@ run is a defect suspect: each rejects in 0.010 to 0.015 of fits.
 
 The omitted interaction is the global test's blind spot, as declared. The survival run rejects
 INT in 0.046 of fits (46 of 1,000, Wilson 95% interval 0.035 to 0.061) and INTc in 0.020. INT
-rejects about three to five times as often as a correctly specified fitted curve, whose survival
-run rejects in 0.0093 to 0.0157, but no more than the nominal 5%, and far below the 0.88 to 0.94
-at which the test detects the wrong laws it can see. A main-terms fit of that law sits close to the law given fewer
-covariates, which is calibrated.
+rejects about three times as often as F1's 0.0157 on law C, the law INT perturbs, but at about
+the nominal 5%, and far below the 0.88 to 0.94 at which the test detects the wrong laws it can
+see. A main-terms fit of that law sits close to the law given fewer covariates, which is
+calibrated.
 
 The registry `VERDICT_EVIDENCE` holds the rows `censored_pit/survival` and
 `censored_pit/censoring`. Each names F1 to F3 and its two power cells. Each covers ten-fold
@@ -224,7 +224,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes a censored PIT Wald test. This is Python property evidence only |
 | The fitted-curve size cells are conservative | An efficient, correctly specified fit rejects in about 1% of fits, so F1 to F3 cannot see a moderately oversized test. The oracle cells estimate the test's own size at 0.048 to 0.064, inside the gate's Wilson upper limit of 0.075; another learner's estimation error can move the size either way |
-| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.046 and 0.020 of fits: INT above a correctly specified fit's 0.0093 to 0.0157, but no more than the nominal 5% and far below the power cells' 0.88 to 0.94. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
+| The omitted interaction is not detected | The survival run rejected INT and INTc in 0.046 and 0.020 of fits: INT above a correctly specified fit's 0.0093 to 0.0157, but at about the nominal 5% and far below the power cells' 0.88 to 0.94. A pass never certifies a curve, and this global test does not see a curve that is right given fewer covariates |
 | One size, one fold count, one covariate ratio | The rows cover ten-fold cross-fitted fits at $n \ge 2000$ and at most 0.0015 covariates per row, a bound that scales with $n$: 30 covariates at $n = 20000$ are covered. The study measured three covariates at $n = 2000$ only. A smaller fit, another fold count, an in-sample fit or more covariates per row prints no verdict |
 | The size was measured with main-terms Cox learners | The learners are a record, not a scope axis, as for every verdict row, so a covered fit with another learner prints a verdict. The study measured the size with correctly specified Cox models and on the true curves; the test's size under another learner's estimation error was not measured |
 | The measured censoring burden | A run whose observed share falls outside the size cells' range prints no verdict; heavy early censoring leaves the test little to see |
