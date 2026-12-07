@@ -393,3 +393,103 @@ def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.Monkey
         result = fit(monkeypatch)
     for term in TERMS:
         assert "quadrature" not in result[f"msm[{term}]"].support.reason
+
+
+# ------------------------------------------------------------------ memory and the dose curve
+
+
+def _probe_frame(n: int) -> tuple[pd.DataFrame, Any]:
+    from cleverly import PointTreatment
+
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=(n, 3))
+    a = 0.5 * w[:, 0] + rng.normal(size=n)
+    y = a + w.sum(axis=1) + rng.normal(size=n)
+    frame = pd.DataFrame({"W0": w[:, 0], "W1": w[:, 1], "W2": w[:, 2], "A": a, "Y": y})
+    design = PointTreatment(
+        outcome="Y", treatment="A", adjustment=["W0", "W1", "W2"], treatment_kind="continuous"
+    )
+    return frame, design
+
+
+class _NeverFit(ClassifierMixin, BaseEstimator):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _NeverFit:
+        raise AssertionError("a learner was fitted before the memory refusal")
+
+    def predict(self, X: Any) -> np.ndarray:
+        raise AssertionError("never fitted")
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        raise AssertionError("never fitted")
+
+
+def test_the_memory_guard_refuses_before_any_learner(monkeypatch: pytest.MonkeyPatch) -> None:
+    import cleverly.utils.memory as memory_module
+    from cleverly import CausalStudy, MSMProjection
+    from cleverly.exceptions import MethodConfigurationError
+
+    monkeypatch.setattr(memory_module, "available_memory", lambda: 1024)
+    frame, design = _probe_frame(300)
+    study = CausalStudy(frame, design=design)
+    projection = MSMProjection(MSM.linear(doses=(-1.0, 1.0)))
+    options = {"outcome_learner": _NeverFit(), "treatment_learner": _NeverFit()}
+    with pytest.raises(MethodConfigurationError, match="quadrature doses") as raised:
+        study.estimate(projection, q_bounds=(-20.0, 20.0), random_state=0, **options)
+    assert "nodes_per_piece" in str(raised.value)
+    with pytest.raises(MethodConfigurationError, match="quadrature doses"):
+        study.planned_fits(projection, q_bounds=(-20.0, 20.0), **options)
+
+
+@pytest.mark.parametrize("n", [1_000, 2_000])
+def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
+    """Measured 1.04 and 0.88 of the prediction at these sizes; 0.88 to 0.94 at scale."""
+    import tracemalloc
+
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly import CausalStudy, MSMProjection
+    from cleverly.msm import continuous_msm_memory
+
+    frame, design = _probe_frame(n)
+    model = MSM.linear(doses=(-1.25, 1.25), modifiers=("W1",))
+    tracemalloc.start()
+    try:
+        result = CausalStudy(frame, design=design).estimate(
+            MSMProjection(model),
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            q_bounds=(-30.0, 30.0),
+            random_state=0,
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    predicted = continuous_msm_memory(n, len(result.nuisance.msm.arms), 3, 1)
+    assert 0.75 < peak / predicted < 1.15
+
+
+def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:
+    """``DoseResponse.quadrature`` as it was before the shared rule helper."""
+    lower, upper = curve.support
+    extra = np.asarray(list(extra), dtype=float)
+    extra = extra[(extra > lower) & (extra < upper)]
+    points = np.unique(np.concatenate([curve.breaks(), extra]))
+    x, wq = np.polynomial.legendre.leggauss(int(curve.nodes_per_piece) * int(refine))
+    nodes, masses = [], []
+    for left, right in itertools.pairwise(points):
+        nodes.append(0.5 * (right - left) * x + 0.5 * (right + left))
+        masses.append(0.5 * (right - left) * wq)
+    node, mass = np.concatenate(nodes), np.concatenate(masses)
+    return node, np.vstack([mass * curve.weight(h, a0, node) for h, a0 in curve.pairs])
+
+
+@pytest.mark.parametrize("refine", [1, 2])
+def test_the_dose_curve_rule_is_unchanged_by_the_shared_helper(refine: int) -> None:
+    from cleverly.dose_response import DoseResponse
+
+    curve = DoseResponse(doses=(0.0, 0.4, 2.5, 4.6), bandwidths=(0.7, 1.3), support=(-0.5, 5.0))
+    for extra in ((), density_breaks(EDGES), (-3.0, 0.4, 9.0)):
+        rule_now = curve.quadrature(extra, refine=refine)
+        nodes, weights = _old_quadrature(curve, extra, refine)
+        np.testing.assert_array_equal(rule_now.nodes, nodes)
+        np.testing.assert_array_equal(rule_now.weights, weights)
