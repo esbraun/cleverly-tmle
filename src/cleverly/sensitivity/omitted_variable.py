@@ -4288,10 +4288,9 @@ def benchmark_refusal(
         read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
         if read:
             return learned_rule_benchmark_refusal(read)
-    if getattr(result.config, "parameter_axis", None) == "learned_rule":
-        stratum = _stratum_benchmark_refusal(result, covariates, estimand)
-        if stratum is not None:
-            return stratum
+    stratum = _stratum_benchmark_refusal(result, covariates, estimand)
+    if stratum is not None:
+        return stratum
     if result.data.known_treatment is not None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -4344,7 +4343,7 @@ def benchmark_refusal(
 def _stratum_benchmark_refusal(
     result: TMLEResult, covariates: Any, estimand: str | None
 ) -> Refusal | None:
-    """Why a learned-rule benchmark of a strata covariate on a stratum value is refused."""
+    """Why a benchmark of a strata covariate on a stratum value is refused, on every axis."""
     if estimand is None or covariates is None or not result.data.has_strata:
         return None
     try:
@@ -4418,9 +4417,10 @@ def _with_parameter_keys(short: TMLEResult, result: TMLEResult) -> TMLEResult:
     """The short refit, carrying the fit's parameter keys where the refit has none.
 
     The study layer, not ``estimator.refit``, attaches the keys, and a stratum value such as
-    ``ate[S=1]`` resolves through its key (:func:`stratum_parameter`).  The short data keeps
-    every stratum column, because a benchmark of a strata covariate on a stratum value is
-    refused first, so the fit's keys name the same parameters on the short refit.
+    ``ate[S=1]`` resolves through its key (:func:`stratum_parameter`).  The refit runs the
+    same estimator on the same rows, and ``CausalData.without_covariates`` keeps the strata,
+    so the short refit reports the same aliases and the fit's keys name the same parameters
+    on it.
     """
     keys = getattr(result, "parameter_keys", None)
     if not keys or getattr(short, "parameter_keys", None):

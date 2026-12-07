@@ -841,3 +841,20 @@ def test_the_benchmark_of_a_stratum_value_refits_the_short_model() -> None:
     assert abs(expected.nu2 - marginal.nu2) > 1e-3 * marginal.nu2
     bound = long.sensitivity.omitted_confounding(estimand=stratum, benchmark=record)
     assert bound.cf_y == record.cf_y and bound.cf_d == record.cf_d
+
+
+def test_the_benchmark_of_a_strata_covariate_on_a_stratum_value_refuses() -> None:
+    """Within a stratum its covariate is constant, so dropping it confounds nothing there.
+
+    The refusal held only on learned-rule fits; an arm contrast refused nothing and, after the
+    X175-F1 fix, returned gains of a short model pooled across the strata. The marginal value
+    still benchmarks the covariate, and ``benchmark_refusal``, which the capability row quotes, states the same refusal.
+    """
+    long = _stratified_linear_fit(("W1", "W2", "W3", "S"))
+    with pytest.raises(CapabilityError, match="a value within one stratum"):
+        long.sensitivity.benchmark(estimand="ate[S=1]", covariates=("S",), random_state=0)
+    with pytest.raises(CapabilityError, match="a value within one stratum"):
+        long.sensitivity.benchmark(estimand="ate[S=0]", covariates=("W1", "S"), random_state=0)
+    assert long.sensitivity.benchmark(estimand="ate", covariates=("S",), random_state=0).cf_y >= 0
+    refusal = ov.benchmark_refusal(long, ("S",), "ate[S=1]")
+    assert refusal is not None and "a value within one stratum" in refusal.condition
