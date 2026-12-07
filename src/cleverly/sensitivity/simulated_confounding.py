@@ -1561,8 +1561,10 @@ def _classes_separate(design: np.ndarray[Any, Any], target: np.ndarray[Any, Any]
     whole programme and therefore optimal for it.  Otherwise the most violated pairs join
     the subset and the programme is solved again.  The subset only grows, so the loop ends,
     and the optimum it returns is the whole programme's: the verdict does not depend on the
-    subset.  Memory is the subset's sparse rows and ``O(n K)`` margins, not ``n (K - 1)``
-    dense rows of width ``K (p + 1)``.
+    subset.  A restricted optimum already at or below the threshold proves the verdict
+    ``False`` without further rounds.  Memory is the subset's sparse rows and ``O(n K)``
+    margins, not ``n (K - 1)`` dense rows of width ``K (p + 1)``; in the worst case the subset
+    grows to every pair over ``n (K - 1) / batch`` rounds, with the dense programme's nonzeros.
 
     Parameters
     ----------
@@ -1611,6 +1613,10 @@ def _classes_separate(design: np.ndarray[Any, Any], target: np.ndarray[Any, Any]
             method="highs",
         )
         if solved.status != 0:
+            return False
+        if -solved.fun <= _SEPARATION_TOLERANCE * pairs:
+            # The restricted optimum bounds the whole programme's from above, so the whole
+            # programme's optimum is below the threshold too.
             return False
         coefficients = solved.x.reshape(n_classes, width)
         scores = design @ coefficients[:, 1:].T + coefficients[:, 0]

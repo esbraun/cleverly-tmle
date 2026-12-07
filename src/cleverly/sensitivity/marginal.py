@@ -660,12 +660,7 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
     def fit(
         self, X: Any, y: Any, sample_weight: Any = None
     ) -> _LinearQuantile:  # numpydoc ignore=PR01,RT01
-        """Fit the linear quantile by the dual programme."""
-        from scipy.optimize import linprog
-
-        from .._warnings import warn
-        from ..exceptions import ConvergenceWarning
-
+        """Fit the linear quantile by the dual programme, or the primal one when it fails."""
         x = np.asarray(X, dtype=float)
         target = np.asarray(y, dtype=float).ravel()
         weight = (
@@ -678,42 +673,106 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
             x, target, weight = x[carried], target[carried], weight[carried]
         tau = float(self.quantile)
         design = np.column_stack((np.ones(target.size), x))
-        bounds = np.column_stack((-(1.0 - tau) * weight, tau * weight))
-        solved = None
-        for method in ("highs-ipm", "highs-ds"):
-            solved = linprog(
-                -target,
-                A_eq=design.T,
-                b_eq=np.zeros(design.shape[1]),
-                bounds=bounds,
-                method=method,
-            )
-            if solved.status == 0:
-                break
-        assert solved is not None
-        if solved.status != 0:
-            warn(
-                "the dual linear programme of the linear quantile regression did not "
-                f"succeed (status {solved.status}: {solved.message}); the coefficients are "
-                "the solver's last dual values",
-                ConvergenceWarning,
-                stacklevel=2,
-            )
-        marginals = getattr(getattr(solved, "eqlin", None), "marginals", None)
-        if marginals is None:
-            raise ValueError(
-                "the linear quantile regression's dual linear programme returned no "
-                f"solution: {solved.message}"
-            )
-        coefficients = -np.asarray(marginals, dtype=float)
-        self.intercept_ = float(coefficients[0])
-        self.coef_ = coefficients[1:]
+        self.solver_ = "none"
+        if _well_conditioned(design):
+            self._fit_dual(design, target, weight, tau)
+        if self.solver_ != "dual":
+            self._fit_primal(x, target, weight, tau)
         self.n_features_in_ = x.shape[1]
         return self
+
+    def _fit_dual(
+        self, design: FloatArray, target: FloatArray, weight: FloatArray, tau: float
+    ) -> None:
+        """Solve the dual programme and keep its coefficients when they are certified."""
+        from scipy.optimize import linprog
+
+        solved = linprog(
+            -target,
+            A_eq=design.T,
+            b_eq=np.zeros(design.shape[1]),
+            bounds=np.column_stack((-(1.0 - tau) * weight, tau * weight)),
+            method="highs-ipm",
+        )
+        marginals = getattr(getattr(solved, "eqlin", None), "marginals", None)
+        if solved.status == 0 and marginals is not None:
+            coefficients = -np.asarray(marginals, dtype=float)
+            if _dual_certified(design, target, weight, tau, solved.x, coefficients):
+                self.intercept_ = float(coefficients[0])
+                self.coef_ = coefficients[1:]
+                self.solver_ = "dual"
+
+    def _fit_primal(
+        self, x: FloatArray, target: FloatArray, weight: FloatArray, tau: float
+    ) -> None:
+        """The baseline primal solve, scikit-learn's, with its own warnings."""
+        from sklearn.linear_model import QuantileRegressor
+
+        primal = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs").fit(
+            x, target, sample_weight=weight
+        )
+        self.intercept_ = float(primal.intercept_)
+        self.coef_ = np.asarray(primal.coef_, dtype=float)
+        self.solver_ = "primal"
 
     def predict(self, X: Any) -> FloatArray:  # numpydoc ignore=PR01,RT01
         """The fitted conditional quantile of each row."""
         return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
+
+
+#: The smallest ratio of the extreme singular values of the column-normalized design
+#: ``[1, X]`` at which the dual programme is solved.  Below it a nearly collinear pair of
+#: columns lets the dual's equality rows, met to the solver's tolerance, move the dual values
+#: the coefficients are read from (a pair differing by 1e-8 noise gave predictions 0.02 from
+#: the primal fit's, with a higher check loss); the primal programme is solved instead.
+_DUAL_CONDITION = 1e-6
+
+
+def _well_conditioned(design: FloatArray) -> bool:
+    """Whether the column-normalized design's singular-value ratio is at least the floor.
+
+    The ratio is read from the eigenvalues of the normalized Gram matrix, ``(p + 1)`` square,
+    which square it: a ratio of 1e-6 is an eigenvalue ratio of 1e-12, well inside double
+    precision.  An exactly collinear design, or a column of zeros, reads as ill-conditioned.
+    """
+    norms = np.linalg.norm(design, axis=0)
+    if not np.all(norms > 0.0):
+        return False
+    normalized = design / norms
+    eigenvalues = np.linalg.eigvalsh(normalized.T @ normalized)
+    largest = float(eigenvalues[-1])
+    return bool(largest > 0.0 and eigenvalues[0] >= (_DUAL_CONDITION**2) * largest)
+
+
+#: The largest relative residual of the dual's equality rows, and the largest relative gap
+#: between the check loss at the read coefficients and the dual objective, that certify a
+#: dual quantile fit.  A well-conditioned design leaves both near 1e-13; a near-collinear
+#: pair of columns (condition number about 1e9) leaves them near 1e-8 with a suboptimal fit.
+_DUAL_CERTIFICATE = 1e-10
+
+
+def _dual_certified(
+    design: FloatArray,
+    target: FloatArray,
+    weight: FloatArray,
+    tau: float,
+    dual: FloatArray,
+    coefficients: FloatArray,
+) -> bool:
+    """Whether a dual solution and the coefficients read from it are optimal.
+
+    The dual point must satisfy ``Z'd = 0`` to :data:`_DUAL_CERTIFICATE` relative to the
+    largest column sum of ``|Z|``, and the weighted check loss at the coefficients must
+    equal the dual objective ``y'd`` to the same relative tolerance (strong duality).
+    """
+    scale = float(np.max(np.abs(design).sum(axis=0)) * np.max(np.abs(dual)))
+    residual = float(np.max(np.abs(design.T @ dual)))
+    if not np.isfinite(residual) or residual > _DUAL_CERTIFICATE * max(scale, 1e-300):
+        return False
+    u = target - design @ coefficients
+    loss = float(np.sum(weight * np.maximum(tau * u, (tau - 1.0) * u)))
+    objective = float(target @ dual)
+    return abs(loss - objective) <= _DUAL_CERTIFICATE * max(abs(loss), abs(objective), 1e-300)
 
 
 def _default_quantile_candidates(tau: float, seed: int) -> dict[str, Any]:

@@ -914,6 +914,7 @@ def test_the_dual_quantile_fit_is_the_primal_fit(tau: float, weighted: bool) -> 
     primal = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs").fit(
         x, y, sample_weight=weights
     )
+    assert ours.solver_ == "dual"
     assert ours.intercept_ == pytest.approx(primal.intercept_, abs=1e-8)
     np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-8, rtol=0.0)
     np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-8, rtol=0.0)
@@ -922,16 +923,18 @@ def test_the_dual_quantile_fit_is_the_primal_fit(tau: float, weighted: bool) -> 
 
 
 def test_degenerate_designs_give_the_primal_predictions_or_loss() -> None:
-    """A constant column and a collinear pair leave the coefficients non-unique; ties in a
-    five-valued outcome leave the optimum non-unique. Predictions or the check loss agree."""
+    """A constant column and an exactly collinear pair take the primal route; ties in a
+    five-valued outcome leave the optimum non-unique, and the check loss agrees."""
     x, y = _quantile_law(500, 5, seed=9)
     x[:, 3] = 1.0
     x[:, 4] = 2.0 * x[:, 0] - x[:, 1]
     ours = marginal_module._LinearQuantile(quantile=0.7).fit(x, y)
     primal = QuantileRegressor(quantile=0.7, alpha=0.0, solver="highs").fit(x, y)
+    assert ours.solver_ == "primal"
     np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-7, rtol=0.0)
     tied = np.round(np.clip(y, -2.0, 2.0))
     ours = marginal_module._LinearQuantile(quantile=0.6).fit(x[:, :3], tied)
+    assert ours.solver_ == "dual"
     primal = QuantileRegressor(quantile=0.6, alpha=0.0, solver="highs").fit(x[:, :3], tied)
     ones = np.ones(tied.size)
     assert _check_loss(tied, ours.predict(x[:, :3]), 0.6, ones) == pytest.approx(
@@ -986,3 +989,32 @@ def test_bounds_through_the_dual_fit_equal_bounds_through_the_primal_fit(
         ):
             assert getattr(ours, name) == pytest.approx(getattr(theirs, name), abs=1e-8)
     assert dual.rows[-1].upper - dual.rows[-1].lower > 0.1
+
+
+@pytest.mark.parametrize("noise", [1e-9, 1e-8, 0.0])
+def test_a_nearly_collinear_design_falls_back_to_the_primal_solve(noise: float) -> None:
+    """A column equal to another plus ``noise``: the dual's equality rows, met to the
+    solver's tolerance, would move the coefficients (0.02 in predictions at 1e-9, with a
+    higher check loss), so the fit solves the primal programme and equals scikit-learn's."""
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((1600, 20))
+    y = x @ rng.standard_normal(20) + rng.standard_normal(1600)
+    near = np.column_stack((x, x[:, 0] + noise * np.random.default_rng(1).standard_normal(1600)))
+    ours = marginal_module._LinearQuantile(quantile=0.6).fit(near, y)
+    primal = QuantileRegressor(quantile=0.6, alpha=0.0, solver="highs").fit(near, y)
+    assert ours.solver_ == "primal"
+    np.testing.assert_allclose(ours.predict(near), primal.predict(near), atol=1e-8, rtol=0.0)
+    # Nonzero witness: the well-conditioned design takes the dual route.
+    assert marginal_module._LinearQuantile(quantile=0.6).fit(x, y).solver_ == "dual"
+
+
+def test_a_failed_dual_certificate_falls_back_to_the_primal_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: a dual point that fails its certificate is not kept."""
+    monkeypatch.setattr(marginal_module, "_dual_certified", lambda *args: False)
+    x, y = _quantile_law(300, 4, seed=5)
+    ours = marginal_module._LinearQuantile(quantile=0.4).fit(x, y)
+    assert ours.solver_ == "primal"
+    primal = QuantileRegressor(quantile=0.4, alpha=0.0, solver="highs").fit(x, y)
+    np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-12, rtol=0.0)

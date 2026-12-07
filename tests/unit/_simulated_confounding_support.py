@@ -362,3 +362,145 @@ def _fit_attributable(
             cross_fit=family != "gaussian" and not zero_cell,
         )
     )
+
+
+# --------------------------------------------------------------------------------------
+# Frozen baseline of the binary calibration (cleverly-tmle 4e57880a), for X143's witnesses
+
+_SEPARATION_TOLERANCE = 1e-6
+
+
+def _dense_classes_separate(design: np.ndarray, target: np.ndarray) -> bool:
+    """The baseline dense Konis programme (cleverly-tmle 4e57880a), the reference."""
+    from scipy.optimize import linprog
+
+    classes, codes = np.unique(target, return_inverse=True)
+    n_classes = classes.size
+    rows = np.column_stack((np.ones(design.shape[0]), design))
+    width = rows.shape[1]
+    blocks = []
+    for other in range(n_classes):
+        keep = codes != other
+        kept = rows[keep]
+        block = np.zeros((kept.shape[0], n_classes, width))
+        block[np.arange(kept.shape[0]), codes[keep]] = kept
+        block[:, other] = -kept
+        blocks.append(block.reshape(kept.shape[0], n_classes * width))
+    margins = np.vstack(blocks)
+    solved = linprog(
+        -margins.sum(axis=0),
+        A_ub=-margins,
+        b_ub=np.zeros(margins.shape[0]),
+        bounds=(-1.0, 1.0),
+        method="highs",
+    )
+    return bool(solved.status == 0 and -solved.fun > _SEPARATION_TOLERANCE * margins.shape[0])
+
+
+def _baseline_binary_calibration(
+    design: np.ndarray, target: np.ndarray, block: list[int], weights: np.ndarray
+) -> tuple[float, str]:
+    """The baseline per-covariate calibration: dense test, fit, full-copy prediction."""
+    from cleverly.sensitivity.simulated_confounding import (
+        NONCONVERGENCE_METHOD,
+        SEPARATION_METHOD,
+        _weights_are_constant,
+    )
+
+    carried = weights > 0.0
+    if _dense_classes_separate(design[carried], target[carried]):
+        return float("nan"), SEPARATION_METHOD
+    model = LogisticRegression(C=np.inf, max_iter=1000)
+    constant = _weights_are_constant(weights)
+    if constant:
+        model.fit(design, target)
+    else:
+        model.fit(design, target, sample_weight=weights)
+    baseline = model.predict(design)
+    method = (
+        "unpenalized logistic class-prediction change fraction"
+        if np.unique(target).size <= 2
+        else "unpenalized multinomial class-prediction change fraction"
+    )
+    if int(np.max(model.n_iter_)) >= model.max_iter:
+        return float("nan"), NONCONVERGENCE_METHOD
+    removed = design.copy()
+    removed[:, block] = 0.0
+    margins = np.atleast_2d(model.decision_function(removed).T).T
+    # The near-tie contract: a row within 1e-12 of a class tie may predict either class
+    # under another BLAS blocking, so the witness needs fixtures without such rows.
+    if margins.shape[1] == 1:
+        closest = float(np.min(np.abs(margins)))
+    else:
+        ordered = np.sort(margins, axis=1)
+        closest = float(np.min(ordered[:, -1] - ordered[:, -2]))
+    assert closest > 1e-12, "a fixture row sits on a class tie; the witness cannot read it"
+    changed = model.predict(removed) != baseline
+    if constant:
+        return float(np.mean(changed)), method
+    return float(np.average(changed, weights=weights)), method
+
+
+def baseline_calibration_rows(result: Any, names: tuple[str, ...]) -> list[tuple[Any, ...]]:
+    """The baseline calibration's binary rows as ``(covariate, role, component, strength,
+    method)``, over the recorded rows of each target, for a point fit."""
+    from sklearn.preprocessing import StandardScaler
+
+    from cleverly.sensitivity.simulated_confounding import (
+        _block_columns,
+        _weights_are_constant,
+    )
+
+    data = result.data
+    if _weights_are_constant(data.weights):
+        design = StandardScaler().fit_transform(data.covariates)
+    else:
+        design = (StandardScaler().fit(data.covariates, sample_weight=data.weights)).transform(
+            data.covariates
+        )
+    targets: list[tuple[str, Any, np.ndarray, np.ndarray]] = []
+    if data.treatment_kind == "vector":
+        for position, (column, levels) in enumerate(
+            zip(data.component_names, data.component_levels, strict=True)
+        ):
+            if levels:
+                targets.append(
+                    (
+                        "treatment",
+                        column,
+                        data.treatment_components[:, position],
+                        np.asarray(data.treatment_recorded),
+                    )
+                )
+    elif not data.is_continuous_treatment:
+        targets.append(("treatment", None, data.treatment, np.asarray(data.treatment_recorded)))
+    if data.family == "binomial":
+        targets.append(("outcome", None, data.outcome, np.asarray(data.observed)))
+    rows = []
+    for name in names:
+        block = _block_columns(data, name)
+        for role, component, target, recorded in targets:
+            strength, method = _baseline_binary_calibration(
+                design[recorded], target[recorded], block, data.weights[recorded]
+            )
+            rows.append((name, role, component, strength, method))
+    return rows
+
+
+def assert_binary_calibrations_match_the_baseline(surface: Any, result: Any) -> None:
+    """Every binary calibration row equals the frozen baseline's (nan rows by method)."""
+    names = tuple(dict.fromkeys(row.covariate for row in surface.calibrations))
+    expected = baseline_calibration_rows(result, names)
+    got = [
+        (row.covariate, row.role, row.component, row.strength, row.method)
+        for row in surface.calibrations
+        if row.family == "binomial"
+    ]
+    assert len(got) == len(expected) > 0
+    for ours, theirs in zip(got, expected, strict=True):
+        assert ours[:3] == theirs[:3]
+        assert ours[4] == theirs[4]
+        if np.isnan(theirs[3]):
+            assert np.isnan(ours[3])
+        else:
+            assert ours[3] == theirs[3]

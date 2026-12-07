@@ -54,6 +54,7 @@ from cleverly.sensitivity.simulated_confounding import (
     swapped_mechanism,
 )
 from tests.unit._confounding_support import forbid_draw_and_refit
+from tests.unit._simulated_confounding_support import _dense_classes_separate
 
 #: The module, which the function ``cleverly.sensitivity.simulated_confounding`` shadows.
 surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
@@ -736,35 +737,6 @@ def test_fixed_weights_report_no_estimated_weight_line() -> None:
 # The separation programme by constraint generation (X143, audit finding X175-F2)
 
 
-def _dense_classes_separate(design: np.ndarray, target: np.ndarray) -> bool:
-    """The baseline dense Konis programme (cleverly-tmle 4e57880a), the reference."""
-    from scipy.optimize import linprog
-
-    classes, codes = np.unique(target, return_inverse=True)
-    n_classes = classes.size
-    rows = np.column_stack((np.ones(design.shape[0]), design))
-    width = rows.shape[1]
-    blocks = []
-    for other in range(n_classes):
-        keep = codes != other
-        kept = rows[keep]
-        block = np.zeros((kept.shape[0], n_classes, width))
-        block[np.arange(kept.shape[0]), codes[keep]] = kept
-        block[:, other] = -kept
-        blocks.append(block.reshape(kept.shape[0], n_classes * width))
-    margins = np.vstack(blocks)
-    solved = linprog(
-        -margins.sum(axis=0),
-        A_ub=-margins,
-        b_ub=np.zeros(margins.shape[0]),
-        bounds=(-1.0, 1.0),
-        method="highs",
-    )
-    return bool(
-        solved.status == 0 and -solved.fun > surface_module._SEPARATION_TOLERANCE * margins.shape[0]
-    )
-
-
 def _first_pairs(n: int, n_classes: int, p: int) -> np.ndarray:
     """The pairs the restricted programme starts from, as the implementation picks them."""
     pairs = n * (n_classes - 1)
@@ -829,14 +801,31 @@ def test_constraint_generation_returns_the_dense_programmes_verdict(
     assert surface_module._classes_separate(design, target) is separates
 
 
+def _recording_linprog(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, float]]:
+    """Record each restricted programme's row count and optimum."""
+    import scipy.optimize
+
+    records: list[tuple[int, float]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        solved = original(*args, **kwargs)
+        records.append((int(kwargs["A_ub"].shape[0]), float(-solved.fun)))
+        return solved
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    return records
+
+
 def test_skipping_the_feasibility_check_changes_the_verdict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Mutation control: a law separable on the first pairs only.
+    """Mutation control: a non-separable law whose first restricted programme separates.
 
-    The rows outside the first restricted programme hold three labels on the wrong side of
-    the rule that separates the rest, so the whole law overlaps and has a finite fit. A
-    check that accepted the first round's solution would call it separated.
+    A restricted programme is a relaxation, so accepting its solution unchecked can only call
+    a non-separable law separated. The rows outside the first programme hold three labels
+    on the wrong side of the rule that separates the rest, so the whole law overlaps and has
+    a finite fit, while the first programme's optimum is far above the threshold.
     """
     n, p = 3000, 2
     rng = np.random.default_rng(5)
@@ -846,34 +835,53 @@ def test_skipping_the_feasibility_check_changes_the_verdict(
     flipped = outside[np.argsort(np.abs(design[outside, 0]))[-3:]]
     target[flipped] = 1.0 - target[flipped]
     assert not _dense_classes_separate(design, target)
+    records = _recording_linprog(monkeypatch)
     assert not surface_module._classes_separate(design, target)
+    assert records[0][1] > surface_module._SEPARATION_TOLERANCE * n
+    assert len(records) > 1
     monkeypatch.setattr(surface_module, "_MARGIN_FEASIBILITY", np.inf)
     assert surface_module._classes_separate(design, target)
 
 
-def test_the_separation_programme_holds_a_small_share_of_the_pairs(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("gap", "separates"), [(1e-5, False), (1e-10, True)])
+def test_an_overlap_outside_the_first_programme_is_found_at_any_width(
+    gap: float, separates: bool
 ) -> None:
-    """Work guard: at 20,000 overlapping rows the largest programme holds under 10% of pairs.
+    """Two rows outside the first programme overlap across the separating rule by ``gap``.
 
-    The dense programme handed the solver every pair, about 110 KB of solver memory a row.
+    At 1e-5 the law overlaps; at 1e-10 the crossing lies inside the solver's feasibility
+    tolerance and both programmes read it as quasi-separated. Widths between those (the
+    band 3e-8 to 1e-7, where the dense solve itself flips) are not part of the contract.
     """
-    import scipy.optimize
+    n, p = 3000, 3
+    rng = np.random.default_rng(17)
+    design = rng.normal(size=(n, p))
+    design[:, 0] = np.where(np.abs(design[:, 0]) < 0.05, 0.05, design[:, 0])
+    target = (design[:, 0] > 0.0).astype(float)
+    first, second = np.setdiff1d(np.arange(n), _first_pairs(n, 2, p))[[10, 11]]
+    # Two rows that differ only in the sign of x0, labelled against it: no rule separates
+    # them except within ``gap`` of each other.
+    design[second, 1:] = design[first, 1:]
+    design[first, 0], target[first] = -gap, 1.0
+    design[second, 0], target[second] = gap, 0.0
+    assert _dense_classes_separate(design, target) is separates
+    assert surface_module._classes_separate(design, target) is separates
 
-    shapes: list[tuple[int, int]] = []
-    original = scipy.optimize.linprog
 
-    def recording(*args: Any, **kwargs: Any) -> Any:
-        shapes.append(kwargs["A_ub"].shape)
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(scipy.optimize, "linprog", recording)
-    rng = np.random.default_rng(3)
-    design = rng.normal(size=(20_000, 50))
-    target = (rng.random(20_000) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
-    assert not surface_module._classes_separate(design, target)
-    assert shapes
-    assert max(rows for rows, _ in shapes) < 0.10 * 20_000
+@pytest.mark.parametrize(("n", "p", "share"), [(20_000, 50, 0.15), (6_000, 150, 0.40)])
+def test_a_near_separated_law_stays_within_its_round_and_pair_budget(
+    monkeypatch: pytest.MonkeyPatch, n: int, p: int, share: float
+) -> None:
+    """Work guard: one flipped label on a separable law, the case that needs rounds."""
+    rng = np.random.default_rng(7)
+    design = rng.normal(size=(n, p))
+    target = (design[:, 0] + 0.3 * design[:, 1] > 0.0).astype(float)
+    flipped = rng.integers(n)
+    target[flipped] = 1.0 - target[flipped]
+    records = _recording_linprog(monkeypatch)
+    surface_module._classes_separate(design, target)
+    assert len(records) <= 10
+    assert max(rows for rows, _ in records) <= share * n
 
 
 def test_the_calibration_fits_each_binary_target_once(
