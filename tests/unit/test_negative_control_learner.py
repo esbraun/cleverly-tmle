@@ -9,7 +9,7 @@ training label as the control's mean. The request is refused before any refit un
 from __future__ import annotations
 
 import warnings
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -47,7 +47,7 @@ class _FloatClasses(ClassifierMixin, BaseEstimator):
 class _Spy(LinearRegression):
     """A regression learner that records what each fit sees."""
 
-    targets: list[np.ndarray] = []
+    targets: ClassVar[list[np.ndarray]] = []
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
         type(self).targets.append(np.asarray(y, dtype=float).copy())
@@ -160,10 +160,13 @@ def test_the_declared_learner_fits_the_control_and_the_classifier_does_not(
     assert _CountingClassifier.fits == 0
     folds = 1 if not cross_fit else int(result.estimator.n_folds)
     assert len(_Spy.targets) == folds
-    # Each fit regresses the control on its own scale: an increasing affine image of it.
     seen = np.concatenate(_Spy.targets)
     assert seen.size == N * (1 if not cross_fit else folds - 1)
-    assert np.unique(np.round(seen, 12)).size > N // 2
+    if not cross_fit:
+        # The fit regresses the control on its own bounded scale: an increasing affine image.
+        slope, intercept = np.polyfit(control, _Spy.targets[0], 1)
+        assert slope > 0.0
+        np.testing.assert_allclose(_Spy.targets[0], slope * control + intercept, atol=1e-10)
     assert "declared control learner" in test.detail
     plan = planned_refits(
         result,
@@ -220,10 +223,33 @@ def test_catboost_classifier_refuses_a_continuous_control(
     """CatBoost's classifier fits a float target as one class per value, so it refuses too."""
     catboost = pytest.importorskip("catboost")
     frame, w, u = law
-    learner = catboost.CatBoostClassifier(iterations=10, verbose=0, random_seed=0)
+    learner = catboost.CatBoostClassifier(
+        iterations=10, verbose=0, random_seed=0, allow_writing_files=False
+    )
     result = _fit(frame, learner, cross_fit=False)
     refusal = refute_refusal(
         result, estimand="ate", tests=NCO, negative_control_outcome=_control(w, u, hidden=0.0)
     )
     assert refusal is not None
     assert "negative_control_learner=" in refusal.message()
+
+
+def test_a_classifier_as_the_control_learner_refuses(
+    law: tuple[pd.DataFrame, np.ndarray, np.ndarray],
+) -> None:
+    frame, w, u = law
+    result = _fit(frame, LogisticRegression(), cross_fit=False)
+    control = _control(w, u, hidden=0.0)
+    request: dict[str, Any] = {
+        "tests": ("placebo", "negative_control_outcome"),
+        "negative_control_outcome": control,
+        "negative_control_learner": LogisticRegression(),
+    }
+    refusal = refute_refusal(result, estimand="ate", **request)
+    assert refusal is not None
+    assert "must regress the control" in refusal.message()
+    _CountingClassifier.fits = 0
+    with pytest.raises(CapabilityError) as caught:
+        refute(result, random_state=0, **request)
+    assert caught.value.refusal.message() == refusal.message()
+    assert not result.diagnostics._capability_for_arguments("refute", request).available

@@ -275,9 +275,10 @@ that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
 (survival or competing risks) refuses it. A control that the covariates you adjust for fully
-determine is refused, or reports no z, because its estimate is 0 whatever the bias. If your outcome
-model is a classifier and the control is continuous, pass a regression model for the control with
-`negative_control_learner=`, for example `negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
+determine is refused, or reported without a test statistic, because its estimate is 0 whatever the
+bias. If your outcome model is a classifier and the control is continuous, pass a regression model
+for the control with `negative_control_learner=`, for example
+`negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
 measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
 or one the covariates predict so well that less than `negative_control_floor` of its variance is
 left (by default 0.01, so 1%). The "Negative controls" part of [refutation

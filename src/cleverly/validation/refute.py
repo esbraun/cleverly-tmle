@@ -1444,12 +1444,25 @@ def _continuous_control(result: TMLEResult, request: _RefuteRequest) -> bool:
 
     data: Any = result.data
     values = np.asarray(request.negative_control_outcome, dtype=float)
-    if _is_panel(result) or values.reshape(-1).size != data.n:
-        return values.size > 0 and not bool(
-            np.all(np.isin(values[np.isfinite(values)], (0.0, 1.0)))
+    if _is_panel(result):
+        # A panel control reads only where the outcome (or the repeated outcome) is recorded;
+        # ``with_outcome`` sets the rest missing.
+        repeated = getattr(data, "repeated", None)
+        outcome = np.asarray(
+            repeated if values.ndim == 2 and repeated is not None else data.outcome, dtype=float
         )
-    observed = np.asarray(data.observed, dtype=bool)
-    return infer_family(values.reshape(-1), observed) != "binomial"
+        if values.shape != outcome.shape:
+            return False
+        kept = values[np.isfinite(outcome)]
+    else:
+        flat = values.reshape(-1)
+        if flat.size != data.n:
+            return False
+        kept = flat[np.asarray(data.observed, dtype=bool)]
+    if not kept.size or not np.all(np.isfinite(kept)):
+        # ``with_outcome`` reports a malformed control in its own words.
+        return False
+    return infer_family(kept, None) != "binomial"
 
 
 def _reads_control_learner(result: TMLEResult, request: _RefuteRequest) -> bool:
@@ -1461,6 +1474,7 @@ def _reads_control_learner(result: TMLEResult, request: _RefuteRequest) -> bool:
         "negative_control_outcome" in request.tests
         and not is_structural(result)
         and not isinstance(estimator, AdaptiveIPTW)
+        and getattr(estimator, "joint_learner", None) is None
         and _classification_only_learner(getattr(estimator, "outcome_learner", None)) is not None
         and _continuous_control(result, request)
     )
@@ -1480,7 +1494,15 @@ def _refuse_classifier_control(result: TMLEResult, request: _RefuteRequest) -> R
 
     if "negative_control_outcome" not in request.tests:
         return None
-    if request.negative_control_learner is not None or _is_panel(result):
+    declared = request.negative_control_learner
+    if declared is not None and _classification_only_learner(declared) is not None:
+        from .._summary._learners import learner_name
+
+        return _invalid(
+            f"negative_control_learner must regress the control, and {learner_name(declared)} "
+            "only classifies. Pass a regression learner"
+        )
+    if declared is not None or _is_panel(result):
         return None
     estimator = result.estimator
     if isinstance(estimator, AdaptiveIPTW):
@@ -5247,7 +5269,7 @@ def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> 
     if not np.isfinite(std_error):
         return False
     unitless = getattr(estimate, "transform", None) is not None or (
-        getattr(estimate, "scale", None) == "ratio"
+        getattr(estimate, "scale", None) in ("ratio", "fraction")
     )
     spread = 1.0 if unitless else float(np.std(control)) if control.size else 0.0
     return std_error < _ROUNDING_SE * spread

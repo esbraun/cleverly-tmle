@@ -772,7 +772,7 @@ class TestTheRefuteRowResolvesEachRequest:
             refute(
                 result,
                 tests=("placebo", "negative_control_outcome"),
-                # Not constant: a constant control refuses before any refit (X172-F10).
+                # Not constant: a constant control refuses before any refit.
                 negative_control_outcome=np.random.default_rng(0).normal(size=result.data.n),
                 n_replicates=1,
             )
@@ -825,7 +825,7 @@ class TestReportedScaleNoEffectNull:
         )
         request: dict[str, Any] = {"estimand": alias, "tests": (test,), "n_replicates": 5}
         if test == "negative_control_outcome":
-            # A constant control refuses before any refit (X172-F10); the refit is stubbed.
+            # A constant control refuses before any refit; the refit is stubbed.
             rng = np.random.default_rng(0)
             request["negative_control_outcome"] = rng.normal(size=result.data.n)
             request["n_replicates"] = 1

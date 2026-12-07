@@ -4943,9 +4943,9 @@ regressed (`tests/unit/test_negative_control_learner.py`).
 
 The detail of the negative-control and future-treatment tests names the control fit's outcome
 learner and family, and says when the pseudo-outcome learner or the declared control learner
-stood in. No refutation reads a
-simultaneous band, so the future-treatment control fit builds none, and neither does any refit of
-a point fit that built one; a fit that built no band refits unchanged
+stood in. No refutation reads a simultaneous band, so the future-treatment control fit builds
+none, and neither does any refit of a point fit that built one; a fit that built no band refits
+unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
 
 **A control the adjustment set determines.** If the control is a function of the adjustment set,
