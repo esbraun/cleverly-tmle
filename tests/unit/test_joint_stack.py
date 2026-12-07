@@ -195,8 +195,10 @@ def test_the_weight_moves_toward_the_better_candidate(worse: str) -> None:
     else:
         assert np.all(weights <= 0.2)
     for time in record.weights:
-        assert record.stacked_risk[time] <= min(
-            record.network_risk[time], record.recursion_risk[time]
+        # Equal up to rounding when the chosen weight sits at an end of the grid.
+        assert (
+            record.stacked_risk[time]
+            <= min(record.network_risk[time], record.recursion_risk[time]) + 1e-12
         )
 
 

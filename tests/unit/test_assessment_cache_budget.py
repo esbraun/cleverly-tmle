@@ -923,6 +923,12 @@ _SAFE = {
     ("validation/_weight_calibration.py", "default_rng(sequence)"): (
         "the member's SeedSequence on the line above"
     ),
+    ("learners/torch/transformer.py", "SeedSequence(seed).spawn(count)"): (
+        "the fit's seed from _joint_seed, which notes fresh entropy when random_state is unset"
+    ),
+    ("learners/torch/transformer.py", 'default_rng(getattr(self, "_split_seed", seed))'): (
+        "member 0's seed, or the fit's seed from _joint_seed on the line above"
+    ),
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
     ),
