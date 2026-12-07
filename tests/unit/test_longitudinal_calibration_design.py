@@ -42,7 +42,7 @@ def test_the_cells_are_the_plans() -> None:
     size2 = {f"{c}_{f}": "size" for c in ("survival", "censoring") for f in ("global", "step")}
     size3 = {f"{c}_{f}": "size" for c in study.CLOCKS for f in ("global", "step")}
     assert gated["LF1"] == gated["LF5"] == gated["LO1"] == size2
-    assert gated["CF1"] == gated["CO1"] == size3
+    assert gated["CF1"] == gated["CO1"] == gated["CO2"] == size3
     assert gated["LF2"] == {"survival_step": "power"}
     assert gated["LF3"] == {"censoring_step": "power"}
     assert gated["LF4h"] == {"survival_global": "power"}
@@ -63,12 +63,12 @@ def test_the_cells_are_the_plans() -> None:
     replicates = {
         name: cell.replicates for name, cell in study.CELLS.items() if cell.source is None
     }
-    size_cells = {"LF1", "LF5", "LF6", "LF7", "LO1", "CF1", "CO1", "LC"}
+    size_cells = {"LF1", "LF5", "LF6", "LF7", "LO1", "CF1", "CO1", "CO2", "LC"}
     assert {replicates[n] for n in size_cells} == {3000}
     assert {replicates[n] for n in ("L1LD", "L1CT")} == {500}
     assert all(r == 1000 for n, r in replicates.items() if n not in {*size_cells, "L1LD", "L1CT"})
     assert {name for name, c in study.CELLS.items() if c.n != study.N} == {"L1LD", "L1CT"}
-    assert study.fits() == 5 * 3000 + 8 * 1000 + 2 * 500
+    assert study.fits() == 6 * 3000 + 8 * 1000 + 2 * 500
 
 
 def test_the_derived_cells_read_their_sources() -> None:
@@ -92,6 +92,12 @@ def test_the_null_of_each_reading_follows_its_model() -> None:
     assert not cells["CF5"].null("censoring_global") and cells["CF5"].null("visit_global")
     assert cells["CF4"].null("survival_step") and not cells["CF4"].null("visit_step")
     assert not cells["M1"].null("m1_p")
+    # LC's unit sums are a contrast P0 makes reject; LF6's censoring model is collaborative.
+    assert cells["LC"].null("survival_global") and not cells["LC"].null("survival_global_unit")
+    assert cells["LF6"].null("survival_step") and not cells["LF6"].null("censoring_step")
+    assert study.reading_verdict(cells["LC"], "survival_global_unit", 300, 3000)["verdict"] == (
+        "reading"
+    )
 
 
 def test_the_gates_read_the_wilson_limits() -> None:
@@ -117,7 +123,7 @@ def test_a_withheld_reading_counts_on_the_unfavourable_side() -> None:
 
 
 def test_the_family_wise_pass_probability() -> None:
-    assert len(study.gated_readings()) == 30 + 9 + 7 + 10
+    assert len(study.gated_readings()) == 36 + 9 + 7 + 10
     assert study.family_pass_probability(0.05, 0.9, 0.99, 0.05) > 0.95
 
 
@@ -339,3 +345,38 @@ def test_p0_fixes_the_effects_or_the_run_is_pending() -> None:
 def test_the_primary_truth_is_the_laws() -> None:
     risk, se = study.ld_risk(1, 2_000_000, 1)
     assert risk == pytest.approx(study.PRIMARY_TRUTH, abs=4 * se)
+
+
+def test_the_true_intensity_fit_runs_the_shipped_clock_pass_onto_the_oracles_paths() -> None:
+    # CO2 reads the shipped pass on the true intensities; it must agree with CO1's paths up to
+    # the grid's product integral.
+    from cleverly.survival import _path_calibration
+
+    drawn = laws.draw_ct(laws.CT(), 1000, 4)
+    fitted = _path_calibration.continuous_longitudinal_clocks(
+        study.ct_fit(study.CELLS["CO2"], drawn.frame, 1)
+    )
+    _, oracle = study.ct_oracle_clocks(drawn)
+    for clock in study.CLOCKS:
+        a, b = fitted[clock], oracle[clock]
+        np.testing.assert_array_equal(a.fired, b.fired)
+        np.testing.assert_array_equal(a.history, b.history)
+        np.testing.assert_allclose(a.through, b.through, atol=0.01)
+        np.testing.assert_allclose(a.residual, b.residual, atol=0.02)
+
+
+def test_lc_has_the_per_step_tests_cluster_count() -> None:
+    from cleverly.survival import _pit
+
+    clusters = study.N // study.CLUSTER_SIZE
+    assert clusters >= _pit.LOCAL_MIN_ROWS
+    drawn = study.draw("LC", study.N, 1)
+    assert drawn.frame["cluster"].nunique() == clusters
+
+
+def test_the_gates_count_keys_whose_visit_cap_fell_short() -> None:
+    rows = pd.DataFrame(
+        {"group": ["CF1"] * 4, "cap": [3.0, 2.0, 3.0, 3.0], "survival_global": [0.5] * 4}
+    )
+    gates = study.gate_verdicts(rows).set_index(["cell", "reading"])
+    assert gates.loc[("CF1", "cap_below_visits"), "rejections"] == 1

@@ -16,9 +16,19 @@ has a Wilson lower limit above the size gate on 200 keys, so that LC can show wh
 changes (plan-C review 3, finding 2). If the strongest candidate reads below its target, the
 law is redesigned before the declaration.
 
-**The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1) and 200 of
-each oracle cell (LO1, CO1) at the declared laws, as a check that no size cell is far from its
-gate before the run; it is not a verdict.
+**The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1), 1,000 of
+CO2 and 3,000 of each oracle cell (LO1, CO1, and LC at its selected frailty) at the declared
+laws (study design review, finding 5). Its stop rule, declared before it is read: an oracle
+reading (LO1, CO1, CO2, LC's cluster sums) whose screen Wilson upper limit exceeds the size
+gate's 0.075 means the statistic is mis-sized on that law, and the declaration waits until the
+thread diagnoses it; no gate, count or law moves to make it pass. The fitted size cells' screen
+is a reading.
+
+**The primary pilot** fits 200 primary keys (``PRIMARY``) and reports their bias, coverage and
+SE ratio against the registry's margins (finding 8). **The stand-in check** compares the CT
+cells' shortened fit with a full fit on one key of each CT cell at ``n = 2000``
+(``STANDIN:<cell>``, :func:`~tests.studies.longitudinal_calibration.ct_standin_matches`;
+finding 7). The summary also reports each candidate's M4 rates (finding 9).
 
 **Running.** ``python -m tests.studies.longitudinal_calibration_pilot run --output DIR --jobs J
 [--groups G ...] [--count K]``. Each group's keys are written in chunks of :data:`CHUNK` to
@@ -30,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import warnings
@@ -69,9 +80,16 @@ SCREEN: Final[Mapping[str, int]] = {
     "LF6": STAGE,
     "LF7": STAGE,
     "CF1": STAGE,
-    "LO1": 2 * STAGE,
-    "CO1": 2 * STAGE,
+    "CO2": 1_000,
+    "LO1": 3_000,
+    "CO1": 3_000,
+    "LC": 3_000,
 }
+#: The oracle readings the stop rule reads.
+ORACLES: Final[tuple[str, ...]] = ("LO1", "CO1", "CO2", "LC")
+PRIMARY: Final[str] = "PRIMARY"
+PRIMARY_KEYS: Final[int] = 200
+STANDIN: Final[tuple[str, ...]] = tuple(f"STANDIN:{c}" for c in ("CF1", "CF2", "CF3", "CF4", "CF5"))
 
 
 def group_name(law: str, value: float) -> str:
@@ -96,6 +114,18 @@ def all_groups() -> list[str]:
 
 def key(group: str, index: int) -> dict[str, Any]:
     """One P0 key."""
+    seed = study.sample_seed(STREAM, group, index)
+    if group == PRIMARY:
+        frame, truth = study.draw_from_seed(study.PRIMARY_SCENARIO, study.N, seed)
+        (row,) = study.primary_rows(
+            frame, truth, study.PRIMARY_SCENARIO, index, study.fit_seed(STREAM, group, index)
+        )
+        return {**row, "group": group, "cell": group, "seconds": math.nan}
+    if group.startswith("STANDIN:"):
+        cell = group.split(":")[1]
+        drawn = study.draw(study.CELLS[cell].law, study.N, seed)
+        matches = study.ct_standin_matches(drawn.frame, study.fit_seed(STREAM, group, index), cell)
+        return {"group": group, "cell": cell, "replicate": index, "matches": matches}
     cell, effects = parse(group)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -158,6 +188,9 @@ def summarize(frame: pd.DataFrame) -> dict[str, Any]:
             if part.empty:
                 continue
             rates = {reading: _rate(part[reading]) for reading in readings}
+            for extra in ("m4_baseline_p", "m4_permuted_p"):
+                if extra in part and part[extra].notna().any():
+                    rates[extra] = _rate(part[extra])
             rows.append({"value": value, "rates": rates, "keys": len(part)})
         selected = None
         for row in rows:
@@ -166,7 +199,7 @@ def summarize(frame: pd.DataFrame) -> dict[str, Any]:
             if law == "LC":
                 ok = row["rates"]["survival_global_unit"]["wilson_low"] > study.SIZE_CEILING
             else:
-                ok = min(r["rate"] for r in row["rates"].values()) >= TARGET
+                ok = min(row["rates"][r]["rate"] for r in readings) >= TARGET
             if ok:
                 selected = row["value"]
                 break
@@ -180,11 +213,33 @@ def summarize(frame: pd.DataFrame) -> dict[str, Any]:
         screen[cell] = {
             reading: _rate(part[reading]) for reading in spec.readings() if reading in part
         }
-    ct = frame.loc[frame["cap"].notna()] if "cap" in frame else frame.iloc[:0]
+    caps = frame["cap"].dropna() if "cap" in frame else pd.Series(dtype=float)
+    stop = sorted(
+        f"{cell}__{reading}"
+        for cell in ORACLES
+        for reading, rate in screen.get(cell, {}).items()
+        if study.CELLS[cell].role(reading) == study.SIZE
+        and rate["wilson_high"] > study.SIZE_CEILING
+    )
+    primary = frame.loc[frame["group"] == PRIMARY]
+    primary_out = {}
+    if not primary.empty:
+        error = primary["estimate"] - primary["truth"]
+        primary_out = {
+            "keys": len(primary),
+            "bias": float(error.mean()),
+            "bias_se": float(error.std(ddof=1) / math.sqrt(len(primary))),
+            "coverage": float(primary["covered"].mean()),
+            "se_ratio": float(primary["std_error"].mean() / primary["estimate"].std(ddof=1)),
+        }
+    standin = frame.loc[frame["group"].str.startswith("STANDIN:")]
     return {
         "laws": laws_out,
         "screen": screen,
-        "ct_caps": {str(int(c)): int(n) for c, n in ct["cap"].value_counts().items()},
+        "oracle_stop": stop,
+        "primary": primary_out,
+        "standin": {str(r.cell): bool(r.matches) for r in standin.itertuples()},
+        "ct_caps": {str(int(c)): int(n) for c, n in caps.value_counts().items()},
         "visits": study.laws.VISITS,
         "seconds": frame.groupby("cell")["seconds"].mean().round(2).to_dict(),
     }

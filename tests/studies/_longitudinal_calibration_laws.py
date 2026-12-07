@@ -511,6 +511,59 @@ class CoxWithout(CoxHazard):
         return super()._standardized_eta(self._drop(X))
 
 
+class TrueIntensity(CoxHazard):
+    """Law CT's true intensity of one process, as a hazard learner that fits nothing.
+
+    It returns the law's own rates on the window
+    :math:`[A(s_k), W_1, W_2, L(s_k), A(s_{k-1}), k, s_k]`, so a fit through it runs the shipped
+    clock pass (``_Fit._clock_rows``) on the true intensities (cell ``CO2``; study design review,
+    finding 4). The clocks read the causes' sum only, so each cause's learner returns ``share``
+    of the combined death rate.
+
+    Parameters
+    ----------
+    process : {"death", "censoring", "visit"}
+        The process.
+    share : float
+        The share of the combined death rate each cause's learner returns.
+    """
+
+    def __init__(self, process: str = "death", share: float = 0.5) -> None:
+        super().__init__("main")
+        self.process = process
+        self.share = share
+
+    def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> TrueIntensity:
+        self.fitted_ = True
+        return self
+
+    def rate(self, X: Any) -> np.ndarray:
+        """Each window row's true rate per day."""
+        X = np.asarray(X, dtype=float)
+        a, w1, w2, ell, k = X[:, 0], X[:, 1], X[:, 2], X[:, L_COLUMN], X[:, 5]
+        c = CT().coefficients(0)
+        if self.process == "death":
+            b1, a1, l1, x1 = c.cause1
+            b2, a2, l2, x12, x22 = c.cause2
+            both = b1 * np.exp(a1 * a + l1 * ell + x1 * w1) + b2 * np.exp(
+                a2 * a + l2 * ell + x12 * w1 + x22 * w2
+            )
+            return np.asarray(self.share * both)
+        if self.process == "censoring":
+            return np.asarray(c.censoring[0] * np.exp(c.censoring[1] * ell + c.censoring[2] * a))
+        visit = c.visit[0] * np.exp(c.visit[1] * ell + c.visit[2] * a)
+        return np.asarray(np.where(k < VISITS, visit, 0.0))
+
+    def hazard_factors(self, X: Any, times: Any) -> tuple[np.ndarray, np.ndarray]:
+        return self.rate(X), np.asarray(times, dtype=float)
+
+    def linear_predictor(self, X: Any) -> np.ndarray:
+        return np.log(np.maximum(self.rate(X), 1e-300))
+
+    def _standardized_eta(self, X: Any) -> np.ndarray:
+        return self.linear_predictor(X)
+
+
 class OmitL(KeepColumns):
     """``base`` fitted on an LD design without :math:`L_1, \\dots, L_k` (column 0 is W, the
     last column A)."""

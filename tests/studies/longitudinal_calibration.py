@@ -36,6 +36,11 @@ full fit. The wrong fits omit :math:`L` from the one nuisance their cell names
 continuous compensators at each unit's own times (the PIT interval degenerates to a point), and
 ``LC`` from LD's hazard given the unit's own history, which averages the shared frailty over its
 posterior (plan-C review 3, finding 2), read with cluster sums and, as a contrast, unit sums.
+``CO1`` builds its paths from the frame, so ``CO2`` runs the shipped clock pass
+(``_Fit._clock_rows``) on the law's true intensities
+(:class:`~tests.studies._longitudinal_calibration_laws.TrueIntensity` as every learner): the
+fitted CT cells read conservative, so an anti-conservative error in the pass would hide there
+(study design review, finding 4).
 
 =========  ==============  ==============================================  =====  ===================
 cell       law             readings                                        R      gate
@@ -53,6 +58,7 @@ CF1        CT              size, both readings, three clocks               3000 
 CF2-CF4    CT-d, -c, -v    per-step power of the clock the fit gets wrong  1000   as LF2
 CF5        CTn             global power, survival and censoring            1000   as LF2
 CO1        CT (true)       size, both readings, three clocks               3000   as LF1
+CO2        CT (true, fit)  size, both readings, three clocks               3000   as LF1
 M1         LF1's fits      global survival at a regime's level             3000   Wilson lower >= .90
 M2         CF1's fits      global visit with the gaps not reset            3000   as M1
 M3L, M3C   LF1's, CF1's    per-step ``same_half``, every clock             3000   as M1
@@ -76,7 +82,18 @@ to the law families that passed, or leaves it descriptive. A mutation cell outsi
 blocker until diagnosed. A red M4 narrows its power cell's claim to "detects a misfit", not "an
 omitted history covariate"; it does not block. LC red is a blocker for clustered readings; LC's
 unit-sum contrast at or below the size gate means clustering is not shown to matter on this law.
-No threshold, count, law, effect size, learner or seed moves after a verdict is seen.
+A recorded reading of a correctly specified clock (the other clocks of the power cells, every L1
+reading) whose Wilson lower limit is above 0.075 is a defect suspect: it fails the summary and
+blocks that clock's rule until diagnosed. At a true rate of at most 0.05 that has probability
+below 0.001 at 500 keys and less at 1,000, so it does not move the family-wise pass
+probability. LC's unit-sum readings and LF6's censoring readings are descriptive: the first is a
+contrast P0 makes reject, the second reads a collaboratively selected censoring model that may
+drop a covariate the outcome does not need (plan-C section 2.2). A continuous-time key whose
+visit cap falls below :data:`~tests.studies._longitudinal_calibration_laws.VISITS` is read as it
+is, and ``gates.csv`` counts such keys per cell. The CT stand-in fit
+(:func:`ct_fit`) skips any refusal a full fit would raise after its nuisance fits; none applies
+to these laws, which :func:`ct_standin_matches` checks per CT cell in P0. No threshold, count,
+law, effect size, learner or seed moves after a verdict is seen.
 
 **The primary phase** is a sanity row on fresh seeds: :data:`PRIMARY_REPLICATES` LF1-type fits of
 law ``LD``, each reporting the risk at node six under ``always`` against its value from the law
@@ -193,8 +210,9 @@ CLOCKS: Final[tuple[str, ...]] = ("survival", "censoring", "visit")
 FORMS: Final[tuple[str, ...]] = ("global", "step")
 
 #: The fit of a cell: ``ltmle``, ``ctmle`` (``SurvivalCTMLE``), ``iterated`` (iterated-mean
-#: ``LTMLE``), ``ct`` (the continuous-time nuisance fits) or ``oracle``.
-FITS: Final[tuple[str, ...]] = ("ltmle", "ctmle", "iterated", "ct", "oracle")
+#: ``LTMLE``), ``ct`` (the continuous-time nuisance fits), ``ct_true`` (the same fit with the
+#: law's true intensities as its learners) or ``oracle``.
+FITS: Final[tuple[str, ...]] = ("ltmle", "ctmle", "iterated", "ct", "ct_true", "oracle")
 
 
 @dataclass(frozen=True)
@@ -223,6 +241,9 @@ class Cell:
         Whether its readings are deliberate-mutation controls.
     n : int
         The units of each draw.
+    descriptive : tuple of str
+        Clocks whose readings carry no verdict even when their model is correct (LF6's
+        collaboratively selected censoring model, plan-C section 2.2).
     """
 
     name: str
@@ -234,6 +255,7 @@ class Cell:
     source: str | None = None
     mutation: bool = False
     n: int = N
+    descriptive: tuple[str, ...] = ()
 
     def clocks(self) -> tuple[str, ...]:
         """The clocks the cell's fit gives."""
@@ -257,10 +279,16 @@ class Cell:
         return self.roles.get(reading, READING)
 
     def null(self, reading: str) -> bool:
-        """Whether the reading's clock is correctly specified, so its rate is a size."""
-        if self.mutation or self.source is not None:
+        """Whether the reading's clock is correctly specified, so its rate is a size.
+
+        LC's unit-sum readings are contrasts, never sizes: P0 picks the frailty so that they
+        reject (study design review, finding 1).
+        """
+        if self.mutation or self.source is not None or reading.endswith("_unit"):
             return False
         clock = reading.split("_")[0]
+        if clock in self.descriptive:
+            return False
         if self.wrong == clock:
             return False
         if self.law in ("LDq-h", "CTn") and clock == "survival":
@@ -299,7 +327,7 @@ _CELLS: tuple[Cell, ...] = (
     Cell("LF4h", "LDq-h", "ltmle", POWER_REPLICATES, {"survival_global": POWER}),
     Cell("LF4c", "LDq-c", "ltmle", POWER_REPLICATES, {"censoring_global": POWER}),
     Cell("LF5", "LT", "ltmle", SIZE_REPLICATES, _size("survival", "censoring")),
-    Cell("LF6", "LT1", "ctmle", SIZE_REPLICATES, _size("survival")),
+    Cell("LF6", "LT1", "ctmle", SIZE_REPLICATES, _size("survival"), descriptive=("censoring",)),
     Cell("LF7", "LDe", "iterated", SIZE_REPLICATES, _size("censoring")),
     Cell("LO1", "LD", "oracle", SIZE_REPLICATES, _size("survival", "censoring")),
     Cell("CF1", "CT", "ct", SIZE_REPLICATES, _size(*CLOCKS)),
@@ -310,6 +338,7 @@ _CELLS: tuple[Cell, ...] = (
         "CF5", "CTn", "ct", POWER_REPLICATES, {"survival_global": POWER, "censoring_global": POWER}
     ),
     Cell("CO1", "CT", "oracle", SIZE_REPLICATES, _size(*CLOCKS)),
+    Cell("CO2", "CT", "ct_true", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("M1", "", "derived", SIZE_REPLICATES, {"m1_p": POWER}, source="LF1", mutation=True),
     Cell("M2", "", "derived", SIZE_REPLICATES, {"m2_p": POWER}, source="CF1", mutation=True),
     Cell(
@@ -562,6 +591,12 @@ def ct_estimator(cell: Cell, seed: int) -> ContinuousLongitudinalTMLE:
     settings: dict[str, Any] = {name: [CoxHazard("main")] for name in library.values()}
     if cell.wrong is not None:
         settings[library[cell.wrong]] = [laws.CoxWithout()]
+    if cell.fit == "ct_true":
+        settings = {
+            "hazard_library": [laws.TrueIntensity("death")],
+            "censoring_library": [laws.TrueIntensity("censoring")],
+            "visit_library": [laws.TrueIntensity("visit")],
+        }
     return ContinuousLongitudinalTMLE(
         list(CT_HORIZONS),
         regimes={"always": 1, "never": 0},
@@ -607,9 +642,9 @@ def ct_fit(cell: Cell, frame: pd.DataFrame, seed: int) -> Any:
     return _standin(data, estimator, rows, tuple(fit.caps), estimator.cross_fit)
 
 
-def ct_standin_matches(frame: pd.DataFrame, seed: int) -> bool:
-    """Whether :func:`ct_fit`'s readings equal a full fit's on one draw (CF1's fit)."""
-    cell = CELLS["CF1"]
+def ct_standin_matches(frame: pd.DataFrame, seed: int, cell_name: str = "CF1") -> bool:
+    """Whether :func:`ct_fit`'s readings equal a full fit's on one draw of a CT cell's fit."""
+    cell = CELLS[cell_name]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         full = ct_estimator(cell, seed).fit(frame, **laws.CT_COLUMNS)
@@ -729,6 +764,8 @@ def regime_level_survival(result: Any) -> Any:
 def visit_not_reset(clock: Any) -> Any:
     """M2: the visit clock with each gap's product carried over from the unit's earlier gaps,
     as if the gaps were not reset at a visit."""
+    if clock.residual.size != clock.before.size:
+        raise AssertionError("the visit clock holds one step row per gap, in the gaps' order")
     order = np.lexsort((clock.history[:, 0], clock.group))
     through = clock.through[order]
     group = clock.group[order]
@@ -821,7 +858,7 @@ def read_key(cell: Cell, drawn: Any, seed: int) -> dict[str, float]:
             unit = read_clocks(_oracle_result(data, seed), unit_clocks)
             out.update({f"{key}_unit": value for key, value in unit.items()})
         return out
-    if cell.fit == "ct":
+    if cell.fit in ("ct", "ct_true"):
         result = ct_fit(cell, drawn.frame, seed)
         clocks = _path_calibration.continuous_longitudinal_clocks(result)
         out = read_clocks(result, clocks)
@@ -1115,6 +1152,24 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
             k = int(sum(rejects(p, role, null) for p in values))
             withheld = int(sum(math.isnan(p) for p in values))
             out.append(reading_verdict(cell, reading, k, r, withheld))
+        if is_ct(cell.law) and cell.source is None and cell.fit != "oracle" and "cap" in rows:
+            # Keys whose visit cap fell below the law's visits are read as they are; their count
+            # is reported (study design review, finding 6).
+            short = int((rows["cap"].astype(float) < laws.VISITS).sum())
+            out.append(
+                {
+                    "cell": cell.name,
+                    "reading": "cap_below_visits",
+                    "role": READING,
+                    "replicates": r,
+                    "rejections": short,
+                    "withheld": 0,
+                    "rate": short / r,
+                    "wilson_low": math.nan,
+                    "wilson_high": math.nan,
+                    "verdict": "reading",
+                }
+            )
     return pd.DataFrame(out)
 
 
