@@ -434,12 +434,13 @@ so declare it in `baseline=` to keep it.
 `LTMLE(hazard_pooling="pooled")` fits one censoring model over every node, with the time as a column,
 in place of one model per node. On a hazard survival fit it also fits each cause's hazard once.
 Through a study, pass `ModelSpec(hazard_pooling="pooled")`. The option needs one baseline
-treatment and no covariate measured after the first time point. The pooled model is fitted on
-one row per person and time point, which the fit builds from each person's covariates as the
-model reads them rather than copying the data once per regimen. A pooled hazard fit on 100,000
-people, 20 time points and 100 covariates allocated about 1.3 GB, against 10 GB before the rows
-were built this way, and about 2.4 GB when nearly everyone stays at risk to the last time point.
-The memory check before the fit counts them
+treatment and no covariate measured after the first time point.
+
+The pooled model is fitted on one row per person and time point, which the fit builds from each
+person's covariates as the model reads them rather than copying the data once per regimen. A pooled
+hazard fit on 100,000 people, 20 time points and 100 covariates allocated about 1.3 GB, against 10
+GB before the rows were built this way, and about 2.4 GB when nearly everyone stays at risk to the
+last time point. The memory check before the fit counts them
 ([pooled hazards in the guard](../technical-reference/longitudinal-tmle.md#pooled-hazards-in-the-guard)).
 
 `LTMLE(node_bounds={t: (lower, upper)})` declares the known range of the outcome regression at chosen
