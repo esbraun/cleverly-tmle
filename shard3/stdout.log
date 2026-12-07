@@ -1,3 +1,4 @@
 shard 3/3: 17329 keys into /tmp/x131c-declared/s3
 shard 3/3: 17329 keys into /tmp/x131c-declared/s3
 cleverly-path-calibration/properties: reusing 2837 checkpointed replicates
+shard 3/3 wrote /tmp/x131c-declared/s3; complete: True
