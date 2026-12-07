@@ -136,8 +136,10 @@ the covariates, the treated share and the kind of outcome. The truth that `simul
 must be the quantity your fit estimates, on the same population. Fifty draws keep the example fast,
 but at 50 draws the coverage has a Monte Carlo standard error of about 3 points, so it cannot tell
 92% from 95%; an analysis needs several hundred. Each draw is one full fit: `n_jobs=` runs draws in
-parallel, and `checkpoint=` lets a stopped study resume. A draw whose fit fails stays in the study
-as a failure and is not dropped.
+parallel, and `checkpoint=` lets a stopped study resume. A checkpoint written by another `cleverly`
+version loads with a `VersionMismatchWarning`. A draw whose fit fails stays in the study as a
+failure and is not dropped: `coverage.n_replicates` counts the draws that succeeded, and
+`coverage.n_declared` counts every draw the study asked for.
 
 Your study does not change the support label. Labels come from the fixed support entries in the
 package, each backed by a study in the [validation

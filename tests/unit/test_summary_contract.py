@@ -427,9 +427,12 @@ PILOT_CODES = {
     "score_unsolved",
     "stopping_rule",
     "folds_reduced",
+    "fit_warning_data",
     "fit_warning_other",
 }
-LITERAL_CODES = {"score_unsolved"}
+#: Fired by literal checks: ``score_unsolved`` below, ``fit_warning_other`` in
+#: ``test_fit_warnings.py`` (no compact fixture raises a warning of an unmapped class).
+LITERAL_CODES = {"score_unsolved", "fit_warning_other"}
 
 
 def test_every_pilot_note_fires() -> None:

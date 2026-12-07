@@ -167,7 +167,8 @@ continuous outcome the study checked the interval with correct models only. The 
 look at your models: the registered study validates the interval with correct models, so the claim
 holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
 the natural and incremental effects of a continuous outcome and the natural effects as ratios
-(`nde_rr` and its siblings) read `experimental`; the
+(`nde_rr` and its siblings) read `experimental`, and so does a fixed `g_bounds` above the
+`"auto"` value, which truncates the treatment probabilities inside their range; the
 [technical reference](../technical-reference/mediation.md) gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the

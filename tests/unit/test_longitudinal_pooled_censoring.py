@@ -156,7 +156,7 @@ class TestThePooledFit:
         result = _fit(frame, _logistic(), hazard_pooling="pooled")
         data = result.data
         plan = next(item for item in result.replay_recipe.plans if item.label == "always")
-        stacked = stacked_design(data, (2, 3), plan)
+        stacked = stacked_design(data, (2, 3), plan).rows()
         assert stacked.shape == (
             2 * data.n,
             data.history_design(2, include_current=True).shape[1] + 1,

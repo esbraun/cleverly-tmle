@@ -164,7 +164,9 @@ and reads as `LTMLE` does.
 [scope and refusals](../technical-reference/scope-and-refusals.md#riesz-representer-tmle) lists
 them. When the
 default weights would need more than 4,096 basis columns at one time point, the fit stops before
-any model and suggests a shorter history, a smaller basis or the analytic weights.
+any model and suggests a shorter history, a smaller basis or the analytic weights. Learned
+weights with `penalty`, `c2` or `inner_folds` changed from their defaults, or with your own
+`Sieve` basis, read experimental, because no study ran those settings.
 
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
