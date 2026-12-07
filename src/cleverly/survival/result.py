@@ -12,6 +12,7 @@ import numpy as np
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._refusal import RefusalReason
+from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning
@@ -534,7 +535,7 @@ def continuous_survival_support(
             f"configuration at n = {IN_SAMPLE_N:,} and sets the floor on the sparsity of its "
             "influence curve.",
             (VARIANCE_STUDY,),
-            limits=limits,
+            limits=(*limits, *pending_limits((VARIANCE_STUDY,))),
         )
     # The variance study measures risks and differences at n = 500 and sets their relative-SD
     # floor, so it is evidence for each of them; restricted means and ratios it does not measure.
@@ -550,7 +551,7 @@ def continuous_survival_support(
                 else f" and measures it down to n = {MEASURED_N:,}."
             )
         )
-    return Support("supported", measured, evidence, limits=limits)
+    return Support("supported", measured, evidence, limits=(*limits, *pending_limits(evidence)))
 
 
 #: The support of a simultaneous band: the study measures pointwise intervals only.

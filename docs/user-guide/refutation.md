@@ -91,6 +91,11 @@ long as one fit on a large one.
   rule with ten folds and the default learners
   ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
 
+  **Rerun pending.** The continuous-time survival numbers here come from the families study and the
+  refutation study, run before a fix to how the models use follow-up: they are now fitted only up to
+  the last time point you ask about. Each is being rerun on the fixed models ([list of
+  reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
   A fit with survey replicate weights refuses both, because no predicted spread is derived for a
   part of the survey's sampling units. The single share still runs on a sampling design, but its
   predicted spread treats every row as a draw from one population, which such a sample is not,

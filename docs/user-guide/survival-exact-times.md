@@ -84,6 +84,11 @@ with one and with three kinds of event. The
 share in the table counts every observed event of any kind together, and leaves out people who
 left follow-up.
 
+**Rerun pending.** These studies, and the refutation and restricted-mean studies below, ran before a
+fix to how the models use follow-up: they are now fitted only up to the last time point you ask
+about. Each is being rerun on the fixed models ([list of
+reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
 | the fit, with the default settings | an estimate reads `supported` when |
 | --- | --- |
 | two kinds of event, `cross_fit=True` | n is at least 500, 40% to 85% of the events have happened by its time, and its interval does not lean on a few people (its `variance_rel_sd` is at most 0.246) |

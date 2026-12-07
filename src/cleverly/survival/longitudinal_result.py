@@ -20,6 +20,7 @@ import numpy as np
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY, replay_refusal
 from .._refusal import RefusalReason
+from .._reruns_pending import pending_limits
 from .._support import Support
 from .._typing import FloatArray
 from .._warnings import FitWarning
@@ -347,7 +348,7 @@ def continuous_longitudinal_support(
         "supported",
         f"The registered {study} study measures this configuration.",
         (study,),
-        limits=LONGITUDINAL_LIMITS,
+        limits=(*LONGITUDINAL_LIMITS, *pending_limits((study,))),
     )
 
 

@@ -523,6 +523,11 @@ fits. A [second study](../technical-reference/method-evidence/continuous-surviva
 of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
 close to the usual interval. The label waits on the theory, not on more simulation.
 
+**Rerun pending.** Both bootstrap studies ran before a fix to how the models use follow-up: they are
+now fitted only up to the last time point you ask about. Each is being rerun on the fixed models
+([list of
+reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,
 single-cause survival fit on the wide layout with one

@@ -36,6 +36,7 @@ import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import supplies_inference
+from .._reruns_pending import pending_limits
 from .._support import _in_sample_learners, donsker
 from .._trial_family import refuse_augmented_trial
 from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
@@ -2536,7 +2537,7 @@ def resolve(
                 return Resolution(
                     rung=row.rung,
                     licensed=True,
-                    sentence=row.sentence,
+                    sentence=" ".join((row.sentence, *pending_limits(row.study[:1]))),
                     evidence=row,
                     plain=PLAIN_LICENSED,
                 )

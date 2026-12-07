@@ -310,10 +310,15 @@ AREAS: tuple[Area, ...] = (
     ),
     _area(
         "support labels",
-        (S + "_support.py", S + "_support_rows.py", S + "_adaptive_evidence.py"),
+        (
+            S + "_support.py",
+            S + "_support_rows.py",
+            S + "_adaptive_evidence.py",
+            S + "_reruns_pending.py",
+        ),
         (TR + "index.md",),
         see=(UG + "reading-output.md", TR + "scope-and-refusals.md"),
-        guards=("tests/unit/test_method_evidence.py",),
+        guards=("tests/unit/test_method_evidence.py", "tests/unit/test_reruns_pending.py"),
     ),
     _area(
         "refusals and exceptions",

@@ -263,6 +263,13 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 ## Inference
 
+**Rerun pending.** The coverage, standard-error ratios and floors this section quotes come from runs
+of the [variance](method-evidence/continuous-survival-variance.md),
+[early-interval](method-evidence/continuous-survival-early-interval.md) and
+[bootstrap](method-evidence/continuous-survival-bootstrap.md) studies that predate the window fit of
+[Initial fits](#initial-fits). Each regeneration is tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
+
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
 scale](inference.md#small-sample-scale)). A risk difference uses the difference of the two curves
@@ -978,6 +985,12 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 `CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
+
+**Rerun pending.** Every study this section names except the censored PIT study ran before the
+window fit of [Initial fits](#initial-fits), so its numbers describe the earlier fit until its
+regeneration lands
+([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+The labels below still follow those studies.
 
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the

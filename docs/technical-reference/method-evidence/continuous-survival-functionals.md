@@ -4,7 +4,7 @@
 up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
 verdicts below describe that earlier fit.
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-names the results that move and the row that owns the regeneration.
+names the results that move and the fix that owns the regeneration.
 
 This study validates the restricted means and risk ratios of `ContinuousSurvivalTMLE`: the fit
 with `restricted_horizons=(2.32,)`, whose walk targets each arm's restricted mean time lost

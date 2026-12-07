@@ -4,7 +4,7 @@
 up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
 verdicts below describe that earlier fit.
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-names the results that move and the row that owns the regeneration.
+names the results that move and the fix that owns the regeneration.
 
 This study validates the percentile interval of the full-refit bootstrap of an in-sample
 `ContinuousSurvivalTMLE` fit (`n_bootstrap=500`, `cross_fit=False`).

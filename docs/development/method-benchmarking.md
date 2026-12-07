@@ -673,14 +673,18 @@ against any stack difference as well as against the code change.
 A result-determining change normally lands with the regeneration of every study it moves. When
 the owner lets the code merge first, list each moved study in
 [`tests/canonical/reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md),
-with the sha256 of its committed `manifest.json`, what the change moves, and the row that owns
-the regeneration. Open the study's section on its method-evidence page with a **Rerun pending.**
-note that links the ledger, and say so in the limitations of its grid row.
+with the sha256 of its committed `manifest.json`, what the change moves, and the fix in the
+[roadmap's Fixes table](../roadmap.md#fixes) that owns the regeneration. Open the study's section
+on its method-evidence page with a **Rerun pending.** note that links the ledger, say so in the
+limitations of its grid row, and add a note to every page that cites the study. List the study in
+`cleverly._reruns_pending.RERUNS_PENDING`, so its labels and verdicts state the pending rerun in
+their limits.
 
-`tests/unit/test_reruns_pending.py` holds the three together. A regeneration writes a new
-manifest, which fails the row until the registering change removes it with its notes. A note with
-no row fails as well. A test that refits a committed row of a listed study marks the refit as an
-expected `AssertionError` while the row stands, strictly, so a refit that passes fails too.
+`tests/unit/test_reruns_pending.py` holds these together. A regeneration writes a new manifest,
+which fails the row until the registering change removes it, its notes and its runtime entry. A
+note with no row fails as well. By convention, a test that refits a committed row of a listed
+study marks the refit as an expected `AssertionError` while the row stands, strictly, so a refit
+that passes fails too.
 
 ### Targeted regeneration record
 

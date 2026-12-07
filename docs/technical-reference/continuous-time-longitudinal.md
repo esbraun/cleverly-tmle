@@ -327,6 +327,11 @@ own working memory is not counted.
 
 ## Evidence
 
+**Rerun pending.** The study below ran before the window fit of [Initial fits](#initial-fits), in
+which the censoring fit counted the end of follow-up at day 30 as censoring, so its numbers describe
+the earlier fit until its regeneration lands
+([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,
 with always treat, never treat and the rule "treat when $L(s) = 1$". Every one of its 48 gated
