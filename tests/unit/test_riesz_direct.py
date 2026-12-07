@@ -21,6 +21,7 @@ import pickle
 import time
 import warnings
 from collections.abc import Callable
+from copy import copy as shallow_copy
 from functools import cache
 from typing import Any, ClassVar
 
@@ -993,6 +994,64 @@ def test_a_saturated_dictionary_needs_declared_levels_over_a_categorical_history
     assert dictionary_kind(saturated, names, flags) == "saturated"
     assert dictionary_kind(Tensor(Indicators("B1"), Indicators("B2")), names, flags) == "fixed"
     assert dictionary_kind(saturated, names, (True, False)) == "fixed"
+
+
+@cache
+def _studied_fit() -> Any:
+    """The direct ATE on the studied defaults, which row ``RZ01`` covers."""
+    return _fit(_arm_law(400, 3)[0])
+
+
+@pytest.mark.parametrize(
+    ("representer", "dictionary", "tuning"),
+    [
+        (DirectRiesz(), "sieve", "theorem"),
+        (DirectRiesz(penalty=0.5), "sieve", "user"),
+        (DirectRiesz(c2=0.2), "sieve", "user"),
+        (DirectRiesz(inner_folds=3), "sieve", "user"),
+        (
+            DirectRiesz(dictionary=Sieve(Tensor(COSINES["W1"], COSINES["W2"]), _growing)),
+            "declared_sieve",
+            "theorem",
+        ),
+    ],
+    ids=["studied defaults", "fixed penalty", "c2", "inner folds", "declared sieve"],
+)
+def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
+    representer: DirectRiesz, dictionary: str, tuning: str
+) -> None:
+    """Only the studied direct settings match ``RZ01`` (X155-F4).
+
+    Every registered direct arm ran ``penalty="cv"``, ``c2=0.1``, five inner folds and the
+    default sieve. A theorem tuning that changes any of them keys as ``user``, and a declared
+    sieve of the default's kind as ``declared_sieve``, so neither borrows the row. The declared sieve is a
+    full cosine tensor that :func:`dictionary_kind` reads as ``sieve``: without the key change
+    it matched ``RZ01`` and read supported.
+    """
+    result = _studied_fit()
+    estimator = shallow_copy(result.estimator)
+    estimator.representer = representer
+    classification = _support.classify(estimator, result.data, result.config.estimands)
+    options = dict(classification.key.options)
+    assert (options["dictionary"], options["tuning"]) == (dictionary, tuning)
+    studied = (dictionary, tuning) == ("sieve", "theorem")
+    assert (classification.row.id if classification.row else None) == ("RZ01" if studied else None)
+    if not studied:
+        assert classification.nearest == ("RZ01", ("options",))
+
+
+def test_a_fixed_penalty_fit_reads_experimental() -> None:
+    """A fit at a fixed penalty reads experimental and names the tuning (X155-F4).
+
+    At ``penalty=5`` the probe's SE was two thirds of the cross-validated one, with no study
+    of its coverage. The studied fit on the same law reads supported, so the label moves with
+    the setting alone.
+    """
+    (studied,) = _studied_fit().estimates.values()
+    assert (studied.support.label, studied.support.row) == ("supported", "RZ01")
+    (estimate,) = _fit(_arm_law(400, 3)[0], representer=DirectRiesz(penalty=0.5)).estimates.values()
+    assert estimate.support.label == "experimental"
+    assert "tuning='user'" in estimate.support.reason
 
 
 @pytest.mark.parametrize(

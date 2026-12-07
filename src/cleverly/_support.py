@@ -2458,13 +2458,15 @@ class SupportRow:
 
 #: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
 #: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
-#: (``"none"`` off the direct route) and ``tuning`` its penalty tuning (direct keys only).
+#: (``"none"`` off the direct route; ``"declared_sieve"`` for a user sieve of the default's
+#: kind) and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
+#: with ``penalty``, ``c2`` or ``inner_folds`` set away from the studied defaults).
 #: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
 RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
     "representer": ("analytic", "direct", "provided", "custom"),
     "submodel": ("covariate", "weighted"),
-    "dictionary": ("sieve", "sieve_unbounded", "saturated", "fixed", "none"),
-    "tuning": ("theorem", "appendix"),
+    "dictionary": ("sieve", "declared_sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "tuning": ("theorem", "appendix", "user"),
     "policy_form": ("single_covering_piece", "other"),
 }
 
@@ -2571,7 +2573,7 @@ def riesz_options(
         The fluctuation submodel.
     dictionary : str, default "none"
         The dictionary kind of a direct representer, and ``"none"`` for every other one.
-    tuning : {"theorem", "appendix"} or None, default None
+    tuning : {"theorem", "appendix", "user"} or None, default None
         The penalty tuning of a direct representer, and ``None`` for every other one.
     policy_form : {"single_covering_piece", "other"} or None, default None
         The :func:`riesz_policy_form` of a point MTP fit with a direct representer, and
