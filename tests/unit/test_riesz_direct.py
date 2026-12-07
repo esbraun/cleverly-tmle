@@ -1001,7 +1001,7 @@ def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
     """Only the studied direct settings match ``RZ01`` (X155-F4).
 
     Every registered direct arm ran ``penalty="cv"``, ``c2=0.1``, five inner folds and the
-    default sieve. A hand-set theorem tuning keys as ``user`` and a declared sieve of the
+    default sieve. A theorem tuning changed from its defaults keys as ``user`` and a declared sieve of the
     default's kind as ``declared_sieve``, so neither borrows the row. The declared sieve is a
     full cosine tensor that :func:`dictionary_kind` reads as ``sieve``: without the key change
     it matched ``RZ01`` and read supported.
@@ -1019,7 +1019,7 @@ def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
 
 
 def test_a_fixed_penalty_fit_reads_experimental() -> None:
-    """A fit at a hand-set penalty reads experimental and names the tuning (X155-F4).
+    """A fit at a fixed penalty reads experimental and names the tuning (X155-F4).
 
     At ``penalty=5`` the probe's SE was two thirds of the cross-validated one, with no study
     of its coverage. The studied fit on the same law reads supported, so the label moves with

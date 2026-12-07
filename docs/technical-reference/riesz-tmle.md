@@ -169,7 +169,7 @@ same support condition, because the theory below does not depend on $d_c$ beyond
 
 | kind | when | Assumption 1 | interval |
 | --- | --- | --- | --- |
-| `sieve` | the default, or a user `Sieve` over a full `Tensor` of `Cosine` factors and joint-level `Indicators` with a schedule that grows without bound | dense, columns bounded uniformly in $p$ | shown |
+| `sieve` | the default, or a user `Sieve` over a full `Tensor` of `Cosine` factors and joint-level `Indicators` with a schedule that grows without bound | dense, columns bounded uniformly in $p$ | shown; experimental for a user `Sieve`, which no study ran |
 | `sieve_unbounded` | the same full tensor of factors not uniformly bounded after scaling, such as `BSpline` | dense, but CNS Assumption 4 fails as $p$ grows | shown, experimental |
 | `saturated` | the full cell-indicator design of an all-categorical history with declared levels | holds exactly | shown, experimental |
 | `fixed` | any other fixed basis, a `Sieve` with an integer size, or a `Sieve` over `Additive`, `Interactions`, `UserBasis` or a partial `Tensor` | not established | withheld: `riesz_fixed_dictionary_plugin` |
@@ -293,7 +293,7 @@ exact twin of `LTMLE` and takes the shipped row.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
 `inner_folds=5`, the settings every registered direct arm ran: a theorem tuning with any of
-them set by hand keys as `user`. A user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
+them changed from its default keys as `user`. A user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
 covers either, so such a fit reads experimental.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and

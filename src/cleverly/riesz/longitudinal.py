@@ -828,7 +828,7 @@ class RieszLTMLE(LTMLE):
         kind every node shares, else the first non-default kind in
         :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
         default sieve is never covered by a row of the default dictionary. A declared sieve and
-        a hand-set theorem tuning key apart from the studied defaults, as on a point fit.
+        a changed theorem tuning key apart from the studied defaults, as on a point fit.
 
         Parameters
         ----------
@@ -858,11 +858,7 @@ class RieszLTMLE(LTMLE):
         options["dictionary"] = (
             kinds.pop()
             if len(kinds) == 1
-            else next(
-                kind
-                for kind in RIESZ_OPTION_VALUES["dictionary"]
-                if kind in kinds and kind != "sieve"
-            )
+            else next(kind for kind in RIESZ_OPTION_VALUES["dictionary"] if kind in kinds)
         )
         options["tuning"] = strategy.support_tuning
         return options

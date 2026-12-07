@@ -233,7 +233,7 @@ class RieszTMLE(TMLE):
 
         A direct fit names its dictionary's kind, read on the whole sample before any
         learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
-        declared sieve and a hand-set theorem tuning key apart from the studied defaults
+        declared sieve and a changed theorem tuning key apart from the studied defaults
         (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
         :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
 

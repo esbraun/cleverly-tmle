@@ -195,7 +195,7 @@ class DirectRiesz:
 
     @property
     def support_tuning(self) -> Literal["theorem", "appendix", "user"]:
-        """The tuning a support key names: ``"user"`` for a theorem tuning set by hand.
+        """The tuning a support key names: ``"user"`` for a changed theorem tuning.
 
         The registered direct studies ran the theorem tuning at the defaults: ``penalty="cv"``,
         ``c2=0.1`` and ``inner_folds=5``. A theorem tuning with any of them set to another value

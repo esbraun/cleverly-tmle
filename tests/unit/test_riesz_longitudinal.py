@@ -29,6 +29,7 @@ then targeted with its Riesz representer (:mod:`cleverly.riesz.longitudinal`).
 from __future__ import annotations
 
 import warnings
+from copy import copy as shallow_copy
 from dataclasses import replace
 from functools import cache
 from typing import Any
@@ -49,7 +50,7 @@ from cleverly import (
     RegimeContrast,
     RegimeMean,
 )
-from cleverly.bases import Indicators, Tensor
+from cleverly.bases import Cosine, Indicators, Sieve, Tensor
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import (
     CapabilityError,
@@ -458,7 +459,7 @@ def test_a_direct_longitudinal_fit_reads_its_row() -> None:
         assert estimate.support.label == "experimental"
 
 
-def test_a_hand_set_regimen_tuning_reads_experimental() -> None:
+def test_a_changed_regimen_tuning_reads_experimental() -> None:
     """A regimen fit at a fixed penalty keys its tuning as ``user``, outside ``RZ05`` (X155-F4).
 
     ``riesz-regimen`` ran the cross-validated penalty only; the same panel on the studied
@@ -467,6 +468,24 @@ def test_a_hand_set_regimen_tuning_reads_experimental() -> None:
     for estimate in _direct(representer=DirectRiesz(penalty=0.5)).estimates.values():
         assert estimate.support.label == "experimental"
         assert "tuning='user'" in estimate.support.reason
+
+
+def test_a_declared_regimen_sieve_keys_apart_from_the_default() -> None:
+    """A user cosine-tensor ``Sieve`` keys as ``declared_sieve`` on a regimen fit (X155-F4).
+
+    The sieve over ``W1, W2`` is of kind ``sieve`` at the first node and ``fixed`` at the
+    second, which adds ``L2``. Before the fix the key took the first kind in option order,
+    ``sieve``, so the fit matched ``RZ05``, which ran only the default dictionary.
+    """
+    result = _direct()
+    cosines = [Cosine([name], 3, domains={name: (-4.0, 4.0)}) for name in ("W1", "W2")]
+    estimator = shallow_copy(result.estimator)
+    estimator.representer = DirectRiesz(
+        dictionary=Sieve(Tensor(*cosines), lambda n: max(3, int(n**0.2)))
+    )
+    assert estimator.support_options(result.data)["dictionary"] == "declared_sieve"
+    estimator.representer = DirectRiesz()
+    assert estimator.support_options(result.data)["dictionary"] == "sieve"
 
 
 #: The levels of ``NESTED3``'s covariates, from which each node's saturated dictionary is built.
