@@ -91,7 +91,8 @@ HEAVY: dict[str, int] = {
     "test_the_replication_file_satisfies_the_shared_contract[few-cluster-floor-tmle]": 2427,
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-floor-tmle]": 2370,
-    # The longitudinal weight-calibration rows: +1512 MiB on main 21e74e26 and +1538 MiB on
+    # The longitudinal weight-calibration study's row files, read whole and rewritten to check
+    # the writer: +1512 MiB on main 21e74e26, +1537 on #1010 (run 47759702462) and +1538 on
     # PR #1011, either side of the limit.
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
@@ -109,11 +110,6 @@ HEAVY: dict[str, int] = {
     "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1923,
     "tests/unit/test_method_evidence.py::TestPropertyTruthsAreTheDeclaredLawsOwn::"
     "test_each_committed_truth_is_the_declared_laws_integral[few-cluster-arm-means]": 1558,
-    # The longitudinal weight-calibration study's row files, read whole and rewritten to check the
-    # writer; 1,537 MiB on the CI runner (#1010, run 47759702462).
-    "tests/unit/test_method_evidence.py::TestArtifacts::"
-    "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
-    "[inverse-weight-calibration-longitudinal]": 1537,
     # The 3.2 million property rows of the study, read whole to recompute its verdicts; 1,408
     # MiB on a 4-core cloud machine, 1,551 on the CI runner.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
