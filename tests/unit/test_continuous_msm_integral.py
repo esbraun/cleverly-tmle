@@ -35,7 +35,6 @@ import pytest
 from sklearn.base import BaseEstimator, ClassifierMixin
 
 import cleverly.estimators._nuisance as nuisance_module
-
 from cleverly.dose_response import density_breaks
 from cleverly.estimators import TMLE
 from cleverly.exceptions import DataWarning
