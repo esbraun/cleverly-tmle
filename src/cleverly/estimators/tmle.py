@@ -334,7 +334,7 @@ from ..interventions.policy import (
     vector_route_refusal,
     whole_vector_refusal,
 )
-from ..learners._fitting import Task, infer_task
+from ..learners._fitting import Task, estimator_type, infer_task
 from ..learners._keeping import (
     DrawHandle,
     check_keep_learners,
@@ -739,6 +739,35 @@ _REPEATED_BANDS_ALTERNATIVE = "Set simultaneous=False, report one estimate, or f
 
 #: The estimands of the one supported fit of a vector treatment with a dose component.
 VECTOR_ESTIMANDS = frozenset({"ey_policy", "ate_policy"})
+
+
+def _refuse_classifier_outcome(learner: Any, data: CausalData) -> None:
+    """Refuse a classifier as the outcome regression of an outcome that is not binary.
+
+    The regression of a non-binary outcome reads the learner's ``predict``.  A classifier
+    fitted on an outcome with few distinct values learns one class per value, so
+    ``predict`` returns a class label rather than a conditional mean, and the fit would
+    read a step function as its outcome regression without a word (X156-F6).  An outcome
+    with many values fails inside scikit-learn instead, after the treatment fits.  A
+    learner that declares neither type (:class:`~cleverly.learners.SuperLearner`, ``GLM``)
+    serves either task and passes.
+    """
+    if learner is None or data.family == "binomial":
+        return
+    if getattr(learner, "task", None) != "classification" and (
+        estimator_type(learner) != "classifier"
+    ):
+        return
+    raise CapabilityError(
+        f"outcome_learner={type(learner).__name__} is a classifier, but the outcome is not "
+        "binary, so its regression needs a conditional mean. A classifier's predict() "
+        "returns a class label, one per distinct outcome value.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            "Pass a regressor as outcome_learner=, such as LinearRegression() or "
+            "CatBoostRegressor(); with q_bounds= the regression runs on the bounded scale."
+        ),
+    )
 
 
 def _has_no_arms(data: CausalData) -> bool:
@@ -3914,6 +3943,7 @@ class TMLE:
         self._refuse_vector_compositions(data)
         self._refuse_known_compositions(data)
         self._refuse_mismatched_arm_columns(data)
+        _refuse_classifier_outcome(self.outcome_learner, data)
         if self.outcome_by_arm:
             _refuse_by_arm_dose(data)
         if data.has_missing_treatment:
