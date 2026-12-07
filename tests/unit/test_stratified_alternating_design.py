@@ -812,17 +812,17 @@ def test_the_dose_cells_seeds_and_roles_are_the_declared_ones() -> None:
         assert cell.dgp.name == f"stratified_l2_{link}"
         assert cell.estimand in names
     calibration = {
-        cell: role for (family, cell), role in roles.items() if family == "interval_calibration"
+        name: role for (family, name), role in roles.items() if family == "interval_calibration"
     }
     assert len(calibration) == 96
-    for cell, role in calibration.items():
-        kind = cell.rsplit("__", 1)[1]
-        if "_n2000_" in cell:
-            assert role == DIAGNOSTIC_ROLE, cell
+    for name, role in calibration.items():
+        kind = name.rsplit("__", 1)[1]
+        if "_n2000_" in name:
+            assert role == DIAGNOSTIC_ROLE, name
         else:
-            assert role == ("positive" if kind == "correctly_specified" else "control"), cell
+            assert role == ("positive" if kind == "correctly_specified" else "control"), name
     robustness = {
-        cell: role for (family, cell), role in roles.items() if family == "double_robustness"
+        name: role for (family, name), role in roles.items() if family == "double_robustness"
     }
     expected = {}
     for label in study.DOSE_WRONG_LABELS:
