@@ -915,6 +915,13 @@ def test_the_dictionary_size_refusal_starts_above_the_limit() -> None:
     assert refusal is not None
     assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "R2"
     assert "stage outcome has 4097 columns" in refusal.condition
+    # A declared dictionary has the same limit and its own text (X155-F2).
+    assert records.dictionary_size_refusal("outcome", limit, default=False) is None
+    declared = records.dictionary_size_refusal("outcome", limit + 1, default=False)
+    assert declared is not None
+    assert declared.reason is RefusalReason.IMPLEMENTATION_GAP and declared.roadmap == "R2"
+    assert "declared dictionary for stage outcome has 4097 columns" in declared.condition
+    assert "AnalyticRepresenter()" in declared.alternative
 
 
 # ------------------------------------------------------------------ T-REF: the contracts

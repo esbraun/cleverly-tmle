@@ -303,11 +303,11 @@ def dictionary_size_refusal(stage: str, columns: int, *, default: bool = True) -
     if not default:
         return Refusal(
             RefusalReason.IMPLEMENTATION_GAP,
-            f"the declared dictionary for stage {stage} has {columns:,} columns at this training "
+            f"the declared dictionary for stage {stage} has {columns} columns at this training "
             f"size, above the {DICTIONARY_LIMIT:,} the minimum-distance solver accepts.",
             alternative=(
-                "Pass a dictionary of at most 4,096 columns to DirectRiesz(dictionary=...), "
-                "or use representer=AnalyticRepresenter()."
+                f"Pass a dictionary of at most {DICTIONARY_LIMIT:,} columns to "
+                "DirectRiesz(dictionary=...), or use representer=AnalyticRepresenter()."
             ),
             roadmap="R2",
         )

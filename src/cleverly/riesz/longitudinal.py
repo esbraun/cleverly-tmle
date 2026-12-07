@@ -933,8 +933,8 @@ class RieszLTMLE(LTMLE):
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
         Before any learner it refuses what the catalog refuses on the study route: a
         survival, competing-risk or repeated outcome (R-X4), an in-sample split (R-L1), and a
-        direct representer whose default dictionary at some node exceeds the solver's column
-        limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
+        direct representer whose dictionary, default or declared, at some node exceeds the
+        solver's column limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
 
         Parameters
         ----------
@@ -954,7 +954,7 @@ class RieszLTMLE(LTMLE):
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
         CapabilityError
             R-X4 on a survival, competing-risk or repeated outcome, R-L1 on an in-sample
-            split, and R-D4 on an oversized default dictionary.
+            split, and R-D4 on an oversized dictionary, default or declared.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY

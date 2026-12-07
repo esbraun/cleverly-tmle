@@ -925,10 +925,9 @@ def test_an_oversized_declared_dictionary_is_refused_before_any_learner(
 ) -> None:
     """R-D4 holds for a declared dictionary too, with its own text (X155-F2).
 
-    A tensor of two 70-term cosine bases has 4,901 columns. Before the fix only the default
-    dictionary was sized, so this one built its n x p Gram and, wider, died with numpy's bare
-    ``MemoryError`` while ``planned_fits`` reported an exact plan. One column fewer than the
-    limit still fits.
+    A tensor of two 70-term cosine bases is over the 4,096-column limit. Before the fix only
+    the default dictionary was sized, so this one built its n x p Gram and, wider, died with
+    numpy's bare ``MemoryError`` while ``planned_fits`` reported an exact plan.
     """
 
     def unnamed(self: Any) -> Any:
@@ -943,7 +942,7 @@ def test_an_oversized_declared_dictionary_is_refused_before_any_learner(
         _fit(frame, learner=_Refusing(), representer=representer)
     assert raised.value.refusal.roadmap == "R2"
     assert "declared dictionary" in str(raised.value)
-    assert f"{1 + wide.n_terms:,} columns" in str(raised.value)
+    assert f"{1 + wide.n_terms} columns" in str(raised.value)
     effect = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
     ).identify(ATE())
