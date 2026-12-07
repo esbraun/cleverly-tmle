@@ -1604,3 +1604,23 @@ def test_the_callers_own_mathtext_is_kept(binary_fit: Any) -> None:
     long = r"A long title about the effect of the offer on spending, in $\mu$g per day " * 2
     fig = forest(binary_fit["ate"], title=long)
     assert r"\$" not in fig.axes[0].get_title(loc="left")
+
+
+def test_a_figure_with_escaped_row_labels_still_pickles(binary_fit: Any) -> None:
+    import pickle
+
+    fig = forest({"cost_$x^{2$": binary_fit["ate"]})
+    again = pickle.loads(pickle.dumps(fig))
+    again.canvas.draw()
+    assert [label.get_text() for label in again.axes[0].get_yticklabels()] == ["cost_\\$x^{2\\$"]
+    pickle.loads(pickle.dumps(forest(binary_fit)))  # ratio panels on a log axis
+
+
+def test_the_callers_own_tick_formatter_is_kept(binary_fit: Any) -> None:
+    from matplotlib.ticker import FuncFormatter
+
+    fig, ax = plt.subplots()
+    mine = FuncFormatter(lambda value, _: f"${value:g}$")
+    ax.xaxis.set_major_formatter(mine)
+    forest(binary_fit["ate"], ax=ax)
+    assert ax.xaxis.get_major_formatter() is mine
