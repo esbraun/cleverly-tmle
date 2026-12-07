@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly._reruns_pending import pending_limits
 from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard, _targeting
 from cleverly.survival import result as result_module
 from cleverly.survival._targeting import (
@@ -558,7 +559,8 @@ def test_the_causes_condition_of_the_support_rule(
     assert phrase in support.reason
     if label == "experimental":
         assert support.evidence == ("X6",)
-    limit = support.limits[-1]
+    # A pending rerun of the evidence adds its own limit last (tests/canonical/reruns-pending.md).
+    limit = [item for item in support.limits if item not in pending_limits(support.evidence)][-1]
     if causes == 2:
         assert not any("continuous-survival-causes" in limit for limit in support.limits)
     elif causes > 3:
