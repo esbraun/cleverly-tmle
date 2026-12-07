@@ -215,8 +215,8 @@ cases.
 states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
 fits it with recorded chances.
 
-A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
-`n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
+A cross-fitted fit refits each estimated mechanism once for each unordered pair of folds, so
+`n_folds=10` adds 45 fits per estimated factor. With the default learner library, a fit takes 30 to
 120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
 is faster too, but with a flexible learner such as the default library its interval reads
 `experimental`.
