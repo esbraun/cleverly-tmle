@@ -283,7 +283,7 @@ from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
 from ..learners._fitting import (
-    estimator_type,
+    only_classifies,
     refuse_classifier_outcome,
     seed_unset,
     supports_sample_weight,
@@ -730,63 +730,6 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
         "whose node models read the window."
     ),
 )
-
-
-def _only_classifies(learner: Any) -> bool:
-    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
-
-    Read with :func:`~cleverly.learners._fitting.estimator_type`, which also reads a learner
-    that implements the estimator protocol without subclassing scikit-learn's base class.  A
-    :class:`SuperLearner` declared ``task="classification"`` only classifies, and so does one
-    with no declared task whose every candidate is a classifier.
-    """
-    if isinstance(learner, SuperLearner):
-        if learner.task is not None:
-            return learner.task == "classification"
-        members = [
-            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
-        ]
-        return bool(members) and all(_only_classifies(member) for member in members)
-    return estimator_type(learner) == "classifier"
-
-
-def _refuse_classifier_regression(
-    learner: Any, family: str, *, slot: str = "outcome_learner"
-) -> None:
-    """Refuse a learner that only classifies as the regression of a non-binomial outcome.
-
-    :func:`~cleverly.learners._fitting.refuse_classifier_outcome` reads one learner's type; a
-    :class:`SuperLearner` with no declared task whose every candidate is a classifier
-    (:func:`_only_classifies`) is refused here too.
-
-    Parameters
-    ----------
-    learner : object or None
-        The learner passed for the slot; ``None`` passes.
-    family : str
-        The outcome family of the prepared data.
-    slot : str, default="outcome_learner"
-        The argument the learner was passed as.
-
-    Raises
-    ------
-    CapabilityError
-        When ``learner`` only classifies and ``family`` is not ``"binomial"``.
-    """
-    if learner is None or family == "binomial":
-        return
-    refuse_classifier_outcome(learner, family, slot=slot)
-    if _only_classifies(learner):
-        raise CapabilityError(
-            f"{slot}={type(learner).__name__} holds only classifiers, but the outcome family "
-            f"is {family!r}, so its regression needs a conditional mean. A classifier's "
-            "predict() returns a class label.",
-            reason=RefusalReason.INVALID_DECLARATION,
-            alternative=(
-                "Pass regressors as the ensemble's candidates, or declare "
-                "SuperLearner(task='regression') over regression learners."
-            ),
-        )
 
 
 GFORMULA_PSEUDO_REFUSAL = Refusal(
@@ -7053,7 +6996,7 @@ class _SequentialEstimator:
         CapabilityError
             When ``outcome_learner`` only classifies and the outcome family is not binomial.
         """
-        _refuse_classifier_regression(self.outcome_learner, data.family)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
 
     def _refuse_classifier_pseudo(self, data: LongitudinalData) -> None:
         """Refuse, before any learner, a classifier left to regress the pseudo-outcomes.
@@ -7079,7 +7022,7 @@ class _SequentialEstimator:
             or self.pseudo_learner is not None
             or getattr(self, "joint_learner", None) is not None
             or learner is None
-            or not _only_classifies(learner)
+            or not only_classifies(learner)
             or not self._fits_pseudo_regression(data)
             # A pseudo-outcome is regressed at every node before the last one reported.
             or max(self._horizons(data)) < 2

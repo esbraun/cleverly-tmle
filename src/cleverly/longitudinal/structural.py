@@ -105,6 +105,7 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._fitting import only_classifies, refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
@@ -128,7 +129,7 @@ from ._blip_features import (
     _reads_covariate,
 )
 from .data import LongitudinalData, Repeated
-from .estimator import LTMLE, _only_classifies, _reference_df, refuse_unsupported
+from .estimator import LTMLE, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -335,7 +336,7 @@ class _Learners:
                     n_jobs=1,
                 )
             else:
-                if task == "regression" and _only_classifies(spec):
+                if task == "regression" and only_classifies(spec):
                     # A target outside {0, 1} (a non-binary outcome, a dose, or a product with a
                     # dose or a continuous feature) needs a conditional mean, and a classifier's
                     # predict() returns a class label.
@@ -1389,22 +1390,22 @@ class StructuralNestedMean:
     def _refuse_classifier_regression(self, data: LongitudinalData) -> None:
         """Refuse a classifier as the regression of a non-binomial outcome, before any learner.
 
-        Every target outside {0, 1} is regressed with ``regression_learner``, which defaults
-        to ``outcome_learner``; a classifier there returns class labels from ``predict()``.
+        A non-binomial outcome is regressed with ``regression_learner``, which defaults to
+        ``outcome_learner``; a classifier there returns class labels from ``predict()``.  On a
+        binary outcome a dose or continuous-feature target is checked when its regression
+        learner is resolved (``_Learners.get``).
 
         Parameters
         ----------
         data : LongitudinalData
             The prepared panel.
         """
-        from .estimator import _refuse_classifier_regression
-
         if self.regression_learner is not None:
-            _refuse_classifier_regression(
+            refuse_classifier_outcome(
                 self.regression_learner, data.family, slot="regression_learner"
             )
         else:
-            _refuse_classifier_regression(self.outcome_learner, data.family)
+            refuse_classifier_outcome(self.outcome_learner, data.family)
 
     @staticmethod
     def _refuse_design(data: LongitudinalData) -> None:
