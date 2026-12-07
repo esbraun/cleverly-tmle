@@ -24,7 +24,7 @@ absence of a comparator.
 | covariates and treatment | $L_1, L_2 \sim N(0, 1)$ and $L_3 \sim \text{Bernoulli}(0.5)$; $\operatorname{logit} P(A = 1 \mid L) = 0.3 L_1 - 0.4 L_2 + 0.3 L_3$ |
 | law C | Weibull-type hazards $\lambda_0 k t^{k-1} e^{\eta}$ with $k = 1.5$: event $\eta = 0.5 L_1 + 0.3 L_2 - 0.4 A + 0.3 L_3$, censoring $\eta_c = 0.4 L_2 + 0.3 L_1 - 0.2 A$, so a main-terms Cox model of each hazard is correctly specified. Events of any cause before $t_{80}$ in 44% of rows |
 | laws Cc and Ch | Cc adds a competing cause with $\eta_2 = -0.3 L_1 + 0.4 L_3$; Ch raises the censoring so that 20% of rows have an event before $t_{80}$ and 60% are censored before it |
-| wrong laws | NPH: the event coefficient of $L_1$ is $0.2 + 0.9$ before the median event time of C and $0.2 - 0.9$ after it. CW: the censoring coefficient of $L_2$ is $+1.3$ before the median censoring time of C and $-1.3$ after it. INT: C with $L_1 L_2$ added to the event $\eta$. NPHc, CWc and INTc add Cc's competing cause, with the NPHc switch at 1.6 |
+| wrong laws | NPH: the event coefficient of $L_1$ is $0.2 + 0.7$ before a knot and $0.2 - 0.7$ after it. CW: the censoring coefficient of $L_2$ is $+1.1$ before a knot and $-1.1$ after it. Each knot halves the events (NPH) or censorings (CW) that law C has before its $t_{80}$, so the fits, which stop at the target time, see both sides of the switch. INT: C with $L_1 L_2$ added to the event $\eta$. NPHc, CWc and INTc add Cc's competing cause, with knots from Cc and switches of 1.1 (NPHc) and 1.2 (CWc) |
 | fit | `ContinuousSurvivalTMLE((t80,), cross_fit=True, n_folds=10)` with `CoxHazard("main")` as the only hazard and censoring learner and a main-terms logistic treatment model, $n = 2000$; $t_{80}$ is each law's 80th percentile of the observed time |
 | reading | 10 bins, merged to 10 occurrences per group, rejection at $p < 0.05$; a withheld test counts as a rejection in a size cell and as none in a power or mutation cell |
 | size cells | F1 to F3 on laws C, Cc and Ch, 3,000 fits each; O1 to O3 read the same laws' true curves with no fit, 3,000 draws each. Each run passes at a 95% Wilson upper limit of at most 0.075 |
@@ -39,7 +39,8 @@ The laws, switch sizes, cells, gates and seeds were fixed before the run in
 `tests/studies/survival_calibration_continuous.py` and `tests/studies/_survival_calibration_laws.py`,
 and `tests/unit/test_survival_calibration_continuous_design.py` pins the design numbers. A pilot
 set the merge threshold at 10 and kept F3 and O3 gated. The switch sizes give each wrong law a
-large-sample noncentrality of at least 20 at $n = 2000$, an approximate power of at least 0.90.
+large-sample noncentrality of at least 20 at $n = 2000$, and a pilot of 400 fits per wrong law
+confirmed a rejection rate of at least 0.85 on the run each law breaks.
 
 The first declared run lost 36 of D4's 1,000 fits to the engine's survival-underflow refusal,
 above the failure bound of 0.01. That refusal was a library defect, fixed before this run

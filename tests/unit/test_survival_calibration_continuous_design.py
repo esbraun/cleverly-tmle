@@ -496,17 +496,25 @@ def test_the_declared_decisions_are_p0s() -> None:
     assert p == pytest.approx(float(stats.chi2.sf(statistic, df)), rel=1e-12)
 
 
-def test_p0_confirms_the_switch_strengths_and_the_budget() -> None:
-    """P0's 200 confirmation fits read the broken run's rejection rate of ``NPH`` and ``CW`` at
-    or above the family-wise assumption of 0.85, and the per-fit seconds the budget uses."""
+def test_p0_confirms_the_switch_sizes_on_the_windowed_fits() -> None:
+    """The ``switch`` part's 400 fits of each switch law, at the declared size, read the broken
+    run's rejection rate at ``m`` = 10 at or above the switch rule's floor of 0.85."""
+    assert pilot.SWITCH_SUMMARY.exists()
+    summary = json.loads(pilot.SWITCH_SUMMARY.read_text(encoding="utf-8"))
+    m = str(study.MERGE_EVENTS)
+    for law, run in switch.BROKEN_RUN.items():
+        group = summary["groups"][f"win-{law}"]
+        assert group["keys"] == 400 and group["law"] == law
+        assert group["switch"] == pytest.approx(laws.SWITCH[law]), law
+        rate = group["m"][m][run]["rate"]
+        assert rate >= pilot.SWITCH_FLOOR, law
+        assert study.power_pass_probability(study.POWER_REPLICATES, rate) > 0.99, law
+
+
+def test_p0_confirms_the_budget() -> None:
+    """P0's per-fit seconds keep the declared run's budget under 20 CPU-hours."""
     summary = _summary()
     assert summary is not None
-    m = str(study.MERGE_EVENTS)
-    nph = summary["groups"]["fit-NPH"]["m"][m]["survival"]["rate"]
-    cw = summary["groups"]["fit-CW"]["m"][m]["censoring"]["rate"]
-    assert summary["groups"]["fit-NPH"]["keys"] == summary["groups"]["fit-CW"]["keys"] == 200
-    assert nph >= 0.85 and cw >= 0.85
-    assert study.power_pass_probability(study.POWER_REPLICATES, min(nph, cw)) > 0.99
     seconds = {
         law: summary["groups"][f"fit-{law}"]["seconds_mean"]
         for law in ("C", "Cc", "Ch", "NPH", "CW")

@@ -103,6 +103,24 @@ run's. D4's ``failed_replicates``, ``properties.csv``, the failure files and the
 expected to move. A difference elsewhere is a defect suspect in the fix, diagnosed before
 anything registers. This is the only rerun: what D4 reads at this commit stands, even if it
 exceeds the failure bound again.
+
+**Second rerun declaration** (2026-12-07, Fix-21). The engine fitted every nuisance hazard on all
+follow-up, past the last target time; Fix-21 fits them on the window up to it (the censoring
+fit strictly short of it) and adds ``last`` to the censored PIT. That is a library defect fix,
+not a response to any verdict: every registered verdict above passed. The window leaves the old
+switch knots (the medians of ``C``'s event and censoring times, 1.005 and 1.156) at or past the
+switch laws' target times, where the fits no longer see them, so D1, D3, D4 and D6 would measure
+a switch the fit cannot detect. The design therefore moves, once, before any run at the fixed
+commit: each knot now halves its proportional base law's occurrences before ``t80``
+(:mod:`tests.studies._survival_calibration_laws`), the noncentrality search reruns on windowed
+limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2), and P0's ``switch`` part confirms each size on
+400 windowed fits under the pilot's switch rule (a law below 0.85 steps up by 0.1), all before
+the declared run. The switch laws' target times and shares follow from the new laws. Cells,
+counts, gates, seeds and streams do not move. The oracle cells O1 to O3 read no fit and their
+laws did not change, so their per-key records must reproduce the registered run's exactly (a
+difference is a defect suspect, diagnosed before anything registers); F1 to F3, D1 to D6, M1 and
+the primary read windowed fits and are expected to move. The run is declared in full at the
+fixed commit and what it reads stands.
 """
 
 from __future__ import annotations
