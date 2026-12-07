@@ -145,6 +145,13 @@ class TestPointFits:
         assert {s.row for s in _supports(narrower)} == {"T02.continuous"}
         assert _truncated(narrower)
 
+    @pytest.mark.parametrize("settings", [{}, {"multiplier_kind": "rademacher"}])
+    def test_the_band_states_the_condition_once(self, settings: dict[str, Any]) -> None:
+        # The band combines its own kind with its estimates, which carry the condition already.
+        band = _fit((0.3, 0.7), **settings).simultaneous
+        assert band is not None and band.support.label == "experimental"
+        assert band.support.reason.count(TRUNCATION_OPENING) == 1
+
     def test_the_deliberate_mutation_drops_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(_support, "truncation_reason", lambda *args, **kwargs: None)
         result = _fit(0.3)
