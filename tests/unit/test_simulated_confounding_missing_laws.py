@@ -237,6 +237,7 @@ def _binary_weighted_fit(n: int = 500, seed: int = 3) -> Any:
     frame["A"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W1"] - shift))).astype(int)
     frame["Y"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W2"] + frame["A"]))).astype(int)
     frame["S"] = rng.uniform(0.5, 2.0, size=n)
+    frame.loc[:9, "S"] = 0.0  # rows the calibration's separation test must drop
     study = CausalStudy(
         frame,
         design=PointTreatment(
@@ -268,6 +269,7 @@ def test_a_weighted_binary_calibration_with_a_categorical_block_equals_the_basel
     monkeypatch.setattr(surface_module, "_PREDICTION_ROWS", 37)
     fit = _binary_weighted_fit()
     assert not np.allclose(fit.data.weights, fit.data.weights[0])
+    assert np.any(fit.data.weights == 0.0)
     surface = simulated_confounding(
         fit,
         grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),

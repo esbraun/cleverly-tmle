@@ -611,8 +611,28 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
         design = StandardScaler().fit(baseline, sample_weight=weights).transform(baseline)
 
     # The separation test, the fit and the baseline prediction of a binary node do not read
-    # the benchmarked covariate, so each node's are built once for every name.
-    prepared: dict[tuple[str, str | None], tuple[Any, Any, Any]] = {}
+    # the benchmarked covariate. Each binary target is prepared once and read for every name
+    # before the next is prepared, so one masked design copy is alive at a time.
+    binary_strengths: dict[tuple[str, str | None, str], tuple[float, str]] = {}
+
+    def prepare(target: np.ndarray[Any, Any], role: str, node: str | None) -> None:
+        keep = np.isfinite(target)
+        every = bool(np.all(keep))
+        kept = design if every else design[keep]
+        kept_weights = weights if every else weights[keep]
+        kept_target = target if every else target[keep]
+        fitted = _binary_model(kept, kept_target, kept_weights)
+        for name in request.calibration_names:
+            index = list(data.baseline_names).index(name)
+            binary_strengths[role, node, name] = _block_strength(
+                fitted, kept, [index], kept_weights
+            )
+
+    for position, (node, kind) in enumerate(zip(request.nodes, request.kinds, strict=True)):
+        if kind == "binary":
+            prepare(data.treatment[:, position], "treatment", node)
+    if not request.survival and data.family == "binomial":
+        prepare(np.asarray(data.outcome, dtype=float), "outcome", None)
 
     def row(
         name: str, target: np.ndarray[Any, Any], binary: bool, role: Any, node: str | None
@@ -620,16 +640,7 @@ def _calibrate(data: Any, request: LongitudinalRequest, models: Any = None) -> t
         index = list(data.baseline_names).index(name)
         keep = np.isfinite(target)
         if binary:
-            key = (role, node)
-            if key not in prepared:
-                kept = design[keep]
-                prepared[key] = (
-                    _binary_model(kept, target[keep], weights[keep]),
-                    kept,
-                    weights[keep],
-                )
-            fitted, kept, kept_weights = prepared[key]
-            strength, method = _block_strength(fitted, kept, [index], kept_weights)
+            strength, method = binary_strengths[role, node, name]
             family: Literal["binomial", "gaussian"] = "binomial"
         else:
             strength = _continuous_calibration(baseline[keep, index], target[keep], weights[keep])

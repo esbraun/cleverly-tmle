@@ -1090,3 +1090,29 @@ def test_a_zero_loss_fit_keeps_the_dual_route() -> None:
     constant = marginal_module._LinearQuantile(quantile=0.3).fit(x, np.full(500, 2.5))
     assert constant.solver_ == "dual"
     np.testing.assert_allclose(constant.predict(x), 2.5, atol=1e-8, rtol=0.0)
+
+
+def test_the_default_candidates_give_the_baseline_bounds(
+    gaussian: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End to end through the default candidate set: the baseline set (scikit-learn's primal
+    linear quantile and the same booster) gives the same bounds and standard errors."""
+    candidate = marginal_sensitivity_bounds(gaussian, (1.5, 2.0))
+    built = marginal_module._default_quantile_candidates
+
+    def baseline(tau: float, seed: int) -> dict[str, Any]:
+        candidates = built(tau, seed)
+        candidates["linear quantile"] = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs")
+        return candidates
+
+    monkeypatch.setattr(marginal_module, "_default_quantile_candidates", baseline)
+    reference = marginal_sensitivity_bounds(gaussian, (1.5, 2.0))
+    for ours, theirs in zip(candidate.rows, reference.rows, strict=True):
+        for name in ("lower", "upper", "lower_std_error", "upper_std_error"):
+            assert getattr(ours, name) == pytest.approx(getattr(theirs, name), abs=1e-8)
+
+
+def test_a_fit_with_no_positive_weight_says_so() -> None:
+    x, y = _quantile_law(50, 2, seed=1)
+    with pytest.raises(ValueError, match="positive weight"):
+        marginal_module._LinearQuantile(quantile=0.5).fit(x, y, sample_weight=np.zeros(50))

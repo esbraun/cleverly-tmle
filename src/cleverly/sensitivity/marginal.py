@@ -639,13 +639,14 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
     :class:`sklearn.linear_model.QuantileRegressor` with ``alpha=0``.  That class hands the
     primal programme to HiGHS: ``m`` equality rows and ``2m + 2(p + 1)`` columns, whose
     simplex basis is ``m x m``.  This one solves the linear-programming dual of that
-    programme: maximize ``y'd`` subject to ``Z'd = 0`` and ``-(1 - tau) w_i <= d_i <= tau w_i``, with
-    ``Z = [1, X]`` over the rows of positive weight: ``p + 1`` equality rows and ``m``
-    bounded columns.  HiGHS's interior point method with crossover ends at an optimal basis,
-    and the coefficients are the dual values of the equality rows, which are the primal
-    vertex solution.  Where the primal optimum is unique, which holds almost surely for a
-    continuous outcome, this is the same fit as the primal solve; where it is not, both are
-    optimal vertices with the same check loss.
+    programme: maximize ``y'd`` subject to ``Z'd = 0`` and
+    ``-(1 - tau) w_i <= d_i <= tau w_i``, with ``Z = [1, X]`` over the rows of positive
+    weight: ``p + 1`` equality rows and ``m`` bounded columns.  HiGHS's interior point
+    method with crossover ends at an optimal basis, and the coefficients are the dual
+    values of the equality rows, which are the primal vertex solution.  Where the primal
+    optimum is unique, which holds almost surely for a continuous outcome, this is the same
+    fit as the primal solve; where it is not, both are optimal vertices with the same check
+    loss.
 
     The dual route is taken only on a design whose column-normalized singular-value ratio
     is at least :data:`_DUAL_CONDITION`, and its solution is kept only when it passes
@@ -674,6 +675,8 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
             else np.asarray(sample_weight, dtype=float).ravel()
         )
         carried = weight > 0.0
+        if not np.any(carried):
+            raise ValueError("the linear quantile regression needs a row of positive weight")
         if not np.all(carried):
             x, target, weight = x[carried], target[carried], weight[carried]
         # The minimizer does not depend on the weights' scale; on the largest weight's scale

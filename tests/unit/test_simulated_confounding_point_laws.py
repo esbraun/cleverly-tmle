@@ -876,26 +876,57 @@ def test_an_overlap_outside_the_first_programme_is_found_at_any_width(
     assert surface_module._classes_separate(design, target) is separates
 
 
+def test_a_single_class_raises_in_both_programmes() -> None:
+    design, _ = _separation_law("overlap", n=200)
+    target = np.ones(200)
+    with pytest.raises(ValueError):
+        _dense_classes_separate(design, target)
+    with pytest.raises(ValueError):
+        surface_module._classes_separate(design, target)
+
+
+def test_the_separation_programme_holds_a_small_share_of_the_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work guard: at 20,000 overlapping rows the largest programme holds under 10% of pairs.
+
+    The dense programme handed the solver every pair, about 110 KB of solver memory a row.
+    """
+    rng = np.random.default_rng(3)
+    design = rng.normal(size=(20_000, 50))
+    target = (rng.random(20_000) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
+    records = _recording_linprog(monkeypatch)
+    assert not surface_module._classes_separate(design, target)
+    assert records
+    assert max(rows for rows, _ in records) < 0.10 * 20_000
+
+
 @pytest.mark.parametrize(("n", "p", "share"), [(20_000, 50, 0.15), (6_000, 150, 0.40)])
 def test_a_near_separated_law_stays_within_its_round_and_pair_budget(
     monkeypatch: pytest.MonkeyPatch, n: int, p: int, share: float
 ) -> None:
-    """Work guard: one flipped label on a separable law, the case that needs rounds."""
+    """Work guard: one flipped label on a separable law, the case that needs rounds.
+
+    At 20,000 x 50 the flip makes the law overlap; at 6,000 x 150 another direction still
+    separates it. Each verdict is the dense programme's, and each takes more than one round.
+    """
     rng = np.random.default_rng(7)
     design = rng.normal(size=(n, p))
     target = (design[:, 0] + 0.3 * design[:, 1] > 0.0).astype(float)
     flipped = rng.integers(n)
     target[flipped] = 1.0 - target[flipped]
+    expected = _dense_classes_separate(design, target)
+    assert expected is (p == 150)
     records = _recording_linprog(monkeypatch)
-    surface_module._classes_separate(design, target)
-    assert len(records) <= 10
+    assert surface_module._classes_separate(design, target) is expected
+    assert 1 < len(records) <= 10
     assert max(rows for rows, _ in records) <= share * n
 
 
 def test_the_calibration_fits_each_binary_target_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Three covariates against a binary treatment and a binary outcome: two tests, two fits."""
+    """Three covariates against a binary treatment and a binary outcome: two separation tests."""
     rng = np.random.default_rng(12)
     n = 400
     frame = pd.DataFrame(rng.normal(size=(n, 3)), columns=["W1", "W2", "W3"])

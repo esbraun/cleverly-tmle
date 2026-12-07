@@ -1666,7 +1666,11 @@ def _binary_model(
     """
     constant = _weights_are_constant(weights)
     carried = weights > 0.0
-    if _classes_separate(design[carried], target[carried]):
+    if bool(np.all(carried)):
+        separated = _classes_separate(design, target)
+    else:
+        separated = _classes_separate(design[carried], target[carried])
+    if separated:
         return _BinaryModel(None, None, SEPARATION_METHOD, constant)
     model = LogisticRegression(C=np.inf, max_iter=1000)
     if constant:
@@ -1844,16 +1848,24 @@ def _calibration_target(
     target: np.ndarray[Any, Any],
     binary: bool,
     role: Literal["treatment", "outcome"],
+    masked: dict[bytes, np.ndarray[Any, Any]],
     component: str | None = None,
 ) -> _CalibrationTarget:
     """Prepare one perturbed variable: its recorded rows, and its binary fit when binary.
 
     A missing outcome or a missing treatment leaves placeholder values on its unrecorded
-    rows, so the rows that record ``target`` are the only ones read.
+    rows, so the rows that record ``target`` are the only ones read.  ``masked`` holds one
+    design copy per recorded-row mask, which the components of a vector treatment share.
     """
     recorded = np.asarray(data.observed if role == "outcome" else data.treatment_recorded)
     every = bool(np.all(recorded))
-    rows_design = design if every else design[recorded]
+    if every:
+        rows_design = design
+    else:
+        key = recorded.tobytes()
+        if key not in masked:
+            masked[key] = design[recorded]
+        rows_design = masked[key]
     rows_target = target if every else target[recorded]
     weights = data.weights if every else data.weights[recorded]
     fitted = _binary_model(rows_design, rows_target, weights) if binary else None
@@ -1905,6 +1917,7 @@ def _calibrate(result: Any, names: tuple[str, ...]) -> tuple[ObservedConfounderC
     # The separation test, the fit and the baseline prediction of a binary target do not
     # read the benchmarked covariate, so each target is prepared once for every name.
     treatments: list[_CalibrationTarget] = []
+    masked: dict[bytes, np.ndarray[Any, Any]] = {}
     if data.treatment_kind == "vector":
         # One treatment row per component, by that component's law.
         for position, (column, levels) in enumerate(
@@ -1917,16 +1930,24 @@ def _calibrate(result: Any, names: tuple[str, ...]) -> tuple[ObservedConfounderC
                     data.treatment_components[:, position],
                     bool(levels),
                     "treatment",
+                    masked,
                     component=column,
                 )
             )
     else:
         treatments.append(
             _calibration_target(
-                data, design, data.treatment, not data.is_continuous_treatment, "treatment"
+                data,
+                design,
+                data.treatment,
+                not data.is_continuous_treatment,
+                "treatment",
+                masked,
             )
         )
-    outcome = _calibration_target(data, design, data.outcome, data.family == "binomial", "outcome")
+    outcome = _calibration_target(
+        data, design, data.outcome, data.family == "binomial", "outcome", masked
+    )
     rows: list[ObservedConfounderCalibration] = []
     for name in names:
         block = _block_columns(data, name)

@@ -381,6 +381,8 @@ def _dense_classes_separate(design: np.ndarray, target: np.ndarray) -> bool:
     blocks = []
     for other in range(n_classes):
         keep = codes != other
+        if not np.any(keep):
+            continue
         kept = rows[keep]
         block = np.zeros((kept.shape[0], n_classes, width))
         block[np.arange(kept.shape[0]), codes[keep]] = kept
