@@ -871,6 +871,28 @@ def test_v17_a_bootstrap_interval_refuses_an_alpha_outside_zero_and_one(
         result.bootstrap.interval("ate", alpha)
 
 
+def test_v17_overlap_and_a_ratio_bootstrap_pickle(result: Any) -> None:
+    """Their tick formatters live at module level, so the figures pickle and keep their ticks.
+
+    Mutation control: a lambda formatter, as before, makes ``pickle.dumps`` raise.
+    """
+    import pickle
+
+    from cleverly.plotting import overlap
+
+    draws = np.exp(np.random.default_rng(3).normal(np.log(1.5), 0.4, size=400))
+    for fig in (overlap(result), bootstrap(_ratio_fit(result, draws))):
+        fig.canvas.draw()
+        before = [label.get_text() for label in fig.axes[0].get_yticklabels()]
+        before += [label.get_text() for label in fig.axes[0].get_xticklabels()]
+        again = pickle.loads(pickle.dumps(fig))
+        again.canvas.draw()
+        after = [label.get_text() for label in again.axes[0].get_yticklabels()]
+        after += [label.get_text() for label in again.axes[0].get_xticklabels()]
+        assert after == before
+        plt.close(again)
+
+
 # ---------------------------------------------------------------------------- V19: influence
 
 

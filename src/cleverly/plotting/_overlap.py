@@ -145,10 +145,16 @@ def _mirror(
     return top
 
 
+def _absolute_percent_label(value: float, _position: Any) -> str:
+    """A tick on the mirrored share axis, as a positive percent."""
+    return f"{round(abs(value) * 100, 2):g}%"
+
+
 def _absolute_percent() -> Any:
     from matplotlib.ticker import FuncFormatter
 
-    return FuncFormatter(lambda value, _: f"{round(abs(value) * 100, 2):g}%")
+    # A module-level function, not a lambda, so a figure that holds it pickles.
+    return FuncFormatter(_absolute_percent_label)
 
 
 @_core.labelled

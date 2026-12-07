@@ -1385,6 +1385,20 @@ def _scale_maps(estimate: Any) -> tuple[Callable[[Any], Any], Callable[[Any], An
     return (lambda value: value), (lambda value: value), None
 
 
+class _ReportedTicks:
+    """Label a tick placed on the interval scale with its value on the reported scale.
+
+    A class at module level, not a closure, so a figure that holds it pickles.
+    """
+
+    def __init__(self, labels: dict[float, float], inverse: Callable[[Any], Any]) -> None:
+        self.labels = labels
+        self.inverse = inverse
+
+    def __call__(self, value: float, _position: Any) -> str:
+        return f"{self.labels.get(round(value, 12), self.inverse(value)):g}"
+
+
 def _inverse_ticks(
     axis: Axes, inverse: Callable[[Any], Any], forward: Callable[[Any], Any]
 ) -> None:
@@ -1400,9 +1414,7 @@ def _inverse_ticks(
     keep = np.isfinite(placed)
     axis.xaxis.set_major_locator(FixedLocator(placed[keep].tolist()))
     labels = dict(zip(np.round(placed[keep], 12), ticks[keep], strict=True))
-    axis.xaxis.set_major_formatter(
-        FuncFormatter(lambda value, _: f"{labels.get(round(value, 12), inverse(value)):g}")
-    )
+    axis.xaxis.set_major_formatter(FuncFormatter(_ReportedTicks(labels, inverse)))
 
 
 @_core.labelled
