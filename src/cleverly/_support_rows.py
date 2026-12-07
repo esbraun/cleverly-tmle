@@ -378,11 +378,12 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": BOUNDED},
     )
-    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg.
+    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg:
+    # its ``binary`` scenario, which the citation names in both studies.
     rows[-2] = replace(
         rows[-2],
         evidence=("fold-evaluated-cvtmle", "fold-targeted-cvtmle"),
-        cells=("binary", "fold_evaluated_leg"),
+        cells=("binary",),
     )
     rows.append(
         point_row(
@@ -531,7 +532,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ["canonical-stratified-incremental-msm"],
             families=("P10",),
             qualifiers=["strata"],
-            cells=["stratified_l1_logit"],
+            cells=["interval_calibration/logit"],
             # Roadmap: X8.
             limits=["The logit slope at the smallest stratum is red."],
         ),
@@ -575,7 +576,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             missing=("outcome",),
             splitting=("stacked",),
             qualifiers=["strata"],
-            cells=["stratified_natural_course"],
+            cells=["interval_calibration/natural"],
         )
     )
     rows.append(
@@ -1915,7 +1916,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             ["known-treatment-mechanism"],
             families=("P9",),
             qualifiers=["known_mechanism"],
-            cells=["known_g__incremental"],
+            cells=["ey_ipsi__known_g__incremental"],
         )
     )
     rows.append(
@@ -1925,7 +1926,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1",),
             splitting=("stacked",),
             qualifiers=["known_mechanism"],
-            cells=["known_g__cvtmle"],
+            cells=["ate__known_g__q_wrong__cv"],
         )
     )
     # X31: joint policies at a vector treatment. A vector with a dose keys as ``vector``; an
@@ -2056,12 +2057,12 @@ def _d_rows() -> tuple[SupportRow, ...]:
             cells=["few_cluster_reference"],
         ),
     ]
-    for suffix, guard, treatment in (
-        ("none", (), ("binary",)),
-        ("q", ("Q",), ("binary",)),
-        ("g", ("g",), ("binary",)),
-        ("qg", ("Q", "g"), ("binary",)),
-        ("none_three_arm", (), ("arms3",)),
+    for suffix, guard, treatment, scenario in (
+        ("none", (), ("binary",), "guard_none"),
+        ("q", ("Q",), ("binary",), "guard_q"),
+        ("g", ("g",), ("binary",), "guard_g"),
+        ("qg", ("Q", "g"), ("binary",), "guard_qg"),
+        ("none_three_arm", (), ("arms3",), "three_arm_guard_none"),
     ):
         rows.append(
             point_row(
@@ -2072,7 +2073,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
                 treatment=treatment,
                 qualifiers=["known_mechanism"],
                 options=_guard(*guard),
-                cells=[f"guard_{suffix}"],
+                cells=[scenario],
             )
         )
     rows += [
@@ -3775,7 +3776,12 @@ def _projection_rows() -> tuple[SupportRow, ...]:
     ]
     cells = {
         "": ["obs_1k", "obs_4k", "slow_1k", "slow_4k", "slow_16k", "noweight_dr_4k"],
-        "known": ["trial_2k", "null_2k", "power_4k"],
+        # The null_2k and power_4k groups feed only the heterogeneity test cells.
+        "known": [
+            "trial_2k",
+            "type_i_error/heterogeneity__sharp_null",
+            "power/heterogeneity__slope_0.10",
+        ],
         "arms3": ["multi_4k"],
         "weighted": ["weighted_sl_2k"],
         "clustered": ["clustered_4k"],
@@ -5113,7 +5119,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             ["canonical-ltmle-crossfit", boot],
             splitting=xf,
             kinds=_LONG_DERIVED,
-            cells=["interval_calibration", "simultaneous_coverage"],
+            cells=["interval_calibration"],
             # Roadmap: X20.
             limits=["The full-refit bootstrap reads an SE ratio of 1.17 to 1.33 here."],
         ),
@@ -5138,7 +5144,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             splitting=xf,
             dependence="clustered",
             kinds=_LONG_BAND,
-            cells=["interval_calibration", "simultaneous_coverage"],
+            cells=["clustered_inference", "simultaneous_coverage"],
         ),
         long_row(
             "G05.in_sample",
@@ -5156,7 +5162,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=("2",),
             dependence="t",
             kinds=_LONG_T,
-            cells=["interval_calibration"],
+            cells=["few_cluster_reference/ltmle_in_sample"],
         ),
         long_row(
             "G07",
@@ -5164,7 +5170,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             splitting=xf,
             dependence="t",
             kinds=_LONG_T,
-            cells=["interval_calibration"],
+            cells=["few_cluster_reference/ltmle_crossfit"],
         ),
     ]
     # Static and known stochastic categorical regimens share one key, so they are one row.
@@ -5418,7 +5424,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             treatment=held5,
             survival_model="hazard",
             kinds=_LONG_BAND,
-            cells=["survival_t5", "survival_t5_per_horizon"],
+            cells=["survival_t5"],
         ),
         long_row(
             "G30.competing",
@@ -5686,7 +5692,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             missing=("complete",),
             treatment=("continuous", "continuous"),
             dose_atoms=True,
-            cells=["mtp"],
+            cells=["atom_sdr", "interval_calibration/p5_sdr"],
             density_learner_family="known",
         ),
         long_row(

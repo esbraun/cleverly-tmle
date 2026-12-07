@@ -341,6 +341,7 @@ ONCE: frozenset[str] = frozenset(
         "study_seed_roots",
         "support_dispositions",
         "support_measurement",
+        "support_row_citations",
         "support_rows",
         "survival_calibration_continuous_design",
         "survival_calibration_continuous_registry",
