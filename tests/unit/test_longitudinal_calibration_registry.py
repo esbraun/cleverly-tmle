@@ -329,7 +329,7 @@ def test_a_refitted_key_reads_its_record(
             continue
         assert reading.p_value == pytest.approx(float(expected), rel=1e-9, abs=1e-12), (cell, name)
         if name in licensed:
-            assert reading.passed is bool(reading.p_value >= 0.05), (cell, name)
+            assert reading.passed is (False if reading.p_value < 0.05 else None), (cell, name)
             assert reading.scope_sentence and "Measured" in reading.scope_sentence
         else:
             assert reading.passed is None, (cell, name)

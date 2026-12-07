@@ -232,8 +232,8 @@ Every row covers only ten-fold cross-fitted fits with unit weights, no clusters 
 censoring node. The share ranges are those of the fitted size cells. The learners are a record,
 not a scope axis.
 
-A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which
-means only that the reading did not reject. Its `scope_sentence` carries the row's sentence, with
+A covered reading prints `passed=False` on a rejection at 5% and `passed=None` otherwise, since a
+non-rejection certifies nothing. Its `scope_sentence` carries the row's sentence, with
 the measured size and power, and the clock's notes join its caveats. A per-step reading with an
 explicit regressor, a fit whose treatment is decided at more than one node, a continuous-time fit
 with a unit whose visits pass the visit cap, and every reading

@@ -490,7 +490,7 @@ def test_a_licensed_rule_prints_the_verdict(witness: Any, monkeypatch: pytest.Mo
     assert survival.p_value is not None and survival.p_value < 0.05
     assert survival.passed is False and survival.scope_sentence == "the rule's sentence"
     assert censoring.p_value is not None and censoring.p_value >= 0.05
-    assert censoring.passed is True and censoring.scope_sentence == "the rule's sentence"
+    assert censoring.passed is None and censoring.scope_sentence == "the rule's sentence"
 
 
 def test_an_in_sample_fit_withholds_the_test() -> None:

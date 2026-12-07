@@ -4937,12 +4937,14 @@ def _continuous_survival_item(operation: str, report: Any) -> AssessmentItem:
         if reading.p_value is None:
             readings.append(f"{reading.curve} curve test withheld")
         else:
-            verdict = {
-                None: "no verdict",
-                # A non-rejection certifies nothing: the detail names where its evidence is.
-                True: "not rejected; see its scope_sentence and caveats",
-                False: "rejected",
-            }[reading.passed]
+            # Fail-only: a licensed non-rejection prints passed=None and certifies nothing; the
+            # detail names where its evidence is.
+            if reading.passed is False:
+                verdict = "rejected"
+            elif reading.scope_sentence is not None:
+                verdict = "not rejected; see its scope_sentence and caveats"
+            else:
+                verdict = "no verdict"
             readings.append(f"{reading.curve} curve p = {reading.p_value:.3g} ({verdict})")
     detail = f"{detail}; censored PIT: {', '.join(readings)}"
     # Only a licensed rejection warns: a non-rejection never certifies a curve.

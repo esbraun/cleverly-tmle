@@ -293,7 +293,8 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
         )
         resolution = resolve(CENSORED_PIT_LOCAL_INSTRUMENT, curve, fit)
         assert resolution.licensed
-        assert reading.passed is bool(reading.p_value is not None and reading.p_value >= 0.05)
+        assert reading.p_value is not None
+        assert reading.passed is (False if reading.p_value < 0.05 else None)
         assert reading.scope_sentence == resolution.sentence
         assert resolution.evidence is not None
         assert reading.scope_sentence == resolution.evidence.sentence

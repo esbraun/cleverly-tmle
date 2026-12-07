@@ -855,7 +855,7 @@ def test_a_fit_below_the_observed_share_range_prints_no_verdict(
     share = censored_pit_configuration(crossfit, "survival").observed_share
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, 0.0),))
     covered = censored_pit(crossfit)["survival"]
-    assert covered.passed is not None  # covered: the rule is licensed
+    assert covered.scope_sentence is not None  # covered: the rule is licensed
     assert covered.scope_sentence == _covering(crossfit, 0.0).sentence
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, share + 0.05),))
     reading = censored_pit(crossfit)["survival"]
@@ -873,7 +873,7 @@ def test_a_fit_below_the_observed_share_range_prints_no_verdict(
         return dataclasses.replace(fit, observed_share=float(np.mean(events <= 2.0)))
 
     monkeypatch.setattr(interpretation, "censored_pit_configuration", from_event_share)
-    assert censored_pit(crossfit)["survival"].passed is not None
+    assert censored_pit(crossfit)["survival"].scope_sentence is not None
 
 
 def test_a_licensed_rejection_warns_in_the_assessment(
@@ -896,7 +896,8 @@ def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.Mon
     # No p-value is below a level of 0, so the licensed survival rule does not reject.
     monkeypatch.setattr(survival_diagnostics, "PIT_LEVEL", 0.0)
     survival, _ = result.diagnostics.nuisance_models().calibration.values()
-    assert survival.passed is True and survival.scope_sentence is not None
+    # Fail-only: a licensed non-rejection prints no verdict but keeps its scope sentence.
+    assert survival.passed is None and survival.scope_sentence is not None
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
     assert item.status.value == "completed"
     assert "(not rejected; see its scope_sentence and caveats)" in item.detail

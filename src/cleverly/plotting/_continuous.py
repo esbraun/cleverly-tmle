@@ -536,13 +536,21 @@ def _invalid(text: str) -> Exception:
     return CapabilityError(text, reason=RefusalReason.INVALID_DECLARATION)
 
 
+def _verdict_words(reading: Any) -> str:
+    """A reading's verdict: a licensed rejection, a licensed non-rejection, or none."""
+    if reading.passed is False:
+        return "rejected at 5%"
+    # A licensed non-rejection prints passed=None (fail-only) and carries its scope sentence.
+    return "not rejected" if reading.scope_sentence is not None else "no verdict"
+
+
 def _pit_words(reading: Any) -> str:
     """A reading's p-value and verdict, or why its test is withheld, for the subtitle."""
     name = _CURVE_WORDS[reading.curve]
     if reading.p_value is None:
         why = "an in-sample fit" if reading.in_sample else reading.reason
         return f"{name}: test withheld ({why})"
-    verdict = {None: "no verdict", True: "not rejected", False: "rejected at 5%"}[reading.passed]
+    verdict = _verdict_words(reading)
     return f"{name}: p = {reading.p_value:.3g} ({verdict})"
 
 
@@ -792,7 +800,7 @@ def _local_words(reading: Any) -> str:
     name = _CURVE_WORDS[reading.curve]
     if reading.p_value is None:
         return f"{name}: test withheld ({reading.reason})"
-    verdict = {None: "no verdict", True: "not rejected", False: "rejected at 5%"}[reading.passed]
+    verdict = _verdict_words(reading)
     return f"{name}: t = {reading.statistic:.3g}, p = {reading.p_value:.3g} ({verdict})"
 
 

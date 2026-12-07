@@ -675,9 +675,10 @@ evidence only: no maintained package computes a censored PIT Wald test, so it ha
 Each rule covers ten-fold cross-fitted fits with one or two causes, $n \ge 2000$, at most 0.0015
 covariates per row, and a censoring burden inside its size cells' range: the run's observed
 occurrences at or before $u_M$ over $n$ lie in 0.1725 to 0.5705 for the survival run and in 0.236
-to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5% and
-`passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
-its p-value with `passed=None`, and `reason` names how the fit differs.
+to 0.6375 for the censoring run. A covered reading prints `passed=False` on a rejection at 5%. Otherwise
+it prints `passed=None` with the row's sentence in `scope_sentence`, since a non-rejection certifies
+nothing; every other reading prints its p-value with `passed=None`, and `reason` names how the fit
+differs.
 
 On correctly specified fitted curves the study measured a rejection rate of 0.009 to 0.016 in each
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
