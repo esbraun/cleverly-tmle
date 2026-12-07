@@ -845,6 +845,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     "random_state": (_anything, "any value"),
     "run_id": (_anything, "any value"),
     "n_jobs": (_anything, "any value"),
+    "threads_per_fit": (_anything, "any value"),
     "preorder": (lambda v: v is None, "preorder=None"),
     "ordering": (lambda v: v is None, "ordering=None"),
     "candidates": (lambda v: v is None, "candidates=None"),
