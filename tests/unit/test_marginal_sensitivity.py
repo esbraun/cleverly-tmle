@@ -1077,3 +1077,16 @@ def test_the_certificate_reads_the_bounds_and_the_gap() -> None:
     moved = coefficients.copy()
     moved[1] += 1e-3
     assert not certified(solved.x, moved)
+
+
+def test_a_zero_loss_fit_keeps_the_dual_route() -> None:
+    """A constant outcome and an outcome exactly linear in the design have zero check loss;
+    the gap is read against the outcome's spread there, so the exact dual fit is kept."""
+    x, _ = _quantile_law(500, 4, seed=8)
+    linear = 1.0 + x @ np.array([0.5, -1.0, 2.0, 0.0])
+    fit = marginal_module._LinearQuantile(quantile=0.3).fit(x, linear)
+    assert fit.solver_ == "dual"
+    np.testing.assert_allclose(fit.predict(x), linear, atol=1e-8, rtol=0.0)
+    constant = marginal_module._LinearQuantile(quantile=0.3).fit(x, np.full(500, 2.5))
+    assert constant.solver_ == "dual"
+    np.testing.assert_allclose(constant.predict(x), 2.5, atol=1e-8, rtol=0.0)

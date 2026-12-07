@@ -795,8 +795,10 @@ def _dual_certified(
     residual it does not grow with the rows) has no entry above :data:`_DUAL_CERTIFICATE`;
     ``d`` lies within its bounds ``-(1 - tau) w <= d <= tau w`` to the same tolerance; and
     the check loss at the coefficients exceeds the dual objective ``y'd`` by at most
-    :data:`_DUAL_GAP` of the loss.  With ``d`` feasible, weak duality makes ``y'd`` a lower
-    bound on the optimal loss, so the last check certifies the coefficients.  The projection
+    :data:`_DUAL_GAP` of the loss (or of the outcome's weighted spread, when the loss is near
+    zero).  With ``d`` feasible to those tolerances, weak duality makes ``y'd`` a lower bound
+    on the optimal loss up to them, so the last check certifies the coefficients to the
+    certificate's tolerances.  The projection
     is computed through the Gram matrix, which the conditioning floor has already checked.
     """
     scale = float(np.max(weight))
@@ -810,7 +812,13 @@ def _dual_certified(
     u = target - design @ coefficients
     loss = float(np.sum(weight * np.maximum(tau * u, (tau - 1.0) * u)))
     objective = float(target @ dual)
-    return bool(np.isfinite(loss) and loss - objective <= _DUAL_GAP * max(abs(loss), 1e-300))
+    # The gap is read against the loss, or against the outcome's weighted spread when the
+    # loss is near zero (a constant outcome, or one exactly linear in the design), plus the
+    # rounding of ``y'd`` at the outcome's location.
+    spread = float(np.sum(weight * np.abs(target - np.average(target, weights=weight))))
+    rounding = 1e-12 * float(np.sum(weight * np.abs(target)))
+    tolerance = _DUAL_GAP * max(abs(loss), spread) + rounding
+    return bool(np.isfinite(loss) and loss - objective <= tolerance)
 
 
 def _default_quantile_candidates(tau: float, seed: int) -> dict[str, Any]:
