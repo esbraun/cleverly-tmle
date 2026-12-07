@@ -294,13 +294,19 @@ class StageDictionary:
     knots : tuple of ndarray
         The sorted training values of each continuous column, the support of its
         empirical-CDF transform.
-    levels : tuple of tuple of float
-        The joint categorical levels of the training rows, in code order.
+    levels : ndarray of shape (L, k)
+        The default dictionary's joint categorical levels of the training rows, one row per
+        level in code (lexicographic) order over the ``k`` categorical columns; one empty row
+        when there are none. A declared dictionary never codes the joint levels, so it holds
+        none (shape ``(0, k)``). An array, not Python tuples, so a fold of a wide binary
+        history holds ``L x k`` floats, not ``L`` boxed tuples (X155-F5).
     terms : int or None
         ``J``, the cosine terms per continuous column of the default dictionary; ``None`` for
         a user dictionary.
     n_train : int
         The training size the member was chosen at.
+    column_values : tuple of ndarray
+        The sorted training values of each categorical column, which the appendix start reads.
     """
 
     names: tuple[str, ...]
@@ -308,9 +314,10 @@ class StageDictionary:
     kind: DictionaryKind
     basis: Any
     knots: tuple[FloatArray, ...]
-    levels: tuple[tuple[float, ...], ...]
+    levels: FloatArray
     terms: int | None
     n_train: int
+    column_values: tuple[FloatArray, ...]
 
     @property
     def default(self) -> bool:
@@ -379,8 +386,7 @@ class StageDictionary:
         for c, knots in zip(positions, self.knots, strict=True):
             columns.append(_ecdf(knots, h[:, c]))
         categorical = [c for c, flag in enumerate(self.continuous) if not flag]
-        for slot, c in enumerate(categorical):
-            values = sorted({level[slot] for level in self.levels})
+        for c, values in zip(categorical, self.column_values, strict=True):
             columns.extend((h[:, c] == value).astype(float) for value in values[1:])
         return np.column_stack(columns)
 
@@ -390,11 +396,15 @@ class StageDictionary:
         n = history.shape[0]
         if not categorical:
             return np.zeros(n), np.ones(n, dtype=bool)
-        lookup = {level: code for code, level in enumerate(self.levels)}
-        rows = [tuple(float(v) for v in row) for row in history[:, categorical]]
-        found = np.array([lookup.get(row, -1) for row in rows], dtype=float)
+        n_levels = self.levels.shape[0]
+        stacked = np.vstack([self.levels, history[:, categorical] + 0.0])
+        _, inverse = np.unique(stacked, axis=0, return_inverse=True)
+        inverse = np.asarray(inverse).reshape(-1)
+        code_of = np.full(int(inverse.max()) + 1, -1, dtype=np.int64)
+        code_of[inverse[:n_levels]] = np.arange(n_levels)
+        found = code_of[inverse[n_levels:]]
         known = found >= 0
-        return np.where(known, found, 0.0), known
+        return np.where(known, found, 0).astype(float), known
 
 
 def fit_dictionary(
@@ -436,11 +446,7 @@ def fit_dictionary(
     positions = [c for c, flag in enumerate(continuous) if flag]
     categorical = [c for c, flag in enumerate(continuous) if not flag]
     knots = tuple(np.sort(train[:, c]) for c in positions)
-    levels: tuple[tuple[float, ...], ...] = (
-        tuple(sorted({tuple(float(v) for v in row) for row in train[:, categorical]}))
-        if categorical
-        else ((),)
-    )
+    column_values = tuple(np.unique(train[:, c] + 0.0) for c in categorical)
     if dictionary is not None:
         kind = dictionary_kind(dictionary, names, continuous)
         if isinstance(dictionary, Sieve):
@@ -451,7 +457,11 @@ def fit_dictionary(
             )
         else:
             member = dictionary
-        return StageDictionary(tuple(names), continuous, kind, member, knots, levels, None, n_train)
+        levels = np.zeros((0, len(categorical)))
+        return StageDictionary(
+            tuple(names), continuous, kind, member, knots, levels, None, n_train, column_values
+        )
+    levels = np.unique(train[:, categorical] + 0.0, axis=0) if categorical else np.zeros((1, 0))
     sieve = default_sieve([names[c] for c in positions], len(levels), n_max)
     member = sieve.at(n_train)
     return StageDictionary(
@@ -463,6 +473,7 @@ def fit_dictionary(
         levels,
         terms_per_column(n_train),
         n_train,
+        column_values,
     )
 
 
