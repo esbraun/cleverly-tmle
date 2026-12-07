@@ -500,8 +500,8 @@ change acts on the original variable and rebuilds all of its indicator columns, 
 `categorical_change_probability` on the declaration sets how often it happens. The test stays out of
 the defaults (`DEFAULT_TESTS`) because every draw resamples, perturbs, and refits. Plain bootstrap
 inference does not add measurement error. `measurement_error_rule=EmpiricalInclusionRule()` adds a
-tail probability to the statistics table of `summary()`: where the effect you declared falls among
-the perturbed refits. The rule needs at least 40 draws (`n_replicates=40`), and the whole test is
+tail probability to the statistics table of `summary()`: where the original estimate falls among the
+estimates of the perturbed refits. The rule needs at least 40 draws (`n_replicates=40`), and the whole test is
 refused with fewer.
 
 ### Save the draws as they finish

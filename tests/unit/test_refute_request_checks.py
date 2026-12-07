@@ -222,4 +222,73 @@ def test_the_measurement_error_tail_probability_is_printed() -> None:
     test = report["bootstrap_measurement_error"]
     assert test.empirical_pvalue is not None
     text = str(report.summary())
-    assert "declared effect (rank test of the draws)" in text
+    assert "original estimate, ranked among the draws" in text
+
+
+@pytest.mark.parametrize(
+    "request_kw",
+    [{"tests": "placebo"}, {"tests": ("plaecbo",)}, {"n_replicates": 0}],
+    ids=["bare_string", "misspelled", "zero_replicates"],
+)
+def test_a_malformed_request_on_a_mediation_fit_hears_the_argument_error_first(
+    mediation: Any, request_kw: dict[str, Any]
+) -> None:
+    with pytest.raises(ValueError):
+        refute(mediation, estimand="ide", **request_kw)
+    with pytest.raises(ValueError):
+        mediation.diagnostics.refute(estimand="ide", **request_kw)
+    tests = request_kw.get("tests", ("placebo",))
+    assert (
+        refute_refusal(
+            mediation, estimand="ide", tests=tests, n_replicates=request_kw.get("n_replicates")
+        )
+        is None
+    )
+
+
+def test_a_longitudinal_refits_warnings_reach_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A panel refit runs a decorated fit, whose own recorder must not hide its warnings."""
+    from cleverly._warnings import records_fit
+    from cleverly._warnings import warn as package_warn
+    from cleverly.datasets import make_longitudinal
+    from cleverly.longitudinal import LTMLE
+
+    frame = make_longitudinal(n=240, seed=4)[0]
+    columns: dict[str, Any] = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], ["L2"]],
+        "censoring": ["C1", "C2"],
+    }
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        n_folds=2,
+        random_state=3,
+        simultaneous=False,
+        outcome_learner=LinearRegression(),
+        pseudo_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = estimator.fit(frame, **columns)
+    inner = LTMLE.fit.__wrapped__  # type: ignore[attr-defined]
+    calls = []
+
+    def fit(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        package_warn(f"witness {len(calls)}", PositivityWarning)
+        return inner(self, *args, **kwargs)
+
+    monkeypatch.setattr(LTMLE, "fit", records_fit(fit))
+    key = next(name for name in fitted.estimates if name.startswith("ate"))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        report = refute(fitted, estimand=key, tests=("placebo",), n_replicates=3, random_state=0)
+    witnesses = [r for r in report.refit_warnings if r.message.startswith("witness")]
+    assert len(witnesses) == len(calls) >= 3
+    shown = [item for item in caught if issubclass(item.category, PositivityWarning)]
+    assert len(shown) == 1
+    assert "witness" in str(shown[0].message)

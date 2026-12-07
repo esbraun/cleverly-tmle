@@ -100,7 +100,7 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
-from .._warnings import FitWarning, muted, recording
+from .._warnings import FitWarning, collected, muted, recording
 from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
@@ -740,8 +740,9 @@ class RefutationResult:
         How a call given ``sample_limit=`` drew the units it refuted. ``None`` on a call on
         the full data.
     refit_warnings : tuple of FitWarning
-        The package warnings the refits raised, one record per distinct message with its
-        count. :func:`refute` shows one warning per category in their place.
+        The package warnings the refits of this call raised, one record per distinct message
+        with its count. :func:`refute` shows one warning per category in their place. A call
+        resumed from a checkpoint holds only the refits it ran.
     """
 
     tests: tuple[RefutationTest, ...]
@@ -2397,9 +2398,6 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
     """
     if is_augmented_trial(result):
         return augmented_trial_refusal("refute", "refutation")
-    family_refusal = _family_refute_refusal(result)
-    if family_refusal is not None:
-        return family_refusal
     try:
         requested = _validated_tests(
             tests,
@@ -2416,6 +2414,9 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
         subset_fractions(subset_fraction)
     except ValueError:
         return None
+    family_refusal = _family_refute_refusal(result)
+    if family_refusal is not None:
+        return family_refusal
     request = _RefuteRequest(
         estimand,
         requested,
@@ -6054,9 +6055,6 @@ def _refute_preflight(
     """
     refuse_augmented_trial(result, "refute", "refutation")
     refuse_continuous_longitudinal(result, "refute")
-    family_refusal = _family_refute_refusal(result)
-    if family_refusal is not None:
-        raise CapabilityError.from_refusal(family_refusal)
     # The malformed arguments first, and the refusals of a well-formed request after them.
     # Every refusal is decided before any refit, so a mixed call does not pay for placebo
     # fits and only then discover that its outcome process has no effect derivation. The
@@ -6075,6 +6073,9 @@ def _refute_preflight(
         sampling,
     )
     subset_fractions(subset_fraction)
+    family_refusal = _family_refute_refusal(result)
+    if family_refusal is not None:
+        raise CapabilityError.from_refusal(family_refusal)
     request = _RefuteRequest(
         estimand,
         validated,
@@ -6547,40 +6548,43 @@ def refute(
     seed = resolve_assessment_seed(result, random_state)
     drawn = random_state is None and getattr(result.estimator, "random_state", None) is None
     # Each refit raises the fit's warnings again, with a message that differs by draw, so
-    # Python's once-per-location filter shows every one. They are recorded and shown once
-    # per category after the run.
-    with recording() as caught, muted():
-        if sample_limit is not None:
-            report = _sampled_refute(
-                result,
-                request,
-                seed=seed,
-                checkpoint=checkpoint,
-                progress=progress,
-                drawn=drawn,
-                subset_fraction=subset_fraction,
-                seed_spread=seed_spread,
-            )
-        else:
-            session = checkpoint_session(
-                result,
-                estimand=estimand,
-                seed=seed,
-                tests=request.tests,
-                checkpoint=checkpoint,
-                progress=progress,
-                drawn=drawn,
-            )
-            report = _refute_fit(
-                result,
-                request,
-                seed=seed,
-                session=session,
-                subset_fraction=subset_fraction,
-                seed_spread=seed_spread,
-            )
-    records = tuple(caught)
-    _show_refit_warnings(records)
+    # Python's once-per-location filter shows every one. They are collected, from nested fits
+    # too, and shown once per category after the run, or after the failure that stops it.
+    caught: list[FitWarning] = []
+    try:
+        with collected() as caught, recording(), muted():
+            if sample_limit is not None:
+                report = _sampled_refute(
+                    result,
+                    request,
+                    seed=seed,
+                    checkpoint=checkpoint,
+                    progress=progress,
+                    drawn=drawn,
+                    subset_fraction=subset_fraction,
+                    seed_spread=seed_spread,
+                )
+            else:
+                session = checkpoint_session(
+                    result,
+                    estimand=estimand,
+                    seed=seed,
+                    tests=request.tests,
+                    checkpoint=checkpoint,
+                    progress=progress,
+                    drawn=drawn,
+                )
+                report = _refute_fit(
+                    result,
+                    request,
+                    seed=seed,
+                    session=session,
+                    subset_fraction=subset_fraction,
+                    seed_spread=seed_spread,
+                )
+    finally:
+        records = tuple(caught)
+        _show_refit_warnings(records)
     return replace(report, refit_warnings=records)
 
 
@@ -6599,8 +6603,8 @@ def _show_refit_warnings(records: Sequence[FitWarning]) -> None:
         total = sum(record.count for record in held)
         kind = held[0].kind or UserWarning
         _package_warn(
-            f"the refits raised {category} {total} time(s), the first: {held[0].message} "
-            "Every record is in the report's refit_warnings.",
+            f"the refits raised {category} {total} time(s); the first: "
+            f"{held[0].message.rstrip('. ')}. Every record is in the report's refit_warnings.",
             kind,
             stacklevel=3,
         )

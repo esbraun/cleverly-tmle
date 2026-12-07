@@ -174,13 +174,13 @@ def _statistics_table(report: RefutationResult) -> SummaryTable | None:
                 )
             )
         if test.empirical_pvalue is not None:
-            # The measurement-error inclusion rule's tail probability: where the declared
-            # effect falls among the perturbed draws.
+            # The measurement-error inclusion rule's tail probability: where the original
+            # estimate falls among the perturbed draws.
             rows.append(
                 (
                     Cell(test.name, _name(test)),
-                    Cell("declared effect", _statistic_label(test, "declared effect")),
-                    number_cell(test.declared_effect, 3),
+                    Cell("original estimate", _statistic_label(test, "original estimate")),
+                    number_cell(test.original, 3),
                     Cell(test.empirical_pvalue, pvalue_text(test.empirical_pvalue)),
                 )
             )

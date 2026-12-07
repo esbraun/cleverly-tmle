@@ -256,8 +256,8 @@ def _read_statistics(
             expected.append(
                 (
                     test.name,
-                    _label("declared effect"),
-                    float(test.declared_effect),
+                    _label("original estimate"),
+                    float(test.original),
                     test.empirical_pvalue,
                 )
             )
