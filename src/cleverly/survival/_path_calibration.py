@@ -431,7 +431,7 @@ def continuous_longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
         if name == "visit" and paths is None:
             out[name] = NO_VISIT_TEXT
             continue
-        if name == "censoring" and not np.any(np.asarray(data.event) == 0):
+        if name == "censoring" and not np.any(paths.fired):
             out[name] = NO_CENSORED_TEXT
             continue
         history, history_names, measured = _visit_history(

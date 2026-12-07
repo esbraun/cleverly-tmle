@@ -82,6 +82,11 @@ LOCAL_MIN_ROWS: Final[int] = 200
 TOO_FEW_ROWS_TEXT: Final[str] = (
     f"too few rows to split: the local test needs at least {LOCAL_MIN_ROWS}"
 )
+#: Why the per-step test is withheld with too few units (or clusters) to split.
+TOO_FEW_UNITS_TEXT: Final[str] = (
+    f"too few units (clusters under id=) to split: the per-step test needs at least "
+    f"{LOCAL_MIN_ROWS}"
+)
 #: Why the local test is withheld when its held-out terms do not vary.
 NO_DIRECTION_TEXT: Final[str] = "the regression found no direction to test"
 
@@ -803,19 +808,13 @@ def path_intervals(
     hazards = np.asarray(hazards, dtype=float)
     last = np.asarray(last, dtype=int)
     fired = np.asarray(fired, dtype=bool)
-    n, steps = hazards.shape
+    steps = hazards.shape[1]
     if np.any(fired & (last < 0)):
         raise ValueError("a clock cannot fire before its first step")
     upto = np.arange(steps)[None, :] <= last[:, None]
     factor = np.where(np.asarray(at_risk, dtype=bool) & upto, 1.0 - hazards, 1.0)
     through = np.prod(factor, axis=1)
-    own = np.ones(n)
-    rows = np.flatnonzero(fired)
-    own[rows] = factor[rows, last[rows]]
-    with np.errstate(divide="ignore", invalid="ignore"):
-        before_fired = np.prod(
-            np.where(np.arange(steps)[None, :] < last[:, None], factor, 1.0), axis=1
-        )
+    before_fired = np.prod(np.where(np.arange(steps)[None, :] < last[:, None], factor, 1.0), axis=1)
     before = np.where(fired, before_fired, through)
     return before, through, fired.astype(int)
 
@@ -878,7 +877,7 @@ def step_test(
     empty = np.zeros((0, 1))
     if n < LOCAL_MIN_ROWS:
         return SplitReading(
-            curve, 0, 0, None, None, TOO_FEW_ROWS_TEXT, np.zeros(0, dtype=int), empty, empty
+            curve, 0, 0, None, None, TOO_FEW_UNITS_TEXT, np.zeros(0, dtype=int), empty, empty
         )
     train_units, test_units = split_rows(n, seed)
     if _mutation == "permute_x":

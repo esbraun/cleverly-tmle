@@ -468,6 +468,10 @@ and shows where a miss lies
 ([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). Its
 non-rejection certifies no learner either.
 
+On the longitudinal families the same two calls read
+the fitted event, censoring and visit hazards along each unit's observed path, with no verdict yet
+([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
+
 ## What the checks do not establish
 
 The library validates estimators, not nuisance learners. The analyst brings the nuisance learners,

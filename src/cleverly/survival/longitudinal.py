@@ -2168,13 +2168,18 @@ class _Fit:
             entry, stop, code = seg.entry[lo:hi], end[lo:hi], seg.exit[lo:hi]
             here = grid[None, :] == seg.stop[lo:hi, None]
             # The death clock: (entry, end], every jump survived but a firing one.
-            dD = sum(stream.jumps(h.cumulative(lo, hi), grid, entry, closed=False) for h in deaths)
-            dD = np.clip(dD, 0.0, 1.0 - _chunked.JUMP_BOUND)
+            # One cause's jumps at a time, summed in place, so a block holds few grid copies
+            # (``_memory.CLOCK_COPIES``).
+            dD = np.zeros((hi - lo, grid.size))
+            for h in deaths:
+                dD += stream.jumps(h.cumulative(lo, hi), grid, entry, closed=False)
+            np.clip(dD, 0.0, 1.0 - _chunked.JUMP_BOUND, out=dD)
             risk = (grid[None, :] > entry[:, None]) & (grid[None, :] <= stop[:, None])
             firing = risk & here & fired["survival"][lo:hi, None]
             self._clock_block(
                 logs["survival"], fire["survival"], resid["survival"], lo, dD, risk, firing
             )
+            del dD, risk, firing
             # The censoring clock: [entry, end], less a death or visit at its stop.
             dC = np.clip(
                 stream.jumps(censoring.cumulative(lo, hi), grid, entry, closed=True), 0.0, 1.0

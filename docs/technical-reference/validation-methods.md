@@ -580,7 +580,10 @@ of predicted against IPCW observed risk.
 [Calibration of the fitted curves](continuous-time-survival.md#calibration-of-the-fitted-curves)
 states the construction, the null and what the test cannot show. The local test of the same
 curves given the covariates, `survival.diagnostics.local_calibration(result)`, is a separate call
-([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
+([local calibration](continuous-time-survival.md#local-calibration-of-the-fitted-curves)). On a
+longitudinal or continuous-time longitudinal fit both calls read each clock's fitted hazards along
+each unit's observed path
+([calibration of the fitted hazards](longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
 
 `loss_name` is `log_loss`, `brier`, or `mse`. `loss` holds that role-specific value. The nested
 `model` is a `NuisanceModelReport`. It retains calibration and learner-library details.

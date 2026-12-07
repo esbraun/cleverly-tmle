@@ -522,7 +522,11 @@ def learners(source: Any) -> Figure:
 # --------------------------------------------------------------------------- calibration
 
 #: The words of each censored PIT run in a panel title and the subtitle.
-_CURVE_WORDS = {"survival": "All-cause survival curve", "censoring": "Censoring curve"}
+_CURVE_WORDS = {
+    "survival": "All-cause survival curve",
+    "censoring": "Censoring curve",
+    "visit": "Visit intensity",
+}
 
 
 def _invalid(text: str) -> Exception:
@@ -716,7 +720,7 @@ def survival_calibration(
         fig, axis = _core.figure_for(ax, figsize=(5.6, 4.6))
         axes = [axis]
     else:
-        fig, axes = _core.new_figure(1, ncols=count, figsize=(10.0, 4.8))
+        fig, axes = _core.new_figure(1, ncols=count, figsize=(5.0 * count, 4.8))
     for axis, reading in zip(axes, readings, strict=True):
         _pit_panel(axis, reading)
     subtitle = "; ".join(_pit_words(reading) for reading in readings)
@@ -833,6 +837,46 @@ def _local_panel(axis: Any, reading: Any) -> None:
     _core.style_axes(axis, grid="y")
 
 
+def _step_panel(axis: Any, reading: Any) -> None:
+    """The per-step test's held-out unit-steps by group: predicted and observed residuals.
+
+    Under a calibrated hazard each group's mean residual :math:`dN - \\hat\\lambda` is 0; a
+    group whose observed mean follows its predicted one away from 0 is where the hazard
+    misses.
+    """
+    rows = reading.where
+    groups = np.asarray([row["group"] for row in rows], dtype=float)
+    width = 0.38
+    for key, label, colour, offset in (
+        ("predicted", "Predicted mean residual", _core.PALETTE[0], -width / 2),
+        ("observed", "Observed mean residual", _core.PALETTE[1], width / 2),
+    ):
+        values = np.asarray([row[key] for row in rows], dtype=float)
+        bars = axis.bar(
+            groups + offset,
+            values,
+            width=width,
+            color=colour,
+            edgecolor=_core.FACE,
+            linewidth=0.8,
+            zorder=2,
+        )
+        for bar in bars:
+            bar.set_gid("cleverly-local-step")
+        bars.patches[0].set_label(label)
+    _core.reference_line(axis, 0.0, label="Zero (calibrated hazard)")
+    axis.set_xlabel("Group of held-out steps, by rising predicted residual")
+    axis.set_ylabel("Mean residual, events less fitted hazard")
+    axis.set_title(
+        _CURVE_WORDS[reading.curve],
+        loc="left",
+        fontsize=_core.LABEL_SIZE,
+        color=_core.INK,
+        pad=4.0,
+    )
+    _core.style_axes(axis, grid="y")
+
+
 def local_calibration_figure(
     source: Any,
     *,
@@ -876,16 +920,27 @@ def local_calibration_figure(
         fig, axis = _core.figure_for(ax, figsize=(5.6, 4.6))
         axes = [axis]
     else:
-        fig, axes = _core.new_figure(1, ncols=count, figsize=(10.0, 4.8))
+        fig, axes = _core.new_figure(1, ncols=count, figsize=(5.0 * count, 4.8))
     for axis, reading in zip(axes, readings, strict=True):
-        _local_panel(axis, reading)
+        if getattr(reading, "form", "baseline") == "per_step":
+            _step_panel(axis, reading)
+        else:
+            _local_panel(axis, reading)
     subtitle = "; ".join(_local_words(reading) for reading in readings)
+    per_step = any(getattr(reading, "form", "baseline") == "per_step" for reading in readings)
     found = [
-        "Each bin's mass of the censored PIT is regressed on the received arm and the baseline "
-        "covariates on half of the rows; the bars are the regressions' mean predictions over "
-        "the tenth of the other half's rows they predict furthest from uniform, and over the "
-        "tenth they predict nearest. Under a curve calibrated given the covariates every "
-        "prediction is near the uniform line. Descriptive: no interval is drawn.",
+        "Each step's residual, the event less the fitted hazard, is regressed on the unit's "
+        "observed history at the step on half of the units; the other half's steps are sorted "
+        "into ten groups by their predicted residual, and the bars are each group's mean "
+        "predicted and observed residual. Under a calibrated hazard every mean is near 0. "
+        "Descriptive: no interval is drawn."
+        if per_step
+        else "Each bin's mass of the censored PIT is regressed on the received arm and the "
+        "baseline covariates on half of the rows; the bars are the regressions' mean "
+        "predictions over the tenth of the other half's rows they predict furthest from "
+        "uniform, and over the tenth they predict nearest. Under a curve calibrated given the "
+        "covariates every prediction is near the uniform line. Descriptive: no interval is "
+        "drawn.",
     ]
     for reading in readings:
         name = _CURVE_WORDS[reading.curve]
@@ -894,6 +949,10 @@ def local_calibration_figure(
         if reading.scope_sentence is not None:
             found.append(f"{name}: {reading.scope_sentence}")
     found.extend(readings[0].caveats)
-    heading = title or "Local calibration of the fitted curves"
+    heading = title or (
+        "Local calibration of the fitted hazards"
+        if per_step
+        else "Local calibration of the fitted curves"
+    )
     _finish(fig, axes, heading, subtitle, found, owned=ax is None)
     return fig

@@ -270,7 +270,8 @@ filled after the fit by one pass that predicts each fold model of the largest ca
 held-out units at the observed window $x_k$, with the observed treatment, not a regime's slot. A unit that follows no regime is read at its own treatment path. The pass costs
 about one targeting pass. The readings are the path censored PIT and the per-step split test of
 [the discrete-time family](longitudinal-tmle.md#calibration-of-the-fitted-hazards), on the grid up
-to the last target time, with the jumps bounded as the fit bounds them, and they print a p-value
+to the last target time, with the death jumps bounded below one as the fit bounds them and the
+censoring and visit jumps clipped to $[0, 1]$, and they print a p-value
 with no verdict until a registered study licenses one.
 
 The at-risk times follow the fit's own tie shifts, so each grid time is counted once:
@@ -285,8 +286,10 @@ The visit clock sums its gaps by unit, in the Wald covariance and in the split t
 tests its own model at the window $x_k$ of the last visit; past the cap the window is the cap's,
 and the visit clock is not read there. When the regimes' caps differ, the reading describes the
 largest cap's fits, which the reading's text says. An in-sample fit withholds every clock.
-`tests/unit/test_path_calibration.py` checks the tie rules by counting at-risk grid times under
-constant jumps, and that the pass reads the observed design. `plotting.calibration()` draws the
+`tests/unit/test_path_calibration.py` checks the tie rules and each window by counting at-risk
+grid times under jumps that differ before and after the first visit, that the pass reads the
+observed design, and that each unit is read by its own held-out fold's model. The fit's memory
+guard prices the pass. `plotting.calibration()` draws the
 dict either function returns.
 
 ## What is refused

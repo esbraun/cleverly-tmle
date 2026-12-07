@@ -1632,7 +1632,8 @@ The readings test the fitted hazard against the observed-data hazard; coarsening
 makes that the full-data hazard, and they cannot check it. They read the initial hazards, not the
 targeted ones. `tests/unit/test_path_calibration.py` checks the bin masses under the true hazards
 at $n = 20{,}000$, the node order against the raw data, that the per-step history holds no later
-value, that each clock reads its own stored array, and each withhold and refusal.
+value, that each clock reads its own stored array and the observed treatment level, a declared
+node, clusters and weights, and the in-sample, iterated-mean, eliminated-event and non-TMLE cases.
 
 ### A modified treatment policy on the hazard path
 

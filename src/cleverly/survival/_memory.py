@@ -91,6 +91,10 @@ LADDER_RUNGS: Final = 4
 #: (``_longitudinal_stream.retained``): the jumps, one working copy (NumPy reuses the
 #: temporaries of the clip, complement and mask in place) and the factors, with the mask.
 REDUCE_COPIES: Final = 3
+#: Grid-sized float copies the calibration clock pass holds per block (X131 Part C): the jump
+#: accumulator, one hazard's cumulative curve and the two copies its jumps take, with the
+#: block's masks (traced at n 300).
+CLOCK_COPIES: Final = 5
 #: The cells of one block of the continuation's grid hazards: the linear path's ``(c_blk, U,
 #: B)`` arrays, or the generic path's stacked features (X139 B1).
 CONTINUATION_CELLS: Final = 2**20
@@ -986,8 +990,13 @@ def longitudinal_memory(
 
     V = max(int(visits), sum(rows))
     prefix = standing + F8 * (V * (d + 6) + REDUCE_COPIES * reduce_rows(V, M) * M)
-    streamed = max(nuisance, standing + continuation_fit, prefix, streamed_walk)
-    whole = max(nuisance, standing + continuation_fit, prefix, whole_walk)
+    # The calibration clock pass (``_Fit._clock_rows``, X131 Part C) after the walks: the
+    # segment design and its visit rows' copy, each process's per-row scales, and per block of
+    # segment rows the grid-sized copies of its jumps.
+    S = int(segment_rows)
+    clock = standing + F8 * (S * (2 * (d + 1) + J + 12) + CLOCK_COPIES * reduce_rows(S, M) * M)
+    streamed = max(nuisance, standing + continuation_fit, prefix, streamed_walk, clock)
+    whole = max(nuisance, standing + continuation_fit, prefix, whole_walk, clock)
     kept_block = block_state + block_fixed
     return LongitudinalMemory(int(streamed), int(whole), int(kept_block), len(bounds))
 

@@ -59,6 +59,12 @@ certify the curves; see
 whose places are not even, for the people the check found most and least uneven
 ([local calibration](../technical-reference/continuous-time-survival.md#local-calibration-of-the-fitted-curves)).
 
+On a fit over time (`LTMLE` with event hazards, or `ContinuousLongitudinalTMLE`),
+`calibration(censored_pit(result))` draws the same histograms for each fitted rate (the event, the
+dropout and, in continuous time, the visits), read along each person's own follow-up. It prints
+p-values alone for now
+([calibration of the fitted hazards](../technical-reference/longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
+
 A blip projection (`BlipProjection`) fits one model at each treatment time, so the overlap,
 weight, learner and calibration plots refuse its result and name the call to make instead:
 pass `result.node_fit(t)`, the fit at time `t`.
