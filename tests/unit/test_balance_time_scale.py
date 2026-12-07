@@ -853,3 +853,14 @@ def test_point_style_null_forms_are_the_frozen_ones(
             cluster,
         )
         assert _same(astuple(new), astuple(old))
+
+
+def test_stratum_codes_are_the_unique_rows_codes() -> None:
+    """The mixed-radix key gives the codes of ``np.unique(axis=0)``, wide values included."""
+    rng = np.random.default_rng(0)
+    for scale, columns in [(1, 1), (1, 5), (1000, 3), (10**6, 4), (2**40, 3)]:
+        matrix = rng.integers(-3, 4, size=(500, columns)) * scale
+        rows = rng.random(500) < 0.8
+        expected = np.full(500, -1, dtype=np.int64)
+        expected[rows] = np.unique(matrix[rows], axis=0, return_inverse=True)[1].reshape(-1)
+        assert _same(bt._stratum_codes(matrix, rows), expected)
