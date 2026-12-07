@@ -912,7 +912,7 @@ def test_the_summary_names_strata_as_what_reduced_the_folds() -> None:
     reduced = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=stratified))
     assert (reduced.config.crossfit.n_folds, reduced.config.n_folds) == (5, 2)
     text = str(reduced.summary(detail="full"))
-    assert "smallest stratum holds 2 PSUs" in " ".join(text.split())
+    assert "smallest stratum holds 2 PSUs with positive weight" in " ".join(text.split())
     kept = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=design))
     assert kept.config.n_folds == 5
     assert "folds_reduced" not in kept.summary(detail="full").note_codes

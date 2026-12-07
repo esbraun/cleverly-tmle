@@ -12,8 +12,9 @@ narwhals. Table-returning output comes back in the backend the study was built f
 `result.to_frame()` on a `pyarrow.Table` study returns a `pyarrow.Table`. Column-role and dtype
 validation happens before nuisance fitting. A role read as a number, such as the outcome,
 `weights=`, `delta=` or `sampling_probability=`, needs a numeric or boolean column. A column stored
-as text or as categories is refused with its name, even when every value would parse as a number,
-so convert it first, for example with `pandas.to_numeric` after removing thousands separators.
+as text, or as a pandas or polars categorical, is refused with its name, even when every value or
+category is a number, so convert it first: `pandas.to_numeric` after removing thousands
+separators, or `astype(float)` on a categorical of numbers.
 
 The input must have one row per independent observational unit unless `cluster=` declares the unit
 at which inference is independent. A cross-fitted fit needs each treatment arm in at least two of
@@ -627,9 +628,10 @@ study = CausalStudy(
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
-  splits the rows into folds. The fold count is then at most the smallest stratum's PSU count,
-  2 for BRR, whatever `n_folds` asks for, and the summary says so when it falls. `degf=` declares the design's degrees of freedom from the agency's
-  documentation, and caps the count the package makes.
+  splits the rows into folds. The fold count is then at most the smallest stratum's count of
+  PSUs with positive weight, 2 for BRR, whatever `n_folds` asks for, and the summary says so when
+  it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
+  caps the count the package makes.
 
 Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to

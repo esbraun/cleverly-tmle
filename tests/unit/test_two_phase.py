@@ -579,9 +579,47 @@ class TestDeclaredBounds:
         named = [m for m in messages if "'pi'" in m and "sampling_bounds=" in m]
         assert len(named) == 1
         assert named[0].startswith(f"{moved} of 600 rows")
-        assert "[0.03191, " in named[0]
+        assert "lower bound 0.03191 " in named[0]
         assert result.extra["two_phase"]["declared_moved"] == moved
         assert any("'pi'" in w.message for w in result.fit_warnings)
+
+    def test_rows_declared_certain_are_not_counted(self) -> None:
+        """A certain row carries pi = 1, above the upper bound, and is never moved.
+
+        Dropping ``free &`` from the mask counts the certain rows and fails here.
+        """
+        frame, moved = self._frame()
+        sure = (frame["C"].to_numpy() == 1.0) & (frame["W1"].to_numpy() == 1)
+        frame["sure"] = sure.astype(float)
+        frame["pi"] = np.where(sure, 1.0, frame["pi"])
+        low = int(np.count_nonzero(~sure & (frame["pi"].to_numpy() < 0.0319)))
+        assert sure.any() and low == moved
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                _glm()
+                .fit(
+                    frame,
+                    **_design(
+                        sampling_probability="pi", certain="sure", phase_one=["W1", "Y", "sure"]
+                    ),
+                )
+                .single()
+            )
+        assert result.extra["two_phase"]["declared_moved"] == low
+        named = [str(w.message) for w in caught if "sampling_bounds=" in str(w.message)]
+        assert named == [m for m in named if m.startswith(f"{low} of {600 - int(sure.sum())} ")]
+        assert len(named) == 1
+
+    def test_a_declared_value_just_below_one_gives_no_bound_advice(self) -> None:
+        """Only the fixed upper bound 1 - 1e-6 moves it, which sampling_bounds= cannot change."""
+        frame, _ = self._frame()
+        frame["pi"] = np.where(frame["Y"].to_numpy() == 1, 1.0 - 1e-7, 0.5)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = _glm().fit(frame, **_design(sampling_probability="pi")).single()
+        assert not [w for w in caught if "sampling_bounds=" in str(w.message)]
+        assert result.extra["two_phase"]["declared_moved"] == 0
 
     def test_a_bound_below_every_declared_value_is_silent(self) -> None:
         """The deliberate control: the warning reads the declared values, not the route."""

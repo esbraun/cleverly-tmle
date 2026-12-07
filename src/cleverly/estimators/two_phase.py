@@ -1670,22 +1670,26 @@ def _first_pass(engine: TMLE, data: CausalData) -> TMLEResult:
 def _warn_declared_moved(
     record: TwoPhaseRecord, declared: FloatArray, free: BoolArray, lower: float
 ) -> int:
-    """Warn when the bounds move a declared sampling probability, and return the row count.
+    """Warn when the lower bound raises a declared sampling probability; return the row count.
 
     The clip stays: the registered two-phase study's declared arm fits through it (X151-F13).
+    A declared value in ``(UPPER_BOUND, 1)`` is lowered to the fixed upper bound too, but that
+    moves its weight by less than ``1e-6`` relatively, and ``sampling_bounds`` sets only the
+    lower bound, so it is neither counted nor warned about. Rows in ``certain=`` are never
+    bounded.
     """
     from .._warnings import warn
     from ..exceptions import PositivityWarning
 
-    moved = free & ((declared < lower) | (declared > UPPER_BOUND))
+    moved = free & (declared < lower)
     count = int(np.count_nonzero(moved))
     if count:
         warn(
             f"{count} of {int(np.count_nonzero(free))} rows not declared certain have a "
-            f"declared sampling probability in {record.sampling_name!r} outside the bounds "
-            f"[{lower:.4g}, {UPPER_BOUND:.7g}] (smallest {float(declared[free].min()):.4g}). "
-            "The fit moves them to the bound, which can move the estimate. Pass "
-            "sampling_bounds= below the smallest declared value to keep the declaration.",
+            f"declared sampling probability in {record.sampling_name!r} below the lower bound "
+            f"{lower:.4g} (smallest {float(declared[moved].min()):.4g}). The fit raises them to "
+            "the bound, which can move the estimate. Pass sampling_bounds= below the smallest "
+            "declared value to keep the declaration.",
             PositivityWarning,
             stacklevel=4,
         )

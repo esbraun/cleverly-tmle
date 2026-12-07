@@ -747,8 +747,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "folds_reduced_strata": (
             "The fit asked for {declared} folds and used {used}: replicates= declares "
             "strata, so the folds deal whole PSUs within each stratum, and the smallest "
-            "stratum holds {used} PSUs. The cross-fitted estimate is this split's, so it can "
-            "differ from the same fit without replicates=."
+            "stratum holds {used} PSUs with positive weight. The cross-fitted estimate is "
+            "this split's, so it can differ from the same fit without replicates=."
         ),
         "fit_warning": "During the fit cleverly warned: {messages}",
         "fit_warning_more": (
