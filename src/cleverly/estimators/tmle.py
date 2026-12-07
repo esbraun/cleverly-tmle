@@ -747,7 +747,11 @@ def _reports_several_estimates(data: CausalData, estimands: Sequence[str]) -> bo
     if len(estimands) > 1 or data.has_strata:
         return True
     stems = {parameter_stem(name) for name in estimands}
-    return "ey" in stems or (data.n_arms > 2 and bool(stems & _PER_ARM_CONTRASTS))
+    if "ey" in stems:
+        return True
+    if not stems & _PER_ARM_CONTRASTS or not data.has_arms:
+        return False
+    return data.n_arms > 2
 
 
 #: Why a repeated fit cannot carry a simultaneous band.  Written once because the refusal
@@ -4017,7 +4021,8 @@ class TMLE:
             if refusal is not None:
                 raise refusal
         if (
-            self.simultaneous is True
+            self.repeats > 1
+            and self.simultaneous is True
             and self.learned_rule is None
             and self.effect_modification is None
             and _reports_several_estimates(data, estimands)
