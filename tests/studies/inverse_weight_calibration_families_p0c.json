@@ -1,0 +1,1269 @@
+{
+ "decisions": {
+  "band form, censoring rows": "descriptive",
+  "band form, joint rows": "descriptive",
+  "compatibility reference": "chi_square_sandwich",
+  "longitudinal above the cap": "endpoint",
+  "survival above the cap": "endpoint"
+ },
+ "gates": {
+  "band-censor family-wise censoring": {
+   "ceiling": 0.045,
+   "high": 0.7483810566436182,
+   "low": 0.7278299626550582,
+   "pass": false,
+   "rate": 0.7382,
+   "rejections": 7382,
+   "replicates": 10000,
+   "role": "candidate",
+   "share": 0.03
+  },
+  "band-censor family-wise joint": {
+   "ceiling": 0.0225,
+   "high": 0.06293414864760459,
+   "low": 0.05201913076923414,
+   "pass": false,
+   "rate": 0.0573,
+   "rejections": 573,
+   "replicates": 10000,
+   "role": "candidate",
+   "share": 0.015
+  },
+  "band-censor family-wise shipped": {
+   "high": 0.050475738832707465,
+   "low": 0.04068755459822432,
+   "pass": true,
+   "rate": 0.0454,
+   "rejections": 454,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "band-floor family-wise censoring": {
+   "ceiling": 0.04532050000000001,
+   "high": 0.2079477281657006,
+   "low": 0.18929163391003934,
+   "pass": false,
+   "rate": 0.1985,
+   "rejections": 1985,
+   "replicates": 10000,
+   "role": "candidate",
+   "share": 0.03021366666666667
+  },
+  "band-floor family-wise joint": {
+   "ceiling": 0.022126083333333338,
+   "high": 0.028018152439889792,
+   "low": 0.020763915152566405,
+   "pass": false,
+   "rate": 0.0242,
+   "rejections": 242,
+   "replicates": 10000,
+   "role": "candidate",
+   "share": 0.014750722222222226
+  },
+  "band-floor family-wise shipped": {
+   "high": 0.05456735982958704,
+   "low": 0.04439262806108264,
+   "pass": true,
+   "rate": 0.0493,
+   "rejections": 493,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "cl-ref chi_square size under the exact null": {
+   "level": 0.003175446428571428,
+   "pass": true,
+   "regimes": 600,
+   "role": "candidate",
+   "share_above": 0.0,
+   "size_ratio": {
+    "max": 1.3013333333333332,
+    "median": 1.024,
+    "min": 0.7253333333333334,
+    "n": 600,
+    "q10": 0.8959999999999999,
+    "q90": 1.152
+   },
+   "tail": 0.003247666666666667
+  },
+  "cl-ref endpoint size under the exact null": {
+   "level": 0.003175446428571428,
+   "pass": true,
+   "regimes": 600,
+   "role": "candidate",
+   "share_above": 0.0016666666666666668,
+   "size_ratio": {
+    "max": 1.5253333333333332,
+    "median": 1.0133333333333332,
+    "min": 0.6506666666666666,
+    "n": 600,
+    "q10": 0.832,
+    "q90": 1.2106000000000001
+   },
+   "tail": 0.0032324444444444445
+  },
+  "cs-heavy cumulative[control] chi_square at 0.01": {
+   "high": 0.009073324551292663,
+   "low": 0.005486933060954562,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.00712,
+   "rejections": 89,
+   "replicates": 12500,
+   "role": "candidate"
+  },
+  "cs-heavy cumulative[control] endpoint at 0.01": {
+   "high": 0.007267231110872644,
+   "low": 0.004095305551842483,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.00552,
+   "rejections": 69,
+   "replicates": 12500,
+   "role": "candidate"
+  },
+  "cs-heavy cumulative[treated] chi_square at 0.01": {
+   "high": 0.01297591736477602,
+   "low": 0.008620393237080711,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.01064,
+   "rejections": 133,
+   "replicates": 12500,
+   "role": "candidate"
+  },
+  "cs-heavy cumulative[treated] endpoint at 0.01": {
+   "high": 0.011388674390408205,
+   "low": 0.007329133216099937,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.0092,
+   "rejections": 115,
+   "replicates": 12500,
+   "role": "candidate"
+  },
+  "cs-heavy endpoint family-wise": {
+   "high": 0.03593745745638177,
+   "low": 0.028521935331078125,
+   "pass": true,
+   "rate": 0.03208,
+   "rejections": 401,
+   "replicates": 12500,
+   "role": "candidate"
+  },
+  "cs-ties cumulative[control] at 0.0125": {
+   "high": 0.014563421061768493,
+   "low": 0.009431603005652742,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.0118,
+   "rejections": 118,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "cs-ties cumulative[treated] at 0.0125": {
+   "high": 0.01445296320195861,
+   "low": 0.00934218394818316,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.0117,
+   "rejections": 117,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "cs-ties family-wise": {
+   "high": 0.03781842695523671,
+   "low": 0.029355261814362557,
+   "pass": true,
+   "rate": 0.0334,
+   "rejections": 334,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "med-S compatibility[0] at 0.0125": {
+   "high": 0.018185821694884356,
+   "low": 0.012405390339915312,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.0151,
+   "rejections": 151,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "med-S family-wise": {
+   "high": 0.02361046429932222,
+   "low": 0.016975561477776187,
+   "pass": true,
+   "rate": 0.0201,
+   "rejections": 201,
+   "replicates": 10000,
+   "role": "stop"
+  },
+  "timing family size": {
+   "pass": true,
+   "role": "stop",
+   "sizes": [
+    5
+   ]
+  }
+ },
+ "recorded": {
+  "band-censor family sizes": {
+   "max": 30.0,
+   "median": 30.0,
+   "min": 30.0,
+   "n": 10000,
+   "q10": 30.0,
+   "q90": 30.0
+  },
+  "band-censor family-wise confounding": {
+   "ceiling": 0.007500000000000003,
+   "high": 0.00655096926509275,
+   "low": 0.0032555775813250575,
+   "pass": true,
+   "rate": 0.0047,
+   "rejections": 47,
+   "replicates": 10000,
+   "share": 0.005000000000000002
+  },
+  "band-censor rows": {
+   "censoring | status known at 0.46 |  | X1": {
+    "at 0.05": {
+     "high": 0.0576770776540357,
+     "low": 0.050200358961782605,
+     "rate": 0.05385,
+     "rejections": 1077,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.004086537436337517,
+     "low": 0.0022164712386751437,
+     "rate": 0.00305,
+     "rejections": 61,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 0.46 |  | X2": {
+    "at 0.05": {
+     "high": 0.07328003894091982,
+     "low": 0.06489120306943354,
+     "rate": 0.069,
+     "rejections": 1380,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.008607481941048753,
+     "low": 0.005791491278413971,
+     "rate": 0.0071,
+     "rejections": 142,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 0.46 |  | X3": {
+    "at 0.05": {
+     "high": 0.12977558243748588,
+     "low": 0.11887342894382087,
+     "rate": 0.12425,
+     "rejections": 2485,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.03621360670402369,
+     "low": 0.030272498391698117,
+     "rate": 0.03315,
+     "rejections": 663,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X1": {
+    "at 0.05": {
+     "high": 0.08544257343272148,
+     "low": 0.07642386611471223,
+     "rate": 0.08085,
+     "rejections": 1617,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.011815795562454148,
+     "low": 0.008481257664675168,
+     "rate": 0.01005,
+     "rejections": 201,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X2": {
+    "at 0.05": {
+     "high": 0.12636284363575595,
+     "low": 0.11558750731882135,
+     "rate": 0.1209,
+     "rejections": 2418,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.03318674440630293,
+     "low": 0.027500612496952823,
+     "rate": 0.03025,
+     "rejections": 605,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X3": {
+    "at 0.05": {
+     "high": 0.2795408359349327,
+     "low": 0.26484937694014754,
+     "rate": 0.27215,
+     "rejections": 5443,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.13776763780756462,
+     "low": 0.12657823707874433,
+     "rate": 0.1321,
+     "rejections": 2642,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X1": {
+    "at 0.05": {
+     "high": 0.13903964265877086,
+     "low": 0.1278057330846501,
+     "rate": 0.13335,
+     "rejections": 2667,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.032298299069344866,
+     "low": 0.026689427637260916,
+     "rate": 0.0294,
+     "rejections": 588,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X2": {
+    "at 0.05": {
+     "high": 0.2094470796074876,
+     "low": 0.19617066917945633,
+     "rate": 0.20275,
+     "rejections": 4055,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.092050293127494,
+     "low": 0.08271354307481378,
+     "rate": 0.0873,
+     "rejections": 1746,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X3": {
+    "at 0.05": {
+     "high": 0.4677302095842023,
+     "low": 0.451285817675608,
+     "rate": 0.4595,
+     "rejections": 9190,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.317468637040184,
+     "low": 0.3022066559487125,
+     "rate": 0.3098,
+     "rejections": 6196,
+     "replicates": 20000
+    }
+   },
+   "confounding | A |  | X1": {
+    "at 0.05": {
+     "high": 0.05341423765486369,
+     "low": 0.04334667987479575,
+     "rate": 0.0482,
+     "rejections": 482,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0030561806176384898,
+     "low": 0.0009619890626807442,
+     "rate": 0.0018,
+     "rejections": 18,
+     "replicates": 10000
+    }
+   },
+   "confounding | A |  | X2": {
+    "at 0.05": {
+     "high": 0.05194559154194,
+     "low": 0.04201651214971473,
+     "rate": 0.0468,
+     "rejections": 468,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0031824916140718207,
+     "low": 0.001034968343300598,
+     "rate": 0.0019,
+     "rejections": 19,
+     "replicates": 10000
+    }
+   },
+   "confounding | A |  | X3": {
+    "at 0.05": {
+     "high": 0.05351909610923172,
+     "low": 0.04344173682467971,
+     "rate": 0.0483,
+     "rejections": 483,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.002280849527472638,
+     "low": 0.0005429693726833144,
+     "rate": 0.0012,
+     "rejections": 12,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X1": {
+    "at 0.05": {
+     "high": 0.05205053424256687,
+     "low": 0.04211148460771318,
+     "rate": 0.0469,
+     "rejections": 469,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0031824916140718207,
+     "low": 0.001034968343300598,
+     "rate": 0.0019,
+     "rejections": 19,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X2": {
+    "at 0.05": {
+     "high": 0.052784962377165026,
+     "low": 0.04277646308626225,
+     "rate": 0.0476,
+     "rejections": 476,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0036815820438513285,
+     "low": 0.0013334403536054264,
+     "rate": 0.0023,
+     "rejections": 23,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X3": {
+    "at 0.05": {
+     "high": 0.05812727516003108,
+     "low": 0.04762985113628802,
+     "rate": 0.0527,
+     "rejections": 527,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.006082909083488461,
+     "low": 0.0029246658464092247,
+     "rate": 0.0043,
+     "rejections": 43,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X1": {
+    "at 0.05": {
+     "high": 0.06846042184668696,
+     "low": 0.05708845422630387,
+     "rate": 0.0626,
+     "rejections": 626,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.011898325651311246,
+     "low": 0.007299833525224444,
+     "rate": 0.0094,
+     "rejections": 94,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X2": {
+    "at 0.05": {
+     "high": 0.059173139307192875,
+     "low": 0.048583148458461976,
+     "rate": 0.0537,
+     "rejections": 537,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.00976265744641325,
+     "low": 0.005638367695772517,
+     "rate": 0.0075,
+     "rejections": 75,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X3": {
+    "at 0.05": {
+     "high": 0.086632282001978,
+     "low": 0.07390221037885662,
+     "rate": 0.0801,
+     "rejections": 801,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.015665577098133366,
+     "low": 0.010328244225773917,
+     "rate": 0.0128,
+     "rejections": 128,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 2.32 |  | X1": {
+    "at 0.05": {
+     "high": 0.08445696053391903,
+     "low": 0.07187924808179745,
+     "rate": 0.078,
+     "rejections": 780,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.026409086700096934,
+     "low": 0.01937440685849178,
+     "rate": 0.0227,
+     "rejections": 227,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 2.32 |  | X2": {
+    "at 0.05": {
+     "high": 0.07033458840538699,
+     "low": 0.05881279817222667,
+     "rate": 0.0644,
+     "rejections": 644,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.023286684133645322,
+     "low": 0.01669963965071367,
+     "rate": 0.0198,
+     "rejections": 198,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 2.32 |  | X3": {
+    "at 0.05": {
+     "high": 0.12734971658481242,
+     "low": 0.1121527860656741,
+     "rate": 0.1196,
+     "rejections": 1196,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.031225815105606472,
+     "low": 0.023553460368876646,
+     "rate": 0.0272,
+     "rejections": 272,
+     "replicates": 10000
+    }
+   }
+  },
+  "band-censor tested rows": {
+   "censoring": {
+    "max": 18.0,
+    "median": 18.0,
+    "min": 18.0,
+    "n": 10000,
+    "q10": 18.0,
+    "q90": 18.0
+   },
+   "confounding": {
+    "max": 3.0,
+    "median": 3.0,
+    "min": 3.0,
+    "n": 10000,
+    "q10": 3.0,
+    "q90": 3.0
+   },
+   "joint": {
+    "max": 9.0,
+    "median": 9.0,
+    "min": 9.0,
+    "n": 10000,
+    "q10": 9.0,
+    "q90": 9.0
+   }
+  },
+  "band-floor family sizes": {
+   "max": 30.0,
+   "median": 30.0,
+   "min": 27.0,
+   "n": 10000,
+   "q10": 30.0,
+   "q90": 30.0
+  },
+  "band-floor family-wise confounding": {
+   "ceiling": 0.007553416666666668,
+   "high": 0.0067839145976981135,
+   "low": 0.0034221501702307493,
+   "pass": true,
+   "rate": 0.0049,
+   "rejections": 49,
+   "replicates": 10000,
+   "share": 0.005035611111111112
+  },
+  "band-floor rows": {
+   "censoring | status known at 0.46 |  | X1": {
+    "at 0.05": {
+     "high": 0.054010098574954646,
+     "low": 0.046768802728564506,
+     "rate": 0.0503,
+     "rejections": 1006,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.002984025683883222,
+     "low": 0.0014207720246435076,
+     "rate": 0.0021,
+     "rejections": 42,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 0.46 |  | X2": {
+    "at 0.05": {
+     "high": 0.05442351830336849,
+     "low": 0.047155217642495334,
+     "rate": 0.0507,
+     "rejections": 1014,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.004086537436337517,
+     "low": 0.0022164712386751437,
+     "rate": 0.00305,
+     "rejections": 61,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 0.46 |  | X3": {
+    "at 0.05": {
+     "high": 0.056283146795122,
+     "low": 0.04889484607610335,
+     "rate": 0.0525,
+     "rejections": 1050,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.0033935631337435467,
+     "low": 0.001710483555583457,
+     "rate": 0.00245,
+     "rejections": 49,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X1": {
+    "at 0.05": {
+     "high": 0.05623150691884333,
+     "low": 0.04884650657125269,
+     "rate": 0.05245,
+     "rejections": 1049,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.0036256976784992028,
+     "low": 0.001877973928824397,
+     "rate": 0.00265,
+     "rejections": 53,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X2": {
+    "at 0.05": {
+     "high": 0.06401929270125467,
+     "low": 0.05615561977872031,
+     "rate": 0.06,
+     "rejections": 1200,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.006899298582872811,
+     "low": 0.004400901348556388,
+     "rate": 0.00555,
+     "rejections": 111,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 1.12 |  | X3": {
+    "at 0.05": {
+     "high": 0.07672165579890439,
+     "low": 0.0681482255516048,
+     "rate": 0.07235,
+     "rejections": 1447,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.010570434745298705,
+     "low": 0.007427322790903532,
+     "rate": 0.0089,
+     "rejections": 178,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X1": {
+    "at 0.05": {
+     "high": 0.08616008280962788,
+     "low": 0.07710607388709288,
+     "rate": 0.08155,
+     "rejections": 1631,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.013217057608499831,
+     "low": 0.00967924573868357,
+     "rate": 0.01135,
+     "rejections": 227,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X2": {
+    "at 0.05": {
+     "high": 0.11932936993877333,
+     "low": 0.108823742411819,
+     "rate": 0.114,
+     "rejections": 2280,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.03840166680229868,
+     "low": 0.03228354002044446,
+     "rate": 0.03525,
+     "rejections": 705,
+     "replicates": 20000
+    }
+   },
+   "censoring | status known at 2.32 |  | X3": {
+    "at 0.05": {
+     "high": 0.157288485931366,
+     "low": 0.14544972981768325,
+     "rate": 0.1513,
+     "rejections": 3026,
+     "replicates": 20000
+    },
+    "at the family level": {
+     "high": 0.05530182945352932,
+     "low": 0.047976555389178756,
+     "rate": 0.05155,
+     "rejections": 1031,
+     "replicates": 20000
+    }
+   },
+   "confounding | A |  | X1": {
+    "at 0.05": {
+     "high": 0.056662188433866445,
+     "low": 0.04629611410789357,
+     "rate": 0.0513,
+     "rejections": 513,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0030561806176384898,
+     "low": 0.0009619890626807442,
+     "rate": 0.0018,
+     "rejections": 18,
+     "replicates": 10000
+    }
+   },
+   "confounding | A |  | X2": {
+    "at 0.05": {
+     "high": 0.05435775334408404,
+     "low": 0.04420240342425789,
+     "rate": 0.0491,
+     "rejections": 491,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.00280135938074566,
+     "low": 0.000818389886221092,
+     "rate": 0.0016,
+     "rejections": 16,
+     "replicates": 10000
+    }
+   },
+   "confounding | A |  | X3": {
+    "at 0.05": {
+     "high": 0.056766872123815135,
+     "low": 0.04639134630806567,
+     "rate": 0.0514,
+     "rejections": 514,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.00280135938074566,
+     "low": 0.000818389886221092,
+     "rate": 0.0016,
+     "rejections": 16,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X1": {
+    "at 0.05": {
+     "high": 0.05708089092845751,
+     "low": 0.04667707526038288,
+     "rate": 0.0517,
+     "rejections": 517,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0041725900653610155,
+     "low": 0.0016404604509863078,
+     "rate": 0.0027,
+     "rejections": 27,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X2": {
+    "at 0.05": {
+     "high": 0.05393847125459896,
+     "low": 0.04382202346422747,
+     "rate": 0.0487,
+     "rejections": 487,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0031824916140718207,
+     "low": 0.001034968343300598,
+     "rate": 0.0019,
+     "rejections": 19,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 0.46 |  | X3": {
+    "at 0.05": {
+     "high": 0.05624339950148121,
+     "low": 0.04591523962598383,
+     "rate": 0.0509,
+     "rejections": 509,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.003927975388664829,
+     "low": 0.0014860140723973842,
+     "rate": 0.0025,
+     "rejections": 25,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X1": {
+    "at 0.05": {
+     "high": 0.0559292504982727,
+     "low": 0.045629641223957726,
+     "rate": 0.0506,
+     "rejections": 506,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.005136596906830592,
+     "low": 0.0022733688627018154,
+     "rate": 0.0035,
+     "rejections": 35,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X2": {
+    "at 0.05": {
+     "high": 0.05383363623471023,
+     "low": 0.043726943012871694,
+     "rate": 0.0486,
+     "rejections": 486,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.0031824916140718207,
+     "low": 0.001034968343300598,
+     "rate": 0.0019,
+     "rejections": 19,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 1.12 |  | X3": {
+    "at 0.05": {
+     "high": 0.06324728814331362,
+     "low": 0.0523057412583699,
+     "rate": 0.0576,
+     "rejections": 576,
+     "replicates": 10000
+    },
+    "at the family level": {
+     "high": 0.005611617722034179,
+     "low": 0.002597087711518445,
+     "rate": 0.0039,
+     "rejections": 39,
+     "replicates": 10000
+    }
+   },
+   "joint | status known at 2.32 |  | X1": {
+    "at 0.05": {
+     "high": 0.062431415534422635,
+     "low": 0.05120677303982698,
+     "rate": 0.056629981835666206,
+     "rejections": 530,
+     "replicates": 9359
+    },
+    "at the family level": {
+     "high": 0.00510444033733547,
+     "low": 0.002172869740344684,
+     "rate": 0.0034191687146062615,
+     "rejections": 32,
+     "replicates": 9359
+    }
+   },
+   "joint | status known at 2.32 |  | X2": {
+    "at 0.05": {
+     "high": 0.06220795101239007,
+     "low": 0.051003032346519525,
+     "rate": 0.05641628379100331,
+     "rejections": 528,
+     "replicates": 9359
+    },
+    "at the family level": {
+     "high": 0.004717794870934291,
+     "low": 0.0019196895954231316,
+     "rate": 0.0030986216476119243,
+     "rejections": 29,
+     "replicates": 9359
+    }
+   },
+   "joint | status known at 2.32 |  | X3": {
+    "at 0.05": {
+     "high": 0.09608100087154295,
+     "low": 0.08227923397825042,
+     "rate": 0.08900523560209424,
+     "rejections": 833,
+     "replicates": 9359
+    },
+    "at the family level": {
+     "high": 0.014850590177253618,
+     "low": 0.009505803644936516,
+     "rate": 0.011967090501121914,
+     "rejections": 112,
+     "replicates": 9359
+    }
+   }
+  },
+  "band-floor tested rows": {
+   "censoring": {
+    "max": 18.0,
+    "median": 18.0,
+    "min": 18.0,
+    "n": 10000,
+    "q10": 18.0,
+    "q90": 18.0
+   },
+   "confounding": {
+    "max": 3.0,
+    "median": 3.0,
+    "min": 3.0,
+    "n": 10000,
+    "q10": 3.0,
+    "q90": 3.0
+   },
+   "joint": {
+    "max": 9.0,
+    "median": 9.0,
+    "min": 6.0,
+    "n": 10000,
+    "q10": 9.0,
+    "q90": 9.0
+   }
+  },
+  "cl-ref chi_square quantile ratio": {
+   "max": 1.0368531220157082,
+   "median": 0.99789547990106,
+   "min": 0.9681914169782625,
+   "n": 600,
+   "q10": 0.9846096997926571,
+   "q90": 1.0118216996369414
+  },
+  "cl-ref chi_square share above by regime": {
+   "always": 0.0,
+   "never": 0.0,
+   "rule": 0.0
+  },
+  "cl-ref endpoint null mean ratio": {
+   "max": 1.0130888917887524,
+   "median": 1.0002332829088136,
+   "min": 0.9864950497426305,
+   "n": 600,
+   "q10": 0.994657436473899,
+   "q90": 1.0049891515538645
+  },
+  "cl-ref endpoint quantile ratio": {
+   "max": 1.0416274771395568,
+   "median": 0.9993223690772608,
+   "min": 0.9525234604912443,
+   "n": 600,
+   "q10": 0.9793421284483956,
+   "q90": 1.0186407924664216
+  },
+  "cl-ref endpoint share above by regime": {
+   "always": 0.0,
+   "never": 0.005,
+   "rule": 0.0
+  },
+  "cl-ref families": [
+   14,
+   15,
+   16
+  ],
+  "cl-ref fit seconds": {
+   "max": 20.15830593499959,
+   "median": 12.871566902000268,
+   "min": 10.623832614000094,
+   "n": 200,
+   "q10": 11.301175406999846,
+   "q90": 15.712066344600588
+  },
+  "cl-ref max hazard": {
+   "max": 0.03813004511744256,
+   "median": 0.022835817656576718,
+   "min": 0.014031803678425936,
+   "n": 600,
+   "q10": 0.018079803663731,
+   "q90": 0.029134190036495967
+  },
+  "cs-heavy cumulative[control] endpoint against exact": {
+   "correlation": 0.9989466400077176,
+   "median_difference": 0.0014992503748125774,
+   "pairs": 12500,
+   "q90_absolute_difference": 0.021989005497251357
+  },
+  "cs-heavy cumulative[control] exact at 0.01": {
+   "high": 0.007721314032946658,
+   "low": 0.00444060654611576,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.00592,
+   "rejections": 74,
+   "replicates": 12500
+  },
+  "cs-heavy cumulative[treated] endpoint against exact": {
+   "correlation": 0.9989681020530412,
+   "median_difference": 0.005997001499250379,
+   "pairs": 12500,
+   "q90_absolute_difference": 0.024987506246876543
+  },
+  "cs-heavy cumulative[treated] exact at 0.01": {
+   "high": 0.012183668511741743,
+   "low": 0.007973375002529955,
+   "missing": 0,
+   "pass": true,
+   "rate": 0.00992,
+   "rejections": 124,
+   "replicates": 12500
+  },
+  "cs-heavy exact family-wise": {
+   "high": 0.036949693048611794,
+   "low": 0.029429024668821864,
+   "pass": true,
+   "rate": 0.03304,
+   "rejections": 413,
+   "replicates": 12500
+  },
+  "cs-heavy family sizes": [
+   5
+  ],
+  "cs-heavy max hazard": {
+   "max": 0.5549100696295872,
+   "median": 0.18206919520546294,
+   "min": 0.11291641365272598,
+   "n": 12500,
+   "q10": 0.1478021445752462,
+   "q90": 0.244122103991887
+  },
+  "cs-heavy pairs": {
+   "max": 174931.0,
+   "median": 164728.0,
+   "min": 156890.0,
+   "n": 12500,
+   "q10": 161793.9,
+   "q90": 167696.0
+  },
+  "cs-heavy weight p99": {
+   "max": 104.91235155688892,
+   "median": 60.77285700462006,
+   "min": 31.74373713899977,
+   "n": 12500,
+   "q10": 46.95758418753187,
+   "q90": 83.92495230977029
+  },
+  "cs-ties pairs": {
+   "max": 123523.0,
+   "median": 116655.5,
+   "min": 109206.0,
+   "n": 10000,
+   "q10": 114274.0,
+   "q90": 118990.2
+  },
+  "cs-ties propensity[control] at 0.0125": {
+   "high": 0.01267891565578757,
+   "low": 0.007918285063077497,
+   "missing": 0,
+   "rate": 0.0101,
+   "rejections": 101,
+   "replicates": 10000
+  },
+  "cs-ties propensity[treated] at 0.0125": {
+   "high": 0.013789223868162729,
+   "low": 0.00880667382904712,
+   "missing": 0,
+   "rate": 0.0111,
+   "rejections": 111,
+   "replicates": 10000
+  },
+  "cs-ties weight p99": {
+   "max": 22.430717148639435,
+   "median": 10.883793194883282,
+   "min": 7.538401587851746,
+   "n": 10000,
+   "q10": 9.378645575945804,
+   "q90": 12.971778102056957
+  },
+  "med-S family sizes": [
+   18
+  ],
+  "med-S members at the family level": {
+   "compatibility[0]": {
+    "high": 0.006082909083488461,
+    "low": 0.0029246658464092247,
+    "rate": 0.0043,
+    "rejections": 43,
+    "replicates": 10000
+   },
+   "mediated_intermediate[0, 0]": {
+    "high": 0.0030561806176384898,
+    "low": 0.0009619890626807442,
+    "rate": 0.0018,
+    "rejections": 18,
+    "replicates": 10000
+   },
+   "mediated_intermediate[0, 1]": {
+    "high": 0.0038050142517946296,
+    "low": 0.0014094787710323194,
+    "rate": 0.0024,
+    "rejections": 24,
+    "replicates": 10000
+   },
+   "mediated_intermediate[1, 0]": {
+    "high": 0.004777504753259028,
+    "low": 0.002033514304489756,
+    "rate": 0.0032,
+    "rejections": 32,
+    "replicates": 10000
+   },
+   "mediated_intermediate[1, 1]": {
+    "high": 0.004897494536867378,
+    "low": 0.0021131616499527103,
+    "rate": 0.0033,
+    "rejections": 33,
+    "replicates": 10000
+   },
+   "mediated_treatment[1]": {
+    "high": 0.0041725900653610155,
+    "low": 0.0016404604509863078,
+    "rate": 0.0027,
+    "rejections": 27,
+    "replicates": 10000
+   },
+   "treatment[0]": {
+    "high": 0.004897494536867378,
+    "low": 0.0021131616499527103,
+    "rate": 0.0033,
+    "rejections": 33,
+    "replicates": 10000
+   },
+   "treatment[1]": {
+    "high": 0.004415614171998631,
+    "low": 0.0017965755947976514,
+    "rate": 0.0029,
+    "rejections": 29,
+    "replicates": 10000
+   }
+  },
+  "share above the cap": {
+   "10000": 1.0,
+   "2000": 0.0
+  },
+  "timing": [
+   {
+    "above_cap": false,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.011646560263991024,
+    "n": 2000,
+    "pairs": 1891180,
+    "seconds_balance": 2.061124187999951,
+    "seconds_fit": 5.883309671000006,
+    "seconds_reading": 2.314375920000032
+   },
+   {
+    "above_cap": false,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.009346100343607389,
+    "n": 2000,
+    "pairs": 1894430,
+    "seconds_balance": 2.4158299380000017,
+    "seconds_fit": 7.859179358000006,
+    "seconds_reading": 2.659121038999956
+   },
+   {
+    "above_cap": false,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.018506211226928637,
+    "n": 2000,
+    "pairs": 1897111,
+    "seconds_balance": 2.1936894300000063,
+    "seconds_fit": 5.853298362999965,
+    "seconds_reading": 2.1092685479999886
+   },
+   {
+    "above_cap": true,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.002520983597237847,
+    "n": 10000,
+    "pairs": 47451636,
+    "seconds_balance": 10.63190023499999,
+    "seconds_fit": 205.74987426400003,
+    "seconds_reading": 2.139620081999965
+   },
+   {
+    "above_cap": true,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.002683579707675854,
+    "n": 10000,
+    "pairs": 47523464,
+    "seconds_balance": 10.64944540099998,
+    "seconds_fit": 140.90820462199997,
+    "seconds_reading": 2.066724094000051
+   },
+   {
+    "above_cap": true,
+    "cap": 10000000,
+    "family": 5,
+    "max_hazard": 0.0027530870697334286,
+    "n": 10000,
+    "pairs": 47644202,
+    "seconds_balance": 12.012166256,
+    "seconds_fit": 227.81360738700005,
+    "seconds_reading": 2.485716217999993
+   }
+  ],
+  "timing max hazard": {
+   "max": 0.018506211226928637,
+   "median": 0.006049593706670409,
+   "min": 0.002520983597237847,
+   "n": 6,
+   "q10": 0.0026022816524568504,
+   "q90": 0.01507638574545983
+  }
+ },
+ "stop": []
+}
