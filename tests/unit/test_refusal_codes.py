@@ -331,6 +331,18 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "truncation_curve malformed argument (X177-F2): an explicit empty grid names no bound "
     "to evaluate, so the call is malformed; bounds=None gives the default grid",
     (
+        "src/cleverly/sensitivity/_balance_bands.py",
+        "the bounded treatment probabilities the balance weights divide by must be finite",
+    ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
+    "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
+    "private pass, not a composition the library declines",
+    (
+        "src/cleverly/validation/simulation.py",
+        "is not a replication outcome that DirectoryCheckpoint wrote",
+    ): "DirectoryCheckpoint malformed input (X178): a file in the checkpoint directory that "
+    "DirectoryCheckpoint did not write is a misdirected path, not a composition the library "
+    "declines",
+    (
         "src/cleverly/survival/cox.py",
         "but the learner has no attribute",
     ): "_clone malformed learner: a user subclass of CoxHazard or StratifiedNelsonAalen whose "
