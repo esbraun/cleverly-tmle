@@ -647,9 +647,9 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     The reading has no estimand, so the configuration is the fit's own: its method, learners,
     cross-fitting, size, covariates and causes, with the estimand kind
     :data:`CENSORED_PIT_KIND`, the inference tag ``"censored_pit"`` and no variance rule. Its
-    burden axis is :attr:`FitConfiguration.observed_share`, the run's observed occurrences at
-    or before the grid's end over ``n``. The event count is left ``None``: the observed share
-    alone bounds the censoring burden.
+    burden axis is :attr:`FitConfiguration.observed_share`, the run's observed occurrences over
+    ``n``: events at or before the grid's end, or censorings before the fit's last time. The
+    event count is left ``None``: the observed share alone bounds the censoring burden.
 
     Parameters
     ----------
@@ -671,6 +671,14 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     T = np.asarray(data.time, dtype=float)
     D = np.asarray(data.event, dtype=int)
     occurred = D > 0 if curve == "survival" else D == 0
+    # The rows the run observes as occurrences, as the reading counts them
+    # (``survival._pit._intervals``): an event at or before the grid's end; a censoring before
+    # the last time, which the censoring fit stops short of.
+    if curve == "survival":
+        observed_time = float(record.grid_end) >= T
+    else:
+        last = max((*result.horizons, *result.restricted_horizons))
+        observed_time = (float(record.grid_end) >= T) & (float(last) > T)
     return FitConfiguration(
         method="ContinuousSurvivalTMLE",
         estimand_kind=CENSORED_PIT_KIND,
@@ -691,7 +699,7 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
         causes=len(result.causes),
         variance=None,
         coarsened=False,
-        observed_share=float(np.mean(occurred & (float(record.grid_end) >= T))),
+        observed_share=float(np.mean(occurred & observed_time)),
     )
 
 

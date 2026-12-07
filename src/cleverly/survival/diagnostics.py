@@ -213,8 +213,9 @@ PIT_CAVEATS: Final[tuple[str, ...]] = (
     "The test reads only under the estimator's own assumption that censoring is independent "
     "of the event times given treatment and baseline covariates.",
     "It tests the fitted curves on [0, last], up to the last target time or restricted "
-    "horizon (grid_end is the last observed time there), and it is global over the "
-    "covariates: a curve equal to the true law given fewer covariates passes.",
+    "horizon (grid_end is the last observed time there), the censoring curve on [0, last) "
+    "since its fit stops short of last, and it is global over the covariates: a curve equal "
+    "to the true law given fewer covariates passes.",
     "The more rows are censored, the more of each row's mass the curve itself spreads and "
     "the less the test can see; with heavy early censoring any curve looks calibrated "
     "(Haider et al. 2020, footnote 24). Read the censored share and the events per merged "
@@ -267,14 +268,17 @@ class CensoredPIT:
         :math:`[0, \\text{last}]`.
     grid_end : float
         :math:`u_M`, the last observed time at or before ``last``. A row followed past it is
-        read as censored there in both runs.
+        read as censored there in both runs. The censoring fit stops short of ``last``, so the
+        censoring run also reads a censoring at ``last`` as censored, at :math:`G(\\text{last}^-)`.
     n : int
         The rows.
     censored_share : float or None
         The share of rows censored in this run: censored before ``grid_end`` (for the
-        censoring run, an event before it) or followed past it.
+        censoring run, an event before it) or followed past it (for the censoring run, to
+        ``last``).
     events : int or None
-        The run's observed occurrences at or before ``grid_end``.
+        The run's observed occurrences: events at or before ``grid_end``, or censorings
+        before ``last``.
     statistic : float or None
         The Wald statistic, or ``None`` when the test is withheld.
     df : int or None
@@ -681,6 +685,7 @@ def _reading(result: ContinuousSurvivalResult, curve: str, bins: int) -> Censore
         float(record.grid_end),
         curve,  # type: ignore[arg-type]
         bins,
+        last=_last(result),
     )
     statistic, df, p_value, reason = (
         reading.statistic,
