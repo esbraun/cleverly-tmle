@@ -40,6 +40,7 @@ from cleverly.plotting import (
     calibration,
     influence,
     learners,
+    notes,
     repeats,
 )
 from cleverly.plotting import _diagnostics as diagnostics_module
@@ -852,6 +853,24 @@ def test_v17_bootstrap_refusals(result: Any, single: Any) -> None:
         bootstrap(constant, name="ate")
 
 
+@pytest.mark.parametrize("level", [95, 0.0, 1.0, -0.1, True, "0.95"])
+def test_v17_bootstrap_refuses_a_level_outside_zero_and_one(result: Any, level: Any) -> None:
+    """X181-F3: a percent or an end point names ``level``, not NumPy's quantile error."""
+    with pytest.raises(ValueError, match="level must lie strictly between 0 and 1"):
+        bootstrap(result.bootstrap, level=level)
+    with pytest.raises(ValueError, match="level must lie strictly between 0 and 1"):
+        bootstrap(result, level=level)
+    plt.close("all")
+
+
+@pytest.mark.parametrize("alpha", [-94, 0, 1.0, 5])
+def test_v17_a_bootstrap_interval_refuses_an_alpha_outside_zero_and_one(
+    result: Any, alpha: Any
+) -> None:
+    with pytest.raises(ValueError, match="alpha must lie strictly between 0 and 1"):
+        result.bootstrap.interval("ate", alpha)
+
+
 # ---------------------------------------------------------------------------- V19: influence
 
 
@@ -861,10 +880,9 @@ def _hand_estimate(curve: Any, *, n_clusters: int | None = None, **extra: Any) -
         name="hand",
         psi=0.0,
         influence_curve=values,
-        variance=1.0,
         n=len(values),
         n_clusters=len(values) if n_clusters is None else n_clusters,
-        **extra,
+        **{"variance": 1.0, **extra},
     )
 
 
@@ -1013,6 +1031,44 @@ def test_v19_fold_evaluated_fit_says_so(single: Any) -> None:
     folded = replace(single, config=replace(single.config, cv_evaluation=True))
     assert "evaluates the estimate within folds" in _core.note_text(influence(folded))
     assert "within folds" not in _core.note_text(influence(single))
+
+
+_NOT_THE_VARIANCE = "so this curve is not the reported variance"
+
+
+def test_v19_says_when_the_reported_variance_is_not_the_curves(single: Any) -> None:
+    """X181-F1: any gap between the reported variance and the curve's gets a note and a reason."""
+    estimate = single["ate"]
+    # control: the in-sample fit reports the curve's own variance, so no note
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(estimate))
+    moved = estimate.variance * 1.5
+    cases = {
+        (): "a variance computed otherwise",
+        (("covariance_rule", "switched"),): "the switched variance",
+        (("covariance_rule", "policy_weighted"),): "the policy-weighted variance",
+        (("covariance_rule", "second_moment"),): "the raw second moment",
+        (("inference", "working_model_projection"),): "its working-model projection",
+    }
+    for fields, reason in cases.items():
+        lines = notes(influence(replace(estimate, variance=moved, **dict(fields))))
+        assert any(reason in line and _NOT_THE_VARIANCE in line for line in lines), (fields, lines)
+    # a rounding-level gap is not a gap
+    assert _NOT_THE_VARIANCE not in _core.note_text(
+        influence(replace(estimate, variance=estimate.variance * (1 + 1e-9)))
+    )
+
+
+def test_v19_a_clustered_curve_is_compared_on_its_clusters() -> None:
+    """The clustered rule is m S / ((m - 1) n^2) over the m cluster sums, as the fit computes it."""
+    from cleverly.inference.cluster import influence_variance
+
+    curve, codes = _clustered()
+    exact = influence_variance(curve, codes)
+    same = _hand_estimate(curve, n_clusters=5, variance=exact)
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(same, cluster=codes))
+    # mutation control: the row rule on the same values is not the reported variance
+    rows = _hand_estimate(curve, variance=exact)
+    assert _NOT_THE_VARIANCE in _core.note_text(influence(rows))
 
 
 def test_v19_uses_the_fits_own_clusters(single: Any) -> None:
