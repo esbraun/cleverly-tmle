@@ -477,6 +477,45 @@ def test_the_memory_guard_refuses_before_any_learner(monkeypatch: pytest.MonkeyP
         study.planned_fits(projection, q_bounds=(-20.0, 20.0), **options)
 
 
+def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate() -> None:
+    """Each kept cross-fitting draw and each bootstrap replicate running at once adds a copy."""
+    from cleverly import CausalStudy, MSMProjection
+    from cleverly.data import CausalData
+    from cleverly.exceptions import MethodConfigurationError
+    from cleverly.msm import continuous_msm_memory, msm_rule, refuse_continuous_msm_memory
+
+    frame, design = _probe_frame(300)
+    model = MSM.linear(doses=(-1.0, 1.0))
+    data = CausalData.from_frame(
+        frame,
+        outcome="Y",
+        treatment="A",
+        covariates=["W0", "W1", "W2"],
+        treatment_kind="continuous",
+    )
+    the_rule = msm_rule(model, data)
+    one = continuous_msm_memory(
+        data.n, the_rule.nodes.size + the_rule.fine_nodes.size, len(model.terms), 1
+    )
+    budget = int(2.5 * one)
+    refuse_continuous_msm_memory(model, data, None, budget=budget, draws=2)
+    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
+        refuse_continuous_msm_memory(model, data, None, budget=budget, draws=3)
+    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
+        refuse_continuous_msm_memory(model, data, None, budget=budget, concurrent_replicates=2)
+    # The fit passes its repeats to the guard before any learner.
+    study = CausalStudy(frame, design=design)
+    options = {"outcome_learner": _NeverFit(), "treatment_learner": _NeverFit()}
+    with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
+        study.planned_fits(
+            MSMProjection(model),
+            repeats=3,
+            max_memory_bytes=budget,
+            q_bounds=(-20.0, 20.0),
+            **options,
+        )
+
+
 @pytest.mark.parametrize("n", [1_000, 2_000])
 def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
     """Measured 1.04 and 0.88 of the prediction at these sizes; 0.88 to 0.94 at scale."""

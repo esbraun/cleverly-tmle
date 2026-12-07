@@ -1609,9 +1609,21 @@ def continuous_msm_memory(n: int, n_arms: int, n_terms: int, n_strata: int) -> i
 
 
 def refuse_continuous_msm_memory(
-    msm: MSM, data: CausalData, density_bins: int | None, *, budget: int | None = None
+    msm: MSM,
+    data: CausalData,
+    density_bins: int | None,
+    *,
+    budget: int | None = None,
+    draws: int = 1,
+    concurrent_replicates: int = 0,
 ) -> None:
     """Refuse, before any learner, a continuous MSM whose quadrature arms would not fit in memory.
+
+    The fit keeps every cross-fitting draw's working model, predictions and targeted copies
+    until it reports, so the prediction is :func:`continuous_msm_memory` times ``draws``.  A
+    bootstrap replicate refits one draw at a time, and up to ``n_jobs`` replicates run at
+    once beside the kept draws, so each concurrent replicate adds one draw.  The folds of a
+    draw predict disjoint rows, so running them in parallel adds nothing.
 
     Parameters
     ----------
@@ -1623,6 +1635,11 @@ def refuse_continuous_msm_memory(
         The fit's ``density_bins``.
     budget : int or None
         The fit's ``max_memory_bytes``; ``None`` is the memory available now.
+    draws : int
+        The fit's cross-fitting draws, ``repeats``.
+    concurrent_replicates : int
+        The bootstrap replicates that run at once: the smaller of ``n_jobs`` and
+        ``n_bootstrap``, and 0 without a bootstrap.
 
     Raises
     ------
@@ -1634,23 +1651,31 @@ def refuse_continuous_msm_memory(
     rule = msm_rule(msm, data, density_bins)
     arms = int(rule.nodes.size + rule.fine_nodes.size)
     strata = data.n_strata if data.has_strata else 1
-    predicted = continuous_msm_memory(data.n, arms, len(msm.terms), strata)
+    copies = max(int(draws), 1) + max(int(concurrent_replicates), 0)
+    predicted = copies * continuous_msm_memory(data.n, arms, len(msm.terms), strata)
     source = "set by max_memory_bytes" if budget is not None else "available now"
     if budget is None:
         budget = available_memory()
     if budget is None or predicted <= budget:
         return
+    held = (
+        ""
+        if copies == 1
+        else f" for {copies} copies held at once (the cross-fitting draws and the bootstrap "
+        "replicates that run in parallel)"
+    )
     raise MethodConfigurationError(
         f"the continuous MSM integrates over {arms:,} quadrature doses ({rule.nodes.size:,} "
         f"and their doubled rule's {rule.fine_nodes.size:,}), and holding its arrays at "
-        f"{data.n:,} rows would need about {predicted / 1024.0**3:,.1f} GiB, above the "
+        f"{data.n:,} rows{held} would need about {predicted / 1024.0**3:,.1f} GiB, above the "
         f"{budget / 1024.0**3:,.1f} GiB {source}. The prediction may exceed the true peak "
         "by up to a factor of 1.15.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=(
             "Lower nodes_per_piece on the MSM (two is the least), declare fewer density_bins "
             "or a larger max_memory_bytes where the machine has the memory "
-            "(each bin adds two quadrature pieces), or narrow the doses= range. A tiled "
+            "(each bin adds two quadrature pieces), narrow the doses= range, or lower "
+            "repeats= or n_jobs= under a bootstrap. A tiled "
             "evaluation that removes this limit is planned (X158-F2 part B)."
         ),
     )

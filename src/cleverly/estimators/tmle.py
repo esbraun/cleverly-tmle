@@ -91,6 +91,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
@@ -388,7 +389,7 @@ from ..targets.population_intervention import (
 from ..utils.bounds import OutcomeScaler, g_bounds_for, resolve_g_bounds
 from ..utils.frames import as_frame, is_dataframe
 from ..utils.memory import check_max_memory_bytes
-from ..utils.parallel import map_parallel
+from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -4365,9 +4366,7 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
-        estimates, quadrature, condition = self._msm_quadrature_check(
-            data, repeats[0], estimates
-        )
+        estimates, quadrature, condition = self._msm_quadrature_check(data, repeats[0], estimates)
         if quadrature is not None:
             extra = {**extra, "msm_quadrature": quadrature}
         if condition is not None and classification is not None:
@@ -5122,8 +5121,18 @@ class TMLE:
             )
         if continuous_msm:
             assert self.msm is not None
+            n_bootstrap = int(self.n_bootstrap or 0)
             refuse_continuous_msm_memory(
-                self.msm, data, self.density_bins, budget=self.max_memory_bytes
+                self.msm,
+                data,
+                self.density_bins,
+                budget=self.max_memory_bytes,
+                draws=int(self.repeats),
+                concurrent_replicates=(
+                    min(effective_n_jobs(resolve_n_jobs(self.n_jobs)), n_bootstrap)
+                    if n_bootstrap
+                    else 0
+                ),
             )
         # After the memory guard, which reads the rule's size without building its arms.
         check_stratified_targets(
