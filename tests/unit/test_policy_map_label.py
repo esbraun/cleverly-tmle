@@ -417,6 +417,7 @@ def test_every_recorded_row_is_a_shift_mtp_row() -> None:
         assert "shift" in kinds and kinds <= KINDS, name
         fitted = bool(dict(row.key.options).get("fitted_policy"))
         assert ("fitted" in kinds) == fitted, name
+        assert any("fitted additive shifts only" in limit for limit in row.limits), name
 
 
 def test_every_mtp_ratio_row_is_recorded_or_exempt() -> None:

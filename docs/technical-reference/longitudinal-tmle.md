@@ -988,6 +988,7 @@ They publish these limits.
 | the screened ratio learner is the quadratic logistic classifier | the study uses it at every tau, with `ratio="classifier"` |
 | the cross-fold leak pair `classifier_split` is not registered | the pilot read a necessity power of 0.0002, so the pair cannot discriminate. The fast tier shows the effect of the leak only. In `tests/unit/test_classifier_ratio_controls.py`, `test_t_c1_no_unit_trains_the_model_that_predicts_it` shows no leak under unit folds. `test_m_c1_folds_over_stacked_rows_leak` shows a leak under row folds |
 | censoring at a continuous policy node is covered at three cross-fitted nodes on the classifier route only | `mtp-pricing-censored` validates `LTMLE` and `SDR` with a correctly specified main-terms logistic censoring model, per-node retention of at least 0.58 and one plan. In-sample fits, the density route, other node counts, a continuous outcome, survival outcomes and pooled censoring with a continuous policy stay experimental. Its `lmtp` comparison is pending and would read this package's own joint ratio, so it cannot check the retention model |
+| the tuned-cap rows `G41` cover additive shifts only | `mtp-tuning` and `mtp-tuning-extensions` fit `Shift(1.0)` with a tuned cap, and a `FittedPolicy` that returns shifts on `G41.ltmle_cross_fitted_fitted`. A fit with a `Scale`, `Piecewise` or declared `ModifiedPolicy` node, or a fitted node whose fold maps are not shifts, keeps its row and reads experimental, since no cell measured the Jacobian term or the piece code such a map adds |
 
 ### Vector nodes with a continuous component
 
@@ -1655,7 +1656,9 @@ dose under a capped shift) and on the classifier route, in sample and on five fo
 one-visit arm-and-dose vector. Support rows `G61` license their point estimates and Wald
 intervals, and the simultaneous band on the six-level and density fits. Another composition,
 such as `targeting="iterative"`, observation weights, clusters or `node_bounds=`, matches no row
-and is labelled `experimental`.
+and is labelled `experimental`. The Gaussian-dose rows `G61.density`, `G61.classifier` and
+`G61.cross_fitted` fit a shift beside the natural course only, so a fit there with a `Scale`,
+`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental.
 
 ### Covariates after baseline on the hazard path
 
