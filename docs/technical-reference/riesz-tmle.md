@@ -153,7 +153,8 @@ $J(n) = \max(4, \lfloor n^{1/5} \rfloor)$: 4 up to 3,124 training rows, 5 up to 
 Assumptions 4 and 8 need; a B-spline tensor scaled to unit second moment is not uniformly bounded.
 
 With $d_c$ continuous columns, $L$ joint categorical levels and $J$ terms, the dictionary has
-$p = 1 + L J^{d_c}$ columns. The fit refuses before any learner when $p$ would exceed 4,096 (R-D4):
+$p = 1 + L J^{d_c}$ columns. The fit and `planned_fits` refuse before any learner when $p$ would
+exceed 4,096 at any stage or node (R-D4):
 
 | training rows | $J$ | largest $d_c$ at $L = 1$ | at $L = 2$ | at $L = 4$ | at $L = 7$ |
 | --- | --- | --- | --- | --- | --- |
