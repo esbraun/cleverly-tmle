@@ -462,9 +462,10 @@ learners ([settings](settings.md)). Each defaults to the default library.
 classifier is refused before any fit
 ([refusals](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
 A declared chance of 1 is a unit sampled with certainty, so its row must be in `certain=`. The fit
-raises a declared chance below its lower bound to that bound, as it does a fitted one, with no
-warning. The bound is `sampling_bounds=` ([settings](settings.md)), by default 5/(√n log n), about
-0.015 at n = 2,000. Pass a smaller value to keep every declared chance as declared.
+raises a declared chance below its lower bound to that bound, as it does a fitted one, and warns
+with the column and the number of rows it moved. The bound is `sampling_bounds=`
+([settings](settings.md)), by default 5/(√n log n), about 0.015 at n = 2,000. Pass a smaller value
+to keep every declared chance as declared.
 
 The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
 is selected on its own, given those columns. A phase two drawn as a fixed number of units without

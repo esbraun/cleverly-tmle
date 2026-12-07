@@ -556,6 +556,45 @@ class TestRefusals:
         assert caught.value.refusal == two_phase.UPPER_BOUND_REFUSAL
 
 
+class TestDeclaredBounds:
+    """X151-F13: the bounds still move a declared probability, and the fit now says so."""
+
+    @staticmethod
+    def _frame() -> tuple[pd.DataFrame, int]:
+        frame = law.cohort(600, 2)
+        pi = law.sampling(frame["W1"], frame["Y"])
+        low = (frame["W1"].to_numpy() == 0) & (frame["Y"].to_numpy() == 0)
+        # 0.1 * expit(-1.2) = 0.023, below the default bound 5 / (sqrt(600) log 600) = 0.0319.
+        frame["pi"] = np.where(low, 0.1 * pi, pi)
+        return frame, int(low.sum())
+
+    def test_a_declared_value_below_the_bound_warns_and_is_counted(self) -> None:
+        from cleverly.exceptions import PositivityWarning
+
+        frame, moved = self._frame()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = _glm().fit(frame, **_design(sampling_probability="pi")).single()
+        messages = [str(w.message) for w in caught if w.category is PositivityWarning]
+        named = [m for m in messages if "'pi'" in m and "sampling_bounds=" in m]
+        assert len(named) == 1
+        assert named[0].startswith(f"{moved} of 600 rows")
+        assert "[0.03191, " in named[0]
+        assert result.extra["two_phase"]["declared_moved"] == moved
+        assert any("'pi'" in w.message for w in result.fit_warnings)
+
+    def test_a_bound_below_every_declared_value_is_silent(self) -> None:
+        """The deliberate control: the warning reads the declared values, not the route."""
+        frame, _ = self._frame()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                _glm(sampling_bounds=0.01).fit(frame, **_design(sampling_probability="pi")).single()
+            )
+        assert not [w for w in caught if "sampling_bounds=" in str(w.message)]
+        assert result.extra["two_phase"]["declared_moved"] == 0
+
+
 class TestData:
     """T-A6: the phase-two columns may be missing off phase two, nowhere else."""
 

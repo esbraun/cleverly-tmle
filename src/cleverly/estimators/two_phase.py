@@ -1667,6 +1667,31 @@ def _first_pass(engine: TMLE, data: CausalData) -> TMLEResult:
     return first
 
 
+def _warn_declared_moved(
+    record: TwoPhaseRecord, declared: FloatArray, free: BoolArray, lower: float
+) -> int:
+    """Warn when the bounds move a declared sampling probability, and return the row count.
+
+    The clip stays: the registered two-phase study's declared arm fits through it (X151-F13).
+    """
+    from .._warnings import warn
+    from ..exceptions import PositivityWarning
+
+    moved = free & ((declared < lower) | (declared > UPPER_BOUND))
+    count = int(np.count_nonzero(moved))
+    if count:
+        warn(
+            f"{count} of {int(np.count_nonzero(free))} rows not declared certain have a "
+            f"declared sampling probability in {record.sampling_name!r} outside the bounds "
+            f"[{lower:.4g}, {UPPER_BOUND:.7g}] (smallest {float(declared[free].min()):.4g}). "
+            "The fit moves them to the bound, which can move the estimate. Pass "
+            "sampling_bounds= below the smallest declared value to keep the declaration.",
+            PositivityWarning,
+            stacklevel=4,
+        )
+    return count
+
+
 def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     """Fit the augmented two-phase TMLE on a cohort ``CausalData``.
 
@@ -1723,6 +1748,9 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
                 _raise(UPPER_BOUND_REFUSAL)
         else:
             initial = np.asarray(record.sampling_probability, dtype=float).copy()
+        declared_moved = 0
+        if record.sampling_probability is not None:
+            declared_moved = _warn_declared_moved(record, initial, free, lower)
         initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
         user = record.user_weights
 
@@ -1773,6 +1801,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
         if free.any()
         else (1.0, 1.0),
         "bound_share": tilt["bound_share"],
+        "declared_moved": declared_moved,
         "basis": basis,
         "basis_rank": len(basis),
         "basis_residual": residual,

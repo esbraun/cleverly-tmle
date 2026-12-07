@@ -663,9 +663,10 @@ der Laan (2011), Section 3.2.1, for a general $V$ (`fit_two_phase`).
 1. $\pi_n$ is declared or fitted out of fold on the rows not certain, with the columns of $V$
    that are constant there dropped (in a case-cohort study, $Y$), and bounded to
    $[\ell, 1 - 10^{-6}]$ on those rows. The lower bound $\ell$ is `sampling_bounds`, by default
-   $5/(\sqrt n \log n)$ at the cohort $n$. A declared $\pi$ is bounded the same way, with no
-   warning, unlike a declared treatment mechanism, whose bounds are refused when they would move
-   it; a `sampling_bounds` below the smallest declared $\pi$ keeps the declaration.
+   $5/(\sqrt n \log n)$ at the cohort $n$. A declared $\pi$ is bounded the same way, unlike a
+   declared treatment mechanism, whose bounds are refused when they would move it. The fit then
+   raises a `PositivityWarning` that names the column and the rows moved; a `sampling_bounds`
+   below the smallest declared $\pi$ keeps the declaration.
 2. The first pass is the point TMLE at weights $C/\pi_n$. A column-pivoted QR at relative
    tolerance $10^{-10}$ selects a basis of its full-data curves $D^F_n = \mathrm{IC}/\tilde w$ on
    phase two, the arm curves of every contrast included, and `phase_one_learner` regresses each
@@ -694,7 +695,8 @@ equations within 200 steps raises `DataError`, and the message counts the rows a
 bound. A fitted $\pi_n$ that reaches the upper bound on a row not declared certain refuses.
 
 `result.extra["two_phase"]` records the cohort and phase-two counts, the sampling route, the
-bounds and the share at the lower bound, the tilt's steps and scores, the basis, the
+bounds and the share at the lower bound, the count of declared probabilities the bounds moved
+(`declared_moved`), the tilt's steps and scores, the basis, the
 out-of-fold $R^2$ of each $G_{n,j}$, and the first pass's estimates.
 Under `keep_learners=True` the fit keeps every learner of both passes, the sampling model and
 each $G_{n,j}$ in its one draw on the cohort folds; the first pass's nuisances carry scope
