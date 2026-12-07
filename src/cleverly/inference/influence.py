@@ -912,7 +912,8 @@ def _fold_centered_terms(curve: FloatArray, folds: Sequence[IntArray]) -> FloatA
     The fold-centred variance is :math:`V^{-1}\sum_v n_v^{-1}\sum_{i\in v}
     (D_i-\bar D_v)^2/n`. Term :math:`i` of fold :math:`v` is
     :math:`(D_i-\bar D_v)\sqrt{n/(V n_v)}`, so its df and acceleration read the deviations
-    the variance sums (X148-F11).
+    the variance sums (X148-F11). As under the ``"centered"`` rule, the df takes no
+    deduction for the estimated fold means, about :math:`V/n` of the terms.
     """
     terms = np.zeros_like(curve)
     n, n_folds = curve.size, len(folds)

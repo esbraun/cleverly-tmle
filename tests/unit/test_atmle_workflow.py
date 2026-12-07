@@ -619,3 +619,31 @@ def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None
         assert satterthwaite_df(curve, centered=centered) != pytest.approx(
             estimate.small_sample_df, rel=1e-6
         )
+
+
+def test_the_fold_centred_terms_weight_each_fold_by_its_size() -> None:
+    """X148-F11: on unequal folds the df terms carry ``sqrt(n / (V n_v))``.
+
+    Equal folds scale every term alike, which leaves the df and acceleration unchanged, so the
+    witness uses folds of 10, 30 and 60 rows: the weighted terms reproduce the fold-centred
+    variance, and dropping the weight gives another df.
+    """
+    from cleverly.inference import satterthwaite_df
+    from cleverly.inference.cluster import FoldPartition, fold_evaluated_variance
+    from cleverly.inference.influence import _fold_centered_terms
+
+    rng = np.random.default_rng(11)
+    sizes = (10, 30, 60)
+    curve = rng.standard_exponential(sum(sizes)) * np.repeat([1.0, 2.0, 0.5], sizes)
+    bounds = np.cumsum((0, *sizes))
+    folds = tuple(np.arange(a, b) for a, b in zip(bounds[:-1], bounds[1:], strict=True))
+    partition = FoldPartition(folds, form="fold_centered")
+    terms = _fold_centered_terms(curve, folds)
+    n = curve.size
+    assert np.sum(terms**2) / n**2 == pytest.approx(
+        fold_evaluated_variance(curve[:, None], partition), rel=1e-12
+    )
+    unweighted = np.concatenate([curve[fold] - curve[fold].mean() for fold in folds])
+    assert satterthwaite_df(unweighted, centered=False) != pytest.approx(
+        satterthwaite_df(terms, centered=False), rel=1e-3
+    )
