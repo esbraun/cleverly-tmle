@@ -9,16 +9,19 @@ the event with probability expit(:math:`-2.0 + \beta_h L_k + q_h L_k^2 - 0.5 A +
 with :math:`\beta_c = -0.6`, :math:`\beta_h = 0.8`, :math:`q_c = q_h = 0` and no frailty
 :math:`u` on the size law (:class:`LD`). The power variants move one value each: ``LD-h`` and
 ``LD-c`` the coefficient of :math:`L_k` that the wrong fit omits, ``LDq-h`` and ``LDq-c`` the
-quadratic term the linear fit misses. ``LC`` adds a frailty :math:`u_c \sim N(0, \sigma^2)`
-shared by the units of a cluster. ``LDe`` replaces the event by one binary outcome at the end
+quadratic term the linear fit misses. ``LC`` adds a two-point frailty :math:`u_c = \pm f`
+shared by the units of a cluster; its true hazard is the one a fit targets, given the unit's
+own history, which averages the frailty over its posterior given the unit's survival so far
+(plan-C review 3, finding 2). ``LDe`` replaces the event by one binary outcome at the end
 of follow-up, expit(:math:`-0.5 + 0.6 L_6 - 0.5 A + 0.2 W`), observed when retained through
 node six.
 
 **Law LT** (a ``TimeToEvent`` grid): baseline covariates :math:`W_1, W_2 \sim N(0, 1)`,
 :math:`A \sim` Bernoulli(expit(:math:`0.4 W_1`)), integer times on the grid :math:`1, \dots, 6`.
-At node :math:`k` an at-risk unit has cause :math:`j` with the multinomial-logit probability
-of linear predictor :math:`\alpha_{jk} + 0.5 W_1 - 0.4 A` (cause 1) or
-:math:`\alpha_{jk} - 0.3 W_1 + 0.3 A` (cause 2); an event-free unit is then censored at
+At node :math:`k` an at-risk unit has cause 1 with probability
+expit(:math:`\alpha_{1k} + 0.5 W_1 - 0.4 A`), and otherwise cause 2 with probability
+expit(:math:`\alpha_{2k} - 0.3 W_1 + 0.3 A`): sequential logits, so each of the engine's
+cause-specific pseudo-hazards is a logistic model; an event-free unit is then censored at
 :math:`k` (observed through node :math:`k`) with probability
 expit(:math:`-2.6 + 0.5 W_2 + 0.3 A`) for :math:`k < 6`. ``LT1`` has cause 1 alone.
 
@@ -71,7 +74,8 @@ class LD:
     retention_q : float
         The retention's coefficient of :math:`L_k^2`.
     frailty : float
-        The SD of the cluster frailty in the event's linear predictor.
+        The cluster frailty in the event's linear predictor: :math:`u_c = \\pm` ``frailty``,
+        each with probability one half, shared by the units of a cluster.
     cluster_size : int
         Units per cluster (``1``: no clusters).
     end_of_study : bool
@@ -140,7 +144,12 @@ def draw_ld(law: LD, n: int, seed: int | np.random.Generator) -> Draw:
     A = (rng.random(n) < expit(0.3 * W)).astype(float)
     L = 0.5 * W + rng.normal(size=n)
     cluster = np.arange(n) // max(int(law.cluster_size), 1)
-    u = (rng.normal(size=int(cluster.max()) + 1) * law.frailty)[cluster]
+    sign = np.where(rng.random(int(cluster.max()) + 1) < 0.5, -1.0, 1.0)
+    u = (sign * law.frailty)[cluster]
+    # The frailty's posterior given the unit's own survival so far (its covariates and its
+    # censoring do not depend on it): the hazard a fit targets, which the oracle reads.
+    support = np.array([-law.frailty, law.frailty])
+    log_post = np.zeros((n, 2))
     out: dict[str, Any] = {"W": W, "L1": L.copy(), "A": A}
     hazards = np.zeros((n, K))
     retention = np.ones((n, K))
@@ -153,13 +162,18 @@ def draw_ld(law: LD, n: int, seed: int | np.random.Generator) -> Draw:
         risk = alive & observed
         keep = law.retention(L, A)
         lam = law.hazard(L, A, W, u)
+        each = np.column_stack([law.hazard(L, A, W, np.full(n, v)) for v in support])
+        post = np.exp(log_post - log_post.max(axis=1, keepdims=True))
+        post /= post.sum(axis=1, keepdims=True)
+        marginal = (post * each).sum(axis=1)
+        log_post += np.log1p(-each)
         retention[risk, k - 1] = keep[risk]
         C = rng.random(n) < keep
         out[f"C{k}"] = np.where(risk, C.astype(float), np.where(observed, np.nan, 0.0))
         if law.end_of_study:
             observed &= np.where(risk, C, True)
             continue
-        hazards[risk & C, k - 1] = lam[risk & C]
+        hazards[risk & C, k - 1] = marginal[risk & C]
         Y = rng.random(n) < lam
         out[f"Y{k}"] = np.where(risk & C, Y.astype(float), np.where(alive, np.nan, 1.0))
         observed &= np.where(risk, C, True)
@@ -220,8 +234,10 @@ def draw_lt(law: LT, n: int, seed: int | np.random.Generator) -> Draw:
     keep = expit(-(-2.6 + 0.5 * W2 + 0.3 * A))
     for k in range(1, K + 1):
         eta = np.column_stack([alpha[j, k - 1] + b * W1 + c * A for j, (b, c) in enumerate(slopes)])
-        odds = np.exp(eta)
-        probs = odds / (1.0 + odds.sum(axis=1, keepdims=True))
+        # Sequential logits (the engine's parametrization, ``survtmle``'s rho): cause 1, then
+        # cause 2 among the units without cause 1, so each pseudo-hazard is logistic.
+        rho = expit(eta)
+        probs = rho * np.cumprod(np.column_stack([np.ones(n), 1.0 - rho[:, :-1]]), axis=1)
         hazards[risk, k - 1] = probs[risk].sum(axis=1)
         u = rng.random(n)
         cut = np.cumsum(probs, axis=1)
@@ -287,14 +303,13 @@ class CT:
         :data:`SWITCH_DAY`."""
         c = ct_law.COEFFICIENTS
         shift = self.drift if epoch == 0 else -self.drift
-        c1, c2 = list(c.cause1), list(c.cause2)
-        c1[2] = c1[2] * self.death_scale + shift
-        c2[2] = c2[2] * self.death_scale + shift
+        b1, a1, l1, w1 = c.cause1
+        b2, a2, l2, w12, w22 = c.cause2
+        c1 = (b1, a1, l1 * self.death_scale + shift, w1)
+        c2 = (b2, a2, l2 * self.death_scale + shift, w12, w22)
         cens = (c.censoring[0], self.censoring_l + shift, c.censoring[2])
         visit = (c.visit[0], self.visit_l, c.visit[2])
-        return dataclasses.replace(
-            c, cause1=tuple(c1), cause2=tuple(c2), censoring=cens, visit=visit
-        )
+        return dataclasses.replace(c, cause1=c1, cause2=c2, censoring=cens, visit=visit)
 
 
 @dataclass(frozen=True)

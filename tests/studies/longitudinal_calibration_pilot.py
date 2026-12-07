@@ -1,0 +1,215 @@
+r"""Pilot P0 of ``longitudinal-calibration``, on its own seed stream (X131 plan C, section 6).
+
+P0 fixes the size of each power law's one moved value (:data:`~tests.studies.longitudinal_calibration.EFFECTS`)
+before the declaration, screens the size cells, checks that every continuous-time fit's visit
+cap :math:`K^*` reaches the law's :data:`~tests.studies._longitudinal_calibration_laws.VISITS`,
+and times each fit. Every key is a key of the declared study's own cell
+(:func:`tests.studies.longitudinal_calibration.key_record`) on the pilot stream, its law at one
+candidate value.
+
+**The rule.** Each candidate in :data:`CANDIDATES` takes 100 keys (stage 1). From the smallest
+candidate whose stage-1 rate reaches 0.75 upward, each candidate takes 100 more keys (stage 2)
+until one reaches :data:`TARGET` on its 200; that candidate is selected. A rate counts a withheld
+reading as no rejection. ``CTn`` reads the smaller of its two gated rates. ``LC`` is selected on
+its unit-sum contrast instead: the smallest frailty whose unit-sum global survival rejection
+has a Wilson lower limit above the size gate on 200 keys, so that LC can show what clustering
+changes (plan-C review 3, finding 2). If the strongest candidate reads below its target, the
+law is redesigned before the declaration.
+
+**The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1) and 200 of
+each oracle cell (LO1, CO1) at the declared laws, as a check that no size cell is far from its
+gate before the run; it is not a verdict.
+
+**Running.** ``python -m tests.studies.longitudinal_calibration_pilot run --output DIR --jobs J
+[--groups G ...] [--count K]``. Each group's keys are written in chunks of :data:`CHUNK` to
+``DIR/chunks/``; a rerun skips finished chunks. ``summary --output DIR`` joins them and writes
+``p0-summary.json``, with the selected value of each law or the candidates still to top up.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import warnings
+from collections.abc import Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+import pandas as pd
+
+from tests.studies import longitudinal_calibration as study
+
+STREAM: Final[str] = study.PILOT_STREAM
+CHUNK: Final[int] = 20
+STAGE: Final[int] = 100
+TARGET: Final[float] = 0.85
+#: The stage-1 rate from which stage 2 tops a candidate up.
+TOP_UP_FROM: Final[float] = 0.75
+
+#: Per law: its cell, its gated readings and its candidate values, weakest first.
+CANDIDATES: Final[Mapping[str, tuple[str, tuple[str, ...], tuple[float, ...]]]] = {
+    "LD-h": ("LF2", ("survival_step",), (0.3, 0.4, 0.5, 0.6)),
+    "LD-c": ("LF3", ("censoring_step",), (-0.3, -0.4, -0.5, -0.6)),
+    "LDq-h": ("LF4h", ("survival_global",), (0.4, 0.6, 0.8, 1.0)),
+    "LDq-c": ("LF4c", ("censoring_global",), (-0.2, -0.3, -0.4, -0.6)),
+    "CT-d": ("CF2", ("survival_step",), (0.5, 0.75, 1.0, 1.5)),
+    "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0)),
+    "CT-v": ("CF4", ("visit_step",), (0.4, 0.6, 0.8, 1.2)),
+    "CTn": ("CF5", ("survival_global", "censoring_global"), (0.7, 1.0, 1.4, 2.0)),
+    "LC": ("LC", ("survival_global_unit",), (0.5, 1.0, 1.5, 2.0)),
+}
+#: The size screen's cells and keys.
+SCREEN: Final[Mapping[str, int]] = {
+    "LF1": STAGE,
+    "LF5": STAGE,
+    "LF6": STAGE,
+    "LF7": STAGE,
+    "CF1": STAGE,
+    "LO1": 2 * STAGE,
+    "CO1": 2 * STAGE,
+}
+
+
+def group_name(law: str, value: float) -> str:
+    """The group of one candidate."""
+    return f"{law}@{value:g}"
+
+
+def parse(group: str) -> tuple[str, dict[str, float] | None]:
+    """A group's cell and its candidate effects (``None`` for a screen group)."""
+    if "@" not in group:
+        return group, None
+    law, value = group.split("@")
+    return CANDIDATES[law][0], {law: float(value)}
+
+
+def all_groups() -> list[str]:
+    """Every stage-1 group and the screen."""
+    return [
+        group_name(law, v) for law, (_, _, values) in CANDIDATES.items() for v in values
+    ] + list(SCREEN)
+
+
+def key(group: str, index: int) -> dict[str, Any]:
+    """One P0 key."""
+    cell, effects = parse(group)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.key_record(cell, index, STREAM, group=group, effects=effects)
+
+
+def _chunk_path(directory: Path, group: str, lo: int) -> Path:
+    return directory / "chunks" / f"{group.replace('@', '_at_')}__{lo:05d}.parquet"
+
+
+def _run_chunk(group: str, lo: int, hi: int, directory: str) -> str:
+    rows = pd.DataFrame([key(group, index) for index in range(lo, hi)])
+    path = _chunk_path(Path(directory), group, lo)
+    temp = path.with_suffix(".tmp")
+    rows.to_parquet(temp)
+    os.replace(temp, path)
+    return f"{group} {lo}-{hi} {rows['seconds'].mean():.1f}s/key"
+
+
+def run(directory: Path, groups: Sequence[str], count: int, start: int, jobs: int) -> None:
+    """Run keys ``start`` to ``start + count`` of each group, skipping finished chunks."""
+    (directory / "chunks").mkdir(parents=True, exist_ok=True)
+    todo = [
+        (group, lo, min(lo + CHUNK, start + count))
+        for group in groups
+        for lo in range(start, start + count, CHUNK)
+        if not _chunk_path(directory, group, lo).exists()
+    ]
+    with ProcessPoolExecutor(jobs) as pool:
+        pending = {pool.submit(_run_chunk, *item, str(directory)) for item in todo}
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                print(future.result(), f"({len(pending)} chunks left)", flush=True)
+
+
+def records(directory: Path) -> pd.DataFrame:
+    """Every finished key."""
+    paths = sorted((directory / "chunks").glob("*.parquet"))
+    frame = pd.concat([pd.read_parquet(p) for p in paths], ignore_index=True)
+    if frame.duplicated(["group", "replicate"]).any():
+        raise ValueError("a key is recorded twice")
+    return frame
+
+
+def _rate(values: pd.Series) -> dict[str, float]:
+    p = values.astype(float).to_numpy()
+    k, r = int(np.sum(p < study.LEVEL)), int(p.size)
+    low, high = (float(v) for v in study.wilson(k, r))
+    return {"keys": r, "rejections": k, "rate": k / r, "wilson_low": low, "wilson_high": high}
+
+
+def summarize(frame: pd.DataFrame) -> dict[str, Any]:
+    """Each candidate's rates, each law's selection or next step, and the screen."""
+    laws_out: dict[str, Any] = {}
+    for law, (_cell, readings, values) in CANDIDATES.items():
+        rows = []
+        for value in values:
+            part = frame.loc[frame["group"] == group_name(law, value)]
+            if part.empty:
+                continue
+            rates = {reading: _rate(part[reading]) for reading in readings}
+            rows.append({"value": value, "rates": rates, "keys": len(part)})
+        selected = None
+        for row in rows:
+            if row["keys"] < 2 * STAGE:
+                continue
+            if law == "LC":
+                ok = row["rates"]["survival_global_unit"]["wilson_low"] > study.SIZE_CEILING
+            else:
+                ok = min(r["rate"] for r in row["rates"].values()) >= TARGET
+            if ok:
+                selected = row["value"]
+                break
+        laws_out[law] = {"candidates": rows, "selected": selected}
+    screen = {}
+    for cell in SCREEN:
+        part = frame.loc[frame["group"] == cell]
+        if part.empty:
+            continue
+        spec = study.CELLS[cell]
+        screen[cell] = {
+            reading: _rate(part[reading]) for reading in spec.readings() if reading in part
+        }
+    ct = frame.loc[frame["cap"].notna()] if "cap" in frame else frame.iloc[:0]
+    return {
+        "laws": laws_out,
+        "screen": screen,
+        "ct_caps": {str(int(c)): int(n) for c, n in ct["cap"].value_counts().items()},
+        "visits": study.laws.VISITS,
+        "seconds": frame.groupby("cell")["seconds"].mean().round(2).to_dict(),
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """The command line."""
+    parser = argparse.ArgumentParser(prog="longitudinal_calibration_pilot")
+    sub = parser.add_subparsers(dest="command", required=True)
+    go = sub.add_parser("run")
+    go.add_argument("--output", type=Path, required=True)
+    go.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    go.add_argument("--groups", nargs="*", default=None)
+    go.add_argument("--count", type=int, default=STAGE)
+    go.add_argument("--start", type=int, default=0)
+    show = sub.add_parser("summary")
+    show.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        run(args.output, args.groups or all_groups(), args.count, args.start, args.jobs)
+    else:
+        summary = summarize(records(args.output))
+        (args.output / "p0-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+        json.dump(summary, sys.stdout, indent=1)
+
+
+if __name__ == "__main__":
+    main()
