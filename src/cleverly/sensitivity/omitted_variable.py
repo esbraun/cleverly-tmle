@@ -4414,6 +4414,20 @@ def _axis_target_moved(result: TMLEResult, short: TMLEResult) -> bool:
     return False
 
 
+def _with_parameter_keys(short: TMLEResult, result: TMLEResult) -> TMLEResult:
+    """The short refit, carrying the fit's parameter keys where the refit has none.
+
+    The study layer, not ``estimator.refit``, attaches the keys, and a stratum value such as
+    ``ate[S=1]`` resolves through its key (:func:`stratum_parameter`).  The short data keeps
+    every stratum column, because a benchmark of a strata covariate on a stratum value is
+    refused first, so the fit's keys name the same parameters on the short refit.
+    """
+    keys = getattr(result, "parameter_keys", None)
+    if not keys or getattr(short, "parameter_keys", None):
+        return short
+    return replace(short, parameter_keys=dict(keys))
+
+
 def benchmark(
     result: TMLEResult,
     covariates: Any,
@@ -4555,6 +4569,7 @@ def benchmark(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
         if _axis_target_moved(result, short_result):
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
+    short_result = _with_parameter_keys(short_result, result)
     short_elements = _median_elements(short_result, estimand, moments)
     if uniform:
         return _uniform_benchmark(
