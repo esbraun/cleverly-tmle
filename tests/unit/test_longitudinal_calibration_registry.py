@@ -1,0 +1,416 @@
+"""The registry rows that the path calibration study licenses (X131 Part C).
+
+Each row's scope must lie inside the passing size and power cells of the committed run, read from
+``gates.csv`` and the per-key records in ``property-replicates.parquet``. A row licenses a verdict
+on a ten-fold cross-fitted fit, read with the default regressor where it regresses, inside that
+scope; every other fit reads descriptive. Declared keys of LF1, LF5, LF6, LF7 and CF1 are refitted
+to tie the recorded readings and the declared configurations to the public readings.
+"""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import replace
+from functools import cache
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.survival import diagnostics as survival_diagnostics
+from cleverly.survival.diagnostics import censored_pit, local_calibration
+from cleverly.validation._interpretation import (
+    EVENT_SHARE_STEP,
+    PATH_PIT_INSTRUMENT,
+    PATH_PIT_KIND,
+    PATH_STEP_INSTRUMENT,
+    PATH_STEP_KIND,
+    VERDICT_EVIDENCE,
+    CalibrationCell,
+    FitConfiguration,
+    VerdictEvidence,
+    check_scope_containment,
+    path_calibration_configuration,
+    resolve,
+)
+from tests.studies import _longitudinal_calibration_laws as laws
+from tests.studies import longitudinal_calibration as study
+from tests.studies.evidence.manifest import read_row_columns
+
+pytestmark = pytest.mark.xdist_group("longitudinal_calibration_registry")
+
+ARTIFACTS = study.STUDY.artifacts
+GATES = pd.read_csv(ARTIFACTS / "gates.csv")
+LD_WIDTH = 7  # W, L1 and L2 to L6
+CT_WIDTH = 3  # W1, W2 and L
+
+#: Each licensed row: (instrument, clock, method) to its size cell and its power cell.
+ROWS: dict[tuple[str, str, str], tuple[str, str]] = {
+    (PATH_PIT_INSTRUMENT, "survival", "LTMLE"): ("LF1", "LF4h"),
+    (PATH_STEP_INSTRUMENT, "survival", "LTMLE"): ("LF1", "LF2"),
+    (PATH_PIT_INSTRUMENT, "censoring", "LTMLE"): ("LF1", "LF4c"),
+    (PATH_STEP_INSTRUMENT, "censoring", "LTMLE"): ("LF1", "LF3"),
+    (PATH_PIT_INSTRUMENT, "survival", "ContinuousLongitudinalTMLE"): ("CF1", "CF5d"),
+    (PATH_STEP_INSTRUMENT, "survival", "ContinuousLongitudinalTMLE"): ("CF1", "CF2"),
+    (PATH_PIT_INSTRUMENT, "censoring", "ContinuousLongitudinalTMLE"): ("CF1", "CF5c"),
+    (PATH_STEP_INSTRUMENT, "censoring", "ContinuousLongitudinalTMLE"): ("CF1", "CF3"),
+    (PATH_STEP_INSTRUMENT, "visit", "ContinuousLongitudinalTMLE"): ("CF1", "CF4"),
+}
+#: The M4 control of each per-step power cell.
+CONTROLS = {"LF2": "M4-LF2", "LF3": "M4-LF3", "CF2": "M4-CF2", "CF3": "M4-CF3", "CF4": "M4-CF4"}
+
+
+def _form(instrument: str) -> str:
+    return "step" if instrument == PATH_STEP_INSTRUMENT else "global"
+
+
+def _rows() -> list[VerdictEvidence]:
+    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+
+
+def _row(key: tuple[str, str, str]) -> VerdictEvidence:
+    instrument, clock, method = key
+    return next(
+        row
+        for row in _rows()
+        if (row.instrument, row.rule) == (instrument, clock)
+        and row.scope.methods == frozenset({method})
+    )
+
+
+@cache
+def _records() -> pd.DataFrame:
+    columns = [
+        "record_cell",
+        "record_replicate",
+        *(
+            f"record_{clock}_{field}"
+            for clock in study.CLOCKS
+            for field in ("global", "step", "fired")
+        ),
+    ]
+    frame = read_row_columns(ARTIFACTS / "property-replicates.parquet", columns)
+    return frame.drop_duplicates(["record_cell", "record_replicate"]).reset_index(drop=True)
+
+
+def _shares(cell: str, clock: str) -> pd.Series:
+    records = _records()
+    return records.loc[records["record_cell"] == cell, f"record_{clock}_fired"]
+
+
+def _configuration(cell: str, clock: str, instrument: str, share: float) -> FitConfiguration:
+    """The configuration a fit of ``cell`` records for one clock, as the study declares it."""
+    spec = study.CELLS[cell]
+    continuous = study.is_ct(spec.law)
+    return FitConfiguration(
+        method="ContinuousLongitudinalTMLE" if continuous else "LTMLE",
+        estimand_kind=PATH_STEP_KIND if instrument == PATH_STEP_INSTRUMENT else PATH_PIT_KIND,
+        outcome_family="competing_risks" if continuous else "survival",
+        treatment_kind="discrete",
+        learners=("recorded by the study",),
+        cross_fitting=f"folds={study.N_FOLDS}",
+        inference=instrument,
+        known_mechanism=False,
+        n=spec.n,
+        covariates_per_row=(CT_WIDTH if continuous else LD_WIDTH) / spec.n,
+        min_event_count=None,
+        clusters=None,
+        arms=2,
+        nodes=None if continuous else laws.K,
+        causes=2 if continuous else None,
+        coarsened=True,
+        observed_share=share,
+    )
+
+
+def _cells(key: tuple[str, str, str]) -> dict[str, CalibrationCell]:
+    """The row's size and power cells, keyed ``cell/clock_form``, with shares and verdicts."""
+    instrument, clock, _ = key
+    reading = f"{clock}_{_form(instrument)}"
+    cells: dict[str, CalibrationCell] = {}
+    for cell, kind in zip(ROWS[key], ("size", "power"), strict=True):
+        gate = GATES.loc[(GATES["cell"] == cell) & (GATES["reading"] == reading)].iloc[0]
+        assert gate.role == kind
+        shares = _shares(cell, clock)
+        verdict: Literal["size", "power"] = "size" if kind == "size" else "power"
+        cells[f"{cell}/{reading}"] = CalibrationCell(
+            kind=verdict,
+            passed=gate.verdict == "pass",
+            configuration=_configuration(cell, clock, instrument, float(shares.mean())),
+            observed_shares=(float(shares.min()), float(shares.max())),
+        )
+    return cells
+
+
+def test_the_study_registers_the_declared_rows() -> None:
+    assert len(_rows()) == len(ROWS)
+    for key in ROWS:
+        row = _row(key)
+        assert row.rung == "L2" and not row.exact
+        assert "no comparator" in row.theory
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_each_row_names_its_size_and_power_cells(key: tuple[str, str, str]) -> None:
+    assert set(_row(key).study[1:]) == set(_cells(key))
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_each_row_lies_inside_its_passing_cells(key: tuple[str, str, str]) -> None:
+    assert check_scope_containment(_row(key), _cells(key)) == []
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_failed_cells_would_withdraw_the_row(key: tuple[str, str, str]) -> None:
+    row = _row(key)
+    for kind in ("size", "power"):
+        cells = {
+            name: replace(cell, passed=False) if cell.kind == kind else cell
+            for name, cell in _cells(key).items()
+        }
+        assert check_scope_containment(row, cells) == [
+            f"{row.instrument}/{row.rule}: no passing {kind} cell"
+        ]
+
+
+@pytest.mark.parametrize(
+    "axis, widened",
+    [
+        ("n_min", 1000),
+        ("covariates_per_row_max", 0.004),
+        ("cross_fitting", frozenset({"folds=10", "folds=5"})),
+        ("methods", frozenset({"LTMLE", "ContinuousLongitudinalTMLE", "SurvivalCTMLE"})),
+        ("outcome_families", frozenset({"survival", "competing_risks", "competing"})),
+        ("observed_share_range", (0.05, 0.9)),
+        ("observed_share_range", None),
+        ("in_sample_adaptive", True),
+        ("clusters_min", 200),
+    ],
+)
+def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
+    for key in ROWS:
+        row = _row(key)
+        wider = replace(row, scope=replace(row.scope, **{axis: widened}))
+        assert check_scope_containment(wider, _cells(key)), (key, axis)
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_the_share_range_is_the_size_cells_rounded_outward(key: tuple[str, str, str]) -> None:
+    scope = _row(key).scope
+    shares = _shares(ROWS[key][0], key[1])
+    assert scope.observed_share_range is not None
+    low, high = scope.observed_share_range
+    assert shares.min() - EVENT_SHARE_STEP < low <= shares.min()
+    assert shares.max() <= high < shares.max() + EVENT_SHARE_STEP
+
+
+def test_the_continuous_global_rows_start_at_their_power_cells_n() -> None:
+    survival = _row((PATH_PIT_INSTRUMENT, "survival", "ContinuousLongitudinalTMLE"))
+    censoring = _row((PATH_PIT_INSTRUMENT, "censoring", "ContinuousLongitudinalTMLE"))
+    assert survival.scope.n_min == study.CELLS["CF5d"].n == 4000
+    assert censoring.scope.n_min == study.CELLS["CF5c"].n == 8000
+    # The visit clock's global reading has no misfit power cell (M2 is a code mutation).
+    assert not [
+        row for row in _rows() if row.instrument == PATH_PIT_INSTRUMENT and row.rule == "visit"
+    ]
+
+
+def test_the_study_level_gates_pass() -> None:
+    # Gates no row names: the oracles, the mutations, the M4 controls and LC.
+    level = GATES.loc[
+        GATES["cell"].isin(
+            ["LO1", "CO1", "CO2", "LC", "M1", "M2", "M3L", "M3C", *CONTROLS.values()]
+        )
+        & (GATES["role"] != "reading")
+    ]
+    assert len(level) == 4 + 6 + 6 + 2 + 1 + 1 + 2 + 3 + 10
+    assert set(level["verdict"]) == {"pass"}
+    assert set(GATES["verdict"]) <= {"pass", "reading"}
+
+
+# ---- the sentences -------------------------------------------------------------------------------
+
+
+def _rate(cell: str, reading: str) -> float:
+    return float(GATES.set_index(["cell", "reading"])["rate"][cell, reading])
+
+
+def _span(values: list[float]) -> str:
+    low, high = f"{min(values):.3f}", f"{max(values):.3f}"
+    return low if low == high else f"{low} to {high}"
+
+
+def _percent(rate: float) -> str:
+    return f"{100 * rate:.1f}".rstrip("0").rstrip(".") + "%"
+
+
+@pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))
+def test_the_rows_state_the_measured_rates(key: tuple[str, str, str]) -> None:
+    instrument, clock, _ = key
+    size, power = ROWS[key]
+    reading = f"{clock}_{_form(instrument)}"
+    sentence = " ".join(_row(key).sentence.split())
+    continuous = size == "CF1"
+    oracles = ("CO1", "CO2") if continuous else ("LO1",)
+    large = "L1CT" if continuous else "L1LD"
+    assert f"rate of {_rate(size, reading):.3f} on the fitted" in sentence
+    assert f"and {_span([_rate(cell, reading) for cell in oracles])} on the true" in sentence
+    l1 = _rate(large, reading)
+    assert (f"({l1:.3f} at n = 8,000)" if l1 else "at n = 8,000)") in sentence
+    assert f"in {_percent(_rate(power, reading))} of fits" in sentence
+    if power in CONTROLS:
+        control = max(_rate(CONTROLS[power], r) for r in ("m4_baseline_p", "m4_permuted_p"))
+        assert f"in at most {100 * control:.1f}%" in sentence
+    low, high = _row(key).scope.observed_share_range or (0.0, 0.0)
+    assert f"{round(100 * low)}% to {round(100 * high)}%" in sentence
+
+
+# ---- refitted keys -------------------------------------------------------------------------------
+
+
+def _key(cell: str, index: int = 0) -> tuple[Any, pd.Series]:
+    spec = study.CELLS[cell]
+    stream = study.STREAMS[cell]
+    drawn = study.draw(spec.law, spec.n, study.sample_seed(stream, cell, index))
+    seed = study.fit_seed(stream, cell, index)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if study.is_ct(spec.law):
+            estimator = study.ct_estimator(spec, seed)
+            result = estimator.fit(drawn.frame, **laws.CT_COLUMNS)
+        else:
+            result = study.fit_ltmle(spec, drawn, seed)
+    records = _records()
+    recorded = records.loc[
+        (records["record_cell"] == cell) & (records["record_replicate"] == index)
+    ].iloc[0]
+    return result, recorded
+
+
+@pytest.fixture(scope="module")
+def refits() -> dict[str, tuple[Any, pd.Series]]:
+    return {cell: _key(cell) for cell in ("LF1", "LF5", "LF6", "LF7", "CF1")}
+
+
+def _readings(result: Any) -> dict[str, Any]:
+    pit, local = censored_pit(result), local_calibration(result)
+    return {
+        **{f"{clock}_global": reading for clock, reading in pit.items()},
+        **{f"{clock}_step": reading for clock, reading in local.items()},
+    }
+
+
+def _licensed(cell: str) -> set[str]:
+    method = "ContinuousLongitudinalTMLE" if cell == "CF1" else "LTMLE"
+    return {
+        f"{clock}_{_form(instrument)}"
+        for (instrument, clock, row_method), (size, _) in ROWS.items()
+        if row_method == method
+        and size == cell
+        and _row((instrument, clock, row_method)).scope.n_min <= study.CELLS[cell].n
+    }
+
+
+@pytest.mark.parametrize("cell", ["LF1", "LF5", "LF6", "LF7", "CF1"])
+def test_a_refitted_key_reads_its_record(
+    refits: dict[str, tuple[Any, pd.Series]], cell: str
+) -> None:
+    # The public readings of a refitted declared key: the p-values the run recorded, a verdict
+    # with the row's sentence on the compositions the rows cover, and none elsewhere.
+    result, recorded = refits[cell]
+    licensed = _licensed(cell)
+    for name, reading in _readings(result).items():
+        expected = recorded[f"record_{name}"]
+        if np.isnan(expected):
+            assert reading.p_value is None, (cell, name)
+            continue
+        assert reading.p_value == pytest.approx(float(expected), rel=1e-9, abs=1e-12), (cell, name)
+        if name in licensed:
+            assert reading.passed is bool(reading.p_value >= 0.05), (cell, name)
+            assert reading.scope_sentence and "Measured" in reading.scope_sentence
+        else:
+            assert reading.passed is None, (cell, name)
+            assert reading.scope_sentence is None
+            assert reading.reason, (cell, name)
+
+
+@pytest.mark.parametrize("cell", ["LF1", "CF1"])
+def test_the_declared_configuration_is_the_fits(
+    refits: dict[str, tuple[Any, pd.Series]], cell: str
+) -> None:
+    result, recorded = refits[cell]
+    clocks = survival_diagnostics._path_clocks(result)
+    for clock, value in clocks.items():
+        if isinstance(value, str):
+            continue
+        for instrument in (PATH_PIT_INSTRUMENT, PATH_STEP_INSTRUMENT):
+            fit = path_calibration_configuration(
+                result, value, step=instrument == PATH_STEP_INSTRUMENT
+            )
+            share = float(recorded[f"record_{clock}_fired"])
+            assert fit.observed_share == pytest.approx(share, abs=1e-12)
+            declared = _configuration(cell, clock, instrument, share)
+            assert replace(fit, learners=declared.learners) == declared, (cell, clock)
+
+
+def test_the_uncovered_compositions_read_descriptive(
+    refits: dict[str, tuple[Any, pd.Series]],
+) -> None:
+    # Competing risks (LF5), SurvivalCTMLE (LF6) and an end-of-study outcome (LF7): measured
+    # sizes, no power cell, so no row covers them.
+    result, _ = refits["LF5"]
+    clock = survival_diagnostics._path_clocks(result)["survival"]
+    assert path_calibration_configuration(result, clock, step=False).outcome_family == "competing"
+    result, _ = refits["LF6"]
+    clock = survival_diagnostics._path_clocks(result)["survival"]
+    assert path_calibration_configuration(result, clock, step=False).method == "SurvivalCTMLE"
+    result, _ = refits["LF7"]
+    clock = survival_diagnostics._path_clocks(result)["censoring"]
+    assert path_calibration_configuration(result, clock, step=False).method == "LTMLE:iterated_mean"
+    # A clustered or weighted fit, or one whose censoring is declared, stays outside every row.
+    result, _ = refits["LF1"]
+    clock = survival_diagnostics._path_clocks(result)["survival"]
+    fit = path_calibration_configuration(result, clock, step=False)
+    for other in (
+        replace(fit, clusters=200),
+        replace(fit, weighted=True),
+        replace(fit, known_mechanism=True),
+        replace(fit, nodes=7),
+        replace(fit, method="LTMLE:sdr"),
+    ):
+        assert not resolve(PATH_PIT_INSTRUMENT, "survival", other).licensed, other
+
+
+def test_a_treatment_decided_at_every_node_reads_descriptive() -> None:
+    spec = study.CELLS["LF1"]
+    drawn = study.draw(spec.law, 600, 11)
+    frame = drawn.frame.copy()
+    columns = dict(drawn.columns)
+    for k in range(1, laws.K + 1):
+        # A node after the unit left is missing, as its covariate is.
+        frame[f"A{k}"] = frame["A"].where(frame[f"L{k}"].notna()) if k > 1 else frame["A"]
+    columns["treatment"] = [f"A{k}" for k in range(1, laws.K + 1)]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.ltmle(spec, 3).fit(frame, **columns)
+    for reading in _readings(result).values():
+        assert reading.passed is None
+        assert survival_diagnostics.PATH_DECIDED_TEXT in (reading.reason or "")
+
+
+def test_an_explicit_regressor_prints_no_verdict(
+    refits: dict[str, tuple[Any, pd.Series]],
+) -> None:
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    result, _ = refits["LF1"]
+    for reading in local_calibration(result, regressor=HistGradientBoostingRegressor()).values():
+        assert reading.passed is None
+        assert reading.scope_sentence is None
+
+
+# ---- the hand-written numbers of the docs ---------------------------------------------------------
+
+DOCS = Path(__file__).resolve().parents[2] / "docs" / "technical-reference"

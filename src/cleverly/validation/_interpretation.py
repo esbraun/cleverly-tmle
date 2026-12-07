@@ -2008,7 +2008,7 @@ _PATH_READINGS: Final[
         _PATH_LD + "10 bins, events in 41% to 48% of the units. The study measured a "
         "false-alarm rate of 0.018 on the fitted hazards (0.004 at n = 8,000) and 0.054 on the "
         "true hazards, and detected a quadratic term in the event hazard that the fit leaves "
-        "linear in 98% of fits. Power was measured on this law only.",
+        "linear in 98.4% of fits. Power was measured on this law only.",
     ),
     (
         PATH_STEP_INSTRUMENT,
@@ -2045,7 +2045,7 @@ _PATH_READINGS: Final[
         2000,
         _PATH_LD + "the default regressor, censorings in 25% to 32% of the units. The study "
         "measured a false-alarm rate of 0.003 on the fitted retention (0.006 at n = 8,000) and "
-        "0.045 on the true retention, and detected a covariate measured after baseline that "
+        "0.044 on the true retention, and detected a covariate measured after baseline that "
         "the retention omits in 99.2% of fits; given only the baseline history, or with its "
         "rows permuted, the regression rejected those fits in at most 3.3%. Power was measured "
         "on this law only.",
@@ -2159,7 +2159,9 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     replicates=frozenset({None}),
                     nodes=frozenset({None} if continuous else {6}),
                     n_min=n_min,
-                    covariates_per_row_max=0.0015 if continuous else 0.0035,
+                    # The law's columns (W1, W2 and L; W, L1 and L2 to L6) over the
+                    # smallest n of a passing cell of each kind.
+                    covariates_per_row_max=(3 if continuous else 7) / n_min,
                     causes=frozenset({2}) if continuous else None,
                     observed_share_range=shares,
                     weighted=frozenset({False}),
