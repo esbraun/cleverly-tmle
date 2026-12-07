@@ -816,7 +816,9 @@ def path_intervals(
     a stop at a step counts that step's jump). With :math:`\mu = -\log(1 - \lambda)` this is
     Czado, Gneiting and Held's randomized PIT of the time-rescaled clock in expectation, and its
     bins have expected mass equal to their widths given any filtration the hazards condition on
-    (X131 plan, Part C, section 2.1).
+    (X131 plan, Part C, section 2.1). For a fired clock it is the discrete time-rescaling
+    theorem of Haslinger, Pipa and Brown (2010, section 2.4); the stopped clock's interval and
+    the general filtration are this library's own derivation.
 
     Parameters
     ----------

@@ -1607,11 +1607,15 @@ distribution on $[\hat P_i(s), \hat P_i(s - 1)]$ and a unit that stopped without
 $[0, \hat P_i(s)]$ (`cleverly.survival._pit.path_intervals`). Under the true hazards given any
 filtration that holds the clock's own past, each bin's expected mass is its width: the path is a
 unit-rate Poisson clock on the scale $-\log(1 - \lambda)$, and the interval form is Czado, Gneiting
-and Held's randomized PIT (2009, eqs 1 to 5) in expectation. The Wald test of the bin masses uses
-unit sums, or cluster sums with `id=`, and the fit's observation weights. Because the argument
-holds for any such filtration, the global reading cannot see a covariate that the fitted hazard
-omits at every node, and it can reject a hazard that is correct given its own window
-(`markov_order=`), which the reading's text says.
+and Held's randomized PIT (2009, eqs 1 to 5) in expectation. For a clock that fires, this is the
+discrete time-rescaling theorem of Haslinger, Pipa and Brown (2010, section 2.4, eqs 23 to 25),
+whose history is the clock's own past and external covariates. The interval of a stopped clock and
+the general filtration are derived in this library and are not in that paper.
+
+The Wald test of the bin masses uses unit sums, or cluster sums with `id=`, and the fit's
+observation weights. Because the argument holds for any such filtration, the global reading cannot
+see a covariate that the fitted hazard omits at every node, and it can reject a hazard that is
+correct given its own window (`markov_order=`), which the reading's text says.
 
 `local_calibration(result)` on these families is the per-step split test
 (`LocalCalibration.form == "per_step"`). Each at-risk unit-node's residual
