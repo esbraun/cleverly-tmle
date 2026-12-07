@@ -215,6 +215,16 @@ class DirectRiesz:
         A user :class:`~cleverly.bases.Sieve` of kind ``"sieve"`` meets the same theorem
         conditions as the default, but no registered study ran one, so it keys as
         ``"declared_sieve"`` and no row of the default dictionary covers it (X155-F4).
+
+        Parameters
+        ----------
+        kind : str
+            The dictionary's kind as :func:`dictionary_kind` reads it.
+
+        Returns
+        -------
+        str
+            ``"declared_sieve"`` for a declared ``Sieve``, else ``kind``.
         """
         if kind == "sieve" and self.dictionary is not None:
             return "declared_sieve"
