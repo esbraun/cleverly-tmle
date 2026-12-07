@@ -730,3 +730,192 @@ def test_fixed_weights_report_no_estimated_weight_line() -> None:
     )
     assert not surface.weights_estimated
     assert not any("declared estimated" in line for line in surface.population_lines())
+
+
+# --------------------------------------------------------------------------------------
+# The separation programme by constraint generation (X143, audit finding X175-F2)
+
+
+def _dense_classes_separate(design: np.ndarray, target: np.ndarray) -> bool:
+    """The baseline dense Konis programme (cleverly-tmle 4e57880a), the reference."""
+    from scipy.optimize import linprog
+
+    classes, codes = np.unique(target, return_inverse=True)
+    n_classes = classes.size
+    rows = np.column_stack((np.ones(design.shape[0]), design))
+    width = rows.shape[1]
+    blocks = []
+    for other in range(n_classes):
+        keep = codes != other
+        kept = rows[keep]
+        block = np.zeros((kept.shape[0], n_classes, width))
+        block[np.arange(kept.shape[0]), codes[keep]] = kept
+        block[:, other] = -kept
+        blocks.append(block.reshape(kept.shape[0], n_classes * width))
+    margins = np.vstack(blocks)
+    solved = linprog(
+        -margins.sum(axis=0),
+        A_ub=-margins,
+        b_ub=np.zeros(margins.shape[0]),
+        bounds=(-1.0, 1.0),
+        method="highs",
+    )
+    return bool(
+        solved.status == 0 and -solved.fun > surface_module._SEPARATION_TOLERANCE * margins.shape[0]
+    )
+
+
+def _first_pairs(n: int, n_classes: int, p: int) -> np.ndarray:
+    """The pairs the restricted programme starts from, as the implementation picks them."""
+    pairs = n * (n_classes - 1)
+    batch = max(surface_module._SEPARATION_BATCH, 2 * n_classes * (p + 1))
+    return np.unique(np.linspace(0, pairs - 1, min(pairs, batch)).astype(np.intp))
+
+
+def _separation_law(kind: str, n: int = 3000, p: int = 6) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(31)
+    design = rng.normal(size=(n, p))
+    if kind == "overlap":
+        target = (rng.random(n) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
+    elif kind == "separable":
+        target = (design[:, 0] + 0.5 * design[:, 1] > 0.2).astype(float)
+    elif kind == "quasi":
+        design[:, 0] = rng.integers(-1, 2, size=n).astype(float)
+        target = np.where(design[:, 0] == 0.0, rng.random(n) < 0.5, design[:, 0] > 0.0)
+        target = target.astype(float)
+    elif kind == "rare":
+        # Five events in 3,000 rows that no linear rule isolates.
+        target = np.zeros(n)
+        target[rng.choice(n, size=5, replace=False)] = 1.0
+    elif kind == "rare_separable":
+        target = (design[:, 0] > np.sort(design[:, 0])[-6]).astype(float)
+    elif kind == "constant_column":
+        design[:, 1] = 1.0
+        target = (rng.random(n) < 1.0 / (1.0 + np.exp(-design[:, 0]))).astype(float)
+    elif kind == "three_overlap":
+        target = np.digitize(design[:, :2].sum(axis=1) + rng.normal(size=n), [-0.5, 0.5])
+        target = target.astype(float)
+    elif kind == "three_separable":
+        target = np.digitize(design[:, :2].sum(axis=1), [-0.5, 0.5]).astype(float)
+    elif kind == "three_one_class_alone":
+        target = np.where(design[:, 0] > 1.0, 2.0, (rng.random(n) < 0.5).astype(float))
+    else:  # pragma: no cover - a typo in the parametrization
+        raise AssertionError(kind)
+    return design, target
+
+
+@pytest.mark.parametrize(
+    ("kind", "separates"),
+    [
+        ("overlap", False),
+        ("separable", True),
+        ("quasi", True),
+        ("rare", False),
+        ("rare_separable", True),
+        ("constant_column", False),
+        ("three_overlap", False),
+        ("three_separable", True),
+        ("three_one_class_alone", True),
+    ],
+)
+def test_constraint_generation_returns_the_dense_programmes_verdict(
+    kind: str, separates: bool
+) -> None:
+    """Every law has more pairs than the first restricted programme holds, so rounds run."""
+    design, target = _separation_law(kind)
+    n_classes = np.unique(target).size
+    assert design.shape[0] * (n_classes - 1) > _first_pairs(*design.shape[:1], n_classes, 6).size
+    assert _dense_classes_separate(design, target) is separates
+    assert surface_module._classes_separate(design, target) is separates
+
+
+def test_skipping_the_feasibility_check_changes_the_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: a law separable on the first pairs only.
+
+    The rows outside the first restricted programme hold three labels on the wrong side of
+    the rule that separates the rest, so the whole law overlaps and has a finite fit. A
+    check that accepted the first round's solution would call it separated.
+    """
+    n, p = 3000, 2
+    rng = np.random.default_rng(5)
+    design = rng.normal(size=(n, p))
+    target = (design[:, 0] > 0.0).astype(float)
+    outside = np.setdiff1d(np.arange(n), _first_pairs(n, 2, p))
+    flipped = outside[np.argsort(np.abs(design[outside, 0]))[-3:]]
+    target[flipped] = 1.0 - target[flipped]
+    assert not _dense_classes_separate(design, target)
+    assert not surface_module._classes_separate(design, target)
+    monkeypatch.setattr(surface_module, "_MARGIN_FEASIBILITY", np.inf)
+    assert surface_module._classes_separate(design, target)
+
+
+def test_the_separation_programme_holds_a_small_share_of_the_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work guard: at 20,000 overlapping rows the largest programme holds under 10% of pairs.
+
+    The dense programme handed the solver every pair, about 110 KB of solver memory a row.
+    """
+    import scipy.optimize
+
+    shapes: list[tuple[int, int]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        shapes.append(kwargs["A_ub"].shape)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    rng = np.random.default_rng(3)
+    design = rng.normal(size=(20_000, 50))
+    target = (rng.random(20_000) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
+    assert not surface_module._classes_separate(design, target)
+    assert shapes
+    assert max(rows for rows, _ in shapes) < 0.10 * 20_000
+
+
+def test_the_calibration_fits_each_binary_target_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three covariates against a binary treatment and a binary outcome: two tests, two fits."""
+    rng = np.random.default_rng(12)
+    n = 400
+    frame = pd.DataFrame(rng.normal(size=(n, 3)), columns=["W1", "W2", "W3"])
+    frame["A"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W1"]))).astype(int)
+    frame["Y"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W2"] - frame["A"]))).astype(int)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3")),
+    )
+    result = study.identify(ATE()).estimate(
+        method=_IN_SAMPLE,
+        outcome_learner=LogisticRegression(max_iter=1000),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        random_state=5,
+    )
+    calls = {"separate": 0}
+    original = surface_module._classes_separate
+
+    def counted(*args: Any) -> bool:
+        calls["separate"] += 1
+        return original(*args)
+
+    monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    surface = simulated_confounding(
+        result,
+        grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
+        benchmark_covariates=("W1", "W2", "W3"),
+        random_state=4,
+    )
+    assert calls["separate"] == 2
+    assert len(surface.calibrations) == 6
+    design = StandardScaler().fit_transform(result.data.covariates)
+    for row in surface.calibrations:
+        target = result.data.treatment if row.role == "treatment" else result.data.outcome
+        index = result.data.covariate_names.index(row.covariate)
+        assert (row.strength, row.method) == _binary_calibration(
+            design, target, [index], result.data.weights
+        )
+    assert any(row.strength > 0.0 for row in surface.calibrations)

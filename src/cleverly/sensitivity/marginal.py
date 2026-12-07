@@ -105,6 +105,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from sklearn.base import BaseEstimator, RegressorMixin
 
 from .._continuous_survival_family import refuse_continuous_survival
 from .._inference_status import ESTIMAND_FLOOR_STATUSES, status_record, supplies_inference
@@ -630,12 +631,96 @@ def _collaborative_refusal(result: Any) -> Refusal | None:
 QuantileFactory = Callable[[float], Any]
 
 
+class _LinearQuantile(RegressorMixin, BaseEstimator):
+    """Unpenalized linear quantile regression, solved through the dual linear programme.
+
+    The fit is the exact minimizer of the weighted check loss
+    ``sum_i w_i rho_tau(y_i - b_0 - x_i' b)``, the estimator of
+    :class:`sklearn.linear_model.QuantileRegressor` with ``alpha=0``.  That class hands the
+    primal programme to HiGHS: ``m`` equality rows and ``2m + 2(p + 1)`` columns, whose
+    simplex basis is ``m x m``.  This one solves the dual (Koenker 2005, section 6.2):
+    maximize ``y'd`` subject to ``Z'd = 0`` and ``-(1 - tau) w_i <= d_i <= tau w_i``, with
+    ``Z = [1, X]`` over the rows of positive weight: ``p + 1`` equality rows and ``m``
+    bounded columns.  HiGHS's interior point method with crossover ends at an optimal basis,
+    and the coefficients are the dual values of the equality rows, which are the primal
+    vertex solution.  Where the primal optimum is unique, which holds almost surely for a
+    continuous outcome, this is the same fit as the primal solve; where it is not, both are
+    optimal vertices with the same check loss.  If the interior point method does not report
+    success, the dual simplex method solves the same programme.
+
+    Parameters
+    ----------
+    quantile : float
+        The quantile level ``tau`` in ``(0, 1)``.
+    """
+
+    def __init__(self, quantile: float = 0.5) -> None:
+        self.quantile = quantile
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None
+    ) -> _LinearQuantile:  # numpydoc ignore=PR01,RT01
+        """Fit the linear quantile by the dual programme."""
+        from scipy.optimize import linprog
+
+        from .._warnings import warn
+        from ..exceptions import ConvergenceWarning
+
+        x = np.asarray(X, dtype=float)
+        target = np.asarray(y, dtype=float).ravel()
+        weight = (
+            np.ones(target.size)
+            if sample_weight is None
+            else np.asarray(sample_weight, dtype=float).ravel()
+        )
+        carried = weight > 0.0
+        if not np.all(carried):
+            x, target, weight = x[carried], target[carried], weight[carried]
+        tau = float(self.quantile)
+        design = np.column_stack((np.ones(target.size), x))
+        bounds = np.column_stack((-(1.0 - tau) * weight, tau * weight))
+        solved = None
+        for method in ("highs-ipm", "highs-ds"):
+            solved = linprog(
+                -target,
+                A_eq=design.T,
+                b_eq=np.zeros(design.shape[1]),
+                bounds=bounds,
+                method=method,
+            )
+            if solved.status == 0:
+                break
+        assert solved is not None
+        if solved.status != 0:
+            warn(
+                "the dual linear programme of the linear quantile regression did not "
+                f"succeed (status {solved.status}: {solved.message}); the coefficients are "
+                "the solver's last dual values",
+                ConvergenceWarning,
+                stacklevel=2,
+            )
+        marginals = getattr(getattr(solved, "eqlin", None), "marginals", None)
+        if marginals is None:
+            raise ValueError(
+                "the linear quantile regression's dual linear programme returned no "
+                f"solution: {solved.message}"
+            )
+        coefficients = -np.asarray(marginals, dtype=float)
+        self.intercept_ = float(coefficients[0])
+        self.coef_ = coefficients[1:]
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    def predict(self, X: Any) -> FloatArray:  # numpydoc ignore=PR01,RT01
+        """The fitted conditional quantile of each row."""
+        return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
+
+
 def _default_quantile_candidates(tau: float, seed: int) -> dict[str, Any]:
     from sklearn.ensemble import HistGradientBoostingRegressor
-    from sklearn.linear_model import QuantileRegressor
 
     return {
-        "linear quantile": QuantileRegressor(quantile=tau, alpha=0.0, solver="highs"),
+        "linear quantile": _LinearQuantile(quantile=tau),
         "boosted quantile": HistGradientBoostingRegressor(
             loss="quantile",
             quantile=tau,

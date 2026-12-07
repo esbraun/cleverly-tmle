@@ -883,3 +883,106 @@ def test_the_frame_follows_the_backend_of_the_fit() -> None:
     assert isinstance(frame, polars.DataFrame)
     assert frame["gamma"].to_list() == [1.0, 1.5]
     assert isinstance(marginal_sensitivity_bounds(binary_fit(), 1.5).to_frame(), pd.DataFrame)
+
+
+# ---------------------------------------------------------------------------------------
+# The default linear quantile learner solves the dual programme (X143, audit X176-F2)
+
+
+def _quantile_law(n: int, p: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=(n, p))
+    y = x[:, : min(3, p)].sum(axis=1) + rng.standard_t(3, size=n)
+    return x, y
+
+
+def _check_loss(y: np.ndarray, q: np.ndarray, tau: float, w: np.ndarray) -> float:
+    u = y - q
+    return float(np.sum(w * np.maximum(tau * u, (tau - 1.0) * u)))
+
+
+@pytest.mark.parametrize("tau", [0.2, 0.5, 2.0 / 3.0, 0.8])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_dual_quantile_fit_is_the_primal_fit(tau: float, weighted: bool) -> None:
+    """Coefficients equal scikit-learn's primal solve of the same unpenalized programme."""
+    x, y = _quantile_law(600, 8, seed=int(tau * 100) + weighted)
+    weights = None
+    if weighted:
+        weights = np.random.default_rng(4).uniform(0.2, 3.0, size=y.size)
+        weights[:7] = 0.0
+    ours = marginal_module._LinearQuantile(quantile=tau).fit(x, y, sample_weight=weights)
+    primal = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs").fit(
+        x, y, sample_weight=weights
+    )
+    assert ours.intercept_ == pytest.approx(primal.intercept_, abs=1e-8)
+    np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-8, rtol=0.0)
+    np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-8, rtol=0.0)
+    # Nonzero witness: the fit is not the median's or a constant's.
+    assert np.max(np.abs(ours.coef_)) > 0.5
+
+
+def test_degenerate_designs_give_the_primal_predictions_or_loss() -> None:
+    """A constant column and a collinear pair leave the coefficients non-unique; ties in a
+    five-valued outcome leave the optimum non-unique. Predictions or the check loss agree."""
+    x, y = _quantile_law(500, 5, seed=9)
+    x[:, 3] = 1.0
+    x[:, 4] = 2.0 * x[:, 0] - x[:, 1]
+    ours = marginal_module._LinearQuantile(quantile=0.7).fit(x, y)
+    primal = QuantileRegressor(quantile=0.7, alpha=0.0, solver="highs").fit(x, y)
+    np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-7, rtol=0.0)
+    tied = np.round(np.clip(y, -2.0, 2.0))
+    ours = marginal_module._LinearQuantile(quantile=0.6).fit(x[:, :3], tied)
+    primal = QuantileRegressor(quantile=0.6, alpha=0.0, solver="highs").fit(x[:, :3], tied)
+    ones = np.ones(tied.size)
+    assert _check_loss(tied, ours.predict(x[:, :3]), 0.6, ones) == pytest.approx(
+        _check_loss(tied, primal.predict(x[:, :3]), 0.6, ones), rel=1e-9
+    )
+
+
+def test_the_default_quantile_programme_has_one_row_per_coefficient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work guard: the default candidate's programme has ``p + 1`` rows, not one per row.
+
+    The primal programme scikit-learn builds has ``m`` equality rows and a basis of
+    ``m x m``; its time grew as ``m^1.9`` (X176-F2).
+    """
+    import scipy.optimize
+
+    shapes: list[tuple[int, int]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        shapes.append(np.shape(kwargs["A_eq"]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    x, y = _quantile_law(3000, 10, seed=2)
+    learner = marginal_module._default_quantile_candidates(0.6, seed=0)["linear quantile"]
+    learner.fit(x, y)
+    assert shapes == [(11, 3000)]
+
+
+def test_bounds_through_the_dual_fit_equal_bounds_through_the_primal_fit(
+    gaussian: Any,
+) -> None:
+    """End to end: the same bounds and standard errors from either solve of the programme."""
+    dual = marginal_sensitivity_bounds(
+        gaussian, (1.5, 2.0), quantile_learner=lambda tau: marginal_module._LinearQuantile(tau)
+    )
+    primal = marginal_sensitivity_bounds(
+        gaussian,
+        (1.5, 2.0),
+        quantile_learner=lambda tau: QuantileRegressor(quantile=tau, alpha=0.0, solver="highs"),
+    )
+    for ours, theirs in zip(dual.rows, primal.rows, strict=True):
+        for name in (
+            "lower",
+            "upper",
+            "lower_std_error",
+            "upper_std_error",
+            "lower_limit",
+            "upper_limit",
+        ):
+            assert getattr(ours, name) == pytest.approx(getattr(theirs, name), abs=1e-8)
+    assert dual.rows[-1].upper - dual.rows[-1].lower > 0.1
