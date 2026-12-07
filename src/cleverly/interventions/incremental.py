@@ -713,9 +713,9 @@ class IncrementalSupport:
     score_load_omission : str or None
         Machine-readable reason why :attr:`score_load` is unavailable.
     degenerate_share : float
-        Share of rows whose fitted mechanism puts all but
-        1e-6 of its mass on one level. Every tilt leaves such a
-        row's mechanism as it is, so the tilt's estimate there is the natural course.
+        Share of rows whose mechanism puts all but 1e-6 of its probability on one level. A
+        tilt barely moves such a row's mechanism, so its estimate there is close to the
+        natural course.
     """
 
     name: str

@@ -420,7 +420,9 @@ def tilt_support_summary(row: IncrementalSupport, detail: Detail) -> Summary:
         kind="other",
     )
     notes: list[Note] = []
-    if row.degenerate_share > 0:
+    from .incremental import DEGENERATE_WARN_SHARE
+
+    if row.degenerate_share > DEGENERATE_WARN_SHARE:
         notes.append(
             note(
                 "degenerate_mechanism",

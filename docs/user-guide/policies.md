@@ -255,9 +255,10 @@ A fit with three or more levels carries the label of the registered study
 when it matches that study's rows. Any other such fit is labelled `experimental`.
 
 An incremental fit uses the fitted treatment probabilities as they are, without truncation, so it
-never warns about truncation bounds. It warns instead when the fitted treatment model puts all its
-probability on one level for more than 5% of rows. At such a row every tilt leaves the
-probabilities unchanged, so the estimate there is the outcome with no intervention. That is right
+never warns that treatment probabilities were truncated. It warns instead when the fitted
+treatment model puts nearly all its probability on one level for more than 5% of rows. At such a
+row a tilt barely changes the probabilities, so the estimate there is close to the outcome with no
+intervention. That is right
 when the covariates truly decide treatment, and an artefact when the treatment model is overfit.
 `result.diagnostics.support()` reports the share of those rows for each tilt as `degenerate_share`.
 

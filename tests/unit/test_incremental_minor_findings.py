@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 
 import numpy as np
@@ -55,9 +56,10 @@ def _incremental_fit(frame: pd.DataFrame) -> tuple[object, list[str]]:
     return result, _positivity_messages(record)
 
 
-def test_f4_a_string_coded_treatment_is_refused_by_its_levels() -> None:
+@pytest.mark.parametrize("labels", [("no", "yes"), ("0", "1")])
+def test_f4_a_string_coded_treatment_is_refused_by_its_levels(labels: tuple[str, str]) -> None:
     frame = _frame()
-    frame["A"] = np.where(frame["A"] == 1, "yes", "no")
+    frame["A"] = np.where(frame["A"] == 1, labels[1], labels[0])
     with pytest.raises(DataError, match=r"coded 0 and 1, but A has levels"):
         TMLE(policies=[RiskRatioTilt(0.5)], **LEARNERS).fit(
             frame, outcome="Y", treatment="A", covariates=["W1", "W2"]
@@ -105,16 +107,18 @@ def test_f9_a_separated_mechanism_warns_and_the_support_report_says_so() -> None
     frame = _frame(seed=2)
     frame["A"] = (frame["W1"] > 0).astype(int)
     result, messages = _incremental_fit(frame)
-    assert any("puts all its mass on one level" in message for message in messages)
+    assert any("of its probability on one level" in message for message in messages)
     assert not any("truncation bounds" in message for message in messages)
     row = result.diagnostics.support()["odds x2"]  # type: ignore[attr-defined]
     assert row.degenerate_share > 0.9
     assert "degenerate_mechanism" in row.summary().note_codes
+    below = dataclasses.replace(row, degenerate_share=0.01)
+    assert "degenerate_mechanism" not in below.summary().note_codes
 
 
 def test_f9_an_overlapping_mechanism_is_not_degenerate() -> None:
     result, messages = _incremental_fit(_frame(seed=3))
-    assert not any("puts all its mass" in message for message in messages)
+    assert not any("of its probability on one level" in message for message in messages)
     row = result.diagnostics.support()["odds x2"]  # type: ignore[attr-defined]
     assert row.degenerate_share == 0.0
     assert "degenerate_mechanism" not in row.summary().note_codes
@@ -123,4 +127,30 @@ def test_f9_an_overlapping_mechanism_is_not_degenerate() -> None:
 def test_f9_the_share_counts_rows_with_one_level_at_one() -> None:
     g = np.array([[1.0, 0.0], [1e-9, 1 - 1e-9], [0.4, 0.6], [0.3, 0.7]])
     assert _degenerate_share(g) == 0.5
+    # Three levels: a zero level alone is not degenerate; all mass on one level is.
+    three = np.array([[0.5, 0.5, 0.0], [0.0, 1.0, 0.0], [0.2, 0.3, 0.5], [1e-8, 1e-8, 1 - 2e-8]])
+    assert _degenerate_share(three) == 0.5
     assert _degenerate_share(np.empty((0, 2))) == 0.0
+
+
+def test_f9_a_declared_mechanism_is_not_called_overfit() -> None:
+    """A declared known mechanism at 0 or 1 is not a fitted artefact: no overfit warning."""
+    frame = _frame(seed=4)
+    frame["A"] = (frame["W1"] > 0).astype(int)
+    treated = frame["A"].to_numpy() == 1
+    g1 = np.where(treated, 1 - 1e-7, 1e-7)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        TMLE(
+            incremental=[Incremental(1.0), Incremental(2.0)],
+            outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_probabilities={0: 1 - g1, 1: g1},
+        )
+    assert not any("estimated treatment mechanism" in m for m in _positivity_messages(record))

@@ -267,7 +267,9 @@ class DGP:
         g = np.clip(np.asarray(self.propensity(latent), dtype=float), 0.0, 1.0)
         q1 = np.asarray(self.outcome_mean(latent, 1.0, None), dtype=float)
         q0 = np.asarray(self.outcome_mean(latent, 0.0, None), dtype=float)
-        names = ["natural course" if delta == 1.0 else f"odds x{delta:g}" for delta in deltas]
+        from ..interventions.incremental import Incremental
+
+        names = [Incremental(delta).name for delta in deltas]
         means = {
             name: float(np.mean((delta * g * q1 + (1.0 - g) * q0) / (delta * g + 1.0 - g)))
             for name, delta in zip(names, deltas, strict=True)
