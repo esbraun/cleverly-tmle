@@ -323,7 +323,15 @@ class _RLoss:
             starts = _lars_starts(gram, linear, values) if self.usable.size else None
             for index, lam in enumerate(values):
                 if self.usable.size and lam > 0.0:
-                    start = standardized if starts is None else starts[index]
+                    start = standardized
+                    if starts is not None:
+                        # Rounding or a tie can leave a LARS point far from the solution;
+                        # the previous penalty's solution is then the better start.
+                        candidate = starts[index]
+                        if _optimality(gram, linear, float(lam), candidate) <= _optimality(
+                            gram, linear, float(lam), standardized
+                        ):
+                            start = candidate
                     standardized = _lasso(gram, linear, float(lam), start)
                 elif self.usable.size:
                     standardized = np.linalg.lstsq(self.z, self.y, rcond=None)[0]
@@ -499,26 +507,27 @@ def _feature_sign(
         crossing[moving] = -current[moving] / direction[moving]
         steps = np.unique(np.append(crossing[(crossing > 0.0) & (crossing < 1.0)], 1.0))
         # The objective at each point of the segment, in closed form: with g = G c - b at c,
-        # the quadratic part moves by g's + s'G s / 2 for a move s on the active columns, so
-        # each point costs a product with G's active block, not with all of G (audit finding
-        # X154-F2).
+        # the quadratic part at c + t d is its value at c plus t g'd + t^2 d'G d / 2, so one
+        # product with G's active block serves every crossing (audit finding X154-F2). A
+        # coefficient that crosses zero at the step is set to exactly zero, as before.
         linear_active = linear[active]
         base = float(0.5 * current @ (gradient[active] + linear_active) - linear_active @ current)
+        slope = float(gradient[active] @ direction)
+        curvature = float(direction @ (sub @ direction))
+        points = current[None, :] + steps[:, None] * direction[None, :]
+        points[crossing[None, :] == steps[:, None]] = 0.0
+        values = (
+            base
+            + steps * slope
+            + 0.5 * steps**2 * curvature
+            + penalty * np.sum(np.abs(points), axis=1)
+        )
         best, best_value = c, base + penalty * float(np.sum(np.abs(current)))
-        for step in steps:
-            point = current + step * direction
-            point[crossing == step] = 0.0
-            shift = point - current
-            value = (
-                base
-                + float(gradient[active] @ shift)
-                + 0.5 * float(shift @ (sub @ shift))
-                + penalty * float(np.sum(np.abs(point)))
-            )
-            if value < best_value:
-                trial = np.zeros_like(c)
-                trial[active] = point
-                best, best_value = trial, value
+        lowest = int(np.argmin(values))
+        if values[lowest] < best_value:
+            best = np.zeros_like(c)
+            best[active] = points[lowest]
+            best_value = float(values[lowest])
         if best is c and entering < 0:
             if steps[0] >= 1.0:
                 return c
