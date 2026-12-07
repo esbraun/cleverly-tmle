@@ -2253,6 +2253,11 @@ STAGE_READING: Final = (
     "Overlap is thinnest for {node}: {effective} effective rows of {rows} followed."
 )
 STAGE_READING_NONE: Final = "This fit reports no time point with weights."
+#: Added to the reading when the units at risk at a node mostly cannot follow the plan there.
+STAGE_AT_RISK: Final = (
+    "For {node}, {share} of the units still following the plan have almost no chance of doing "
+    "what it asks there."
+)
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (
     "{node}: {outside} of the regression targets fall outside [{zero}, {one}] (from {low} to "
