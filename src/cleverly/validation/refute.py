@@ -101,6 +101,8 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
+from .._warnings import FitWarning, muted, recording
+from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
@@ -738,6 +740,9 @@ class RefutationResult:
     sample : RefutationSample or None
         How a call given ``sample_limit=`` drew the units it refuted. ``None`` on a call on
         the full data.
+    refit_warnings : tuple of FitWarning
+        The package warnings the refits raised, one record per distinct message with its
+        count. :func:`refute` shows one warning per category in their place.
     """
 
     tests: tuple[RefutationTest, ...]
@@ -752,6 +757,7 @@ class RefutationResult:
     random_state: int | None = None
     #: How a sampled call drew its units (X106 part H); ``None`` on a call on the full data.
     sample: RefutationSample | None = None
+    refit_warnings: tuple[FitWarning, ...] = ()
 
     @property
     def passed(self) -> bool | None:
@@ -959,6 +965,58 @@ def _design_permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarra
     return permuted
 
 
+def _validated_random_state(random_state: Any) -> None:
+    """Refuse a ``random_state`` that is not ``None`` or a non-negative integer.
+
+    Parameters
+    ----------
+    random_state : Any
+        The root seed a caller passed to :func:`refute` or ``planned_refits``.
+
+    Raises
+    ------
+    ValueError
+        If ``random_state`` is a bool, a generator, a negative integer or any other value.
+    """
+    if random_state is None:
+        return
+    if (
+        isinstance(random_state, bool)
+        or not isinstance(random_state, (int, np.integer))
+        or random_state < 0
+    ):
+        raise ValueError(
+            f"random_state must be None or a non-negative integer, got {random_state!r}"
+        )
+
+
+def _family_refute_refusal(result: Any) -> Refusal | None:
+    """The refusal of the result family's ``refute`` capability row, when the family has none.
+
+    :func:`refute` and the ``refute`` method of
+    :class:`~cleverly.assessment.DiagnosticsFacade` read the same row, so a family with no
+    refutation (a mediation fit, a dose-response curve) is refused with one sentence on
+    either path.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+
+    Returns
+    -------
+    Refusal or None
+        The row's refusal, or ``None`` when the family's row is available.
+    """
+    from ..assessment import ASSESSMENT_CAPABILITIES
+
+    family = getattr(result, "assessment_family", None)
+    for row in ASSESSMENT_CAPABILITIES:
+        if row.operation == "refute" and row.result_family == family and not row.available:
+            return row.refusal
+    return None
+
+
 def _validated_tests(
     tests: Sequence[str],
     n_replicates: int | None,
@@ -1009,11 +1067,15 @@ def _validated_tests(
     Raises
     ------
     ValueError
-        If no test is named, a test name is unknown, ``n_replicates`` is not a positive integer, the
-        placebo mode or the control kind is unknown, the floor is outside ``(0, 1)``, the
-        node is not a positive integer, a control test has no control, or a sampling keyword
-        is malformed.
+        If ``tests`` is one string, no test is named, a test name is unknown or repeated,
+        ``n_replicates`` is not a positive integer, the placebo mode or the control kind is
+        unknown, the floor is outside ``(0, 1)``, the node is not a positive integer, a
+        control test has no control, or a sampling keyword is malformed.
     """
+    if isinstance(tests, str):
+        raise ValueError(
+            f"tests takes a sequence of test names, not one string; pass tests=({tests!r},)"
+        )
     requested = tuple(tests)
     if not requested:
         raise ValueError(f"name at least one refutation test; choose from {list(_KNOWN_TESTS)}")
@@ -1022,6 +1084,9 @@ def _validated_tests(
         raise ValueError(
             f"unknown refutation test {unknown[0]!r}; choose from {list(_KNOWN_TESTS)}"
         )
+    repeated = [name for index, name in enumerate(requested) if name in requested[:index]]
+    if repeated:
+        raise ValueError(f"refutation test {repeated[0]!r} is named twice; name each test once")
     if n_replicates is not None and (
         isinstance(n_replicates, bool)
         or not isinstance(n_replicates, (int, np.integer))
@@ -1220,7 +1285,7 @@ def _refuse_learner_tools(result: TMLEResult, request: _RefuteRequest) -> Refusa
 
 def _refuse_missing_estimator(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
     """Refuse a result that no longer holds the estimator every test refits."""
-    if result.estimator is not None:
+    if getattr(result, "estimator", None) is not None:
         return None
     return _invalid("refute needs the fitted estimator that produced the result")
 
@@ -2333,6 +2398,9 @@ BoundedAdjustmentOutcome, LogisticHazardOutcome, MultinomialHazardOutcome or Non
     """
     if is_augmented_trial(result):
         return augmented_trial_refusal("refute", "refutation")
+    family_refusal = _family_refute_refusal(result)
+    if family_refusal is not None:
+        return family_refusal
     try:
         requested = _validated_tests(
             tests,
@@ -5987,6 +6055,9 @@ def _refute_preflight(
     """
     refuse_augmented_trial(result, "refute", "refutation")
     refuse_continuous_longitudinal(result, "refute")
+    family_refusal = _family_refute_refusal(result)
+    if family_refusal is not None:
+        raise CapabilityError.from_refusal(family_refusal)
     # The malformed arguments first, and the refusals of a well-formed request after them.
     # Every refusal is decided before any refit, so a mixed call does not pay for placebo
     # fits and only then discover that its outcome process has no effect derivation. The
@@ -6420,9 +6491,10 @@ def refute(
     Raises
     ------
     ValueError
-        If no test is named, a test name is unknown, ``n_replicates`` is not a positive
-        integer, or the negative-control test has no outcome. These checks precede every
-        refusal and refit.
+        If ``tests`` is one string, no test is named, a test name is unknown or repeated,
+        ``n_replicates`` is not a positive integer, ``random_state`` is not ``None`` or a
+        non-negative integer, or the negative-control test has no outcome. These checks
+        precede every refusal and refit.
     TypeError
         If ``checkpoint`` is not a :class:`RefutationCheckpoint` or ``progress`` is not
         callable. This check precedes the others.
@@ -6432,6 +6504,7 @@ def refute(
         event in the sample, say) comes after the one refit of the sampled baseline.
     """
     _validated_checkpoint(checkpoint, progress)
+    _validated_random_state(random_state)
     request = _refute_preflight(
         result,
         estimand=estimand,
@@ -6473,34 +6546,64 @@ def refute(
     # alone would leave the report unrepeatable.
     seed = resolve_assessment_seed(result, random_state)
     drawn = random_state is None and getattr(result.estimator, "random_state", None) is None
-    if sample_limit is not None:
-        return _sampled_refute(
-            result,
-            request,
-            seed=seed,
-            checkpoint=checkpoint,
-            progress=progress,
-            drawn=drawn,
-            subset_fraction=subset_fraction,
-            seed_spread=seed_spread,
+    # Each refit raises the fit's warnings again, with a message that differs by draw, so
+    # Python's once-per-location filter shows every one. They are recorded and shown once
+    # per category after the run.
+    with recording() as caught, muted():
+        if sample_limit is not None:
+            report = _sampled_refute(
+                result,
+                request,
+                seed=seed,
+                checkpoint=checkpoint,
+                progress=progress,
+                drawn=drawn,
+                subset_fraction=subset_fraction,
+                seed_spread=seed_spread,
+            )
+        else:
+            session = checkpoint_session(
+                result,
+                estimand=estimand,
+                seed=seed,
+                tests=request.tests,
+                checkpoint=checkpoint,
+                progress=progress,
+                drawn=drawn,
+            )
+            report = _refute_fit(
+                result,
+                request,
+                seed=seed,
+                session=session,
+                subset_fraction=subset_fraction,
+                seed_spread=seed_spread,
+            )
+    records = tuple(caught)
+    _show_refit_warnings(records)
+    return replace(report, refit_warnings=records)
+
+
+def _show_refit_warnings(records: Sequence[FitWarning]) -> None:
+    """Show one warning per category for the warnings the refits raised.
+
+    Parameters
+    ----------
+    records : sequence of FitWarning
+        The refits' records, one per distinct message.
+    """
+    by_category: dict[str, list[FitWarning]] = {}
+    for record in records:
+        by_category.setdefault(record.category, []).append(record)
+    for category, held in by_category.items():
+        total = sum(record.count for record in held)
+        kind = held[0].kind or UserWarning
+        _package_warn(
+            f"the refits raised {category} {total} time(s), the first: {held[0].message} "
+            "Every record is in the report's refit_warnings.",
+            kind,
+            stacklevel=3,
         )
-    session = checkpoint_session(
-        result,
-        estimand=estimand,
-        seed=seed,
-        tests=request.tests,
-        checkpoint=checkpoint,
-        progress=progress,
-        drawn=drawn,
-    )
-    return _refute_fit(
-        result,
-        request,
-        seed=seed,
-        session=session,
-        subset_fraction=subset_fraction,
-        seed_spread=seed_spread,
-    )
 
 
 def _sampled_data(result: Any, rows: np.ndarray) -> Any:

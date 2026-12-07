@@ -489,6 +489,12 @@ def check_outcome(
     """Validate the outcome, allowing missing values only where unobserved."""
     arr = np.asarray(y, dtype=float).reshape(-1)
     missing = ~np.isfinite(arr)
+    infinite = np.isinf(arr) if observed is None else np.isinf(arr) & observed
+    if infinite.any():
+        raise DataError(
+            f"{name} has {int(infinite.sum())} infinite value(s); an outcome must be finite, "
+            "and NaN, not inf, marks a missing outcome"
+        )
     if observed is None:
         if missing.any():
             raise DataError(

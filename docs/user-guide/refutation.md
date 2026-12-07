@@ -359,6 +359,11 @@ against `True` and `False`. Without `random_state`, the call uses the fit's seed
 an unseeded fit, and records it in the report under `random_state`; passing that value back repeats
 the report.
 
+Each refit can repeat a warning of the original fit, such as a positivity warning when a placebo
+draw pushes treatment probabilities to their bounds. The call shows one warning for each kind
+instead, with its count and first message, and keeps every message with its count in
+`report.refit_warnings`.
+
 `seed_spread=True` adds as many `random_common_cause` refits at fresh seeds without the noise
 column. On a cross-fitted fit, which splits the rows into folds and predicts each row from models
 trained without its fold, those refits show how far a new random split alone moves the estimate.
@@ -495,7 +500,9 @@ change acts on the original variable and rebuilds all of its indicator columns, 
 `categorical_change_probability` on the declaration sets how often it happens. The test stays out of
 the defaults (`DEFAULT_TESTS`) because every draw resamples, perturbs, and refits. Plain bootstrap
 inference does not add measurement error. `measurement_error_rule=EmpiricalInclusionRule()` adds a
-tail probability to the report, and it needs at least 40 draws.
+tail probability to the statistics table of `summary()`: where the effect you declared falls among
+the perturbed refits. The rule needs at least 40 draws (`n_replicates=40`), and the whole test is
+refused with fewer.
 
 ### Save the draws as they finish
 
@@ -577,7 +584,8 @@ which fits get a pass or fail.
 
 `refute` does not run on a [mediation fit](mediation.md) yet. The placebo, common-cause and subset
 checks are written for a contrast of a set treatment, and a mediation result keeps no estimator to
-refit. Its row in `result.assess()` reads `unavailable` with that reason, and roadmap item
+refit. `cleverly.validation.refute` and `result.diagnostics.refute` both refuse it with that
+reason, its row in `result.assess()` reads `unavailable`, and roadmap item
 [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L tracks it.
 
 ### Refutation of a fit over time

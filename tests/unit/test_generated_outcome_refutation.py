@@ -143,8 +143,10 @@ class TestOutcomeReplacement:
         data = _eligible_result().data
         with pytest.raises(DataError, match="length"):
             data.with_outcome(np.zeros(data.n - 1))
-        with pytest.raises(DataError, match="flagged as observed"):
+        with pytest.raises(DataError, match="every outcome of the fit is observed"):
             data.with_outcome(np.full(data.n, np.nan))
+        with pytest.raises(DataError, match="infinite value"):
+            data.with_outcome(np.full(data.n, np.inf))
         with pytest.raises(DataError, match="requires 0/1"):
             data.with_outcome(np.arange(data.n), family="binomial")
         with pytest.raises(DataError, match="family"):

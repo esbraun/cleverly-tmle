@@ -474,6 +474,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
     )
 
     module._validated_checkpoint(a["checkpoint"], a["progress"])
+    module._validated_random_state(a["random_state"])
     request = module._refute_preflight(
         result,
         estimand=a["estimand"],
