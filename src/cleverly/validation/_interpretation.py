@@ -491,9 +491,20 @@ def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
     """
     from ..targets.base import parameter_stem
 
+    return replace(
+        _longitudinal_axes(result),
+        estimand_kind=parameter_stem(estimand),
+        inference=str(result[estimand].inference),
+    )
+
+
+def _longitudinal_axes(result: Any) -> FitConfiguration:
+    """The scope axes of a longitudinal fit that do not depend on an estimand.
+
+    The estimand kind and the inference tag are left empty for the caller to set.
+    """
     data = result.data
     estimator = result.estimator
-    estimate = result[estimand]
     n = int(data.n)
     used = _longitudinal_learners(estimator, data)
     learners = tuple(learner_fingerprint(learner, n) for learner in used)
@@ -509,14 +520,14 @@ def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
     arms = max((len(levels) for levels in data.treatment_levels), default=1)
     return FitConfiguration(
         method=type(estimator).__name__,
-        estimand_kind=parameter_stem(estimand),
+        estimand_kind="",
         outcome_family=kind if kind != "end_of_study" else str(data.family),
         treatment_kind=treatment_kind,
         learners=learners,
         in_sample_adaptive=folds <= 1 and not all(donsker(item) for item in used),
         coarsened=bool(data.has_censoring),
         cross_fitting=f"folds={folds}" if folds > 1 else "off",
-        inference=str(estimate.inference),
+        inference="",
         known_mechanism=any(
             divided_treatment_at(data, time) is not None
             for time in range(1, data.n_times + 1)
@@ -646,8 +657,31 @@ CENSORED_PIT_LOCAL_INSTRUMENT: Final[str] = "censored_pit_local"
 #: The estimand kind a local calibration reading records.
 CENSORED_PIT_LOCAL_KIND: Final[str] = "continuous:censored_pit_local"
 #: The kinds whose rows read the observed-share axis in place of the event share.
+#: The instrument of the global path reading of a longitudinal or continuous-time longitudinal
+#: fit's hazards (X131 Part C): :func:`cleverly.survival.diagnostics.censored_pit` on those
+#: families, with one rule per clock (``"survival"``, ``"censoring"``, ``"visit"``). Its rows come
+#: from the registered study ``longitudinal-calibration``.
+PATH_PIT_INSTRUMENT: Final[str] = "path_pit"
+#: The estimand kind a global path reading records.
+PATH_PIT_KIND: Final[str] = "longitudinal:path_pit"
+#: The instrument of the per-step path reading (:func:`~cleverly.survival.diagnostics.
+#: local_calibration` on the same families), with the same rules.
+PATH_STEP_INSTRUMENT: Final[str] = "path_step"
+#: The estimand kind a per-step path reading records.
+PATH_STEP_KIND: Final[str] = "longitudinal:path_step"
+#: The kinds whose rows read the observed-share axis in place of the event share.
 _CENSORED_PIT_KINDS: Final[frozenset[frozenset[str]]] = frozenset(
-    {frozenset({CENSORED_PIT_KIND}), frozenset({CENSORED_PIT_LOCAL_KIND})}
+    {
+        frozenset({CENSORED_PIT_KIND}),
+        frozenset({CENSORED_PIT_LOCAL_KIND}),
+        frozenset({PATH_PIT_KIND}),
+        frozenset({PATH_STEP_KIND}),
+    }
+)
+#: The kinds of the path readings, whose rows must restrict the observed share whatever their
+#: method (X131 Part C registration review, m3).
+_PATH_KINDS: Final[frozenset[frozenset[str]]] = frozenset(
+    {frozenset({PATH_PIT_KIND}), frozenset({PATH_STEP_KIND})}
 )
 
 
@@ -713,6 +747,114 @@ def censored_pit_configuration(result: Any, curve: str, *, local: bool = False) 
         variance=None,
         coarsened=False,
         observed_share=float(np.mean(occurred & observed_time)),
+    )
+
+
+def path_method(result: Any) -> str:
+    """Name a longitudinal fit's method on the path readings' method axis.
+
+    A ``LTMLE`` with ``survival_model="hazard"`` and TMLE targeting is ``"LTMLE"``. Any other
+    form of the class carries its form after a colon (``"LTMLE:iterated_mean"``,
+    ``"LTMLE:sdr"``), so that a row of one form never covers another.
+
+    Parameters
+    ----------
+    result : LongitudinalResult
+        The fit.
+
+    Returns
+    -------
+    str
+        The method's name on the axis.
+    """
+    estimator = result.estimator
+    name = type(estimator).__name__
+    method = str(getattr(result, "fitted_method", "tmle"))
+    if method != "tmle":
+        return f"{name}:{method}"
+    if name == "LTMLE" and getattr(estimator, "survival_model", None) != "hazard":
+        return f"{name}:{getattr(estimator, 'survival_model', None)}"
+    return name
+
+
+def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> FitConfiguration:
+    """Read the scope axes of a longitudinal or continuous-time longitudinal fit for one clock.
+
+    The reading has no estimand, so the configuration is the fit's own, with the estimand kind
+    :data:`PATH_PIT_KIND` or :data:`PATH_STEP_KIND` and the instrument as the inference tag. Its
+    burden axis is :attr:`FitConfiguration.observed_share`, the share of the clock's paths
+    that fire: units, or on the visit clock the gaps between visits. A fit whose censoring
+    nodes are declared or constant records ``known_mechanism=True``, so no row covers it.
+
+    Parameters
+    ----------
+    result : LongitudinalResult or ContinuousLongitudinalResult
+        The fit, with its stored estimator and data.
+    clock : Clock
+        The clock's arrays (:class:`cleverly.survival._path_calibration.Clock`).
+    step : bool
+        Whether the reading is the per-step one.
+
+    Returns
+    -------
+    FitConfiguration
+        The scope axes as the fit records them.
+    """
+    from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
+
+    kind = PATH_STEP_KIND if step else PATH_PIT_KIND
+    instrument = PATH_STEP_INSTRUMENT if step else PATH_PIT_INSTRUMENT
+    share = float(np.mean(np.asarray(clock.fired, dtype=bool)))
+    if getattr(result, "assessment_family", None) == CONTINUOUS_LONGITUDINAL_FAMILY:
+        estimator = result.estimator
+        data = result.data
+        n = int(data.n)
+        codes = np.unique(np.asarray(data.event, dtype=int))
+        causes = len(data.causes) if data.causes else int(np.sum(codes != 0))
+        weight = getattr(data, "_weight", None)
+        libraries = (
+            ("hazard", estimator.hazard_library),
+            ("censoring", estimator.censoring_library),
+            ("visit", estimator.visit_library),
+        )
+        return FitConfiguration(
+            method=type(estimator).__name__,
+            estimand_kind=kind,
+            outcome_family="competing_risks" if causes > 1 else "survival",
+            treatment_kind="discrete",
+            learners=tuple(
+                f"{label}=[" + ", ".join(repr(member) for member in library) + "]"
+                for label, library in libraries
+            ),
+            cross_fitting=f"folds={estimator.n_folds}" if estimator.cross_fit else "off",
+            inference=instrument,
+            known_mechanism=False,
+            n=n,
+            covariates_per_row=float(data.baseline.shape[1] + data.covariates.shape[1]) / max(1, n),
+            min_event_count=None,
+            clusters=None,
+            arms=2,
+            nodes=None,
+            causes=causes,
+            weighted=weight is not None and not bool(np.all(np.asarray(weight) == 1.0)),
+            coarsened=True,
+            observed_share=share,
+        )
+    mechanism = getattr(result, "mechanism", None)
+    declared = bool(getattr(mechanism, "known_censoring_nodes", ()) or ()) or bool(
+        getattr(mechanism, "no_censoring_nodes", ()) or ()
+    )
+    axes = _longitudinal_axes(result)
+    weights = np.asarray(result.data.weights, dtype=float)
+    return replace(
+        axes,
+        method=path_method(result),
+        estimand_kind=kind,
+        inference=instrument,
+        known_mechanism=axes.known_mechanism or declared,
+        min_event_count=None,
+        weighted=not bool(np.all(weights == 1.0)),
+        observed_share=share,
     )
 
 
@@ -1817,6 +1959,218 @@ def _censored_pit_local_rows() -> tuple[VerdictEvidence, ...]:
     return tuple(rows)
 
 
+#: The registered study of the path readings of the longitudinal families (X131 Part C).
+_PATH_STUDY = "longitudinal-calibration"
+
+#: Its declared gates (X131 plan-C rev 4, sections 2 and 6), shared by every rule.
+_PATH_THEORY = (
+    "X131 plan-C rev 4, sections 2 and 6. Each clock's path censored PIT interval is exact for "
+    "any law, and the per-step residuals have mean zero given the observed history under a "
+    "calibrated hazard; the unit-sum Wald reference and the held-out studentized mean of the "
+    "split regression (Kim and Ramdas 2024, Lemma 2.1) are asymptotic, so their size is "
+    "measured, not proved. Size: 3,000 fits per law, the 95% Wilson upper limit of the "
+    "rejection rate at most 0.075, on fitted hazards and, as study-level gates, on the true "
+    "hazards (6,000 draws each). Power: 1,000 fits per law, the Wilson lower limit at least "
+    "0.75. Mutations (a regime's hazards read as the observed ones, visit gaps not reset, the "
+    "split regression tested on its own half) reject on at least 99.9% of 3,000 draws, and "
+    "controls that restrict the regression to baseline history or permute its rows reject at "
+    "most 0.046, under their 0.20 ceiling. Python property evidence only: no maintained package "
+    "computes these readings, so the study has no comparator."
+)
+
+_PATH_LD = (
+    "Measured at n = 2,000 on registered law LD (six nodes, a binary treatment decided at "
+    "baseline and held, a covariate measured at every node that drives the event and the "
+    "censoring): ten-fold cross-fitted LTMLE with a hazard model and main-terms logistic "
+    "hazards and retention, "
+)
+_PATH_CT = (
+    "Measured on the registered continuous-time law with two causes and its visits stopped "
+    "after three: ten-fold cross-fitted ContinuousLongitudinalTMLE with main-terms Cox "
+    "intensities, "
+)
+
+#: Each row: its instrument, its rule, its method, its size and power cells, the range of the
+#: size cells' observed shares (each fit's share of the clock's paths that fire, rounded outward
+#: to :data:`EVENT_SHARE_STEP`), its smallest ``n`` and its sentence. The cells and ranges are
+#: those of the committed run (``tests/canonical/longitudinal_calibration``);
+#: ``tests/unit/test_longitudinal_calibration_registry.py`` recomputes them.
+_PATH_READINGS: Final[
+    tuple[tuple[str, str, str, tuple[str, ...], tuple[float, float], int, str], ...]
+] = (
+    (
+        PATH_PIT_INSTRUMENT,
+        "survival",
+        "LTMLE",
+        ("LF1", "LF4h"),
+        (0.4075, 0.48),
+        2000,
+        _PATH_LD + "10 bins, events in 41% to 48% of the units. The study measured a "
+        "false-alarm rate of 0.018 on the fitted hazards (0.004 at n = 8,000) and 0.054 on the "
+        "true hazards, and detected a quadratic term in the event hazard that the fit leaves "
+        "linear in 98% of fits. Power was measured on this law only.",
+    ),
+    (
+        PATH_STEP_INSTRUMENT,
+        "survival",
+        "LTMLE",
+        ("LF1", "LF2"),
+        (0.4075, 0.48),
+        2000,
+        _PATH_LD + "the default regressor, events in 41% to 48% of the units. The study "
+        "measured a false-alarm rate of 0.001 on the fitted hazards (0 at n = 8,000) and 0.048 "
+        "on the true hazards, and detected a covariate measured after baseline that the event "
+        "hazard omits in 96.5% of fits; given only the baseline history, or with its rows "
+        "permuted, the regression rejected those fits in at most 4.4%. Power was measured on "
+        "this law only.",
+    ),
+    (
+        PATH_PIT_INSTRUMENT,
+        "censoring",
+        "LTMLE",
+        ("LF1", "LF4c"),
+        (0.2505, 0.3245),
+        2000,
+        _PATH_LD + "10 bins, censorings in 25% to 32% of the units. The study measured a "
+        "false-alarm rate of 0.015 on the fitted retention (0.006 at n = 8,000) and 0.056 on "
+        "the true retention, and detected a quadratic term in the retention that the fit "
+        "leaves linear in 87.5% of fits. Power was measured on this law only.",
+    ),
+    (
+        PATH_STEP_INSTRUMENT,
+        "censoring",
+        "LTMLE",
+        ("LF1", "LF3"),
+        (0.2505, 0.3245),
+        2000,
+        _PATH_LD + "the default regressor, censorings in 25% to 32% of the units. The study "
+        "measured a false-alarm rate of 0.003 on the fitted retention (0.006 at n = 8,000) and "
+        "0.045 on the true retention, and detected a covariate measured after baseline that "
+        "the retention omits in 99.2% of fits; given only the baseline history, or with its "
+        "rows permuted, the regression rejected those fits in at most 3.3%. Power was measured "
+        "on this law only.",
+    ),
+    (
+        PATH_PIT_INSTRUMENT,
+        "survival",
+        "ContinuousLongitudinalTMLE",
+        ("CF1", "CF5d"),
+        (0.3095, 0.381),
+        4000,
+        _PATH_CT + "10 bins, deaths in 31% to 38% of the units. The study measured a "
+        "false-alarm rate of 0.007 on the fitted intensities at n = 2,000 (0.006 at n = 8,000) "
+        "and 0.054 to 0.057 on the true intensities, and detected a coefficient of the "
+        "time-varying covariate in the death intensities that changes by 0.7 at day 10, "
+        "which a proportional fit averages, in 94.7% of fits at n = 4,000, the smallest n the "
+        "verdict covers.",
+    ),
+    (
+        PATH_STEP_INSTRUMENT,
+        "survival",
+        "ContinuousLongitudinalTMLE",
+        ("CF1", "CF2"),
+        (0.3095, 0.381),
+        2000,
+        _PATH_CT + "the default regressor, deaths in 31% to 38% of the units. The study "
+        "measured a false-alarm rate of 0.015 on the fitted intensities at n = 2,000 (0.016 at "
+        "n = 8,000) and 0.048 to 0.053 on the true intensities, and detected a time-varying "
+        "covariate that the death intensities omit in 89.9% of fits; given only the baseline "
+        "history, or with its rows permuted, the regression rejected those fits in at most "
+        "4.5%.",
+    ),
+    (
+        PATH_PIT_INSTRUMENT,
+        "censoring",
+        "ContinuousLongitudinalTMLE",
+        ("CF1", "CF5c"),
+        (0.095, 0.1535),
+        8000,
+        _PATH_CT + "10 bins, censorings in 10% to 15% of the units at n = 2,000. The study "
+        "measured a false-alarm rate of 0.001 on the fitted intensities at n = 2,000 (0 of 500 "
+        "at n = 8,000) and 0.050 to 0.052 on the true intensities, and detected a coefficient "
+        "of the time-varying covariate in the censoring intensity that changes by 1.5 at day "
+        "10, which a proportional fit averages, in 96.9% of fits at n = 8,000, the smallest n "
+        "the verdict covers.",
+    ),
+    (
+        PATH_STEP_INSTRUMENT,
+        "censoring",
+        "ContinuousLongitudinalTMLE",
+        ("CF1", "CF3"),
+        (0.095, 0.1535),
+        2000,
+        _PATH_CT + "the default regressor, censorings in 10% to 15% of the units. The study "
+        "measured a false-alarm rate of 0.012 on the fitted intensities at n = 2,000 (0.018 at "
+        "n = 8,000) and 0.048 to 0.051 on the true intensities, and detected a time-varying "
+        "covariate that the censoring intensity omits in 85.8% of fits; given only the "
+        "baseline history, or with its rows permuted, the regression rejected those fits in at "
+        "most 4.0%.",
+    ),
+    (
+        PATH_STEP_INSTRUMENT,
+        "visit",
+        "ContinuousLongitudinalTMLE",
+        ("CF1", "CF4"),
+        (0.5027, 0.5552),
+        2000,
+        _PATH_CT + "the default regressor, a visit ending 50% to 56% of the gaps between "
+        "visits. The study measured a false-alarm rate of 0.016 on the fitted intensities at "
+        "n = 2,000 (0.014 at n = 8,000) and 0.048 to 0.050 on the true intensities, and "
+        "detected a time-varying covariate that the visit intensity omits in 90% of fits; "
+        "given only the baseline history, or with its rows permuted, the regression rejected "
+        "those fits in at most 4.6%.",
+    ),
+)
+
+
+def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
+    """The rows that the X131 Part C study's passing size and power cells license.
+
+    Each row covers ten-fold cross-fitted fits of one method on its law's axes: the
+    longitudinal rows six-node survival panels of ``LTMLE`` with a hazard model and a treatment
+    decided at baseline, the continuous-time rows fits with two causes. A composition no power
+    cell ran (competing risks, ``SurvivalCTMLE``, an end-of-study outcome, clusters, weights,
+    declared censoring) reads descriptive; the reading checks the treatment's decision nodes
+    before the registry is asked (:mod:`cleverly.survival.diagnostics`).
+    """
+    rows: list[VerdictEvidence] = []
+    for instrument, rule, method, cells, shares, n_min, sentence in _PATH_READINGS:
+        reading = "step" if instrument == PATH_STEP_INSTRUMENT else "global"
+        continuous = method == "ContinuousLongitudinalTMLE"
+        rows.append(
+            VerdictEvidence(
+                instrument=instrument,
+                rule=rule,
+                rung="L2",
+                theory=_PATH_THEORY,
+                scope=CalibrationScope(
+                    methods=frozenset({method}),
+                    estimand_kinds=frozenset(
+                        {PATH_STEP_KIND if reading == "step" else PATH_PIT_KIND}
+                    ),
+                    outcome_families=frozenset({"competing_risks"} if continuous else {"survival"}),
+                    treatment_kinds=frozenset({"discrete"}),
+                    in_sample_adaptive=False,
+                    coarsened=True,
+                    cross_fitting=frozenset({"folds=10"}),
+                    inference=frozenset({instrument}),
+                    known_mechanism=frozenset({False}),
+                    arms=frozenset({2}),
+                    replicates=frozenset({None}),
+                    nodes=frozenset({None} if continuous else {6}),
+                    n_min=n_min,
+                    covariates_per_row_max=0.0015 if continuous else 0.0035,
+                    causes=frozenset({2}) if continuous else None,
+                    observed_share_range=shares,
+                    weighted=frozenset({False}),
+                ),
+                sentence=sentence,
+                study=(_PATH_STUDY, *(f"{cell}/{rule}_{reading}" for cell in cells)),
+            )
+        )
+    return tuple(rows)
+
+
 #: The saturated logistic learner of the X82 SG omitted-variable cells: a logistic regression on
 #: every pairwise product of its inputs, practically unpenalized.
 _SG_SATURATED = (
@@ -2594,6 +2948,7 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
     *_continuous_survival_rows(),
     *_censored_pit_rows(),
     *_censored_pit_local_rows(),
+    *_path_calibration_rows(),
     *_sg_rows(),
     *_lr_rows(),
     *_sh_rows(),
@@ -2737,7 +3092,13 @@ PLAIN_UNMEASURED = (
 #: A reading no study covers at all.
 PLAIN_NONE = "No study covers this test."
 
-_PLAIN_FAMILIES = {"gaussian": "continuous", "binomial": "binary", "survival": "survival"}
+_PLAIN_FAMILIES = {
+    "gaussian": "continuous",
+    "binomial": "binary",
+    "survival": "survival",
+    "competing": "competing risks",
+    "competing_risks": "competing risks",
+}
 
 
 def _censored_family(scope: CalibrationScope) -> bool:
@@ -2764,6 +3125,10 @@ def _plain_inference(value: str) -> str:
         return "a censored PIT reading"
     if value == CENSORED_PIT_LOCAL_INSTRUMENT:
         return "a local censored PIT reading"
+    if value == PATH_PIT_INSTRUMENT:
+        return "a global path calibration reading"
+    if value == PATH_STEP_INSTRUMENT:
+        return "a per-step path calibration reading"
     try:
         shown = supplies_inference(value)
     except KeyError:
@@ -2910,7 +3275,7 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     if scope.observed_share_range is not None and not _within(
         fit.observed_share, scope.observed_share_range
     ):
-        found.append("a share of observed events or censorings outside the measured range")
+        found.append("a share of observed events, censorings or visits outside the measured range")
     if scope.strength_max is not None and (
         fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
     ):
@@ -3089,6 +3454,8 @@ def _share_axis_problems(
     label = f"{row.instrument}/{row.rule}"
     problems: list[str] = []
     pit = scope.estimand_kinds in _CENSORED_PIT_KINDS
+    if scope.estimand_kinds in _PATH_KINDS and scope.observed_share_range is None:
+        problems.append(f"{label}: axis observed_share_range is unrestricted")
     if scope.methods is not None and scope.methods & _SHARE_METHODS:
         for axis, covered in (
             ("variances", scope.variances),

@@ -798,9 +798,12 @@ NON_TMLE_PIT_REFUSAL: Final = Refusal(
     "IPW and the parametric g-formula are not read.",
     alternative="Fit LTMLE, SDR or IPSI on the same data and read its nuisances.",
 )
-#: Why a path reading prints no verdict until the study registers it.
-PATH_UNSTUDIED_TEXT: Final[str] = (
-    "no registered study covers the calibration readings of this family yet (X131 Part C)"
+#: Why a path reading of a fit whose treatment is decided at more than one node prints no
+#: verdict: every cell of ``longitudinal-calibration`` decided it at baseline and held it.
+PATH_DECIDED_TEXT: Final[str] = (
+    "the treatment is decided at more than one node; the registered study "
+    "longitudinal-calibration measured the readings with a treatment decided at baseline and "
+    "held, so this reading is descriptive"
 )
 #: What a path reading cannot show beside :data:`PIT_CAVEATS`' general points.
 PATH_CAVEATS: Final[tuple[str, ...]] = (
@@ -1362,6 +1365,36 @@ def _path_in_sample(result: Any) -> bool:
     return int(result.folds.n_folds) <= 1
 
 
+def _path_licence(result: Any, curve: str, clock: Any, *, step: bool) -> tuple[bool, str]:
+    """Whether a registered row licenses a path reading's verdict, and the text to print.
+
+    The text is the row's sentence when it does, and the reason the reading is descriptive
+    when it does not. A fit whose treatment is decided at more than one node is descriptive
+    before the registry is asked (the study held it from baseline). A result-shaped stand-in
+    with no fitted estimator (the study's oracle cells) reads as an unreadable configuration.
+    """
+    from ..validation._interpretation import (
+        PATH_PIT_INSTRUMENT,
+        PATH_STEP_INSTRUMENT,
+        path_calibration_configuration,
+        resolve,
+    )
+
+    data = getattr(result, "data", None)
+    if hasattr(data, "is_held_node") and (
+        sum(not data.is_held_node(time) for time in range(1, int(data.n_times) + 1)) > 1
+    ):
+        return False, PATH_DECIDED_TEXT
+    estimator = getattr(result, "estimator", None)
+    fit = (
+        path_calibration_configuration(result, clock, step=step)
+        if callable(getattr(estimator, "fit", None))
+        else None
+    )
+    resolution = resolve(PATH_STEP_INSTRUMENT if step else PATH_PIT_INSTRUMENT, curve, fit)
+    return resolution.licensed, resolution.sentence
+
+
 def _path_pit(result: Any, curve: str, clock: Any, bins: int) -> CensoredPIT:
     """The censored PIT of one clock's paths, or the clock withheld with its reason."""
     n = int(result.n)
@@ -1407,15 +1440,32 @@ def _path_pit(result: Any, curve: str, clock: Any, bins: int) -> CensoredPIT:
         reading.p_value,
         reading.reason,
     )
+    passed: bool | None = None
+    scope_sentence: str | None = None
+    caveats = PATH_CAVEATS
     if in_sample:
         statistic = df = p_value = None
         reason = _path_in_sample_text(result)
     elif p_value is not None:
-        reason = OTHER_BINS_TEXT if bins != _pit.DEFAULT_BINS else PATH_UNSTUDIED_TEXT
+        if bins != _pit.DEFAULT_BINS:
+            reason = OTHER_BINS_TEXT
+        else:
+            licensed, text = _path_licence(result, curve, clock, step=False)
+            if licensed:
+                passed = p_value >= PIT_LEVEL
+                scope_sentence = text
+            else:
+                reason = text
     if clock.notes:
-        reason = "; ".join(item for item in (reason, *clock.notes) if item)
+        if passed is None:
+            reason = "; ".join(item for item in (reason, *clock.notes) if item)
+        else:
+            caveats = (*caveats, *clock.notes)
     return replace(
         withheld,
+        passed=passed,
+        scope_sentence=scope_sentence,
+        caveats=caveats,
         masses=tuple(float(v) for v in reading.masses),
         events_per_bin=tuple(int(v) for v in reading.events_per_bin),
         groups=reading.groups,
@@ -1511,12 +1561,29 @@ def _path_local(
     if reading.n_test == 0:
         return replace(withheld, reason=reading.reason)
     reason = reading.reason
+    passed: bool | None = None
+    scope_sentence: str | None = None
+    caveats = PATH_CAVEATS
     if reading.p_value is not None:
-        reason = OTHER_REGRESSOR_TEXT if not is_default else PATH_UNSTUDIED_TEXT
+        if not is_default:
+            reason = OTHER_REGRESSOR_TEXT
+        else:
+            licensed, text = _path_licence(result, curve, clock, step=True)
+            if licensed:
+                passed = reading.p_value >= LOCAL_LEVEL
+                scope_sentence = text
+            else:
+                reason = text
     if clock.notes:
-        reason = "; ".join(item for item in (reason, *clock.notes) if item)
+        if passed is None:
+            reason = "; ".join(item for item in (reason, *clock.notes) if item)
+        else:
+            caveats = (*caveats, *clock.notes)
     return replace(
         withheld,
+        passed=passed,
+        scope_sentence=scope_sentence,
+        caveats=caveats,
         n_train=reading.n_train,
         n_test=reading.n_test,
         statistic=reading.statistic,
