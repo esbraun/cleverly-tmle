@@ -242,10 +242,11 @@ def _refuse(directory: Any, message: str, alternative: str) -> CapabilityError:
 def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozenset()) -> Any:
     """A process-stable key of a configuration object, refusing what has no stable key.
 
-    Arrays hash by content and scalars stand for themselves, as in the assessment cache. A
-    learner keys by class and ``get_params(deep=True)``; a dataclass by its fields; a partial by
-    its function and arguments; a function by module and qualname; anything else by class only
-    when its repr holds no memory address.
+    Arrays hash by content and scalars stand for themselves, as in the assessment cache; a
+    pandas or polars frame or series hashes by its values and labels. A learner keys by class
+    and ``get_params(deep=True)``; a dataclass by its fields; a partial by its function and
+    arguments; a function by module and qualname; anything else by its repr when that holds
+    no memory address.
 
     Parameters
     ----------
@@ -280,6 +281,10 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
     if id(value) in seen:
         return {"cycle": type(value).__qualname__}
     seen = seen | {id(value)}
+    if hasattr(value, "__array__") and not isinstance(value, Mapping):
+        # A pandas or polars frame or series: its repr shows only the head and tail rows,
+        # so it keys by its values and labels.
+        return _array_like_key(value, path=path, seen=seen)
     if isinstance(value, Mapping):
         return {
             str(key): config_key(item, path=f"{path}[{key!r}]", seen=seen)
@@ -338,6 +343,24 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
             "Give the object a repr without an address, or call refute() without a checkpoint.",
         )
     return {"type": kind, "repr": text}
+
+
+def _array_like_key(value: Any, *, path: str, seen: frozenset[int]) -> Any:
+    """The key of an object NumPy can read as an array: its class, values and labels."""
+    key: dict[str, Any] = {
+        "type": f"{type(value).__module__}.{type(value).__qualname__}",
+        "values": config_key(np.asarray(value), path=path, seen=seen),
+    }
+    index = getattr(value, "index", None)
+    if index is not None and hasattr(index, "__array__"):
+        key["index"] = config_key(np.asarray(index), path=f"{path}.index", seen=seen)
+    columns = getattr(value, "columns", None)
+    if columns is not None:
+        key["columns"] = [str(column) for column in columns]
+    name = getattr(value, "name", None)
+    if isinstance(name, (str, int, float)):
+        key["name"] = name
+    return key
 
 
 def _estimator_key(estimator: Any) -> Any:
