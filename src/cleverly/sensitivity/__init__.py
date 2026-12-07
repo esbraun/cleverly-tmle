@@ -11,7 +11,7 @@ from .marginal import (
     MarginalSensitivityRow,
     marginal_sensitivity_bounds,
 )
-from .missingness import DEFAULT_GAMMA_GRID, missingness_tilt, tipping_gamma
+from .missingness import DEFAULT_TILT_GRID, missingness_tilt, tipping_gamma
 from .omitted_variable import (
     LINEAR_ESTIMANDS,
     BenchmarkResult,
@@ -33,7 +33,7 @@ from .simulated_confounding import (
 )
 
 __all__ = [
-    "DEFAULT_GAMMA_GRID",
+    "DEFAULT_TILT_GRID",
     "LINEAR_ESTIMANDS",
     "BalanceOverTime",
     "BalanceRow",

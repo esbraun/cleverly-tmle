@@ -317,7 +317,8 @@ continuous-time survival fit's balance carries no bands.
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
-inverse-weight ones: balance on finitely many functions is a necessary condition only.
+inverse-weight ones: balance on finitely many functions is a necessary condition only. It leaves
+out the sentence on the calibration test's groups of the score, a test the table does not run.
 
 | witness | what it checks |
 | --- | --- |
@@ -398,8 +399,13 @@ change, divided by the fitted pair's `std_err` when the frame carries one. A fra
 
 The returned frame records both ends of every evaluated pair. Scalar treatment-mechanism values
 remain symmetric shorthand for `[bound, 1 - bound]`; observation- and intermediate-mechanism
-values use `[bound, 1]`. It also records each parameter's own fitted pair and estimate, plus the
-signed difference from that estimate. The default grid includes every exact fitted pair, without
+values use `[bound, 1]`. A treatment-mechanism entry may also be an explicit `(lower, upper)`
+pair with `0 < lower < upper < 1`, such as an asymmetric fitted pair, and is kept exactly; an
+observation-axis entry is a number only. The frame also records each parameter's own fitted pair
+and estimate, plus the signed difference from that estimate.
+
+A repeated entry is evaluated once, and an empty grid is refused with `ValueError`, because it
+names no row. The default grid includes every exact fitted pair, without
 rounding, so every parameter has one fitted marker. An explicit grid is not expanded: when it omits
 the fitted configuration, the fitted columns retain that configuration and every marker is false.
 
@@ -521,9 +527,14 @@ refuses an empty selection, which would emit no row. Each refusal comes before t
 The `truncated_fraction` column counts the units the bound moves. It follows the same rule
 `Propensity` applies.
 
-The count belongs to the bound pair the curve evaluated that row at. The `support()` report always
-reads `config.g_bounds`, so the two agree on a row that carries that pair. An `att` or `atc` row
-carries `config.g_bounds_conditional` instead, and its count then differs. A shift fit clips no arm
+The count belongs to the bound pair the curve evaluated that row at. The `support()` report reads
+`config.g_bounds`, or `config.g_bounds_conditional` when every reported estimate is an ATT or ATC
+(ignoring `ipsi` and `natural_course`, which read no bounded propensity), so the two agree on a
+row that carries the report's pair. On a fit that also reports a mean-group estimate, an `att` or
+`atc` row carries `config.g_bounds_conditional` instead, and its count then differs. The fit's
+`PositivityWarning` counts each group against the pair it applied and names the ATT or ATC pair
+when that one moves more than 5% of units. A default binary fit reports `att` and `atc`, so it
+warns at that pair too. A shift fit clips no arm
 probability, so the column reports no value there.
 
 Guarded DR-TMLE and longitudinal TMLE are refit exceptions. Guarded DR-TMLE refits its reduced
@@ -875,7 +886,7 @@ exact reference where the chi-square one is not good enough at the member level.
 **What it does not tell you.** Every reading prints the sentences of `iw_cannot_show`, with the
 sentence of the reference it used. Calibration on finitely many
 groups is a necessary condition only, and a calibrated weight can still be the wrong function of
-$W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
+$W$. Groups pool the folds, so opposite miscalibrations in two folds can cancel. A flexible
 learner's out-of-fold weights can fail the test and the
 [balance bands](#covariate-balance-and-its-null-bands) on most fits of a law it could represent;
 that describes those weights, not the law. A learned score nearly balances the functions it fits as
@@ -3363,7 +3374,7 @@ $$
 
 $\Gamma = 1$ is no unmeasured confounding. Call `result.sensitivity.marginal_bounds(gamma=...)` or
 `cleverly.sensitivity.marginal_sensitivity_bounds(result, gamma=...)`. Without `gamma=` the grid is
-$\Gamma \in \{1, 1.5, 2\}$ (`DEFAULT_GAMMA_GRID` in `sensitivity/marginal.py`); `gamma=` replaces
+$\Gamma \in \{1, 1.5, 2\}$, the default of `marginal_sensitivity_bounds`; `gamma=` replaces
 it with a single value or a sequence.
 
 | term | definition |
@@ -3546,8 +3557,9 @@ $$
 
 for the unobserved outcomes, and mixes it with $\bar{Q}^*$ by the estimated missingness
 probability. At $\gamma = 0$ it reproduces the missing-at-random estimate by construction, which is
-the control that says the tilt is wired in. `arm_gamma=` gives per-arm tilt directions and must
-name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
+the control that says the tilt is wired in. Without `gamma=` the grid is
+`cleverly.sensitivity.DEFAULT_TILT_GRID`, from $-2$ to $2$ on the logit scale. `arm_gamma=` gives
+per-arm tilt directions and must name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
 
 The search looks for a crossing of `null_hypothesis`, which defaults to the parameter's own null:
 0 for a difference (an arm contrast, a regime contrast, `par`, `paf`, and the treatment term `a`

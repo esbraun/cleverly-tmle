@@ -4471,7 +4471,9 @@ class TMLE:
         classification = resolved_policy_maps(classification, self, nuisances)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
-        self._warn_on_positivity(data, nuisances[0], config, intermediate_value)
+        self._warn_on_positivity(
+            data, nuisances[0], config, intermediate_value, estimands=estimands
+        )
         self._warn_on_estimated_weights(data)
         self._warn_on_in_sample_learned_rule(data)
 
@@ -7367,35 +7369,76 @@ class TMLE:
             stacklevel=3,
         )
 
+    def _positivity_bound_groups(
+        self, data: CausalData, config: TMLEConfig, estimands: Sequence[str]
+    ) -> list[tuple[tuple[float, float], tuple[str, ...]]]:
+        """Each treatment-probability bound the fit's target groups apply, with its name.
+
+        ``att`` and ``atc`` apply ``g_bounds_conditional``; every other group applies
+        ``g_bounds``. A pair only the conditional groups apply, and that differs from
+        ``g_bounds``, carries their names, so the warning says whose bound it is; a pair a
+        plain group applies carries none, and a fit without a conditional group warns as
+        before. ``ipsi`` and ``natural_course`` move no
+        unit, as in the known-mechanism check; with no other group, ``g_bounds`` is read.
+        """
+        named: dict[tuple[float, float], list[str]] = {}
+        plain: set[tuple[float, float]] = set()
+        for group in self._groups(estimands, data):
+            if group in ("ipsi", "natural_course"):
+                continue
+            pair = g_bounds_for(group, config.g_bounds, config.g_bounds_conditional)
+            named.setdefault(pair, [])
+            if group in CONDITIONAL_GROUPS:
+                named[pair].append(group)
+            else:
+                plain.add(pair)
+        if not named:
+            return [(config.g_bounds, ())]
+        # A pair equal to ``g_bounds`` (any explicit pair resolves both bounds to it) is the
+        # fit's own bound and is not attributed to a group.
+        return [
+            (pair, () if pair in plain or pair == config.g_bounds else tuple(names))
+            for pair, names in named.items()
+        ]
+
     def _warn_on_positivity(
         self,
         data: CausalData,
         nuisance: NuisanceEstimates,
         config: TMLEConfig,
         intermediate_value: float | None = None,
+        *,
+        estimands: Sequence[str] = (),
     ) -> None:
-        lower, upper = config.g_bounds
         # Counted per *unit*: a row is extrapolated if any arm's probability is outside the
         # bounds, since one binding denominator is enough to give that row unbounded
         # leverage.  Which cells are outside is `Propensity.truncate`'s rule rather than a
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
+        # Each target group is counted against the bound it applies: ``att`` and ``atc`` read
+        # ``g_bounds_conditional``, every other group ``g_bounds`` (X177-F5).
         if nuisance.fits_treatment:
-            units = nuisance.propensity.truncate(config.g_bounds).units
-            if data.two_phase is not None:
-                # The other rows hold fill values and weight zero; no fit reads them (X7).
-                units = units[np.asarray(data.two_phase.phase_two, dtype=bool)]
-            outside = float(np.mean(units)) if units.size else 0.0
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
-            if outside > _TRUNCATION_WARN_FRACTION:
+            sentences = []
+            for pair, groups in self._positivity_bound_groups(data, config, estimands):
+                units = nuisance.propensity.truncate(pair).units
+                if data.two_phase is not None:
+                    # The other rows hold fill values and weight zero; no fit reads them (X7).
+                    units = units[np.asarray(data.two_phase.phase_two, dtype=bool)]
+                outside = float(np.mean(units)) if units.size else 0.0
+                if outside > _TRUNCATION_WARN_FRACTION:
+                    whose = "" if not groups else f", the bounds of {' and '.join(groups)},"
+                    sentences.append(
+                        f"{outside:.1%} of units have {kind} treatment probability outside "
+                        f"the truncation bounds [{pair[0]:.4g}, {pair[1]:.4g}]{whose} for at "
+                        "least one arm."
+                    )
+            if sentences:
                 _warn(
-                    f"{outside:.1%} of units have {kind} treatment probability outside the "
-                    f"truncation bounds [{lower:.4g}, {upper:.4g}] for at least one arm. Those "
-                    "units still contribute, but their contributions use bounded rather "
-                    "than fitted "
-                    "mechanism values and are sensitive to this regularization. Inspect "
-                    "res.diagnostics.support() and res.diagnostics.truncation_curve() before "
-                    "trusting the estimate.",
+                    " ".join(sentences) + " Those units still contribute, but their "
+                    "contributions use bounded rather than fitted mechanism values and are "
+                    "sensitive to this regularization. Inspect res.diagnostics.support() and "
+                    "res.diagnostics.truncation_curve() before trusting the estimate.",
                     PositivityWarning,
                     stacklevel=3,
                 )

@@ -326,6 +326,23 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/sensitivity/positivity.py",
+        "bounds is empty, so the curve has no row to evaluate",
+    ): "truncation_curve malformed argument (X177-F2): an explicit empty grid names no bound "
+    "to evaluate, so the call is malformed; bounds=None gives the default grid",
+    (
+        "src/cleverly/sensitivity/_balance_bands.py",
+        "the bounded treatment probabilities the balance weights divide by must be finite",
+    ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
+    "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
+    "private pass, not a composition the library declines",
+    (
+        "src/cleverly/validation/simulation.py",
+        "is not a replication outcome that DirectoryCheckpoint wrote",
+    ): "DirectoryCheckpoint malformed input (X178): a file in the checkpoint directory that "
+    "DirectoryCheckpoint did not write is a misdirected path, not a composition the library "
+    "declines",
+    (
         "src/cleverly/survival/cox.py",
         "but the learner has no attribute",
     ): "_clone malformed learner: a user subclass of CoxHazard or StratifiedNelsonAalen whose "
@@ -506,18 +523,6 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
         "the point-only tilt reads a fit of one draw",
     ): "point-only tilt internal invariant (X176-F4): tipping_gamma calls the point-only path "
     "only after checking the fit has one draw, so another count is a private-caller error",
-    (
-        "src/cleverly/sensitivity/_balance_bands.py",
-        "the bounded treatment probabilities the balance weights divide by must be finite",
-    ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
-    "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
-    "private pass, not a composition the library declines",
-    (
-        "src/cleverly/validation/simulation.py",
-        "is not a replication outcome that DirectoryCheckpoint wrote",
-    ): "DirectoryCheckpoint malformed input (X178): a file in the checkpoint directory that "
-    "DirectoryCheckpoint did not write is a misdirected path, not a composition the library "
-    "declines",
     ("src/cleverly/plotting/_forest.py", "forest() has nothing to draw"): "an empty input, "
     "not a request: the results hold no estimate (a shift or incremental fit that returned "
     "none), so there is no row to draw; the fit side owns why it is empty (X180-F1)",
