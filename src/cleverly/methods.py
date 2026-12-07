@@ -41,6 +41,7 @@ from .inference.multiplier import (
     BandReference,
     BandScale,
     MultiplierKind,
+    check_band_draws,
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
@@ -1094,6 +1095,12 @@ class Inference:
                 f"alpha (the interval significance level) must lie in (0, 1); got {self.alpha!r}",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        try:
+            check_band_draws(self.n_multiplier, self.alpha, draws="n_multiplier")
+        except ValueError as error:
+            raise MethodConfigurationError(
+                str(error), reason=RefusalReason.INVALID_DECLARATION
+            ) from None
         if self.bootstrap_interval not in ("percentile", "bca"):
             raise MethodConfigurationError(
                 "bootstrap_interval must be 'percentile' or 'bca'; got "

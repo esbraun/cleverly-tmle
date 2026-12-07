@@ -258,6 +258,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     MultiplierKind,
     band_member,
+    check_band_draws,
     check_band_reference,
     constant_arm_members,
     known_regime_estimates,
@@ -2071,6 +2072,7 @@ class TMLE:
                 "level Inference.alpha (the alpha= shortcut) sets.",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         if not 0.5 < self.alpha < 1.0:
             raise MethodConfigurationError(
                 f"alpha must lie in (0.5, 1); got {self.alpha}. It is Targeting.submodel_alpha "

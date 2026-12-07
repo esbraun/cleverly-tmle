@@ -45,6 +45,7 @@ from .inference.influence import ParameterEstimate, family_of, make_estimate
 from .inference.multiplier import (
     MultiplierKind,
     _t_quantile,
+    check_band_draws,
     covariance_units,
     multiplier_critical_value,
     replicate_critical_value,
@@ -591,7 +592,11 @@ class ProjectionCurve:
         ------
         CapabilityError
             If :attr:`inference` supplies no inference.
+        ValueError
+            As :func:`~cleverly.inference.multiplier.check_band_draws` refuses ``alpha`` and
+            ``n_replicates``.
         """
+        check_band_draws(n_replicates, alpha)
         refuse_inference(self.inference, operation="the curve's band")
         phi = self.design(grid)
         estimate = self.at_design(phi)

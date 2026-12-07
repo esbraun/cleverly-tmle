@@ -150,11 +150,14 @@ witness control failed its paired positive as declared. The support rows `T59` c
 configurations, with the outcome regression fitted per arm and a design df at or above
 `REPLICATE_DF_FLOOR`:
 
-| route | splitting | types |
-| --- | --- | --- |
-| linearized | in sample | BRR, Fay, JKn, bootstrap |
-| linearized | cross-fitted | BRR, Fay, JKn, JK1, bootstrap |
-| refit | in sample | BRR, Fay, JKn |
+| route | splitting | outcome | types |
+| --- | --- | --- | --- |
+| linearized | in sample | continuous, unbounded | BRR, Fay, JKn, bootstrap |
+| linearized | cross-fitted | continuous, declared `q_bounds` | BRR, Fay, JKn, JK1, bootstrap |
+| refit | in sample | continuous, unbounded | BRR, Fay, JKn |
+
+The study's law has a continuous outcome, so no row covers a binary outcome: its fit reads
+experimental, and its variance rests on the exact-law tests alone.
 
 Every row has fixed weights. In sample, JKn was measured only at two PSUs per stratum, where it
 rescales the half-sample arithmetic. JKn at three PSUs per stratum was measured cross-fitted
