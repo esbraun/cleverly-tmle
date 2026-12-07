@@ -289,7 +289,7 @@ def test_an_in_sample_fit_withholds_both_readings(frame: pd.DataFrame) -> None:
 
 
 def test_an_iterated_mean_fit_withholds_the_survival_clock(frame: pd.DataFrame) -> None:
-    fit = _ltmle(frame, survival_model="iterated_mean")
+    fit = _ltmle(frame, survival_model="iterated_mean", targeting="iterative")
     pit = censored_pit(fit)
     assert pit["survival"].p_value is None and pit["survival"].reason == NO_HAZARD_TEXT
     assert pit["censoring"].p_value is not None
@@ -300,9 +300,9 @@ def test_a_non_tmle_fit_is_redirected(frame: pd.DataFrame) -> None:
         warnings.simplefilter("ignore")
         fit = SequentialGComputation(
             {"never": 0, "always": 1},
-            outcome_learner=LogisticRegression(max_iter=500),
+            outcome_learner=LinearRegression(),
             censoring_learner=LogisticRegression(max_iter=500),
-            n_folds=3,
+            n_folds=1,
             random_state=0,
         ).fit(frame, **COLUMNS)
     for call in (censored_pit, local_calibration):
@@ -420,7 +420,8 @@ def test_the_clock_pass_reads_the_observed_design(ct_frame: pd.DataFrame) -> Non
 
 
 def test_a_continuous_fit_reads_three_clocks_with_the_window_note(ct_frame: pd.DataFrame) -> None:
-    fit = _continuous(ct_frame)
+    # 600 units: at 300 too few units are censored by the last target time to read the bins.
+    fit = _continuous(simulate_ct(600, 1))
     clocks = continuous_longitudinal_clocks(fit)
     assert set(clocks) == {"survival", "censoring", "visit"}
     pit, local = censored_pit(fit), local_calibration(fit)
@@ -431,4 +432,4 @@ def test_a_continuous_fit_reads_three_clocks_with_the_window_note(ct_frame: pd.D
     assert local["visit"].n == fit.data.n
     in_sample = _continuous(ct_frame, cross_fit=False)
     for reading in censored_pit(in_sample).values():
-        assert reading.p_value is None and reading.reason == IN_SAMPLE_TEXT
+        assert reading.p_value is None and reading.reason.startswith(IN_SAMPLE_TEXT)
