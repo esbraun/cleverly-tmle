@@ -210,8 +210,9 @@ class FitConfiguration:
         fingerprints kept a missing-outcome fit off a row whose cells recorded every outcome.
     observed_share : float or None
         On a censored PIT reading (:func:`censored_pit_configuration`), the run's observed
-        occurrences at or before the grid's end over ``n``: the events of any cause in the
-        survival run, the censorings in the censoring run. ``None`` on every other reading.
+        occurrences over ``n``: the events of any cause at or before the grid's end in the
+        survival run, the censorings before the fit's last time in the censoring run. ``None``
+        on every other reading.
     """
 
     method: str

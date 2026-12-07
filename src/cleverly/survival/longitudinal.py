@@ -577,11 +577,13 @@ class ContinuousLongitudinalTMLE:
         Folds of each library's cross-validation, drawn per unit.
     hazard_library : sequence or None
         Learners for every cause's hazard; ``None`` takes three Cox models.  Each fits on the
-        segment rows with ``entry=``.
+        segment rows with ``entry=``, cut at the last target time: a segment that runs past it
+        ends there with no event, for every hazard.
     visit_library : sequence or None
         Learners for the visit intensity; ``None`` takes the same three.
     censoring_library : sequence or None
-        Learners for the censoring hazard; ``None`` takes the same three.
+        Learners for the censoring hazard; ``None`` takes the same three.  The fit stops
+        short of the last target time: a censoring at it is no event of the fit.
     treatment_learner : classifier or None
         The treatment model at baseline and the decision visits; ``None`` selects among a
         main-terms and three L1 logistic models by cross-validated log loss, each on the

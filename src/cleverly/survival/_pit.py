@@ -7,9 +7,13 @@ and Greiner 2020, App. B.5, eqs 21-23, with a step curve's jump spread instead o
 end). The censoring run swaps the roles: an observed censoring contributes
 :math:`[G(\\tilde T), G(\\tilde T^-)]` and an event row :math:`[0, G(\\tilde T^-)]`, since its
 censoring time is at least :math:`\\tilde T`. A row followed past the grid's end :math:`u_M` is
-censored there in both runs, at :math:`[0, S(u_M)]` and :math:`[0, G(u_M)]`. Under a calibrated
-curve and censoring independent of the event times given the covariates, every bin of
-:math:`[0, 1]` has expected mass equal to its width, whatever steps or ties the law has.
+censored there in both runs, at :math:`[0, S(u_M)]` and :math:`[0, G(u_M)]`. Given the fit's last
+time :math:`\\tau` (the ``last`` keyword), the censoring run reads every row with
+:math:`\\tilde T \\ge \\tau`, a censoring at :math:`\\tau` included, at
+:math:`[0, G(\\tau^-)]`, since the continuous-time censoring fit stops short of :math:`\\tau`.
+Under a calibrated curve and censoring independent of the event times given the covariates,
+every bin of :math:`[0, 1]` has expected mass equal to its width, whatever steps or ties the law
+has.
 
 The test merges the low bins until each group holds :data:`MERGE_EVENTS` observed occurrences
 and compares the group masses with their widths by a Wald statistic whose covariance is centred
@@ -82,13 +86,13 @@ class PITReading:
     masses : ndarray
         ``(bins,)`` each bin's mean contribution over the rows.
     events_per_bin : ndarray
-        ``(bins,)`` the observed occurrences of the run (events in the survival run,
-        censorings in the censoring run) at or before :math:`u_M`, each counted in the bin of
-        its interval's lower end.
+        ``(bins,)`` the observed occurrences of the run (events in the survival run at or
+        before :math:`u_M`, censorings in the censoring run at or before :math:`u_M` and, given
+        the last time, before it), each counted in the bin of its interval's lower end.
     groups : tuple of tuple of int
         The merged groups as ``(first, stop)`` bin positions, ``stop`` excluded, lowest first.
     observed : int
-        The run's observed occurrences at or before :math:`u_M`.
+        The run's observed occurrences, counted as :attr:`events_per_bin` counts them.
     n : int
         The rows read.
     statistic : float or None
@@ -318,7 +322,8 @@ def pit_reading(
         The fit's last time :math:`\\tau` (last target time or restricted horizon). The
         censoring fit stops short of it, so the censoring run reads every row with
         :math:`\\tilde T \\ge \\tau` as censored at :math:`G(\\tau^-)`, a censoring at
-        :math:`\\tau` included. ``None`` reads only rows past ``grid_end`` so.
+        :math:`\\tau` included. ``None`` reads a row past ``grid_end`` at :math:`G(u_M)`, and a
+        censoring at ``grid_end`` as an observed one.
     _mutation : str or None
         Private: a deliberate error (:data:`Mutation`) for a mutation control.
 

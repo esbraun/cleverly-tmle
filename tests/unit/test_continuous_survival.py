@@ -1192,3 +1192,27 @@ def test_the_cause_hazards_are_fitted_on_the_window() -> None:
     assert _direct_slope(frame, died, np.inf) < np.log(2.0) - 0.12
     fit = _window_fit(frame, 15.0)
     assert _slope_on_l(fit.record.hazards[0].model) == pytest.approx(np.log(2.0), abs=0.12)
+
+
+def test_a_restricted_horizon_past_the_last_target_time_sets_the_window() -> None:
+    """Fix-21: the window runs to the last restricted horizon, 30, where follow-up ends.
+
+    The censoring fit reads the censorings between the target time 15 and 30, and still stops
+    short of the mass at 30.
+    """
+    frame = _window_draw(1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = ContinuousSurvivalTMLE(
+            [15.0],
+            restricted_horizons=[30.0],
+            cross_fit=False,
+            random_state=0,
+            max_iter=0,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["L"])
+    model = fit.record.censoring.model
+    cumulative = model.cumulative_hazard(np.zeros((1, 2)), np.array([15.0, 29.9]))
+    assert np.diff(cumulative.ravel())[0] > 0.0
+    assert _slope_on_l(model) == pytest.approx(0.6, abs=0.12)

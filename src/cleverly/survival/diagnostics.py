@@ -800,7 +800,9 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> tuple[Censore
     :math:`[0, \hat S(\tilde T)]` (Haider et al. 2020, App. B.5). The censoring run swaps the
     roles. Under calibrated curves, and censoring independent of the event times given
     treatment and covariates, each bin's expected mass is its width, whatever ties or steps
-    the curves have. A row followed past the grid's end is read as censored there. The curves
+    the curves have. A row followed past the grid's end is read as censored there. The
+    censoring hazard is fitted on :math:`[0, \text{last})`, so the censoring run also reads a
+    censoring at the last target time or restricted horizon as censored there. The curves
     are those the fit used: out of fold on a cross-fitted fit. No model is refitted.
 
     ``result.diagnostics.nuisance_models().calibration`` holds the readings at the default
