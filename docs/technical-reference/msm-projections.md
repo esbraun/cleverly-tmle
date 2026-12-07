@@ -56,11 +56,28 @@ $M^{-1}[h\phi(A)\,1\{A\in[d_1,d_K]\}(Y-\bar Q)/g(A\mid W) + \int h\phi\,(\bar Q(
 $M = E\int h\,m'\,\phi\phi^\top da$. The declared doses do not weight the integral; they set
 its range and are break points of the rule that computes it. The rule is composite
 Gauss-Legendre with `nodes_per_piece` nodes (default 4) on each piece between the declared doses
-and the binned density's edges and bin centres, so that $1/g$ is smooth on every piece. The
-clever covariate divides by the conditional treatment density at the observed dose and at each
-node. `MSMSet.evaluate` in `src/cleverly/msm.py` builds the rule, and `build_submodel` in
-`src/cleverly/estimators/targeting.py` builds the covariate. Until X158-F2 the package summed
+and the binned density's edges and bin centres, so that $1/g$ is smooth on every piece.
+`MSMSet.evaluate` in `src/cleverly/msm.py` builds the rule. Until X158-F2 the package summed
 over the declared grid by the trapezoid rule, which is not a pathwise-differentiable functional.
+
+The clever covariate is $H = h\phi/g$: $h\phi(A)\,1\{A\in[d_1,d_K]\}/g(A\mid W)$ at the observed
+dose and $h\phi(a_k)/g(a_k\mid W)$ at a node $a_k$. The fluctuation is fitted in weighted form,
+along the covariate $h\phi$ with regression weights $w/g(A\mid W)$, which are zero on rows
+outside the dose range:
+$\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsilon^\top h\phi(a,V)$.
+Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
+convergence test and the influence curve read $H$. The linear fluctuation solves the same weighted
+least squares, and `build_submodel` in `src/cleverly/estimators/targeting.py` builds both
+covariates.
+
+The weighting bounds the plug-in's move. A targeted node prediction moves by
+$h\phi(a_k)^\top\epsilon$ on the logit scale, at most $|\epsilon|\max|h\phi|$. With $H$ as the
+covariate it moved by $\epsilon^\top H(a_k)$, which grows like $1/g(a_k\mid W)$ and saturates
+the logistic where the density at a node is small. `target_weights=True` asks for this weighted
+form, so it gives the same fit.
+`tests/unit/test_continuous_msm_weighted_fluctuation.py` checks the fit against an independent
+reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
+compares the node shift with the old covariate's on a toy with small node densities.
 
 The integral asks more of the data than the grid did. The density must be positive on all of
 $[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
@@ -330,7 +347,7 @@ Each refusal raises `CapabilityError`. The
 | a `weights=` callable with no `weights_kind` | `invalid_declaration` | the package cannot tell a fixed weight from a weight computed from the sample. The message asks for `weights_kind="known"` |
 | `weights_kind="estimated"`, a "stabilised" MSM | `implementation_gap` | the weight is a functional of $P$, so the influence curve needs a further term for the pathwise derivative through the estimated mechanism. The reported curve does not have it. This is the same argument that gives an incremental intervention its own axis |
 | an array in place of a `weights=` callable | `invalid_declaration` | an array is one evaluation of the weight, and nothing shows that the sample did not set it |
-| a continuous dose with missing outcomes (`delta=`, or `PointTreatment(missingness=...)`) or with `intermediate=`, in sample or cross-fitted | `implementation_gap` | the continuous-dose covariate that the package builds must then also divide by the response or intermediate mechanism at each grid dose. The package does not predict either mechanism at a grid dose. `TMLE` refuses before any learner, and `CausalStudy.identify` refuses `MSMProjection` with a missing outcome. `tests/unit/test_continuous_msm_mechanism_refusals.py` checks both. [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) tracks the construction |
+| a continuous dose with missing outcomes (`delta=`, or `PointTreatment(missingness=...)`) or with `intermediate=`, in sample or cross-fitted | `implementation_gap` | the weighted fluctuation would then also need the response or intermediate mechanism at the observed dose, in its regression weights and in the influence curve. No targeting step or evidence for it is written. `TMLE` refuses before any learner, and `CausalStudy.identify` refuses `MSMProjection` with a missing outcome. `tests/unit/test_continuous_msm_mechanism_refusals.py` checks both. [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) tracks the construction |
 | a continuous dose with a declared conditional support (`treatment_support=`) or declared dose atoms | `DataError` | the projection evaluates the outcome regression at every quadrature dose on every row and reads no declared support, so `TMLE` refuses the declaration without `policies=` before any learner, covering or not. `tests/unit/test_dose_response_study.py::test_a_continuous_msm_with_a_declared_support_is_refused_before_any_learner` checks it on `MSMProjection` |
 
 A malformed input raises `DataError`. The table gives the four cases.
@@ -470,4 +487,5 @@ integral truth from a wrong outcome regression on an exact law under every link,
 reported curve against a complex-step Gateaux derivative of the nonlinear integral functional
 along `W`, `A | W` and `Y | A, W` scores, and makes four deliberate mutations (the trapezoid,
 a rule without the density's breaks, the quadrature mass in the clever covariate, the
-observed-dose indicator dropped) each miss.
+observed-dose indicator dropped) each miss. `tests/unit/test_continuous_msm_weighted_fluctuation.py` checks the
+weighted fluctuation as [the algorithm as implemented](#the-algorithm-as-implemented) describes.

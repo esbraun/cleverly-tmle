@@ -79,6 +79,7 @@ from ..fluctuation.reduced import (
     reduced_outcome_submodel,
 )
 from ..fluctuation.submodel import (
+    FittingForm,
     Submodel,
     TargetGroup,
     restrict,
@@ -469,6 +470,22 @@ def build_submodel(
                 "density must be positive on all of it. Narrow doses= to the observed doses or "
                 "set the known MSM weight to zero there"
             )
+        # The scoring covariate is h phi / g at the observed dose and at every node.  The
+        # fluctuation is fitted along h phi with the weights scaled by 1 / g(A | W): the same
+        # score equation, with a plug-in shift at the nodes bounded by |eps| max |h phi|
+        # rather than one that grows without bound where g(a_k | W) is small.
+        names = tuple(f"h_msm{j}" for j in range(nuisance.msm.n_terms))
+        loaded = np.any(observed_numerator != 0.0, axis=1) & (observed_density > 0.0)
+        inverse_density = np.divide(1.0, observed_density, out=np.zeros(data.n), where=loaded)
+        fitting = FittingForm(
+            Submodel(
+                observed_numerator,
+                {code: grid_numerator[:, j, :] for j, code in enumerate(nuisance.msm.arms)},
+                names,
+                "msm",
+            ),
+            inverse_density,
+        )
         observed_covariate = np.divide(
             observed_numerator,
             observed_density[:, None],
@@ -486,8 +503,9 @@ def build_submodel(
                 )
                 for j, code in enumerate(nuisance.msm.arms)
             },
-            tuple(f"h_msm{j}" for j in range(nuisance.msm.n_terms)),
+            names,
             "msm",
+            fitting=fitting,
         )
     missingness = (
         nuisance.bounded_missingness(lower)
@@ -3571,7 +3589,12 @@ def _stacked(first: Submodel, second: Submodel) -> Submodel:
     :func:`~cleverly.fluctuation.iterative._rule_state` reads it to give the arm columns of
     ``first`` the full arm curve as their contribution, and the columns of ``second`` the
     score column.
+
+    Neither covariate may carry a fitting form: no reduction pairs with the continuous-dose
+    working model, the one submodel that has one.
     """
+    if first.fitting is not None or second.fitting is not None:
+        raise ValueError("stacking a submodel that carries a fitting form is not supported")
     return Submodel(
         np.hstack([first.observed, second.observed]),
         {arm: np.hstack([first.arms[arm], second.arms[arm]]) for arm in first.arms},

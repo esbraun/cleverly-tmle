@@ -510,19 +510,17 @@ _DESIGN_DECLARATION = FunctionDeclaration(
 def refuse_continuous_msm_mechanisms(data: CausalData, *, subject: str, missingness: str) -> None:
     """Raise when a continuous-dose MSM fit carries a second mechanism its covariate lacks.
 
-    The clever covariate that this package builds for a continuous-dose MSM
-    (``build_submodel`` in :mod:`cleverly.estimators.targeting`) divides by the treatment
-    density at the observed dose and at each dose of the integration grid, and the
-    fluctuation updates the outcome regression at each grid dose with it.  In that
-    construction a missing outcome needs the response mechanism at each of those doses, and
-    an intermediate variable needs the intermediate mechanism there.  The need belongs to
-    the construction, not to the parameter: a weighted fluctuation, with regression weights
-    :math:`\\Delta / (g \\pi)` and covariate :math:`\\varphi(a)`, needs the second mechanism
-    at the observed dose only.  No targeting step or evidence for either route is written,
-    so the fit refuses at every ``cross_fit`` setting (X10 in ``docs/roadmap.md`` tracks the
-    construction).  The rule keys on ``data.has_missing_outcome``, not on the
-    declaration, as the missing-outcome check of ``CausalStudy.identify`` does: a declared
-    indicator with every outcome observed keeps its fit.
+    The fluctuation that this package fits for a continuous-dose MSM
+    (``build_submodel`` in :mod:`cleverly.estimators.targeting`) is the weighted one: the
+    covariate :math:`h\\varphi(a)`, which moves the outcome regression at each grid dose,
+    and regression weights :math:`1/g(A \\mid W)` at the observed dose.  A missing outcome
+    needs the response mechanism at the observed dose too, in those weights and in the
+    influence curve, and an intermediate variable needs the intermediate mechanism there.
+    No targeting step or evidence for either is written, so the fit refuses at every
+    ``cross_fit`` setting (X10 in ``docs/roadmap.md`` tracks the construction).  The rule
+    keys on ``data.has_missing_outcome``, not on the declaration, as the missing-outcome
+    check of ``CausalStudy.identify`` does: a declared indicator with every outcome observed
+    keeps its fit.
 
     ``TMLE`` runs this before any learner, and ``CausalStudy.identify`` runs it on
     :class:`~cleverly.study.MSMProjection`.  ``build_submodel`` in
@@ -562,11 +560,10 @@ def refuse_continuous_msm_mechanisms(data: CausalData, *, subject: str, missingn
         return
     raise CapabilityError(
         f"{subject} on a continuous dose does not yet support {' and '.join(declared)}, "
-        "in sample or cross-fitted. The clever covariate that this package builds divides "
-        "by the treatment density at the observed dose and at each dose of the integration "
-        "grid. In that construction the covariate must also divide by "
-        f"{' and '.join(mechanisms)} at each of those doses. No targeting step or evidence "
-        "for this composition is written here.",
+        "in sample or cross-fitted. The fluctuation that this package fits is weighted by "
+        "the inverse treatment density at the observed dose. Its weights and its influence "
+        f"curve would also need {' and '.join(mechanisms)} at the observed dose. No "
+        "targeting step or evidence for this composition is written here.",
         reason=RefusalReason.IMPLEMENTATION_GAP,
         alternative="Discretize the dose and fit the arm MSM with delta=.",
         roadmap="X10",

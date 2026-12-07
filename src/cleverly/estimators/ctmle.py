@@ -362,7 +362,7 @@ from ..exceptions import (
     RefusalReason,
 )
 from ..fluctuation.iterative import InitialFit, apply_logistic, check_matching_arms
-from ..fluctuation.submodel import Submodel, restrict, weighted_form
+from ..fluctuation.submodel import Submodel, fitting_form, restrict
 from ..inference.cluster import influence_variance
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wald_ci
 from ..inference.influence import counterfactual_means
@@ -4626,7 +4626,7 @@ class _Selector:
     def apply(self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray) -> InitialFit:
         """Move the predictions along the submodel by a fitted ``epsilon``."""
         est = self.est
-        moved = weighted_form(submodel, self.data.weights)[0] if est.target_weights else submodel
+        moved = fitting_form(submodel, self.data.weights, target_weights=est.target_weights)[0]
         if est.fluctuation == "linear":
             check_matching_arms(initial, moved)
             return InitialFit(
