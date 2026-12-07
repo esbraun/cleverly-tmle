@@ -122,6 +122,7 @@ from .._support import (
     combine_support,
     record_fit,
     regimen_kinds,
+    regimen_tilt_measures,
     support_for,
 )
 from .._typing import (
@@ -7349,6 +7350,7 @@ class _SequentialEstimator:
         assert plans is not None
         # A bootstrap replicate carries its fit's label and never classifies.  The key reads
         # ``repeats``, so a repeated fit matches no row of a single-draw study.
+        tilt_measures = regimen_tilt_measures(regimens, prepared)
         classification = (
             classify_longitudinal_fit(
                 self,
@@ -7371,6 +7373,8 @@ class _SequentialEstimator:
                 ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
+                tilt_ratio=tilt_measures[0],
+                rr_delta=tilt_measures[1],
             )
             if self._record_support
             else None

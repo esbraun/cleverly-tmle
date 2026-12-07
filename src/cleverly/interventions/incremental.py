@@ -307,6 +307,49 @@ class Incremental:
         return out
 
 
+def tilt_ratio(intervention: Incremental, levels: Sequence[Any] | None = None) -> float:
+    """The largest level factor of a tilt over its smallest: what bounds its clever covariate.
+
+    Shared rather than exported, like :func:`refuse_continuous_tilt`: the support keys read it
+    (X157-F3), so a tilt reads ``supported`` only inside the range its study measured.  A level
+    the tilt leaves alone has factor 1.  The ratio does not change when every factor is scaled
+    by one number, which leaves the tilt itself unchanged.
+
+    Parameters
+    ----------
+    intervention : Incremental
+        The tilt.
+    levels : sequence or None, default None
+        The treatment labels in arm-code order.  ``None`` reads a mapping as if some level were
+        unnamed (factor 1), the bound for any treatment its labels fit.
+
+    Returns
+    -------
+    float
+        At least 1; ``max(delta, 1 / delta)`` for a scalar ``delta``.
+
+    Examples
+    --------
+    >>> from cleverly.interventions.incremental import Incremental, tilt_ratio
+    >>> tilt_ratio(Incremental(0.25)), tilt_ratio(Incremental({"mid": 2.0, "low": 0.5}))
+    (4.0, 4.0)
+    >>> tilt_ratio(Incremental({"high": 8.0, "mid": 8.0, "low": 4.0}), ["high", "low", "mid"])
+    2.0
+    """
+    if not isinstance(intervention.delta, tuple):
+        delta = float(cast(float, intervention.delta))
+        return max(delta, 1.0 / delta)
+    values = [float(value) for _, value in intervention.delta]
+    if levels is not None:
+        try:
+            values = [float(value) for value in intervention.factors(levels)]
+        except DataError:
+            values.append(1.0)
+    else:
+        values.append(1.0)
+    return max(values) / min(values)
+
+
 @dataclass(frozen=True)
 class IPSISet:
     """Every declared tilt, evaluated against the estimated mechanism.

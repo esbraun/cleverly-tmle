@@ -95,6 +95,7 @@ from ._mediation_targeting import (
 
 __all__ = [
     "MEDIATION_MEASURED",
+    "MEDIATION_MEASURED_TILT_RATIO",
     "MediationResult",
     "MediationTMLE",
     "block_name",
@@ -128,6 +129,10 @@ MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
     "natural": frozenset({"difference"}),
     "incremental": frozenset({"difference"}),
 }
+
+#: The largest odds-tilt factor ratio, ``max(delta, 1 / delta)``, that the
+#: ``mediation-incremental`` study measured: its deltas are 0.5 and 2 (X157-F3).
+MEDIATION_MEASURED_TILT_RATIO: Final[float] = 2.0
 
 #: The effect names of each functional, in the order direct, indirect, total.
 _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
@@ -194,6 +199,7 @@ def mediation_support(
     cross_fitted: bool,
     arms: int,
     scale: str = "difference",
+    tilt_ratio: float | None = None,
 ) -> Support:
     """The support of a mediation fit's intervals.
 
@@ -224,6 +230,10 @@ def mediation_support(
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
+    tilt_ratio : float or None, default None
+        For ``"incremental"``, the largest ``max(delta, 1 / delta)`` over the fit's
+        interventions. Above :data:`MEDIATION_MEASURED_TILT_RATIO` the fit reads
+        ``experimental``. Read only for ``"incremental"``.
 
     Returns
     -------
@@ -258,6 +268,16 @@ def mediation_support(
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
+    if (
+        functional == "incremental"
+        and tilt_ratio is not None
+        and tilt_ratio > MEDIATION_MEASURED_TILT_RATIO * (1.0 + 1e-9)
+    ):
+        reasons.append(
+            f"The fit's odds tilts reach a factor ratio of {tilt_ratio:g}; the registered "
+            "mediation-incremental study measured ratios up to "
+            f"{MEDIATION_MEASURED_TILT_RATIO:g}."
+        )
     if reasons:
         return Support("experimental", " ".join(reasons), ("X5",))
     study = MEDIATION_MEASURED[(functional, outcome)]
@@ -1222,6 +1242,11 @@ class MediationTMLE:
             assert self.q_bounds is not None
             low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
         outcome = "binary" if data.family == "binomial" else "continuous"
+        tilt_ratio = (
+            max(max(delta, 1.0 / delta) for delta in self._deltas(data))
+            if self.functional == "incremental" and self.interventions
+            else None
+        )
         support, effect_support = (
             mediation_support(
                 functional=self.functional,
@@ -1229,6 +1254,7 @@ class MediationTMLE:
                 cross_fitted=self.cross_fit,
                 arms=data.n_arms,
                 scale=scale,
+                tilt_ratio=tilt_ratio,
             )
             for scale in ("difference", self.scale)
         )

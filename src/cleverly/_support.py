@@ -60,6 +60,7 @@ __all__ = [
     "POLICY_BREAKPOINT_REASON",
     "POLICY_UNBOUNDED_REASON",
     "POLICY_UNCHECKED_REASON",
+    "RANGE_OPTIONS",
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
     "RIESZ_OPTION_VALUES",
@@ -97,11 +98,15 @@ __all__ = [
     "longitudinal_key",
     "nuisance_class",
     "nuisance_family",
+    "option_covered",
+    "options_covered",
     "point_key",
+    "range_reason",
     "record_fit",
     "record_refusal_site",
     "recording_directory",
     "regimen_kinds",
+    "regimen_tilt_measures",
     "registered_rows",
     "riesz_options",
     "riesz_policy_form",
@@ -426,7 +431,12 @@ class SupportKey:
         ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction. No key
         holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
         reads them, so they are checked against the row's ``band_options`` by
-        :func:`band_support` alone.
+        :func:`band_support` alone. A key of a fit with an incremental odds tilt holds its
+        ``tilt_ratio`` (:func:`~cleverly.interventions.incremental.tilt_ratio`, the largest
+        over the fit's tilts), and a longitudinal key with a ``RiskRatioTilt`` node holds
+        ``rr_delta``, the smallest and largest delta. A row holds the largest ratio and the
+        delta range its study measured; these two compare as ranges (:func:`option_covered`),
+        every other option by equality.
     """
 
     kind: str
@@ -477,8 +487,9 @@ class SupportKey:
     def differing_axes(self, other: SupportKey) -> tuple[str, ...]:
         """The names of the axes on which this key is not covered by ``other``.
 
-        The family axis differs when this key holds a family that ``other`` lacks. Every other
-        axis differs when the values are unequal.
+        The family axis differs when this key holds a family that ``other`` lacks. The options
+        axis differs when :func:`options_covered` is false. Every other axis differs when the
+        values are unequal.
 
         Parameters
         ----------
@@ -500,6 +511,9 @@ class SupportKey:
                 # A soft qualifier the row does not declare is not a difference.
                 soft = SOFT_QUALIFIERS - other.qualifiers
                 if self.qualifiers - soft != other.qualifiers:
+                    differing.append(name)
+            elif name == "options":
+                if not options_covered(self.options, other.options):
                     differing.append(name)
             elif mine[name] != theirs[name]:
                 differing.append(name)
@@ -735,6 +749,124 @@ def _weighting(data: Any) -> str:
     if not data.is_weighted:
         return "none"
     return "estimated" if data.weight_spec.estimated else "fixed"
+
+
+#: Options a row holds as the measured range rather than one value (X157-F3, F10).
+RANGE_OPTIONS: Final[frozenset[str]] = frozenset({"tilt_ratio", "rr_delta"})
+
+#: The relative slack of a range comparison, so that a ratio computed as 2.0000000001 from the
+#: factors 0.5 and 1 still reads the row measured at 2.
+_RANGE_SLACK: Final[float] = 1e-9
+
+
+def option_covered(name: str, fit: Any, row: Any) -> bool:
+    """Whether a fit's value of option ``name`` lies inside a row's.
+
+    Parameters
+    ----------
+    name : str
+        The option name.
+    fit : object
+        The fit key's value.
+    row : object
+        The row key's value.
+
+    Returns
+    -------
+    bool
+        For ``tilt_ratio``, whether the fit's ratio is at most the row's measured largest. For
+        ``rr_delta``, whether the fit's ``(smallest, largest)`` delta lies in the row's range.
+        For every other option, whether the two values are equal.
+
+    Examples
+    --------
+    >>> from cleverly._support import option_covered
+    >>> option_covered("tilt_ratio", 1.5, 2.0), option_covered("tilt_ratio", 3.0, 2.0)
+    (True, False)
+    >>> option_covered("rr_delta", (0.25, 2.0), (0.25, 1.0))
+    False
+    """
+    if name == "tilt_ratio":
+        return float(fit) <= float(row) * (1.0 + _RANGE_SLACK)
+    if name == "rr_delta":
+        low, high = fit
+        row_low, row_high = row
+        return float(row_low) * (1.0 - _RANGE_SLACK) <= float(low) and float(high) <= float(
+            row_high
+        ) * (1.0 + _RANGE_SLACK)
+    return bool(fit == row)
+
+
+def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any], ...]) -> bool:
+    """Whether a fit key's options lie inside a row key's: the same names, each covered.
+
+    Parameters
+    ----------
+    fit : tuple of tuple
+        The fit key's ``(name, value)`` pairs.
+    row : tuple of tuple
+        The row key's pairs.
+
+    Returns
+    -------
+    bool
+        ``True`` when both hold the same option names, apart from a range option
+        (:data:`RANGE_OPTIONS`) that only the row holds, and :func:`option_covered` holds for
+        each. A row of several regimen kinds holds the measured tilt range, which a fit with
+        no tilt does not reach.
+    """
+    if not any(name in RANGE_OPTIONS for name, _ in fit) and not any(
+        name in RANGE_OPTIONS for name, _ in row
+    ):
+        return fit == row
+    mine, theirs = dict(fit), dict(row)
+    row_names = {name for name in theirs if name not in RANGE_OPTIONS or name in mine}
+    return mine.keys() == row_names and all(
+        option_covered(name, value, theirs[name]) for name, value in mine.items()
+    )
+
+
+def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
+    """The sentence that names a fit's tilt beside the range the nearest row measured.
+
+    Parameters
+    ----------
+    key : SupportKey
+        The fit's key.
+    row_key : SupportKey
+        The nearest row's key.
+
+    Returns
+    -------
+    str or None
+        One sentence when both keys hold ``tilt_ratio`` or ``rr_delta`` and the fit's value is
+        outside the row's, else ``None``.
+    """
+    mine, theirs = dict(key.options), dict(row_key.options)
+    sentences = []
+    if (
+        "tilt_ratio" in mine
+        and "tilt_ratio" in theirs
+        and not option_covered("tilt_ratio", mine["tilt_ratio"], theirs["tilt_ratio"])
+    ):
+        sentences.append(
+            f"The fit's odds tilts reach a factor ratio of {float(mine['tilt_ratio']):g} "
+            f"(largest level factor over smallest); the nearest row's study measured "
+            f"ratios up to {float(theirs['tilt_ratio']):g}."
+        )
+    if (
+        "rr_delta" in mine
+        and "rr_delta" in theirs
+        and not option_covered("rr_delta", mine["rr_delta"], theirs["rr_delta"])
+    ):
+        low, high = mine["rr_delta"]
+        row_low, row_high = theirs["rr_delta"]
+        sentences.append(
+            f"The fit's RiskRatioTilt deltas run from {float(low):g} to {float(high):g}; "
+            f"the nearest row's study measured deltas from {float(row_low):g} to "
+            f"{float(row_high):g}."
+        )
+    return " ".join(sentences) or None
 
 
 def _option(value: Any) -> Any:
@@ -1832,6 +1964,13 @@ def point_key(
 
     if method == "riesz_tmle":
         options |= riesz_options(**estimator.support_options(data))
+    tilts = tuple(getattr(estimator, "incremental", None) or ())
+    if tilts:
+        # X157-F3: a tilt reads its row only up to the factor ratio the row's study measured.
+        from .interventions.incremental import tilt_ratio
+
+        levels = getattr(data, "treatment_levels", None)
+        options["tilt_ratio"] = max(tilt_ratio(tilt, levels) for tilt in tilts)
 
     key = SupportKey(
         kind="point",
@@ -1925,6 +2064,64 @@ def regimen_kinds(plans: Iterable[Any], *, simulated_rules: bool = False) -> fro
     return frozenset(kinds)
 
 
+def regimen_tilt_measures(
+    regimens: Iterable[Any], data: Any
+) -> tuple[float | None, tuple[float, float] | None]:
+    """The tilt ratio and the ``RiskRatioTilt`` delta range of a longitudinal fit's regimens.
+
+    Parameters
+    ----------
+    regimens : iterable
+        The fit's regimens; each one's ``plan`` holds its nodes. A plan of one node applies
+        it at every node.
+    data : LongitudinalData
+        The prepared panel, read for each node's ``treatment_levels``.
+
+    Returns
+    -------
+    tuple
+        The largest :func:`~cleverly.interventions.incremental.tilt_ratio` over every
+        :class:`~cleverly.interventions.Incremental` node, or ``None`` without one; and the
+        smallest and largest delta over every
+        :class:`~cleverly.interventions.RiskRatioTilt`, a component of a
+        :class:`~cleverly.interventions.JointPolicy` included, or ``None`` without one.
+    """
+    from .interventions.incremental import Incremental, tilt_ratio
+    from .interventions.policy import JointPolicy, RiskRatioTilt
+
+    node_levels = tuple(getattr(data, "treatment_levels", ()) or ())
+    ratios: list[float] = []
+    deltas: list[float] = []
+
+    def visit(node: Any, levels: Sequence[tuple[Any, ...]]) -> None:
+        if isinstance(node, Incremental):
+            if levels:
+                ratios.extend(tilt_ratio(node, labels) for labels in levels)
+            else:
+                ratios.append(tilt_ratio(node))
+        elif isinstance(node, RiskRatioTilt):
+            deltas.append(float(node.delta))
+        elif isinstance(node, JointPolicy):
+            for part in node.components.values():
+                for inner in part.values() if isinstance(part, Mapping) else (part,):
+                    visit(inner, ())
+
+    for regimen in regimens:
+        plan = tuple(getattr(regimen, "plan", ()) or ())
+        for position, node in enumerate(plan):
+            if len(plan) == 1:
+                levels = node_levels
+            elif position < len(node_levels):
+                levels = (node_levels[position],)
+            else:
+                levels = ()
+            visit(node, levels)
+    return (
+        max(ratios) if ratios else None,
+        (min(deltas), max(deltas)) if deltas else None,
+    )
+
+
 def _resolved_ratio(estimator: Any, data: Any) -> str:
     """The route a fit reads its policy ratio by: ``ratio=None`` as it resolves on ``data``."""
     route = getattr(estimator, "ratio_route", None)
@@ -1970,6 +2167,8 @@ def longitudinal_key(
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
 ) -> tuple[SupportKey, dict[str, type | None]]:
     """The key and the learner classes of a longitudinal fit.
 
@@ -2009,6 +2208,11 @@ def longitudinal_key(
         data's causes, or ``None`` without one. Swapping the order changes which hazard the
         factor-wise engine reads first in each interval, so a study of one order covers only
         that order. The key holds the position and not the label, which no row can name.
+    tilt_ratio : float or None, default None
+        The largest :func:`~cleverly.interventions.incremental.tilt_ratio` over the fit's
+        odds-tilt nodes (:func:`regimen_tilt_measures`), or ``None`` without one.
+    rr_delta : tuple of float or None, default None
+        The smallest and largest delta of the fit's ``RiskRatioTilt`` nodes, or ``None``.
 
     Returns
     -------
@@ -2158,6 +2362,13 @@ def longitudinal_key(
     key = _with_dependence(key, data)
     # X54 part (h), as for a point fit.
     # The learners are chosen by column name; the key holds node positions.
+    # X157-F3, F10: a tilt reads its row only inside the range the row's study measured.
+    ranges = (
+        *((("tilt_ratio", float(tilt_ratio)),) if tilt_ratio is not None else ()),
+        *((("rr_delta", tuple(float(d) for d in rr_delta)),) if rr_delta is not None else ()),
+    )
+    if ranges:
+        key = replace(key, options=key.options + ranges)
     adaptive = _adaptive_qualifiers(
         key, _longitudinal_nuisance_learners(estimator, data, known_factors)
     )
@@ -2722,7 +2933,10 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     other_method = key.engine != row_key.engine
     named = []
     for name in sorted(mine.keys() | theirs.keys()):
-        if name in mine and name in theirs and mine[name] == theirs[name]:
+        if name in mine and name in theirs and option_covered(name, mine[name], theirs[name]):
+            continue
+        if name in RANGE_OPTIONS and name not in mine:
+            # A row's measured tilt range does not bind a fit with no tilt (options_covered).
             continue
         if other_method and name not in theirs:
             continue
@@ -2811,6 +3025,10 @@ def support_for(
             if nearest is not None:
                 axes = tuple(_named_axis(axis, classification.key, nearest.key) for axis in axes)
             text += f" Nearest row: {nearest_id}{study}, differing on {', '.join(axes)}."
+            if nearest is not None:
+                extra = range_reason(classification.key, nearest.key)
+                if extra is not None:
+                    text += f" {extra}"
         reasons.append(text)
     elif not row.licenses(kind, classification.key.family):
         if kind in row.kinds:
@@ -3304,6 +3522,8 @@ def classify_longitudinal_fit(
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
 
@@ -3337,6 +3557,10 @@ def classify_longitudinal_fit(
         Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
+    tilt_ratio : float or None, default None
+        The fit's largest odds-tilt ratio (:func:`regimen_tilt_measures`).
+    rr_delta : tuple of float or None, default None
+        The smallest and largest ``RiskRatioTilt`` delta (:func:`regimen_tilt_measures`).
 
     Returns
     -------
@@ -3357,6 +3581,8 @@ def classify_longitudinal_fit(
             tuned_atoms=tuned_atoms,
             fitted_policy=fitted_policy,
             separable_first=separable_first,
+            tilt_ratio=tilt_ratio,
+            rr_delta=rr_delta,
         )
         classification = classify_key(key, learners)
     except Exception as error:
