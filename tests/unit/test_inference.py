@@ -1024,7 +1024,8 @@ class TestABandOverClusteredEstimatesNeedsTheirCodes:
 
     The estimates carry the cluster variance; draws per row would standardize row-level noise
     by cluster-level standard errors. The witness shows that the refused construction is not
-    harmless: on a law with a strong cluster effect its critical value falls below 1.96.
+    harmless: on a law with a strong cluster effect its raw critical value falls below 1.96,
+    where the pointwise floor catches it, far below the cluster band's.
     """
 
     @staticmethod
@@ -1074,15 +1075,19 @@ class TestABandOverClusteredEstimatesNeedsTheirCodes:
         assert bands.critical_value == expected
         assert bands.critical_value > 1.96
 
-    def test_witness_row_draws_give_a_band_below_the_pointwise_level(self) -> None:
+    def test_witness_row_draws_fall_to_the_pointwise_floor(self) -> None:
         # The construction the refusal blocks: cluster standard errors, row multipliers.
-        estimates, _ = self._family()
+        estimates, cluster = self._family()
         ic = np.column_stack([estimates[name].influence_curve for name in "abc"])
         se = np.array([estimates[name].std_error for name in "abc"])
         row_draws = multiplier_critical_value(
             ic, se, n=ic.shape[0], n_replicates=10_000, kind="mammen", random_state=0
         )
-        assert row_draws < 1.96
+        cluster_draws = simultaneous_bands(
+            estimates, random_state=0, cluster=cluster
+        ).critical_value
+        assert row_draws == pytest.approx(stats.norm.ppf(0.975), abs=1e-12)
+        assert cluster_draws - row_draws > 0.15
 
     def test_median_bands_refuses_without_codes(self) -> None:
         estimates, cluster = self._family()
@@ -1793,3 +1798,26 @@ class TestTheHelpersRefuseMalformedInputsByName:
         with pytest.raises(TypeError, match=r"Pass \['a'\] for one parameter"):
             select_estimates(self._pair(), "a")
         assert select_estimates(self._pair(), ["a"]) == ("a",)
+
+    def test_the_critical_value_never_falls_below_the_pointwise_quantile(self) -> None:
+        # X159-F2: three copies of one column make max|t| = |t|, whose exact 0.95 quantile is
+        # 1.96; at 1,000 draws the raw Monte Carlo quantile lands below it about half the time.
+        rng = np.random.default_rng(159)
+        column = rng.normal(size=400)
+        curves = np.column_stack([column] * 3)
+        se = np.full(3, column.std(ddof=1) / np.sqrt(400))
+        z = stats.norm.ppf(0.975)
+        values = [
+            multiplier_critical_value(
+                curves, se, n=400, n_replicates=1_000, kind=kind, random_state=seed
+            )
+            for kind in ("mammen", "normal")
+            for seed in range(20)
+        ]
+        assert min(values) >= z
+        assert sum(value == z for value in values) >= 5
+        units = curves[:50] / 400.0
+        replicate = multiplier.replicate_critical_value(
+            units, np.sqrt((units**2).sum(axis=0)), alpha=0.05, n_replicates=1_000, random_state=1
+        )
+        assert replicate >= z

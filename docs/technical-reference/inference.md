@@ -956,7 +956,10 @@ and
 
 A fit that reports several correlated parameters needs error control over the family and not over
 each interval separately. The multiplier bootstrap draws from the joint influence matrix and
-estimates a familywise critical value.
+estimates a familywise critical value. The exact quantile of the max-$t$ statistic is at least
+$z_{1-\alpha/2}$, because the maximum dominates each member. On strongly correlated members the
+Monte Carlo quantile can fall below that bound, so a critical value below it is raised to it
+(`tests/unit/test_inference.py`, the three-copies test).
 
 | choice | what it does |
 | --- | --- |
@@ -1066,8 +1069,8 @@ On a clustered fit the multiplier draws perturb whole clusters, the unit its sta
 read. A fit passes its own cluster codes. A direct call to `simultaneous_bands()` or
 `median_bands()` on estimates that read fewer clusters than rows needs them as `cluster=`, and
 refuses without them, with codes for fewer clusters than the estimates read, or with one code
-per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and can give a
-critical value below the pointwise 1.96.
+per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and gives a
+critical value too small for the cluster standard errors.
 
 Ordinary and cluster resampling both preserve the declared independent unit. Whole-cluster
 resampling gives each sampled occurrence a distinct cluster code. Repeated draws of one source

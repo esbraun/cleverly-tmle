@@ -679,7 +679,9 @@ def multiplier_critical_value(
     Returns
     -------
     float
-        The ``1 - alpha`` quantile of the max-t statistic across estimands. Rescaling one
+        The ``1 - alpha`` quantile of the max-t statistic across estimands, raised to
+        :math:`z_{1-\alpha/2}` when the draws put it below that bound of the exact quantile, so
+        the band is never narrower than a member's own interval. Rescaling one
         column of ``influence_curves`` and its standard error by the same nonzero factor
         leaves it unchanged, so a band built on a delta-method transform of an estimand
         reads the same critical value.
@@ -721,7 +723,20 @@ def multiplier_critical_value(
         statistics = _two_point_statistics(
             centred, se, usable, n=n, n_replicates=n_replicates, kind=kind, rng=rng
         )
-    return float(np.quantile(statistics, 1.0 - alpha))
+    return _floored(float(np.quantile(statistics, 1.0 - alpha)), alpha)
+
+
+def _floored(critical: float, alpha: float) -> float:
+    """The Monte Carlo critical value, raised to the pointwise normal quantile if below it.
+
+    The max-t statistic dominates each of its members, so its exact ``1 - alpha`` quantile is
+    at least :math:`z_{1-\alpha/2}`. On strongly correlated members the Monte Carlo quantile
+    falls below that bound about half the time (X159-F2), which would make the joint band
+    narrower than each member's own interval.
+    """
+    from scipy import stats
+
+    return max(critical, float(stats.norm.ppf(1.0 - alpha / 2.0)))
 
 
 def _two_point_statistics(
@@ -1011,7 +1026,8 @@ def replicate_critical_value(
     Returns
     -------
     float
-        The critical value, ``nan`` when no standard error is positive.
+        The critical value, ``nan`` when no standard error is positive, and at least
+        :math:`z_{1-\alpha/2}` otherwise.
     """
     from scipy import stats
 
@@ -1025,7 +1041,7 @@ def replicate_critical_value(
     rng = np.random.default_rng(random_state)
     draws = rng.standard_normal((n_replicates, units.shape[0])) @ units
     statistics = (np.abs(draws[:, usable]) / se[usable]).max(axis=1)
-    return float(np.quantile(statistics, 1.0 - alpha))
+    return _floored(float(np.quantile(statistics, 1.0 - alpha)), alpha)
 
 
 def covariance_units(covariance: FloatArray) -> FloatArray:
