@@ -54,6 +54,7 @@ from cleverly.sensitivity.simulated_confounding import (
     swapped_mechanism,
 )
 from tests.unit._confounding_support import forbid_draw_and_refit
+from tests.unit._simulated_confounding_support import _dense_classes_separate
 
 #: The module, which the function ``cleverly.sensitivity.simulated_confounding`` shadows.
 surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
@@ -730,3 +731,249 @@ def test_fixed_weights_report_no_estimated_weight_line() -> None:
     )
     assert not surface.weights_estimated
     assert not any("declared estimated" in line for line in surface.population_lines())
+
+
+# --------------------------------------------------------------------------------------
+# The separation programme by constraint generation (X143, audit finding X175-F2)
+
+
+def _first_pairs(n: int, n_classes: int, p: int) -> np.ndarray:
+    """The pairs the restricted programme starts from, as the implementation picks them."""
+    pairs = n * (n_classes - 1)
+    batch = max(surface_module._SEPARATION_BATCH, 2 * n_classes * (p + 1))
+    return np.unique(np.linspace(0, pairs - 1, min(pairs, batch)).astype(np.intp))
+
+
+def _separation_law(kind: str, n: int = 3000, p: int = 6) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(31)
+    design = rng.normal(size=(n, p))
+    if kind == "overlap":
+        target = (rng.random(n) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
+    elif kind == "separable":
+        target = (design[:, 0] + 0.5 * design[:, 1] > 0.2).astype(float)
+    elif kind == "quasi":
+        design[:, 0] = rng.integers(-1, 2, size=n).astype(float)
+        target = np.where(design[:, 0] == 0.0, rng.random(n) < 0.5, design[:, 0] > 0.0)
+        target = target.astype(float)
+    elif kind == "rare":
+        # Five events in 3,000 rows that no linear rule isolates.
+        target = np.zeros(n)
+        target[rng.choice(n, size=5, replace=False)] = 1.0
+    elif kind == "rare_separable":
+        target = (design[:, 0] > np.sort(design[:, 0])[-6]).astype(float)
+    elif kind == "constant_column":
+        design[:, 1] = 1.0
+        target = (rng.random(n) < 1.0 / (1.0 + np.exp(-design[:, 0]))).astype(float)
+    elif kind == "three_overlap":
+        target = np.digitize(design[:, :2].sum(axis=1) + rng.normal(size=n), [-0.5, 0.5])
+        target = target.astype(float)
+    elif kind == "three_separable":
+        target = np.digitize(design[:, :2].sum(axis=1), [-0.5, 0.5]).astype(float)
+    elif kind == "three_one_class_alone":
+        target = np.where(design[:, 0] > 1.0, 2.0, (rng.random(n) < 0.5).astype(float))
+    else:  # pragma: no cover - a typo in the parametrization
+        raise AssertionError(kind)
+    return design, target
+
+
+def _recording_linprog(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, float]]:
+    """Record each restricted programme's row count and optimum."""
+    import scipy.optimize
+
+    records: list[tuple[int, float]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        solved = original(*args, **kwargs)
+        records.append((int(kwargs["A_ub"].shape[0]), float(-solved.fun)))
+        return solved
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    return records
+
+
+@pytest.mark.parametrize(
+    ("kind", "separates"),
+    [
+        ("overlap", False),
+        ("separable", True),
+        ("quasi", True),
+        ("rare", False),
+        ("rare_separable", True),
+        ("constant_column", False),
+        ("three_overlap", False),
+        ("three_separable", True),
+        ("three_one_class_alone", True),
+    ],
+)
+def test_constraint_generation_returns_the_dense_programmes_verdict(
+    kind: str, separates: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every law has more pairs than the first restricted programme can hold.
+
+    On a separable law the last restricted optimum is the dense optimum.
+    """
+    design, target = _separation_law(kind)
+    n_classes = np.unique(target).size
+    assert design.shape[0] * (n_classes - 1) > _first_pairs(*design.shape[:1], n_classes, 6).size
+    records = _recording_linprog(monkeypatch)
+    assert _dense_classes_separate(design, target) is separates
+    dense = records[-1][1]
+    records.clear()
+    assert surface_module._classes_separate(design, target) is separates
+    if separates:
+        assert records[-1][1] == pytest.approx(dense, rel=1e-9)
+
+
+def test_skipping_the_feasibility_check_changes_the_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: a non-separable law whose first restricted programme separates.
+
+    A restricted programme is a relaxation, so accepting its solution unchecked can only call
+    a non-separable law separated. The rows outside the first programme hold three labels
+    on the wrong side of the rule that separates the rest, so the whole law overlaps and has
+    a finite fit, while the first programme's optimum is far above the threshold.
+    """
+    n, p = 3000, 2
+    rng = np.random.default_rng(5)
+    design = rng.normal(size=(n, p))
+    target = (design[:, 0] > 0.0).astype(float)
+    outside = np.setdiff1d(np.arange(n), _first_pairs(n, 2, p))
+    flipped = outside[np.argsort(np.abs(design[outside, 0]))[-3:]]
+    target[flipped] = 1.0 - target[flipped]
+    assert not _dense_classes_separate(design, target)
+    records = _recording_linprog(monkeypatch)
+    assert not surface_module._classes_separate(design, target)
+    assert records[0][1] > surface_module._SEPARATION_TOLERANCE * n
+    assert len(records) > 1
+    monkeypatch.setattr(surface_module, "_MARGIN_FEASIBILITY", np.inf)
+    assert surface_module._classes_separate(design, target)
+
+
+@pytest.mark.parametrize(("gap", "separates"), [(1e-5, False), (1e-10, True)])
+def test_an_overlap_outside_the_first_programme_is_found_at_any_width(
+    gap: float, separates: bool
+) -> None:
+    """Two rows outside the first programme overlap across the separating rule by ``gap``.
+
+    At 1e-5 the law overlaps; at 1e-10 the crossing lies inside the solver's feasibility
+    tolerance and both programmes read it as quasi-separated. Widths between those (the
+    band 3e-8 to 1e-7, where the dense solve itself flips) are not part of the contract.
+    """
+    n, p = 3000, 3
+    rng = np.random.default_rng(17)
+    design = rng.normal(size=(n, p))
+    design[:, 0] = np.where(np.abs(design[:, 0]) < 0.05, 0.05, design[:, 0])
+    target = (design[:, 0] > 0.0).astype(float)
+    first, second = np.setdiff1d(np.arange(n), _first_pairs(n, 2, p))[[10, 11]]
+    # Two rows that differ only in the sign of x0, labelled against it: no rule separates
+    # them except within ``gap`` of each other.
+    design[second, 1:] = design[first, 1:]
+    design[first, 0], target[first] = -gap, 1.0
+    design[second, 0], target[second] = gap, 0.0
+    assert _dense_classes_separate(design, target) is separates
+    assert surface_module._classes_separate(design, target) is separates
+
+
+def test_a_single_class_raises_in_both_programmes() -> None:
+    design, _ = _separation_law("overlap", n=200)
+    target = np.ones(200)
+    with pytest.raises(ValueError):
+        _dense_classes_separate(design, target)
+    with pytest.raises(ValueError, match="at least two classes"):
+        surface_module._classes_separate(design, target)
+
+
+def test_the_separation_programme_holds_a_small_share_of_the_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work guard: at 20,000 overlapping rows the largest programme holds under 10% of pairs.
+
+    The dense programme handed the solver every pair, about 110 KB of solver memory a row.
+    """
+    rng = np.random.default_rng(3)
+    design = rng.normal(size=(20_000, 50))
+    target = (rng.random(20_000) < 1.0 / (1.0 + np.exp(-design[:, :3].sum(axis=1)))).astype(float)
+    records = _recording_linprog(monkeypatch)
+    assert not surface_module._classes_separate(design, target)
+    assert records
+    assert max(rows for rows, _ in records) < 0.10 * 20_000
+
+
+@pytest.mark.parametrize(("n", "p", "share"), [(20_000, 50, 0.15), (6_000, 150, 0.40)])
+def test_a_near_separated_law_stays_within_its_round_and_pair_budget(
+    monkeypatch: pytest.MonkeyPatch, n: int, p: int, share: float
+) -> None:
+    """Work guard: one flipped label on a separable law, the case that needs rounds.
+
+    At 20,000 x 50 the flip makes the law overlap; at 6,000 x 150 another direction still
+    separates it. Each verdict is the dense programme's, and each takes more than one round.
+    """
+    rng = np.random.default_rng(7)
+    design = rng.normal(size=(n, p))
+    target = (design[:, 0] + 0.3 * design[:, 1] > 0.0).astype(float)
+    flipped = rng.integers(n)
+    target[flipped] = 1.0 - target[flipped]
+    expected = _dense_classes_separate(design, target)
+    assert expected is (p == 150)
+    records = _recording_linprog(monkeypatch)
+    assert surface_module._classes_separate(design, target) is expected
+    assert 1 < len(records) <= 10
+    assert max(rows for rows, _ in records) <= share * n
+
+
+def test_the_calibration_fits_each_binary_target_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three covariates against a binary treatment and a binary outcome: two separation tests."""
+    rng = np.random.default_rng(12)
+    n = 400
+    frame = pd.DataFrame(rng.normal(size=(n, 3)), columns=["W1", "W2", "W3"])
+    frame["A"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W1"]))).astype(int)
+    frame["Y"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W2"] - frame["A"]))).astype(int)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3")),
+    )
+    result = study.identify(ATE()).estimate(
+        method=_IN_SAMPLE,
+        outcome_learner=LogisticRegression(max_iter=1000),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        random_state=5,
+    )
+    calls = {"separate": 0}
+    original = surface_module._classes_separate
+
+    def counted(*args: Any) -> bool:
+        calls["separate"] += 1
+        return original(*args)
+
+    monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    designs: list[Any] = []
+    original_model = surface_module._binary_model
+
+    def recorded_model(design: Any, *args: Any) -> Any:
+        designs.append(design)
+        return original_model(design, *args)
+
+    monkeypatch.setattr(surface_module, "_binary_model", recorded_model)
+    surface = simulated_confounding(
+        result,
+        grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
+        benchmark_covariates=("W1", "W2", "W3"),
+        random_state=4,
+    )
+    assert calls["separate"] == 2
+    # Memory guard: on a fully recorded fit both targets read the one standardized design,
+    # with no masked copy.
+    assert len(designs) == 2 and designs[0] is designs[1]
+    assert len(surface.calibrations) == 6
+    design = StandardScaler().fit_transform(result.data.covariates)
+    for row in surface.calibrations:
+        target = result.data.treatment if row.role == "treatment" else result.data.outcome
+        index = result.data.covariate_names.index(row.covariate)
+        assert (row.strength, row.method) == _binary_calibration(
+            design, target, [index], result.data.weights
+        )
+    assert any(row.strength > 0.0 for row in surface.calibrations)

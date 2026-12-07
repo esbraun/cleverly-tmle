@@ -95,7 +95,7 @@ def enumerated(panel: dict[str, Any]) -> dict[str, Any]:
     """The seam: the stratum's layer and the exact law of its SMDs over every assignment."""
     sources, _, _ = tb._sources(panel["exposures"], panel["rows"], panel["base"], None, {})
     (source,) = [s for s in sources if s.diagnostic == "confounding" and s.exposure == "A2"]
-    (stratum,) = [s for s in source.strata if s.layers[0].lay.n == ROWS]
+    (stratum,) = [s for s in source.strata if s.layers[0].n == ROWS]
     (layer,) = stratum.layers
     labels = ((np.arange(2**ROWS)[:, None] >> np.arange(ROWS)) & 1).astype(np.int8)
     # The exact law comes from the panel's declared node-2 score, not from the code: the
@@ -107,7 +107,7 @@ def enumerated(panel: dict[str, Any]) -> dict[str, Any]:
         "layer": layer,
         "labels": labels,
         "probability": probability,
-        "exact": smd(layer.lay, labels),
+        "exact": smd(layer.layout(), labels),
     }
 
 
@@ -142,12 +142,12 @@ def test_the_stratum_reads_the_declared_law(
     stratum, layer = enumerated["stratum"], enumerated["layer"]
     law = np.column_stack([1 - panel["p2"], panel["p2"]])[:ROWS]
     np.testing.assert_allclose(stratum.law, law, rtol=1e-12)
-    np.testing.assert_allclose(layer.lay.score, law, rtol=1e-12)
+    np.testing.assert_allclose(layer.layout().score, law, rtol=1e-12)
     # Node 2's confounding denominator: the bounded product of the node-1 factor and g_2(a).
     expected = np.clip(panel["p1"][:ROWS, None] * law, *BOUNDS)
-    np.testing.assert_allclose(layer.lay.clipped, expected, rtol=1e-12)
+    np.testing.assert_allclose(layer.layout().clipped, expected, rtol=1e-12)
     # The covariates up to node 2, each up to a shift (an SMD does not see one).
-    matrix = np.asarray(layer.lay.matrix)
+    matrix = np.asarray(layer.layout().matrix)
     for column, name in enumerate(("w", "l1", "l2")):
         shift = matrix[:, column] - panel[name][:ROWS]
         np.testing.assert_allclose(shift, shift[0], atol=1e-12)
@@ -157,7 +157,7 @@ def test_the_layout_reproduces_the_table(panel: dict[str, Any], enumerated: dict
     """The stratum's layout at the observed labels gives the table's weighted SMDs."""
     layer = enumerated["layer"]
     np.testing.assert_allclose(
-        smd(layer.lay, layer.treatment[None, :])[0], _observed(panel, layer), rtol=1e-12
+        smd(layer.layout(), layer.treatment[None, :])[0], _observed(panel, layer), rtol=1e-12
     )
 
 
@@ -233,8 +233,8 @@ def _wide_gap(mutant: np.ndarray, exact: np.ndarray, probability: np.ndarray) ->
 def test_holding_the_observed_own_factor_moves_the_band(enumerated: dict[str, Any]) -> None:
     """Mutation: the bounded weight is not recomputed at each draw's label."""
     layer = enumerated["layer"]
-    own = layer.lay.clipped[np.arange(ROWS), layer.treatment]
-    held = replace(layer.lay, clipped=np.column_stack([own, own]))
+    own = layer.layout().clipped[np.arange(ROWS), layer.treatment]
+    held = replace(layer.layout(), clipped=np.column_stack([own, own]))
     mutant = smd(held, enumerated["labels"])
     assert _wide_gap(mutant, enumerated["exact"], enumerated["probability"]) > 0.5
 
@@ -244,7 +244,7 @@ def test_holding_the_observed_spread_moves_the_band(
 ) -> None:
     """Mutation: the spread is the observed groups', not each draw's."""
     layer = enumerated["layer"]
-    lay = layer.lay
+    lay = layer.layout()
     labels = enumerated["labels"]
     variance = []
     with np.errstate(divide="ignore", invalid="ignore"):

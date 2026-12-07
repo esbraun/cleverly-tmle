@@ -215,28 +215,30 @@ split estimates estimates no defined parameter. The mean is linear, so that fit'
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
 
 Coordinatewise medians do not preserve identities among several estimands. A repeated
-point-treatment fit with the median therefore refuses joint covariance and post-fit contrasts. It also builds
-no simultaneous band, because a multiplier construction would use the retained central-draw curve:
+point-treatment fit with the median therefore keeps each draw's estimates and their curves, and
+forms `covariance()`, `contrast()`, `ratio()` and the working-model means of an MSM fit from the
+draws, by the rules below; each level's working-model mean is the median rule on its per-draw
+linear predictor. It builds no simultaneous band, except on a `ConditionalContrast` fit and a
+learned-rule fit, because a multiplier construction would use the retained central-draw curve:
 with `simultaneous` unset it reports pointwise intervals and `summary()` says why, and an explicit
 `simultaneous=True` refuses before any learner.
 That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise
-interval. The projection coefficients of a `ConditionalContrast` fit are the exception: each draw
-stores its coefficients, covariance and curves, and `covariance()`, the heterogeneity test, the
-effect curve and its band combine the draws by the longitudinal rules below
+interval. On a `ConditionalContrast` fit each draw stores its coefficients, covariance and curves,
+and `covariance()`, the heterogeneity test, the effect curve and its band combine the draws
 ([repeated splits](conditional-effects.md#repeated-splits)).
 
-**Longitudinal fits combine each derived quantity per draw.** `LTMLE`, `SDR` and `IPSI` accept
-`repeats`. Each draw is the complete single-draw fit at its own split and seed. The longitudinal
-fit forms each derived quantity inside every draw and then applies the median rule to it. So it
-does not need an identity among medians. The table compares the two engines.
+**Repeated fits combine each derived quantity per draw.** `TMLE`, `LTMLE`, `SDR` and `IPSI`
+accept `repeats`. Each draw is the complete single-draw fit at its own split and seed. The fit
+forms each derived quantity inside every draw and then applies the median rule to it. So it does
+not need an identity among medians. The table compares the two engines.
 
 | quantity | point treatment, `repeats` above 1 | longitudinal, `repeats` above 1 |
 | --- | --- | --- |
 | reported estimate | median rule above | median rule above, on each estimate's inference scale |
 | in-fit contrast | median rule on the per-draw contrast | median rule on the per-draw contrast |
-| `contrast()`, `ratio()` | refused | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
-| `covariance(names)` | refused | the matrix rule of equation (3.14) for the selected names |
-| simultaneous band | none by default and refused when asked for, except on a learned-rule fit, whose band reads the mean curves | the median of the per-draw critical values around the split-adjusted estimates |
+| `contrast()`, `ratio()` | computed per draw, then the median rule, with no bootstrap summary. A `transform=` sets the scale of the rule | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
+| `covariance(names)` | the matrix rule of equation (3.14) for the selected names | the matrix rule of equation (3.14) for the selected names |
+| simultaneous band | none by default and refused when asked for, except on a learned-rule fit, whose band reads the mean curves, and on a `ConditionalContrast` fit, as on a longitudinal fit | the median of the per-draw critical values around the split-adjusted estimates |
 | bootstrap | runs as a diagnostic | refused |
 
 Chernozhukov et al. (2018, pp. C29-C30) state equation (3.14) as a variance-form matrix rule. The

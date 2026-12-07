@@ -787,3 +787,27 @@ def test_w9_the_preview_refuses_as_refute_does(tmp_path: Path) -> None:
     fresh = RefutationCheckpoint(tmp_path / "fresh")
     assert planned_refits(result, **arguments, checkpoint=fresh).tests[0].stored == 0
     assert not (tmp_path / "fresh").exists()
+
+
+@pytest.mark.parametrize("backend", ["pandas_series", "pandas_frame", "polars_series"])
+def test_a_frame_or_series_keys_by_every_value_not_its_repr(backend: str) -> None:
+    """Two arguments equal at the head and tail rows, which is all a repr prints, differ."""
+    import pandas as pd
+
+    from cleverly.validation._refute_checkpoint import config_key
+
+    values = np.random.default_rng(0).normal(size=1000)
+    changed = values.copy()
+    changed[100:900] += 5.0
+    if backend == "polars_series":
+        pl = pytest.importorskip("polars")
+        first, second = pl.Series("c", values), pl.Series("c", changed)
+    elif backend == "pandas_frame":
+        first, second = pd.DataFrame({"c": values}), pd.DataFrame({"c": changed})
+    else:
+        first, second = pd.Series(values, name="c"), pd.Series(changed, name="c")
+    assert repr(first) == repr(second)
+    assert config_key(first) != config_key(second)
+    again = first.clone() if backend == "polars_series" else first.copy()
+    assert config_key(first) == config_key(again)
+    json.dumps(config_key(first))

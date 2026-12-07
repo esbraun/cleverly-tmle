@@ -68,7 +68,7 @@ from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
-from ..utils.bounds import g_bounds_for
+from ..utils.bounds import CONDITIONAL_GROUPS, g_bounds_for
 from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -249,8 +249,10 @@ class PositivityReport:
     tail_mass : dict of float to dict of str to float
         Fraction of units with ``g(W)`` below each threshold, and above its mirror.
     effective_sample_size : dict of str to dict of str to float
-        Kish ESS of the inverse-probability weights per arm, with the nominal arm
-        size alongside for comparison.
+        Kish ESS of the inverse-probability weights per arm, bounded at ``bounds``, with
+        the nominal arm size alongside for comparison. On an ATT or ATC fit these are not
+        the weights the estimate used (1 for the focal arm and the propensity odds for the
+        other).
     weight_share : dict of str to dict of str to float
         Share of the total weight held by the largest 1% and 5% of weights.
     truncated : dict of str to float
@@ -302,7 +304,10 @@ class PositivityReport:
         submodel, and clipping for a targeted treatment mechanism is unavailable unless
         its fitted clipping mask was retained.
     bounds : tuple of float
-        Truncation bounds the fit applied to the treatment mechanism.
+        Truncation bounds the fit applied to the treatment mechanism: ``g_bounds``, or
+        ``g_bounds_conditional`` when every reported estimate is an ATT or ATC (ignoring
+        ``ipsi`` and ``natural_course``, which read no bounded propensity). ``truncated``,
+        ``effective_sample_size`` and ``weight_share`` read the same pair.
     n : int
         Number of observations the diagnostics were computed over.
     mechanisms : dict of str to dict of str to float
@@ -689,10 +694,24 @@ def _design_rows(result: TMLEResult) -> np.ndarray | None:
     return None if record is None else np.asarray(record.phase_two, dtype=bool)
 
 
+def _report_bounds(result: TMLEResult) -> tuple[float, float]:
+    """The bound pair the report's headline, unit count and arm weights read.
+
+    ``config.g_bounds``, unless every reported group that reads a bounded propensity (all but
+    ``ipsi`` and ``natural_course``) is ``att`` or ``atc``: then no reported estimate applied
+    ``g_bounds``, and the report reads the ``g_bounds_conditional`` those groups applied
+    (X177-F5).
+    """
+    groups = [group for group in result.fluctuations if group not in ("ipsi", "natural_course")]
+    if groups and all(group in CONDITIONAL_GROUPS for group in groups):
+        return result.config.g_bounds_conditional
+    return result.config.g_bounds
+
+
 def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     """Overlap for a two-armed treatment, in terms of the single propensity ``g(W)``."""
     data = result.data
-    bounds = result.config.g_bounds
+    bounds = _report_bounds(result)
     propensity = result.nuisance.propensity
     rows = _design_rows(result)
     keep = slice(None) if rows is None else rows
@@ -794,7 +813,7 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     nearly deterministic -- related, but no longer the same number counted twice.
     """
     data = result.data
-    bounds = result.config.g_bounds
+    bounds = _report_bounds(result)
     propensity = result.nuisance.propensity
     rows = _design_rows(result)
     keep = slice(None) if rows is None else rows
@@ -1582,10 +1601,13 @@ def truncation_curve(
     ----------
     result : TMLEResult
         A fitted result.
-    bounds : sequence of float or None
+    bounds : sequence of float or (lower, upper) pairs, or None
         Lower truncation values to try.  ``None`` uses a grid from 0.001 to 0.2 and adds
         every exact bound pair the requested parameters used.  An explicit sequence is
-        evaluated exactly as requested and is never expanded with fitted points.  On a
+        evaluated exactly as requested and is never expanded with fitted points; a repeated
+        entry is evaluated once, and an empty one is refused.  On ``g(W)`` an entry may also
+        be a ``(lower, upper)`` pair with ``0 < lower < upper < 1``, such as an asymmetric
+        fitted pair.  On a
         declared known treatment mechanism, a ``g(W)`` pair that moves a declared value is
         one the fit refuses: an explicit one is refused, and the default grid omits it.
     estimands : sequence of str or None
@@ -1694,11 +1716,7 @@ def truncation_curve(
         )
         grid = sorted({*admitted, *pairs.values()})
     else:
-        lowers = sorted(float(value) for value in bounds)
-        for lower in lowers:
-            if not 0.0 < lower < 0.5:
-                raise ValueError(f"truncation bounds must lie in (0, 0.5); got {lower}")
-        grid = [pair_for(lower) for lower in lowers]
+        grid = _explicit_grid(bounds, pair_for, mechanism=mechanism)
         for pair in grid if known else ():
             count = _moved_known_count(result, pair)
             if count and declared is not None:
@@ -1800,6 +1818,49 @@ def truncation_curve(
     keys = list(dict.fromkeys(key for row in rows for key in row))
     payload = {key: [row.get(key) for row in rows] for key in keys}
     return result.data.frame_like(payload)
+
+
+def _explicit_grid(
+    bounds: Any, pair_for: Callable[[float], tuple[float, float]], *, mechanism: bool
+) -> list[tuple[float, float]]:
+    """An explicit point grid as sorted, distinct bound pairs, or a ``ValueError`` naming the entry.
+
+    A number ``b`` is the documented shorthand (``(b, 1 - b)`` on ``g(W)``, ``(b, 1)`` on the
+    observation axis) and must lie in (0, 0.5), the range the estimator's own bounds accept. On
+    ``g(W)`` an entry may also be a ``(lower, upper)`` pair with ``0 < lower < upper < 1``, the
+    form an asymmetric fitted pair takes. A repeated pair is evaluated once, as the default grid
+    and the longitudinal curve do, and an empty grid is refused because it names no row.
+    """
+    pairs: set[tuple[float, float]] = set()
+    for entry in bounds:
+        if isinstance(entry, (str, bytes)):
+            raise ValueError(
+                f"a truncation bound must be a number or a (lower, upper) pair; got {entry!r}"
+            )
+        if np.ndim(entry) == 0:
+            lower = float(entry)
+            if not 0.0 < lower < 0.5:
+                raise ValueError(f"truncation bounds must lie in (0, 0.5); got {lower}")
+            pairs.add(pair_for(lower))
+            continue
+        if mechanism:
+            raise ValueError(
+                "the observation-axis curve takes a number b for the pair (b, 1), not a "
+                f"pair; got {entry!r}"
+            )
+        values = tuple(float(value) for value in np.ravel(entry))
+        if len(values) != 2 or not 0.0 < values[0] < values[1] < 1.0:
+            raise ValueError(
+                "a truncation bound pair must be (lower, upper) with 0 < lower < upper < 1; "
+                f"got {entry!r}"
+            )
+        pairs.add((values[0], values[1]))
+    if not pairs:
+        raise ValueError(
+            "bounds is empty, so the curve has no row to evaluate; pass at least one bound, "
+            "or bounds=None for the default grid"
+        )
+    return sorted(pairs)
 
 
 def _moved_known_count(result: TMLEResult, pair: tuple[float, float]) -> int:

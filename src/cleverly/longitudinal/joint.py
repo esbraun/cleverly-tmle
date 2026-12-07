@@ -35,7 +35,7 @@ predicts every row.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -62,16 +62,20 @@ from ..utils.phases import phase
 from .data import LongitudinalData
 from .regimen import Plan, resolve_plans, resolve_regimens
 from .sequential import (
+    FoldRecursionCell,
     StitchedInitial,
     SuppliedFactors,
     _pseudo_outcome,
     constant_target,
     seed_carried,
+    untargeted_fold_recursions,
 )
 
 __all__ = [
     "JointFit",
     "NetworkDiagnostics",
+    "StackRecord",
+    "StackSpec",
     "joint_fold_fits",
     "panel_tokens",
     "refuse_joint_data",
@@ -99,6 +103,9 @@ class NetworkDiagnostics:
         Weighted training loss after each epoch.
     validation_loss : tuple of float
         Weighted validation loss after each epoch; empty when nothing was held.
+    member : int, default=0
+        The network's index within the fold's ensemble (``TDTransformer(n_networks=...)``);
+        ``0`` for a single network.
     """
 
     fold: int
@@ -106,6 +113,62 @@ class NetworkDiagnostics:
     best_epoch: int
     train_loss: tuple[float, ...]
     validation_loss: tuple[float, ...]
+    member: int = 0
+
+
+#: The grid of network weights the stacked initial chooses from at each node.
+STACK_GRID: np.ndarray = np.linspace(0.0, 1.0, 101)
+
+#: The relative risk improvement below which two grid points tie, and the larger weight stays.
+_TIE = 1e-12
+
+
+@dataclass(frozen=True)
+class StackSpec:
+    """What ``joint_initial="stack"`` needs beside the network: the shipped recursion's learners.
+
+    Parameters
+    ----------
+    outcome_learner : object
+        The resolved learner of the horizon regression.
+    pseudo_learner : object
+        The resolved learner of every earlier node's regression.
+    alpha : float
+        The probability bound of the targeting; both candidates are clipped to
+        ``[1 - alpha, alpha]`` before they are combined.
+    """
+
+    outcome_learner: Any
+    pseudo_learner: Any
+    alpha: float
+
+
+@dataclass(frozen=True)
+class StackRecord:
+    """How one ``(regimen, horizon)`` cell's stacked initial was chosen, node by node.
+
+    Parameters
+    ----------
+    weights : dict of int to float
+        By node, the weight ``w_t`` of the network's logit; ``1 - w_t`` is the recursion's.
+    network_risk : dict of int to float
+        By node, the network's held-out binary cross-entropy against the common target.
+    recursion_risk : dict of int to float
+        By node, the recursion's held-out binary cross-entropy against the common target.
+    stacked_risk : dict of int to float
+        By node, the stacked initial's held-out binary cross-entropy against the common target.
+    network_constant_folds : dict of int to tuple of int
+        By node, the one-based folds whose network fit is the training constant.
+    recursion_constant_folds : dict of int to tuple of int
+        By node, the one-based folds whose recursion fit is the training constant.
+    """
+
+    weights: dict[int, float]
+    network_risk: dict[int, float]
+    recursion_risk: dict[int, float]
+    stacked_risk: dict[int, float]
+    network_constant_folds: dict[int, tuple[int, ...]]
+    recursion_constant_folds: dict[int, tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -120,7 +183,11 @@ class JointFit:
         The treatment and censoring heads, as out-of-fold factors.  The copy a result keeps
         holds ``None``: the fitted mechanism already carries the factors it read.
     networks : tuple of NetworkDiagnostics
-        One per fold whose training returned a record, in fold order.
+        One per fold and ensemble member whose training returned a record, in fold order and
+        then member order.
+    stacks : dict
+        Under ``joint_initial="stack"``, by ``(regimen label, horizon)``, how each node's
+        stacked initial was chosen; empty otherwise.
 
     Notes
     -----
@@ -131,6 +198,7 @@ class JointFit:
     stitched: dict[tuple[str, int], StitchedInitial]
     supplied: SuppliedFactors | None
     networks: tuple[NetworkDiagnostics, ...]
+    stacks: dict[tuple[str, int], StackRecord] = field(default_factory=dict)
 
 
 #: The refusal of a repeated outcome, by the fit and by :func:`panel_tokens` alike.
@@ -414,6 +482,7 @@ def joint_fold_fits(
     n_jobs: int = 1,
     supply_treatment: bool = True,
     supply_censoring: bool = True,
+    stack: StackSpec | None = None,
 ) -> JointFit:
     """One network per outer fold, stitched into every cell's initial fit and the mechanism.
 
@@ -439,6 +508,10 @@ def joint_fold_fits(
         Whether the treatment heads supply the treatment factors.
     supply_censoring : bool
         Whether the censoring heads supply the censoring factors.
+    stack : StackSpec or None
+        Under ``joint_initial="stack"``, the shipped recursion's learners: each cell's initial
+        is then the stacked combination of the network's and the recursion's
+        (:func:`stack_cell`).  ``None`` keeps the network's.
 
     Returns
     -------
@@ -474,6 +547,35 @@ def joint_fold_fits(
         for r, plan in enumerate(plans)
         for h, horizon in enumerate(horizons)
     }
+    stacks: dict[tuple[str, int], StackRecord] = {}
+    if stack is not None:
+        keys = [(plan, horizon) for plan in plans for horizon in horizons]
+        with phase("stack_recursion"):
+            recursions = untargeted_fold_recursions(
+                data,
+                [
+                    FoldRecursionCell(plan, plan.masks(data), horizon, None)
+                    for plan, horizon in keys
+                ],
+                folds=folds,
+                scaler=scaler,
+                cause=None,
+                outcome_learner=stack.outcome_learner,
+                pseudo_learner=stack.pseudo_learner,
+                n_jobs=n_jobs,
+            )
+        for (plan, horizon), recursion in zip(keys, recursions, strict=True):
+            key = (plan.label, horizon)
+            stitched[key], stacks[key] = stack_cell(
+                data,
+                plan,
+                horizon,
+                stitched[key],
+                recursion,
+                folds=folds,
+                scaler=scaler,
+                alpha=stack.alpha,
+            )
     supplied = SuppliedFactors(
         treatment=_treatment_factors(data, plans, treatment, treatment_regimen)
         if supply_treatment
@@ -489,11 +591,13 @@ def joint_fold_fits(
             best_epoch=record.best_epoch,
             train_loss=record.train_loss,
             validation_loss=record.validation_loss,
+            member=member,
         )
         for fold, (_, _, network, _) in enumerate(fitted, start=1)
-        if (record := network.training_record) is not None
+        for member, each in enumerate((network, *getattr(network, "members_", ())))
+        if (record := each.training_record) is not None
     )
-    return JointFit(stitched, supplied, networks)
+    return JointFit(stitched, supplied, networks, stacks)
 
 
 def _stitch_cell(
@@ -549,6 +653,147 @@ def _stitch_cell(
         diagnostics=dict.fromkeys(nodes, ()),
         constant_folds=constant_folds,
     )
+
+
+def _risk(target: FloatArray, prediction: FloatArray, weights: FloatArray) -> float:
+    """The weighted binary cross-entropy of ``prediction`` against a target in ``[0, 1]``."""
+    loss = -(target * np.log(prediction) + (1.0 - target) * np.log1p(-prediction))
+    return float(np.sum(weights * loss) / np.sum(weights))
+
+
+def stack_cell(
+    data: LongitudinalData,
+    plan: Plan,
+    horizon: int,
+    network: StitchedInitial,
+    recursion: StitchedInitial,
+    *,
+    folds: Folds,
+    scaler: OutcomeScaler,
+    alpha: float,
+) -> tuple[StitchedInitial, StackRecord]:
+    r"""One cell's stacked initial: a held-out choice between the network and the recursion.
+
+    From the horizon backwards, node ``t``'s initial is
+    :math:`\tilde Q_t = \operatorname{expit}(w_t \operatorname{logit} N_t + (1 - w_t)
+    \operatorname{logit} S_t)` on the rows at risk at ``t``, with both candidates clipped to
+    ``[1 - alpha, alpha]`` first.  ``w_t`` is the point of :data:`STACK_GRID` with the smallest
+    observation-weighted binary cross-entropy against the common target
+    :math:`\tilde Z_t = Y_t + (1 - Y_t) \tilde Q_{t+1}` (:math:`Y_k` at the horizon) over node
+    ``t``'s followers, ties going to the network.  Both candidates are out of fold on every row,
+    so the risk is a cross-validated one, and neither is refit to the common target: each fold's
+    candidate stays a function of that fold's training rows.
+
+    A fold in which either candidate is its training constant keeps that constant on the rows
+    it holds out, and those rows do not enter the weight's risk.  ``regression_target`` is the
+    common target, so the boundary and constant-node readers describe the recursion that
+    produced the offset.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plan : Plan
+        The resolved regimen.
+    horizon : int
+        The cell's horizon.
+    network : StitchedInitial
+        The network's stitched initial fit of the cell.
+    recursion : StitchedInitial
+        The shipped cross-fitted recursion's stitched initial fit of the cell.
+    folds : Folds
+        The outer split, with at least two folds.
+    scaler : OutcomeScaler
+        The outcome map onto ``[0, 1]``.
+    alpha : float
+        The targeting's probability bound.
+
+    Returns
+    -------
+    tuple of StitchedInitial and StackRecord
+        The stacked initial fit and how each node's weight was chosen.
+    """
+    masks = plan.masks(data)
+    assignment = np.asarray(folds.assignment)
+    weights_all = np.asarray(data.weights, dtype=float)
+    low, high = 1.0 - float(alpha), float(alpha)
+    initial: dict[int, FloatArray] = {}
+    record: dict[str, dict[int, Any]] = {
+        name: {} for name in ("weights", "network", "recursion", "stacked")
+    }
+    constant_folds: dict[int, tuple[int, ...]] = {}
+    for time in range(horizon, 0, -1):
+        at_risk = masks.at_risk(time)
+        follows = masks.following(time)
+        net_folds = tuple(network.constant_folds.get(time, ()))
+        rec_folds = tuple(recursion.constant_folds.get(time, ()))
+        union = tuple(sorted(set(net_folds) | set(rec_folds)))
+        held_constant = np.isin(assignment, [fold - 1 for fold in union])
+        if time == horizon:
+            target = _pseudo_outcome(data, seed_carried(data, scaler, horizon=horizon), time, None)
+        else:
+            carried = np.where(masks.at_risk(time + 1), initial[time + 1], _FILLER)
+            target = _pseudo_outcome(data, carried, time, None)
+        target = np.asarray(target, dtype=float)
+        n_logit = np.log(np.clip(network.initial[time], low, high)) - np.log1p(
+            -np.clip(network.initial[time], low, high)
+        )
+        s_logit = np.log(np.clip(recursion.initial[time], low, high)) - np.log1p(
+            -np.clip(recursion.initial[time], low, high)
+        )
+        rows = follows & ~held_constant & (weights_all > 0) & np.isfinite(target)
+        best_weight, best_risk = 1.0, np.inf
+        if rows.any():
+            z, w_rows = target[rows], weights_all[rows]
+            # Descending, with an improvement beyond rounding required, so a tie keeps the
+            # network.  ``s + w (n - s)`` is exact when the candidates agree; at ``w = 1`` it can
+            # differ from the network's clipped logit in the last place.
+            gap = n_logit[rows] - s_logit[rows]
+            for weight in STACK_GRID[::-1]:
+                risk = _risk(z, _expit(s_logit[rows] + weight * gap), w_rows)
+                if not np.isfinite(best_risk) or risk < best_risk - _TIE * max(1.0, best_risk):
+                    best_weight, best_risk = round(float(weight), 2), risk
+            record["network"][time] = _risk(z, _expit(n_logit[rows]), w_rows)
+            record["recursion"][time] = _risk(z, _expit(s_logit[rows]), w_rows)
+            record["stacked"][time] = best_risk
+        else:
+            for name in ("network", "recursion", "stacked"):
+                record[name][time] = float("nan")
+        record["weights"][time] = best_weight
+        values = np.where(at_risk, _expit(s_logit + best_weight * (n_logit - s_logit)), _FILLER)
+        for fold in union:
+            held = at_risk & (assignment == fold - 1)
+            source = network if fold in net_folds else recursion
+            values = np.where(held, source.initial[time], values)
+        if union:
+            constant_folds[time] = union
+        initial[time] = values
+    regression_target: dict[int, FloatArray] = {}
+    for time in range(1, horizon + 1):
+        if time == horizon:
+            carried = seed_carried(data, scaler, horizon=horizon)
+        else:
+            carried = np.where(masks.at_risk(time + 1), initial[time + 1], _FILLER)
+        regression_target[time] = np.asarray(_pseudo_outcome(data, carried, time, None))
+    nodes = range(1, horizon + 1)
+    stacked = StitchedInitial(
+        initial={time: initial[time] for time in nodes},
+        regression_target=regression_target,
+        diagnostics=dict.fromkeys(nodes, ()),
+        constant_folds=constant_folds,
+    )
+    return stacked, StackRecord(
+        weights=record["weights"],
+        network_risk=record["network"],
+        recursion_risk=record["recursion"],
+        stacked_risk=record["stacked"],
+        network_constant_folds={t: tuple(v) for t, v in network.constant_folds.items()},
+        recursion_constant_folds={t: tuple(v) for t, v in recursion.constant_folds.items()},
+    )
+
+
+def _expit(values: FloatArray) -> FloatArray:
+    return np.asarray(0.5 * (1.0 + np.tanh(0.5 * np.asarray(values, dtype=float))))
 
 
 def _treatment_factors(
@@ -649,7 +894,8 @@ def joint_learner_refusal(estimator: str, *, subclass: bool = False) -> Capabili
         message = (
             "`joint_learner` replaces the untargeted iterated-mean recursion of `LTMLE` and "
             f"nothing else. {estimator} fits its own sequence of regressions or models, which "
-            "the joint learner's heads do not fit."
+            "the joint learner's heads do not fit, and so it takes neither `joint_learner` nor "
+            "`joint_initial`."
         )
     return CapabilityError.from_refusal(
         Refusal(

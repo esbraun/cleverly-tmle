@@ -303,8 +303,8 @@ and the tilt puts the clever covariate in the exponent.
 
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
-for every memory budget and every `n_jobs`, which run the blocks on threads
-(`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+for every memory budget and, at an integer `threads_per_fit`, every `n_jobs`, which run the
+blocks on threads (`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
 Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
 than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
 of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the

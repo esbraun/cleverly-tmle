@@ -27,12 +27,12 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
-from ..data.causal_data import CausalData, RowDesign
+from ..data.causal_data import CausalData
 from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
@@ -99,9 +99,28 @@ __all__ = [
 #: predicts at, or one matrix per outer fold.  The second form is what a reduced regression
 #: needs, since fold ``k``'s companion design is fold ``k``'s own primary prediction --
 #: see :func:`~cleverly.estimators.reduced.fit_reduced`.
-#: A design matrix to predict at: an array, or a counterfactual design that builds the rows
-#: asked for (:class:`~cleverly.data.causal_data.RowDesign`).
-Design: TypeAlias = "FloatArray | RowDesign"
+
+
+class RowSource(Protocol):
+    """A design that builds the rows asked for rather than holding the whole matrix.
+
+    :class:`~cleverly.data.causal_data.RowDesign` (a point counterfactual design) and
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows` (a pooled stack) are two.
+    """
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the design this stands for."""
+        ...
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The design at ``index``, or the whole design for ``None``."""
+        ...
+
+
+#: A design matrix to fit or predict at: an array, or a design that builds the rows asked for
+#: (:class:`RowSource`).
+Design: TypeAlias = "FloatArray | RowSource"
 
 CompanionDesign: TypeAlias = "FloatArray | Sequence[FloatArray]"
 
@@ -1162,8 +1181,8 @@ class RepeatFit:
         targeted outcome regression.
     psi : mapping of str to float, default={}
         This draw's own point estimates, per estimand -- the numbers the reported estimate
-        is the median of (the mean, for a learned-rule value).  The point estimates alone
-        and not the whole :class:`~cleverly.ParameterEstimate`: what they exist for is
+        is the median of (the mean over splits on a learned-rule fit).  The point estimates
+        alone and not the whole :class:`~cleverly.ParameterEstimate`: what they exist for is
         :meth:`~cleverly.estimators.base.TMLEResult.repeat_spread`, and keeping ``R``
         further copies of every influence curve to compute a standard deviation of ``R``
         scalars would multiply the memory a fit holds for nothing.
@@ -1177,12 +1196,19 @@ class RepeatFit:
         median.  The per-arm outcome-adaptive :class:`~cleverly.CTMLE` with the stacked
         curve also keeps the draw's curve and its shipped standard error.  Empty only on a
         draw built by hand.
-    projection : mapping of str to ParameterEstimate or None, default=None
-        On a conditional contrast's projection fit, this draw's own estimate of every
-        coefficient name, marginal and stratum, with its influence curve.  The repeated
-        fit's joint quantities read them: :meth:`~cleverly.estimators.base.TMLEResult.covariance`
-        by the matrix rule, the heterogeneity test, and the curve and band computed per draw
-        (P1 plan 2.3).  ``None`` on every other fit.
+    estimates : mapping of str to ParameterEstimate or None, default=None
+        This draw's own estimate of every name it reports, with its influence curve.  The
+        joint quantities of a fit that reports the median over draws read them, each
+        computed in every draw and then combined:
+        :meth:`~cleverly.estimators.base.TMLEResult.covariance` by the matrix rule of
+        Chernozhukov et al. (2018, equation 3.14),
+        :meth:`~cleverly.estimators.base.TMLEResult.contrast` and
+        :meth:`~cleverly.estimators.base.TMLEResult.ratio` by the median of the per-draw
+        values (equation 3.13), and on a conditional contrast's projection fit the
+        heterogeneity test and the curve and band (P1 plan 2.3).  They cost ``R k n``
+        floats in memory and in a saved result for ``k`` estimates of ``n`` rows over ``R``
+        draws, 20 MB at 5 draws, 5 estimates and 100,000 rows; the features do not enter.
+        ``None`` only on a draw built by hand.
     """
 
     nuisance: NuisanceEstimates
@@ -1190,7 +1216,7 @@ class RepeatFit:
     psi: Mapping[str, float] = field(default_factory=dict)
     seed: int | None = None
     inference: Mapping[str, DrawInference] = field(default_factory=dict)
-    projection: Mapping[str, ParameterEstimate] | None = None
+    estimates: Mapping[str, ParameterEstimate] | None = None
 
     @property
     def folds(self) -> Folds:
@@ -1653,12 +1679,14 @@ def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
-    """``design[rows]`` of a matrix or of a :class:`~cleverly.data.causal_data.RowDesign`.
+    """``design[rows]`` of a matrix or of any :class:`RowSource`.
 
-    A ``RowDesign`` builds only those rows, which is the point of it: the counterfactual
-    designs of a fit are never all held at full size.  ``None`` means every row.
+    A row source (a :class:`~cleverly.data.causal_data.RowDesign`, or the pooled stack
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows`) builds only those rows, which
+    is the point of it: the counterfactual designs and the pooled stacks of a fit are never
+    all held at full size.  ``None`` means every row.
     """
-    if isinstance(design, RowDesign):
+    if not isinstance(design, np.ndarray):
         return design.rows(rows)
     return design if rows is None else design[rows]
 

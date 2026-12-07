@@ -145,6 +145,11 @@ def test_the_truncation_curve_at_the_fit_bound_reproduces_the_fit(
     assert float(moved.max()) > 1e-4
     with pytest.raises(CapabilityError):
         result.diagnostics.truncation_curve()
+    # An empty grid is refused before any refit, not returned as an empty curve (X177-F2).
+    count = len(refits)
+    with pytest.raises(CapabilityError, match="the requested grid is empty"):
+        result.diagnostics.truncation_curve([])
+    assert len(refits) == count
 
 
 def test_the_diagnostics_read_each_node_fit(result: BlipProjectionResult) -> None:

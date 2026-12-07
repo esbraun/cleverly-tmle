@@ -80,8 +80,9 @@ def check_treatment_covariates(
 
     Parameters
     ----------
-    names : sequence of str
-        The declared treatment-mechanism covariates.  An empty sequence is allowed.
+    names : str or sequence of str
+        The declared treatment-mechanism covariates; a string names one column.  An empty
+        sequence is allowed.
     adjustment : sequence of str
         The adjustment covariates the declaration must be a subset of.
     argument : str
@@ -99,9 +100,8 @@ def check_treatment_covariates(
     DataError
         If a name repeats (R-h6) or lies outside ``adjustment`` (R-h1).
     """
-    if isinstance(names, str):
-        raise DataError(f"{argument} takes a sequence of column names; got the string {names!r}")
-    declared = tuple(names)
+    # A bare string names one column, as in every other role that takes several.
+    declared = (names,) if isinstance(names, str) else tuple(names)
     repeated = sorted({name for name in declared if declared.count(name) > 1})
     if repeated:
         raise DataError(f"{argument} repeats {repeated}")

@@ -27,8 +27,10 @@ Zheng & van der Laan pair with the cross-validated targeting step.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable, Sequence
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Literal
 
 import numpy as np
 
@@ -44,6 +46,7 @@ from .._typing import BoolArray, FloatArray, IntArray
 
 __all__ = [
     "WEIGHT_MASS_RTOL",
+    "FoldPartition",
     "cluster_inference_status",
     "cluster_reference_df",
     "cluster_sizes",
@@ -51,7 +54,9 @@ __all__ = [
     "cluster_weight_mass",
     "cross_validated_variance",
     "fewest_clusters",
+    "fold_evaluated_covariance",
     "fold_evaluated_reference_df",
+    "fold_evaluated_variance",
     "follow_share",
     "influence_variance",
     "positive_mass_clause",
@@ -356,6 +361,139 @@ def stacked_second_moment_covariance(influence_curves: FloatArray) -> FloatArray
             covariance[row, column] = value
             covariance[column, row] = value
     return covariance
+
+
+#: How a fold-evaluated estimate's variance reads its validation folds.
+#: ``"second_moment"``: the curve carries the ``n / (V n_v)`` fold weights, and the variance is
+#: its raw second moment over the rows, or the fold-wise cluster-robust variance over the
+#: clusters (:func:`cross_validated_variance`). ``"fold_centered"``: the curve is each fold's
+#: own influence function, and the variance is the mean of the folds' centred variances over
+#: ``n`` (the adaptive TMLE's ``form="cv"``).
+FoldForm = Literal["second_moment", "fold_centered"]
+
+#: Why a fold-evaluated estimate without its validation partition gets no covariance.
+FOLD_PARTITION_REFUSAL: Final[str] = (
+    "a clustered fold-evaluated estimate's covariance is the sum over validation folds of "
+    "each fold's cluster-robust covariance, which needs the fit's validation partition; this "
+    "estimate does not carry it, so its covariance with others is not defined here"
+)
+
+
+@dataclass(frozen=True, eq=False)
+class FoldPartition:
+    """The validation partition a fold-evaluated covariance reads.
+
+    One record is shared by every estimate of a fit, so a pickle writes it once. It is
+    attached only where the variance needs it: a clustered fold-evaluated fit, and the
+    fold-centred form. An unclustered ``"second_moment"`` estimate reads its curve alone.
+
+    Parameters
+    ----------
+    folds : tuple of ndarray
+        The validation row indices of each fold. They partition the rows.
+    cluster : ndarray or None, default=None
+        The cluster code of each row, each cluster whole in one fold. ``None`` treats the
+        rows as independent.
+    form : {"second_moment", "fold_centered"}, default="second_moment"
+        How the variance reads the folds (:data:`FoldForm`).
+    """
+
+    folds: tuple[IntArray, ...]
+    cluster: IntArray | None = None
+    form: FoldForm = "second_moment"
+
+    def _cache_token(self) -> tuple[str, str]:
+        """A digest of the partition, so a cache key never reads a truncated array repr."""
+        hasher = hashlib.sha256()
+        for index in self.folds:
+            hasher.update(np.ascontiguousarray(index, dtype=np.int64).tobytes())
+            hasher.update(b"|")
+        if self.cluster is not None:
+            hasher.update(b"cluster")
+            hasher.update(np.ascontiguousarray(self.cluster, dtype=np.int64).tobytes())
+        return (self.form, hasher.hexdigest())
+
+
+def fold_evaluated_covariance(
+    influence_curves: FloatArray, partition: FoldPartition | None = None
+) -> FloatArray:
+    r"""Joint covariance of fold-evaluated estimates, whose diagonal is their stored variance.
+
+    Without a partition, or under the ``"second_moment"`` form with independent rows, entry
+    :math:`(j, k)` is :math:`n^{-2}\sum_i \phi_{ij}\phi_{ik}` on the stored curves, which
+    carry the :math:`n / (V n_v)` fold weights. Its diagonal is
+    :func:`cross_validated_variance` for unequal folds too, and it stays right for a mean of
+    such curves over sample splits, which has no single partition.
+
+    With clusters, the matrix is the fold-wise analogue of the cluster branch of
+    :func:`cross_validated_variance`:
+    :math:`n^{-2}\sum_v J_v\,\widehat{\mathrm{cov}}(S_{v\cdot})`, with :math:`S_{vj}` the
+    sum of the stored curves over the rows of cluster :math:`j` in fold :math:`v` and the
+    ``ddof=1`` covariance over the fold's :math:`J_v` clusters.
+
+    Under the ``"fold_centered"`` form, the curve is each fold's own influence function and
+    the matrix is :math:`n^{-1} V^{-1}\sum_v \widehat{\mathrm{cov}}_v(D_v)`, the centred
+    ``ddof=0`` covariance over the fold's rows.
+
+    Parameters
+    ----------
+    influence_curves : ndarray
+        ``(n, k)`` stored curves, one column per estimand.
+    partition : FoldPartition or None, default=None
+        The validation partition. ``None`` reads the curves as independent rows under the
+        ``"second_moment"`` form.
+
+    Returns
+    -------
+    ndarray
+        ``(k, k)`` covariance matrix of the estimators.
+    """
+    ic = np.asarray(influence_curves, dtype=float)
+    if ic.ndim != 2:
+        raise ValueError(f"expected an (n, m) matrix of influence curves; got shape {ic.shape}")
+    n, k = ic.shape
+    if partition is None or (partition.form == "second_moment" and partition.cluster is None):
+        return np.asarray(ic.T @ ic / float(n) ** 2, dtype=float).reshape(k, k)
+    covariance = np.zeros((k, k), dtype=float)
+    if partition.form == "fold_centered":
+        if partition.cluster is not None:
+            raise ValueError("the fold-centred form is defined for independent rows only")
+        for index in partition.folds:
+            part = ic[index]
+            centred = part - part.mean(axis=0)
+            covariance += centred.T @ centred / index.size
+        return covariance / (len(partition.folds) * n)
+    codes = np.asarray(partition.cluster).reshape(-1)
+    for index in partition.folds:
+        sums = cluster_sums(ic[index], codes[index])
+        if sums.shape[0] < 2:
+            raise ValueError(
+                "a clustered fold-evaluated covariance needs at least 2 clusters in every "
+                "validation fold"
+            )
+        covariance += sums.shape[0] * np.cov(sums, rowvar=False, ddof=1).reshape(k, k)
+    return covariance / float(n) ** 2
+
+
+def fold_evaluated_variance(
+    influence_curve: FloatArray, partition: FoldPartition | None = None
+) -> float:
+    """The diagonal of :func:`fold_evaluated_covariance` for one curve.
+
+    Parameters
+    ----------
+    influence_curve : ndarray
+        ``(n,)`` stored curve.
+    partition : FoldPartition or None, default=None
+        The validation partition, as there.
+
+    Returns
+    -------
+    float
+        Variance of the estimator.
+    """
+    ic = np.asarray(influence_curve, dtype=float).reshape(-1, 1)
+    return float(fold_evaluated_covariance(ic, partition)[0, 0])
 
 
 def influence_covariance(

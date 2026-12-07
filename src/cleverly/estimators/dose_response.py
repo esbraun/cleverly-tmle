@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
 
@@ -51,10 +51,13 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    check_band_draws,
     simultaneous_bands,
 )
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
 from ..learners.kept import FittedLearners
 from ..provenance import record
@@ -1320,6 +1323,11 @@ class DoseResponseTMLE:
         Seed of the split, the learners and the band.
     n_jobs : int
         Parallel jobs for the nuisance fits.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     max_memory_bytes : int or None
         The memory the quadrature stage may use, in bytes.  With ``None`` the fit refuses
         only a request whose node predictions are predicted above
@@ -1353,6 +1361,7 @@ class DoseResponseTMLE:
         band_reference: BandReference = DEFAULT_BAND_REFERENCE,
         random_state: int | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         max_memory_bytes: int | None = None,
         run_id: str | None = None,
         keep_learners: bool = False,
@@ -1361,6 +1370,25 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        # The band reads these at the end of the fit, so they are checked here, before any
+        # learner (X158-F3).
+        if multiplier_kind not in get_args(MultiplierKind):
+            raise DataError(
+                f"multiplier_kind must be one of {list(get_args(MultiplierKind))}; "
+                f"got {multiplier_kind!r}"
+            )
+        if isinstance(alpha, bool) or not (
+            isinstance(alpha, (int, float, np.floating)) and 0.0 < float(alpha) < 1.0
+        ):
+            raise DataError(f"alpha must lie in (0, 1); got {alpha!r}")
+        if (
+            isinstance(n_replicates, bool)
+            or not isinstance(n_replicates, (int, np.integer))
+            or n_replicates < 1
+        ):
+            raise DataError(f"n_replicates must be a positive integer; got {n_replicates!r}")
+        # Then the draw floor: enough draws for the band's quantile at this alpha.
+        check_band_draws(n_replicates, alpha)
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
@@ -1376,6 +1404,7 @@ class DoseResponseTMLE:
         self.band_reference = band_reference
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.run_id = run_id
         self.keep_learners = check_keep_learners(keep_learners)
@@ -1397,6 +1426,7 @@ class DoseResponseTMLE:
 
     @keeps_learners
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -1497,6 +1527,7 @@ class DoseResponseTMLE:
         state: Literal["realized", "one draw"] = (
             "realized" if self.random_state is not None else "one draw"
         )
+        refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
         roles = plan_nuisances(
             prepared,
@@ -1576,6 +1607,7 @@ class DoseResponseTMLE:
         nodes = np.concatenate([rule.nodes, fine.nodes])
         folds = engine._folds(data, self.random_state)
         scaler = engine._scaler(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         outcome_task = "classification" if data.family == "binomial" else "regression"
         with keeping_draw(folds, self) as kept:
             nuisance = fit_nuisances(

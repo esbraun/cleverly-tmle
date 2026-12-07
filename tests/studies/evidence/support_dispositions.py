@@ -85,6 +85,10 @@ LIMIT_OWNERS = frozenset(
         # Fix-3 PR 3: one boundary fit under correlated MOVER on one draw set; the SE ratio is
         # the same as R ctmle's, which passes on the same estimates.
         "ctmle-derivative-coverage-draws",
+        # X94 part D: the stacked Deep LTMLE initial, a conservative SE from the estimated
+        # mechanism and a learner-remainder bias, each declared before the run.
+        "X94-stack-conservative-se",
+        "X94-stack-learner-remainder",
     }
 )
 #: The owners whose red rows default to experimental, and the owner decides (flagged).
@@ -100,12 +104,36 @@ FLAGGED_EXPERIMENTAL = {
         "at n = 4,000"
     ),
 }
-#: The studies whose interval calibration cells use a t reference, so a Wald row there is ``wald_t``.
-T_REFERENCE_SLUGS = frozenset({"clustered-few-cluster-tmle", "few-cluster-cross-fitted-ltmle"})
+#: The studies whose every Wald calibration cell reads its interval on a t reference, so a red
+#: cell there is ``wald_t``. The replicate-weight studies show the design-df t interval of each
+#: replicate (``reference_df`` in their ``property-replicates.parquet``).
+T_REFERENCE_SLUGS = frozenset(
+    {
+        "clustered-few-cluster-tmle",
+        "few-cluster-cross-fitted-ltmle",
+        "replicate-weight-tmle",
+        "replicate-weight-ltmle",
+    }
+)
+#: The positive Wald calibration cells, by study, that read a t reference in a study whose other
+#: calibration cells read the normal one. ``learned-rule-compositions`` fits its ``clustered``
+#: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
+#: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
+T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
+    "learned-rule-compositions": frozenset(
+        {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
+    ),
+    "longitudinal-sdr": frozenset({"clustered_calibration/clusters_20__known_ratio"}),
+}
+#: The property families whose positive cell is the coverage of a Wald interval.
+_WALD_CALIBRATION_FAMILIES = frozenset(
+    {"interval_calibration", "clustered_calibration", "replicate_variance"}
+)
 
 _POINT_FAMILIES = frozenset(
     {
         "bias",
+        "standardized_bias",
         "double_robustness",
         "double_robust_contraction",
         "sequential_double_robustness",
@@ -1400,6 +1428,74 @@ _X121: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
     ),
 )
 
+#: X94 part D (``deep-ltmle-stack``): the red rows of the stacked Deep LTMLE initial, which the
+#: owner's declaration (plans ``rows/X94/sd-declaration.md`` section 4a) registers with each limit
+#: stated on row ``G68``: the conservative SE at the always-treat risks and the learner-remainder
+#: bias, which the 1,000-fit primary phase reads on three rows.
+_X94_STACK_TRUTH = "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/"
+_X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
+    (
+        "deep-ltmle-stack",
+        "property",
+        "interval_calibration/risk_always_t3__stacked_initial",
+        "G68",
+        ("wald",),
+        LIMIT,
+        "X94-stack-conservative-se: coverage 0.9548 to 0.9712, SE ratio 1.0277 to 1.0903",
+        "",
+    ),
+    (
+        "deep-ltmle-stack",
+        "property",
+        "interval_calibration/risk_always_t5__stacked_initial",
+        "G68",
+        ("wald",),
+        LIMIT,
+        "X94-stack-conservative-se: coverage 0.9520 to 0.9689, SE ratio 1.0234 to 1.0858",
+        "",
+    ),
+    (
+        "deep-ltmle-stack",
+        "property",
+        "standardized_bias/ate_t5__stacked_initial",
+        "G68",
+        ("point",),
+        LIMIT,
+        "X94-stack-learner-remainder: bias 0.0044 to 0.0066, margin 0.0063",
+        "",
+    ),
+    (
+        "deep-ltmle-stack",
+        "truth",
+        f"{_X94_STACK_TRUTH}ate_regimen[always vs never @ t=3]",
+        "G68",
+        ("point",),
+        LIMIT,
+        "X94-stack-learner-remainder: bias 0.0026 to 0.0058, coverage 0.9530, SE ratio 1.0182",
+        "",
+    ),
+    (
+        "deep-ltmle-stack",
+        "truth",
+        f"{_X94_STACK_TRUTH}ate_regimen[always vs never @ t=5]",
+        "G68",
+        ("point",),
+        LIMIT,
+        "X94-stack-learner-remainder: bias 0.0036 to 0.0079, coverage 0.9350, SE ratio 0.9760",
+        "",
+    ),
+    (
+        "deep-ltmle-stack",
+        "truth",
+        f"{_X94_STACK_TRUTH}risk_regimen[always @ t=5]",
+        "G68",
+        ("point",),
+        LIMIT,
+        "X94-stack-learner-remainder: bias 0.0015 to 0.0041, coverage 0.9440, SE ratio 1.0271",
+        "",
+    ),
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1410,6 +1506,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_ADAPTIVE_IPTW,
         *_X39,
         *_X121,
+        *_X94_STACK,
     )
 }
 
@@ -1500,10 +1597,13 @@ def kinds_of(positive: PositiveRow) -> tuple[str, ...]:
         legs = {_THEORY_LEGS[leg] for leg in positive.failed_legs if leg in _THEORY_LEGS}
         return tuple(kind for kind in ("point", "wald") if kind in legs) or ("point", "wald")
     family, _, cell = key.key.partition("/")
-    if family == "interval_calibration":
+    if family in _WALD_CALIBRATION_FAMILIES:
         if cell.startswith("boot_"):
             return ("bootstrap",)
-        return ("wald_t",) if key.slug in T_REFERENCE_SLUGS else ("wald",)
+        t_reference = key.slug in T_REFERENCE_SLUGS or key.key in T_REFERENCE_CELLS.get(
+            key.slug, frozenset()
+        )
+        return ("wald_t",) if t_reference else ("wald",)
     if family in ("few_cluster_reference", "clustered_inference"):
         return ("wald_t", "wald")
     if family == "simultaneous_coverage":

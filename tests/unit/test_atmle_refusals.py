@@ -102,6 +102,75 @@ def test_a_treatment_with_more_than_two_levels_is_refused(no_engine: None) -> No
     assert _code(error) is RefusalReason.IMPLEMENTATION_GAP
 
 
+class _CountingClassifier(LogisticRegression):
+    fits = 0
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _CountingClassifier:
+        type(self).fits += 1
+        return super().fit(X, y, sample_weight=sample_weight)
+
+
+def _integer_outcome_effect() -> Any:
+    frame = _frame(seed=3)
+    frame["Y"] = np.clip(np.round(frame["Y"]), -2, 5).astype(int)
+    return CausalStudy(frame, design=_design()).identify(TrialATE(population="trial"))
+
+
+def _method(outcome_learner: Any) -> AdaptiveTMLEMethod:
+    return AdaptiveTMLEMethod(
+        models=ModelSpec(outcome_learner=outcome_learner, treatment_learner=LogisticRegression()),
+        cross_fitting=CrossFitting(n_folds=3),
+    ).with_overrides(random_state=0)
+
+
+def test_a_classifier_outcome_learner_on_an_integer_outcome_refuses_before_any_fit(
+    no_engine: None,
+) -> None:
+    """X154-F6: a classifier's predict() is a class label, not a conditional mean."""
+    effect = _integer_outcome_effect()
+    _CountingClassifier.fits = 0
+    for call in (effect.planned_fits, effect.estimate):
+        with pytest.raises(CapabilityError, match="outcome_learner=_CountingClassifier") as error:
+            call(method=_method(_CountingClassifier()))
+        assert _code(error) is RefusalReason.INVALID_DECLARATION
+    assert _CountingClassifier.fits == 0
+
+
+def test_an_ensemble_of_classifiers_and_the_engine_refuse_too(no_engine: None) -> None:
+    from cleverly.estimators.atmle import fit_adaptive_tmle
+    from cleverly.learners import SuperLearner
+
+    effect = _integer_outcome_effect()
+    ensemble = SuperLearner(library=[LogisticRegression(), _CountingClassifier()])
+    with pytest.raises(CapabilityError, match="holds only classifiers"):
+        effect.planned_fits(method=_method(ensemble))
+    frame = _frame(seed=3)
+    _CountingClassifier.fits = 0
+    with pytest.raises(CapabilityError, match="is a classifier"):
+        fit_adaptive_tmle(
+            np.round(frame["Y"].to_numpy()),
+            frame["A"].to_numpy(dtype=float),
+            frame["S"].to_numpy(dtype=float),
+            frame[["W"]].to_numpy(),
+            outcome_learner=_CountingClassifier(),
+            treatment_learner=LogisticRegression(),
+            source_learner=LogisticRegression(),
+            g_bounds=(0.01, 0.99),
+        )
+    assert _CountingClassifier.fits == 0
+
+
+def test_a_regressor_on_the_integer_outcome_still_fits_and_a_refit_refuses_a_classifier() -> None:
+    from cleverly.estimators.atmle_result import refit_trial_effect
+
+    effect = _integer_outcome_effect()
+    result = effect.estimate(method=_method(LinearRegression()))
+    assert np.isfinite(result.estimate.psi)
+    with pytest.raises(CapabilityError, match="is a classifier") as error:
+        refit_trial_effect(result, learners={"outcome": LogisticRegression()})
+    assert _code(error) is RefusalReason.INVALID_DECLARATION
+
+
 def test_a_vector_treatment_is_refused_at_declaration() -> None:
     with pytest.raises(CapabilityError, match="binary treatment"):
         _design(treatment=("A", "W"))
@@ -469,3 +538,24 @@ def test_a_custom_method_named_atmle_is_refused_by_message_not_by_assert(
     assert error.value.refusal is not None and "AdaptiveTMLEMethod" in str(
         error.value.refusal.alternative
     )
+
+
+def test_the_lasso_optimality_refusal_names_the_method_keyword(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X154-F7: the KKT refusal points a study-API user at ``working_basis=``, the keyword
+    ``AdaptiveTMLEMethod`` takes, not at the engine's ``basis=``."""
+    from cleverly.estimators import atmle
+
+    rng = np.random.default_rng(0)
+    basis = np.column_stack([np.ones(60), rng.normal(size=(60, 4))])
+    multiplier = rng.normal(size=60)
+    response = multiplier * basis[:, 1] + rng.normal(size=60)
+    # A negative tolerance makes every solution miss it, so the refusal itself is exercised.
+    monkeypatch.setattr(atmle, "KKT_TOLERANCE", -1.0)
+    with pytest.raises(CapabilityError) as caught:
+        atmle.select_working_model(basis, multiplier, response, 1, np.arange(60) % 3)
+    text = str(caught.value)
+    assert "AdaptiveTMLEMethod(working_basis=...)" in text
+    assert "basis=," not in text
+    assert _code(caught) is RefusalReason.INVALID_DECLARATION

@@ -282,7 +282,11 @@ share your outcome's confounding. The test cannot say which, and a zero estimate
 that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
-(survival or competing risks) refuses it. `negative_control_kind="pre_treatment"` declares a control
+(survival or competing risks) refuses it. A control that the covariates you adjust for fully
+determine is refused, or reported without a test statistic, because its estimate is 0 whatever the
+bias. If your outcome model is a classifier and the control is continuous, pass a regression model
+for the control with `negative_control_learner=`, for example
+`negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
 measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
 or one the covariates predict so well that less than `negative_control_floor` of its variance is
 left (by default 0.01, so 1%). The "Negative controls" part of [refutation
@@ -362,6 +366,11 @@ pass or fail has `passed` equal to `None`, and so does `report.passed` unless an
 against `True` and `False`. Without `random_state`, the call uses the fit's seed, or draws one for
 an unseeded fit, and records it in the report under `random_state`; passing that value back repeats
 the report.
+
+Each refit can repeat a warning of the original fit, such as a positivity warning when a placebo
+draw pushes treatment probabilities to their bounds. The call shows one warning for each kind
+instead, with its count and first message, and keeps every message with its count in
+`report.refit_warnings`.
 
 `seed_spread=True` adds as many `random_common_cause` refits at fresh seeds without the noise
 column. On a cross-fitted fit, which splits the rows into folds and predicts each row from models
@@ -499,7 +508,9 @@ change acts on the original variable and rebuilds all of its indicator columns, 
 `categorical_change_probability` on the declaration sets how often it happens. The test stays out of
 the defaults (`DEFAULT_TESTS`) because every draw resamples, perturbs, and refits. Plain bootstrap
 inference does not add measurement error. `measurement_error_rule=EmpiricalInclusionRule()` adds a
-tail probability to the report, and it needs at least 40 draws.
+tail probability to the statistics table of `summary()`: where the original estimate falls among the
+estimates of the perturbed refits. The rule needs at least 40 draws (`n_replicates=40`), and the whole test is
+refused with fewer.
 
 ### Save the draws as they finish
 
@@ -567,7 +578,7 @@ which fits get a pass or fail.
 | `placebo_mode` | shuffle (`"permute"`), draw (`"draw"`), or draw a treatment history (`"markov"`) |
 | `seed_spread` | extra `random_common_cause` refits at fresh seeds |
 | `noise_nodes` | a noise column at every time point of a fit over time |
-| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor` | the control outcome, when it was measured, and the least share of its variance the covariates must leave |
+| `negative_control_outcome`, `negative_control_kind`, `negative_control_floor`, `negative_control_learner` | the control outcome, when it was measured, the least share of its variance the covariates must leave, and a regression model for a continuous control when the outcome model is a classifier |
 | `future_treatment_control`, `future_treatment_node` | the control of `future_treatment` and the node before the later treatment |
 | `dummy_outcome`, `simulated_outcome` | the simulated outcomes the tests draw |
 | `outcome_bands` | the bands the generated-outcome numbers must fall in |
@@ -581,7 +592,8 @@ which fits get a pass or fail.
 
 `refute` does not run on a [mediation fit](mediation.md) yet. The placebo, common-cause and subset
 checks are written for a contrast of a set treatment, and a mediation result keeps no estimator to
-refit. Its row in `result.assess()` reads `unavailable` with that reason, and roadmap item
+refit. `cleverly.validation.refute` and `result.diagnostics.refute` both refuse it with that
+reason, its row in `result.assess()` reads `unavailable`, and roadmap item
 [X82](../roadmap.md#x82-refutation-and-sensitivity-checks-for-every-estimator) part L tracks it.
 
 ### Refutation of a fit over time
