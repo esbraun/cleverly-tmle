@@ -3439,6 +3439,10 @@ class LongitudinalData:
         ``test_longitudinal_data.test_the_fill_cannot_reach_the_estimate`` pins that the
         fill cannot leak by replacing the filled entries with ``1e6`` and checking the
         estimate and every influence curve come back bit-for-bit identical.
+
+        Inside a fit the matrix is built once and shared by every node that reads it
+        (``_fit_cache.cached``), so it is read-only there: a caller that needs to change it
+        copies it, and the learners get a copy of it (``learners._fitting.owned``).
         """
         if not 1 <= time <= self.n_times:
             raise DataError(f"time {time} is outside 1..{self.n_times}")

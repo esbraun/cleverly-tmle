@@ -24,6 +24,7 @@ import itertools
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -163,6 +164,7 @@ def test_the_stacked_rows_are_the_materialised_stack(order: str, shape: tuple[in
         np.sort(rng.choice(full.shape[0], min(70, full.shape[0]), replace=False)),
         np.arange(0),
         np.array([full.shape[0] - 1, 0, full.shape[0] // 2]),
+        rng.random(full.shape[0]) < 0.4,
     ):
         rows = stack.rows(index)
         assert np.array_equal(rows, full[index])
@@ -459,9 +461,9 @@ def _fit_wide(frame: pd.DataFrame, model: str, folds: int, **settings: Any) -> L
 #: (the mutation control), in the comments of the tests below.
 POOLED_BOUND = {
     ("iterated_mean", 1): 0.5,
-    ("iterated_mean", 3): 0.4,
+    ("iterated_mean", 3): 0.25,
     ("hazard", 1): 0.8,
-    ("hazard", 3): 0.6,
+    ("hazard", 3): 0.45,
 }
 
 
@@ -522,6 +524,89 @@ def test_a_ratio_past_the_last_survivor_is_zero() -> None:
     got = hazard_module._per_survivor_into(in_place, survival, in_place)
     assert got is in_place or np.shares_memory(got, in_place)
     assert np.array_equal(got, want)
+
+
+@pytest.mark.parametrize("weighting", ["q", "weight"])
+def test_the_direction_past_a_full_cell_is_the_old_direction(weighting: str) -> None:
+    # A full cell at node 3 leaves no survivors after it, so ``direction`` divides by a zero
+    # survival at nodes 3 and 4 of level 1: the cells where ``_per_survivor_into`` zeroes its
+    # output.  The walk fixtures have no such cell; this one checks them against the shipped
+    # expression, with the state arrays read-only.  The numerator vanishes there as well, so
+    # dropping the zeroing passes here: ``test_a_ratio_past_the_last_survivor_is_zero`` gives
+    # it a nonzero numerator and is the mutation control.
+    rng = np.random.default_rng(7)
+    n, times, levels, causes = 40, 4, 2, 2
+    full = np.zeros((times, levels), dtype=bool)
+    full[2, 1] = True
+    state = HazardState(rng.normal(size=(n, times, levels, causes)) - 1.0, full)
+    assert np.any(state.survival == 0.0)
+    for name in ("logits", "hazards", "survival", "incidence"):
+        getattr(state, name).flags.writeable = False
+    regimens = 2
+    inputs = SimpleNamespace(
+        n_times=times,
+        weighted=False,
+        weight=None if weighting == "q" else rng.random((regimens, n, times, levels)),
+        q=rng.random((regimens, n, levels)),
+        inverse=rng.random((n, times, levels)),
+        multinode=False,
+    )
+    coefficients = rng.normal(size=(regimens, causes, 2))
+    horizons = (2, 4)
+    got = hazard_module.direction(state, inputs, horizons, coefficients)
+    want = _old_direction(state, inputs, horizons, coefficients)
+    assert np.array_equal(got, want)
+    assert np.any(got[:, 2:, 1] != 0.0)
+
+
+class _Centring(ClassifierMixin, BaseEstimator):
+    """A logistic fit that centres its input in place, as a user learner may.
+
+    With ``in_place=False`` it centres a copy, which gives the same numbers.
+    """
+
+    def __init__(self, in_place: bool = True) -> None:
+        self.in_place = in_place
+
+    def _centred(self, X: np.ndarray) -> np.ndarray:
+        if self.in_place:
+            X -= self.mu_
+            return X
+        return X - self.mu_
+
+    def fit(self, X: np.ndarray, y: np.ndarray, sample_weight: Any = None) -> _Centring:
+        self.mu_ = X.mean(axis=0)
+        self.model_ = LogisticRegression().fit(self._centred(X), y, sample_weight=sample_weight)
+        self.classes_ = self.model_.classes_
+        return self
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        return self.model_.predict_proba(self._centred(X))
+
+
+@pytest.mark.parametrize("folds", [1, 3])
+def test_a_learner_may_write_to_the_shared_history(
+    frames: dict[int, pd.DataFrame], folds: int
+) -> None:
+    # Inside a fit the history is shared and read-only; a learner that writes to its input
+    # gets its own copy (``learners._fitting.owned``), so it fits as it did when each node
+    # built a fresh history, and the shared history is not changed under the other nodes.
+    def fit(in_place: bool) -> LongitudinalResult:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return LTMLE(
+                REGIMENS,
+                reference="never",
+                random_state=0,
+                n_folds=folds,
+                simultaneous=False,
+                outcome_learner=_Centring(in_place),
+                treatment_learner=GLM(),
+                censoring_learner=GLM(),
+                pseudo_learner=LinearRegression(),
+            ).fit(frames[1], **_columns(1, ["W1", "W2"]))
+
+    _assert_same(fit(True), fit(False))
 
 
 def test_the_history_is_built_once() -> None:

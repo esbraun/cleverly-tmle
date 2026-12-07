@@ -1670,10 +1670,12 @@ def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
-    """``design[rows]`` of a matrix or of a :class:`~cleverly.data.causal_data.RowDesign`.
+    """``design[rows]`` of a matrix or of any :class:`RowSource`.
 
-    A ``RowDesign`` builds only those rows, which is the point of it: the counterfactual
-    designs of a fit are never all held at full size.  ``None`` means every row.
+    A row source (a :class:`~cleverly.data.causal_data.RowDesign`, or the pooled stack
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows`) builds only those rows, which
+    is the point of it: the counterfactual designs and the pooled stacks of a fit are never
+    all held at full size.  ``None`` means every row.
     """
     if not isinstance(design, np.ndarray):
         return design.rows(rows)

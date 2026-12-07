@@ -218,7 +218,7 @@ class StackedRows:
         Parameters
         ----------
         index : IntArray or None
-            Row positions in the stack.
+            Row positions in the stack, or a boolean mask over its rows.
 
         Returns
         -------
@@ -238,6 +238,8 @@ class StackedRows:
                 whole[position * n : (position + 1) * n, width] = time
             return whole
         index = np.asarray(index)
+        if index.dtype == bool:
+            index = np.flatnonzero(index)
         out = np.empty((index.size, width + 1), dtype=float)
         # In blocks, so that gathering the node design's rows holds one block's copy at a time.
         for start in range(0, index.size, _GATHER_ROWS):
