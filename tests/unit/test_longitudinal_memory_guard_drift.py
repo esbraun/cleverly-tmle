@@ -15,9 +15,6 @@ refused ``max_memory_bytes=``. These tests hold:
 
 from __future__ import annotations
 
-import gc
-import tracemalloc
-import warnings
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -26,7 +23,6 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 
 from cleverly.datasets import make_point_survival
-
 from cleverly.longitudinal import LTMLE, LongitudinalData, SurvivalDRTMLE, _memory_guard
 from cleverly.longitudinal._memory_guard import FitCounts, LongitudinalMemoryError
 from tests.diagnostics.x106_j2d_memory import generate
@@ -58,7 +54,7 @@ def _counts(**changes: Any) -> FitCounts:
 
 
 def _panel(n: int, n_times: int) -> LongitudinalData:
-    scale = {k: 6.0 / n_times for k in range(1, n_times + 1)} if n_times >= 20 else None
+    scale = dict.fromkeys(range(1, n_times + 1), 6.0 / n_times) if n_times >= 20 else None
     frame, _ = make_point_survival(n=n, seed=11, n_times=n_times, hazard_scale=scale)
     return LongitudinalData.from_time_to_event(
         frame,
@@ -181,7 +177,7 @@ def test_the_worker_term_keeps_the_draw() -> None:
 
 
 def test_a_calibrated_drift_fit_carries_no_drift_clause() -> None:
-    low, high = _memory_guard.DRIFT_RANGE["tau"]
+    high = _memory_guard.DRIFT_RANGE["tau"][1]
     counts = _counts(drift=high, n_times=high, horizons=(high,))
     reason = _memory_guard.outside_range(counts)
     assert reason is None or "drift correction" not in reason
