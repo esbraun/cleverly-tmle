@@ -67,12 +67,15 @@ _POINT_WORK_CAP: Final = 30 * 10**12
 #: uniform, ``_PRICE_ARM`` per arm (the treatment comparison and the indicator),
 #: ``_PRICE_COLUMN`` per GEMM column (:func:`gemm_columns`), and ``_PRICE_BUILD`` per element of
 #: ``M`` rebuilt once per batch. Each is set so the priced time is at least the measured one
-#: on every cell of the measurement grid (an upper envelope); see the X177-F4 fix in
-#: ``docs/technical-reference/validation-methods.md``.
-_PRICE_DRAW: Final = 0
-_PRICE_ARM: Final = 0
-_PRICE_COLUMN: Final = 0
-_PRICE_BUILD: Final = 0
+#: on every cell of the measurement grid (an upper envelope): warm medians of three whole
+#: redraw passes at one thread, K in {2, 3, 5}, the ATE, ATT and ATC, m in {1, 4, 11, 30} at
+#: n = 50,000 and 300,000, and five shapes at n = 3e6 and 1e7 (the smallest batches), on an
+#: Intel Xeon at 2.1 GHz with NumPy 2.5 and OpenBLAS 0.3.34 (SkylakeX). The envelope prices
+#: those cells at 1.0 to 1.8 times their measured time.
+_PRICE_DRAW: Final = 88
+_PRICE_ARM: Final = 5866
+_PRICE_COLUMN: Final = 68
+_PRICE_BUILD: Final = 5685
 
 #: The default draws per row of the call, and their floor: about 20 draws in each tail at
 #: the threshold.

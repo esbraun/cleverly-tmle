@@ -1065,6 +1065,7 @@ def test_the_large_call_fallback_and_its_centre(kind: str, monkeypatch: pytest.M
     monkeypatch.setattr(bb, "draw_price", lambda lay: prices.append(price_of(lay)) or prices[-1])
     reference = covariate_balance(result)
     price = prices[-1]
+    n = reference.n
     family = reference.family_size
     wanted = max(2000, 800 * family)
     # Reduced: the cap allows 300 m draws, which is at least 200 m.
