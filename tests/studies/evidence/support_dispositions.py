@@ -104,8 +104,31 @@ FLAGGED_EXPERIMENTAL = {
         "at n = 4,000"
     ),
 }
-#: The studies whose interval calibration cells use a t reference, so a Wald row there is ``wald_t``.
-T_REFERENCE_SLUGS = frozenset({"clustered-few-cluster-tmle", "few-cluster-cross-fitted-ltmle"})
+#: The studies whose every Wald calibration cell reads its interval on a t reference, so a red
+#: cell there is ``wald_t``. The replicate-weight studies show the design-df t interval of each
+#: replicate (``reference_df`` in their ``property-replicates.parquet``).
+T_REFERENCE_SLUGS = frozenset(
+    {
+        "clustered-few-cluster-tmle",
+        "few-cluster-cross-fitted-ltmle",
+        "replicate-weight-tmle",
+        "replicate-weight-ltmle",
+    }
+)
+#: The positive Wald calibration cells, by study, that read a t reference in a study whose other
+#: calibration cells read the normal one. ``learned-rule-compositions`` fits its ``clustered``
+#: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
+#: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
+T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
+    "learned-rule-compositions": frozenset(
+        {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
+    ),
+    "longitudinal-sdr": frozenset({"clustered_calibration/clusters_20__known_ratio"}),
+}
+#: The property families whose positive cell is the coverage of a Wald interval.
+_WALD_CALIBRATION_FAMILIES = frozenset(
+    {"interval_calibration", "clustered_calibration", "replicate_variance"}
+)
 
 _POINT_FAMILIES = frozenset(
     {
@@ -1574,10 +1597,13 @@ def kinds_of(positive: PositiveRow) -> tuple[str, ...]:
         legs = {_THEORY_LEGS[leg] for leg in positive.failed_legs if leg in _THEORY_LEGS}
         return tuple(kind for kind in ("point", "wald") if kind in legs) or ("point", "wald")
     family, _, cell = key.key.partition("/")
-    if family == "interval_calibration":
+    if family in _WALD_CALIBRATION_FAMILIES:
         if cell.startswith("boot_"):
             return ("bootstrap",)
-        return ("wald_t",) if key.slug in T_REFERENCE_SLUGS else ("wald",)
+        t_reference = key.slug in T_REFERENCE_SLUGS or key.key in T_REFERENCE_CELLS.get(
+            key.slug, frozenset()
+        )
+        return ("wald_t",) if t_reference else ("wald",)
     if family in ("few_cluster_reference", "clustered_inference"):
         return ("wald_t", "wald")
     if family == "simultaneous_coverage":
