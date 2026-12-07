@@ -447,12 +447,11 @@ class _RLoss:
                             start = candidate
                     steps = [0]
                     standardized = _lasso(gram, linear, float(lam), start, steps)
-                    if self.usable.size > _UNCAPPED_COLUMNS:
-                        # The descent's sweeps are capped at this width, so a solution that
-                        # still misses the tolerance is refused, not used (X141).
-                        residual = _optimality(gram, linear, float(lam), standardized)
-                        if not residual <= self.tolerance():
-                            _not_optimal(float(lam), residual, self.tolerance())
+                    # The solver's work is capped, so a solution that still misses the
+                    # tolerance is refused, not scored or used (X141).
+                    residual = _optimality(gram, linear, float(lam), standardized)
+                    if not residual <= self.tolerance():
+                        _not_optimal(float(lam), residual, self.tolerance())
                     if (
                         not tried
                         and steps[0] > _STALLED_STEPS
@@ -592,10 +591,11 @@ def _lasso(
 
     Feature-sign search (:func:`_feature_sign`) runs first. In floating point it can stop
     short of the optimality conditions, for example when it can no longer lower the
-    objective. The problem is convex and always has a solution for ``lambda > 0``, so a
-    stall is a solver failure: the search then continues by coordinate descent with an
-    exact solve on its support and signs (:func:`_coordinate_descent`), and returns the
-    point with the smaller optimality residual. ``steps``, when given, receives the number of
+    objective, or cycle between supports wider and narrower than the rank of ``G``, where its
+    active-set solve is undefined. The problem is convex and always has a solution for
+    ``lambda > 0``, so a stall is a solver failure: after :data:`_FEATURE_SIGN_STEPS` steps
+    the search continues by the semismooth Newton method of :func:`_newton`, and the point
+    with the smaller optimality residual is returned. ``steps``, when given, receives the number of
     active-set steps feature-sign search took.
     """
     c = (
@@ -607,8 +607,166 @@ def _lasso(
     residual = _optimality(gram, linear, penalty, c)
     if residual <= slack:
         return c
-    fallback = _coordinate_descent(gram, linear, penalty, c)
+    fallback = _newton(gram, linear, penalty, c)
     return fallback if _optimality(gram, linear, penalty, fallback) < residual else c
+
+
+#: The most active-set steps of feature-sign search at one penalty before the Newton method
+#: of :func:`_newton` takes over. A step count, not a stall test on the objective, keeps the
+#: hand-over the same on every machine.
+_FEATURE_SIGN_STEPS = 64
+
+#: The proximal parameter of :func:`_newton`'s first outer step, its growth per outer step
+#: and its cap. They are dimensionless because the standardized ``G`` has a unit diagonal.
+_SIGMA_START = 1.0
+_SIGMA_GROWTH = 10.0
+_SIGMA_MAX = 1e7
+
+#: The most outer (proximal point) steps, Newton steps per outer step and step halvings of
+#: the line search in :func:`_newton`.
+_NEWTON_OUTER = 60
+_NEWTON_INNER = 50
+_NEWTON_HALVINGS = 40
+
+#: The most correction steps of the fixed-support refinement :func:`_refine`.
+_REFINE_STEPS = 60
+
+
+def _soft(values: FloatArray, threshold: float) -> FloatArray:
+    """The soft threshold ``sign(v) max(|v| - t, 0)``."""
+    return np.asarray(np.sign(values) * np.maximum(np.abs(values) - threshold, 0.0), dtype=float)
+
+
+def _shifted_factor(gram: FloatArray, active: IntArray, sigma: float) -> Any:
+    """The Cholesky factor of ``G_JJ + I / sigma``, positive definite on any support.
+
+    The shift is what makes a support wider than the rank of ``G`` solvable; without it the
+    factorization of such a support fails.
+    """
+    shifted = gram[np.ix_(active, active)]
+    shifted[np.diag_indices_from(shifted)] += 1.0 / sigma
+    return scipy.linalg.cho_factor(shifted, lower=True, overwrite_a=True, check_finite=False)
+
+
+def _refine(
+    gram: FloatArray,
+    linear: FloatArray,
+    penalty: float,
+    x: FloatArray,
+    sigma: float,
+    slack: float,
+) -> FloatArray | None:
+    """Polish ``x`` on its own support and signs to the slack, or ``None``.
+
+    The proximal point iteration ``c_J += (G_JJ + I / sigma)^{-1} (b_J - lambda s - G_JJ c_J)``
+    for the quadratic on the support ``J`` with signs ``s``. It contracts by
+    ``1 / (1 + sigma mu)`` along each eigen-direction of ``G_JJ`` with eigenvalue
+    ``mu > 0`` and does not move along its null space, so a dependent support is harmless.
+    It removes the cancellation error of the outer step's soft threshold, whose argument
+    carries ``sigma`` times the gradient. A sign change, or a point that misses the
+    optimality conditions on any column, gives ``None``, so a wrong support costs one
+    factorization and never a wrong answer.
+    """
+    active = np.flatnonzero(x)
+    if not active.size:
+        return None
+    signs = np.sign(x[active])
+    try:
+        factor = _shifted_factor(gram, active, sigma)
+    except np.linalg.LinAlgError:
+        return None
+    c = x.copy()
+    target = linear[active] - penalty * signs
+    sub = gram[np.ix_(active, active)]
+    for _ in range(_REFINE_STEPS):
+        rho = target - sub @ c[active]
+        if float(np.max(np.abs(rho))) <= slack:
+            return c if _optimality(gram, linear, penalty, c) <= slack else None
+        c[active] += scipy.linalg.cho_solve(factor, rho, check_finite=False)
+        if np.any(np.sign(c[active]) != signs):
+            return None
+    return None
+
+
+def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray) -> FloatArray:
+    r"""Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` by a semismooth Newton augmented Lagrangian.
+
+    The method of Li, Sun and Toh (2018) written on the Gram matrix alone. Its outer loop is
+    the proximal point algorithm (Rockafellar 1976): from ``x``,
+    ``x+ = argmin c'Gc/2 - b'c + lambda |c|_1 + |c - x|^2 / (2 sigma)``. Writing
+    ``G = Z'Z`` and ``b = Z'y`` (neither formed), the inner problem's dual in the residual
+    ``Z u - y`` is minimized over ``u`` by Newton's method, with
+    ``p(u) = S_{sigma lambda}(x - sigma (G u - b))`` and
+    ``psi(u) = u'Gu / 2 + |p(u)|^2 / (2 sigma)``. With ``w = u - p`` and ``J`` the support
+    of ``p``, the Woodbury identity gives the Newton direction ``delta = -w + E_J z`` with
+    ``z = (G_JJ + I / sigma)^{-1} (G w)_J``, and an Armijo search along it. At the inner
+    optimum ``x+ = p``. The only matrix factored is ``G_JJ + I / sigma``
+    (:func:`_shifted_factor`), positive definite for any support, so a support wider than
+    the rank of ``G``, where feature-sign search's solve is undefined, costs nothing
+    special, and the convergence needs neither full rank nor a unique solution.
+
+    After each outer step the iterate is refined on its support (:func:`_refine`). If no
+    point meets the slack of :func:`_slack` within :data:`_NEWTON_OUTER` steps, the exact
+    solve on the best point's support of :func:`_support_solution`, which handles a single
+    nearly dependent direction, is tried once; otherwise the best point is returned and the
+    caller's tolerance decides.
+    """
+    slack = _slack(linear, penalty)
+    x = np.array(start, dtype=float)
+    best, best_residual = x.copy(), _optimality(gram, linear, penalty, x)
+    if best_residual <= slack:
+        return best
+    u = x.copy()
+    gu = _gradient(gram, linear, u) + linear
+    sigma = _SIGMA_START
+    scale = max(float(np.max(np.abs(linear))), penalty)
+
+    def value(gu_: FloatArray, u_: FloatArray) -> tuple[float, FloatArray]:
+        p_ = _soft(x - sigma * (gu_ - linear), sigma * penalty)
+        return 0.5 * float(u_ @ gu_) + float(p_ @ p_) / (2.0 * sigma), p_
+
+    for _ in range(_NEWTON_OUTER):
+        val, p = value(gu, u)
+        for _ in range(_NEWTON_INNER):
+            active = np.flatnonzero(p)
+            w = u - p
+            gw = gu - gram[:, active] @ p[active]
+            if not float(w @ gw) > (1e-14 * scale) ** 2:
+                break
+            delta, gdelta = -w, -gw
+            if active.size:
+                z = scipy.linalg.cho_solve(
+                    _shifted_factor(gram, active, sigma), gw[active], check_finite=False
+                )
+                delta[active] += z
+                gdelta = gdelta + gram[:, active] @ z
+            slope = float(w @ gdelta)
+            step = 1.0
+            trial_u, trial_gu = u + delta, gu + gdelta
+            trial_val, trial_p = value(trial_gu, trial_u)
+            for _ in range(_NEWTON_HALVINGS):
+                if trial_val <= val + 1e-4 * step * slope:
+                    break
+                step *= 0.5
+                trial_u, trial_gu = u + step * delta, gu + step * gdelta
+                trial_val, trial_p = value(trial_gu, trial_u)
+            if not trial_val < val:
+                break
+            u, gu, val, p = trial_u, trial_gu, trial_val, trial_p
+        x = p
+        residual = _optimality(gram, linear, penalty, x)
+        if residual < best_residual:
+            best, best_residual = x.copy(), residual
+        if residual <= slack:
+            return x
+        refined = _refine(gram, linear, penalty, x, sigma, slack)
+        if refined is not None:
+            return refined
+        sigma = min(sigma * _SIGMA_GROWTH, _SIGMA_MAX)
+    exact = _support_solution(
+        gram, linear, penalty, np.sign(best), np.flatnonzero(best), slack, set()
+    )
+    return best if exact is None else exact
 
 
 def _active_solve(sub: FloatArray, rhs: FloatArray) -> FloatArray:
@@ -682,7 +840,7 @@ def _feature_sign(
     """
     c = np.array(start, dtype=float)
     slack = _slack(linear, penalty)
-    for iteration in range(20 * c.size + 100):
+    for iteration in range(_FEATURE_SIGN_STEPS):
         if steps is not None:
             steps[0] = iteration
         gradient = _gradient(gram, linear, c)
@@ -746,15 +904,6 @@ def _feature_sign(
     return c
 
 
-#: The widest penalized problem whose coordinate-descent fallback runs all
-#: :data:`_MAX_SWEEPS` sweeps. Above it the sweeps are capped at ``1e8 / width``, since a
-#: pure-Python sweep costs time in proportion to the width, and every penalty's solution
-#: is checked against the KKT tolerance.
-_UNCAPPED_COLUMNS = 1_000
-
-#: The most sweeps of the coordinate-descent fallback of the lasso.
-_MAX_SWEEPS = 100_000
-
 #: The ratio of the smallest to the largest singular value of a support's Gram block at
 #: or below which its columns count as dependent (the square root of machine epsilon).
 _DEPENDENT = float(np.sqrt(np.finfo(float).eps))
@@ -762,43 +911,6 @@ _DEPENDENT = float(np.sqrt(np.finfo(float).eps))
 #: The smallest share of a null direction, relative to its largest entry, that marks a
 #: column of a dependent support as one of the dependent columns.
 _DEPENDENT_SHARE = 1e-6
-
-
-def _coordinate_descent(
-    gram: FloatArray, linear: FloatArray, penalty: float, start: FloatArray
-) -> FloatArray:
-    """Minimize ``c'Gc / 2 - b'c + lambda |c|_1`` by cyclic coordinate descent.
-
-    Coordinate descent converges to a minimizer of this convex objective from any start
-    when every diagonal entry of ``G`` is positive (Tseng 2001), which holds for the
-    standardized columns. Every ten sweeps the quadratic is solved exactly on the current
-    support with its signs fixed; that point is returned once it meets the optimality
-    conditions to the slack of :func:`_slack`, so the result is the exact solution and not
-    an approximation to the descent's own tolerance (:func:`_support_solution`, which also
-    handles nearly dependent supports). Without such a point the last iterate is returned.
-    """
-    c = np.array(start, dtype=float)
-    slack = _slack(linear, penalty)
-    diagonal = np.diag(gram).copy()
-    gradient = gram @ c - linear
-    searched: set[bytes] = set()
-    sweeps = _MAX_SWEEPS if c.size <= _UNCAPPED_COLUMNS else max(10, int(1e8 // c.size))
-    for sweep in range(sweeps):
-        for j in range(c.size):
-            rho = diagonal[j] * c[j] - gradient[j]
-            new = np.sign(rho) * max(abs(rho) - penalty, 0.0) / diagonal[j]
-            change = new - c[j]
-            if change != 0.0:
-                gradient += change * gram[:, j]
-                c[j] = new
-        if sweep % 10 == 9:
-            polished = _support_solution(
-                gram, linear, penalty, np.sign(c), np.flatnonzero(c), slack, searched
-            )
-            if polished is not None:
-                return polished
-            gradient = gram @ c - linear
-    return c
 
 
 def _support_solution(
@@ -825,14 +937,11 @@ def _support_solution(
     columns with the largest share of the direction first, and a point is returned only once
     it meets the conditions; that costs at most one solve per column, and a support and signs
     already searched in ``searched`` are not searched again. A support with several
-    near-null directions, as in a design with more columns than rows, is left to the descent,
-    since searching its subsets grows factorially with their number. Coordinate descent
-    cannot get there by itself: along a direction of curvature near zero it moves by steps
-    the size of the optimality residual, so it would need far more than :data:`_MAX_SWEEPS`
-    sweeps. Whether the lasso meets such a support at all depends on rounding: on an AMD
-    EPYC runner a near-collinear dictionary sent feature-sign search to the fallback, which
-    then ran all :data:`_MAX_SWEEPS` sweeps, about a second each time, where on an Intel one
-    feature-sign search met the slack.
+    near-null directions, as in a design with more columns than rows, is not searched,
+    since its subsets grow factorially with their number. :func:`_newton` calls this once,
+    as its last resort: a proximal method moves along a direction of curvature near zero
+    (two columns ``1e-8`` apart have curvature ``1e-16`` along their difference) by steps
+    too small to cross it.
     """
     polished = np.zeros_like(signs)
     if not active.size:

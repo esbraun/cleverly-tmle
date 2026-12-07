@@ -187,13 +187,13 @@ def test_feature_sign_search_reaches_the_optimum_where_eager_entry_cycles(
     gram, linear, penalty, start = witness()
     slack = atmle._slack(linear, penalty)
     assert atmle._optimality(gram, linear, penalty, start) > 1e6 * slack
-    monkeypatch.setattr(atmle, "_coordinate_descent", _stalled)
+    monkeypatch.setattr(atmle, "_newton", _stalled)
     solution = atmle._lasso(gram, linear, penalty, start)
     assert atmle._optimality(gram, linear, penalty, solution) <= slack
     np.testing.assert_allclose(solution, _reference_lasso(gram, linear, penalty), atol=1e-10)
 
 
-def test_a_stalled_feature_sign_search_falls_back_to_coordinate_descent(
+def test_a_stalled_feature_sign_search_falls_back_to_the_newton_method(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     gram, linear, penalty, start = witness()
@@ -204,7 +204,7 @@ def test_a_stalled_feature_sign_search_falls_back_to_coordinate_descent(
     np.testing.assert_allclose(solution, _reference_lasso(gram, linear, penalty), atol=1e-10)
     # Mutation control: without the fallback the stalled point is returned, and the
     # acceptance check of the selection would refuse it.
-    monkeypatch.setattr(atmle, "_coordinate_descent", _stalled)
+    monkeypatch.setattr(atmle, "_newton", _stalled)
     stalled = atmle._lasso(gram, linear, penalty, start)
     assert atmle._optimality(gram, linear, penalty, stalled) > atmle.KKT_TOLERANCE * np.max(
         np.abs(linear)
@@ -236,15 +236,16 @@ def _duplicate_problem(noise: float) -> tuple[np.ndarray, np.ndarray, float, np.
 
 
 @pytest.mark.parametrize("noise", [1e-8, 1e-6])
-def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_sweeps(
+def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_solves(
     noise: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Regression (CI, 2026-12-02): on AMD EPYC runners feature-sign search handed such a
-    # point to the fallback, whose coordinate descent ran all _MAX_SWEEPS sweeps, about a
-    # second per call, because it moves along the near-duplicate pair by steps the size of
-    # the optimality residual. The exact solve on the support without the wrong column
-    # ends it at the first block. Counting the solves keeps the guard independent of
-    # machine speed: without that step this start takes _MAX_SWEEPS / 10 of them.
+    # point to the fallback, whose coordinate descent (since replaced by the Newton method,
+    # X141) ran 100,000 sweeps, about a second per call, because it moved along the
+    # near-duplicate pair by steps the size of the optimality residual. The Newton method
+    # either crosses the pair or ends in the exact solve on the support without the wrong
+    # column. Counting the least-squares solves keeps the guard independent of machine
+    # speed.
     gram, linear, penalty, start = _duplicate_problem(noise)
     slack = atmle._slack(linear, penalty)
     assert atmle._optimality(gram, linear, penalty, start) > slack
@@ -257,7 +258,7 @@ def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_sweeps(
         return lstsq(*args, **kwargs)
 
     monkeypatch.setattr(np.linalg, "lstsq", counted)
-    solution = atmle._coordinate_descent(gram, linear, penalty, start)
+    solution = atmle._newton(gram, linear, penalty, start)
     assert solves <= 10
     assert atmle._optimality(gram, linear, penalty, solution) <= slack
     np.testing.assert_allclose(
@@ -265,12 +266,12 @@ def test_the_fallback_leaves_a_wrong_near_duplicate_column_within_a_few_sweeps(
     )
 
 
-def test_a_support_with_several_dependent_directions_is_left_to_the_descent(
+def test_a_support_with_several_dependent_directions_is_not_searched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Cost control: the subsets of a support with d near-null directions number about
     # m! / (m - d)!, so only a single direction is searched, and each support and sign
-    # pattern only once per descent. Here two near-duplicate pairs are active.
+    # pattern only once per search. Here two near-duplicate pairs are active.
     rng = np.random.default_rng(7)
     n = 200
     z = rng.normal(size=(n, 6))

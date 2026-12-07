@@ -522,7 +522,7 @@ def test_the_units_are_checked_again_at_the_selected_widths(
     assert FITS
 
 
-N_TIGHT, P_TIGHT = 800, 20
+N_TIGHT, P_TIGHT = 500, 14
 
 
 class _Measured(Exception):
@@ -530,7 +530,7 @@ class _Measured(Exception):
 
 
 def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
-    """p = 20, n = 800, cv: a selection's 640 rows exceed its bias dictionary's pre-screen
+    """p = 14, n = 500, cv: a selection's 400 rows exceed its bias dictionary's pre-screen
     width, so the screen keeps nearly every column and the ``q^2`` terms are exercised."""
     _small_buffers(monkeypatch)
     monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
@@ -621,16 +621,18 @@ def test_each_selection_has_its_own_width() -> None:
 # --------------------------------------------------------- 11. fold-path refusal
 
 
-def test_a_fold_path_that_misses_the_tolerance_above_the_cap_refuses(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(atmle, "_UNCAPPED_COLUMNS", 5)
-    monkeypatch.setattr(atmle, "_coordinate_descent", lambda gram, linear, penalty, c: c)
+def test_a_fold_path_that_misses_the_tolerance_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every penalty's solution is checked, so a fold path the capped solver leaves outside
+    the tolerance is refused rather than scored."""
+    x, m, r = _problem(14, 120, 12, 1)
+    inner = np.arange(120) % 3
+    # Control: the unpatched solver meets the tolerance on the same data.
+    atmle.select_working_model(x, m, r, 1, inner)
+    monkeypatch.setattr(atmle, "_newton", lambda gram, linear, penalty, c: c)
     monkeypatch.setattr(atmle, "_feature_sign", lambda gram, linear, penalty, start, *a: start)
     monkeypatch.setattr(atmle, "_STALLED_STEPS", 10**9)
-    x, m, r = _problem(14, 120, 12, 1)
     with pytest.raises(CapabilityError, match="Karush-Kuhn-Tucker"):
-        atmle.select_working_model(x, m, r, 1, np.arange(120) % 3)
+        atmle.select_working_model(x, m, r, 1, inner)
 
 
 # ---------------------------------------------------------------- 12. threads
@@ -654,3 +656,15 @@ def test_the_path_runs_on_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> No
     atmle.select_working_model(x, m, r, 1, np.arange(100) % 3)
     assert seen and set(seen) == {1}
     assert [i["num_threads"] for i in threadpoolctl.threadpool_info()] == before
+
+
+def test_the_arm_factors_do_not_grow_with_the_rows() -> None:
+    """The TSQR factors are at most q x q whatever the rows (X141 plan review 6)."""
+    rng = np.random.default_rng(16)
+    w = rng.normal(size=(3_000, 3))
+    treated = rng.random(3_000) < 0.5
+    basis = basis_module.WorkingBasis().fit(w)
+    width = basis_module._with_constant(basis, w[:1]).shape[1]
+    columns = np.arange(width)
+    for factor in basis_module._arm_factors(basis, w, width, columns, treated):
+        assert factor.shape == (width, width)

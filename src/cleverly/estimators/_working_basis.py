@@ -654,7 +654,10 @@ def _arm_factors(
         for t, rows in ((0, ~arm), (1, arm)):
             if np.any(rows):
                 stacked = np.vstack([factors[t], block[rows][:, columns]])
-                factors[t] = scipy.linalg.qr(stacked, mode="r", check_finite=False)[0]
+                # mode="r" returns the full (rows, q) trapezoid; only its first q rows
+                # are nonzero, and keeping the rest would grow the factor with the rows.
+                r = scipy.linalg.qr(stacked, mode="r", check_finite=False)[0]
+                factors[t] = r[: min(r.shape)]
     return factors[0], factors[1]
 
 
