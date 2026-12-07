@@ -701,11 +701,46 @@ def exposure_matrix(exposure: _Exposure) -> FloatArray:
     columns = [np.asarray(column, dtype=float) for _, _, column in exposure.covariates]
     n = int(exposure.rows.shape[0])
     out = np.empty((n, len(columns)))
-    for start in range(0, n, _FILL_ROWS):
-        block = out[start : start + _FILL_ROWS]
-        for position, column in enumerate(columns):
-            block[:, position] = column[start : start + _FILL_ROWS]
+    position = 0
+    while position < len(columns):
+        # A run of columns that are adjacent columns of one matrix (the data's baseline or a
+        # node's time-varying block) is copied as one slice of that matrix.
+        owner, first = _column_of(columns[position])
+        stop = position + 1
+        if owner is not None:
+            while stop < len(columns):
+                next_owner, index = _column_of(columns[stop])
+                if next_owner is not owner or index != first + stop - position:
+                    break
+                stop += 1
+            out[:, position:stop] = owner[:, first : first + stop - position]
+        else:
+            for start in range(0, n, _FILL_ROWS):
+                out[start : start + _FILL_ROWS, position] = columns[position][
+                    start : start + _FILL_ROWS
+                ]
+        position = stop
     return out
+
+
+def _column_of(column: FloatArray) -> tuple[FloatArray | None, int]:
+    """The float matrix ``column`` is a column view of, and the column's index there."""
+    owner = column.base
+    if (
+        not isinstance(owner, np.ndarray)
+        or owner.ndim != 2
+        or owner.dtype != np.float64
+        or column.ndim != 1
+        or column.shape[0] != owner.shape[0]
+        or column.strides[0] != owner.strides[0]
+        or owner.strides[1] <= 0
+    ):
+        return None, -1
+    offset = column.__array_interface__["data"][0] - owner.__array_interface__["data"][0]
+    index, remainder = divmod(offset, owner.strides[1])
+    if remainder or not 0 <= index < owner.shape[1]:
+        return None, -1
+    return owner, int(index)
 
 
 def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
