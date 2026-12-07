@@ -1619,8 +1619,20 @@ def test_a_figure_with_escaped_row_labels_still_pickles(binary_fit: Any) -> None
 def test_the_callers_own_tick_formatter_is_kept(binary_fit: Any) -> None:
     from matplotlib.ticker import FuncFormatter
 
-    fig, ax = plt.subplots()
+    _fig, ax = plt.subplots()
     mine = FuncFormatter(lambda value, _: f"${value:g}$")
     ax.xaxis.set_major_formatter(mine)
     forest(binary_fit["ate"], ax=ax)
     assert ax.xaxis.get_major_formatter() is mine
+
+
+def test_a_formatter_wrapped_by_an_earlier_plot_is_rewrapped_with_the_new_strings() -> None:
+    from matplotlib.ticker import FuncFormatter
+
+    fig, ax = plt.subplots()
+    ax.set_xticks([0.0])
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: "a$b$ and $c$"))
+    _core.literal_dollars(fig, kept=())
+    _core.literal_dollars(fig, kept=("$c$",))
+    wrapped = ax.xaxis.get_major_formatter()
+    assert wrapped(0.0, 0) == "a\\$b\\$ and $c$"  # escaped once, the caller's $c$ kept
