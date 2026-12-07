@@ -28,7 +28,8 @@ expit(:math:`-2.6 + 0.5 W_2 + 0.3 A`) for :math:`k < 6`. ``LT1`` has cause 1 alo
 **Law CT** is the registered continuous-time longitudinal law
 (:mod:`tests.studies.continuous_time_longitudinal_law`, :class:`Coefficients`) with its visits
 stopped after :data:`VISITS` of them, so that no fold's visit cap falls short of the visits
-(plan-C section 6). Its variants move one value: ``CT-d`` scales the coefficient of :math:`L`
+(plan-C section 6), and without the registered law's end of follow-up at day 30 (:class:`CT`,
+``end``). Its variants move one value: ``CT-d`` scales the coefficient of :math:`L`
 in both cause intensities, ``CT-c`` and ``CT-v`` set it in the censoring and the visit
 intensities, and ``CTn-d`` (``CTn-c``) makes the coefficient of :math:`L` in the cause
 (censoring) intensities :math:`\beta + d` before day :data:`SWITCH_DAY` and
@@ -42,6 +43,7 @@ history as a fit (:func:`cleverly.survival._path_calibration.array_clocks` and
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
@@ -293,6 +295,13 @@ class CT:
         ``CTn-c``'s change of the censoring's coefficient of :math:`L` at :data:`SWITCH_DAY`.
     visits : int
         The visits after which no visit occurs.
+    end : float
+        The end of follow-up: none. The engines fit each nuisance on all follow-up, so the
+        registered law's end at day 30, after the clocks' end at day 20, entered the censoring
+        fit as a mass of censorings at one time that no proportional hazards fit carries (its
+        coefficient of :math:`L` read about 0.18 for 0.6 in P0, and the per-step censoring
+        reading rejected about 11% of correct fits). Without an end every intensity is
+        proportional over all follow-up.
     """
 
     death_scale: float = 1.0
@@ -301,6 +310,7 @@ class CT:
     drift: float = 0.0
     drift_censoring: float = 0.0
     visits: int = VISITS
+    end: float = math.inf
 
     def coefficients(self, epoch: int) -> ct_law.Coefficients:
         """The registered law's coefficients with this law's values, before (0) or after (1)
@@ -359,7 +369,7 @@ def draw_ct(law: CT, n: int, seed: int | np.random.Generator) -> CTDraw:
             "rate_censoring_late",
         )
     }
-    end = ct_law.END
+    end = law.end
     while ids.size:
         rates = []
         for c in (early, late):

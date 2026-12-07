@@ -15,7 +15,13 @@ global readings: at drifts 0.7, 1.0, 1.4 and 2.0 its survival reading rejected 0
 and 0.77 of 100 keys and its censoring reading 0.00, 0.00, 0.20 and 0.93, so no candidate met
 both, and the law was split, as LF4 is, into ``CTn-d`` and ``CTn-c``, each tuned on its own
 reading (the stage-1 rule's redesign clause; those keys stay in the P0 records as groups
-``CTn@<value>``). ``LC`` is selected on
+``CTn@<value>``). Stage 1 also showed that the continuous-time fits' censoring readings rejected
+about 11% of correctly specified fits: the registered law ends follow-up at day 30, after the
+clocks' end at day 20, and the engine fits its nuisances on all follow-up, so the end entered the
+censoring fit as a mass of censorings no proportional hazards fit carries (an engine finding,
+reported for routing). The CT laws were redrawn without an end, and every CT group was rerun
+from stage 1; the earlier CT keys are kept outside the records (``archive-end30/``). ``LC`` is
+selected on
 its unit-sum contrast instead: the smallest frailty whose unit-sum global survival rejection
 has a Wilson lower limit above the size gate on 200 keys, so that LC can show what clustering
 changes (plan-C review 3, finding 2). If the strongest candidate reads below its target, the
@@ -73,10 +79,10 @@ CANDIDATES: Final[Mapping[str, tuple[str, tuple[str, ...], tuple[float, ...]]]] 
     "LDq-h": ("LF4h", ("survival_global",), (0.4, 0.6, 0.8, 1.0)),
     "LDq-c": ("LF4c", ("censoring_global",), (-0.2, -0.3, -0.4, -0.6)),
     "CT-d": ("CF2", ("survival_step",), (0.5, 0.75, 1.0, 1.5)),
-    "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0)),
+    "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0, 2.5)),
     "CT-v": ("CF4", ("visit_step",), (0.4, 0.6, 0.8, 1.2)),
-    "CTn-d": ("CF5d", ("survival_global",), (1.0, 1.4, 1.8)),
-    "CTn-c": ("CF5c", ("censoring_global",), (2.0, 2.5, 3.0)),
+    "CTn-d": ("CF5d", ("survival_global",), (0.7, 1.0, 1.4, 1.8)),
+    "CTn-c": ("CF5c", ("censoring_global",), (1.5, 2.0, 2.5, 3.0)),
     "LC": ("LC", ("survival_global_unit",), (0.5, 1.0, 1.5, 2.0)),
 }
 #: The size screen's cells and keys.
