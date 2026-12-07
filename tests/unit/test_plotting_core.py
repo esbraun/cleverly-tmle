@@ -510,8 +510,12 @@ def test_truncation_plot_of_an_experimental_fit_says_so(binary_fit: Any) -> None
 
     curve = fit_ctmle_oat_shared().diagnostics.truncation_curve()
     assert "ate: experimental." in _core.note_text(curve.plot())
-    # Control: a supported fit's curve carries no such note.
-    assert "experimental" not in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
+    # Control: a supported fit's curve at bounds its study covers carries no such note. The
+    # default sweep also runs bounds narrower than the study's, which read experimental for
+    # their truncation (X182-F5).
+    covered = binary_fit.diagnostics.truncation_curve([0.005, 0.01])
+    assert "experimental" not in _core.note_text(covered.plot())
+    assert "g_bounds=" in _core.note_text(binary_fit.diagnostics.truncation_curve().plot())
 
 
 def test_truncation_curve_from_the_combined_report_plots(binary_fit: Any) -> None:
