@@ -69,7 +69,7 @@ def _check_protocol(namespace: dict[str, Any]) -> None:
 
 
 def _check_curve(namespace: dict[str, Any]) -> None:
-    """The supported EP curve runs high to 60, by up to 6 points at 20, and is near 0 from 70."""
+    """The EP curve runs high to 60, by up to 6 points at 20, and is near 0 from 70."""
     curve = namespace["curve"]
     ages = namespace["ages"]
     truth = namespace["true_uplift"](ages)
@@ -81,7 +81,9 @@ def _check_curve(namespace: dict[str, Any]) -> None:
     assert np.all(np.abs(estimate[ages >= 70]) < 0.02), "near zero from 70"
     assert estimate[-1] > estimate[-2], "the small rise after 70"
     assert curve.fitted_method == "ep"
-    assert curve.status == "supported"
+    # ep-cate measured the difference curve on continuous outcomes only (X159-F1).
+    assert curve.status == "experimental"
+    assert "on a continuous outcome only" in curve.status_reason
     assert curve.inference_status == "no_interval"
     assert curve.sieve.mode == "schedule"
     assert curve.sieve.chosen == 6 == namespace["waves_for"](8_000)
@@ -135,7 +137,7 @@ def _check_score(namespace: dict[str, Any]) -> None:
     """On half the rows the cutoff comes out late, the net gain is positive, and it covers."""
     first_curve = namespace["first_curve"]
     assert first_curve.sieve.chosen == 5 == namespace["waves_for"](4_000)
-    assert first_curve.status == "supported"
+    assert first_curve.status == "experimental"
     cutoff = namespace["cutoff"]
     assert cutoff == 60
     # The cutoff rule: the last age before the curve first falls to the cost.

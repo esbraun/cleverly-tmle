@@ -43,7 +43,7 @@ estimator = DoseResponseTMLE(
     random_state=0,
 )
 result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"])
-print(result.to_frame()[["bandwidth", "dose", "estimate", "band_lower", "band_upper"]])
+print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper"]])
 ```
 
 `cleverly.plotting.curve(result)` draws one series per bandwidth, with the band. The

@@ -539,6 +539,30 @@ class TestRefusals:
         if refusal.reason == RefusalReason.IMPLEMENTATION_GAP:
             assert refusal.roadmap == "X7"
 
+    @pytest.mark.parametrize("preview", [False, True])
+    def test_a_cluster_gets_the_case_control_text(self, preview: bool) -> None:
+        """X151-F10: not the two-phase text, which names C and V; the alternative drops ``id``."""
+        frame = _sample().assign(cl=lambda f: np.arange(len(f)) // 4)
+        estimator = _refusing()
+        run = estimator._planned_fits if preview else estimator.fit
+        with pytest.raises(CapabilityError) as caught:
+            run(frame, **ROLES, id="cl", case_control=CaseControl(prevalence=Q0))
+        refusal = caught.value.refusal
+        assert refusal == two_phase.CASE_CONTROL_CLUSTER_REFUSAL
+        assert refusal != two_phase.CLUSTER_REFUSAL
+        assert "Case-control sampling inside clusters" in refusal.condition
+        assert "Drop cluster=" in refusal.alternative
+
+    def test_a_cluster_on_the_design_gets_the_case_control_text(self) -> None:
+        from cleverly import PointTreatment
+
+        with pytest.raises(CapabilityError) as caught:
+            PointTreatment(**ROLES_PREVIEW, cluster="cl", case_control=CaseControl(prevalence=Q0))
+        assert caught.value.refusal == two_phase.CASE_CONTROL_CLUSTER_REFUSAL
+        with pytest.raises(CapabilityError) as caught:
+            PointTreatment(**ROLES_PREVIEW, cluster="cl", phase_two="C", phase_one=("W1",))
+        assert caught.value.refusal == two_phase.CLUSTER_REFUSAL
+
     def test_weights(self) -> None:
         frame = _sample().assign(w=1.0)
         with pytest.raises(CapabilityError) as caught:
@@ -645,8 +669,8 @@ class TestRefutations:
         weight = np.where(outcome == 1.0, 0.1 / (3 / 7), 0.9 / (4 / 7))
         whole = [np.arange(7)]
         assert _placebo_law_gap(covariate, outcome, treatment, weight, whole) < 1e-12
-        # Mutation control: the within-outcome permutation the placebo used to draw keeps
-        # P(A' | Y) = P(A | Y), the crude association.
+        # Mutation control: the within-outcome permutation keeps P(A' | Y) = P(A | Y), the
+        # crude association.
         strata = [np.flatnonzero(outcome == 1.0), np.flatnonzero(outcome == 0.0)]
         assert _placebo_law_gap(covariate, outcome, treatment, weight, strata) > 1e-3
 
@@ -668,9 +692,8 @@ class TestRefutations:
     def test_placebo_draw_law_ignores_the_design_groups(self, matched: bool) -> None:
         """Over repeated draws of the shipped placebo, ``P(A'_i = 1)`` does not follow the mean
         treatment of row ``i``'s outcome stratum (design I) or matched set (design II). The
-        within-group permutation the placebo used to draw, the mutation control, follows it with
-        slope 1."""
-        from cleverly.validation.refute import _permuted_treatment
+        within-group permutation, the mutation control, follows it with slope 1."""
+        from cleverly.validation.refute import _permuted_treatment, _placebo_data
 
         if matched:
             sample = law.matched_sample(60, 2, 5)
@@ -701,6 +724,11 @@ class TestRefutations:
 
         assert abs(slope(lambda rng: _permuted_treatment(data, rng))) < 0.2
         assert slope(within_groups) == pytest.approx(1.0, abs=0.2)
+        # The null rests on the design weights not reading the treatment: the placebo data
+        # carry the fit's weights unchanged.
+        placebo = _placebo_data(data, np.random.default_rng(1), None)
+        np.testing.assert_array_equal(np.asarray(placebo.weights), np.asarray(data.weights))
+        assert not np.array_equal(np.asarray(placebo.treatment), treatment)
 
     def test_subset_keeps_the_case_share(self) -> None:
         from cleverly.validation.refute import _subset_draw

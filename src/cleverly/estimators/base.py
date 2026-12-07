@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     InferenceStatus,
     is_labelled,
@@ -32,6 +32,8 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    resolved_policy_maps,
+    without_truncation,
 )
 from .._typing import FloatArray, ParameterAxis
 from .._warnings import FitWarning
@@ -493,7 +495,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult:
+class TMLEResult(Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to
@@ -800,6 +802,9 @@ class TMLEResult:
     def __iter__(self) -> Iterator[str]:
         return iter(self.estimates)
 
+    def __len__(self) -> int:
+        return len(self.estimates)
+
     @property
     def estimate(self) -> ParameterEstimate:
         """The sole parameter estimate, with an explicit refusal for multi-parameter fits."""
@@ -972,7 +977,8 @@ class TMLEResult:
         :math:`d_{j,r}` draw :math:`r`'s distance from the median point.  This is
         :math:`\operatorname{median}_r \sigma_{j,r}`, the same rule with
         :math:`d_{j,r} = 0`; the gap between the two is what the split variability adds.
-        Empty on any other fit.
+        Empty on any other fit. A coefficient whose status withholds its standard error, in
+        the reported fit or in any draw, has no entry, as it has no standard error.
 
         Returns
         -------
@@ -986,6 +992,8 @@ class TMLEResult:
             name: float(np.median([draw[name].std_error for draw in draws]))
             for name in draws[0]
             if name in self.estimates
+            and self.estimates[name].supplies_inference
+            and all(draw[name].supplies_inference for draw in draws)
         }
 
     def contrast(
@@ -1649,6 +1657,9 @@ class TMLEResult:
         CapabilityError
             If this fit projects no conditional contrast, or its basis has no intercept
             column or no non-constant term.
+        DataError
+            If the tested coefficients' joint covariance is singular, as when the outcome is
+            constant within each arm.
         """
         from ..effect_curves import heterogeneity_test
 
@@ -1714,8 +1725,13 @@ class TMLEResult:
         ------
         CapabilityError
             If this fit projects no conditional contrast.
+        ValueError
+            If ``alpha`` is not in ``(0, 1)``.
         """
         from ..effect_curves import EffectCurveResult, ProjectionCurve, ProjectionDraw
+
+        if not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
 
         contrast, names = self._projection_names(stratum)
         spec = contrast.spec
@@ -1835,6 +1851,12 @@ class TMLEResult:
             source="TMLEResult.effect_curve",
             conditions=self.config.support_conditions,
         )
+        policies = getattr(self.nuisance, "policies", None)
+        if policies is not None and not policies.reads_bounded_probability:
+            # As in the fit: a policy that reads no bounded probability has no truncation
+            # condition, which the classification before the policies were built assumes.
+            classification = without_truncation(classification)
+        classification = resolved_policy_maps(classification, self.estimator, (self.nuisance,))
         return band_support(
             classification,
             str(self.inference_status),
@@ -1948,14 +1970,9 @@ class TMLEResult:
 
         The repr is a rounded one-line summary that two different fits can share.
         """
-        return {
-            "method": self.fitted_method,
-            "config": repr(self.config),
-            "n": self.data.n,
-            "estimates": {
-                name: estimate._cache_token() for name, estimate in self.estimates.items()
-            },
-        }
+        return result_cache_token(
+            self, fitted_method=self.fitted_method, config=repr(self.config), n=self.data.n
+        )
 
 
 @dataclass(frozen=True)

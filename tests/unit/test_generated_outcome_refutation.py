@@ -754,7 +754,7 @@ class TestRealFitAcceptance:
             simulated_outcome=GaussianAdjustmentOutcome(effect=0.5),
             **options,
         )
-        assert first is second
+        assert first == second  # a copy of the one filed answer (X178-F7)
         assert len([key for key in result.assessment_cache if "refute" in key]) == 1
 
 

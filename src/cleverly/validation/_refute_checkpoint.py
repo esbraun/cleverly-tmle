@@ -239,6 +239,21 @@ def _refuse(directory: Any, message: str, alternative: str) -> CapabilityError:
     )
 
 
+def _exact_or_refuse(value: Any, path: str) -> Any:
+    """The assessment cache's exact key of ``value``, or this module's refusal (X178-F1)."""
+    from .._assessment_cache import NoExactKey, exact_key
+
+    try:
+        return exact_key(value)
+    except NoExactKey as error:
+        raise _refuse(
+            "",
+            f"cannot key {path}: {error}",
+            "Use functions and classes defined in an importable module, or call refute() "
+            "without a checkpoint.",
+        ) from error
+
+
 def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozenset()) -> Any:
     """A process-stable key of a configuration object, refusing what has no stable key.
 
@@ -268,8 +283,6 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
         If a part of ``value`` is a lambda or local function, or an object whose only
         description holds a memory address.
     """
-    from .._assessment_cache import _normalize
-
     if isinstance(value, np.ndarray) and value.dtype == object:
         # An object array holds references, which ``_normalize`` cannot hash by content.
         return {
@@ -277,14 +290,19 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
             "items": config_key(value.ravel().tolist(), path=path, seen=seen),
         }
     if value is None or isinstance(value, (str, int, float, bool, np.ndarray, np.generic)):
-        return _normalize(value)
+        return _exact_or_refuse(value, path)
     if id(value) in seen:
         return {"cycle": type(value).__qualname__}
     seen = seen | {id(value)}
+    # A fitted result or estimate keys by the content its ``_cache_token`` names, as the
+    # assessment cache does. A result is also a mapping of its estimates, so this comes
+    # before the mapping branch, which would key it by its estimates alone.
+    if callable(getattr(value, "_cache_token", None)):
+        return _exact_or_refuse(value, path)
     if hasattr(value, "__array__") and not isinstance(value, Mapping):
         # A pandas or polars frame or series: its repr shows only the head and tail rows,
-        # so it keys by its values and labels.
-        return _array_like_key(value, path=path, seen=seen)
+        # so it keys by the digest of its values and labels.
+        return _exact_or_refuse(value, path)
     if isinstance(value, Mapping):
         return {
             str(key): config_key(item, path=f"{path}[{key!r}]", seen=seen)
@@ -345,24 +363,6 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
     return {"type": kind, "repr": text}
 
 
-def _array_like_key(value: Any, *, path: str, seen: frozenset[int]) -> Any:
-    """The key of an object NumPy can read as an array: its class, values and labels."""
-    key: dict[str, Any] = {
-        "type": f"{type(value).__module__}.{type(value).__qualname__}",
-        "values": config_key(np.asarray(value), path=path, seen=seen),
-    }
-    index = getattr(value, "index", None)
-    if index is not None and hasattr(index, "__array__"):
-        key["index"] = config_key(np.asarray(index), path=f"{path}.index", seen=seen)
-    columns = getattr(value, "columns", None)
-    if columns is not None:
-        key["columns"] = [str(column) for column in columns]
-    name = getattr(value, "name", None)
-    if isinstance(name, (str, int, float)):
-        key["name"] = name
-    return key
-
-
 def _estimator_key(estimator: Any) -> Any:
     if estimator is None:
         return None
@@ -379,8 +379,6 @@ def _estimator_key(estimator: Any) -> Any:
 
 
 def _data_key(result: Any) -> Any:
-    from .._assessment_cache import _normalize
-
     provenance = getattr(result, "provenance", None)
     fingerprint = getattr(provenance, "data_fingerprint", None)
     data = getattr(result, "data", None)
@@ -392,7 +390,7 @@ def _data_key(result: Any) -> Any:
         except Exception:
             fingerprint = None
     extras = {
-        name: _normalize(np.asarray(value))
+        name: _exact_or_refuse(np.asarray(value), f"data.{name}")
         for name in ("weights", "cluster")
         for value in (getattr(data, name, None),)
         if value is not None

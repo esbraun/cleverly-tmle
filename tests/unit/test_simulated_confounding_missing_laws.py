@@ -13,6 +13,7 @@ from statistics import NormalDist
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -202,3 +203,106 @@ def test_a_missing_treatment_stays_missing_and_the_swap_reads_recorded_rows(
         assert np.all(np.isfinite(replacement.treatment[recorded]))
         assert np.array_equal(replacement.treatment_recorded, recorded)
     assert all(cell.induced_treatment_association is not None for cell in surface.cells)
+
+
+# --------------------------------------------------------------------------------------
+# The hoisted calibration against the frozen baseline (X143, audit X175-F2)
+
+
+def test_a_three_arm_missing_treatment_calibration_equals_the_baseline(composite: Any) -> None:
+    """Multinomial treatment rows on the recorded-treatment rows, read once per target."""
+    from tests.unit._simulated_confounding_support import (
+        assert_binary_calibrations_match_the_baseline,
+    )
+
+    assert composite.data.has_missing_treatment
+    surface = simulated_confounding(
+        composite,
+        next(name for name in composite.estimates if name.startswith("ate[")),
+        grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
+        random_state=1,
+        benchmark_covariates=("W",),
+    )
+    assert any(
+        row.role == "treatment" and np.isfinite(row.strength) for row in surface.calibrations
+    )
+    assert_binary_calibrations_match_the_baseline(surface, composite)
+
+
+def _binary_weighted_fit(n: int = 500, seed: int = 3) -> Any:
+    rng = np.random.default_rng(seed)
+    frame = pd.DataFrame(rng.normal(size=(n, 3)), columns=["W1", "W2", "W3"])
+    frame["C"] = rng.choice(["a", "b", "c"], size=n)
+    shift = frame["C"].map({"a": 0.0, "b": 0.6, "c": -0.6})
+    frame["A"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W1"] - shift))).astype(int)
+    frame["Y"] = (rng.random(n) < 1.0 / (1.0 + np.exp(-frame["W2"] + frame["A"]))).astype(int)
+    frame["S"] = rng.uniform(0.5, 2.0, size=n)
+    frame.loc[:9, "S"] = 0.0  # rows the calibration's separation test must drop
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "C"), weights="S"
+        ),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.identify(ATE()).estimate(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=3,
+        )
+
+
+def test_a_weighted_binary_calibration_with_a_categorical_block_equals_the_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The removed-block prediction runs in chunks of 37 rows here, so chunk edges fall
+    inside the fixture and the chunked path is compared with the baseline's full copy."""
+    import importlib
+
+    from tests.unit._simulated_confounding_support import (
+        assert_binary_calibrations_match_the_baseline,
+    )
+
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    monkeypatch.setattr(surface_module, "_PREDICTION_ROWS", 37)
+    fit = _binary_weighted_fit()
+    assert not np.allclose(fit.data.weights, fit.data.weights[0])
+    assert np.any(fit.data.weights == 0.0)
+    surface = simulated_confounding(
+        fit,
+        grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
+        random_state=1,
+        benchmark_covariates=("W1", "W2", "C"),
+    )
+    assert sum(row.strength > 0.0 for row in surface.calibrations) >= 3
+    assert_binary_calibrations_match_the_baseline(surface, fit)
+
+
+def test_an_unconverged_target_reports_nan_for_every_covariate_as_the_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    from tests.unit import _simulated_confounding_support as support
+
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    original = LogisticRegression
+
+    def stalled(**kwargs: Any) -> Any:
+        return original(**{**kwargs, "max_iter": 1})
+
+    fit = _binary_weighted_fit()
+    monkeypatch.setattr(surface_module, "LogisticRegression", stalled)
+    monkeypatch.setattr(support, "LogisticRegression", stalled)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        surface = simulated_confounding(
+            fit,
+            grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
+            random_state=1,
+            benchmark_covariates=("W1", "W2"),
+        )
+    assert all(row.method == surface_module.NONCONVERGENCE_METHOD for row in surface.calibrations)
+    support.assert_binary_calibrations_match_the_baseline(surface, fit)

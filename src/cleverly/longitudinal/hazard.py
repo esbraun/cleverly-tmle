@@ -1047,16 +1047,24 @@ class HazardState:
 
     def __post_init__(self) -> None:
         eta = np.asarray(self.logits, dtype=float)
+        # The arrays are reused in place where the shipped expressions made a new one, so a
+        # state holds its four arrays and at most one temporary of their size.
         expo = np.exp(eta)
         events = expo.sum(axis=-1)
         if self.full is None:
-            denominator = 1.0 + events
+            denominator = np.add(events, 1.0, out=events)
             none = 1.0 / denominator
         else:
             held = _per_unit(np.asarray(self.full, dtype=bool), 3)
             denominator = np.where(held, events, 1.0 + events)
             none = np.where(held, 0.0, 1.0 / denominator)
-        hazards = expo / denominator[..., None]
+        if eta.flags.c_contiguous:
+            # Every operand is C-ordered, so the quotient written over ``expo`` has the layout
+            # of the new array the shipped expression made.
+            hazards = np.divide(expo, denominator[..., None], out=expo)
+        else:
+            hazards = expo / denominator[..., None]
+        del expo, denominator, events
         bounds = self.node_bounds
         if bounds is not None and bounds.active:
             bounded = bounds.hazards(eta)
@@ -1064,10 +1072,15 @@ class HazardState:
             none = np.array(none, dtype=float)
             none[:, bounds.bounded] = 1.0 - bounded.sum(axis=-1)
         survival = np.cumprod(none, axis=1)
-        before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
+        del none
+        before = np.empty_like(survival)
+        before[:, :1] = 1.0
+        before[:, 1:] = survival[:, :-1]
         # A running sum of non-negative terms, so every unit's incidence is non-decreasing
         # over the nodes in floating point.
-        incidence = np.cumsum(before[..., None] * hazards, axis=1)
+        incidence = np.multiply(before[..., None], hazards)
+        del before
+        np.cumsum(incidence, axis=1, out=incidence)
         object.__setattr__(self, "hazards", hazards)
         object.__setattr__(self, "survival", survival)
         object.__setattr__(self, "incidence", incidence)
@@ -2621,16 +2634,18 @@ def _per_survivor(value: FloatArray, survival: FloatArray) -> FloatArray:
 
     Each numerator is zero where the survival is zero, so the ratio is zero there as well.
     """
-    alive = survival > 0.0
-    return np.asarray(
-        np.divide(
-            value,
-            survival,
-            out=np.zeros(np.broadcast_shapes(value.shape, survival.shape)),
-            where=alive,
-        ),
-        dtype=float,
+    return _per_survivor_into(
+        value, survival, np.zeros(np.broadcast_shapes(value.shape, survival.shape))
     )
+
+
+def _per_survivor_into(value: FloatArray, survival: FloatArray, out: FloatArray) -> FloatArray:
+    """:func:`_per_survivor` written into ``out``, which may be ``value`` itself."""
+    alive = survival > 0.0
+    np.divide(value, survival, out=out, where=alive)
+    if out is value:
+        np.copyto(out, 0.0, where=~alive)
+    return np.asarray(out, dtype=float)
 
 
 @dataclass(frozen=True)
@@ -2883,24 +2898,33 @@ def direction(
     tail = np.flip(np.cumsum(np.flip(by_node, axis=3), axis=3), axis=3)
     incidence, survival = state.incidence, state.survival
     out = np.zeros_like(state.logits)
+    inner = np.empty_like(state.logits)
+    # Each expression below is the shipped one, evaluated into a reused buffer, so the step is
+    # the same bits with at most two temporaries of a cause's size alive.
     for r in range(n_regimens):
-        inner = np.zeros_like(state.logits)
+        inner[...] = 0.0
         for j in range(n_causes):
-            weighted = by_node[:, r, j][:, :, None] * incidence[..., j]
+            weighted = np.multiply(by_node[:, r, j][:, :, None], incidence[..., j])
             expected = np.flip(np.cumsum(np.flip(weighted, axis=1), axis=1), axis=1)
-            spill = _per_survivor(
-                expected - incidence[..., j] * tail[:, r, j][:, :, None], survival
-            )
+            np.multiply(incidence[..., j], tail[:, r, j][:, :, None], out=weighted)
+            # Into the contiguous buffer, not the reversed view of ``expected``: the ratio
+            # below then runs over contiguous memory.
+            np.subtract(expected, weighted, out=weighted)
+            del expected
+            spill = _per_survivor_into(weighted, survival, weighted)
             inner -= spill[..., None]
+            del spill, weighted
             inner[..., j] += tail[:, r, j][:, :, None]
         if inputs.weighted:
             # The weight sits in the loss, so the covariate at every slot is kappa alone.
             out += inner
         elif inputs.weight is not None:
             # A trimmed fit's weight is one array per regimen, with no common inverse factor.
-            out += inputs.weight[r][..., None] * inner
+            np.multiply(inputs.weight[r][..., None], inner, out=inner)
+            out += inner
         else:
-            out += inputs.q[r][:, None, :, None] * inner
+            np.multiply(inputs.q[r][:, None, :, None], inner, out=inner)
+            out += inner
     if inputs.weighted or inputs.weight is not None:
         step = out
     else:
@@ -3867,7 +3891,10 @@ def walk_curve(
     if declared and stop is None:
         raise ValueError(STOP_CONTEXT_MISSING)
     bounds = inputs.bounds
+    # The walk holds the start state only as its first iterate, so a caller that hands it
+    # over (``_target``) has it released at the first accepted step.
     state = initial
+    del initial
     levels, curves = influence(state, inputs, horizons)
     if combination is not None:
         # The metric of a coefficient target is its cell-centred curve, and its initial
@@ -4180,10 +4207,14 @@ def target_regimens(
             initial.hazards, inputs.bounds, inputs.empty, inputs.full, node_bounds
         )
     horizons = tuple(horizons)
+    # Handed over in a list that ``_target`` empties, so the walk holds the only reference
+    # and the start state is released at its first accepted step.
+    handoff = [start]
+    del start
     reports = _target(
         data,
         [plan.label for plan in plans],
-        start,
+        handoff,
         inputs,
         horizons,
         algorithm=algorithm,
@@ -4204,7 +4235,7 @@ def target_regimens(
 def _target(
     data: LongitudinalData,
     labels: Sequence[str],
-    start: HazardState,
+    handoff: list[HazardState],
     inputs: HazardInputs,
     horizons: tuple[int, ...],
     *,
@@ -4230,7 +4261,7 @@ def _target(
     if algorithm == "one_step":
         targets = tuple((label, cause, t) for label in labels for cause in causes for t in horizons)
         state, record = walk_curve(
-            start,
+            handoff.pop(),
             inputs,
             horizons,
             targets,
@@ -4244,6 +4275,7 @@ def _target(
         del state
         shared = (_Report(levels, curves, {t: h for h, t in enumerate(horizons)}), record)
         return dict.fromkeys(horizons, shared)
+    start = handoff.pop()
     for t in horizons:
         targets = tuple((label, cause, t) for label in labels for cause in causes)
         state, record = solve_per_horizon(
@@ -4356,10 +4388,12 @@ def target_mtp(
     empty, full = inputs.held_cells()
     start = HazardState.from_hazards(hazards, inputs.bounds, empty, full, inputs.node_bounds)
     horizons = tuple(horizons)
+    handoff = [start]
+    del start
     reports = _target(
         data,
         [plan.label],
-        start,
+        handoff,
         inputs,
         horizons,
         algorithm=algorithm,

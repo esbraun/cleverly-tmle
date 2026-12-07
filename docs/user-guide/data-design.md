@@ -10,7 +10,11 @@ treatment decided once; the designs at the end of the page have their own guides
 `CausalStudy` accepts pandas, polars, Arrow-backed pandas, and `pyarrow.Table` inputs through
 narwhals. Table-returning output comes back in the backend the study was built from, so
 `result.to_frame()` on a `pyarrow.Table` study returns a `pyarrow.Table`. Column-role and dtype
-validation happens before nuisance fitting.
+validation happens before nuisance fitting. A role read as a number, such as the outcome,
+`weights=`, `delta=` or `sampling_probability=`, needs a numeric or boolean column. A column stored
+as text, or as a pandas or polars categorical, is refused with its name, even when every value or
+category is a number, so convert it first: `pandas.to_numeric` after removing thousands
+separators, or `astype(float)` on a categorical of numbers.
 
 The input must have one row per independent observational unit unless `cluster=` declares the unit
 at which inference is independent. A cross-fitted fit needs each treatment arm in at least two of
@@ -19,6 +23,20 @@ outcome is continuous.
 [Fold and outcome-scale rules](../technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
+
+### Column names and text columns
+
+Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
+are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+columns, such as `adjustment` or `strata`, reads one string as one column.
+
+An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
+the first in sorted order becomes its own 0/1 column, named `<column>__<category>`, so the first
+category is the one every other is compared with. A boolean column stays one 0/1 column. A column
+with one value, numeric or not, is dropped with a warning, as is an exact copy of another column.
+A text column with more than 50 categories is refused: if it holds numbers stored as text, convert
+it to a numeric dtype; if it is a true category, group its rare values first. A generated name that
+equals another column's name is refused, so rename one of the two.
 
 ## Point treatment
 
@@ -59,6 +77,9 @@ study = CausalStudy(
   cross-fits with whole-cluster folds.
   [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
   of each patient as the cluster.
+
+  Every row needs a cluster identifier: a missing one is refused rather than read as a cluster
+  of its own.
 
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
@@ -238,6 +259,10 @@ assigned. If it holds, the estimate stays on target when either model is right; 
 a right outcome model keeps it on target. The interval needs the assumption and both models to be
 reasonably accurate. To leave out a column that predicts who is treated and has no other path to
 the outcome, drop it from `adjustment` instead, which removes it from both models.
+
+An adjustment column that exactly copies an earlier one is dropped with a warning, because it adds
+no information. If `treatment_adjustment` names the copy, the treatment model reads the column it
+copies. A column dropped because it is constant is read by neither model.
 
 ```python
 restricted = CausalStudy(
@@ -448,6 +473,15 @@ and pass it as `certain=`. The fit estimates the selection chance with `sampling
 the phase-one predictions with `phase_one_learner=`, which `estimate` takes beside the other
 learners ([settings](settings.md)). Each defaults to the default library.
 
+`phase_one_learner=` predicts a signed contribution, so it must be a regression learner, and a
+classifier is refused before any fit
+([refusals](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)).
+A declared chance of 1 is a unit sampled with certainty, so its row must be in `certain=`. The fit
+raises a declared chance below its lower bound to that bound, as it does a fitted one, and warns
+with the column and the number of rows it moved. The bound is `sampling_bounds=`
+([settings](settings.md)), by default 5/(√n log n), about 0.015 at n = 2,000. Pass a smaller value
+to keep every declared chance as declared.
+
 The design needs two conditions. Selection may depend only on the phase-one columns, and each unit
 is selected on its own, given those columns. A phase two drawn as a fixed number of units without
 replacement is not covered by the interval.
@@ -561,13 +595,21 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+Sampling weights that rest the sample on a few rows cost precision. The Kish effective sample size
+$(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information, and
+`data.weight_report()` prints it. Below a quarter of the rows the data warn with
+`WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
+million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
+defined.
+
 ### Replicate-weight designs
 
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
 the survey weight, that let you compute a standard error without seeing the full sampling design.
 Pass them with `replicates=`. The survey weight column still sets the population the answer
-describes, so the estimate does not change. Only its standard error, interval and p-value come
-from the replicate columns.
+describes, so an in-sample estimate does not change. Only its standard error, interval and p-value
+come from the replicate columns. A cross-fitted fit with `strata=` splits the rows differently, as
+the `strata=` item below says, so its estimate comes from that split.
 
 ```python
 import numpy as np
@@ -600,12 +642,17 @@ study = CausalStudy(
 
 - `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
   `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
-  documentation. The type fixes the constants that turn the columns into a variance.
+  documentation. The type fixes the constants that turn the columns into a variance, so a wrong
+  type gives a wrong interval. `CausalData` refuses `"JK1"` when a column drops more than one
+  PSU or a PSU is dropped in more than one column, and `"BRR"` when a PSU is dropped in fewer than 3/8 or more than 5/8 of
+  the columns, where half-samples drop each PSU in half of them.
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit
-  splits the rows into folds. `degf=` declares the design's degrees of freedom from the agency's
-  documentation, and caps the count the package makes.
+  splits the rows into folds. The fold count is then at most the smallest stratum's count of
+  PSUs with positive weight, 2 for BRR, whatever `n_folds` asks for, and the summary says so when
+  it falls. `degf=` declares the design's degrees of freedom from the agency's documentation, and
+  caps the count the package makes.
 
 Intervals use a t distribution on the design's degrees of freedom. `Inference(replicate_variance=)`
 chooses how the columns are read ([settings](settings.md)). The default applies each column to
@@ -625,10 +672,14 @@ add. Keep the default for cross-fitted or machine-learning fits
 ([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
 
 The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
-of `TMLE` with fixed weights, the outcome model fitted separately in each arm
-(`outcome_by_arm=True`) and at least 15 design degrees of freedom. The default variance is
-supported on BRR, Fay, JKn and bootstrap replicates, in sample or cross-fitted, and on JK1
-cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
+of `TMLE` with a continuous outcome, fixed weights, the outcome model fitted separately in each
+arm (`outcome_by_arm=True`) and at least 15 design degrees of freedom.
+
+An in-sample fit is supported on an unbounded continuous outcome, and a cross-fitted fit on a
+continuous outcome with declared bounds (`q_bounds`). A binary outcome reads experimental.
+
+The default variance is supported on BRR, Fay, JKn and bootstrap replicates, in sample or
+cross-fitted, and on JK1 cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
 supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports
 `LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
 yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.

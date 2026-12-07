@@ -113,8 +113,22 @@ def test_each_basis_names_one_term_per_design_column(basis, terms) -> None:
     assert resolved.basis_kind == "known"
     design = resolved.evaluate(FRAME, MODIFIERS)
     assert design.shape == (4, len(terms))
+    # An empty frame gives the basis's own width, not a reshape error (X159 minors).
+    empty = {name: values[:0] for name, values in FRAME.items()}
+    assert resolved.evaluate(empty, MODIFIERS).shape == (0, len(terms))
     if terms[0] == INTERCEPT:
         np.testing.assert_array_equal(design[:, 0], 1.0)
+
+
+def test_an_unresolved_indicators_reads_its_levels_from_the_modifiers() -> None:
+    assert Indicators("g").evaluate(FRAME, MODIFIERS).shape == (4, 3)
+
+
+def test_interactions_keep_their_width_on_an_empty_frame() -> None:
+    basis = resolve(interactions(Additive(Cosine(["x"], 2), Indicators("g")), order=2), MODIFIERS)
+    empty = {name: values[:0] for name, values in FRAME.items()}
+    assert basis.evaluate(empty, MODIFIERS).shape == (0, basis.n_terms)
+    assert basis.evaluate(FRAME, MODIFIERS).shape == (4, basis.n_terms)
 
 
 def test_cosine_is_orthonormal_on_its_domain_and_truncates_nested() -> None:

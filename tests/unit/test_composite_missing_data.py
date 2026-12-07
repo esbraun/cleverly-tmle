@@ -513,6 +513,18 @@ def _filled_with(code: float) -> Any:
     return design
 
 
+def _observed_filled_with(code: float) -> Any:
+    """``_filled_with`` for the row-built observed design the outcome regression reads."""
+    original = CausalData.observed_rows
+
+    def design(self: CausalData, **kwargs: Any) -> Any:
+        if kwargs.get("missing_as") is not None:
+            kwargs = {**kwargs, "missing_as": code}
+        return original(self, **kwargs)
+
+    return design
+
+
 def _live_frame(law: dl.CompositeLaw, n: int = 1200, seed: int = 5) -> pd.DataFrame:
     """A finite sample of the law, with the columns the exact frame carries."""
     frame = sample(law.law(), n, seed)
@@ -560,6 +572,7 @@ def test_e11_the_fill_value_of_an_unrecorded_row_changes_nothing(
     for code in range(law.k):
         with monkeypatch.context() as patch:
             patch.setattr(CausalData, "treatment_design", _filled_with(float(code)))
+            patch.setattr(CausalData, "observed_rows", _observed_filled_with(float(code)))
             fits.append(_live_fit(law, frame, guard))
     observed = [np.asarray(fit.nuisance.outcome.observed) for fit in fits]
     unrecorded = frame["DeltaA"].to_numpy() == 0.0

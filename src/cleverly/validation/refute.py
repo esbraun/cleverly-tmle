@@ -943,7 +943,7 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
     # matched set and matching level in design II) and never the treatment, so a permutation
     # independent of the data leaves ``A'`` independent of ``(W, Y)`` under the weighted law,
     # and every contrast is exactly 0. A permutation within outcome strata would keep
-    # ``P(A' | Y) = P(A | Y)``, the crude association (X172-F2).
+    # ``P(A' | Y) = P(A | Y)``, the crude association.
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
@@ -4177,8 +4177,8 @@ def _validate_node_measurement(data: Any, declaration: BootstrapMeasurementError
             if finite.size and bool(np.all(np.isin(finite, (0.0, 1.0)))):
                 raise CapabilityError(
                     f"bootstrap_measurement_error cannot perturb {name!r} at {where}: its "
-                    "values are all 0 or 1, and a panel carries no categorical metadata, so "
-                    "relative Gaussian noise would make a binary column real-valued",
+                    "values are all 0 or 1, so relative Gaussian noise would make a binary "
+                    "column real-valued",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
             if not finite.size or float(np.std(finite)) == 0.0:

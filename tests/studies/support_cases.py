@@ -172,7 +172,9 @@ def capture(run: Callable[[], Any]) -> Observed:
     point = importlib.import_module("cleverly.estimators.tmle")
 
     def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
+        # The plans feed the policy-map condition, which the key does not read.
         settings.pop("source", None)
+        settings.pop("plans", None)
         raise _Reached(Observed(*longitudinal_key(estimator, data, **settings)))
 
     def at_structural(estimator: Any, data: Any, **settings: Any) -> None:
@@ -657,7 +659,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_logit",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_logit",
+            "double_robustness/continuous_logit",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True},
@@ -668,7 +670,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_identity",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_identity",
+            "double_robustness/continuous_identity",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True, "y": "continuous"},

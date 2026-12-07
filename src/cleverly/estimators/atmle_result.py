@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import STATUS_RECORDS, WORKING_MODEL_STATUS, InferenceStatus
 from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
@@ -264,7 +264,7 @@ class AdaptiveTMLECorrections:
 
 
 @dataclass
-class AdaptiveTMLEResult:
+class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
     """The adaptive TMLE estimate of a trial's effect with external data.
 
     Behaves as a mapping from parameter name to
@@ -391,6 +391,10 @@ class AdaptiveTMLEResult:
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, g_bounds=self.g_bounds)
 
     def __contains__(self, name: object) -> bool:
         return name in self.estimates
@@ -762,6 +766,26 @@ class AdaptiveTMLEResult:
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
 
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the trial effect with its interval (a forest plot).
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :func:`cleverly.plotting.forest`: ``labels=``, ``title=``,
+            ``subtitle=``, ``outcome_label=``, ``units=``, ``truth=``, ``include_null=``
+            and ``ax=``.
+
+        Returns
+        -------
+        Figure
+            One row for the trial effect. The interval covers the working-model projection,
+            and the row carries the experimental label.
+        """
+        from ..plotting import forest
+
+        return forest(self, **kwargs)
+
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The estimate, the trial and external rows, and what the interval covers.
 
@@ -1091,7 +1115,9 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         outcome_family=family,
     )
     levels = tuple(data.treatment_levels)
-    provenance = record(data, fit.folds, random_state=seed, run_id=method.runtime.run_id)
+    provenance = record(
+        data, fit.folds, random_state=seed, run_id=method.runtime.run_id, learners=(method,)
+    )
     from dataclasses import replace
 
     provenance = replace(

@@ -147,20 +147,20 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     assert ((table["band_lower"] <= table["true"]) & (table["true"] <= table["band_upper"])).all()
     at_20 = table["dose"] == 20.0
     off = table[~at_20]
-    assert ((off["lower"] <= off["true"]) & (off["true"] <= off["upper"])).all()
+    assert ((off["ci_lower"] <= off["true"]) & (off["true"] <= off["ci_upper"])).all()
     # At 20% both estimates sit above the truth and each lower end is level with it.
     near = table[at_20]
-    assert (near["estimate"] > near["true"]).all()
-    assert ((near["lower"] - near["true"]).abs() < 0.002).all()
+    assert (near["psi"] > near["true"]).all()
+    assert ((near["ci_lower"] - near["true"]).abs() < 0.002).all()
     wide = _rows(namespace, 5.0)
-    assert wide.loc[5.0, "estimate"] < wide.loc[15.0, "estimate"] < wide.loc[20.0, "estimate"]
-    assert 0.17 < wide.loc[20.0, "estimate"] - wide.loc[5.0, "estimate"] < 0.19, "about 18 points"
+    assert wide.loc[5.0, "psi"] < wide.loc[15.0, "psi"] < wide.loc[20.0, "psi"]
+    assert 0.17 < wide.loc[20.0, "psi"] - wide.loc[5.0, "psi"] < 0.19, "about 18 points"
     true_rise = wide.loc[20.0, "true"] - wide.loc[5.0, "true"]
     assert 0.14 < true_rise < 0.16, "the true rise is about 15"
     narrow = _rows(namespace, 2.5)
     for rows in (wide, narrow):
-        assert np.all(np.diff(rows.loc[5.0:20.0, "estimate"]) > 0), "both series rise to 20%"
-        assert (rows.loc[25.0:30.0, "lower"] < rows.loc[20.0, "estimate"]).all(), "within bars"
+        assert np.all(np.diff(rows.loc[5.0:20.0, "psi"]) > 0), "both series rise to 20%"
+        assert (rows.loc[25.0:30.0, "ci_lower"] < rows.loc[20.0, "psi"]).all(), "within bars"
     assert not namespace["caught"], "the fit raised no warning"
 
 

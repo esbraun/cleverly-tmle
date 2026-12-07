@@ -468,7 +468,8 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
     "declared_one": (
         lambda: _refusing(),
         {"sampling_probability": "one"},
-        two_phase.UPPER_BOUND_REFUSAL,
+        # X151-F13: its own text, which names certain=; nothing was fitted.
+        two_phase.DECLARED_ONE_REFUSAL,
     ),
     # Review 1, minor 6: a declared probability below 1 on a row declared certain.
     "certain_below_one": (
@@ -503,6 +504,12 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
         VECTOR,
         two_phase.CLASSIFIER_REFUSAL,
     ),
+    # X151-F8: a classifier in the regression slot of the phase-one curves.
+    "phase_one_classifier": (
+        lambda: _refusing(phase_one_learner=LogisticRegression()),
+        {},
+        two_phase.PHASE_ONE_CLASSIFIER_REFUSAL,
+    ),
     # Review 1, minor 8: a policy on a discrete multi-valued treatment, classifier route.
     "discrete_classifier": (
         lambda: _refusing(policies=[Shift(1.0, cap=2.0)], ratio="classifier"),
@@ -531,6 +538,14 @@ class TestRefusals:
         assert "targeting_scheme='pooled'" in alternative
         assert "target_weights=False" in alternative
 
+    def test_a_declared_one_is_not_called_fitted(self) -> None:
+        """X151-F13: the declared route's text names ``certain=``, the fitted one's does not."""
+        declared = two_phase.DECLARED_ONE_REFUSAL.condition
+        assert "declared sampling probability is 1" in declared
+        assert "certain=" in declared
+        assert "fitted" not in declared
+        assert "fitted" in two_phase.UPPER_BOUND_REFUSAL.condition
+
     def test_a_fitted_probability_at_one_is_refused(self) -> None:
         class AtOne(law.OracleSamplingLearner):
             def predict_proba(self, X: Any) -> Any:
@@ -541,12 +556,95 @@ class TestRefusals:
         assert caught.value.refusal == two_phase.UPPER_BOUND_REFUSAL
 
 
+class TestDeclaredBounds:
+    """X151-F13: the bounds still move a declared probability, and the fit now says so."""
+
+    @staticmethod
+    def _frame() -> tuple[pd.DataFrame, int]:
+        frame = law.cohort(600, 2)
+        pi = law.sampling(frame["W1"], frame["Y"])
+        low = (frame["W1"].to_numpy() == 0) & (frame["Y"].to_numpy() == 0)
+        # 0.1 * expit(-1.2) = 0.023, below the default bound 5 / (sqrt(600) log 600) = 0.0319.
+        frame["pi"] = np.where(low, 0.1 * pi, pi)
+        return frame, int(low.sum())
+
+    def test_a_declared_value_below_the_bound_warns_and_is_counted(self) -> None:
+        from cleverly.exceptions import PositivityWarning
+
+        frame, moved = self._frame()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = _glm().fit(frame, **_design(sampling_probability="pi")).single()
+        messages = [str(w.message) for w in caught if w.category is PositivityWarning]
+        named = [m for m in messages if "'pi'" in m and "sampling_bounds=" in m]
+        assert len(named) == 1
+        assert named[0].startswith(f"{moved} of 600 rows")
+        assert "lower bound 0.03191 " in named[0]
+        assert result.extra["two_phase"]["declared_moved"] == moved
+        assert any("'pi'" in w.message for w in result.fit_warnings)
+
+    def test_rows_declared_certain_are_not_counted(self) -> None:
+        """A certain row carries pi = 1, above the upper bound, and is never moved.
+
+        Dropping ``free &`` from the mask counts the certain rows and fails here.
+        """
+        frame, moved = self._frame()
+        sure = (frame["C"].to_numpy() == 1.0) & (frame["W1"].to_numpy() == 1)
+        frame["sure"] = sure.astype(float)
+        frame["pi"] = np.where(sure, 1.0, frame["pi"])
+        low = int(np.count_nonzero(~sure & (frame["pi"].to_numpy() < 0.0319)))
+        assert sure.any() and low == moved
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                _glm()
+                .fit(
+                    frame,
+                    **_design(
+                        sampling_probability="pi", certain="sure", phase_one=["W1", "Y", "sure"]
+                    ),
+                )
+                .single()
+            )
+        assert result.extra["two_phase"]["declared_moved"] == low
+        named = [str(w.message) for w in caught if "sampling_bounds=" in str(w.message)]
+        assert named == [m for m in named if m.startswith(f"{low} of {600 - int(sure.sum())} ")]
+        assert len(named) == 1
+
+    def test_a_declared_value_just_below_one_gives_no_bound_advice(self) -> None:
+        """Only the fixed upper bound 1 - 1e-6 moves it, which sampling_bounds= cannot change."""
+        frame, _ = self._frame()
+        frame["pi"] = np.where(frame["Y"].to_numpy() == 1, 1.0 - 1e-7, 0.5)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = _glm().fit(frame, **_design(sampling_probability="pi")).single()
+        assert not [w for w in caught if "sampling_bounds=" in str(w.message)]
+        assert result.extra["two_phase"]["declared_moved"] == 0
+
+    def test_a_bound_below_every_declared_value_is_silent(self) -> None:
+        """The deliberate control: the warning reads the declared values, not the route."""
+        frame, _ = self._frame()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = (
+                _glm(sampling_bounds=0.01).fit(frame, **_design(sampling_probability="pi")).single()
+            )
+        assert not [w for w in caught if "sampling_bounds=" in str(w.message)]
+        assert result.extra["two_phase"]["declared_moved"] == 0
+
+
 class TestData:
     """T-A6: the phase-two columns may be missing off phase two, nowhere else."""
 
     def test_phase_two_columns_missing_off_phase_two_fit(self) -> None:
         result = _glm_fit()
         assert np.isfinite(result["ate"].psi)
+
+    def test_a_sampling_probability_stored_as_text_is_refused(self) -> None:
+        """X151-F7: every value parses, so without the check it would fit as numbers."""
+        frame = _refusal_frame().assign(half=lambda f: f["half"].astype(str))
+        with pytest.raises(DataError, match="column 'half' is read as numbers"):
+            _refusing().fit(frame, **_design(sampling_probability="half"))
 
     def test_a_missing_phase_one_value_is_refused(self) -> None:
         frame = law.cohort(400, 1)
@@ -1182,8 +1280,8 @@ class TestRefits:
         _assert_refusal(caught.value, two_phase.PLACEBO_REFUSAL)
 
     def test_placebo_permutes_among_phase_two_rows(self) -> None:
-        """X172-F2: the case-control placebo now permutes the whole column; the two-phase
-        placebo still permutes only the recorded codes and keeps every phase-one fill."""
+        """The two-phase placebo permutes only the recorded codes and keeps every phase-one
+        fill (the case-control placebo permutes the whole column)."""
         from cleverly.validation.refute import _permuted_treatment
 
         data = _glm_fit().data
