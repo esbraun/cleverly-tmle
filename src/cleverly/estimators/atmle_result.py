@@ -15,7 +15,7 @@ validation entry point raises for this family.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -1034,7 +1034,22 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         False,
         0,
     )
-    return builder.build(state)
+    from .atmle import selection_budget
+
+    inner = kwargs["inner_folds"]
+    budget = selection_budget(
+        prefix.checked.w, split, kwargs["form"], kwargs["basis"], prefix.seed, controls_only
+    )
+    q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
+    problems = selections * 2 * (inner + 1)
+    builder.note(
+        f"The working-model lasso solves {problems} penalty paths of 100 penalties each "
+        f"({selections} selections, 2 models, {inner} inner folds and all rows) on "
+        f"dictionaries of up to {q_e} effect and {q_b} bias columns before screening; "
+        "peak_bytes is its predicted memory, checked before any learner runs. The working "
+        "units are checked again at their selected widths after the learners."
+    )
+    return replace(builder.build(state), peak_bytes=budget.peak_bytes)
 
 
 def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> AdaptiveTMLEResult:
