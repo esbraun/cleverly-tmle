@@ -391,6 +391,37 @@ def test_a_rule_too_coarse_for_q_warns_and_withholds_the_label(
     assert any("quadrature" in str(w) for w in result.fit_warnings)
 
 
+def test_the_quadrature_condition_survives_every_rebuild_of_the_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retarget and the truncation curve classify the fit again from its saved conditions.
+
+    The shift is a condition of the fit (``config.support_conditions``), so a rebuilt label
+    keeps it.  The cluster jackknife and the replicate refit refuse a continuous-treatment fit
+    (its density is not a GLM), so no other rebuild composes with a continuous MSM.
+    """
+    from cleverly.sensitivity.positivity import truncation_curve
+
+    with pytest.warns(DataWarning, match="doubling the continuous MSM's quadrature"):
+        result = fit(monkeypatch, the_rule=rule(2), outcome=WrongOutcome(wiggle=0.3))
+    assert any("quadrature" in c.condition for c in result.config.support_conditions)
+    retargeted = result.estimator.retarget(
+        result.data,
+        result.repeats[0].nuisance,
+        estimands=result.config.estimands,
+        conditions=result.config.support_conditions,
+    )[0]
+    for term in TERMS:
+        support = retargeted[f"msm[{term}]"].support
+        assert support.label == "experimental"
+        assert "Doubling the continuous MSM's quadrature" in support.reason
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        curve = truncation_curve(result, [0.01, 0.05])
+    assert set(curve["support"]) == {"experimental"}
+    assert curve["support_reason"].str.contains("Doubling the continuous MSM's quadrature").all()
+
+
 def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.MonkeyPatch) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error", DataWarning)
@@ -398,6 +429,7 @@ def test_a_smooth_q_on_the_default_rule_does_not_warn(monkeypatch: pytest.Monkey
     for term in TERMS:
         assert "quadrature" not in result[f"msm[{term}]"].support.reason
     assert result.extra["msm_quadrature"]["shift"] < 0.05
+    assert not any("quadrature" in c.condition for c in result.config.support_conditions)
 
 
 # ------------------------------------------------------------------ memory and the dose curve

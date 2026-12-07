@@ -4365,9 +4365,18 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
-        estimates, quadrature = self._msm_quadrature_check(data, repeats[0], estimates)
+        estimates, quadrature, condition = self._msm_quadrature_check(
+            data, repeats[0], estimates
+        )
         if quadrature is not None:
             extra = {**extra, "msm_quadrature": quadrature}
+        if condition is not None and classification is not None:
+            # A condition of the fit, so that every later rebuild of a label (the replicate
+            # refit, the jackknife, the band, a retarget and the truncation curve, which read
+            # ``config.support_conditions``) carries it.
+            classification = replace(
+                classification, conditions=(*classification.conditions, condition)
+            )
         if data.replicates is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
                 data,
@@ -4514,7 +4523,7 @@ class TMLE:
         data: CausalData,
         draw: RepeatFit,
         estimates: dict[str, ParameterEstimate],
-    ) -> tuple[dict[str, ParameterEstimate], dict[str, Any] | None]:
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Any] | None, Refusal | None]:
         """Compare a continuous MSM's coefficients on its rule and on the doubled rule.
 
         The doubled rule's nodes are arms of the fit with no weight in the projection, so
@@ -4526,12 +4535,14 @@ class TMLE:
 
         The record, ``result.extra["msm_quadrature"]``, holds the shift, the limit and the
         doubled rule's coefficient for every coefficient checked; ``None`` without a doubled
-        rule.
+        rule.  Above the limit the check also returns a condition of the fit, which the
+        caller adds to the classification so that every later label carries it; the returned
+        estimates already carry its sentence.
         """
         msm = draw.nuisance.msm
         fluctuation = draw.fluctuations.get("msm")
         if msm is None or msm.fine_weights is None or fluctuation is None:
-            return estimates, None
+            return estimates, None, None
         targeted = fluctuation.targeted
         predictions = draw.nuisance.scaler.unscale_levels(
             np.column_stack([targeted.arms[arm] for arm in msm.arms])
@@ -4564,29 +4575,37 @@ class TMLE:
                 shift = max(shift, float(change))
         record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
         if shift <= QUADRATURE_SHIFT_LIMIT:
-            return estimates, record
+            return estimates, record, None
         note = (
             f"doubling the continuous MSM's quadrature nodes moves a coefficient by {shift:.3f} "
             "standard errors, and the influence curve does not cover quadrature error; raise "
             "nodes_per_piece"
         )
         _warn(note, DataWarning, stacklevel=4)
-        reason = f"{note[0].upper()}{note[1:]}, so the interval is experimental."
-        return {
-            name: (
-                replace(
-                    estimate,
-                    support=replace(
-                        estimate.support,
-                        label="experimental",
-                        reason=f"{reason} {estimate.support.reason}",
-                    ),
-                )
-                if name.startswith("msm[")
-                else estimate
+        condition = Refusal(
+            RefusalReason.INFERENCE_GAP,
+            f"{note[0].upper()}{note[1:]}, so the interval is experimental.",
+            alternative="Raise nodes_per_piece on the MSM until the shift is below the limit.",
+        )
+
+        def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            # The sentence support_for adds for a condition; a supported label's own
+            # sentence ("Row ... covers this configuration.") no longer holds.
+            reason = (
+                condition.condition
+                if estimate.support.label == "supported"
+                else f"{estimate.support.reason} {condition.condition}"
             )
-            for name, estimate in estimates.items()
-        }, record
+            return replace(
+                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+            )
+
+        # Every estimate of a continuous MSM fit is a coefficient of the projection.
+        return (
+            {name: relabelled(estimate) for name, estimate in estimates.items()},
+            record,
+            condition,
+        )
 
     def _with_simultaneous(
         self,
