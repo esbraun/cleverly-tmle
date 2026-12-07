@@ -164,7 +164,26 @@ def cross_fitted() -> Any:
         ).fit(frame, time="time", event="event", treatment="A", baseline=["W"])
 
 
-def test_a_cross_fitted_fit_reads_redrawn_and_normal_bands(cross_fitted: Any) -> None:
+def test_the_shipped_fit_bands_only_its_confounding_rows(cross_fitted: Any) -> None:
+    """P0-C left both IPCW row kinds descriptive: SEs, no band, no finding, and the note."""
+    balance = covariate_balance(cross_fitted)
+    banded = {row.diagnostic for row in balance.rows if np.isfinite(row.smd_null_low)}
+    assert banded == {"confounding"}
+    for kind in ("joint", "censoring"):
+        rows = [row for row in balance.rows if row.diagnostic == kind]
+        assert rows and all(np.isfinite(row.smd_weighted_se) for row in rows)
+        assert not any(row.finding for row in rows)
+        assert f"The {kind} rows print their standard error with no band" in (
+            balance.band_note or ""
+        )
+
+
+def test_a_cross_fitted_fit_reads_redrawn_and_normal_bands(
+    cross_fitted: Any, monkeypatch: Any
+) -> None:
+    """The gated form the pilot measured, both kinds switched on."""
+    monkeypatch.setitem(ipcw._IPCW_FORM, "joint", "gated")
+    monkeypatch.setitem(ipcw._IPCW_FORM, "censoring", "gated")
     balance = covariate_balance(cross_fitted)
     assert balance.reference == "randomization_ipcw"
     assert balance.family_size > 0 and balance.draws is not None
@@ -235,6 +254,7 @@ def test_the_record_keeps_the_other_arm_s_retention_at_each_row_s_time() -> None
 
 def test_each_row_kind_falls_back_to_its_se_alone(cross_fitted: Any, monkeypatch: Any) -> None:
     """The pilot's fallback empties one kind's bands and keeps the other's."""
+    monkeypatch.setitem(ipcw._IPCW_FORM, "joint", "gated")
     monkeypatch.setitem(ipcw._IPCW_FORM, "censoring", "descriptive")
     balance = covariate_balance(cross_fitted)
     banded = {row.diagnostic for row in balance.rows if np.isfinite(row.smd_null_low)}

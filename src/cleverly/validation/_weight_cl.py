@@ -47,7 +47,9 @@ __all__ = ["ABOVE_CAP_FORM", "IW_CL_FEW_ROWS", "cl_weight_reading", "runs_member
 
 #: The cumulative member's reference above the pair cap: ``"endpoint"``, ``"chi_square"`` or
 #: ``"no_p_value"``, decided apart from the survival member's, because a run here can cross
-#: decision visits whose jumps the endpoint redraw spreads its points over. P0-C decides.
+#: decision visits whose jumps the endpoint redraw spreads its points over. P0-C chose the
+#: endpoint redraw: on 600 regimes of 200 learned fits its critical value's size under the exact
+#: redraw's null was 0.00323 against a level of 0.00318, with 0.2% of regimes above 1.5 times.
 ABOVE_CAP_FORM: Final = "endpoint"
 
 #: A visit's treatment member with fewer rows than the visit models' minimum.

@@ -629,12 +629,11 @@ arms at baseline. At each target time it also compares the arms among the people
 known (an event seen, or follow-up past that time), and those people with their whole arm.
 
 On a cross-fitted fit the baseline comparison gets a redraw band, as a single-time table does. The two
-comparisons at a target time get a band from a normal approximation, because a person censored
-before that time does not show when their event would have happened, so their treatment cannot be
-redrawn with the rest. That band assumes, as the estimate does, that censoring is unrelated to the
-event given the treatment and the covariates; a comparison where more than 5% of the known people
-hit the weight floor prints no band. These bands are tested on small exact examples only; their
-study is pending. The
+comparisons at a target time print their standard error but no band and no finding. A person
+censored before that time does not show when their event would have happened, so their treatment
+cannot be redrawn with the rest, and the normal-approximation band that could replace the redraw
+flagged balanced data too often in a pilot, most at late target times and on the covariates that
+drive censoring. Read those rows as sizes of imbalance with their standard errors. The
 [plotting reference](../api/plotting.md#fits-over-time-and-with-external-data) describes each view.
 
 ### Overlap at each time point

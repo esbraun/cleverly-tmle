@@ -332,9 +332,16 @@ known rows.
 
 Unlike a confounding row's, their eligibility and floored share read the arm and
 who was censored: a label-free rule would need $S_c(\tau^-)$ on rows censored before $\tau$.
-The pilot can set either row kind to print its standard error alone (`_IPCW_FORM`). `tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the
-variance against a Monte Carlo over censoring draws on a small law with floored rows, with
-mutation controls. The size of these bands is unit-tested only; their study is pending.
+**Shipped form: standard errors alone.** Pilot P0-C read these bands at the oracle censoring
+retention on 10,000 data sets of two laws (`tests/studies/inverse_weight_calibration_families_p0c.json`).
+Each row kind's family-wise rate exceeded 1.5 times its Bonferroni share: the joint rows 0.024 and
+0.057 against shares near 0.015, the censoring rows 0.20 and 0.74 against 0.03, worst at the last
+target time and on the covariate the censoring hazard reads, where $1/\hat S_c$ is largest and the
+normal approximation fails. So both kinds print the SE with no band and no finding
+(`_IPCW_FORM`), and the family holds the confounding rows alone; that family's rate was 0.045 to
+0.049. `tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the variance
+against a Monte Carlo over censoring draws on a small law with floored rows, with mutation
+controls, and the gated form behind the switch.
 
 | witness | what it checks |
 | --- | --- |
@@ -912,7 +919,16 @@ mediation members also need the weight to carry no information about the score's
 group (`IW_MEDIATION_WEIGHTED`). `tests/unit/test_weight_calibration.py` (mediation and the
 augmented trial, with the division pins), `tests/unit/test_weight_calibration_survival.py` and
 `tests/unit/test_weight_calibration_cl.py` check the members on enumerated laws with mutation
-controls. These families are unit-tested only; their study is pending.
+controls.
+
+Pilot P0-C (`tests/studies/inverse_weight_calibration_families_p0c.json`) chose the
+references at the oracle nuisances: at 0.0125 the compatibility member's chi-square sandwich
+rejected 0.0151 and the survival skip redraw 0.0118 and 0.0117 per arm (10,000 data sets each);
+above the cap, on 12,500 heavy-weight survival data sets, the endpoint redraw's members rejected
+0.0055 and 0.0092 at their level 0.01, with p-values correlated 0.999 with the exact redraw's;
+and on 600 regimes of 200 learned continuous-time longitudinal fits the endpoint redraw's critical
+value had size 0.00323 under the exact redraw's null at level 0.00318. The family-wise rates were
+0.020 (mediation) and 0.033 (survival). The families' declared study is pending.
 
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure

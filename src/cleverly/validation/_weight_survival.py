@@ -12,7 +12,7 @@ assuming independent censoring. The reference is the independent-increment redra
 skipping along each run's cumulative :math:`-\log(1 - \lambda)`, when the record keeps the
 steps' :math:`\Omega` (at most :data:`~cleverly.survival._censoring_steps.PAIR_CAP` of them);
 above that, each run's zero draws are a unit-rate Poisson process in :math:`\log \Omega`
-between its entry and exit (the endpoint redraw), which the pilot P0-C gates.
+between its entry and exit (the endpoint redraw), which kept its size in the pilot P0-C.
 """
 
 from __future__ import annotations
@@ -53,7 +53,10 @@ __all__ = [
 ]
 
 #: The reference above the pair cap: ``"endpoint"`` (the endpoint redraw), ``"chi_square"``
-#: (the null-form Wald on the chi-square), or ``"no_p_value"`` (numbers only). P0-C decides.
+#: (the null-form Wald on the chi-square), or ``"no_p_value"`` (numbers only). P0-C chose the
+#: endpoint redraw: on 12,500 heavy-weight data sets (step hazards up to about 0.55) each member's
+#: rate at ``0.05/5`` was 0.55 to 0.92 times its level, its p-values correlated 0.999 with the exact
+#: redraw's, and the family-wise rate was 0.032.
 ABOVE_CAP_FORM: Final = "endpoint"
 
 #: What the censoring members' null needs, and what it cannot show (plan C 2.2).
@@ -66,8 +69,8 @@ IW_CENSORING_NULL: Final = (
 #: The endpoint redraw's sentence.
 IW_ENDPOINT: Final = (
     "Above the stored-step cap the cumulative members redraw each run's censorings as a "
-    "Poisson process in the log weight between the run's ends, an approximation whose size "
-    "is pending its study; the largest step hazard is printed."
+    "Poisson process in the log weight between the run's ends, an approximation that kept its "
+    "size in a pilot with step hazards up to about 0.5; the largest step hazard is printed."
 )
 #: The sentence of the chi-square reference above the cap.
 IW_ABOVE_CAP_CHI_SQUARE: Final = (

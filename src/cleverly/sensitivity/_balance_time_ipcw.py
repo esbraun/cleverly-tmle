@@ -74,11 +74,13 @@ IPCW_INDEPENDENT_CENSORING: Final = (
 )
 
 #: Per row kind, ``"gated"`` prints the normal bands and findings and ``"descriptive"`` prints the
-#: SE alone: the fallback the X132 pilot P0-C chooses for a kind whose bands miss their size. The
-#: joint and censoring rows are decided apart, since their variances have different tails.
+#: SE alone. The X132 pilot P0-C measured both kinds' bands above their Bonferroni share (joint
+#: 0.057 and censoring 0.74 family-wise against shares 0.015 and 0.03 on a heavy-censoring law;
+#: 0.024 and 0.20 on a mild one, worst at late target times and on the covariate the censoring
+#: hazard reads), so both print the SE alone.
 _IPCW_FORM: dict[Literal["joint", "censoring"], Literal["gated", "descriptive"]] = {
-    "joint": "gated",
-    "censoring": "gated",
+    "joint": "descriptive",
+    "censoring": "descriptive",
 }
 
 
