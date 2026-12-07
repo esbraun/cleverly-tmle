@@ -151,6 +151,7 @@ __all__ = [
     "WorkingModelMeans",
     "check_density_breaks",
     "check_projection_rank",
+    "continuous_msm_memory",
     "link_for",
     "msm_rule",
     "quadrature_shift",
@@ -757,14 +758,19 @@ class MSM:
         at least two strictly increasing doses.  The estimand integrates the projection
         loss against Lebesgue measure on ``[doses[0], doses[-1]]``; the doses do not weight
         the integral.  Put every kink or jump of ``h`` or of ``design`` among them, so that
-        the quadrature has a break there.  Empty on the finite-arm path.
+        the quadrature has a break there.  The fitted dose density must be positive at every
+        node of both quadrature rules wherever ``h > 0``, which is stronger than positivity
+        at the declared doses.  Empty on the finite-arm path.
     nodes_per_piece : int
         Gauss-Legendre nodes on each piece of a continuous projection's quadrature
         (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
         computation, not of the estimand: the fit also projects on a rule with twice the
         nodes, warns and labels the coefficients experimental when the two differ by more
         than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
-        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory.
+        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory:
+        the fit refuses, before any learner, a prediction
+        (:func:`continuous_msm_memory`) above ``max_memory_bytes`` or the memory available.
+        The result keeps those arrays, so a saved result grows with ``K`` too.
     weights_kind : {"known", "estimated"} or None
         The declaration that ``weights`` is a known function.  A callable ``weights``
         needs ``"known"``: a fixed function of the arm and the covariates, chosen without
@@ -877,11 +883,14 @@ class MSM:
             The link, forwarded to :class:`MSM`.
         doses : sequence of float
             On a continuous treatment, the dose range and break points of the projection
-            (at least two increasing doses; see :class:`MSM`).  Empty on the finite-arm
-            path.
+            (at least two increasing doses; see :class:`MSM`).  The fitted dose density
+            must be positive at every node of both quadrature rules.  Empty on the
+            finite-arm path.
         nodes_per_piece : int
             Gauss-Legendre nodes on each piece of the continuous projection's quadrature,
-            forwarded to :class:`MSM`.  A setting of the computation, not of the estimand.
+            forwarded to :class:`MSM`.  A setting of the computation, not of the estimand;
+            the memory the fit needs, which the fit checks before any learner, and the size
+            of the saved result grow with it.
 
         Returns
         -------

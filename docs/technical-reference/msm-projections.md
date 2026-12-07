@@ -73,15 +73,33 @@ shrink with $n$. Every fit therefore also projects on the doubled rule, whose no
 arms that follow the same fluctuation with no weight in the projection. When a coefficient moves
 by more than 0.05 standard errors between the two rules (`QUADRATURE_SHIFT_LIMIT`), the fit
 raises a `DataWarning`, records the shift in `result.extra["msm_quadrature"]`, and every
-coefficient's interval reads `experimental`; raise `nodes_per_piece` to fix it. Put every kink
-or jump of $h$ or of the design among `doses=` so the rule breaks there.
+coefficient's interval reads `experimental`; raise `nodes_per_piece` to fix it. The shift is a
+condition of the fit, saved in `result.config.support_conditions`, so a retarget and
+`truncation_curve` keep the label.
+
+Put every kink or jump of $h$ or of the design among `doses=` so the rule breaks there. A declared conditional support (`treatment_support=`) is refused on
+this fit ([Variations](#variations)), so no per-row support bound can put a kink inside a piece.
+Positivity is needed at every node of both rules, since the doubled rule's nodes are arms of the
+fit too. For the same reason the warning of `fluctuation="linear"` about targeted predictions
+outside the outcome's range scans the doubled rule's nodes as well, and can fire on a node that
+carries no weight in the reported projection. `targeting="one_step"` walks the same arms; on a
+simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times the wall time of
+the iterative fluctuation, at the same peak memory.
 
 The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
-both rules, and the saved result grows with `K`. A guard refuses, before any learner and in
+both rules. The result keeps them, so a saved result grows with `K` too: on a simulated fit at
+n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. A
+guard refuses, before any learner and in
 `planned_fits`, a fit whose predicted footprint
-(`cleverly.msm.continuous_msm_memory`) exceeds `max_memory_bytes`, or the memory available when
-it is `None`. On the stratified L2 law a default fit tops out near n = 18,000 to 20,000, lower on
-wider dose ranges; a tiled evaluation that lifts the limit is X158-F2 part B.
+(`cleverly.msm.continuous_msm_memory`, times the `repeats` draws the fit keeps and the bootstrap
+replicates that `n_jobs` runs at once) exceeds `max_memory_bytes`, or the memory available when
+the fit starts if it is `None`.
+
+The ceiling therefore depends on the machine. On the stratified
+L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw costs about 240 KiB a
+row, so a default fit tops out near n = 18,000 to 20,000 with 4.5 GiB free and near 65,000 with
+16 GiB free, lower on wider dose ranges; a tiled evaluation that lifts the limit is X158-F2
+part B.
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That
 curve reports a Wald interval per declared pair and a simultaneous band over the pairs, and its
@@ -313,7 +331,7 @@ Each refusal raises `CapabilityError`. The
 | `weights_kind="estimated"`, a "stabilised" MSM | `implementation_gap` | the weight is a functional of $P$, so the influence curve needs a further term for the pathwise derivative through the estimated mechanism. The reported curve does not have it. This is the same argument that gives an incremental intervention its own axis |
 | an array in place of a `weights=` callable | `invalid_declaration` | an array is one evaluation of the weight, and nothing shows that the sample did not set it |
 | a continuous dose with missing outcomes (`delta=`, or `PointTreatment(missingness=...)`) or with `intermediate=`, in sample or cross-fitted | `implementation_gap` | the continuous-dose covariate that the package builds must then also divide by the response or intermediate mechanism at each grid dose. The package does not predict either mechanism at a grid dose. `TMLE` refuses before any learner, and `CausalStudy.identify` refuses `MSMProjection` with a missing outcome. `tests/unit/test_continuous_msm_mechanism_refusals.py` checks both. [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) tracks the construction |
-| a continuous dose with a declared conditional support (`treatment_support=`) or declared dose atoms | `DataError` | the projection evaluates the outcome regression at every grid dose on every row and reads no declared support, so `TMLE` refuses the declaration without `policies=` before any learner, covering or not. `tests/unit/test_dose_response_study.py::test_a_continuous_msm_with_a_declared_support_is_refused_before_any_learner` checks it on `MSMProjection` |
+| a continuous dose with a declared conditional support (`treatment_support=`) or declared dose atoms | `DataError` | the projection evaluates the outcome regression at every quadrature dose on every row and reads no declared support, so `TMLE` refuses the declaration without `policies=` before any learner, covering or not. `tests/unit/test_dose_response_study.py::test_a_continuous_msm_with_a_declared_support_is_refused_before_any_learner` checks it on `MSMProjection` |
 
 A malformed input raises `DataError`. The table gives the four cases.
 
