@@ -3494,7 +3494,9 @@ of the AIPW estimate, and values in between rest on the pointwise validity of th
 fixed $\Gamma$ with those two anchors, not on a measurement. A larger $\Gamma$ moves the quantile
 level $\Gamma / (1 + \Gamma)$ into the tail, where no cell measured the quantile and tail
 regressions. The registry reads each grid value on its own (`MarginalSensitivityRow.limit_licensed`),
-so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5. Every
+so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5;
+`MarginalSensitivityBounds.descriptive_gammas` lists the descriptive values, and
+`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one. Every
 other fit prints its limits as descriptive.
 
 ### Missingness tilt and tipping gamma

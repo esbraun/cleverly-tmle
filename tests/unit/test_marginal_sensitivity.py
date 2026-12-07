@@ -8,7 +8,6 @@ the linear program of the model, solved by ``scipy.optimize.linprog``.
 from __future__ import annotations
 
 import dataclasses
-
 from fractions import Fraction
 from typing import Any
 
@@ -684,9 +683,11 @@ def _sh2_fit() -> Any:
     columns = [f"W{j}" for j in range(p)]
     frame = pd.DataFrame(w, columns=columns).assign(A=a, Y=y.astype(float))
     glm = LogisticRegression(C=1e6, max_iter=2000)
-    return TMLE(
-        outcome_learner=glm, treatment_learner=glm, n_folds=5, random_state=0
-    ).fit(frame, outcome="Y", treatment="A", covariates=columns).single()
+    return (
+        TMLE(outcome_learner=glm, treatment_learner=glm, n_folds=5, random_state=0)
+        .fit(frame, outcome="Y", treatment="A", covariates=columns)
+        .single()
+    )
 
 
 def test_the_study_licenses_gamma_only_up_to_the_measured_value(
