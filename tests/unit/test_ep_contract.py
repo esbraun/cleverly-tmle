@@ -778,10 +778,30 @@ class TestTheSupportLabel:
     def test_a_measured_configuration_is_supported(
         self, scale: str, mode: str, target: str
     ) -> None:
-        label, reason = ep.ep_status(scale=scale, mode=mode, target=target, **MEASURED)
+        outcome = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome=outcome, **MEASURED
+        )
         assert label == "supported"
         assert ep.EP_MEASURED[(scale, mode, target)] in reason
         assert "no interval" in reason
+
+    @pytest.mark.parametrize(("scale", "mode", "target"), sorted(ep.EP_MEASURED))
+    def test_the_other_outcome_type_is_experimental(
+        self, scale: str, mode: str, target: str
+    ) -> None:
+        """X159-F1: each study measured one outcome type; the other reads experimental."""
+        measured = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
+        other = "binary" if measured == "continuous" else "continuous"
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome=other, **MEASURED
+        )
+        assert label == "experimental"
+        assert f"on a {measured} outcome only, and this outcome is {other}" in reason
+
+    def test_every_measured_configuration_names_its_outcome_type(self) -> None:
+        assert set(ep.EP_MEASURED_OUTCOME) == set(ep.EP_MEASURED)
+        assert set(ep.EP_MEASURED_OUTCOME.values()) <= {"binary", "continuous"}
 
     @pytest.mark.parametrize(
         ("change", "words"),
@@ -799,7 +819,11 @@ class TestTheSupportLabel:
         self, change: dict[str, Any], words: str
     ) -> None:
         label, reason = ep.ep_status(
-            scale="difference", mode="schedule", target="curve", **(MEASURED | change)
+            scale="difference",
+            mode="schedule",
+            target="curve",
+            outcome="continuous",
+            **(MEASURED | change),
         )
         assert label == "experimental"
         assert words in reason
@@ -817,7 +841,9 @@ class TestTheSupportLabel:
     def test_an_unmeasured_configuration_is_experimental(
         self, scale: str, mode: str, target: str, words: str
     ) -> None:
-        label, reason = ep.ep_status(scale=scale, mode=mode, target=target, **MEASURED)
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome="binary", **MEASURED
+        )
         assert label == "experimental"
         assert words in reason
 
@@ -836,13 +862,42 @@ class TestTheSupportLabel:
             "random_state": 0,
         }
         schedule = Sieve(Cosine(["W"], 3), size=lambda n: 2)
-        effect = law_study().identify(ConditionalContrast(MODIFIERS))
+        # The law's outcome is binary: ep-crr measured the log-ratio curve on one, and ep-cate
+        # measured the difference curve on a continuous outcome only (X159-F1).
+        ratio = law_study().identify(ConditionalContrast(MODIFIERS, scale="log_ratio"))
+        difference = law_study().identify(ConditionalContrast(MODIFIERS))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            by_arm = effect.estimate("ep", sieve=schedule, outcome_by_arm=True, **settings)
-            pooled = effect.estimate("ep", sieve=schedule, **settings)
+            by_arm = ratio.estimate("ep", sieve=schedule, outcome_by_arm=True, **settings)
+            pooled = ratio.estimate("ep", sieve=schedule, **settings)
+            binary_difference = difference.estimate(
+                "ep", sieve=schedule, outcome_by_arm=True, **settings
+            )
         assert by_arm.status == "supported"
         assert pooled.status == "experimental"
+        assert binary_difference.status == "experimental"
+        assert "on a continuous outcome only" in binary_difference.status_reason
+
+    def test_a_continuous_difference_curve_reads_supported_through_the_study_layer(self) -> None:
+        """The other half of the X159-F1 witness: ep-cate's own outcome type reads supported."""
+        rng = np.random.default_rng(3)
+        w = rng.uniform(0.0, 2.0, 600)
+        a = rng.binomial(1, 0.3 + 0.2 * w)
+        frame = pd.DataFrame({"W": w, "A": a, "Y": 0.5 * w + a * (1 + w) + rng.normal(size=600)})
+        effect = law_study(frame).identify(ConditionalContrast(MODIFIERS))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            curve = effect.estimate(
+                "ep",
+                sieve=Sieve(Cosine(["W"], 3), size=lambda n: 2),
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                outcome_by_arm=True,
+                q_bounds=(-6.0, 10.0),
+                n_folds=2,
+                random_state=0,
+            )
+        assert curve.status == "supported", curve.status_reason
 
     def test_a_narrow_bound_makes_the_curve_experimental(self) -> None:
         """The pseudo-outcomes divide by the propensity truncated at ``g_bounds`` (X182-F5)."""

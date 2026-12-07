@@ -292,10 +292,13 @@ gives each subgroup's average as a coefficient. A subgroup of a continuous modif
 derived column.
 
 An EP fit reads `supported` only in a composition a
-registered study measured (`EP_MEASURED` in `cleverly/estimators/ep.py`): a declared schedule
-with `model=None` on either scale (`ep-cate`, `ep-crr`), or a fixed size with `model=` declared
-on the difference scale (`ep-cate`'s `ep_fixed_obs_4k` cells), each with one outcome regression
-per arm, two arms, an estimated mechanism and no weights, clusters or missing outcomes. The
+registered study measured (`EP_MEASURED` and `EP_MEASURED_OUTCOME` in
+`cleverly/estimators/ep.py`): a declared schedule with `model=None` on a continuous outcome on the
+difference scale (`ep-cate`) or a binary outcome on the log-ratio scale (`ep-crr`), or a fixed
+size with `model=` declared on a binary outcome on the difference scale (`ep-cate`'s
+`ep_fixed_obs_4k` cells), each with one outcome regression per arm, two arms, an estimated
+mechanism and no weights, clusters or missing outcomes. The other outcome type reads
+`experimental` in each of the three, as the projection's support rows read the outcome type. The
 label carries no interval. A size chosen by cross-validation (the default) or a declared
 `final_learner` lies outside EPL's theorems and stays `experimental` after any study, and
 [F42](../roadmap.md#f42-ep-learner-theory) keeps both claims. So
