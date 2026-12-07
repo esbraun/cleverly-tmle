@@ -776,6 +776,22 @@ def _separation_law(kind: str, n: int = 3000, p: int = 6) -> tuple[np.ndarray, n
     return design, target
 
 
+def _recording_linprog(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, float]]:
+    """Record each restricted programme's row count and optimum."""
+    import scipy.optimize
+
+    records: list[tuple[int, float]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        solved = original(*args, **kwargs)
+        records.append((int(kwargs["A_ub"].shape[0]), float(-solved.fun)))
+        return solved
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    return records
+
+
 @pytest.mark.parametrize(
     ("kind", "separates"),
     [
@@ -791,30 +807,22 @@ def _separation_law(kind: str, n: int = 3000, p: int = 6) -> tuple[np.ndarray, n
     ],
 )
 def test_constraint_generation_returns_the_dense_programmes_verdict(
-    kind: str, separates: bool
+    kind: str, separates: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every law has more pairs than the first restricted programme holds, so rounds run."""
+    """Every law has more pairs than the first restricted programme holds, so rounds run.
+
+    On a separable law the last restricted optimum is the dense optimum.
+    """
     design, target = _separation_law(kind)
     n_classes = np.unique(target).size
     assert design.shape[0] * (n_classes - 1) > _first_pairs(*design.shape[:1], n_classes, 6).size
+    records = _recording_linprog(monkeypatch)
     assert _dense_classes_separate(design, target) is separates
+    dense = records[-1][1]
+    records.clear()
     assert surface_module._classes_separate(design, target) is separates
-
-
-def _recording_linprog(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, float]]:
-    """Record each restricted programme's row count and optimum."""
-    import scipy.optimize
-
-    records: list[tuple[int, float]] = []
-    original = scipy.optimize.linprog
-
-    def recording(*args: Any, **kwargs: Any) -> Any:
-        solved = original(*args, **kwargs)
-        records.append((int(kwargs["A_ub"].shape[0]), float(-solved.fun)))
-        return solved
-
-    monkeypatch.setattr(scipy.optimize, "linprog", recording)
-    return records
+    if separates:
+        assert records[-1][1] == pytest.approx(dense, rel=1e-9)
 
 
 def test_skipping_the_feasibility_check_changes_the_verdict(
