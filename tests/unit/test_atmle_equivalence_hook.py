@@ -240,3 +240,29 @@ def test_a_record_file_held_by_a_reader_is_retried(
     hook._write(Record(), None)
     monkeypatch.setattr(Path, "open", shipped)
     assert hook.summarize(tmp_path, expected=1)["complete"]
+
+
+def test_a_record_file_held_throughout_is_written_to_a_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path))
+    monkeypatch.setattr(hook, "WRITE_WAIT", 0.0)
+    shipped = Path.open
+    held_name = f"{os.getpid()}.jsonl"
+
+    def held(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == held_name:
+            raise PermissionError("held by a reader")
+        return shipped(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", held)
+    hook.begin([3])
+
+    class Record:
+        slug = "s"
+
+    hook._write(Record(), None)
+    monkeypatch.setattr(Path, "open", shipped)
+    assert hook.summarize(tmp_path, expected=1)["complete"]

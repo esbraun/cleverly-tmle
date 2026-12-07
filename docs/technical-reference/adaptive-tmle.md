@@ -187,10 +187,10 @@ does not depend on $n$), while the additive basis has 1,202 bias columns and nee
 (`test_the_default_and_additive_widths_on_100_covariates`). The prediction is an upper bound on
 the selection's own allocations, measured with `tracemalloc` at 0.71 to 0.83 of the prediction
 where the blocks dominate (narrow dictionaries on 40,000 to 400,000 rows) and at least two thirds
-of it where the $q^2$ terms dominate and the screens keep most columns; it reads the widths before
-the screens, so where they drop most columns it can be 2.6 times the peak
+of it where the $q^2$ terms dominate and the screens keep most columns
 (`test_the_block_terms_of_the_prediction_hold_at_the_default_blocks`,
-`test_the_selection_peak_is_within_its_prediction`). The lasso paths run with one BLAS thread,
+`test_the_selection_peak_is_within_its_prediction`). It reads the widths before the screens, so
+where they drop most columns it was up to 2.6 times the peak on the fixtures measured. The lasso paths run with one BLAS thread,
 because their active-set solves are small and extra threads only add hand-offs.
 
 ## The estimator

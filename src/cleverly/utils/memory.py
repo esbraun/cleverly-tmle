@@ -264,8 +264,8 @@ def check_memory_budget(
         A cheaper declaration the refusal names before the budget, or ``None``.
     excess : str or None, default=None
         The refusal's sentence, without its full stop, on how far the prediction may exceed
-        the true peak, where
-        ``factor`` alone would overstate its accuracy; ``None`` states ``factor``.
+        the true peak, where ``factor`` alone would overstate its accuracy; ``None`` states
+        ``factor``.
 
     Returns
     -------

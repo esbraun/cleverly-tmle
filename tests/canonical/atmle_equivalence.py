@@ -411,9 +411,7 @@ def _write(record: Any, error: str | None) -> None:
     }
     path = Path(directory) / f"{os.getpid()}.jsonl"
     # The leading newline ends a line a crash left torn, so the torn text cannot swallow this
-    # record. A reader holding the file (a share-mode clash on Windows) is waited out; a
-    # record that still cannot be written is reported and leaves the summary incomplete,
-    # rather than failing the replicate.
+    # record. A reader holding the file (a share-mode clash on Windows) is waited out.
     text = "\n" + json.dumps(line) + "\n"
     for attempt in range(WRITE_ATTEMPTS):
         try:
@@ -425,8 +423,15 @@ def _write(record: Any, error: str | None) -> None:
         except OSError as failure:
             if attempt + 1 == WRITE_ATTEMPTS:
                 print(f"X141 C1: record of {line['key']} not written: {failure!r}", file=sys.stderr)
-                return
+                break
             time.sleep(WRITE_WAIT)
+    # A file still held after every attempt: write a new one; a failure there (a full disk)
+    # raises, because the replicate is checkpointed and would never be recorded again.
+    fresh = Path(directory) / f"{os.getpid()}-{time.time_ns()}.jsonl"
+    with fresh.open("a", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def _reference_seconds(directory: Path) -> float:
