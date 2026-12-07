@@ -308,7 +308,9 @@ WILSON_Z: Final[float] = float(stats.norm.ppf(0.975))
 #: ``regenerate.py`` refuses a declared run while it is set. Empty: P0 fixed ``m``, the
 #: reference and the role of F3 and O3, and Eric chose to proceed on the pooled oracle
 #: evidence (plan Q6, 2026-12-02).
-DECLARATION_PENDING: Final[str] = ""
+DECLARATION_PENDING: Final[str] = (
+    "P0's switch part confirms the switch sizes on the windowed fits (second rerun declaration)"
+)
 
 #: The independent oracle readings of ``C`` at ``m = 10`` under the chi-square reference, 20,000
 #: draws each, ``(survival, censoring)`` rejection rates: the abandoned seed root, P0's draws
