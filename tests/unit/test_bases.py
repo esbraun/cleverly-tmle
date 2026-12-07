@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ from cleverly.bases import (
     Constant,
     Cosine,
     Indicators,
+    Interactions,
     Linear,
     Modifiers,
     Sieve,
@@ -207,3 +209,52 @@ def test_sieve_resolves_a_declared_size_and_flags_cross_validation() -> None:
 def test_default_sieve_is_additive_cosines_and_indicators() -> None:
     terms = Sieve.default(MODIFIERS, max_size=2).basis.terms
     assert terms == (INTERCEPT, "cos1(x)", "cos2(x)", "g[b]", "g[c]")
+
+
+def _count_cases() -> list[Any]:
+    cos = {c: Cosine([c], 3, domains={c: (-1.0, 1.0)}) for c in ("x", "y", "z")}
+    flat = Cosine(["x"], 2, domains={"x": (-1.0, 1.0)}, intercept=False)
+    cells = Indicators("g", ("a", "b", "c"))
+    user = UserBasis(lambda values: values["x"][:, None], ("ux",), ("x",), "known")
+    tensor = Tensor(cos["x"], cos["y"])
+    return [
+        Additive(cos["x"], cells),
+        Additive(cos["x"], cells, intercept=False),
+        Additive(tensor, flat, user),
+        Additive(Tensor(flat, cos["y"]), Tensor(cos["x"], flat)),
+        Interactions(Additive(cos["x"], cos["y"], cells), 2),
+        Interactions(Additive(cos["x"], cos["y"], cos["z"], user), 3),
+        Interactions(Additive(tensor, flat, cells, intercept=False), 2),
+        Tensor(Additive(cos["x"], cells), Interactions(Additive(cos["y"], flat), 2)),
+    ]
+
+
+@pytest.mark.parametrize("basis", _count_cases())
+def test_a_composite_basis_counts_its_terms_as_it_names_them(basis: Any) -> None:
+    """``n_terms`` is ``len(terms)`` for every composite, counted without naming (X155-F2)."""
+    assert basis.n_terms == len(basis.terms)
+
+
+def test_a_wide_additive_or_interaction_basis_is_counted_without_naming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eight 10-term cosines in a tensor have about 10**8 terms; counting must not name them.
+
+    The Riesz size guard reads ``n_terms`` before it refuses a declared dictionary over its
+    column limit, and naming these terms exhausted memory (X155-F2).
+    """
+    names = [f"x{c}" for c in range(8)]
+    cosines = [Cosine([name], 10, domains={name: (-1.0, 1.0)}) for name in names]
+
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("n_terms named a product's terms")
+
+    for cls in (Tensor, Additive, Interactions):
+        monkeypatch.setattr(cls, "terms", property(unnamed))
+    tensor = cosines[0]
+    for factor in cosines[1:]:
+        tensor = Tensor(tensor, factor)
+    size = cosines[0].n_terms
+    assert Additive(tensor).n_terms == size**8
+    # The intercept, each component's size - 1 columns, and every product of them.
+    assert Interactions(Additive(*cosines), 8).n_terms == size**8

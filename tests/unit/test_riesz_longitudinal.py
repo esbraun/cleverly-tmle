@@ -756,6 +756,23 @@ def test_an_oversized_regimen_dictionary_is_refused_before_any_learner(
     assert "4,096" in str(fitted.value)
 
 
+def test_an_oversized_declared_regimen_dictionary_is_refused_before_any_learner() -> None:
+    """A declared dictionary above the limit is refused at the first node it reaches (X155-F2)."""
+    wide = Tensor(*(Cosine([name], 70, domains={name: (-4.0, 4.0)}) for name in ("W1", "W2")))
+    effect = _panel_study(300, 3).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    options = {"n_folds": 2, "representer": DirectRiesz(dictionary=wide), **learners}
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", **options)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", **options)
+    assert planned.value.refusal == fitted.value.refusal
+    assert "declared dictionary" in str(fitted.value)
+
+
 def test_a_later_regimen_too_wide_alone_is_refused_before_any_learner() -> None:
     # S has two values among A1 = 1 units and three among A1 = 0 units, so at node 2 the
     # "always" regimen's dictionary has 2,049 columns and the "never" one 4,097: only the

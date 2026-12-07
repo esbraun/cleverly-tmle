@@ -923,6 +923,39 @@ def test_an_oversized_default_dictionary_is_refused_before_any_learner(
     assert planned.value.refusal == raised.value.refusal
 
 
+def test_an_oversized_declared_dictionary_is_refused_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-D4 holds for a declared dictionary too, with its own text (X155-F2).
+
+    A tensor of two 70-term cosine bases is over the 4,096-column limit. Before the fix only
+    the default dictionary was sized, so this one built its n x p Gram and, wider, died with
+    numpy's bare ``MemoryError`` while ``planned_fits`` reported an exact plan.
+    """
+
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame = _arm_law(400, 3)[0]
+    wide = Tensor(*(Cosine([name], 70, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")))
+    assert 1 + wide.n_terms > DICTIONARY_LIMIT
+    representer = DirectRiesz(dictionary=wide)
+    with pytest.raises(CapabilityError) as raised:
+        _fit(frame, learner=_Refusing(), representer=representer)
+    assert raised.value.refusal.roadmap == "R2"
+    assert "declared dictionary" in str(raised.value)
+    assert f"{1 + wide.n_terms} columns" in str(raised.value)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE())
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits(
+            "riesz_tmle", outcome_learner=_Refusing(), n_folds=5, representer=representer
+        )
+    assert planned.value.refusal == raised.value.refusal
+
+
 def test_a_wide_default_dictionary_is_sized_without_naming_its_terms(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

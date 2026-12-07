@@ -302,13 +302,13 @@ class RieszTMLE(TMLE):
     ) -> tuple[NuisanceEstimates, dict[str, Any]]:
         """The shipped regression phase and, for a direct fit, the learned representer.
 
-        A direct fit sizes each fold's dictionary first, so an oversized default refuses
-        (R-D4) before any learner. It then fits the outcome regression with the treatment
-        mechanism left unfitted (an :class:`~cleverly.estimators._nuisance.UnfittedPropensity`
-        or, on a dose, policies with no density) and no observation model for a missing
-        outcome, learns every member's representer on the
-        same folds, and writes a policy's representer into the policy set's ratios, which the
-        shipped policy submodel reads.
+        A direct fit sizes each fold's dictionary first, so an oversized one, default or
+        declared, refuses (R-D4) before any learner. It then fits the outcome regression
+        with the treatment mechanism left unfitted (an
+        :class:`~cleverly.estimators._nuisance.UnfittedPropensity` or, on a dose, policies
+        with no density) and no observation model for a missing outcome, learns every
+        member's representer on the same folds, and writes a policy's representer into the
+        policy set's ratios, which the shipped policy submodel reads.
         """
         strategy = self._direct
         if strategy is None:
@@ -424,8 +424,8 @@ class RieszTMLE(TMLE):
         Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
         grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
         the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve. An oversized default dictionary refuses here (R-D4), as the fit
-        does.
+        count as one solve. An oversized dictionary, default or declared, refuses here
+        (R-D4), as the fit does.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
