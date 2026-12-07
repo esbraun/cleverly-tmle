@@ -383,6 +383,9 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         One record per method.
     question : str or None, default=None
         The question in plain words, which the summary prints. Equality ignores it.
+    backend : str or None, default=None
+        The dataframe backend of the study the records came from, which :meth:`to_frame`
+        returns by default. Equality ignores it.
 
     See Also
     --------
