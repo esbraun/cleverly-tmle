@@ -1018,3 +1018,18 @@ def test_a_failed_dual_certificate_falls_back_to_the_primal_solve(
     assert ours.solver_ == "primal"
     primal = QuantileRegressor(quantile=0.4, alpha=0.0, solver="highs").fit(x, y)
     np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-12, rtol=0.0)
+
+
+def test_the_certificate_alone_rejects_a_nearly_collinear_dual_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the conditioning floor bypassed, the certificate still sends the fit to the
+    primal solve: the suboptimal dual point has a component in the design's column space."""
+    monkeypatch.setattr(marginal_module, "_well_conditioned", lambda gram: True)
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((1600, 20))
+    y = x @ rng.standard_normal(20) + rng.standard_normal(1600)
+    near = np.column_stack((x, x[:, 0] + 1e-9 * np.random.default_rng(1).standard_normal(1600)))
+    for tau in (0.2, 0.6, 2.0 / 3.0):
+        assert marginal_module._LinearQuantile(quantile=tau).fit(near, y).solver_ == "primal"
+        assert marginal_module._LinearQuantile(quantile=tau).fit(x, y).solver_ == "dual"

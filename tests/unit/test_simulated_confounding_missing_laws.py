@@ -253,11 +253,19 @@ def _binary_weighted_fit(n: int = 500, seed: int = 3) -> Any:
         )
 
 
-def test_a_weighted_binary_calibration_with_a_categorical_block_equals_the_baseline() -> None:
+def test_a_weighted_binary_calibration_with_a_categorical_block_equals_the_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The removed-block prediction runs in chunks of 37 rows here, so chunk edges fall
+    inside the fixture and the chunked path is compared with the baseline's full copy."""
+    import importlib
+
     from tests.unit._simulated_confounding_support import (
         assert_binary_calibrations_match_the_baseline,
     )
 
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    monkeypatch.setattr(surface_module, "_PREDICTION_ROWS", 37)
     fit = _binary_weighted_fit()
     assert not np.allclose(fit.data.weights, fit.data.weights[0])
     surface = simulated_confounding(
