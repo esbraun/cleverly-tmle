@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 from cleverly._refusal import RefusalReason
-from cleverly._reruns_pending import pending_limits
+from cleverly._reruns_pending import RERUNS_PENDING, pending_limits
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import make_estimate
@@ -373,8 +373,9 @@ def test_the_support_reads_one_restricted_horizon_by_the_functionals_study() -> 
         # The variance study's relative-SD floor gates the risks and differences, not ratios.
         floored = scale != "ratio"
         assert moved.evidence == (FUNCTIONALS_STUDY, *((VARIANCE_STUDY,) * floored))
-        # A pending rerun of the evidence adds its own limits last.
-        stated = [item for item in moved.limits if item not in pending_limits(moved.evidence)]
+        # A pending rerun of a quoted study adds its own limits last.
+        pending = pending_limits(tuple(RERUNS_PENDING))
+        stated = [item for item in moved.limits if item not in pending]
         assert stated[-1] == FUNCTIONALS_LIMITS[0]
     # m3: a restricted mean reads supported only inside the window around the measured share.
     low, high = RESTRICTED_EVENT_SHARE

@@ -265,9 +265,10 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 **Rerun pending.** The coverage, standard-error ratios and floors this section quotes come from runs
 of the [variance](method-evidence/continuous-survival-variance.md),
-[early-interval](method-evidence/continuous-survival-early-interval.md) and
-[bootstrap](method-evidence/continuous-survival-bootstrap.md) studies that predate the window fit of
-[Initial fits](#initial-fits). Each regeneration is tracked in
+[early-interval](method-evidence/continuous-survival-early-interval.md),
+[bootstrap](method-evidence/continuous-survival-bootstrap.md) and
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies that
+predate the window fit of [Initial fits](#initial-fits). Each regeneration is tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
@@ -606,6 +607,11 @@ and cause by the target time, and a target time holding 43% to 79% of the observ
 study's size rule tolerates more than the 17-of-200 rule does (no more than 68 rejections in 600
 trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
+
+**Rerun pending.** The [refutation](method-evidence/refuter-calibration-continuous-survival.md) and
+[families](method-evidence/learner-assessment-families.md) studies this section quotes ran before the
+window fit of [Initial fits](#initial-fits), so their numbers describe the earlier fit until each
+regeneration lands ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
@@ -987,8 +993,18 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 ## Evidence
 
 **Rerun pending.** Every study this section names except the censored PIT study ran before the
-window fit of [Initial fits](#initial-fits), so its numbers describe the earlier fit until its
-regeneration lands
+window fit of [Initial fits](#initial-fits): the
+[main](method-evidence/continuous-time-survival.md) study with its
+[`concrete` phase](method-evidence/continuous-time-survival.md#the-concrete-comparator-phase), and
+the [variance](method-evidence/continuous-survival-variance.md),
+[early-interval](method-evidence/continuous-survival-early-interval.md),
+[causes](method-evidence/continuous-survival-causes.md),
+[functionals](method-evidence/continuous-survival-functionals.md),
+[bootstrap](method-evidence/continuous-survival-bootstrap.md),
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md),
+[refutation](method-evidence/refuter-calibration-continuous-survival.md) and
+[families](method-evidence/learner-assessment-families.md) studies. Their numbers describe the
+earlier fit until each regeneration lands
 ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 The labels below still follow those studies.
 

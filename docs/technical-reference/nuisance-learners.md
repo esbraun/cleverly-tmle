@@ -413,8 +413,9 @@ mediation data sets at $n = 1000$. On mediation the ladder rejected an in-sample
 $\rho > 1$ on 50.5% of data sets against 5.5% for a cross-fitted one; the continuous-time survival
 ladder gives no verdict. Nothing outside those laws, sizes and covariate counts is measured.
 
-**Rerun pending.** The study's law CS cells (the continuous-time survival fit) ran before the window
-fit, which fits every continuous-time hazard only up to the last target time, and are tracked in
+**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
+cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
+hazard only up to the last target time, and are tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 On that study, a flag reads the treatment model, not the estimate: a hazard density that

@@ -4438,8 +4438,9 @@ the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6%
 sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
 of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
 
-**Rerun pending.** The study's law CS cells (the continuous-time survival fit) ran before the window
-fit, which fits every continuous-time hazard only up to the last target time, and are tracked in
+**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
+cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
+hazard only up to the last target time, and are tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
@@ -4737,7 +4738,8 @@ gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.
 nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
 reading is descriptive: `passed` is `None`.
 
-**Rerun pending.** The continuous-time survival refutation study ran before the window fit, which
+**Rerun pending.** The [continuous-time survival refutation
+study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
 fits every continuous-time hazard only up to the last target time, and is tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 

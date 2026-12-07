@@ -28,6 +28,7 @@ from typing import Any, Final, Literal
 
 import numpy as np
 
+from .._reruns_pending import pending_limits
 from .._warnings import warn as _warn
 from ._learner_longitudinal import NodeModel
 
@@ -1041,6 +1042,9 @@ def mediation_ladder_check(
 # ------------------------------------------------------------------ continuous survival (1.2.2)
 
 #: The registered false-alarm rate of the continuous-survival subset verdict (plan sec. 1.2.2).
+#: The study :data:`CS_LADDER_LINE` quotes.
+_CS_REFUTER_STUDY: Final = "refuter-calibration-continuous-survival"
+
 CS_LADDER_LINE: Final = (
     "Inside the scope that refuter-calibration-continuous-survival measured, the scalar "
     "subset's verdict rejected 0.080 to 0.095 of fits with nothing wrong (nominal 0.05), so "
@@ -1255,7 +1259,7 @@ def cs_ladder_check(result: Any, estimand: str, seed: int, plan_only: bool, *, p
         refit,
         lambda values, m, kept: subset_reading(values, std_error=se, n=n, m=m),
     )
-    parts.append(CS_LADDER_LINE)
+    parts.extend((CS_LADDER_LINE, *pending_limits((_CS_REFUTER_STUDY,))))
     if result.estimator.n_bootstrap:
         parts.append("The refits run with no bootstrap, so the reference is the Wald SE.")
     return LearnerCheck(

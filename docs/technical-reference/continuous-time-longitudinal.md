@@ -327,9 +327,10 @@ own working memory is not counted.
 
 ## Evidence
 
-**Rerun pending.** The study below ran before the window fit of [Initial fits](#initial-fits), in
-which the censoring fit counted the end of follow-up at day 30 as censoring, so its numbers describe
-the earlier fit until its regeneration lands
+**Rerun pending.** The [study below](method-evidence/continuous-time-longitudinal.md) ran before
+the window fit of [Initial fits](#initial-fits), in which the censoring fit counted the end of
+follow-up at day 30 as censoring, so its numbers describe the earlier fit until its regeneration
+lands
 ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)

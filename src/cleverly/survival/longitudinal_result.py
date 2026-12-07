@@ -139,21 +139,26 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "to 0.849 (reported, not gated).",
 )
 
-#: The support of a smooth function and a band: no study measures them.
-RATIO_SUPPORT: Final[Support] = Support(
-    "experimental", RATIO_REASON, ("X6",), limits=LONGITUDINAL_LIMITS
+#: :data:`LONGITUDINAL_LIMITS` with the pending rerun of the study they quote, as every label
+#: states them.
+STATED_LIMITS: Final[tuple[str, ...]] = (
+    *LONGITUDINAL_LIMITS,
+    *pending_limits((CONTINUOUS_LONGITUDINAL_STUDY,)),
 )
+
+#: The support of a smooth function and a band: no study measures them.
+RATIO_SUPPORT: Final[Support] = Support("experimental", RATIO_REASON, ("X6",), limits=STATED_LIMITS)
 CONTRAST_SUPPORT: Final[Support] = Support(
     "experimental",
     "No registered study measures a smooth function of continuous-time longitudinal estimates.",
     ("X6",),
-    limits=LONGITUDINAL_LIMITS,
+    limits=STATED_LIMITS,
 )
 BAND_SUPPORT: Final[Support] = Support(
     "experimental",
     "No registered study measures the simultaneous band of the continuous-time longitudinal TMLE.",
     ("X6",),
-    limits=LONGITUDINAL_LIMITS,
+    limits=STATED_LIMITS,
 )
 
 
@@ -343,12 +348,12 @@ def continuous_longitudinal_support(
     if visit_bounded:
         reasons.append(VISIT_BOUND_REASON)
     if reasons:
-        return Support("experimental", " ".join(reasons), ("X6",), limits=LONGITUDINAL_LIMITS)
+        return Support("experimental", " ".join(reasons), ("X6",), limits=STATED_LIMITS)
     return Support(
         "supported",
         f"The registered {study} study measures this configuration.",
         (study,),
-        limits=(*LONGITUDINAL_LIMITS, *pending_limits((study,))),
+        limits=STATED_LIMITS,
     )
 
 

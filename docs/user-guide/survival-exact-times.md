@@ -84,10 +84,11 @@ with one and with three kinds of event. The
 share in the table counts every observed event of any kind together, and leaves out people who
 left follow-up.
 
-**Rerun pending.** These studies, and the refutation and restricted-mean studies below, ran before a
-fix to how the models use follow-up: they are now fitted only up to the last time point you ask
-about. Each is being rerun on the fixed models ([list of
-reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+**Rerun pending.** The [first](../technical-reference/method-evidence/continuous-time-survival.md),
+[second](../technical-reference/method-evidence/continuous-survival-variance.md) and [third](../technical-reference/method-evidence/continuous-survival-causes.md)
+studies, and the [refutation](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md) and
+[restricted-mean](../technical-reference/method-evidence/continuous-survival-functionals.md) studies below, ran before a fix to how the models of each event's rate and of leaving follow-up use the data: they are now fitted only up to the last time point you ask about. Each is being
+rerun on the fixed models ([list of reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 | the fit, with the default settings | an estimate reads `supported` when |
 | --- | --- |

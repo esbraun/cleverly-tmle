@@ -8,6 +8,7 @@ grid and the runtime limits cannot stay behind or appear without a row.
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from pathlib import Path
 
@@ -18,7 +19,12 @@ from cleverly.survival.longitudinal_result import (
     LONGITUDINAL_DEFAULTS,
     continuous_longitudinal_support,
 )
-from cleverly.survival.result import MEASURED_DEFAULTS, continuous_survival_support
+from cleverly.survival.result import (
+    CONTINUOUS_SURVIVAL_STUDY,
+    IN_SAMPLE_N,
+    MEASURED_DEFAULTS,
+    continuous_survival_support,
+)
 from cleverly.validation import _interpretation
 from tests.canonical.reruns_pending import (
     LABEL,
@@ -52,7 +58,8 @@ FIXES = ("order", "fix", "owners or item")
 RULE_PAGES = frozenset({DOCS / "development" / "method-benchmarking.md"})
 #: Pages that link a listed study's page and need no label, each with the reason.
 EXEMPT: dict[str, str] = {
-    "roadmap.md": "the X6 contract names its evidence studies, and fix 5 links the ledger",
+    "roadmap.md": "contributor page; fix 5 owns and links the reruns; its X6 and X130 rows quote "
+    "the pre-window runs",
     "roadmap-delivered.md": "a history of delivered items, true of the runs it names",
     "references.md": "a bibliography entry that names the study, with no result",
     "technical-reference/mediation.md": "it cites the families study for law S, which no "
@@ -80,17 +87,46 @@ def _record(entry: Pending) -> StudyRecord | None:
     )
 
 
+#: A link to a method-evidence page, capturing the page's stem.
+EVIDENCE_LINK = re.compile(r"method-evidence/([\w-]+)\.md")
+LISTED = frozenset(Path(entry.document).stem for entry in ROWS)
+
+
 def _reader_pages() -> list[Path]:
+    """The Markdown pages and the example notebooks a reader sees."""
     return sorted(
         path
-        for path in DOCS.rglob("*.md")
-        if "_build" not in path.parts and PAGES not in path.parents
+        for pattern in ("*.md", "*.ipynb")
+        for path in DOCS.rglob(pattern)
+        if "_build" not in path.parts
+        and ".ipynb_checkpoints" not in path.parts
+        and PAGES not in path.parents
     )
 
 
+def _read(page: Path) -> str:
+    """A page's text: a notebook's Markdown cells, each its own paragraph."""
+    text = page.read_text(encoding="utf-8")
+    if page.suffix != ".ipynb":
+        return text
+    cells = json.loads(text)["cells"]
+    return "\n\n".join("".join(cell["source"]) for cell in cells if cell["cell_type"] == "markdown")
+
+
 def _cites(text: str) -> bool:
-    pages = "|".join(re.escape(Path(entry.document).stem) for entry in ROWS)
-    return bool(pages) and re.search(rf"method-evidence/({pages})\.md", text) is not None
+    return any(match.group(1) in LISTED for match in EVIDENCE_LINK.finditer(text))
+
+
+def _paragraphs(text: str) -> list[str]:
+    """Blank-line paragraphs, with each table row its own paragraph."""
+    found: list[str] = []
+    for block in re.split(r"\n\s*\n", text):
+        lines = block.splitlines()
+        if lines and all(line.lstrip().startswith("|") for line in lines):
+            found.extend(lines)
+        else:
+            found.append(block)
+    return found
 
 
 @pytest.mark.parametrize("entry", ROWS, ids=[entry.manifest for entry in ROWS])
@@ -140,17 +176,31 @@ def test_a_listed_section_opens_with_its_note(entry: Pending) -> None:
     )
 
 
-def test_no_method_evidence_page_says_rerun_pending_outside_a_listed_section() -> None:
-    listed: dict[str, list[tuple[int, int]]] = {}
+def _opening_note(document: Path, anchor: str) -> range:
+    """The lines of the paragraph that opens the section ``anchor`` names."""
+    lines = document.read_text(encoding="utf-8").splitlines()
+    heading, _ = section(document, anchor)
+    start = next(i for i in range(heading + 1, len(lines)) if lines[i].strip())
+    stop = next((i for i in range(start, len(lines)) if not lines[i].strip()), len(lines))
+    return range(start, stop)
+
+
+def test_no_method_evidence_page_says_rerun_pending_outside_a_listed_note() -> None:
+    # Only a listed section's opening note may say it, so a note left in a nested section after
+    # its row goes (the concrete phase sits inside the main study's section) still fails.
+    notes: dict[str, list[range]] = {}
     for entry in ROWS:
-        listed.setdefault(entry.document, []).append(section(PAGES / entry.document, entry.anchor))
+        notes.setdefault(entry.document, []).append(
+            _opening_note(PAGES / entry.document, entry.anchor)
+        )
     for page in sorted(PAGES.glob("*.md")):
         if page == GRID:
             continue
         for number, line in enumerate(page.read_text(encoding="utf-8").splitlines()):
             if LABEL.casefold() in line.casefold():
-                assert any(a <= number < b for a, b in listed.get(page.name, [])), (
-                    f"{page.name}:{number + 1} says {LABEL!r} with no row in {LEDGER.name}"
+                assert any(number in note for note in notes.get(page.name, [])), (
+                    f"{page.name}:{number + 1} says {LABEL!r} outside the opening note of a "
+                    f"section {LEDGER.name} lists"
                 )
 
 
@@ -169,7 +219,7 @@ def test_a_listed_grid_row_says_its_rerun_is_pending() -> None:
 def test_a_page_citing_a_listed_study_says_its_rerun_is_pending() -> None:
     for page in _reader_pages():
         name = page.relative_to(DOCS).as_posix()
-        text = page.read_text(encoding="utf-8")
+        text = _read(page)
         said = LABEL.casefold() in text.casefold()
         if page in RULE_PAGES:
             continue
@@ -181,6 +231,43 @@ def test_a_page_citing_a_listed_study_says_its_rerun_is_pending() -> None:
             f"{name} {'cites a listed study and must' if _cites(text) else 'cites none and must not'}"
             f" say {LABEL!r}"
         )
+
+
+def test_each_rerun_pending_paragraph_names_listed_studies_only() -> None:
+    # A page that cites two studies cannot keep a note naming one whose row has gone: every
+    # method-evidence link from the label on names a listed study, and at least one does.
+    for page in _reader_pages():
+        if page in RULE_PAGES:
+            continue
+        name = page.relative_to(DOCS).as_posix()
+        for paragraph in _paragraphs(_read(page)):
+            at = paragraph.casefold().find(LABEL.casefold())
+            if at < 0:
+                continue
+            stems = [match.group(1) for match in EVIDENCE_LINK.finditer(paragraph)]
+            after = [match.group(1) for match in EVIDENCE_LINK.finditer(paragraph, at)]
+            assert set(stems) & LISTED, (
+                f"{name}: a {LABEL!r} paragraph links no listed study: {paragraph[:120]!r}"
+            )
+            assert set(after) <= LISTED, (
+                f"{name}: a {LABEL!r} paragraph names {sorted(set(after) - LISTED)}, which "
+                f"{LEDGER.name} does not list"
+            )
+
+
+def test_a_regenerated_manifest_fails_its_row(tmp_path: Path) -> None:
+    """The pin is what retires a row, so a moved manifest must read as not current."""
+    entry = ROWS[0]
+    copy = tmp_path / "manifest.json"
+    copy.write_bytes(entry.path.read_bytes() + b"\n")
+
+    class Moved(Pending):
+        @property
+        def path(self) -> Path:
+            return copy
+
+    moved = Moved(**{field.name: getattr(entry, field.name) for field in dataclasses.fields(entry)})
+    assert entry.current and not moved.current
 
 
 def test_the_runtime_list_is_the_ledger() -> None:
@@ -221,6 +308,34 @@ def test_a_supported_label_from_a_listed_study_states_the_pending_rerun() -> Non
     assert longitudinal.label == "supported"
     assert set(pending_limits(longitudinal.evidence)) <= set(longitudinal.limits)
     assert pending_limits(("canonical-tmle",)) == ()
+    # The in-sample label rests on the variance study's in-sample cell alone.
+    in_sample = continuous_survival_support(
+        scale="level",
+        event_share=0.6,
+        n=IN_SAMPLE_N,
+        causes=2,
+        cross_fitted=False,
+        settings=MEASURED_DEFAULTS,
+        variance_rel_sd=0.05,
+        donsker_nuisances=True,
+    )
+    assert in_sample.label == "supported"
+    assert set(pending_limits(in_sample.evidence)) <= set(in_sample.limits)
+
+
+def test_an_experimental_label_states_the_pending_rerun_of_the_study_it_quotes() -> None:
+    # Its limits quote the main study, which is not among its evidence (X6).
+    support = continuous_survival_support(
+        scale="difference",
+        event_share=0.6,
+        n=1_000,
+        causes=2,
+        cross_fitted=True,
+        settings={**MEASURED_DEFAULTS, "n_folds": 5},
+        variance_rel_sd=0.05,
+    )
+    assert support.label == "experimental"
+    assert set(pending_limits((CONTINUOUS_SURVIVAL_STUDY,))) <= set(support.limits)
 
 
 def test_a_licensed_verdict_from_a_listed_study_states_the_pending_rerun() -> None:
