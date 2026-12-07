@@ -211,6 +211,7 @@ ONCE: frozenset[str] = frozenset(
         "long_horizon_properties",
         "long_horizon_studies",
         "long_horizon_support",
+        "longitudinal_calibration_design",
         "longitudinal_incremental_design",
         "longitudinal_incremental_reference",
         "longitudinal_mtp_design",

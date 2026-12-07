@@ -40,29 +40,31 @@ posterior (plan-C review 3, finding 2), read with cluster sums and, as a contras
 =========  ==============  ==============================================  =====  ===================
 cell       law             readings                                        R      gate
 =========  ==============  ==============================================  =====  ===================
-LF1        LD              size, both readings, both clocks                1000   Wilson upper <= .075
+LF1        LD              size, both readings, both clocks                3000   Wilson upper <= .075
 LF2        LD-h            per-step survival power                         1000   Wilson lower >= .75
 LF3        LD-c            per-step censoring power                        1000   as LF2
 LF4h       LDq-h           global survival power                           1000   as LF2
 LF4c       LDq-c           global censoring power                          1000   as LF2
-LF5        LT              size, both readings, both clocks                1000   as LF1
-LF6        LT1             size, survival clock (``SurvivalCTMLE``)        1000   as LF1
-LF7        LDe             size, censoring clock (iterated mean)           1000   as LF1
+LF5        LT              size, both readings, both clocks                3000   as LF1
+LF6        LT1             size, survival clock (``SurvivalCTMLE``)        3000   as LF1
+LF7        LDe             size, censoring clock (iterated mean)           3000   as LF1
 LO1        LD (true)       size, both readings, both clocks                3000   as LF1
-CF1        CT              size, both readings, three clocks               1000   as LF1
+CF1        CT              size, both readings, three clocks               3000   as LF1
 CF2-CF4    CT-d, -c, -v    per-step power of the clock the fit gets wrong  1000   as LF2
 CF5        CTn             global power, survival and censoring            1000   as LF2
 CO1        CT (true)       size, both readings, three clocks               3000   as LF1
-M1         LF1's fits      global survival at a regime's level             1000   Wilson lower >= .90
-M2         CF1's fits      global visit with the gaps not reset            1000   as M1
-M3L, M3C   LF1's, CF1's    per-step ``same_half``, every clock             1000   as M1
+M1         LF1's fits      global survival at a regime's level             3000   Wilson lower >= .90
+M2         CF1's fits      global visit with the gaps not reset            3000   as M1
+M3L, M3C   LF1's, CF1's    per-step ``same_half``, every clock             3000   as M1
 M4-*       LF2, LF3,       per-step at baseline history, and permuted      1000   Wilson upper <= .20
            CF2-CF4's fits
-LC         LC (true)       size with cluster sums; unit sums beside it     1000   as LF1
+LC         LC (true)       size with cluster sums; unit sums beside it     3000   as LF1
 L1LD, L1CT LD, CT          readings at ``n = 8000``                        500    reading
 =========  ==============  ==============================================  =====  ===================
 
-Every other cell draws ``n = 2000``. A reading a cell is not built for is recorded as a
+Every other cell draws ``n = 2000``. Every size cell takes 3,000 draws: at 1,000 a reading whose
+true rate is 0.05 would pass its gate with probability 0.889 only (plan-C section 6 said 1,000;
+the change is the study design's, made before any run). A reading a cell is not built for is recorded as a
 descriptive rate beside it. A withheld reading counts as a rejection in a size or control
 reading and on any correctly specified clock, and as a non-rejection in a power or mutation
 reading, the unfavourable side of each.
@@ -266,8 +268,10 @@ class Cell:
         return not (self.law in ("LDq-c", "CTn") and clock == "censoring")
 
 
-SIZE_REPLICATES: Final[int] = 1_000
-ORACLE_REPLICATES: Final[int] = 3_000
+#: Every size cell's draws, fitted or oracle: at 1,000 a reading whose true rate is 0.05 passes
+#: its Wilson gate with probability 0.889 only, and the 30 size readings would pass together
+#: with about 0.1; at 3,000 each passes with 0.9999 (as in Parts A and B).
+SIZE_REPLICATES: Final[int] = 3_000
 POWER_REPLICATES: Final[int] = 1_000
 LARGE_N: Final[int] = 8_000
 LARGE_REPLICATES: Final[int] = 500
@@ -297,7 +301,7 @@ _CELLS: tuple[Cell, ...] = (
     Cell("LF5", "LT", "ltmle", SIZE_REPLICATES, _size("survival", "censoring")),
     Cell("LF6", "LT1", "ctmle", SIZE_REPLICATES, _size("survival")),
     Cell("LF7", "LDe", "iterated", SIZE_REPLICATES, _size("censoring")),
-    Cell("LO1", "LD", "oracle", ORACLE_REPLICATES, _size("survival", "censoring")),
+    Cell("LO1", "LD", "oracle", SIZE_REPLICATES, _size("survival", "censoring")),
     Cell("CF1", "CT", "ct", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("CF2", "CT-d", "ct", POWER_REPLICATES, {"survival_step": POWER}, wrong="survival"),
     Cell("CF3", "CT-c", "ct", POWER_REPLICATES, {"censoring_step": POWER}, wrong="censoring"),
@@ -305,7 +309,7 @@ _CELLS: tuple[Cell, ...] = (
     Cell(
         "CF5", "CTn", "ct", POWER_REPLICATES, {"survival_global": POWER, "censoring_global": POWER}
     ),
-    Cell("CO1", "CT", "oracle", ORACLE_REPLICATES, _size(*CLOCKS)),
+    Cell("CO1", "CT", "oracle", SIZE_REPLICATES, _size(*CLOCKS)),
     Cell("M1", "", "derived", SIZE_REPLICATES, {"m1_p": POWER}, source="LF1", mutation=True),
     Cell("M2", "", "derived", SIZE_REPLICATES, {"m2_p": POWER}, source="CF1", mutation=True),
     Cell(
@@ -414,6 +418,7 @@ STUDY = StudyRecord(
         "tests/studies/_longitudinal_calibration_laws.py",
         "tests/studies/continuous_time_longitudinal_law.py",
         "tests/studies/survival_calibration_continuous.py",
+        "tests/studies/_survival_calibration_laws.py",
         "tests/studies/evidence/properties.py",
         "tests/studies/evidence/property_verdicts.py",
         "tests/studies/evidence/schema.py",
@@ -738,7 +743,7 @@ def visit_not_reset(clock: Any) -> Any:
 
 #: The baseline columns M4's restricted regressor keeps: the step, its time, the baseline
 #: covariates and the baseline treatment, without :math:`L` at any step.
-BASELINE_HISTORY: Final[frozenset[str]] = frozenset({"step", "time", "W", "W1", "W2", "A", "A@0"})
+BASELINE_HISTORY: Final[frozenset[str]] = frozenset({"step", "time", "W", "W1", "W2", "A_1", "A@0"})
 
 
 def baseline_history(clock: Any) -> Any:
