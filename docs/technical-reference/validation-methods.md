@@ -3070,7 +3070,9 @@ are any finite real number, and treatment strengths are flip shares in $[0, 0.5]
 each with Breslow ties and the Breslow baseline, on the design $[A, \tilde L]$, where $\tilde L$ is
 the baseline block standardized to unit standard deviation. The censoring fit moves each event
 unit's time back by half the smallest gap between distinct times, so an event unit is at risk of
-censoring up to $T^-$.
+censoring up to $T^-$. A censoring at the last observed time $E$ is the end of follow-up, which the
+replay draws itself, so the censoring fit leaves it out, and with no censoring before $E$ the
+surface fits no censoring model.
 
 Each fit is read as a grouped proportional-hazards law (Prentice & Gloeckler 1978): at an atom
 $u$ of the baseline, the event probability given survival to $u^-$ is $1 - \exp\{-h(u)\}$, with

@@ -45,6 +45,13 @@ a main-terms logistic model and L1 logistic models by cross-validated log loss. 
 event code. A user treatment learner needs cross-fitting: in sample the interval assumes a
 finite-dimensional model.
 
+Every hazard is fitted on the window the targets read, up to the last target time or restricted
+horizon $\tau$. A row followed past $\tau$ enters each fit as at risk to $\tau$ with no event there,
+and a censoring at exactly $\tau$ is not counted as one, because the clever covariate reads only
+$S_c(u^- \mid a, L)$ for $u \le \tau$. Follow-up past $\tau$ would otherwise weigh on the fit
+inside the window, and a common end of follow-up after $\tau$ enters the censoring fit as a mass
+of censorings that pulls a Cox coefficient toward zero
+(`tests/unit/test_continuous_survival.py::test_the_censoring_fit_stops_short_of_the_last_target_time`).
 An event and a censoring at one time are ordered event first, so the censoring hazard leaves the
 event out of its risk set. The weight $1 / \{\pi(a \mid L)\, S_c(u^- \mid a, L)\}$ is bounded by
 raising its denominator to `g_bounds`, by default $5 / (\sqrt n \log n)$. Two checks read the
@@ -647,8 +654,11 @@ $\tau_i = \min(\tilde T_i, u_M)$), `retention_at_time` and `retention_through_ti
 $\hat S_c$), `risk_at_targets` (each cause's risk at each target time) and `grid_end` ($u_M$).
 The curves stop at $u_M$, the last observed time at or before the last target time or restricted
 horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
-tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
-target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
+tests the survival curve on $[0, \text{last}]$; it equals the reading with a deterministic cut at
+the last target time, because no observed time lies after $u_M$ there. The censoring fit stops
+short of the last time, so the censoring run reads every row with $\tilde T \ge \text{last}$, a
+censoring at the last time included, at $[0, \hat S_c(\text{last}^-)]$, and tests the censoring
+curve on $[0, \text{last})$. The report gives `last`, `grid_end`
 ($u_M$), the censored share of each run (`censored_share`) and the observed occurrences per bin
 (`events_per_bin`).
 

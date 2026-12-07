@@ -156,6 +156,12 @@ full-history g-formula to $10^{-10}$, the asserted bound
 | the treatment at baseline and each decision visit | the decision visits, design $x_k$ without $A(s_k)$ | a main-terms and an L1 logistic model, selected by cross-validated log loss, each on $[x_k, b, b\,x_k]$ with $b = 1\{k = 0\}$ |
 | the continuation $F^\nu_k$ | node $k + 1$'s rows; label: node $k + 1$'s binned sub-distribution after its visit, targeted in sample; under cross-fitting, each fold's untargeted training pass fits it and the folds are stitched, as the discrete-time hazard LTMLE does | a main-terms and an L1 logistic model of each bin's event fraction, selected by cross-validated soft log loss; a regressor passed as `continuation_learner` replaces the pair |
 
+Every hazard is fitted on the window the targets read: a segment that stops after the last target
+time $\tau$ is cut there with no exit, for each cause, the visit intensity and censoring, and an
+end of follow-up at exactly $\tau$ is not a censoring, because the targets read only
+$S_c(u^-)$ for $u \le \tau$. A common end of follow-up at the last target time would otherwise
+enter the censoring fit as a mass of censorings and pull a Cox coefficient toward zero
+(`tests/unit/test_continuous_longitudinal.py::test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time`).
 $\delta$ is half the smallest gap between distinct observed times, so the tie order above holds in
 every fit. `CoxHazard`, `StratifiedNelsonAalen`, `partial_log_likelihood` and `select_hazard`
 take `entry=` for delayed entry. With `cross_fit=True` (the default) every nuisance is fitted out
