@@ -1690,8 +1690,12 @@ def tipping_gamma(
         null, and refuses a level, which has none.
     search : tuple of float
         Lower and upper tilt the search brackets. The pair must be increasing and
-        contain zero. The search inspects an interior grid with extra resolution for
-        the declared arm-specific tilt magnitudes before refining each crossing.
+        contain zero. The search evaluates a coarse grid, with extra resolution for the
+        declared arm-specific tilt magnitudes, and bisects an interval whose ends do not
+        cross only where a crossing can hide inside it, down to 1/1024 of the range.  For
+        the point search a curvature bound on the tilted curve decides that for an arm mean
+        or contrast, ``ey_obs``, ``par``, ``paf``, ``rr`` and ``or``; elsewhere, and for
+        the interval search, a secant-slope rule does, which is a heuristic.
     use_ci : bool
         Whether to tip when the confidence limit reaches the null rather than the
         point estimate. Follows the targeted tilt's limit, and refused for a parameter

@@ -3515,6 +3515,26 @@ its capability row reads `deferred` with `null_hypothesis` among the required ar
 combined report prints the null it searched. `tests/unit/test_tipping_null.py` checks each kind,
 and checks that a ratio tips where its difference does on a law where both cross (X176-F3).
 
+The search returns the detected crossing nearest $\gamma = 0$. An arm-specific direction can make a
+contrast nonmonotone, so two crossings can share an interval whose ends lie on one side of the null.
+The search evaluates 65 points over the range (and over each multiplier's logit transition range),
+and bisects an interval whose ends do not cross down to 1/1024 of the range only where a crossing
+can hide.
+
+For the point search of an arm mean or contrast, `ey_obs`, `par`, `paf`, `rr` and `or`,
+that rule is a curvature bound: each tilted regression $\operatorname{expit}(\operatorname{logit}
+\bar{Q} + m\gamma)$ has second derivative at most $m^2/(6\sqrt{3})$ in $\gamma$, weighted by the
+share not observed and doubled for the targeting step's movement, and a curve with curvature at most
+$M$ can reach the null between two ends only if the nearer one lies within $M h^2/8$ of it. Every
+search also bisects where the nearer end lies within four widths of the largest secant slope over
+the interval and its neighbours, a heuristic that the interval search, which follows a confidence
+limit, relies on alone.
+
+Intervals are visited outward from $\gamma = 0$, and none farther than a
+crossing already found is refined. The point search solves each tilt without forming its interval.
+`tests/unit/test_tipping_search.py` checks the answer against the previous dense 1,025-point search
+on six laws, and puts two crossings inside one coarse interval with mutation controls (X176-F4).
+
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.
 A continuous outcome maps onto $[0, 1]$ through the declared `q_bounds`.
