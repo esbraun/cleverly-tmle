@@ -113,10 +113,13 @@ def test_natural_course_assessment_tilts_the_natural_course_mean(
     natural_course_result,
 ) -> None:  # type: ignore[no-untyped-def]
     """The tilt re-mixes ``ey_obs`` at the received arm, and passes through it at zero."""
-    for operation in ("missingness", "tipping_gamma"):
-        capability = natural_course_result.sensitivity.capability(operation)
-        assert capability.available
-        assert capability.status is AssessmentStatus.PASSED
+    capability = natural_course_result.sensitivity.capability("missingness")
+    assert capability.available
+    assert capability.status is AssessmentStatus.PASSED
+    # ``ey_obs`` is a level, so the search waits for the threshold it is to cross (X176-F3).
+    tipping = natural_course_result.sensitivity.capability("tipping_gamma")
+    assert tipping.status is AssessmentStatus.DEFERRED
+    assert "null_hypothesis" in tipping.requires_arguments
     curve = natural_course_result.sensitivity.missingness(gamma=[0.0, 1.0])
     assert list(curve["estimand"]) == ["ey_obs", "ey_obs"]
     assert curve["psi"].iloc[0] == pytest.approx(natural_course_result["ey_obs"].psi, rel=1e-12)
@@ -153,8 +156,9 @@ def test_raw_natural_course_result_keeps_capabilities_and_response_curve(
     support = raw_natural_course_result.diagnostics.capability("support")
     assert not support.available
     assert support.refusal == NATURAL_COURSE_SUPPORT_REFUSAL
-    for operation in ("missingness", "tipping_gamma"):
-        assert raw_natural_course_result.sensitivity.capability(operation).available
+    assert raw_natural_course_result.sensitivity.capability("missingness").available
+    tipping = raw_natural_course_result.sensitivity.capability("tipping_gamma")
+    assert tipping.status is AssessmentStatus.DEFERRED
 
     bounds = (0.01, 0.05)
     default = raw_natural_course_result.diagnostics.truncation_curve(bounds=bounds)
@@ -567,7 +571,8 @@ def test_a_saved_facade_carries_no_verdict_it_memoized(multi_arm_result, tmp_pat
 #: and left the generic handler to publish ``unavailable`` with a next step that named no
 #: argument.  One report then carried two taxonomies for one cause.
 #:
-#: ``tipping_gamma`` is the seventh and is missing here on purpose. It needs a fitted
+#: ``tipping_gamma``, which defaults to ``None`` and resolves it by the same rule, is the
+#: seventh and is missing here on purpose. It needs a fitted
 #: missingness mechanism, which this fixture has none of, so
 #: ``test_sensitivity_multi_arm.py::TestTheTippingSearchDefersItsChoiceBeforeItsCost``
 #: covers it on a fit that does. It is also the only one that sits behind a cost flag as
@@ -760,8 +765,9 @@ def test_a_keyword_only_ambiguous_default_is_gated_like_a_positional_one(  # typ
 def test_the_ambiguous_default_is_read_from_every_routed_signature(point_result) -> None:  # type: ignore[no-untyped-def]
     """The set the predicate finds is the set three documents describe.
 
-    ``_default_estimand_candidates`` names eight operations, the user guide tables seven
-    of them beside ``evalue``, and the technical reference tables the same. A ninth
+    ``_default_estimand_candidates`` names eight operations, seven of which declare the
+    ``"ate"`` default this predicate reads (``tipping_gamma`` resolves ``None`` by the same
+    rule in its call). The user guide tables seven of them beside ``evalue``, and the technical reference tables the same. A ninth
     operation is gated by the predicate on the day it is written, and this fails until
     the three counts are corrected with it.
     """
@@ -786,17 +792,19 @@ def test_the_ambiguous_default_is_read_from_every_routed_signature(point_result)
         "elements",
         "benchmark",
         "contour",
-        "tipping_gamma",
         "simulated_confounding",
     }
     assert found["diagnostics"] == {"refute"}
-    assert len(found["sensitivity"] | found["diagnostics"]) == 8
+    assert len(found["sensitivity"] | found["diagnostics"]) == 7
     # ``evalue`` declares an ``estimand`` and selects for itself from a ``None`` default,
     # which is why the predicate reads the default rather than the parameter's name.
     assert "evalue" in surfaces["sensitivity"] - found["sensitivity"]
     # ``marginal_bounds`` resolves its ``None`` default to the fit's reported parameter and
     # defers through its own branch of ``_estimand_candidates`` (Fix-15), not the predicate.
     assert "marginal_bounds" in surfaces["sensitivity"] - found["sensitivity"]
+    # ``tipping_gamma`` resolves its ``None`` default by the candidate rule inside the call
+    # and defers through its own branch too (X176-F3).
+    assert "tipping_gamma" in surfaces["sensitivity"] - found["sensitivity"]
 
 
 def test_a_sole_eligible_name_reaches_a_keyword_only_estimand_too(att_result) -> None:  # type: ignore[no-untyped-def]
@@ -1144,11 +1152,15 @@ def test_every_sensitivity_operation_is_declared_and_routed(  # type: ignore[no-
             assert callable(getattr(result.sensitivity, operation))
     # ``needs_estimand`` is a claim about the target's signature, so read the signature.
     # ``evalue`` takes ``estimand`` there too but defaults it to ``None`` and selects for
-    # itself, which is why the flag is not simply the parameter's name.
+    # itself, which is why the flag is not simply the parameter's name.  ``tipping_gamma``
+    # defaults it to ``None`` too, and resolves that by the facade's own candidate rule, so
+    # the facade still fills the position.
+    resolves_by_facade_rule = {"tipping_gamma"}
     for route in SENSITIVITY_ROUTES.values():
         module = importlib.import_module(f"cleverly.sensitivity.{route.module}")
         parameter = list(inspect.signature(getattr(module, route.function)).parameters.values())[1]
-        assert route.needs_estimand == (parameter.name == "estimand" and parameter.default == "ate")
+        default = "ate" if route.function in resolves_by_facade_rule else parameter.default
+        assert route.needs_estimand == (parameter.name == "estimand" and default == "ate")
 
 
 def test_every_seeded_combined_route_accepts_random_state_in_its_real_signature(

@@ -1118,14 +1118,16 @@ reports a bare `ate` settles the `"ate"` default. A multi-arm fit reports `ate[h
 | `elements` | sensitivity | `"ate"` |
 | `benchmark` | sensitivity | `"ate"` |
 | `contour` | sensitivity | `"ate"` |
-| `tipping_gamma` | sensitivity | `"ate"` |
 | `refute` | diagnostics | `"ate"` |
+| `tipping_gamma` | sensitivity | `None`, resolved by the same `"ate"` rule |
 | `evalue` | sensitivity | `None` |
 | `marginal_bounds` | sensitivity | `None`, the fit's reported parameter |
 
 The library reads that default from the routed signature. `benchmark` takes `covariates` first and
 `estimand` by keyword, and the keyword default is as ambiguous as a positional one. `evalue`
 selects its own contrast from a `None` default, and defers when two contrasts qualify.
+`tipping_gamma` defaults to `None` and resolves it inside the call by the rule above: a reported
+`ate`, else the one parameter the tilt re-mixes. It raises on several, and its row defers on them.
 `marginal_bounds` reads the [default parameter](#marginal-sensitivity-model-bounds) rule of its
 own section. It can bound an arm parameter the fit did not report, so a fit that reports none it
 can take defers rather than reads `unavailable`.
@@ -3503,6 +3505,16 @@ probability. At $\gamma = 0$ it reproduces the missing-at-random estimate by con
 the control that says the tilt is wired in. `arm_gamma=` gives per-arm tilt directions and must
 name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
 
+The search looks for a crossing of `null_hypothesis`, which defaults to the parameter's own null:
+0 for a difference (an arm contrast, a regime contrast, `par`, `paf`, and the treatment term `a`
+and its `a:*` interactions of `MSM.linear`), and 1 for `rr` and `or`. A level has no null of its
+own: an arm mean, `ey_obs`, a regime mean, the intercept and modifier terms of `MSM.linear`, and
+every coefficient of a design the user wrote, where a term named `a` need not be the treatment.
+For a level the call raises `invalid_declaration` until `null_hypothesis` names the threshold, and
+its capability row reads `deferred` with `null_hypothesis` among the required arguments. The
+combined report prints the null it searched. `tests/unit/test_tipping_null.py` checks each kind,
+and checks that a ratio tips where its difference does on a law where both cross (X176-F3).
+
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.
 A continuous outcome maps onto $[0, 1]$ through the declared `q_bounds`.
@@ -3581,8 +3593,9 @@ Both are defined there, so the formula does not change. The tilt holds the treat
 condition fixed: it moves the outcome's recording away from missing at random and leaves the
 treatment's recording at it.
 
-A bare `tipping_gamma()` on a fit with several tiltable parameters reads `deferred` and requires
-`estimand`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
+A bare `tipping_gamma()` searches a reported `ate`. On a fit with several tiltable parameters and
+no `ate` it reads `deferred` and requires `estimand`, and the free function raises the same choice. On a fit whose resolved parameter is a level it reads `deferred` and requires
+`null_hypothesis`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
 
 The omitted-variable bound also answers on a fit with a response mechanism, with a joint strength
 over the treatment and response mechanisms

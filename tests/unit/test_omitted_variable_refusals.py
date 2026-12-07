@@ -415,12 +415,13 @@ class TestEachReasonNamesTheMissingResult:
         """A natural-course fit reports ``ey_obs`` alone, so the parameter rule refuses it.
 
         The response mechanism no longer refuses the bound (X82 part G).  The tilt still
-        answers for ``ey_obs``.
+        answers for ``ey_obs``; the tipping search waits only for the level's threshold.
         """
         refusal = fit_wide_bound_refusal(natural_course_fit)
         assert refusal == dict(_FIT_WIDE_BOUND_RULES)["bound_parameters"](natural_course_fit)
-        for operation in ("missingness", "tipping_gamma"):
-            assert natural_course_fit.sensitivity.capability(operation).available, operation
+        assert natural_course_fit.sensitivity.capability("missingness").available
+        tipping = natural_course_fit.sensitivity.capability("tipping_gamma")
+        assert tipping.requires_arguments == ("null_hypothesis",)
 
 
 class TestTheRuleTableIsOrderedAndEveryRuleIsReachable:
