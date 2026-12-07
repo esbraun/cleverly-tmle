@@ -2644,7 +2644,7 @@ def _per_survivor_into(value: FloatArray, survival: FloatArray, out: FloatArray)
     alive = survival > 0.0
     np.divide(value, survival, out=out, where=alive)
     if out is value:
-        out[~alive] = 0.0
+        np.copyto(out, 0.0, where=~alive)
     return np.asarray(out, dtype=float)
 
 
@@ -2907,11 +2907,13 @@ def direction(
             weighted = np.multiply(by_node[:, r, j][:, :, None], incidence[..., j])
             expected = np.flip(np.cumsum(np.flip(weighted, axis=1), axis=1), axis=1)
             np.multiply(incidence[..., j], tail[:, r, j][:, :, None], out=weighted)
-            np.subtract(expected, weighted, out=expected)
-            del weighted
-            spill = _per_survivor_into(expected, survival, expected)
+            # Into the contiguous buffer, not the reversed view of ``expected``: the ratio
+            # below then runs over contiguous memory.
+            np.subtract(expected, weighted, out=weighted)
+            del expected
+            spill = _per_survivor_into(weighted, survival, weighted)
             inner -= spill[..., None]
-            del spill, expected
+            del spill, weighted
             inner[..., j] += tail[:, r, j][:, :, None]
         if inputs.weighted:
             # The weight sits in the loss, so the covariate at every slot is kappa alone.
