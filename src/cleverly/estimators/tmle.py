@@ -4721,7 +4721,7 @@ class TMLE:
 
         def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
             try:
-                with _suppressed():
+                with _suppressed(), not_kept("replicate refit"):
                     result = refitter.refit(
                         data.with_replicate_weights(r),
                         intermediate_value=intermediate_value,
