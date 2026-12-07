@@ -50,6 +50,7 @@ __all__ = [
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
+    "STUDIED_POLICY_MAPS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -8615,6 +8616,50 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
         ),
         (0.025, 0.975),
     )
+)
+
+#: The kinds of policy map each row's studies fitted, where the row covers fewer than every kind
+#: (:func:`cleverly._support.policy_map_kind`). A row not here is unrestricted. Each listed row's
+#: studies fitted additive shifts only, and the natural course as ``Shift(0)`` or an identity
+#: ``ModifiedPolicy``: shift-policies (T21), point-shift-learned-density, point-mtp-tuning (a
+#: ``Shift`` with a tuned cap, and on ``.fitted`` a ``FittedPolicy`` returning shifts),
+#: two-phase-tmle (``Shift(DELTA, cap=None)``), mtp-tuning and mtp-tuning-extensions (G41; a
+#: ``FittedPolicy`` returning shifts on ``.ltmle_cross_fitted_fitted``) and hazard-mtp (G61's
+#: continuous rows). A shift's density ratio carries a Jacobian of one, so no cell of these rows
+#: measured the Jacobian term a scale map adds, or the branch code of a piecewise or declared
+#: policy (X156-F8). ``tests/unit/test_policy_map_label.py`` checks the record against the rows.
+STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        **dict.fromkeys(
+            (
+                "T21",
+                "T-point-shift-learned-density",
+                "T-point-mtp-tuning",
+                "T-point-mtp-tuning.strata",
+                "T-point-mtp-tuning.missing",
+                "T-point-mtp-tuning.intermediate",
+                "T-point-mtp-tuning.atoms",
+                "T-two-phase-tmle.shift.declared",
+                "T-two-phase-tmle.shift.fitted",
+                "G41.ltmle",
+                "G41.sdr",
+                "G41.ltmle_cross_fitted",
+                "G41.ltmle_cross_fitted_classifier",
+                "G41.ltmle_atoms",
+                "G41.ltmle_cross_fitted_atoms",
+                "G41.ltmle_cross_fitted_stopping",
+                "G41.ltmle_repeated_classifier",
+                "G61.density",
+                "G61.classifier",
+                "G61.cross_fitted",
+            ),
+            frozenset({"shift"}),
+        ),
+        **dict.fromkeys(
+            ("T-point-mtp-tuning.fitted", "G41.ltmle_cross_fitted_fitted"),
+            frozenset({"shift", "fitted"}),
+        ),
+    }
 )
 
 #: The constructor options that stay out of a key, each with a file that states the option. An

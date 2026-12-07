@@ -7369,6 +7369,7 @@ class _SequentialEstimator:
                 ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
+                plans=plans,
             )
             if self._record_support
             else None
