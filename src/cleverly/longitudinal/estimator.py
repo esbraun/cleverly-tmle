@@ -393,6 +393,7 @@ from .hazard_backward import (
 from .ipsi import IPSICell, fit_cells_ipsi
 from .joint import (
     JointFit,
+    StackSpec,
     joint_fold_fits,
     joint_learner_refusal,
     refuse_joint_data,
@@ -1483,7 +1484,13 @@ def refuse_repeated_outcome(estimator: str, name: str) -> None:
     raise CapabilityError.from_refusal(repeated_outcome_refusal(name))
 
 
-def _validate_joint_learner(joint_learner: Any, outcome_learner: Any, pseudo_learner: Any) -> None:
+def _validate_joint_learner(
+    joint_learner: Any,
+    outcome_learner: Any,
+    pseudo_learner: Any,
+    joint_initial: str = "network",
+    n_folds: int = 2,
+) -> None:
     """Accept only a :class:`~cleverly.learners.torch.TDTransformer` itself in ``joint_learner=``.
 
     A subclass is refused as any other object is: it could keep ``fit_panel`` and
@@ -1501,6 +1508,11 @@ def _validate_joint_learner(joint_learner: Any, outcome_learner: Any, pseudo_lea
         What ``outcome_learner=`` received.
     pseudo_learner : object
         What ``pseudo_learner=`` received.
+    joint_initial : {"network", "stack"}
+        What ``joint_initial=`` received.  Under ``"stack"`` the two learners are accepted:
+        they fit the recursion the network's sequential means are stacked with.
+    n_folds : int
+        The outer folds; the stack needs at least two.
 
     Raises
     ------
@@ -1508,11 +1520,22 @@ def _validate_joint_learner(joint_learner: Any, outcome_learner: Any, pseudo_lea
         For any object that is not a ``TDTransformer`` itself, or a live torch object in a
         hook.
     MethodConfigurationError
-        For ``outcome_learner`` or ``pseudo_learner`` beside it.
+        For ``outcome_learner`` or ``pseudo_learner`` beside it under ``"network"``, or
+        ``joint_initial="stack"`` without a joint learner.
+    CapabilityError
+        For ``joint_initial="stack"`` on one fold.
     ValueError
         For hooks that cannot be combined.
     """
+    if joint_initial not in ("network", "stack"):
+        raise ValueError(f"joint_initial must be 'network' or 'stack'; got {joint_initial!r}")
     if joint_learner is None:
+        if joint_initial == "stack":
+            raise MethodConfigurationError(
+                "`joint_initial` combines the joint learner's sequential means with "
+                "`outcome_learner`'s, and no `joint_learner` is set.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         return
     from ..learners.torch.transformer import TDTransformer, check_joint_hooks
 
@@ -1522,11 +1545,20 @@ def _validate_joint_learner(joint_learner: Any, outcome_learner: Any, pseudo_lea
             "training, head reading and causality probe. To use your own network, pass it as "
             "`TDTransformer(module=...)`."
         )
-    if outcome_learner is not None or pseudo_learner is not None:
+    if joint_initial == "network" and (outcome_learner is not None or pseudo_learner is not None):
         raise MethodConfigurationError(
             "`joint_learner` fits every node's sequential mean, so `outcome_learner` and "
             "`pseudo_learner` have nothing to fit. Pass one or the other.",
             reason=RefusalReason.INVALID_DECLARATION,
+        )
+    if joint_initial == "stack" and int(n_folds) < 2:
+        raise CapabilityError.from_refusal(
+            Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                '`joint_initial="stack"` chooses between candidates on their out-of-fold '
+                "predictions, and a one-fold fit has none: both candidates would be scored in "
+                'sample. Use n_folds >= 2, or joint_initial="network".',
+            )
         )
     check_joint_hooks(joint_learner)
 
@@ -6024,6 +6056,8 @@ class _SequentialEstimator:
     node_bounds: Mapping[Any, Any] | None = None
     #: The Deep LTMLE joint learner.  Only :class:`LTMLE` takes it.
     joint_learner: Any = None
+    #: Where the joint fit's initial sequential means come from.  Only :class:`LTMLE` takes it.
+    joint_initial: str = "network"
     #: The variance of a clustered fit, ``"influence_curve"`` or ``"jackknife"``. Only
     #: :class:`LTMLE` takes it.
     cluster_variance: str = "influence_curve"
@@ -7747,8 +7781,16 @@ class _SequentialEstimator:
             # Again at the fit: an attribute set after construction skips `__init__`.
             if type(self) is not LTMLE:
                 raise joint_learner_refusal(type(self).__name__, subclass=True)
-            _validate_joint_learner(self.joint_learner, self.outcome_learner, self.pseudo_learner)
+            _validate_joint_learner(
+                self.joint_learner,
+                self.outcome_learner,
+                self.pseudo_learner,
+                self.joint_initial,
+                self.n_folds,
+            )
             refuse_joint_settings(self)
+        elif self.joint_initial != "network":
+            _validate_joint_learner(None, None, None, self.joint_initial)
         learned = learned_regimen_in(self.regimens)
         if learned is not None:
             refuse_learned_regimen_settings(self)
@@ -8182,10 +8224,22 @@ class _SequentialEstimator:
             # The joint network fits every sequential mean, and its heads supply each mechanism
             # factor whose learner is unset; only the set learners are resolved.
             unset = None
+            stacked = self.joint_initial == "stack"
+            outcome_task = "classification" if prepared.family == "binomial" else "regression"
             return {
                 "joint": self.joint_learner,
-                "outcome": unset,
-                "pseudo": unset,
+                # The stacked initial's recursion fits the outcome and pseudo-outcome learners.
+                "outcome": (
+                    resolve_learner(
+                        self.outcome_learner,
+                        task=outcome_task,  # type: ignore[arg-type]
+                        n_folds=self.learner_folds,
+                        random_state=seed,
+                    )
+                    if stacked
+                    else unset
+                ),
+                "pseudo": self._pseudo_learner(seed) if stacked else unset,
                 "treatment": (
                     unset
                     if self.treatment_learner is None
@@ -8692,10 +8746,15 @@ class _SequentialEstimator:
                 add(role, f"{role} model", count, named=(f"{role}_learner", label))
             return
         if learners.get("joint") is not None:
-            # One network per outer fold fits every regimen's and horizon's sequential mean.
-            networks = 1 if folds.is_single else folds.n_folds
+            # One network (``n_networks`` members) per outer fold fits every regimen's and
+            # horizon's sequential mean. Under ``joint_initial="stack"`` the recursion below
+            # also fits its own candidate on each fold.
+            networks = (1 if folds.is_single else folds.n_folds) * int(
+                getattr(learners["joint"], "n_networks", 1)
+            )
             add("joint", "joint network", count_learner(learners["joint"], None).scaled(networks))
-            return
+            if self.joint_initial != "stack":
+                return
         trains: list[BoolArray | None] = []
         if folds.is_single:
             trains.append(None)
@@ -9259,6 +9318,16 @@ class _SequentialEstimator:
                     n_jobs=self.n_jobs,
                     supply_treatment=self.treatment_learner is None,
                     supply_censoring=self.censoring_learner is None,
+                    stack=(
+                        StackSpec(
+                            outcome_learner,
+                            pseudo_learner,
+                            # Only LTMLE reaches the stack, and it carries ``alpha``.
+                            float(cast(Any, self).alpha),
+                        )
+                        if self.joint_initial == "stack"
+                        else None
+                    ),
                 )
                 supplied["supplied"] = joint.supplied
                 # A truncation replay re-targets the draw's retained stitched initials
@@ -10883,7 +10952,16 @@ class LTMLE(_SequentialEstimator):
         pooled per-node fluctuation then targets its predictions
         (:mod:`cleverly.longitudinal.joint`).
         It takes only a ``TDTransformer`` itself, and refuses ``outcome_learner`` and
-        ``pseudo_learner`` beside it.  ``None`` fits the shipped recursion.
+        ``pseudo_learner`` beside it unless ``joint_initial="stack"``.  ``None`` fits the
+        shipped recursion.
+    joint_initial : {"network", "stack"}
+        Where a joint fit's untargeted sequential means come from.  ``"network"`` reads the
+        network's heads, as the source does.  ``"stack"`` also runs the shipped cross-fitted
+        recursion with ``outcome_learner`` and ``pseudo_learner`` (the default library when
+        they are ``None``) and gives each node the convex combination of the two candidates'
+        logits whose held-out risk against the common sequential target is smallest
+        (:func:`~cleverly.longitudinal.joint.stack_cell`).  The targeting and the influence
+        curve are unchanged.  The stack needs at least two folds.
     n_folds : int
         Outer cross-fitting folds; one split serves every node and every regimen, so a unit
         is out of fold in all of them at once.  Above one fold the fit follows the
@@ -11199,6 +11277,7 @@ class LTMLE(_SequentialEstimator):
         censoring_learner: Learner | None = None,
         competing_learner: Learner | None = None,
         joint_learner: Any = None,
+        joint_initial: str = "network",
         n_folds: int = 10,
         learner_folds: int = 5,
         g_bounds: CumulativeGBounds = DEFAULT_LTMLE_G_BOUNDS,
@@ -11244,8 +11323,11 @@ class LTMLE(_SequentialEstimator):
         self.restricted_horizons = _restricted_times(restricted_horizons)
         if joint_learner is not None and type(self) is not LTMLE:
             raise joint_learner_refusal(type(self).__name__, subclass=True)
-        _validate_joint_learner(joint_learner, outcome_learner, pseudo_learner)
+        _validate_joint_learner(
+            joint_learner, outcome_learner, pseudo_learner, joint_initial, n_folds
+        )
         self.joint_learner = joint_learner
+        self.joint_initial = joint_initial
         self.node_bounds = node_bounds
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
@@ -11560,7 +11642,7 @@ class SDR(_SequentialEstimator):
         self.replicate_variance = replicate_variance
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.restricted_horizons = _restricted_times(restricted_horizons)
-        if "joint_learner" in refused:
+        if "joint_learner" in refused or "joint_initial" in refused:
             raise joint_learner_refusal("SDR")
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("the SDR estimator"))
@@ -11876,7 +11958,7 @@ class IPSI(_SequentialEstimator):
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         if variance == "policy_weighted":
             raise CapabilityError.from_refusal(IPSI_POLICY_VARIANCE_REFUSAL)
-        if "joint_learner" in refused:
+        if "joint_learner" in refused or "joint_initial" in refused:
             raise joint_learner_refusal("IPSI")
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(node_bounds_refusal("IPSI"))
@@ -12153,7 +12235,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         msm: MSM | None = None,
         **refused: Any,
     ) -> None:
-        if "joint_learner" in refused:
+        if "joint_learner" in refused or "joint_initial" in refused:
             raise joint_learner_refusal(type(self).__name__)
         if "node_bounds" in refused:
             raise MethodConfigurationError.from_refusal(

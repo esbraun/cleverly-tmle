@@ -7,6 +7,7 @@ the linear program of the model, solved by ``scipy.optimize.linprog``.
 
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 from typing import Any
 
@@ -596,7 +597,7 @@ def test_clusters_enter_the_variance() -> None:
     without = marginal_sensitivity_bounds(plain, 1.5, estimand="ey1").rows[0]
     # Mutation control: the i.i.d. variance misses the shared cluster shock.
     assert with_clusters.upper_std_error > 1.2 * without.upper_std_error
-    reading = marginal_sensitivity_bounds(clustered, 1.5).limit_reading
+    reading = marginal_sensitivity_bounds(clustered, 1.5).rows[0].limit_reading
     assert reading is not None
 
 
@@ -663,12 +664,62 @@ def test_every_test_fit_is_descriptive_on_the_shipped_registry(gaussian: Any, bi
     for fit in (gaussian, binary):
         bounds = marginal_sensitivity_bounds(fit, 1.5)
         assert bounds.limit_descriptive
-        assert bounds.limit_reading is not None
-        assert bounds.limit_reading.sentence.startswith(DESCRIPTIVE_SENTENCE)
+        (row,) = bounds.rows
+        assert row.limit_reading is not None
+        assert row.limit_reading.sentence.startswith(DESCRIPTIVE_SENTENCE)
         summary = bounds.summary(detail="full")
         assert "limits_descriptive" in summary.note_codes
         prefix = f"Evidence for the interval: {DESCRIPTIVE_SENTENCE}"
         assert any(line.startswith(prefix) for line in summary.section("Settings").lines)
+
+
+def _sh2_fit() -> Any:
+    """A binary fit inside study SH's SH2 scope: n = 8,000, 20 covariates, five folds, GLMs."""
+    rng = np.random.default_rng(176)
+    n, p = 8000, 20
+    w = rng.standard_normal((n, p))
+    a = rng.binomial(1, 1.0 / (1.0 + np.exp(-(0.5 * w[:, 0] - 0.3 * w[:, 1]))))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.9 + 0.5 * a + 0.4 * w[:, 2] - 0.3 * w[:, 3]))))
+    columns = [f"W{j}" for j in range(p)]
+    frame = pd.DataFrame(w, columns=columns).assign(A=a, Y=y.astype(float))
+    glm = LogisticRegression(C=1e6, max_iter=2000)
+    return (
+        TMLE(outcome_learner=glm, treatment_learner=glm, n_folds=5, random_state=0)
+        .fit(frame, outcome="Y", treatment="A", covariates=columns)
+        .single()
+    )
+
+
+def test_the_study_licenses_gamma_only_up_to_the_measured_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X176-F1: study SH measured Gamma = 1.5, so a larger Gamma reads descriptive by row.
+
+    The fit lies inside the SH2 row's scope; without the row's cap on Gamma (the mutation
+    control) every row reads licensed, which shows the cap alone makes the difference.
+    """
+    fit = _sh2_fit()
+    grid = (1.0, 1.5, 1.5 + 1e-6, 2.0)
+    bounds = marginal_sensitivity_bounds(fit, grid)
+    assert [row.limit_licensed for row in bounds.rows] == [True, True, False, False]
+    assert bounds.descriptive_gammas == grid[2:]
+    assert bounds.limit_descriptive
+    summary = bounds.summary()
+    assert "limits_descriptive_gamma" in summary.note_codes
+    assert "gamma 1.000001, 1.500001, 2:" not in summary.note("limits_descriptive_gamma").text
+    assert "gamma 1.500001, 2:" in summary.note("limits_descriptive_gamma").text
+    frame = bounds.to_frame()
+    assert list(frame["limit_licensed"]) == [True, True, False, False]
+    assert "limit_reading" not in frame.columns
+    uncapped = tuple(
+        dataclasses.replace(row, scope=dataclasses.replace(row.scope, strength_max=None))
+        if row.instrument == MSM_BOUND_INSTRUMENT
+        else row
+        for row in interpretation.VERDICT_EVIDENCE
+    )
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", uncapped)
+    mutated = marginal_sensitivity_bounds(fit, grid)
+    assert all(row.limit_licensed for row in mutated.rows)
 
 
 def test_a_registered_row_licenses_exactly_its_rule(

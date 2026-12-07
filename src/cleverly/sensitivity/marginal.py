@@ -186,6 +186,12 @@ class MarginalSensitivityRow:
         ``z`` standard errors under the normal identity rule.
     upper_limit : float
         The upper side of that rule about ``upper``.
+    limit_licensed : bool
+        Whether a validation study licenses the interval ``[lower_limit, upper_limit]`` at this
+        :math:`\\Gamma`. Study SH licenses it on the fits it covers for :math:`\\Gamma` up to
+        the value it measured; a larger :math:`\\Gamma` reads descriptive.
+    limit_reading : Resolution or None
+        The registry's reading of the limits at this :math:`\\Gamma`.
     """
 
     gamma: float
@@ -196,6 +202,8 @@ class MarginalSensitivityRow:
     upper_std_error: float
     lower_limit: float
     upper_limit: float
+    limit_licensed: bool = False
+    limit_reading: Resolution | None = field(default=None, compare=False)
 
     def __repr__(self) -> str:
         from .._summary import short_repr
@@ -231,8 +239,6 @@ class MarginalSensitivityBounds:
         The quantile learner each side and arm selected, or ``()`` for a binary outcome.
     pseudo_outcome_learner : tuple of str
         The tail-regression learner each side and arm selected, or ``()``.
-    limit_reading : Resolution or None
-        The registry's reading of the confidence limits.
     backend : str or None
         The dataframe backend of the fit's data, which :meth:`to_frame` emits.
     scale : {"identity", "log"}
@@ -246,7 +252,9 @@ class MarginalSensitivityBounds:
     ----------
     breakdown : float or None
     limit_breakdown : float or None
+    limit_breakdown_licensed : bool
     limit_descriptive : bool
+    descriptive_gammas : tuple of float
     """
 
     rows: tuple[MarginalSensitivityRow, ...]
@@ -256,7 +264,6 @@ class MarginalSensitivityBounds:
     outcome_kind: str
     quantile_learner: tuple[str, ...] = ()
     pseudo_outcome_learner: tuple[str, ...] = ()
-    limit_reading: Resolution | None = field(default=None, compare=False)
     backend: str | None = None
     scale: str = "identity"
     reference_df: float | None = None
@@ -285,9 +292,23 @@ class MarginalSensitivityBounds:
         return None
 
     @property
+    def limit_breakdown_licensed(self) -> bool:
+        """Whether the row at :attr:`limit_breakdown` has licensed limits.
+
+        ``False`` when the interval never reaches the null on the grid.
+        """
+        at = self.limit_breakdown
+        return at is not None and any(row.gamma == at and row.limit_licensed for row in self.rows)
+
+    @property
     def limit_descriptive(self) -> bool:
-        """Whether the confidence limits print without a licensed interpretation."""
-        return self.limit_reading is None or not self.limit_reading.licensed
+        """Whether the limits of some row print without a licensed interpretation."""
+        return not all(row.limit_licensed for row in self.rows)
+
+    @property
+    def descriptive_gammas(self) -> tuple[float, ...]:
+        """The grid values whose limits no validation study licenses."""
+        return tuple(row.gamma for row in self.rows if not row.limit_licensed)
 
     def to_frame(self) -> Any:
         """Return one row per :math:`\\Gamma`, in the backend of the fit's data.
@@ -297,7 +318,9 @@ class MarginalSensitivityBounds:
         DataFrame
             The fields of :class:`MarginalSensitivityRow`.
         """
-        names = [item.name for item in fields(MarginalSensitivityRow)]
+        names = [
+            item.name for item in fields(MarginalSensitivityRow) if item.name != "limit_reading"
+        ]
         payload = {name: [getattr(row, name) for row in self.rows] for name in names}
         return emit_frame(payload, backend=self.backend)
 
@@ -1562,7 +1585,14 @@ def _median_rule(values: FloatArray, variances: FloatArray) -> tuple[float, floa
     return centre, float(np.median(variances + (values - centre) ** 2))
 
 
-def _limit_reading(result: TMLEResult, outcome_kind: str, target: _Target) -> Resolution:
+def _limit_readings(
+    result: TMLEResult, outcome_kind: str, target: _Target, grid: Sequence[float]
+) -> tuple[Resolution, ...]:
+    """The registry's reading of the limits at each grid value.
+
+    Every value shares the fit's rule and configuration; the configuration carries the
+    value as its ``strength``, which the SH rows bound by the ``Gamma`` they measured.
+    """
     from ..validation._interpretation import fit_configuration, resolve
 
     # Study SH covers the marginal ATE of an
@@ -1594,7 +1624,10 @@ def _limit_reading(result: TMLEResult, outcome_kind: str, target: _Target) -> Re
         fit = fit_configuration(result, target.name)
     except (AttributeError, KeyError, TypeError, ValueError):
         fit = None
-    return resolve(MSM_BOUND_INSTRUMENT, rule, fit)
+    return tuple(
+        resolve(MSM_BOUND_INSTRUMENT, rule, None if fit is None else replace(fit, strength=value))
+        for value in grid
+    )
 
 
 def marginal_sensitivity_bounds(
@@ -1702,10 +1735,11 @@ def marginal_sensitivity_bounds(
     reported = result.estimates.get(target.name)
     df = _reference_df(result, target)
     outcome_kind = "binary" if result.data.family == "binomial" else "continuous"
+    readings = _limit_readings(result, outcome_kind, target, grid)
     rows: list[MarginalSensitivityRow] = []
     quantile_names: set[str] = set()
     pseudo_names: set[str] = set()
-    for value in grid:
+    for value, reading in zip(grid, readings, strict=True):
         lowers, uppers, lower_vars, upper_vars = [], [], [], []
         lower_curves, upper_curves = [], []
         for repeat in result.repeats:
@@ -1777,6 +1811,8 @@ def marginal_sensitivity_bounds(
                 upper_std_error=upper_se,
                 lower_limit=lower_limit,
                 upper_limit=upper_limit,
+                limit_licensed=reading.licensed,
+                limit_reading=reading,
             )
         )
     return MarginalSensitivityBounds(
@@ -1787,11 +1823,6 @@ def marginal_sensitivity_bounds(
         outcome_kind=outcome_kind,
         quantile_learner=tuple(sorted(quantile_names)),
         pseudo_outcome_learner=tuple(sorted(pseudo_names)),
-        limit_reading=_limit_reading(
-            result,
-            outcome_kind,
-            target,
-        ),
         backend=result.data.backend,
         scale="log" if target.ratio else "identity",
         reference_df=df,

@@ -1109,6 +1109,24 @@ def _block_terms(basis: Any) -> tuple[str, ...]:
     return terms[1:] if terms and terms[0] == INTERCEPT else terms
 
 
+def _leads_with_intercept(basis: Any) -> bool:
+    """Whether ``basis.terms`` starts with the intercept, read without naming a product's terms."""
+    if isinstance(basis, Tensor):
+        return _leads_with_intercept(basis.left) and _leads_with_intercept(basis.right)
+    if isinstance(basis, Interactions):
+        return _leads_with_intercept(basis.basis)
+    flag = getattr(basis, "intercept", None)
+    if isinstance(flag, bool):
+        return flag
+    terms = tuple(basis.terms)
+    return bool(terms) and terms[0] == INTERCEPT
+
+
+def _block_count(basis: Any) -> int:
+    """``len(_block_terms(basis))``, counted without naming the terms of a product."""
+    return int(basis.n_terms) - int(_leads_with_intercept(basis))
+
+
 @dataclass(frozen=True, init=False)
 class Additive:
     """Several bases side by side, sharing one intercept.
@@ -1162,8 +1180,12 @@ class Additive:
 
     @property
     def n_terms(self) -> int:
-        """The number of design columns."""
-        return len(self.terms)
+        """The number of design columns, counted without naming a component's terms.
+
+        A component can be a :class:`Tensor` whose terms grow as a power of its factors; the
+        Riesz size guard reads this count (X155-F2).
+        """
+        return int(self.intercept) + sum(_block_count(b) for b in self.bases)
 
     def named(self, modifiers: Modifiers | None) -> Additive:
         """This basis with every level set resolved from ``modifiers``.
@@ -1401,8 +1423,15 @@ class Interactions:
 
     @property
     def n_terms(self) -> int:
-        """The number of design columns."""
-        return len(self.terms)
+        """The number of design columns, counted without naming the product terms.
+
+        The additive columns, then for each group of components the product of their
+        non-intercept counts; the Riesz size guard reads this count (X155-F2).
+        """
+        counts = [_block_count(b) for b in self.basis.bases]
+        return int(self.basis.n_terms) + sum(
+            math.prod(counts[index] for index in group) for group in self._groups()
+        )
 
     def named(self, modifiers: Modifiers | None) -> Interactions:
         """This basis with every level set resolved from ``modifiers``.

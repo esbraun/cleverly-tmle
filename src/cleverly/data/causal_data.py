@@ -2349,6 +2349,16 @@ class CausalData:
         if values.ndim == 0 or values.reshape(-1).size != self.n:
             actual = 1 if values.ndim == 0 else values.reshape(-1).size
             raise DataError(f"{name} has length {actual}, expected {self.n}")
+        if not self.has_missing_outcome:
+            # Without this, the shared check would blame a missingness indicator the fit
+            # never declared.
+            absent = int(np.isnan(np.asarray(values, dtype=float)).sum())
+            if absent:
+                raise DataError(
+                    f"{name} has {absent} missing value(s), and every outcome of the fit is "
+                    "observed; a replacement outcome may be missing only where the fit's "
+                    "outcome is missing"
+                )
         cleaned = check_outcome(values, name, self.observed)
         resolved = infer_family(cleaned, self.observed) if family == "auto" else family
         if resolved not in ("binomial", "gaussian"):

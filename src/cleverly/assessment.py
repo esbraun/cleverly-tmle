@@ -3845,10 +3845,15 @@ def _single_pass(
 
 def _validate_refute_arguments(bound: inspect.BoundArguments) -> None:
     """Check a bound refutation request before a facade starts any operation."""
-    from .validation.refute import _validated_checkpoint, _validated_tests
+    from .validation.refute import (
+        _validated_checkpoint,
+        _validated_random_state,
+        _validated_tests,
+    )
 
     bound.apply_defaults()
     _validated_checkpoint(bound.arguments["checkpoint"], bound.arguments["progress"])
+    _validated_random_state(bound.arguments["random_state"])
     _validated_tests(
         bound.arguments["tests"],
         bound.arguments["n_replicates"],

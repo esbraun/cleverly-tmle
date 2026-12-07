@@ -411,9 +411,12 @@ key.
 
 A [simulation study](../technical-reference/method-evidence/marginal-bound-limit-coverage.md) backs
 the interval for the range for the average effect of a two-arm `TMLE` fit cross-fitted on five
-folds with at least 8,000 rows; an arm is one treatment group. The study ran its own regression
+folds with at least 8,000 rows; an arm is one treatment group. It measured `gamma=1.5`, so it backs
+the interval up to that value only; the summary marks the interval at a larger `gamma` as
+descriptive, meaning no study checked its coverage there. The study ran its own regression
 models, and it covers yours under the usual condition that they predict well enough as the
 sample grows, which no simulation checked.
+
 The bounds cover fits of one treatment given once with `TMLE` (the default method), `DRTMLE` (a
 variant whose interval aims to stay valid when one of the two models is wrong) and `CTMLE`
 (collaborative TMLE, which builds the treatment model step by step), with two or more arms and a
