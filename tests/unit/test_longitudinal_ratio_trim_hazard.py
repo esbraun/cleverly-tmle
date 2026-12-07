@@ -25,9 +25,11 @@ implied cumulative and weight is written out by hand there.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import inspect
 import textwrap
+from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
 
@@ -90,13 +92,36 @@ def _arms(frame: pd.DataFrame) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------ hand checks
+@contextlib.contextmanager
+def _captured_target() -> Iterator[list[tuple[Any, ...]]]:
+    """Record each ``_target`` call as ``(data, labels, start, inputs, horizons)``.
+
+    ``_target`` takes its start state from a one-element list that it empties, so the walk holds
+    the only reference; the spy keeps the start state it was handed.
+    """
+    original = hazard_module._target
+    calls: list[tuple[Any, ...]] = []
+
+    def spy(
+        data: Any, labels: Any, handoff: list[Any], inputs: Any, horizons: Any, **kw: Any
+    ) -> Any:
+        calls.append((data, labels, handoff[0], inputs, horizons))
+        return original(data, labels, handoff, inputs, horizons, **kw)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hazard_module, "_target", spy)
+        if hasattr(estimator_module, "_target"):
+            patch.setattr(estimator_module, "_target", spy)
+        yield calls
+
+
 def check_held(frame: pd.DataFrame, bounds: tuple[float, float], targeting: str) -> None:
     """The held law's trimmed weight, records and clever covariates equal the hand construction.
 
     The weight is read at both arms from the inputs the targeting received, and the direction
     of every target at its unit coefficient is the weight times the bracket at every arm.
     """
-    with law.captured("_target") as calls:
+    with _captured_target() as calls:
         result = law.fit_held(frame, g_bounds=bounds, targeting=targeting)
     # A binding trim targets each regimen by its own walk.
     assert [tuple(call[1]) for call in calls] == [(label,) for label in law.HELD_REGIMENS]
