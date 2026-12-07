@@ -917,6 +917,19 @@ def _instance(template: Learner | None, family: str) -> Learner:
     return clone_learner(template)
 
 
+def _classifier(learner: Learner) -> Learner:
+    """``learner`` with the classification task when it is a ``task=None`` SuperLearner.
+
+    A class model's response is a code, and ``infer_task`` reads only a 0/1 target as
+    classification, so codes ``{0, 1, 2}`` would fit a regression ensemble with no
+    ``predict_proba`` (X146-F9). The fit and :func:`plan_models` both call this, so the preview
+    counts the ensemble the fit runs. The task is set on a clone; the user's template is untouched.
+    """
+    if isinstance(learner, SuperLearner) and learner.task is None:
+        return clone_learner(learner).set_params(task="classification")
+    return learner
+
+
 def _fit_response(
     *,
     key: str,
@@ -1023,12 +1036,7 @@ def _fitted_response(
                 constant=constant,
             )
         family = "binomial" if len(present) == 2 else "multinomial"
-        learner = _instance(template, family)
-        if isinstance(learner, SuperLearner) and learner.task is None:
-            # The response is a class code; infer_task reads only a 0/1 target as
-            # classification, so codes {1, 2} would fit a regression ensemble with no
-            # predict_proba. _instance cloned the template, so the user's is untouched.
-            learner.set_params(task="classification")
+        learner = _classifier(_instance(template, family))
         if isinstance(learner, GLM):
             with inside_learner():
                 learner.fit(xs, labels, ws)
@@ -1594,6 +1602,8 @@ def plan_models(
         if kind in ("binary", "multi") and not nominal and np.unique(values).size == 1:
             return
         learner = GLM() if template is None else template
+        if kind in ("binary", "multi"):
+            learner = _classifier(learner)
         target = values if kind != "normal" else None
         out.append((role, learner_name(learner), count_learner(learner, target, nominal=nominal)))
 

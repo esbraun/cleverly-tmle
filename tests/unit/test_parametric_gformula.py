@@ -2579,6 +2579,44 @@ class TestCategoricalCovariate:
         name = "ey_regimen[always]"
         assert fits[0].psi(name) == fits[1].psi(name)
         assert untasked.task is None
+        # The preview counts the classification ensemble the fit runs, not a regression one.
+        previews = [
+            ParametricGFormula(
+                {"always": 1},
+                covariate_types={"L2": "categorical"},
+                covariate_learner=learner,
+                random_state=1,
+                simultaneous=False,
+            )._planned_fits(frame, **ROLES_CAT)
+            for learner in (untasked, tasked)
+        ]
+        assert previews[0].to_frame().equals(previews[1].to_frame())
+
+    def test_an_untasked_super_learner_fits_a_cause_hazard_as_a_classifier(self) -> None:
+        """The competing-risk hazard's cause codes take the same task as a covariate's."""
+        from sklearn.linear_model import LogisticRegression
+
+        spec = oracle_case("competing")
+        library = [("logistic", LogisticRegression(max_iter=500))]
+        estimates = []
+        for task in (None, "classification"):
+            settings = {
+                "reference": spec["reference"],
+                "covariate_learner": SATURATED,
+                "treatment_learner": SATURATED,
+                "censoring_learner": SATURATED,
+                "g_bounds": NO_TRUNCATION,
+                "n_draws": 3,
+                **LEARNERS_BY_CASE["competing"],
+            }
+            settings["hazard_learner"] = cleverly.SuperLearner(
+                library=library, n_folds=2, random_state=0, task=task
+            )
+            result = fit_with(
+                spec["frame"], spec["regimens"], {**spec["roles"], "weights": "wt"}, **settings
+            )
+            estimates.append({key: value.psi for key, value in result.estimates.items()})
+        assert estimates[0] == estimates[1]
 
 
 # ------------------------------------------------------------------------------------ the surface
