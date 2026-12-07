@@ -462,3 +462,29 @@ def test_the_drtmle_both_wrong_control_is_displaced() -> None:
         name = drtmle.ate_name(label)
         displacement = (result[name].psi - truth[name]) / (sd / np.sqrt(2_000))
         assert abs(displacement) >= 1.0, (name, displacement)
+
+
+def test_the_dose_truths_are_the_integral_projection() -> None:
+    """X158-F2: the L2 truths project on Lebesgue measure over the dose range.
+
+    The identity truth has a closed form, because ``E[Yc | a, V]`` is linear in ``a``: each
+    stratum's line, and the ``P(V)`` mixture of the lines marginally.  The logit truth's own
+    rule has converged: 32 and 64 nodes per piece agree.
+    """
+    p_v, p_w = law.base.P_V, law.base.P_W_GIVEN_V
+    lines = np.array(
+        [[1.0 + 0.5 * float(p_w[s] @ np.arange(3.0)) + 0.5 * s, 1.0 + 0.5 * s] for s in range(3)]
+    )
+    for s in range(3):
+        np.testing.assert_allclose(law.l2_beta("identity", s), lines[s], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(law.l2_beta("identity"), p_v @ lines, rtol=0, atol=1e-12)
+    for stratum in (None, 0, 1, 2):
+        np.testing.assert_allclose(
+            law.l2_beta("logit", stratum),
+            law.l2_beta("logit", stratum, nodes_per_piece=64),
+            rtol=0,
+            atol=1e-13,
+        )
+    nodes, mass = law.quadrature()
+    assert mass.sum() == pytest.approx(law.GRID[-1] - law.GRID[0], abs=1e-14)
+    assert nodes.min() > law.GRID[0] and nodes.max() < law.GRID[-1]
