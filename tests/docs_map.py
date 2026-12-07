@@ -145,6 +145,7 @@ INTERNAL: dict[str, str] = {
     S + "utils/memory.py": "reads available memory for the guards that are mapped",
     S + "utils/random.py": "seed conventions of assessment draws",
     S + "utils/quantiles.py": "beta quantiles checked against the cdf, read by the bounds",
+    S + "utils/grids.py": "reads a grid argument; the sweeps that call it document their grids",
     S + "_summary/_cells.py": "a comparable number cell",
     S + "_summary/_render.py": "text and HTML rendering of summaries",
     S + "longitudinal/_fit_cache.py": "array sharing inside one fit",
