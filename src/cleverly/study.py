@@ -3064,8 +3064,9 @@ class RegimeContrast:
     Parameters
     ----------
     regimens : Any
-        Point-treatment interventions or longitudinal regimens.  On a point-treatment
-        design, a sequence of treatment levels and regimes, such as ``(0, Static(1))``.
+        Point-treatment interventions or longitudinal regimens: at least two, since each is
+        compared with a reference regimen.  On a point-treatment design, a sequence of
+        treatment levels and regimes, such as ``(0, Static(1))``.
         ``CausalStudy.identify`` refuses a ``Shift`` or an ``Incremental`` here.
     reference : str or None
         Reference regimen label. ``None`` uses the first regimen.
@@ -3606,9 +3607,9 @@ class ModifiedTreatmentPolicy:
     Parameters
     ----------
     policies : sequence of Policy
-        Named policies to evaluate: ``Shift``, ``Scale``, ``Piecewise`` or
-        ``ModifiedPolicy``.  A ``RiskRatioTilt`` reports its own estimand, ``ey_rr_tilt``, which
-        has no typed request; this class refuses it.
+        Named policies to evaluate, at least one, with distinct names: ``Shift``, ``Scale``,
+        ``Piecewise`` or ``ModifiedPolicy``.  A ``RiskRatioTilt`` reports its own estimand,
+        ``ey_rr_tilt``, which has no typed request; this class refuses it.
     reference : str or None
         Policy label retained as the comparison reference.
 
@@ -3647,7 +3648,8 @@ class ModifiedTreatmentPolicyEffect:
     Parameters
     ----------
     policies : sequence of Policy
-        Named policies to compare.  A ``RiskRatioTilt`` is refused, as in
+        Named policies to compare: at least two, with distinct names, since each policy is
+        compared with a reference policy.  A ``RiskRatioTilt`` is refused, as in
         :class:`ModifiedTreatmentPolicy`.
     reference : str or None
         Reference policy label. ``None`` uses the first policy.
@@ -3782,7 +3784,8 @@ class IncrementalEffect:
     Parameters
     ----------
     interventions : sequence of Incremental
-        Odds multipliers to compare.
+        Odds multipliers to compare: at least two, since each is compared with a reference
+        multiplier. ``Incremental(1.0)`` is the natural course.
     reference : str or None
         Reference intervention label. ``None`` uses the first intervention.
     horizons : sequence of int or None
