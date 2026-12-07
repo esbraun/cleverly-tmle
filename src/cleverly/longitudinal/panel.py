@@ -542,227 +542,245 @@ def from_long_panel(
                 "role; an outcome in a second role would let a rule read it"
             )
         owner[name] = role
+    from .data import _encode_covariate_columns, _name_sources
 
-    panel = _index(frame, unit, time, times)
-    n, n_times = panel.n, panel.n_times
-    nodes = range(1, n_times + 1)
+    # Text and category covariates become indicators on the long frame, so a time-varying
+    # column has one level set across every node and the pivot reads numbers only.
+    frame, encoded_baseline, encoded_blocks, encodings = _encode_covariate_columns(
+        frame, baseline_names, [varying]
+    )
+    baseline_names, varying = tuple(encoded_baseline), tuple(encoded_blocks[0])
+    columns = list(frame.columns)
 
-    generated = {
-        node_name(name, t): name
-        for name in (*components, *varying, *event_columns, *probability_columns)
-        + ((censoring,) if censoring is not None else ())
-        for t in nodes
-    }
-    clash = sorted(set(generated) & set(columns))
-    if clash:
-        raise DataError(
-            f"column {clash[0]!r} is also the generated name of {generated[clash[0]]!r} at node "
-            f"{clash[0].rsplit(SEPARATOR, 1)[1]}. Rename it"
-        )
-    clash = sorted(set(generated) & {*baseline_names, *(n for n in (outcome,) if n)})
-    if clash:  # pragma: no cover - covered by the frame-column check above
-        raise DataError(f"column {clash[0]!r} collides with a generated name")
+    # Every check below reads indicator columns; its message names the source column too.
+    try:
+        panel = _index(frame, unit, time, times)
+        n, n_times = panel.n, panel.n_times
+        nodes = range(1, n_times + 1)
 
-    # ---------------------------------------------------- leaving the study
-    censor = None if censoring is None else column_array(frame, censoring)
-    events = [column_array(frame, name) for name in event_columns]
-    after = np.zeros(n, dtype=np.int64) + n_times  # first node after which a unit has left
-    if censor is not None:
-        left = (censor == 0.0) & np.isfinite(censor)
-        for name, values in zip(event_columns, events, strict=True):
-            stray = left & np.isfinite(values)
-            if np.any(stray):
-                row = int(np.flatnonzero(stray)[0])
-                raise DataError(
-                    f"column {name!r} holds a value on {int(stray.sum())} row(s) whose "
-                    f"censoring {censoring!r} is 0; the first is unit "
-                    f"{panel.unit(panel.unit_code[row])!r} at "
-                    f"{panel.time(int(panel.node[row]))!r}. The order at a node is A_t, C_t, "
-                    "Y_t, so the event is unobserved once the unit is censored. Record an event "
-                    "as censoring 1 and event 1, and a loss after an event-free interval as "
-                    "censoring 0 with the event missing"
-                )
-        rows = np.flatnonzero(left)
-        np.minimum.at(after, panel.unit_code[rows], panel.node[rows] + 1)
-    for values in events:
-        rows = np.flatnonzero(values == 1.0)
-        np.minimum.at(after, panel.unit_code[rows], panel.node[rows] + 1)
-    beyond = panel.last_node + 1 > after
-    if np.any(beyond):
-        code = int(np.flatnonzero(beyond)[0])
-        raise DataError(
-            f"{int(beyond.sum())} unit(s) have rows after they left the study; the first is "
-            f"unit {panel.unit(code)!r}, which left at {panel.time(int(after[code]) - 1)!r} "
-            f"and has a row at {panel.time(int(panel.last_node[code]))!r}. A unit that is "
-            "censored or has the event leaves for good"
-        )
-    short = (panel.last_node + 1 < n_times) & (after == n_times)
-    if np.any(short):
-        code = int(np.flatnonzero(short)[0])
-        instruction = (
-            f"Its censoring {censoring!r} must be 0 on its last row"
-            if censoring is not None
-            else "Declare censoring= with 0 on the last row of a unit that left"
-        )
-        stop = panel.time(int(panel.last_node[code]))
-        raise DataError(
-            f"{int(short.sum())} unit(s) have no row after {stop!r} but neither left nor had "
-            f"the event there; the first is unit {panel.unit(code)!r}. {instruction}"
-        )
-
-    # ---------------------------------------------------------- unit level
-    payload: dict[str, Any] = {}
-    for name in baseline_names:
-        payload[name] = _unit_level(
-            panel, column_array(frame, name), name, role="baseline", first_row=True
-        )
-    cluster_labels: tuple[Any, ...] = ()
-    if cluster is not None:
-        labels = _unit_level(
-            panel,
-            column_array(frame, cluster, dtype=object),
-            cluster,
-            role="cluster",
-            first_row=True,
-        )
-        if not np.all(_present(labels)):
-            raise DataError(f"cluster column {cluster!r} is missing for some units")
-        uniques, codes = _sorted_unique(labels, cluster)
-        cluster_labels = tuple(_label(value) for value in uniques)
-        payload[cluster] = codes
-    if weights is not None:
-        payload[weights] = _unit_level(
-            panel, column_array(frame, weights), weights, role="weights", first_row=True
-        )
-    if replicates is not None:
-        # A replicate weight is a unit's, as its full-sample weight is.
-        for name in replicates.columns:
-            payload[name] = _unit_level(
-                panel, column_array(frame, name), name, role="replicate weight", first_row=True
+        generated = {
+            node_name(name, t): name
+            for name in (*components, *varying, *event_columns, *probability_columns)
+            + ((censoring,) if censoring is not None else ())
+            for t in nodes
+        }
+        clash = sorted(set(generated) & set(columns))
+        if clash:
+            raise DataError(
+                f"column {clash[0]!r} is also the generated name of {generated[clash[0]]!r} "
+                f"at node {clash[0].rsplit(SEPARATOR, 1)[1]}. Rename it"
             )
-        if replicates.strata is not None:
-            payload[replicates.strata] = _unit_level(
+        clash = sorted(set(generated) & {*baseline_names, *(n for n in (outcome,) if n)})
+        if clash:  # pragma: no cover - covered by the frame-column check above
+            raise DataError(f"column {clash[0]!r} collides with a generated name")
+
+        # ---------------------------------------------------- leaving the study
+        censor = None if censoring is None else column_array(frame, censoring)
+        events = [column_array(frame, name) for name in event_columns]
+        after = np.zeros(n, dtype=np.int64) + n_times  # first node after which a unit has left
+        if censor is not None:
+            left = (censor == 0.0) & np.isfinite(censor)
+            for name, values in zip(event_columns, events, strict=True):
+                stray = left & np.isfinite(values)
+                if np.any(stray):
+                    row = int(np.flatnonzero(stray)[0])
+                    raise DataError(
+                        f"column {name!r} holds a value on {int(stray.sum())} row(s) whose "
+                        f"censoring {censoring!r} is 0; the first is unit "
+                        f"{panel.unit(panel.unit_code[row])!r} at "
+                        f"{panel.time(int(panel.node[row]))!r}. The order at a node is A_t, "
+                        "C_t, Y_t, so the event is unobserved once the unit is censored. Record an "
+                        "event as censoring 1 and event 1, and a loss after an event-free "
+                        "interval as censoring 0 with the event missing"
+                    )
+            rows = np.flatnonzero(left)
+            np.minimum.at(after, panel.unit_code[rows], panel.node[rows] + 1)
+        for values in events:
+            rows = np.flatnonzero(values == 1.0)
+            np.minimum.at(after, panel.unit_code[rows], panel.node[rows] + 1)
+        beyond = panel.last_node + 1 > after
+        if np.any(beyond):
+            code = int(np.flatnonzero(beyond)[0])
+            raise DataError(
+                f"{int(beyond.sum())} unit(s) have rows after they left the study; the first is "
+                f"unit {panel.unit(code)!r}, which left at {panel.time(int(after[code]) - 1)!r} "
+                f"and has a row at {panel.time(int(panel.last_node[code]))!r}. A unit that is "
+                "censored or has the event leaves for good"
+            )
+        short = (panel.last_node + 1 < n_times) & (after == n_times)
+        if np.any(short):
+            code = int(np.flatnonzero(short)[0])
+            instruction = (
+                f"Its censoring {censoring!r} must be 0 on its last row"
+                if censoring is not None
+                else "Declare censoring= with 0 on the last row of a unit that left"
+            )
+            stop = panel.time(int(panel.last_node[code]))
+            raise DataError(
+                f"{int(short.sum())} unit(s) have no row after {stop!r} but neither left nor had "
+                f"the event there; the first is unit {panel.unit(code)!r}. {instruction}"
+            )
+
+        # ---------------------------------------------------------- unit level
+        payload: dict[str, Any] = {}
+        for name in baseline_names:
+            payload[name] = _unit_level(
+                panel, column_array(frame, name), name, role="baseline", first_row=True
+            )
+        cluster_labels: tuple[Any, ...] = ()
+        if cluster is not None:
+            labels = _unit_level(
                 panel,
-                column_array(frame, replicates.strata, dtype=object),
-                replicates.strata,
-                role="design strata",
+                column_array(frame, cluster, dtype=object),
+                cluster,
+                role="cluster",
                 first_row=True,
             )
-    y = None
-    if outcome is not None:
-        y = _unit_level(
-            panel, column_array(frame, outcome), outcome, role="outcome", first_row=False
-        )
-        payload[outcome] = y
-
-    # ---------------------------------------------------------- per node
-    treatment_values = [column_array(frame, name, dtype=object) for name in components]
-    if continuous_treatment:
-        if len(components) > 1:
-            raise DataError(
-                "continuous_treatment=True needs one treatment column; a vector node is categorical"
+            if not np.all(_present(labels)):
+                raise DataError(f"cluster column {cluster!r} is missing for some units")
+            uniques, codes = _sorted_unique(labels, cluster)
+            cluster_labels = tuple(_label(value) for value in uniques)
+            payload[cluster] = codes
+        if weights is not None:
+            payload[weights] = _unit_level(
+                panel, column_array(frame, weights), weights, role="weights", first_row=True
             )
-        treatment_values = [column_array(frame, components[0])]
-    blocks = {
-        name: panel.scatter(values)
-        for name, values in ((name, column_array(frame, name)) for name in varying)
-    }
-    reachable = np.zeros((n, n_times), dtype=bool)
-    reachable[panel.unit_code, panel.node] = True
-    omitted: list[tuple[str, int]] = []
-    kept: dict[str, list[int]] = {}
-    for name, matrix in blocks.items():
-        recorded = np.isfinite(matrix) & reachable
-        any_value = recorded.any(axis=0)
-        if not any_value.any():
-            raise DataError(f"time-varying column {name!r} holds no value at any node")
-        first = int(np.argmax(any_value))
-        later = np.flatnonzero(~any_value[first:]) + first
-        if later.size:
-            raise DataError(
-                f"time-varying column {name!r} has no value at decision time "
-                f"{panel.time(int(later[0]))!r} after it was first recorded at "
-                f"{panel.time(first)!r}. Leaving it out there would remove a confounder from "
-                "that node's adjustment set; record it, or drop the column"
+        if replicates is not None:
+            # A replicate weight is a unit's, as its full-sample weight is.
+            for name in replicates.columns:
+                payload[name] = _unit_level(
+                    panel, column_array(frame, name), name, role="replicate weight", first_row=True
+                )
+            if replicates.strata is not None:
+                payload[replicates.strata] = _unit_level(
+                    panel,
+                    column_array(frame, replicates.strata, dtype=object),
+                    replicates.strata,
+                    role="design strata",
+                    first_row=True,
+                )
+        y = None
+        if outcome is not None:
+            y = _unit_level(
+                panel, column_array(frame, outcome), outcome, role="outcome", first_row=False
             )
-        omitted += [(name, node + 1) for node in range(first)]
-        kept[name] = list(range(first, n_times))
-    _refuse_outcome_copies(
-        panel, frame, baseline_names, varying, y, outcome, events, event_columns, reachable
-    )
-    if n_times > 1:
-        _refuse_held_treatment(panel, treatment_values, components)
+            payload[outcome] = y
 
-    for t in nodes:
-        for name in varying:
-            if t - 1 in kept[name]:
-                payload[node_name(name, t)] = blocks[name][:, t - 1]
-        for name, values in zip(components, treatment_values, strict=True):
-            scattered = panel.scatter(values, dtype=float if continuous_treatment else object)
-            payload[node_name(name, t)] = scattered[:, t - 1]
-        if censor is not None:
-            payload[node_name(str(censoring), t)] = panel.scatter(censor)[:, t - 1]
-        for name, values in zip(event_columns, events, strict=True):
-            payload[node_name(name, t)] = panel.scatter(values)[:, t - 1]
-        for name in probability_columns:
-            payload[node_name(name, t)] = panel.scatter(column_array(frame, name))[:, t - 1]
-
-    wide = frame_from_dict(payload, backend=backend_of(frame))
-    wide_treatment: list[Any] = [
-        node_name(components[0], t)
-        if len(components) == 1
-        else [node_name(name, t) for name in components]
-        for t in nodes
-    ]
-    wide_outcome: Any
-    if outcome is not None:
-        wide_outcome = outcome
-    elif causes:
-        wide_outcome = {
-            label: [node_name(name, t) for t in nodes]
-            for label, name in zip(causes, event_columns, strict=True)
+        # ---------------------------------------------------------- per node
+        treatment_values = [column_array(frame, name, dtype=object) for name in components]
+        if continuous_treatment:
+            if len(components) > 1:
+                raise DataError(
+                    "continuous_treatment=True needs one treatment column; a vector node is "
+                    "categorical"
+                )
+            treatment_values = [column_array(frame, components[0])]
+        blocks = {
+            name: panel.scatter(values)
+            for name, values in ((name, column_array(frame, name)) for name in varying)
         }
-    else:
-        wide_outcome = [node_name(event_columns[0], t) for t in nodes]
-    node_labels = ["+".join(node_name(name, t) for name in components) for t in nodes]
-    built = cls.from_frame(
-        wide,
-        outcome=wide_outcome,
-        treatment=wide_treatment,
-        baseline=list(baseline_names),
-        time_varying=[
-            [node_name(name, t) for name in varying if t - 1 in kept[name]] for t in nodes
-        ],
-        censoring=None if censoring is None else [node_name(censoring, t) for t in nodes],
-        id=cluster,
-        weights=weights,
-        weights_type=weights_type,
-        weights_estimated=weights_estimated,
-        family=family,
-        continuous_treatment=(
-            [node_name(components[0], t) for t in nodes] if continuous_treatment else ()
-        ),
-        treatment_probabilities=(
-            None
-            if treatment_probabilities is None
-            else {
-                label: {
-                    level: node_name(column, t) for level, column in treatment_probabilities.items()
+        reachable = np.zeros((n, n_times), dtype=bool)
+        reachable[panel.unit_code, panel.node] = True
+        omitted: list[tuple[str, int]] = []
+        kept: dict[str, list[int]] = {}
+        for name, matrix in blocks.items():
+            recorded = np.isfinite(matrix) & reachable
+            any_value = recorded.any(axis=0)
+            if not any_value.any():
+                raise DataError(f"time-varying column {name!r} holds no value at any node")
+            first = int(np.argmax(any_value))
+            later = np.flatnonzero(~any_value[first:]) + first
+            if later.size:
+                raise DataError(
+                    f"time-varying column {name!r} has no value at decision time "
+                    f"{panel.time(int(later[0]))!r} after it was first recorded at "
+                    f"{panel.time(first)!r}. Leaving it out there would remove a confounder from "
+                    "that node's adjustment set; record it, or drop the column"
+                )
+            omitted += [(name, node + 1) for node in range(first)]
+            kept[name] = list(range(first, n_times))
+        _refuse_outcome_copies(
+            panel, frame, baseline_names, varying, y, outcome, events, event_columns, reachable
+        )
+        if n_times > 1:
+            _refuse_held_treatment(panel, treatment_values, components)
+
+        for t in nodes:
+            for name in varying:
+                if t - 1 in kept[name]:
+                    payload[node_name(name, t)] = blocks[name][:, t - 1]
+            for name, values in zip(components, treatment_values, strict=True):
+                scattered = panel.scatter(values, dtype=float if continuous_treatment else object)
+                payload[node_name(name, t)] = scattered[:, t - 1]
+            if censor is not None:
+                payload[node_name(str(censoring), t)] = panel.scatter(censor)[:, t - 1]
+            for name, values in zip(event_columns, events, strict=True):
+                payload[node_name(name, t)] = panel.scatter(values)[:, t - 1]
+            for name in probability_columns:
+                payload[node_name(name, t)] = panel.scatter(column_array(frame, name))[:, t - 1]
+
+        wide = frame_from_dict(payload, backend=backend_of(frame))
+        wide_treatment: list[Any] = [
+            node_name(components[0], t)
+            if len(components) == 1
+            else [node_name(name, t) for name in components]
+            for t in nodes
+        ]
+        wide_outcome: Any
+        if outcome is not None:
+            wide_outcome = outcome
+        elif causes:
+            wide_outcome = {
+                label: [node_name(name, t) for t in nodes]
+                for label, name in zip(causes, event_columns, strict=True)
+            }
+        else:
+            wide_outcome = [node_name(event_columns[0], t) for t in nodes]
+        node_labels = ["+".join(node_name(name, t) for name in components) for t in nodes]
+        built = cls.from_frame(
+            wide,
+            outcome=wide_outcome,
+            treatment=wide_treatment,
+            baseline=list(baseline_names),
+            time_varying=[
+                [node_name(name, t) for name in varying if t - 1 in kept[name]] for t in nodes
+            ],
+            censoring=None if censoring is None else [node_name(censoring, t) for t in nodes],
+            id=cluster,
+            weights=weights,
+            weights_type=weights_type,
+            weights_estimated=weights_estimated,
+            family=family,
+            continuous_treatment=(
+                [node_name(components[0], t) for t in nodes] if continuous_treatment else ()
+            ),
+            treatment_probabilities=(
+                None
+                if treatment_probabilities is None
+                else {
+                    label: {
+                        level: node_name(column, t)
+                        for level, column in treatment_probabilities.items()
+                    }
+                    for t, label in zip(nodes, node_labels, strict=True)
                 }
-                for t, label in zip(nodes, node_labels, strict=True)
-            }
-        ),
-        censoring_probabilities=(
-            None
-            if censoring_probabilities is None
-            else {
-                node_name(str(censoring), t): node_name(str(censoring_probabilities), t)
-                for t in nodes
-            }
-        ),
-        mechanism_law=mechanism_law,
-        replicates=replicates,
-    )
+            ),
+            censoring_probabilities=(
+                None
+                if censoring_probabilities is None
+                else {
+                    node_name(str(censoring), t): node_name(str(censoring_probabilities), t)
+                    for t in nodes
+                }
+            ),
+            mechanism_law=mechanism_law,
+            replicates=replicates,
+        )
+    except DataError as error:
+        renamed = _name_sources(error, encodings)
+        if renamed is error:
+            raise
+        raise renamed from error
     layout = PanelLayout(
         unit=unit,
         time=time,
@@ -787,7 +805,7 @@ def from_long_panel(
             None if censoring_probabilities is None else str(censoring_probabilities)
         ),
     )
-    return replace(built, panel=layout, unit_ids=panel.unit_labels)
+    return replace(built, panel=layout, unit_ids=panel.unit_labels, encodings=encodings)
 
 
 def _refuse_outcome_copies(

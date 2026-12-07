@@ -340,6 +340,7 @@ fit chooses the family of each model from its response.
 | `pseudo_learner=` | `CapabilityError`. The fit has no pseudo-outcome regression |
 | a risk-ratio tilt | `CapabilityError`, `api_redirection`. The fit simulates an odds tilt only |
 | an undeclared time-varying column that is not coded 0/1 | `CapabilityError`, before any learner. The message names `covariate_types=` |
+| a text or category covariate of three or more levels at nodes `2..T`, which the container expanded into indicators | `CapabilityError`, `invalid_declaration`, before any learner, whatever `covariate_types=` declares for the indicators. Each would be drawn as its own binary, so a unit could hold two levels. Recode the column as integer codes and declare it `"categorical"` |
 | a Gaussian covariate, or a stacked continuous natural treatment, with a learner that is not a `GLM` | `CapabilityError`. The in-sample residual variance of another learner is biased down |
 | a learner that nothing reads, such as `hazard_learner=` on an end-of-study outcome | `CapabilityError` |
 | a continuous outcome, a binomial `GLM`, and `q_bounds=None` | `CapabilityError`, as for `SequentialGComputation` |

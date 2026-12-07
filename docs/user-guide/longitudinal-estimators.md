@@ -372,7 +372,9 @@ print(result.simulation.summary())
 
 `gformula()` is the one-call form. The fit refuses an undeclared time-varying column that is not
 coded 0/1, before any learner. Declare it in `covariate_types=` as `"binary"`, `"categorical"` or
-`"normal"`.
+`"normal"`. A text column with three or more levels measured after the first decision is refused
+too: recode it as integer codes and declare it `"categorical"`
+([text and category columns](longitudinal.md#text-and-category-columns)).
 
 The interval includes the simulation error. `result.simulation.summary()` lists the models the
 simulation draws from and the share of each variance that the simulation contributes, and the fit
