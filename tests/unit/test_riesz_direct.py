@@ -946,6 +946,22 @@ COSINES = {name: Cosine([name], 3, domains={name: (-1.0, 1.0)}) for name in ("W1
 SPLINES = {name: BSpline([name], 2, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
 
 
+def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
+    """Every member of a stage draws the same inner folds, so ``A -> 1 - A`` negates the ATE.
+
+    Each arm's penalty search drew its inner folds by member position, so a relabelled arm
+    searched another split and the ATE moved by 0.12 SE on the audit's law (X155-F3). The
+    representers are now the same problems on the same folds; only the outcome learner's
+    solver tolerance separates the two fits.
+    """
+    frame = _arm_law(400, 3)[0]
+    flipped = frame.assign(A=1.0 - frame["A"])
+    (ate,) = _fit(frame).estimates.values()
+    (flip,) = _fit(flipped).estimates.values()
+    assert abs(ate.psi + flip.psi) < 1e-4
+    assert abs(ate.std_error - flip.std_error) < 1e-4
+
+
 @pytest.mark.parametrize(
     ("dictionary", "kind"),
     [
@@ -1575,6 +1591,22 @@ def _two_shifts() -> Any:
     policies = [Shift(0.5, cap=None, name="up"), Shift(-0.2, cap=None, name="down")]
     design = {"treatment": "D", "treatment_kind": "continuous", "treatment_support": DOSE_SUPPORT}
     return _fit(_dose_law(400, 15), ModifiedTreatmentPolicy(policies), design=design)
+
+
+def test_reordering_the_policies_reorders_the_direct_representers() -> None:
+    """Each policy member draws the stage's one inner split, so policy order is immaterial.
+
+    Before X155-F3 the second policy drew another inner split and its mean moved.
+    """
+    design = {"treatment": "D", "treatment_kind": "continuous", "treatment_support": DOSE_SUPPORT}
+    up, down = Shift(0.5, cap=None, name="up"), Shift(-0.2, cap=None, name="down")
+    frame = _dose_law(400, 15)
+    forward = _fit(frame, ModifiedTreatmentPolicy([up, down]), design=design)
+    backward = _fit(frame, ModifiedTreatmentPolicy([down, up]), design=design)
+    psi = {name: estimate.psi for name, estimate in forward.estimates.items()}
+    assert psi
+    for name, estimate in backward.estimates.items():
+        assert estimate.psi == pytest.approx(psi[name], abs=1e-9)
 
 
 def test_a_policy_representer_is_read_at_each_policy_state() -> None:
