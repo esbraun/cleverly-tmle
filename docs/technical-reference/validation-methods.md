@@ -316,7 +316,8 @@ continuous-time survival fit's balance carries no bands.
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
-inverse-weight ones: balance on finitely many functions is a necessary condition only.
+inverse-weight ones: balance on finitely many functions is a necessary condition only. It leaves
+out the sentence on the calibration test's groups of the score, a test the table does not run.
 
 | witness | what it checks |
 | --- | --- |

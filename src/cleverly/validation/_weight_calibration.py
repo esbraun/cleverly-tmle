@@ -195,7 +195,9 @@ IW_NO_TREATMENT: Final = (
 )
 
 #: What every inverse-weight reading and every balance table with bands prints that it cannot
-#: show (X132 plan sec. 2.12), before the reference's own sentence.
+#: show (X132 plan sec. 2.12), before the reference's own sentence. The second sentence,
+#: ``_IW_GROUPS_INDEX``, describes the calibration test's groups of the score; a balance table
+#: groups nothing by the score, so it leaves that sentence out.
 _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "Balance on finitely many functions is a necessary condition only, and a calibrated weight "
     "can still be the wrong function of W.",
@@ -211,6 +213,9 @@ _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "test is conservative there and informative mainly on other functions; declare them with "
     "functions=.",
 )
+
+#: The position in ``_IW_CANNOT_SHOW`` of the calibration test's groups sentence.
+_IW_GROUPS_INDEX: Final = 1
 
 #: The last sentence on a longitudinal reading, whose balance tables take no functions=.
 _IW_LEARNED_LONGITUDINAL: Final = (
@@ -273,11 +278,13 @@ def iw_cannot_show(
     *,
     seconds: float | None = None,
     functions: bool = True,
+    groups: bool = True,
 ) -> tuple[str, ...]:
     """What a reading cannot show, with the sentence of each reference it used.
 
-    A balance table passes no reference: it prints its own reference sentence and none of the
-    inverse-weight ones.
+    A balance table passes no reference and ``groups=False``: it prints its own reference
+    sentence and none of the inverse-weight ones, and runs no calibration test within groups of
+    the score.
 
     Parameters
     ----------
@@ -288,6 +295,9 @@ def iw_cannot_show(
     functions : bool
         Whether the reading's balance tests take ``functions=``; a longitudinal one does not,
         so its last general sentence names no keyword.
+    groups : bool
+        Whether the reading runs the calibration test within groups of the score; a balance
+        table does not, so the sentence on those groups is left out.
 
     Returns
     -------
@@ -295,6 +305,8 @@ def iw_cannot_show(
         The sentences.
     """
     general = _IW_CANNOT_SHOW if functions else (*_IW_CANNOT_SHOW[:-1], _IW_LEARNED_LONGITUDINAL)
+    if not groups:
+        general = tuple(sentence for i, sentence in enumerate(general) if i != _IW_GROUPS_INDEX)
     extra = []
     if "redraw" in references:
         extra.append(IW_REDRAW)
