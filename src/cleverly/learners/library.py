@@ -25,7 +25,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from .._typing import Learner
-from ._fitting import Task
+from ..exceptions import MethodConfigurationError
+from ._fitting import Task, _nested
 
 __all__ = ["DoseSecondOrder", "default_library", "ratio_library"]
 
@@ -361,7 +362,8 @@ def ratio_library(
 
 
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
-    """Refuse non-estimator nuisance declarations at configuration time."""
+    """Refuse non-estimator nuisance declarations, and column selection by name, at configuration
+    time."""
     if value is None and optional:
         return
     if isinstance(value, str):
@@ -377,6 +379,72 @@ def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:
         raise TypeError(
             f"{name} must implement fit and predict or predict_proba; got {type(value).__name__}"
         )
+    selector = _named_column_selector(value)
+    if selector is not None:
+        raise MethodConfigurationError(
+            f"{name} selects columns by name ({selector}), but a learner receives an unnamed "
+            "float matrix, so no name can be matched.",
+            alternative=(
+                "Select columns by position. On a point-treatment fit, "
+                "study.data.covariate_names names the columns in order (numeric covariates "
+                "first, then each categorical covariate one-hot encoded without its first sorted "
+                "level); a longitudinal learner's columns are LongitudinalData.history_names(t)."
+            ),
+        )
+
+
+def _names_columns(columns: Any) -> bool:
+    """Whether a column transformer's column specification selects by name.
+
+    A string, a ``make_column_selector`` (which reads a frame's dtypes and names), and any
+    sequence or array holding a string select by name; integers, slices of integers, boolean
+    masks and other callables select by position.
+    """
+    from sklearn.compose import make_column_selector
+
+    if isinstance(columns, (str, make_column_selector)):
+        return True
+    if isinstance(columns, slice):
+        return isinstance(columns.start, str) or isinstance(columns.stop, str)
+    if callable(columns):
+        return False
+    values = np.asarray(columns, dtype=object).reshape(-1)
+    return any(isinstance(item, str) for item in values)
+
+
+def _named_column_selector(value: Any, depth: int = 0) -> str | None:
+    """The first column selection by name inside ``value``, described, or ``None``.
+
+    The walk enters a column transformer's transformers, a Super Learner's library and every
+    learner-valued parameter of any other object, lists of (name, learner) pairs included
+    (pipelines, feature unions, stacking and voting ensembles), to a depth of eight.
+    """
+    if value is None or isinstance(value, type) or depth > 8:
+        return None
+    transformers = getattr(value, "transformers", None)
+    if isinstance(transformers, (list, tuple)):
+        for entry in transformers:
+            if not (isinstance(entry, tuple) and len(entry) == 3):
+                continue
+            label, _inner, columns = entry
+            if _names_columns(columns):
+                return f"transformer {label!r} of {type(value).__name__} selects {columns!r}"
+    library = getattr(value, "library", None)
+    inner_learners: list[Any] = []
+    if isinstance(library, (list, tuple)):
+        inner_learners += [item[1] if isinstance(item, tuple) else item for item in library]
+    get_params = getattr(value, "get_params", None)
+    if get_params is not None:
+        try:
+            params = dict(get_params(deep=False))
+        except Exception:  # a best-effort walk never fails the configuration
+            params = {}
+        inner_learners += [inner for _, inner in _nested(params)]
+    for inner in inner_learners:
+        found = _named_column_selector(inner, depth + 1)
+        if found is not None:
+            return found
+    return None
 
 
 def _resolve_library(

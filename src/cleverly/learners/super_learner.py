@@ -339,12 +339,28 @@ class SuperLearner(BaseEstimator):
         x = np.asarray(X, dtype=float)
         if x.ndim == 1:
             x = x.reshape(-1, 1)
-        target = np.asarray(y, dtype=float).reshape(-1)
+        try:
+            target = np.asarray(y, dtype=float).reshape(-1)
+        except (TypeError, ValueError):
+            raise DataError(
+                "SuperLearner needs a numeric target; got labels that are not numbers. "
+                "Encode the classes as numbers first, for example with "
+                "numpy.unique(y, return_inverse=True)."
+            ) from None
         n = x.shape[0]
         if target.shape[0] != n:
             raise ValueError(f"y has length {target.shape[0]}, expected {n}")
 
         resolved_task: Task = self.task or infer_task(target)
+        binary_labels: FloatArray | None = None
+        if resolved_task == "classification":
+            observed = np.unique(target)
+            if observed.size == 2 and not np.all(np.isin(observed, (0.0, 1.0))):
+                # The risks, the log-likelihood combination and predict_mean read a 0/1
+                # target. Two other labels are fitted as the indicator of the larger one,
+                # and classes_ keeps the labels, so predict_proba's columns follow them.
+                binary_labels = observed
+                target = (target == observed[1]).astype(float)
         weights = (
             np.ones(n, dtype=float)
             if sample_weight is None
@@ -413,6 +429,8 @@ class SuperLearner(BaseEstimator):
         coefficients = self._combine(kept_predictions, target, weights, risks, resolved_task)
 
         self.task_ = resolved_task
+        if binary_labels is not None:
+            self.binary_classes_ = binary_labels
         self.learner_names_ = tuple(kept_names)
         self.coef_ = coefficients
         self.cv_risk_ = risks
@@ -666,6 +684,8 @@ class SuperLearner(BaseEstimator):
         self._check_fitted()
         if self.is_multiclass:
             return np.asarray(self.classes_by_fit_, dtype=float)
+        if hasattr(self, "binary_classes_"):
+            return np.asarray(self.binary_classes_, dtype=float)
         return np.array([0.0, 1.0])
 
     def _clip(self, values: FloatArray) -> FloatArray:

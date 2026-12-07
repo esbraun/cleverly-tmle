@@ -1044,7 +1044,7 @@ class PointTreatment:
         # degenerate one may have been dropped entirely.
         generated = data.indicator_sources
         sources = {generated.get(name, name) for name in data.covariate_names}
-        sources.update(data.dropped_covariates)
+        sources.update(data.dropped_sources)
         declared_adjustment = set(self.adjustment) or {RANDOMIZED_INTERCEPT}
         if sources != declared_adjustment:
             raise DataError(
@@ -1053,18 +1053,19 @@ class PointTreatment:
                 "data it is claimed about have to be the same set"
             )
         # The mechanism's covariates are a restriction the interval depends on, so a
-        # container that reads another subset is refused like any other mismatch.  A
-        # declaration of the whole adjustment set is no restriction, and a covariate that
-        # was dropped as degenerate is in neither set.
-        dropped = set(data.dropped_covariates)
-        restricted: set[str] | None = (
-            None if self.treatment_adjustment is None else set(self.treatment_adjustment) - dropped
+        # container that reads another subset is refused like any other mismatch.  The
+        # comparison is over the encoded columns each declaration reads: a declaration of the
+        # whole adjustment set is no restriction, a covariate dropped as constant is read by
+        # neither, and one dropped as a duplicate is read through the column it copies.
+        restricted = (
+            None
+            if self.treatment_adjustment is None
+            else data.resolve_treatment_covariates(self.treatment_adjustment)
         )
-        if restricted == set(self.adjustment) - dropped:
-            restricted = None
+        held = data.treatment_covariate_names
         used = data.treatment_adjustment_sources
-        if (restricted is None) != (used is None) or (
-            used is not None and restricted is not None and set(used) != restricted
+        if (restricted is None) != (held is None) or (
+            held is not None and restricted is not None and set(held) != set(restricted)
         ):
             raise DataError(
                 f"the supplied CausalData has treatment_adjustment={used!r}, but this design "
@@ -1553,7 +1554,7 @@ class TrialWithExternalData:
                 )
         generated = data.indicator_sources
         sources = {generated.get(name, name) for name in data.covariate_names}
-        sources.update(data.dropped_covariates)
+        sources.update(data.dropped_sources)
         if sources != set(self.adjustment):
             raise DataError(
                 f"the supplied CausalData adjusts for {sorted(sources)}, but this design "
@@ -8996,6 +8997,23 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
 
             return RieszTMLE(**kwargs)
         if isinstance(method, CollaborativeTMLEMethod):
+            from .estimators.base import MEAN_GROUP_ESTIMANDS
+            from .estimators.ctmle import is_selector_strategy
+
+            estimands = kwargs.get("estimands")
+            if (
+                method.selection_estimand is None
+                and is_selector_strategy(method.strategy)
+                and functional.axis != "effect_modification"
+                and isinstance(estimands, tuple)
+                and len(estimands) == 1
+                and estimands[0] in MEAN_GROUP_ESTIMANDS
+            ):
+                # The selection is made for the point mean estimand the study reports
+                # (X147-F2), so a listed method fits at its defaults for each of them.  Any
+                # other target keeps the engine's default, and the engine refuses what it
+                # cannot fit with its own reason.
+                kwargs["selection_estimand"] = estimands[0]
             return CTMLE(**kwargs)
         if isinstance(method, DRTMLEMethod):
             return DRTMLE(**kwargs)
