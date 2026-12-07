@@ -1,0 +1,1077 @@
+{
+  "laws": {
+    "LD-h": {
+      "candidates": [
+        {
+          "value": 0.3,
+          "rates": {
+            "survival_step": {
+              "keys": 100,
+              "rejections": 61,
+              "rate": 0.61,
+              "wilson_low": 0.5120301704584073,
+              "wilson_high": 0.6998312599360558
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 0,
+              "rate": 0.0,
+              "wilson_low": 3.469446951953614e-18,
+              "wilson_high": 0.03699349820698568
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 9,
+              "rate": 0.09,
+              "wilson_low": 0.04807254000256516,
+              "wilson_high": 0.1622621285271631
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 0.4,
+          "rates": {
+            "survival_step": {
+              "keys": 200,
+              "rejections": 192,
+              "rate": 0.96,
+              "wilson_low": 0.923067931799067,
+              "wilson_high": 0.9795943679338476
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 1,
+              "rate": 0.005,
+              "wilson_low": 0.0008831687156009814,
+              "wilson_high": 0.02777370439789293
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 7,
+              "rate": 0.035,
+              "wilson_low": 0.017055542008567192,
+              "wilson_high": 0.07047061152229073
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 0.5,
+          "rates": {
+            "survival_step": {
+              "keys": 200,
+              "rejections": 200,
+              "rate": 1.0,
+              "wilson_low": 0.9811546736227335,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 4,
+              "rate": 0.02,
+              "wilson_low": 0.0078044264163494685,
+              "wilson_high": 0.050287086905826436
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 6,
+              "rate": 0.03,
+              "wilson_low": 0.013820314340111346,
+              "wilson_high": 0.06389429245451925
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 0.6,
+          "rates": {
+            "survival_step": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 2,
+              "rate": 0.02,
+              "wilson_low": 0.00550196755016235,
+              "wilson_high": 0.07001179072854388
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 6,
+              "rate": 0.06,
+              "wilson_low": 0.027786123963188192,
+              "wilson_high": 0.1247681544589592
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 0.4
+    },
+    "LD-c": {
+      "candidates": [
+        {
+          "value": -0.3,
+          "rates": {
+            "censoring_step": {
+              "keys": 100,
+              "rejections": 34,
+              "rate": 0.34,
+              "wilson_low": 0.25461520797348164,
+              "wilson_high": 0.43722271145275377
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 1,
+              "rate": 0.01,
+              "wilson_low": 0.0017674320641406505,
+              "wilson_high": 0.054486196178705315
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 4,
+              "rate": 0.04,
+              "wilson_low": 0.01566330399154762,
+              "wilson_high": 0.0983707143588792
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": -0.4,
+          "rates": {
+            "censoring_step": {
+              "keys": 200,
+              "rejections": 159,
+              "rate": 0.795,
+              "wilson_low": 0.7337430194757748,
+              "wilson_high": 0.8451382379616379
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 1,
+              "rate": 0.005,
+              "wilson_low": 0.0008831687156009814,
+              "wilson_high": 0.02777370439789293
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 6,
+              "rate": 0.03,
+              "wilson_low": 0.013820314340111346,
+              "wilson_high": 0.06389429245451925
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": -0.5,
+          "rates": {
+            "censoring_step": {
+              "keys": 200,
+              "rejections": 199,
+              "rate": 0.995,
+              "wilson_low": 0.9722262956021069,
+              "wilson_high": 0.9991168312843989
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 4,
+              "rate": 0.02,
+              "wilson_low": 0.0078044264163494685,
+              "wilson_high": 0.050287086905826436
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 12,
+              "rate": 0.06,
+              "wilson_low": 0.03465219425433187,
+              "wilson_high": 0.1019316929576627
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": -0.6,
+          "rates": {
+            "censoring_step": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 1,
+              "rate": 0.01,
+              "wilson_low": 0.0017674320641406505,
+              "wilson_high": 0.054486196178705315
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 3,
+              "rate": 0.03,
+              "wilson_low": 0.010254524024038925,
+              "wilson_high": 0.0845193642905276
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": -0.5
+    },
+    "LDq-h": {
+      "candidates": [
+        {
+          "value": 0.4,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 66,
+              "rate": 0.66,
+              "wilson_low": 0.5627772885472462,
+              "wilson_high": 0.7453847920265184
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 0.6,
+          "rates": {
+            "survival_global": {
+              "keys": 200,
+              "rejections": 196,
+              "rate": 0.98,
+              "wilson_low": 0.9497129130941735,
+              "wilson_high": 0.9921955735836505
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 0.8,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 1.0,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 99,
+              "rate": 0.99,
+              "wilson_low": 0.9455138038212946,
+              "wilson_high": 0.9982325679358593
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 0.6
+    },
+    "LDq-c": {
+      "candidates": [
+        {
+          "value": -0.2,
+          "rates": {
+            "censoring_global": {
+              "keys": 100,
+              "rejections": 4,
+              "rate": 0.04,
+              "wilson_low": 0.01566330399154762,
+              "wilson_high": 0.0983707143588792
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": -0.3,
+          "rates": {
+            "censoring_global": {
+              "keys": 100,
+              "rejections": 50,
+              "rate": 0.5,
+              "wilson_low": 0.4038315303659956,
+              "wilson_high": 0.5961684696340044
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": -0.4,
+          "rates": {
+            "censoring_global": {
+              "keys": 200,
+              "rejections": 177,
+              "rate": 0.885,
+              "wilson_low": 0.8333528310151243,
+              "wilson_high": 0.9221362676743804
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": -0.6,
+          "rates": {
+            "censoring_global": {
+              "keys": 200,
+              "rejections": 200,
+              "rate": 1.0,
+              "wilson_low": 0.9811546736227335,
+              "wilson_high": 1.0
+            }
+          },
+          "keys": 200
+        }
+      ],
+      "selected": -0.4
+    },
+    "CT-d": {
+      "candidates": [
+        {
+          "value": 0.75,
+          "rates": {
+            "survival_step": {
+              "keys": 100,
+              "rejections": 49,
+              "rate": 0.49,
+              "wilson_low": 0.3942199893044113,
+              "wilson_high": 0.5865198806597283
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 2,
+              "rate": 0.02,
+              "wilson_low": 0.00550196755016235,
+              "wilson_high": 0.07001179072854388
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 4,
+              "rate": 0.04,
+              "wilson_low": 0.01566330399154762,
+              "wilson_high": 0.0983707143588792
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 1.0,
+          "rates": {
+            "survival_step": {
+              "keys": 200,
+              "rejections": 179,
+              "rate": 0.895,
+              "wilson_low": 0.8448196800887696,
+              "wilson_high": 0.9302925120731899
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 2,
+              "rate": 0.01,
+              "wilson_low": 0.0027466581335444384,
+              "wilson_high": 0.0357217617161768
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 10,
+              "rate": 0.05,
+              "wilson_low": 0.02738264560076393,
+              "wilson_high": 0.08957814813877599
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 1.5,
+          "rates": {
+            "survival_step": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 1,
+              "rate": 0.01,
+              "wilson_low": 0.0017674320641406505,
+              "wilson_high": 0.054486196178705315
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 2,
+              "rate": 0.02,
+              "wilson_low": 0.00550196755016235,
+              "wilson_high": 0.07001179072854388
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 1.0
+    },
+    "CT-c": {
+      "candidates": [
+        {
+          "value": 0.6,
+          "rates": {
+            "censoring_step": {
+              "keys": 100,
+              "rejections": 11,
+              "rate": 0.11,
+              "wilson_low": 0.06254196357064568,
+              "wilson_high": 0.18631296503080313
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 0,
+              "rate": 0.0,
+              "wilson_low": 3.469446951953614e-18,
+              "wilson_high": 0.03699349820698568
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 5,
+              "rate": 0.05,
+              "wilson_low": 0.02154367915436796,
+              "wilson_high": 0.11175046923191913
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 1.0,
+          "rates": {
+            "censoring_step": {
+              "keys": 200,
+              "rejections": 176,
+              "rate": 0.88,
+              "wilson_low": 0.8276574790170326,
+              "wilson_high": 0.9180200729362449
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 3,
+              "rate": 0.015,
+              "wilson_low": 0.00511423779325831,
+              "wilson_high": 0.04316572879269026
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 12,
+              "rate": 0.06,
+              "wilson_low": 0.03465219425433187,
+              "wilson_high": 0.1019316929576627
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 1.4,
+          "rates": {
+            "censoring_step": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 4,
+              "rate": 0.04,
+              "wilson_low": 0.01566330399154762,
+              "wilson_high": 0.0983707143588792
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 4,
+              "rate": 0.04,
+              "wilson_low": 0.01566330399154762,
+              "wilson_high": 0.0983707143588792
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 1.0
+    },
+    "CT-v": {
+      "candidates": [
+        {
+          "value": 0.4,
+          "rates": {
+            "visit_step": {
+              "keys": 200,
+              "rejections": 181,
+              "rate": 0.905,
+              "wilson_low": 0.8563983883518006,
+              "wilson_high": 0.9383368972826135
+            },
+            "m4_baseline_p": {
+              "keys": 200,
+              "rejections": 1,
+              "rate": 0.005,
+              "wilson_low": 0.0008831687156009814,
+              "wilson_high": 0.02777370439789293
+            },
+            "m4_permuted_p": {
+              "keys": 200,
+              "rejections": 8,
+              "rate": 0.04,
+              "wilson_low": 0.020405632066152306,
+              "wilson_high": 0.07693206820093293
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 0.6,
+          "rates": {
+            "visit_step": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            },
+            "m4_baseline_p": {
+              "keys": 100,
+              "rejections": 0,
+              "rate": 0.0,
+              "wilson_low": 3.469446951953614e-18,
+              "wilson_high": 0.03699349820698568
+            },
+            "m4_permuted_p": {
+              "keys": 100,
+              "rejections": 3,
+              "rate": 0.03,
+              "wilson_low": 0.010254524024038925,
+              "wilson_high": 0.0845193642905276
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 0.4
+    },
+    "CTn-d": {
+      "candidates": [
+        {
+          "value": 0.7,
+          "rates": {
+            "survival_global": {
+              "keys": 200,
+              "rejections": 185,
+              "rate": 0.925,
+              "wilson_low": 0.8799563897637055,
+              "wilson_high": 0.954025082815618
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 1.0,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 97,
+              "rate": 0.97,
+              "wilson_low": 0.9154806357094724,
+              "wilson_high": 0.9897454759759611
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 1.4,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 1.8,
+          "rates": {
+            "survival_global": {
+              "keys": 100,
+              "rejections": 100,
+              "rate": 1.0,
+              "wilson_low": 0.9630065017930143,
+              "wilson_high": 1.0
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 0.7
+    },
+    "CTn-c": {
+      "candidates": [
+        {
+          "value": 1.5,
+          "rates": {
+            "censoring_global": {
+              "keys": 200,
+              "rejections": 196,
+              "rate": 0.98,
+              "wilson_low": 0.9497129130941735,
+              "wilson_high": 0.9921955735836505
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 2.0,
+          "rates": {
+            "censoring_global": {
+              "keys": 100,
+              "rejections": 97,
+              "rate": 0.97,
+              "wilson_low": 0.9154806357094724,
+              "wilson_high": 0.9897454759759611
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 1.5
+    },
+    "LC": {
+      "candidates": [
+        {
+          "value": 0.5,
+          "rates": {
+            "survival_global_unit": {
+              "keys": 200,
+              "rejections": 13,
+              "rate": 0.065,
+              "wilson_low": 0.03837635464915299,
+              "wilson_high": 0.10801907929906895
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 1.0,
+          "rates": {
+            "survival_global_unit": {
+              "keys": 200,
+              "rejections": 30,
+              "rate": 0.15,
+              "wilson_low": 0.10713593562241995,
+              "wilson_high": 0.20605579284166659
+            }
+          },
+          "keys": 200
+        },
+        {
+          "value": 1.5,
+          "rates": {
+            "survival_global_unit": {
+              "keys": 100,
+              "rejections": 25,
+              "rate": 0.25,
+              "wilson_low": 0.17545211362287672,
+              "wilson_high": 0.34304463548061603
+            }
+          },
+          "keys": 100
+        },
+        {
+          "value": 2.0,
+          "rates": {
+            "survival_global_unit": {
+              "keys": 100,
+              "rejections": 27,
+              "rate": 0.27,
+              "wilson_low": 0.1926958414957634,
+              "wilson_high": 0.36432116767944994
+            }
+          },
+          "keys": 100
+        }
+      ],
+      "selected": 1.0
+    }
+  },
+  "screen": {
+    "LF1": {
+      "survival_global": {
+        "keys": 100,
+        "rejections": 3,
+        "rate": 0.03,
+        "wilson_low": 0.010254524024038925,
+        "wilson_high": 0.0845193642905276
+      },
+      "survival_step": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      },
+      "censoring_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "censoring_step": {
+        "keys": 100,
+        "rejections": 2,
+        "rate": 0.02,
+        "wilson_low": 0.00550196755016235,
+        "wilson_high": 0.07001179072854388
+      }
+    },
+    "LF5": {
+      "survival_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "survival_step": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "censoring_global": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      },
+      "censoring_step": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      }
+    },
+    "LF6": {
+      "survival_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "survival_step": {
+        "keys": 100,
+        "rejections": 2,
+        "rate": 0.02,
+        "wilson_low": 0.00550196755016235,
+        "wilson_high": 0.07001179072854388
+      },
+      "censoring_global": {
+        "keys": 100,
+        "rejections": 4,
+        "rate": 0.04,
+        "wilson_low": 0.01566330399154762,
+        "wilson_high": 0.0983707143588792
+      },
+      "censoring_step": {
+        "keys": 100,
+        "rejections": 91,
+        "rate": 0.91,
+        "wilson_low": 0.837737871472837,
+        "wilson_high": 0.9519274599974348
+      }
+    },
+    "LF7": {
+      "censoring_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "censoring_step": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      }
+    },
+    "CF1": {
+      "survival_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "survival_step": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "censoring_global": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      },
+      "censoring_step": {
+        "keys": 100,
+        "rejections": 0,
+        "rate": 0.0,
+        "wilson_low": 3.469446951953614e-18,
+        "wilson_high": 0.03699349820698568
+      },
+      "visit_global": {
+        "keys": 100,
+        "rejections": 1,
+        "rate": 0.01,
+        "wilson_low": 0.0017674320641406505,
+        "wilson_high": 0.054486196178705315
+      },
+      "visit_step": {
+        "keys": 100,
+        "rejections": 2,
+        "rate": 0.02,
+        "wilson_low": 0.00550196755016235,
+        "wilson_high": 0.07001179072854388
+      }
+    },
+    "CO2": {
+      "survival_global": {
+        "keys": 1000,
+        "rejections": 65,
+        "rate": 0.065,
+        "wilson_low": 0.051323770569062045,
+        "wilson_high": 0.0820055093133709
+      },
+      "survival_step": {
+        "keys": 1000,
+        "rejections": 50,
+        "rate": 0.05,
+        "wilson_low": 0.03813026239274882,
+        "wilson_high": 0.06531382024425081
+      },
+      "censoring_global": {
+        "keys": 1000,
+        "rejections": 37,
+        "rate": 0.037,
+        "wilson_low": 0.026961180875554734,
+        "wilson_high": 0.05058239748206931
+      },
+      "censoring_step": {
+        "keys": 1000,
+        "rejections": 44,
+        "rate": 0.044,
+        "wilson_low": 0.0329382145884185,
+        "wilson_high": 0.058551789150407776
+      },
+      "visit_global": {
+        "keys": 1000,
+        "rejections": 48,
+        "rate": 0.048,
+        "wilson_low": 0.036393301020807914,
+        "wilson_high": 0.06306608865013393
+      },
+      "visit_step": {
+        "keys": 1000,
+        "rejections": 52,
+        "rate": 0.052,
+        "wilson_low": 0.03987303628377742,
+        "wilson_high": 0.06755573931927998
+      }
+    },
+    "LO1": {
+      "survival_global": {
+        "keys": 3000,
+        "rejections": 141,
+        "rate": 0.047,
+        "wilson_low": 0.03998876360822058,
+        "wilson_high": 0.055169873336924746
+      },
+      "survival_step": {
+        "keys": 3000,
+        "rejections": 140,
+        "rate": 0.04666666666666667,
+        "wilson_low": 0.03968131639113648,
+        "wilson_high": 0.05481150645315906
+      },
+      "censoring_global": {
+        "keys": 3000,
+        "rejections": 149,
+        "rate": 0.049666666666666665,
+        "wilson_low": 0.042451991585445485,
+        "wilson_high": 0.0580331581664981
+      },
+      "censoring_step": {
+        "keys": 3000,
+        "rejections": 166,
+        "rate": 0.05533333333333333,
+        "wilson_low": 0.04770621606483646,
+        "wilson_high": 0.06409777340155344
+      }
+    },
+    "CO1": {
+      "survival_global": {
+        "keys": 3000,
+        "rejections": 169,
+        "rate": 0.05633333333333333,
+        "wilson_low": 0.048636009047360436,
+        "wilson_high": 0.0651654227215788
+      },
+      "survival_step": {
+        "keys": 3000,
+        "rejections": 132,
+        "rate": 0.044,
+        "wilson_low": 0.037225603621850144,
+        "wilson_high": 0.05194070641564714
+      },
+      "censoring_global": {
+        "keys": 3000,
+        "rejections": 152,
+        "rate": 0.050666666666666665,
+        "wilson_low": 0.04337731140028998,
+        "wilson_high": 0.05910528065420295
+      },
+      "censoring_step": {
+        "keys": 3000,
+        "rejections": 140,
+        "rate": 0.04666666666666667,
+        "wilson_low": 0.03968131639113648,
+        "wilson_high": 0.05481150645315906
+      },
+      "visit_global": {
+        "keys": 3000,
+        "rejections": 167,
+        "rate": 0.05566666666666667,
+        "wilson_low": 0.04801606556145485,
+        "wilson_high": 0.06445373800578483
+      },
+      "visit_step": {
+        "keys": 3000,
+        "rejections": 149,
+        "rate": 0.049666666666666665,
+        "wilson_low": 0.042451991585445485,
+        "wilson_high": 0.0580331581664981
+      }
+    },
+    "LC": {
+      "survival_global": {
+        "keys": 3000,
+        "rejections": 172,
+        "rate": 0.05733333333333333,
+        "wilson_low": 0.049566525431781604,
+        "wilson_high": 0.06623234863970698
+      },
+      "survival_step": {
+        "keys": 3000,
+        "rejections": 159,
+        "rate": 0.053,
+        "wilson_low": 0.04553961731667641,
+        "wilson_high": 0.061603673443764995
+      },
+      "censoring_global": {
+        "keys": 3000,
+        "rejections": 145,
+        "rate": 0.04833333333333333,
+        "wilson_low": 0.041219579683999655,
+        "wilson_high": 0.056602313664544796
+      },
+      "censoring_step": {
+        "keys": 3000,
+        "rejections": 156,
+        "rate": 0.052,
+        "wilson_low": 0.044612373435453025,
+        "wilson_high": 0.06053347502243903
+      },
+      "survival_global_unit": {
+        "keys": 3000,
+        "rejections": 563,
+        "rate": 0.18766666666666668,
+        "wilson_low": 0.17409765323832668,
+        "wilson_high": 0.20203453426542697
+      },
+      "survival_step_unit": {
+        "keys": 3000,
+        "rejections": 186,
+        "rate": 0.062,
+        "wilson_low": 0.053918001831646106,
+        "wilson_high": 0.07120226965173942
+      }
+    }
+  },
+  "oracle_stop": [
+    "CO2__survival_global"
+  ],
+  "primary": {
+    "keys": 200,
+    "bias": -0.0027814561336373983,
+    "bias_se": 0.0013621084174228438,
+    "coverage": 0.94,
+    "se_ratio": 0.9830707734475274
+  },
+  "standin": {
+    "CF1": true,
+    "CF2": true,
+    "CF3": true,
+    "CF4": true,
+    "CF5c": true,
+    "CF5d": true
+  },
+  "ct_caps": {
+    "3": 3000
+  },
+  "visits": 3,
+  "seconds": {
+    "CF1": 3.99,
+    "CF2": 3.73,
+    "CF3": 4.08,
+    "CF4": 4.08,
+    "CF5c": 21.73,
+    "CF5d": 12.8,
+    "CO1": 0.57,
+    "CO2": 7.44,
+    "LC": 0.6,
+    "LF1": 4.88,
+    "LF2": 5.7,
+    "LF3": 4.56,
+    "LF4c": 5.46,
+    "LF4h": 4.61,
+    "LF5": 7.09,
+    "LF6": 4.6,
+    "LF7": 0.7,
+    "LO1": 0.3,
+    "PRIMARY": NaN
+  }
+}
