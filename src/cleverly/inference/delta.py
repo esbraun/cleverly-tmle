@@ -411,7 +411,7 @@ def wald_ci(
     Raises
     ------
     ValueError
-        If ``margin`` is negative or not finite.
+        If ``margin`` is negative.
 
     Examples
     --------
@@ -419,8 +419,9 @@ def wald_ci(
     >>> [round(limit, 4) for limit in wald_ci(1.0, 0.5, df=10)]
     [-0.1141, 2.1141]
     """
-    if not (np.isfinite(margin) and margin >= 0):
-        raise ValueError(f"margin must be a non-negative finite number; got {margin!r}")
+    # A nan margin (a nan estimate's remaining score) propagates to a nan interval.
+    if margin < 0:
+        raise ValueError(f"margin must be non-negative; got {margin!r}")
     critical = reference_quantile(alpha, df)
     if not np.isfinite(std_error) or std_error < 0:
         return (float("nan"), float("nan"))
@@ -686,10 +687,11 @@ def wald_statistic(
     Raises
     ------
     ValueError
-        If ``margin`` is negative or not finite.
+        If ``margin`` is negative.
     """
-    if not (np.isfinite(margin) and margin >= 0):
-        raise ValueError(f"margin must be a non-negative finite number; got {margin!r}")
+    # A nan margin (a nan estimate's remaining score) propagates to a nan interval.
+    if margin < 0:
+        raise ValueError(f"margin must be non-negative; got {margin!r}")
     normal = _normal_reference(df)
     if not np.isfinite(std_error) or std_error <= 0:
         return float("nan"), float("nan")

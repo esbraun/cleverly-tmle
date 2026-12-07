@@ -1763,11 +1763,11 @@ class TestTheHelpersRefuseMalformedInputsByName:
                 simultaneous_bands(pair, random_state=0, kind=kind)
 
     def test_a_negative_margin_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="margin must be a non-negative"):
+        with pytest.raises(ValueError, match="margin must be non-negative"):
             wald_ci(1.0, 0.5, margin=-1.0)
         from cleverly.inference import wald_statistic
 
-        with pytest.raises(ValueError, match="margin must be a non-negative"):
+        with pytest.raises(ValueError, match="margin must be non-negative"):
             wald_statistic(1.0, 0.0, 0.5, margin=-1.0)
         assert wald_ci(1.0, 0.5, margin=0.25)[1] == pytest.approx(1.0 + 0.5 * 1.959964 + 0.25)
 
