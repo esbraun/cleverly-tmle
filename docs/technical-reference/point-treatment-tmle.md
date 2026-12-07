@@ -733,7 +733,11 @@ and `atc` of a discrete treatment, and the modified treatment policies of a cont
 simultaneous bands rebuilt from the reported curves. A declared treatment mechanism is admitted
 under `mechanism_law="target"`, and a two-phase design admits user `weights=`, whose pass weights
 are $w/\pi$. The support key records `weighting="two_phase"` or `"case_control"`, and a two-phase
-key records whether $\pi$ was declared or fitted. It records no learner.
+key records whether $\pi$ was declared or fitted and whether its user weights vary over the
+phase-two rows. No two-phase cell passed `weights=`, so a fit with non-constant user weights
+matches no row and reads experimental; constant weights rescale to the unweighted fit. Such a
+fit is not the fit of rows duplicated by their weights: the sampling model, the phase-one
+regression and the tilt are fitted unweighted. It records no learner.
 
 **Support.** The support rows
 `T-two-phase-tmle` cover an in-sample fit of a binary outcome for the arm means and their
