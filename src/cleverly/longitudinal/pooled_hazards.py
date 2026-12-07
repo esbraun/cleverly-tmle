@@ -228,9 +228,14 @@ class StackedRows:
         """
         n, width = self.design.shape
         if index is None:
-            return np.vstack(
-                [np.column_stack([self.design, np.full(n, time)]) for time in self.times]
-            )
+            # One array filled block by block, in the order ``np.vstack`` of the node blocks
+            # gives (F when the node design is F-ordered), so the whole stack is held once.
+            order = "F" if self.design.flags.f_contiguous and not self.design.flags.c_contiguous else "C"
+            whole = np.empty(self.shape, dtype=float, order=order)
+            for position, time in enumerate(self.times):
+                whole[position * n : (position + 1) * n, :width] = self.design
+                whole[position * n : (position + 1) * n, width] = time
+            return whole
         index = np.asarray(index)
         out = np.empty((index.size, width + 1), dtype=float)
         # In blocks, so that gathering the node design's rows holds one block's copy at a time.

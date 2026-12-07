@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.datasets import make_longitudinal, make_point_survival
@@ -141,24 +142,22 @@ def _materialised(stack: StackedRows) -> np.ndarray:
     return np.vstack([np.column_stack([stack.design, np.full(n, t)]) for t in stack.times])
 
 
+@pytest.mark.parametrize("shape", [(37, 4), (37, 1), (1, 4)])
 @pytest.mark.parametrize("order", ["C", "F"])
-def test_the_stacked_rows_are_the_materialised_stack(order: str) -> None:
+def test_the_stacked_rows_are_the_materialised_stack(order: str, shape: tuple[int, int]) -> None:
     rng = np.random.default_rng(0)
-    design = np.asarray(rng.normal(size=(37, 4)), order=order)
+    design = np.asarray(rng.normal(size=shape), order=order)
     stack = StackedRows(design, np.array([1.0, 2.5, 4.0]))
     full = _materialised(stack)
     assert stack.shape == full.shape
     whole = stack.rows()
     assert np.array_equal(whole, full)
-    assert (whole.flags.c_contiguous, whole.flags.f_contiguous) == (
-        full.flags.c_contiguous,
-        full.flags.f_contiguous,
-    )
+    assert whole.strides == full.strides
     for index in (
         rng.permutation(full.shape[0])[:50],
-        np.sort(rng.choice(full.shape[0], 70, replace=False)),
+        np.sort(rng.choice(full.shape[0], min(70, full.shape[0]), replace=False)),
         np.arange(0),
-        np.array([full.shape[0] - 1, 0, 36, 37]),
+        np.array([full.shape[0] - 1, 0, full.shape[0] // 2]),
     ):
         rows = stack.rows(index)
         assert np.array_equal(rows, full[index])
@@ -348,7 +347,18 @@ def test_the_hazard_walk_is_the_old_walk(
     folds: int,
 ) -> None:
     settings = {"survival_model": "hazard", "targeting": "one_step", "n_folds": folds}
-    shipped = _fit(frames[causes], causes, **settings)
+    in_place = hazard_module.direction
+
+    def read_only(state: HazardState, *args: Any) -> np.ndarray:
+        # The in-place direction writes only to buffers it made: with every state array
+        # read-only, a write to one raises here.
+        for name in ("logits", "hazards", "survival", "incidence"):
+            getattr(state, name).flags.writeable = False
+        return in_place(state, *args)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hazard_module, "direction", read_only)
+        shipped = _fit(frames[causes], causes, **settings)
     monkeypatch.setattr(HazardState, "__post_init__", _old_post_init)
     monkeypatch.setattr(hazard_module, "direction", _old_direction)
     old = _fit(frames[causes], causes, **settings)
@@ -372,44 +382,159 @@ def _traced_peak(run: Callable[[], Any]) -> int:
         tracemalloc.stop()
 
 
+class _Mean(BaseEstimator):
+    """A learner that predicts its training mean, so the traced peak is the library's arrays."""
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _Mean:
+        self.mean_ = float(np.average(np.asarray(y, dtype=float), weights=sample_weight))
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        return np.full(len(X), self.mean_)
+
+
+class _MeanClassifier(ClassifierMixin, _Mean):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _MeanClassifier:
+        super().fit(X, y, sample_weight)
+        self.mean_ = min(max(self.mean_, 0.05), 0.95)
+        self.classes_ = np.array([0.0, 1.0])
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.column_stack([np.full(len(X), 1.0 - self.mean_), np.full(len(X), self.mean_)])
+
+
+class _MeanRegressor(RegressorMixin, _Mean):
+    pass
+
+
+WIDE_NODES = 8
+
+
 @pytest.fixture(scope="module")
 def wide() -> pd.DataFrame:
     """A survival panel wide enough that its stack outweighs the fit's other arrays."""
-    data, _ = make_point_survival(n=3000, seed=4, layout="wide", n_times=NODES)
+    data, _ = make_point_survival(n=3000, seed=4, layout="wide", n_times=WIDE_NODES)
     noise = np.random.default_rng(4).normal(size=(len(data), 40))
     extra = pd.DataFrame(noise, columns=[f"X{k}" for k in range(40)], index=data.index)
     return pd.concat([extra, data], axis=1)
 
 
-def _pooled_excess(frame: pd.DataFrame, model: str) -> float:
+def _fit_wide(frame: pd.DataFrame, model: str, folds: int, **settings: Any) -> LongitudinalResult:
+    learners: dict[str, Any] = {
+        "outcome_learner": _MeanClassifier(),
+        "treatment_learner": _MeanClassifier(),
+        "censoring_learner": _MeanClassifier(),
+    }
+    if model != "hazard":
+        learners["pseudo_learner"] = _MeanRegressor()
+    columns = {
+        "outcome": [f"Y{t}" for t in range(1, WIDE_NODES + 1)],
+        "treatment": "A",
+        "baseline": [column for column in frame.columns if column.startswith(("X", "W"))],
+        "censoring": [f"C{t}" for t in range(1, WIDE_NODES + 1)],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return LTMLE(
+            REGIMENS,
+            reference="never",
+            random_state=0,
+            survival_model=model,
+            n_folds=folds,
+            simultaneous=False,
+            **learners,
+            **settings,
+        ).fit(frame, **columns)
+
+
+#: The pooled excess bound in stacks, by outer folds: measured, and with the path before X137
+#: (the mutation control), in the comments of the tests below.
+POOLED_BOUND = {1: 1.2, 3: 1.2}
+
+
+def _pooled_excess(frame: pd.DataFrame, model: str, folds: int) -> float:
     """The pooled fit's traced peak beyond the node-wise fit's, in stacks."""
-    settings = {"survival_model": model, "n_folds": 3}
-    baseline = [column for column in frame.columns if column.startswith("X")]
-    node = _traced_peak(lambda: _fit(frame, 1, baseline=baseline, **settings))
-    pooled = _traced_peak(
-        lambda: _fit(frame, 1, baseline=baseline, hazard_pooling="pooled", **settings)
-    )
-    data = _fit(frame, 1, baseline=baseline).data
-    stack = 8 * data.n * NODES * (data.history_design(1, include_current=True).shape[1] + 1)
-    return (pooled - node) / stack
+    node = _traced_peak(lambda: _fit_wide(frame, model, folds))
+    pooled = _traced_peak(lambda: _fit_wide(frame, model, folds, hazard_pooling="pooled"))
+    data = _fit_wide(frame, model, folds).data
+    width = data.history_design(1, include_current=True).shape[1] + 1
+    return (pooled - node) / (8 * data.n * WIDE_NODES * width)
 
 
+@pytest.mark.parametrize("folds", [1, 3])
 @pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
 def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
-    wide: pd.DataFrame, model: str
+    wide: pd.DataFrame, model: str, folds: int
 ) -> None:
-    # One gathered training block is at most one stack, and the GLM copies its training rows
-    # as it fits (measured 1.6 stacks on iterated mean and 1.95 on hazard; the path before X137
-    # measured 4.35 and 5.98).
-    assert _pooled_excess(wide, model) < 2.5
+    # Cross-fitted, one gathered fold block of training rows; one fold, one whole stack,
+    # predicted one plan at a time.  Measured with this learner: 0.11 and 0.49 stacks on one
+    # fold (iterated mean, hazard), 0.0 and 0.22 cross-fitted.
+    assert _pooled_excess(wide, model, folds) < POOLED_BOUND[folds]
 
 
 @pytest.mark.usefixtures("materialised_stacks")
+@pytest.mark.parametrize("folds", [1, 3])
 @pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
-def test_the_memory_test_sees_whole_stacks(wide: pd.DataFrame, model: str) -> None:
+def test_the_memory_test_sees_whole_stacks(wide: pd.DataFrame, model: str, folds: int) -> None:
     # The mutation control: the path before X137 held R + 1 = 3 whole stacks (the plans and
-    # the observed arms) and the training copy beside them, which the bound above refuses.
-    assert _pooled_excess(wide, model) >= 2.5
+    # the observed arms) beside the training copy, which the bound above refuses.  Measured
+    # 2.43 and 4.33 stacks on one fold, 2.11 and 4.25 cross-fitted.
+    assert _pooled_excess(wide, model, folds) >= POOLED_BOUND[folds]
+
+
+def test_the_history_is_built_once() -> None:
+    rng = np.random.default_rng(3)
+    baseline = np.asfortranarray(rng.normal(size=(4000, 50)))
+    size = baseline.nbytes
+    shipped = _traced_peak(lambda: LongitudinalData._covariate_history(_Blocks(baseline), 1))
+    copied = _traced_peak(lambda: _two_copies(_Blocks(baseline), 1))
+    # Measured 1.63 sizes (the history and nan_to_num's masks) against 2.63 for the shipped
+    # hstack and its nan_to_num copy, the mutation control.
+    assert shipped < 2.1 * size
+    assert copied >= 2.1 * size
+
+
+class _Blocks:
+    """The two fields the history reads, for a panel of any size."""
+
+    def __init__(self, baseline: np.ndarray) -> None:
+        self.baseline = baseline
+        self.time_varying = [np.zeros((baseline.shape[0], 0))]
+
+
+def test_a_hazard_state_reads_its_logits_only() -> None:
+    rng = np.random.default_rng(6)
+    logits = rng.normal(size=(50, 4, 2, 2)) - 2.0
+    full = np.zeros((4, 2), dtype=bool)
+    full[3, 1] = True
+    for held in (None, full):
+        frozen = logits.copy()
+        frozen.flags.writeable = False
+        state = HazardState(frozen, held)
+        reference = HazardState.__new__(HazardState)
+        object.__setattr__(reference, "logits", logits.copy())
+        object.__setattr__(reference, "full", held)
+        object.__setattr__(reference, "node_bounds", None)
+        _old_post_init(reference)
+        for name in ("hazards", "survival", "incidence"):
+            got, want = getattr(state, name), getattr(reference, name)
+            assert np.array_equal(got, want) and got.strides == want.strides, name
+
+
+def test_a_hazard_state_holds_one_temporary() -> None:
+    rng = np.random.default_rng(5)
+    logits = rng.normal(size=(20_000, 10, 2, 1)) - 2.0
+    cell = logits.nbytes
+    shipped = _traced_peak(lambda: HazardState(logits))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(HazardState, "__post_init__", _old_post_init)
+        old = _traced_peak(lambda: HazardState(logits))
+    # The state keeps hazards, survival and incidence (three cell-sized arrays with one cause);
+    # building them holds one more (measured 4.0 cells).  The construction before X137 held
+    # 9.0, the mutation control.
+    assert shipped <= 4.5 * cell, shipped / cell
+    assert old >= 4.5 * cell, old / cell
 
 
 # Keep the sequential module imported: the witnesses above patch the hazard module only, and

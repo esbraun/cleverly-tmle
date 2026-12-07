@@ -1049,8 +1049,8 @@ class HazardState:
         eta = np.asarray(self.logits, dtype=float)
         # The arrays are reused in place where the shipped expressions made a new one, so a
         # state holds its four arrays and at most one temporary of their size.
-        hazards = np.exp(eta)
-        events = hazards.sum(axis=-1)
+        expo = np.exp(eta)
+        events = expo.sum(axis=-1)
         if self.full is None:
             denominator = np.add(events, 1.0, out=events)
             none = 1.0 / denominator
@@ -1058,8 +1058,13 @@ class HazardState:
             held = _per_unit(np.asarray(self.full, dtype=bool), 3)
             denominator = np.where(held, events, 1.0 + events)
             none = np.where(held, 0.0, 1.0 / denominator)
-        np.divide(hazards, denominator[..., None], out=hazards)
-        del denominator, events
+        if eta.flags.c_contiguous:
+            # Every operand is C-ordered, so the quotient written over ``expo`` has the layout
+            # of the new array the shipped expression made.
+            hazards = np.divide(expo, denominator[..., None], out=expo)
+        else:
+            hazards = expo / denominator[..., None]
+        del expo, denominator, events
         bounds = self.node_bounds
         if bounds is not None and bounds.active:
             bounded = bounds.hazards(eta)
