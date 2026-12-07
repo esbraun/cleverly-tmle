@@ -1323,6 +1323,17 @@ def test_the_reports_name_the_compared_arms() -> None:
         )
     assert "(none compared with coupon)" in fit.summary().facts["Question"]
     assert "(none compared with coupon)" in fit.effect_curve().summary().facts["Question"]
+    # A one-coefficient projection reports its coefficient's meaning, and names the arms too.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        constant = study.identify(
+            ConditionalContrast(Modifiers(["W"], domains={"W": (-1.0, 1.0)}), model=Constant())
+        ).estimate(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        )
+    assert "(none compared with coupon)" in constant.summary().facts["Question"]
 
 
 def test_a_singular_heterogeneity_covariance_is_refused_by_name() -> None:

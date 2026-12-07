@@ -277,7 +277,9 @@ def _question(result: TMLEResult, facts: SummaryFacts) -> str:
         phrase = vocabulary.QUESTION_PHRASES.get(target or "")
         if phrase is not None and getattr(key, "axis", "arm") == "arm":
             return _fill(phrase, result, key, target)
-        return _meaning(result, name)
+        meaning = _meaning(result, name)
+        pair = contrasted_arms(result.nuisance, data)
+        return meaning if pair is None else f"{meaning} ({pair[0]} compared with {pair[1]})"
     pair = contrasted_arms(result.nuisance, data)
     if pair is not None:
         return vocabulary.SEVERAL_ROWS_PAIR_QUESTION.format(
