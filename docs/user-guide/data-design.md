@@ -10,7 +10,10 @@ treatment decided once; the designs at the end of the page have their own guides
 `CausalStudy` accepts pandas, polars, Arrow-backed pandas, and `pyarrow.Table` inputs through
 narwhals. Table-returning output comes back in the backend the study was built from, so
 `result.to_frame()` on a `pyarrow.Table` study returns a `pyarrow.Table`. Column-role and dtype
-validation happens before nuisance fitting.
+validation happens before nuisance fitting. A role read as a number, such as the outcome,
+`weights=`, `delta=` or `sampling_probability=`, needs a numeric or boolean column. A column stored
+as text or as categories is refused with its name, even when every value would parse as a number,
+so convert it first, for example with `pandas.to_numeric` after removing thousands separators.
 
 The input must have one row per independent observational unit unless `cluster=` declares the unit
 at which inference is independent. A cross-fitted fit needs each treatment arm in at least two of

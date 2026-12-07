@@ -548,6 +548,12 @@ class TestData:
         result = _glm_fit()
         assert np.isfinite(result["ate"].psi)
 
+    def test_a_sampling_probability_stored_as_text_is_refused(self) -> None:
+        """X151-F7: every value parses, so without the check it would fit as numbers."""
+        frame = _refusal_frame().assign(half=lambda f: f["half"].astype(str))
+        with pytest.raises(DataError, match="column 'half' is read as numbers"):
+            _refusing().fit(frame, **_design(sampling_probability="half"))
+
     def test_a_missing_phase_one_value_is_refused(self) -> None:
         frame = law.cohort(400, 1)
         frame.loc[0, "W1"] = np.nan
