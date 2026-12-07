@@ -645,8 +645,8 @@ class TestRefutations:
         weight = np.where(outcome == 1.0, 0.1 / (3 / 7), 0.9 / (4 / 7))
         whole = [np.arange(7)]
         assert _placebo_law_gap(covariate, outcome, treatment, weight, whole) < 1e-12
-        # Mutation control: the within-outcome permutation the placebo used to draw keeps
-        # P(A' | Y) = P(A | Y), the crude association.
+        # Mutation control: the within-outcome permutation keeps P(A' | Y) = P(A | Y), the
+        # crude association.
         strata = [np.flatnonzero(outcome == 1.0), np.flatnonzero(outcome == 0.0)]
         assert _placebo_law_gap(covariate, outcome, treatment, weight, strata) > 1e-3
 
@@ -668,9 +668,8 @@ class TestRefutations:
     def test_placebo_draw_law_ignores_the_design_groups(self, matched: bool) -> None:
         """Over repeated draws of the shipped placebo, ``P(A'_i = 1)`` does not follow the mean
         treatment of row ``i``'s outcome stratum (design I) or matched set (design II). The
-        within-group permutation the placebo used to draw, the mutation control, follows it with
-        slope 1."""
-        from cleverly.validation.refute import _permuted_treatment
+        within-group permutation, the mutation control, follows it with slope 1."""
+        from cleverly.validation.refute import _permuted_treatment, _placebo_data
 
         if matched:
             sample = law.matched_sample(60, 2, 5)
@@ -701,6 +700,11 @@ class TestRefutations:
 
         assert abs(slope(lambda rng: _permuted_treatment(data, rng))) < 0.2
         assert slope(within_groups) == pytest.approx(1.0, abs=0.2)
+        # The null rests on the design weights not reading the treatment: the placebo data
+        # carry the fit's weights unchanged.
+        placebo = _placebo_data(data, np.random.default_rng(1), None)
+        np.testing.assert_array_equal(np.asarray(placebo.weights), np.asarray(data.weights))
+        assert not np.array_equal(np.asarray(placebo.treatment), treatment)
 
     def test_subset_keeps_the_case_share(self) -> None:
         from cleverly.validation.refute import _subset_draw

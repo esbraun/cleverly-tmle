@@ -280,6 +280,11 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
     if id(value) in seen:
         return {"cycle": type(value).__qualname__}
     seen = seen | {id(value)}
+    # A fitted result or estimate keys by the content its ``_cache_token`` names, as the
+    # assessment cache does. A result is also a mapping of its estimates, so this comes
+    # before the mapping branch, which would key it by its estimates alone.
+    if callable(getattr(value, "_cache_token", None)):
+        return _normalize(value)
     if isinstance(value, Mapping):
         return {
             str(key): config_key(item, path=f"{path}[{key!r}]", seen=seen)

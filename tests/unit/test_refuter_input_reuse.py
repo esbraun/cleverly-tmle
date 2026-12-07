@@ -310,12 +310,12 @@ def test_g5g_a_fit_that_built_no_band_refits_as_it_is() -> None:
     from tests.unit.test_planned_refits import _point
 
     result = _point()
-    assert result.estimator.simultaneous and result.simultaneous is None
+    assert result.estimator.simultaneous is not False and result.simultaneous is None
     assert refute_module._bandless(result) is result.estimator
     banded = _banded()
     copied = refute_module._bandless(banded)
     assert copied is not banded.estimator and copied.simultaneous is False
-    assert banded.estimator.simultaneous is True
+    assert banded.estimator.simultaneous is None
 
 
 # ----------------------------------------------------------------- G5e point plasmode, clustered

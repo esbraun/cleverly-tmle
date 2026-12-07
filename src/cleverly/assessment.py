@@ -6313,14 +6313,53 @@ def _support_warning(report: Any) -> str | None:
             ),
         )
         breached = [draw for draw, share in enumerate(shares, start=1) if share > 0.05]
-        if not breached:
-            return None
-        where = (
-            ""
-            if report.n_repeats == 1
-            else " in " + ", ".join(format_draw(draw, report.n_repeats) for draw in breached)
+        # The units at risk, not only the followers: a follower took an arm it was likely
+        # to take, so a plan the data cannot support shows here and not in the truncation.
+        at_risk = report.draw_max_share_at_risk_below_bound or (
+            max(
+                (
+                    row.share_at_risk_below_bound
+                    for row in report.rows
+                    if row.share_at_risk_below_bound is not None
+                ),
+                default=float("nan"),
+            ),
         )
-        return f"cumulative mechanism truncation exceeds 5% at one or more nodes{where}"
+        uncovered = [
+            draw
+            for draw, share in enumerate(at_risk, start=1)
+            if np.isfinite(share) and share > 0.05
+        ]
+        if not breached and not uncovered:
+            return None
+
+        def where(draws: list[int]) -> str:
+            if report.n_repeats == 1:
+                return ""
+            return " in " + ", ".join(format_draw(draw, report.n_repeats) for draw in draws)
+
+        reasons = []
+        if uncovered:
+            graded = [
+                (float(row.share_at_risk_below_bound), row)
+                for row in report.rows
+                if row.share_at_risk_below_bound is not None
+            ]
+            top = max(graded, key=lambda pair: pair[0], default=None)
+            named = (
+                ""
+                if top is None or not top[0] > 0.05
+                else f" (most: plan {top[1].regimen!r} at t={top[1].time}, {top[0]:.0%})"
+            )
+            reasons.append(
+                "more than 5% of the units at risk at one or more nodes have almost no chance "
+                f"of following the plan there{where(uncovered)}{named}"
+            )
+        if breached:
+            reasons.append(
+                f"cumulative mechanism truncation exceeds 5% at one or more nodes{where(breached)}"
+            )
+        return "; ".join(reasons)
     if isinstance(report, Mapping):
         # A shift or IPSI fit reports one support record per declared intervention rather
         # than a single object, so none of the attribute probes above sees it.  These

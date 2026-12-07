@@ -44,6 +44,7 @@ import numpy as np
 
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._typing import FloatArray, IntArray
+from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
 from ..learners._fitting import seed_unset
@@ -746,6 +747,7 @@ class ContinuousLongitudinalTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @records_fit
     def fit(
         self,
         data: Any,
@@ -867,6 +869,7 @@ class ContinuousLongitudinalTMLE:
 
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
+    @records_fit
     def fit_data(self, data: ContinuousLongitudinalData) -> Any:
         """Fit a :class:`ContinuousLongitudinalData` container.
 

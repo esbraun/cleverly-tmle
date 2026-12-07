@@ -117,6 +117,12 @@ def _is_continuous(data: Any) -> bool:
     return isinstance(data, ContinuousSurvivalData)
 
 
+def _sources(data: Any, names: Any) -> tuple[str, ...]:
+    """``names``, with a text or category covariate's indicators read as the column itself."""
+    reader = getattr(data, "source_names", None)
+    return tuple(names) if reader is None else reader(names)
+
+
 def _continuous_header(design: Any, data: Any) -> tuple[list[tuple[str, str]], int]:
     left: list[tuple[str, str]] = [
         (vocabulary.DESIGN, vocabulary.CONTINUOUS_DESIGN),
@@ -265,7 +271,7 @@ def _longitudinal_header(design: Any, data: Any) -> tuple[list[tuple[str, str]],
         (vocabulary.OUTCOME, outcome),
         (vocabulary.TREATMENT, listed(treatment)),
     ]
-    baseline = tuple(data.baseline_names)
+    baseline = _sources(data, data.baseline_names)
     if baseline:
         left.append((vocabulary.BASELINE, listed(baseline)))
     censoring = (
@@ -350,10 +356,10 @@ def study_roles(study: CausalStudy) -> list[tuple[str, tuple[str, ...]]]:
         roles: list[tuple[str, tuple[str, ...]]] = [
             ("outcome", tuple(getattr(data, "event_names", ()) or ()) or (data.outcome_name,)),
             ("treatment", tuple(data.treatment_names)),
-            ("baseline", tuple(data.baseline_names)),
+            ("baseline", _sources(data, data.baseline_names)),
         ]
         for node, names in zip(data.treatment_names, data.time_varying_names, strict=False):
-            roles.append((f"measured before {node}", tuple(names)))
+            roles.append((f"measured before {node}", _sources(data, names)))
         roles.append(("censoring", tuple(getattr(data, "censoring_names", ()) or ())))
         roles.append(("clusters", _named(getattr(data, "cluster_name", None))))
         roles.append(("weights", _named(getattr(data, "weights_name", None))))
@@ -690,7 +696,9 @@ def methods_table(records: Sequence[MethodAvailability], *, fits: bool = True) -
         if fits:
             fits_text = "no" if not record.available else "yes"
             if record.available and record.only is not None:
-                fits_text = f"only with {record.only}"
+                # The setting can run to fifty characters, which would push the table past
+                # the summary width; the note under the table names it.
+                fits_text = vocabulary.METHOD_FITS_WITH_SETTING
             cells.append(Cell(record.available, fits_text))
         cells.append(Cell(plain, plain))
         rows.append(tuple(cells))
@@ -770,7 +778,7 @@ def _question_header(effect: IdentifiedEffect) -> tuple[list[tuple[str, str]], i
     if data is not None and not _is_longitudinal(data):
         adjustment = covariate_sources(data)
     elif data is not None:
-        adjustment = tuple(data.baseline_names)
+        adjustment = _sources(data, data.baseline_names)
     if functional.longitudinal:
         if adjustment:
             left.append((vocabulary.BASELINE, listed(adjustment)))
@@ -890,6 +898,9 @@ def question_summary(effect: IdentifiedEffect, detail: Detail) -> Summary:
                 ),
             )
         )
+    # The short table lists names only, so a method whose default settings refuse this
+    # question says here which setting it needs (X150-F7).
+    notes.extend(_setting_notes(fitting))
     tables.append(methods_table(fitting or records, fits=not fitting))
     return Summary.build(
         title=vocabulary.QUESTION_TITLE.format(name=effect.estimand.name),
@@ -917,6 +928,24 @@ def question_repr(effect: IdentifiedEffect) -> str:
     )
 
 
+def _setting_notes(records: Sequence[MethodAvailability]) -> list[Note]:
+    """One note per setting that methods fitting this question need, naming the methods."""
+    needs: dict[str, list[str]] = {}
+    for record in records:
+        if record.available and record.only is not None:
+            needs.setdefault(record.only, []).append(record.name)
+    if not needs:
+        return []
+    # One note, a sentence per setting: a summary's note codes are unique.
+    text = " ".join(
+        vocabulary.NOTE_TEXTS["methods_need"].format(
+            methods=listed(names), fit="fits" if len(names) == 1 else "fit", setting=setting
+        )
+        for setting, names in needs.items()
+    )
+    return [note("methods_need", text)]
+
+
 def methods_summary(
     records: Sequence[MethodAvailability], question: str | None, detail: Detail
 ) -> Summary:
@@ -942,7 +971,7 @@ def methods_summary(
         header.append((vocabulary.QUESTION, question))
     split = len(header)
     header.append((vocabulary.METHODS_FIT, methods_fact(records)))
-    notes = []
+    notes = _setting_notes(records)
     if not any(record.available for record in records):
         notes.append(note("no_method", vocabulary.NOTE_TEXTS["no_method"]))
     return Summary.build(

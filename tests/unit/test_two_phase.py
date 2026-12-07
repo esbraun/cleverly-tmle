@@ -1182,8 +1182,8 @@ class TestRefits:
         _assert_refusal(caught.value, two_phase.PLACEBO_REFUSAL)
 
     def test_placebo_permutes_among_phase_two_rows(self) -> None:
-        """X172-F2: the case-control placebo now permutes the whole column; the two-phase
-        placebo still permutes only the recorded codes and keeps every phase-one fill."""
+        """The two-phase placebo permutes only the recorded codes and keeps every phase-one
+        fill (the case-control placebo permutes the whole column)."""
         from cleverly.validation.refute import _permuted_treatment
 
         data = _glm_fit().data

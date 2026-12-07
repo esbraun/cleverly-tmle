@@ -573,7 +573,7 @@ def _default_fit(frame: Any = None, **overrides: Any) -> Any:
         random_state=0,
         **{**support.FOLD_EVALUATED, **overrides},
     )
-    assert estimator.simultaneous
+    assert estimator.simultaneous is None
     frame = support.law_frame() if frame is None else frame
     return estimator.fit(frame, **FIT).single()
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
+from numbers import Real
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
@@ -61,6 +62,7 @@ from .riesz.representers import (
     ProvidedRepresenter,
     Representer,
 )
+from .utils.bounds import resolve_g_bounds
 from .utils.memory import check_max_memory_bytes
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -344,9 +346,10 @@ class MethodAvailability:
         condition and the alternative. :attr:`reason` is its text, and a selection of the
         method raises the same record.
     only : str or None, default=None
-        When ``available`` is true but the method's default configuration refuses, the one
-        configuration that fits, such as ``"strategy='derivative'"``. ``None`` when the
-        default fits.
+        When ``available`` is true but the method's default configuration refuses, the
+        setting it needs, such as ``"strategy='derivative'"``, or
+        ``"q_bounds=(lower, upper) or cross_fit=False"`` for a cross-fitted fit of an outcome
+        that is not binary. ``None`` when the default fits.
     """
 
     name: str
@@ -659,7 +662,10 @@ class CrossFitting:
     n_folds : int, default=10
         Number of outer folds.
     learner_folds : int, default=5
-        Inner folds used by ensemble learners.
+        Folds of the model selection inside each training set: the default Super Learner's
+        scoring of its candidates, and the penalty or library selection of the adaptive,
+        collaborative and survival fits. An explicit :class:`~cleverly.learners.SuperLearner`
+        keeps its own ``n_folds``. At least 2.
     repeats : int, default=1
         Independent outer-fold assignments to combine by their median, on a point-treatment
         or a longitudinal design. A learned-rule value combines them by their mean. A value
@@ -731,6 +737,66 @@ class CrossFitting:
         )
         if refusal is not None:
             raise MethodConfigurationError.from_refusal(refusal)
+        folds = self.learner_folds
+        if isinstance(folds, bool) or not isinstance(folds, (int, np.integer)) or folds < 2:
+            raise MethodConfigurationError(
+                "CrossFitting(learner_folds=...) sets the folds a learner's own cross-validation "
+                f"splits each training set into, which needs at least 2; got {folds!r}.",
+                alternative="Pass an integer of at least 2; the default is 5.",
+            )
+
+
+#: The sample size a construction-time ``g_bounds`` check resolves ``"auto"`` at: any size
+#: of at least three, since only the form of the value is checked there.
+_CHECK_N = 100.0
+
+
+def _check_targeting_bounds(targeting: Targeting) -> None:
+    """Refuse a malformed ``g_bounds``, ``q_bounds`` or ``submodel_alpha`` at construction.
+
+    The checks are the ones every engine shares, so a value that fails here would fail in
+    the fit, some only after the learners (X150-F1). The ranges an engine narrows further
+    (a point propensity bound below one half) stay with that engine.
+    """
+    alpha = targeting.submodel_alpha
+    if isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0):
+        raise MethodConfigurationError(
+            f"submodel_alpha must lie in (0.5, 1); got {alpha!r}. It bounds predicted "
+            "probabilities into [1 - submodel_alpha, submodel_alpha].",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    spec = targeting.g_bounds
+    if isinstance(spec, Real) and not isinstance(spec, bool):
+        if not 0.0 < spec < 1.0:
+            resolve_g_bounds(spec, _CHECK_N)
+    else:
+        pair = None if isinstance(spec, str) else _finite_pair(spec)
+        # A pair with upper bound one is a cumulative longitudinal bound, which the point
+        # rule refuses and the longitudinal engines read; every other form must pass the
+        # point rule, whose message names the form the value fails.
+        if pair is None or not 0.0 < pair[0] < pair[1] == 1.0:
+            resolve_g_bounds(spec, _CHECK_N)
+    if targeting.q_bounds is not None:
+        pair = _finite_pair(targeting.q_bounds)
+        if pair is None or not pair[0] < pair[1]:
+            raise MethodConfigurationError(
+                "q_bounds must be None or a pair (lower, upper) of finite numbers with "
+                f"lower < upper; got {targeting.q_bounds!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+
+
+def _finite_pair(spec: object) -> tuple[float, float] | None:
+    """``spec`` as two finite floats, or ``None`` when it is not such a pair."""
+    if isinstance(spec, str):
+        return None
+    try:
+        values = [float(value) for value in spec]  # type: ignore[attr-defined]
+    except (TypeError, ValueError):
+        return None
+    if len(values) != 2 or not bool(np.all(np.isfinite(values))):
+        return None
+    return values[0], values[1]
 
 
 @dataclass(frozen=True)
@@ -900,6 +966,7 @@ class Targeting:
         check_stopping_rule(self.stopping, self.fluctuation)
         check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.algorithm)
         check_ratio_trim(self.ratio_trim)
+        _check_targeting_bounds(self)
 
 
 @dataclass(frozen=True)
@@ -920,7 +987,11 @@ class Inference:
         :class:`DRTMLEMethod` on an event outcome over time (the
         :class:`~cleverly.longitudinal.SurvivalCTMLE` and
         :class:`~cleverly.longitudinal.SurvivalDRTMLE` routes), and a band wherever the
-        engine can build one elsewhere.
+        engine can build one elsewhere.  A repeated point or Riesz fit (``repeats`` above
+        1) builds one only for an effect-modification projection or a learned rule's
+        stratified value; ``True`` refuses the other repeated fits that report several
+        estimates, before any learner where the targets show the count, even when the band
+        would have been skipped for another reason (a Student t reference, say).
     n_multiplier : int, default=10_000
         Multiplier draws for simultaneous bands, on every engine.
     multiplier_kind : {"rademacher", "mammen", "normal"}, default="mammen"
@@ -1007,6 +1078,13 @@ class Inference:
     replicate_variance: ReplicateRoute = "linearized"
 
     def __post_init__(self) -> None:
+        if isinstance(self.alpha, bool) or not (
+            isinstance(self.alpha, Real) and 0.0 < self.alpha < 1.0
+        ):
+            raise MethodConfigurationError(
+                f"alpha (the interval significance level) must lie in (0, 1); got {self.alpha!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
         if self.bootstrap_interval not in ("percentile", "bca"):
             raise MethodConfigurationError(
                 "bootstrap_interval must be 'percentile' or 'bca'; got "
@@ -1902,6 +1980,11 @@ class TMLEMethod:
                 "replicate_variance": inference.replicate_variance,
             }
         )
+        if inference.simultaneous is None and cross.repeats > 1:
+            # A repeated point fit defines a band only for a projection, which the engine
+            # alone can tell, so an unset value reaches it as "a band where one is defined"
+            # rather than as a request it would refuse (X150-F3).
+            common["simultaneous"] = None
         return common
 
 
@@ -2117,8 +2200,13 @@ default="greedy"
         Candidate-selection loss.
     penalty : bool, default=True
         Whether to apply the collaborative complexity penalty.
-    selection_estimand : str, default="ate"
-        Estimand used by the selector.
+    selection_estimand : str or None, default=None
+        Estimand used by the selector.  ``None`` selects for the estimand the fit reports:
+        the identified point mean estimand (``"ate"``, ``"rr"``, ``"or"``, ``"ey"``,
+        ``"ey1"`` or ``"ey0"``) when a study fits the method, ``"ate"`` when the method is
+        translated alone for the point-treatment engine, and the per-arm selection of
+        :class:`~cleverly.longitudinal.SurvivalCTMLE` on the time-to-event route.  An
+        explicit value has to be one of the estimands the fit reports.
     oat_design : {"per_arm", "shared"} or None, default=None
         The treatment design of ``strategy="oat"``. ``None`` resolves to ``"per_arm"``.
         ``"shared"`` fits the one categorical mechanism of ``ctmle3`` and reports no
@@ -2213,7 +2301,7 @@ default="greedy"
     selection_inner_folds: int = 2
     loss: str = "auto"
     penalty: bool = True
-    selection_estimand: str = "ate"
+    selection_estimand: str | None = None
     oat_design: str | None = None
     lambdas: tuple[float, ...] | None = None
     treatment_candidates: tuple[Any, ...] | None = None
@@ -2252,13 +2340,14 @@ default="greedy"
         -----
         The time-to-event engine fits hazards and reports no band, so the unset
         ``survival_model=None`` and ``simultaneous=None`` resolve to ``"hazard"`` and
-        ``False`` there, and the default ``selection_estimand="ate"`` resolves to the
-        engine's per-arm selection. An explicit value passes through, including
+        ``False`` there, and the unset ``selection_estimand=None`` is the engine's per-arm
+        selection.  On the point-treatment engine it resolves to ``"ate"``, the engine's own
+        default; a study resolves it to the identified estimand instead.  An explicit value
+        passes through, including
         ``survival_model="iterated_mean"`` and ``simultaneous=True``, and the engine refuses
         what it cannot fit.
         """
         if longitudinal:
-            defaults = CollaborativeTMLEMethod()
             kwargs = TMLEMethod.estimator_kwargs(self, longitudinal=True)
             _refuse_unguarded_memory(self, "SurvivalCTMLE")
             del kwargs["max_memory_bytes"]
@@ -2276,11 +2365,7 @@ default="greedy"
                 "selection_inner_folds": self.selection_inner_folds,
                 "loss": self.loss,
                 "penalty": self.penalty,
-                "selection_estimand": (
-                    None
-                    if self.selection_estimand == defaults.selection_estimand
-                    else self.selection_estimand
-                ),
+                "selection_estimand": self.selection_estimand,
                 "oat_design": self.oat_design,
                 "lambdas": self.lambdas,
                 "treatment_candidates": self.treatment_candidates,
@@ -2297,7 +2382,9 @@ default="greedy"
             "selection_inner_folds": self.selection_inner_folds,
             "loss": self.loss,
             "penalty": self.penalty,
-            "selection_estimand": self.selection_estimand,
+            "selection_estimand": (
+                "ate" if self.selection_estimand is None else self.selection_estimand
+            ),
             "oat_design": self.oat_design,
             "lambdas": self.lambdas,
             "treatment_candidates": self.treatment_candidates,
@@ -4086,6 +4173,10 @@ class RieszTMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
         }
+        if inference.simultaneous is None and cross.repeats > 1:
+            # The same reading as the point route: an unset value on a repeated fit asks
+            # for a band only where the engine defines one (X150-F3).
+            kwargs["simultaneous"] = None
         if runtime.keep_learners:
             # Forwarded so the engine refuses it with its own record (``RieszTMLE``).
             kwargs["keep_learners"] = True

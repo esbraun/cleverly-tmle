@@ -60,6 +60,9 @@ study = CausalStudy(
   [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
   of each patient as the cluster.
 
+  Every row needs a cluster identifier: a missing one is refused rather than read as a cluster
+  of its own.
+
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. Below the fit's floor the interval carries the `experimental` label, and below 3
@@ -238,6 +241,10 @@ assigned. If it holds, the estimate stays on target when either model is right; 
 a right outcome model keeps it on target. The interval needs the assumption and both models to be
 reasonably accurate. To leave out a column that predicts who is treated and has no other path to
 the outcome, drop it from `adjustment` instead, which removes it from both models.
+
+An adjustment column that exactly copies an earlier one is dropped with a warning, because it adds
+no information. If `treatment_adjustment` names the copy, the treatment model reads the column it
+copies. A column dropped because it is constant is read by neither model.
 
 ```python
 restricted = CausalStudy(
@@ -561,6 +568,13 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+Sampling weights that rest the sample on a few rows cost precision. The Kish effective sample size
+$(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information, and
+`data.weight_report()` prints it. Below a quarter of the rows the data warn with
+`WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
+million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
+defined.
+
 ### Replicate-weight designs
 
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
@@ -600,7 +614,10 @@ study = CausalStudy(
 
 - `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
   `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
-  documentation. The type fixes the constants that turn the columns into a variance.
+  documentation. The type fixes the constants that turn the columns into a variance, so a wrong
+  type gives a wrong interval. `CausalData` refuses `"JK1"` when a column drops more than one
+  PSU or a PSU is dropped in more than one column, and `"BRR"` when a PSU is dropped in fewer than 3/8 or more than 5/8 of
+  the columns, where half-samples drop each PSU in half of them.
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit

@@ -378,6 +378,52 @@ def _declared_kinds(
     return declared
 
 
+def _refuse_encoded_categoricals(data: LongitudinalData) -> None:
+    """Refuse a text or category covariate of three or more levels modelled after baseline.
+
+    The container expands it into indicators with the first level dropped, so each would be
+    drawn as an independent binary: a unit could be drawn into two levels at once.  The
+    forward simulation needs the column's joint law, one categorical draw.  No
+    ``covariate_types=`` declaration lifts this: declaring the indicators binary keeps the
+    independent draws, and declaring them one categorical group fails on the reference
+    level's all-zero row.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+
+    Raises
+    ------
+    CapabilityError
+        For such a covariate at a node after the first.
+    """
+    for encoding in data.encodings:
+        modelled = [
+            name
+            for names in data.time_varying_names[1:]
+            for name in names
+            if name in encoding.generated or name.rpartition("@")[0] in encoding.generated
+        ]
+        if len(encoding.generated) < 2 or not modelled:
+            continue
+        node_column = modelled[0].rpartition("@")
+        recoded = f"{encoding.column}@{node_column[2]}" if node_column[1] else str(encoding.column)
+        raise CapabilityError(
+            f"the time-varying covariate {encoding.column!r} has {len(encoding.levels)} "
+            "levels, which the data expanded into the indicators "
+            f"{list(encoding.generated)}. The parametric g-formula would draw each indicator "
+            "as an independent binary, so a unit could hold two levels at once; the column "
+            "needs one categorical draw.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=(
+                f"Recode {encoding.column!r} as integer codes 0..{len(encoding.levels) - 1} "
+                "before building the data, and declare each of its node columns categorical, "
+                f"such as covariate_types={{{recoded!r}: 'categorical'}}."
+            ),
+        )
+
+
 def resolve_covariates(
     data: LongitudinalData, covariate_types: Mapping[Any, str] | None
 ) -> tuple[tuple[Variable, ...], ...]:
@@ -408,6 +454,7 @@ def resolve_covariates(
         not hold the observed values.
     """
     declared = _declared_kinds(covariate_types, data.time_varying_names)
+    _refuse_encoded_categoricals(data)
     grouped = {name: columns for columns in declared if len(columns) > 1 for name in columns}
     blocks: list[tuple[Variable, ...]] = []
     for node in range(1, data.n_times + 1):

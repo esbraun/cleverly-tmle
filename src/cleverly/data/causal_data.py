@@ -41,7 +41,7 @@ clustered fold rule and refusal applies to them (:mod:`cleverly.data.replicates`
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -97,6 +97,7 @@ from .weighting import (
     _prepare_weights,
     describe_weights,
     effective_sample_size,
+    refuse_if_degenerate,
 )
 
 __all__ = [
@@ -244,6 +245,10 @@ class CategoricalEncoding:
     generated: tuple[str, ...]
 
 
+#: Bytes of covariate rows :meth:`RowDesign.rows` copies at a time.
+_GATHER_BYTES = 8 << 20
+
+
 class RowDesign:
     """A counterfactual design matrix that is built for the rows asked, not held whole.
 
@@ -259,13 +264,17 @@ class RowDesign:
         ``(n, k)`` treatment block, already encoded and validated.
     covariates : ndarray
         ``(n, p)`` covariates, shared with the data and never written.
-    level : float or None
-        The intermediate level of the last column, or ``None`` for no such column.
+    level : float, ndarray or None
+        The intermediate variable's last column: one level for every row, the ``(n,)``
+        observed values (the observed design of :meth:`CausalData.observed_rows`), or
+        ``None`` for no such column.
     """
 
     __slots__ = ("covariates", "level", "treatment")
 
-    def __init__(self, treatment: FloatArray, covariates: FloatArray, level: float | None):
+    def __init__(
+        self, treatment: FloatArray, covariates: FloatArray, level: float | FloatArray | None
+    ):
         self.treatment = treatment
         self.covariates = covariates
         self.level = level
@@ -309,24 +318,62 @@ class RowDesign:
             ``counterfactual_design(...)[index]`` (C order for an index; for ``None`` the
             order of the full design, which follows the covariates').
         """
-        if index is None:
-            # A broadcast block (one value for everybody) is materialized first, so the
-            # stacked design takes the memory order the full block would have given it.
-            treatment = (
-                np.array(self.treatment, order="C")
-                if self.treatment.strides[0] == 0
-                else self.treatment
-            )
-            blocks = [treatment, self.covariates]
-        else:
-            blocks = [self.treatment[index], self.covariates[index]]
-        if self.level is not None:
+        if index is not None:
+            positions = np.asarray(index)
+            if positions.dtype == bool:
+                if positions.shape != (self.shape[0],):
+                    raise IndexError(
+                        f"a boolean row index needs {self.shape[0]} entries, got {positions.shape}"
+                    )
+                positions = np.flatnonzero(positions)
+            return self._gather(positions)
+        # A broadcast block (one value for everybody) is materialized first, so the
+        # stacked design takes the memory order the full block would have given it.
+        treatment = self.treatment
+        if treatment.strides[0] == 0:
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates]
+        if isinstance(self.level, np.ndarray):
+            column = self.level if index is None else self.level[index]
+            blocks.append(column.reshape(-1, 1))
+        elif self.level is not None:
             blocks.append(np.full((blocks[0].shape[0], 1), float(self.level)))
         return np.hstack(blocks)
 
+    def _gather(self, index: IntArray) -> FloatArray:
+        """``rows(index)``, written block by block into one C-ordered array.
+
+        ``np.hstack`` of the gathered blocks would hold the gathered covariates and the
+        stacked result at once, about twice the rows' bytes; a fold's training rows are most
+        of the sample, so that transient is a design's worth per concurrent fit.  Copying
+        the covariates in row chunks bounds it.  The bytes are those of
+        ``np.hstack([treatment[index], covariates[index], level])``: the same values, its
+        dtype and its C order.
+        """
+        level = self.level
+        parts: list[np.ndarray] = [self.treatment[:0], self.covariates[:0]]
+        if isinstance(level, np.ndarray):
+            parts.append(level[:0].reshape(-1, 1))
+        elif level is not None:
+            parts.append(np.full((0, 1), float(level)))
+        dtype = np.hstack(parts).dtype
+        k = self.treatment.shape[1]
+        p = self.covariates.shape[1]
+        out = np.empty((index.shape[0], k + p + (level is not None)), dtype=dtype)
+        out[:, :k] = self.treatment[index]
+        step = max(1, _GATHER_BYTES // max(1, p * self.covariates.itemsize))
+        for start in range(0, index.shape[0], step):
+            chunk = index[start : start + step]
+            out[start : start + chunk.shape[0], k : k + p] = self.covariates[chunk]
+        if isinstance(level, np.ndarray):
+            out[:, k + p] = level[index]
+        elif level is not None:
+            out[:, k + p] = float(level)
+        return out
+
 
 def _broadcast_row_design(
-    row: FloatArray, n: int, covariates: FloatArray, level: float | None
+    row: FloatArray, n: int, covariates: FloatArray, level: float | FloatArray | None
 ) -> RowDesign:
     """Rebuild a pickled :class:`RowDesign` whose treatment block is one row for everybody."""
     return RowDesign(np.broadcast_to(row, (n, row.shape[1])), covariates, level)
@@ -366,6 +413,15 @@ class CausalData:
     weights_name: str | None = None
     weight_spec: WeightSpec = field(default_factory=WeightSpec)
     dropped_covariates: tuple[str, ...] = ()
+    #: Each covariate dropped as an exact duplicate, paired with the retained column it
+    #: copies, in drop order.  A name-based selection of covariates (``treatment_covariates``,
+    #: stratum columns) reads the twin in the duplicate's place, since the twin carries the
+    #: same information.  A column dropped as constant has no pair.
+    duplicate_covariates: tuple[tuple[str, str], ...] = ()
+    #: Each dropped generated indicator, paired with the categorical covariate it encodes.
+    #: :attr:`encodings` keeps only the encodings with a retained indicator, so this is what
+    #: reads a dropped indicator back to the caller's column name.
+    dropped_indicator_sources: tuple[tuple[str, str], ...] = ()
     #: Covariates that :meth:`with_extra_covariate` appended to this data, in order. A
     #: refit reads them to tell an added column from a column the fit already had, which
     #: a configuration that names covariates needs, such as a ``"discrete"``
@@ -512,7 +568,8 @@ class CausalData:
             The 0/1 column that is 1 where the outcome is observed, which declares an
             outcome missing at random.
         weights : str or None
-            The weight column.
+            The weight column.  Weights whose Kish effective sample size is below three are
+            refused (:func:`~cleverly.data.weighting.refuse_if_degenerate`).
         weights_type : str
             How to read ``weights``.  ``"probability"`` (also ``"sampling"``,
             ``"survey"``, ``"design"``) is the supported reading: the weights encode a
@@ -940,12 +997,13 @@ class CausalData:
         y = check_outcome(outcome, outcome_name, None if delta is None else observed)
         resolved_family = resolve_family(y, observed, family)
 
-        w, w_names, dropped = check_covariates(covariates, list(covariate_names))
+        w, w_names, dropped, twin_of = check_covariates(covariates, list(covariate_names))
         mechanism_names = _mechanism_covariate_names(
             treatment_covariates,
             input_names=list(covariate_names),
             retained=w_names,
             source_of={name: enc.column for enc in encodings for name in enc.generated},
+            twin_of=twin_of,
         )
         if treatment_covariates is not None and treatment_probabilities is not None:
             raise known_and_restricted("treatment_covariates")
@@ -1055,6 +1113,13 @@ class CausalData:
             weights_name=weights_name,
             weight_spec=spec,
             dropped_covariates=tuple(dropped),
+            duplicate_covariates=tuple(twin_of.items()),
+            dropped_indicator_sources=tuple(
+                (name, enc.column)
+                for enc in encodings
+                for name in enc.generated
+                if name in set(dropped)
+            ),
             encodings=retained_encodings,
             strata=strata_codes,
             strata_names=tuple(strata_names),
@@ -1131,6 +1196,17 @@ class CausalData:
         if self.cluster is None:
             return self.n
         return int(np.unique(self.cluster).size)
+
+    @property
+    def covariate_sources(self) -> dict[str, str]:
+        """Each generated indicator, retained or dropped, mapped to the covariate it encodes."""
+        return {**self.indicator_sources, **dict(self.dropped_indicator_sources)}
+
+    @property
+    def dropped_sources(self) -> tuple[str, ...]:
+        """The caller's names of the dropped covariates, a categorical one once."""
+        sources = self.covariate_sources
+        return tuple(dict.fromkeys(sources.get(name, name) for name in self.dropped_covariates))
 
     @property
     def indicator_sources(self) -> dict[str, str]:
@@ -1621,6 +1697,47 @@ class CausalData:
         level = None if intermediate_value is None else float(intermediate_value)
         return RowDesign(blocks[0], blocks[1], level)
 
+    def observed_rows(
+        self, *, include_intermediate: bool = False, missing_as: float | None = None
+    ) -> RowDesign | FloatArray:
+        """:meth:`treatment_design`, built for the rows a fit or a prediction asks for.
+
+        The same validation runs here and now.  What comes back holds the treatment block
+        and a reference to the covariates (and to the intermediate variable) rather than an
+        ``(n, width)`` copy, and :meth:`RowDesign.rows` returns exactly the rows of
+        :meth:`treatment_design`, with the same memory order.  A cross-fitted outcome
+        regression then builds each fold's training rows from the blocks, so the fit never
+        holds the whole observed design, and a worker process is sent the covariates once
+        rather than inside both the observed and the counterfactual designs.  A vector
+        treatment gets the full design itself, as :meth:`counterfactual_rows` does.
+
+        Parameters
+        ----------
+        include_intermediate : bool
+            As :meth:`treatment_design`.
+        missing_as : float or None
+            As :meth:`treatment_design`.
+
+        Returns
+        -------
+        RowDesign or ndarray
+            The design, built on demand; the full design for a vector treatment.
+        """
+        if self.treatment_kind == "vector":
+            return self.treatment_design(
+                include_intermediate=include_intermediate, missing_as=missing_as
+            )
+        codes = self.treatment
+        if missing_as is not None:
+            self.arm_label(float(missing_as))  # validates the code against the support
+            codes = np.where(np.isfinite(codes), codes, float(missing_as))
+        level: FloatArray | None = None
+        if include_intermediate:
+            if self.intermediate is None:
+                raise DataError("no intermediate variable was supplied")
+            level = self.intermediate
+        return RowDesign(self.treatment_block(codes), self.covariates, level)
+
     def missingness_design(self) -> FloatArray:
         """``[A, W]`` -- the conditioning set for ``P(Delta = 1 | A, W)``.
 
@@ -1733,7 +1850,8 @@ class CausalData:
         Parameters
         ----------
         weights : array-like
-            ``(n,)`` the new weights, before normalisation.  Zero weights are kept.
+            ``(n,)`` the new weights, before normalisation.  Zero weights are kept; weights
+            whose Kish effective sample size is below three are refused.
         estimated : bool
             What :attr:`WeightSpec.estimated` records.
 
@@ -1743,6 +1861,7 @@ class CausalData:
             The copy.
         """
         values = check_weights(np.asarray(weights, dtype=float), self.n, "weights")
+        refuse_if_degenerate(values, self.weight_spec.name or "weights")
         spec = self.weight_spec
         return replace(
             self,
@@ -2032,13 +2151,62 @@ class CausalData:
             )
         if self.known_treatment is not None:
             raise known_and_restricted("treatment_covariates")
-        resolved = _mechanism_covariate_names(
+        return replace(self, treatment_covariate_names=self.resolve_treatment_covariates(names))
+
+    def resolve_treatment_covariates(self, names: Sequence[str]) -> tuple[str, ...] | None:
+        """The encoded columns a treatment mechanism declared over ``names`` reads.
+
+        A covariate dropped as an exact duplicate is read through the retained column it
+        copies, and a covariate dropped as constant is read by no column.
+
+        Parameters
+        ----------
+        names : sequence of str
+            A subset of the adjustment covariates, as the caller named them.
+
+        Returns
+        -------
+        tuple of str or None
+            The encoded names, in design order, or ``None`` when they are the whole
+            adjustment set.
+
+        Raises
+        ------
+        DataError
+            If a name repeats or lies outside the adjustment set.
+        """
+        return _mechanism_covariate_names(
             names,
             input_names=[*self.covariate_names, *self.dropped_covariates],
             retained=list(self.covariate_names),
-            source_of=self.indicator_sources,
+            source_of=self.covariate_sources,
+            twin_of=dict(self.duplicate_covariates),
         )
-        return replace(self, treatment_covariate_names=resolved)
+
+    def columns_carrying(self, sources: Collection[str]) -> tuple[str, ...]:
+        """The retained design columns that carry the named covariates, in design order.
+
+        A categorical covariate is carried by its indicators, a covariate dropped as an exact
+        duplicate by the retained column it copies, and a covariate dropped as constant by no
+        column.
+
+        Parameters
+        ----------
+        sources : collection of str
+            Covariates as the caller named them.
+
+        Returns
+        -------
+        tuple of str
+            The encoded names.
+        """
+        return _carrying_columns(
+            set(sources),
+            input_names=[*self.covariate_names, *self.dropped_covariates],
+            retained=self.covariate_names,
+            source_of=self.covariate_sources,
+            twin_of=dict(self.duplicate_covariates),
+        )
 
     def with_treatment(self, treatment: FloatArray) -> CausalData:
         """A copy with the treatment replaced (used by the placebo refuter).
@@ -2321,7 +2489,7 @@ class CausalData:
         column = np.asarray(values, dtype=float).reshape(-1, 1)
         if column.shape[0] != self.n:
             raise DataError(f"extra covariate has length {column.shape[0]}, expected {self.n}")
-        if name in self.covariate_names:
+        if name in self.covariate_names or name in self.dropped_covariates:
             raise DataError(f"covariate {name!r} already exists")
         mechanism = self.treatment_covariate_names
         return replace(
@@ -2361,6 +2529,10 @@ class CausalData:
             covariates=self.covariates[:, keep],
             covariate_names=kept,
             treatment_covariate_names=mechanism,
+            # A removed column carries no duplicate any more.
+            duplicate_covariates=tuple(
+                (name, twin) for name, twin in self.duplicate_covariates if twin not in drop
+            ),
         )
 
     # ------------------------------------------------------------------ output
@@ -2811,6 +2983,7 @@ def _mechanism_covariate_names(
     input_names: Sequence[str],
     retained: Sequence[str],
     source_of: dict[str, str],
+    twin_of: dict[str, str],
 ) -> tuple[str, ...] | None:
     """Resolve a declared subset of the adjustment set to the names of the encoded design.
 
@@ -2825,11 +2998,15 @@ def _mechanism_covariate_names(
         The names of the encoded design, in column order.
     source_of : dict
         Each generated indicator, mapped to the column it encodes.
+    twin_of : dict
+        Each column dropped as an exact duplicate, mapped to the retained column it copies.
 
     Returns
     -------
     tuple of str or None
-        The retained names the mechanism reads, in design order.  ``None`` when there is no
+        The retained names the mechanism reads, in design order.  A declared column dropped
+        as a duplicate is read through its twin (X147-F1): reading neither would fit the
+        mechanism without information the declaration gave it.  ``None`` when there is no
         declaration or the declaration is the whole adjustment set.
 
     Raises
@@ -2846,10 +3023,30 @@ def _mechanism_covariate_names(
         argument="treatment_covariates",
         base="covariates",
     )
-    chosen = set(names)
-    encoded = tuple(name for name in retained if source_of.get(name, name) in chosen)
+    encoded = _carrying_columns(
+        set(names),
+        input_names=input_names,
+        retained=retained,
+        source_of=source_of,
+        twin_of=twin_of,
+    )
     adjustment = tuple(name for name in retained if name != RANDOMIZED_INTERCEPT)
     return None if encoded == adjustment else encoded
+
+
+def _carrying_columns(
+    chosen: Collection[str],
+    *,
+    input_names: Sequence[str],
+    retained: Sequence[str],
+    source_of: dict[str, str],
+    twin_of: dict[str, str],
+) -> tuple[str, ...]:
+    """The retained names that carry the ``chosen`` caller names, in design order."""
+    carried = {
+        twin_of.get(name, name) for name in input_names if source_of.get(name, name) in chosen
+    }
+    return tuple(name for name in retained if name in carried)
 
 
 def _encode_covariates(

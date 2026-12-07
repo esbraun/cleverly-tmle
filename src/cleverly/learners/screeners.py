@@ -36,6 +36,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import SplineTransformer
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..exceptions import DataError
+from .glm import _refuse_non_finite
 
 __all__ = [
     "OutcomeScreen",
@@ -451,6 +453,11 @@ def screen_by_outcome(
     ndarray
         ``(p,)`` boolean mask of the kept covariates.
 
+    Raises
+    ------
+    DataError
+        When a covariate, the treatment or the outcome holds NaN or infinity.
+
     Examples
     --------
     >>> import numpy as np
@@ -468,6 +475,10 @@ def screen_by_outcome(
     n, p = matrix.shape
     columns = np.asarray(treatment, dtype=float)
     columns = columns.reshape(-1, 1) if columns.ndim == 1 else columns
+    _refuse_non_finite(matrix, "screen_by_outcome")
+    for name, values in (("treatment", columns), ("outcome", np.asarray(outcome, dtype=float))):
+        if not np.isfinite(values).all():
+            raise DataError(f"screen_by_outcome: the {name} holds NaN or infinite values.")
     flags = (discrete,) * columns.shape[1] if isinstance(discrete, bool) else tuple(discrete)
     if columns.shape[0] != n or np.asarray(outcome).reshape(-1).shape[0] != n:
         raise ValueError("covariates, treatment and outcome need one row per unit")

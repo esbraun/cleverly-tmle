@@ -215,8 +215,10 @@ split estimates estimates no defined parameter. The mean is linear, so that fit'
 `covariance()`, `contrast()` and `ratio()` read the mean curve as on one split.
 
 Coordinatewise medians do not preserve identities among several estimands. A repeated
-point-treatment fit with the median therefore refuses joint covariance and post-fit contrasts. It also refuses
-simultaneous bands, because a multiplier construction would use the retained central-draw curve.
+point-treatment fit with the median therefore refuses joint covariance and post-fit contrasts. It also builds
+no simultaneous band, because a multiplier construction would use the retained central-draw curve:
+with `simultaneous` unset it reports pointwise intervals and `summary()` says why, and an explicit
+`simultaneous=True` refuses before any learner.
 That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise
 interval. The projection coefficients of a `ConditionalContrast` fit are the exception: each draw
 stores its coefficients, covariance and curves, and `covariance()`, the heterogeneity test, the
@@ -234,7 +236,7 @@ does not need an identity among medians. The table compares the two engines.
 | in-fit contrast | median rule on the per-draw contrast | median rule on the per-draw contrast |
 | `contrast()`, `ratio()` | refused | computed per draw, then the median rule. A `transform=` sets the scale of the rule |
 | `covariance(names)` | refused | the matrix rule of equation (3.14) for the selected names |
-| simultaneous band | refused, except on a learned-rule fit, whose band reads the mean curves | the median of the per-draw critical values around the split-adjusted estimates |
+| simultaneous band | none by default and refused when asked for, except on a learned-rule fit, whose band reads the mean curves | the median of the per-draw critical values around the split-adjusted estimates |
 | bootstrap | runs as a diagnostic | refused |
 
 Chernozhukov et al. (2018, pp. C29-C30) state equation (3.14) as a variance-form matrix rule. The
