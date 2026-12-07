@@ -8579,16 +8579,16 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
 
 #: The fixed treatment bound each row's studies ran, where it is narrower than the default
 #: threshold ``(0.01, 0.99)`` (:func:`cleverly._support.truncation_reason`). An entry is the
-#: widest bound any evidence cell of the row ran, so every cell ran at it or wider, and a row
-#: with a cell at the default, or at ``"auto"``, has none: T02.binary (its band study ran
-#: ``"auto"``), D12 (``drtmle-foldwise`` ran ``(0.01, 0.99)``) and C12.greedy (its LC3 cell ran
-#: ``(0.01, 0.99)``). C11 has none either: its ``bounds_active`` cell ran ``(0.05, 0.95)`` by
-#: ``g_bounds_by_cell`` and is measured against the clipped parameter, not the ATE. A row of a
-#: declared mechanism needs none, since ``g_bounds`` does not reach its estimate.
-#: ``tests/unit/test_truncation_label.py`` checks each entry against the manifests.
+#: narrowest bound any evidence cell of the row ran and passed at, since that cell measured the
+#: row's interval at that bound: T02.binary, D12 and C12.greedy ran ``(0.025, 0.975)`` in one
+#: cell and ``"auto"`` or the default in others. C11 has none: its ``bounds_active`` cell ran
+#: ``(0.05, 0.95)`` by ``g_bounds_by_cell`` and is measured against the clipped parameter, not
+#: the ATE. A row of a declared mechanism needs none, since ``g_bounds`` does not reach its
+#: estimate. ``tests/unit/test_truncation_label.py`` checks each entry against the manifests.
 STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
     dict.fromkeys(
         (
+            "T02.binary",
             "T02.continuous",
             "T03.binary",
             "T03.continuous",
@@ -8610,6 +8610,8 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
             "C10.multi_arm",
             "C10.missing_outcome",
             "C10.clustered",
+            "C12.greedy",
+            "D12",
         ),
         (0.025, 0.975),
     )
