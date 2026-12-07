@@ -162,14 +162,53 @@ def test_the_rows_read_the_reported_interval_on_its_scale() -> None:
         assert control["std_error"] < positive["std_error"]
 
 
+# ------------------------------------------------------------------------------ the SE check
+
+
+def _rows_at_40(law: str = "unequal_informative") -> list[dict[str, Any]]:
+    key = (properties.SMOKE_STREAM, law, FEW_CLUSTER_THRESHOLD, 0, 1)
+    return properties._cell_rows(key, properties._draw(key))
+
+
+def test_the_hand_cluster_se_is_the_package_convention() -> None:
+    """``cluster_robust_se`` equals ``influence_variance`` on any labels, here permuted codes."""
+    rng = np.random.default_rng(3)
+    curve = rng.normal(size=137)
+    labels = rng.choice(np.array([7, 3, 11, 40, 2]), size=137)
+    expected = math.sqrt(influence_variance(curve, np.unique(labels, return_inverse=True)[1]))
+    assert properties.cluster_robust_se(curve, labels) == pytest.approx(expected, rel=1e-12)
+    assert len(_rows_at_40("unequal_crt")) == 15
+
+
+def test_a_fit_on_shuffled_cluster_labels_stops_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation: the fit reads labels other than the drawn clusters."""
+    original = properties.fit_result
+
+    def shuffled(frame: pd.DataFrame, *args: Any) -> Any:
+        labels = np.random.default_rng(0).permutation(frame["cluster"].to_numpy())
+        return original(frame.assign(cluster=labels), *args)
+
+    monkeypatch.setattr(properties, "fit_result", shuffled)
+    with pytest.raises(AssertionError, match="not the cluster-robust SE"):
+        _rows_at_40()
+
+
+def test_a_row_level_cluster_sum_stops_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation: the package's cluster sums return the row curve, an IID variance."""
+    from cleverly.inference import cluster as cluster_module
+
+    monkeypatch.setattr(
+        cluster_module, "cluster_sums", lambda curve, cluster: np.asarray(curve, dtype=float)
+    )
+    with pytest.raises(AssertionError, match="not the cluster-robust SE"):
+        _rows_at_40()
+
+
 # ------------------------------------------------------------------------------ control power
 
 
-def law_iid_ratio(parameters: dict[str, Any], equal: bool, seed: int) -> dict[str, float]:
-    """The IID-to-cluster SE ratio of each estimand, from one fit on 10,000 clusters."""
-    clusters = 10_000
-    sizes = np.full(clusters, study.CLUSTER_ROWS) if equal else None
-    frame = laws.draw_informative(clusters, np.random.default_rng(seed), sizes=sizes, **parameters)
+def law_iid_ratio(frame: pd.DataFrame) -> dict[str, float]:
+    """The IID-to-cluster SE ratio of each estimand, from one fit on a large draw."""
     result = study.fit_result(frame)
     cluster = frame["cluster"].to_numpy()
     ratios = {}
@@ -182,7 +221,7 @@ def law_iid_ratio(parameters: dict[str, Any], equal: bool, seed: int) -> dict[st
 @pytest.mark.parametrize("law", study.LAWS)
 def test_every_control_can_fail(law: str) -> None:
     """The law's clustering moves every estimand's SE far past the control's ceiling."""
-    ratios = law_iid_ratio(dict(study.LAW_PARAMETERS[law]), law in study.EQUAL_LAWS, 20261823)
+    ratios = law_iid_ratio(study.draw(law, 10_000, 20261823))
     for name, ratio in ratios.items():
         assert ratio == pytest.approx(study.LAW_IID_RATIOS[law][name], abs=0.03)
         assert ratio < CONTROL_DESIGN_CEILING
@@ -191,10 +230,41 @@ def test_every_control_can_fail(law: str) -> None:
 
 def test_the_equal10_ate_law_would_leave_the_untreated_control_unable_to_fail() -> None:
     """Mutation: the ``equal10`` ATE law, which this study replaced by ``equal10_arms``."""
-    parameters = {**arm_means.law_parameters("equal10")}
-    ratios = law_iid_ratio(parameters, True, 20261824)
+    parameters: dict[str, Any] = dict(arm_means.law_parameters("equal10"))
+    frame = laws.draw_informative(
+        10_000,
+        np.random.default_rng(20261824),
+        sizes=np.full(10_000, study.CLUSTER_ROWS),
+        **parameters,
+    )
+    ratios = law_iid_ratio(frame)
     assert ratios["ey0"] > CONTROL_DESIGN_CEILING
     assert control_pass_probability(ratios["ey0"], study.PROPERTY_REPLICATES) < 0.01
+
+
+def test_g1_rejects_the_iid_interval_on_the_weakest_control() -> None:
+    """The IID arm of unequal ``ey0`` (the largest law ratio) fails G1 at the declared R."""
+    row = (
+        pilot()
+        .set_index(["law", "clusters", "estimand", "arm"])
+        .loc[("unequal_informative", 40, "ey0", "iid_normal_control")]
+    )
+    assert float(row["coverage"]) < 0.87
+    assert coverage_floor_pass(float(row["coverage"]) + 0.02, study.PROPERTY_REPLICATES) < 1e-6
+
+
+def test_the_cluster_randomized_law_assigns_whole_clusters_and_keeps_the_truth() -> None:
+    frame = study.draw("unequal_crt", 20_000, 20261825)
+    assert (frame.groupby("cluster")["A"].nunique() == 1).all()
+    treated = frame.groupby("cluster")["A"].first().mean()
+    assert treated == pytest.approx(study.CLUSTER_TREATMENT_PROBABILITY, abs=0.015)
+    # A is independent of the outcome's inputs: the arm means are the informative law's, which
+    # a Monte Carlo of the row-weighted mean outcome among treated and untreated rows reads.
+    truth = study.law_truth("unequal_crt")
+    for arm, name in ((1.0, "ey1"), (0.0, "ey0")):
+        mean = float(frame.loc[frame["A"] == arm, "Y"].mean())
+        assert mean == pytest.approx(truth[name], abs=0.01)
+    assert study.law_truth("unequal_crt") == study.law_truth("unequal_informative")
 
 
 # ------------------------------------------------------------------------------ sizing
@@ -219,6 +289,14 @@ def se_band_pass(ratio: float, replicates: int, kurtosis: float) -> float:
     return float(norm.cdf((high - half - ratio) / sd) - norm.cdf((low + half - ratio) / sd))
 
 
+def se_sanity_pass(ratio: float, replicates: int, kurtosis: float) -> float:
+    """P(the 99% SE-ratio interval lies inside the primary's SE screen)."""
+    low, high = study.STUDY.margins.se_ratio_sanity
+    sd = ratio_sd(ratio, replicates, kurtosis)
+    half = Z99 * sd
+    return float(norm.cdf((high - half - ratio) / sd) - norm.cdf((low + half - ratio) / sd))
+
+
 def _exact_bounds(replicates: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     k = np.arange(replicates + 1)
     lower = np.where(k > 0, beta_quantile(0.005, k, replicates - k + 1), 0.0)
@@ -237,9 +315,8 @@ def coverage_band_pass(coverage: float, replicates: int) -> float:
 def coverage_floor_pass(coverage: float, replicates: int) -> float:
     """P(G1): the exact 99% lower end of coverage reaches the coverage floor."""
     k, lower, _ = _exact_bounds(replicates)
-    return float(
-        binom.pmf(k[lower >= study.STUDY.margins.coverage_floor], replicates, coverage).sum()
-    )
+    floor = study.STUDY.margins.coverage_floor
+    return float(binom.pmf(k[lower >= floor], replicates, min(coverage, 1.0)).sum())
 
 
 def bias_pass(standardized: float, replicates: int) -> float:
@@ -262,7 +339,7 @@ def committed_j39() -> pd.DataFrame:
     """The committed ``J = 39`` normal-reference readings of the same fit on the same laws."""
     summary = pd.read_csv(arm_means.STUDY.artifact("properties.csv"))
     rows = []
-    for law in study.LAWS:
+    for law in COMMITTED_LAWS:
         for estimand in ("ate", "ey1", "ey0"):
             cell = f"tmle_in_sample_estimated-{estimand}__{law}__j39__normal_reference"
             row = summary.loc[summary["cell"] == cell].iloc[0]
@@ -278,36 +355,57 @@ def committed_j39() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def gated_family_pass(replicates: int) -> float:
-    """The plug-in probability that every gated positive passes G1 and G2 together.
+#: The laws ``few-cluster-arm-means`` committed at ``J = 39`` with this fit.
+COMMITTED_LAWS = ("equal10_arms", "unequal_informative")
+#: The pilot's summary, committed beside the study's artifacts.
+PILOT = study.STUDY.artifacts / "pilot-summary.csv"
 
-    Each ``(law, estimand)`` reads its committed ``J = 39`` coverage and bias at every count (more
-    clusters only help); a log ratio reads its law's lowest coverage and largest bias.
+
+def pilot() -> pd.DataFrame:
+    return pd.read_csv(PILOT)
+
+
+def plug_in(law: str, estimand: str, clusters: int) -> tuple[float, float]:
+    """The coverage and |standardized bias| a gated positive is sized at.
+
+    The P1 cells of the committed laws at 40 and 60 read the committed ``J = 39`` cell (6,000
+    draws); every other cell (the log ratios, the cluster-randomized law, and every cell at 100)
+    reads the pilot at 40 (for 40 and 60) or at 100.
     """
-    readings = committed_j39()
+    tag = study.TAGS[estimand]
+    if clusters < 100 and law in COMMITTED_LAWS and tag in ("ate", "ey1", "ey0"):
+        row = committed_j39().set_index(["law", "estimand"]).loc[(law, tag)]
+    else:
+        at = 40 if clusters < 100 else 100
+        row = (
+            pilot()
+            .set_index(["law", "clusters", "estimand", "arm"])
+            .loc[(law, at, tag, "normal_reference")]
+        )
+    return float(row["coverage"]), abs(float(row["standardized_bias"]))
+
+
+def gated_family_pass(replicates: int) -> float:
+    """The plug-in probability that every positive passes G1 and G2 (45 cells, independent)."""
     probability = 1.0
     for law in study.LAWS:
-        own = readings.loc[readings["law"] == law].set_index("estimand")
         for estimand in study.ESTIMANDS:
-            if estimand in own.index:
-                coverage = float(own.loc[estimand, "coverage"])
-                bias = abs(float(own.loc[estimand, "standardized_bias"]))
-            else:
-                coverage = float(own["coverage"].min())
-                bias = float(own["standardized_bias"].abs().max())
-            cell = coverage_floor_pass(coverage, replicates) * bias_pass(bias, replicates)
-            probability *= cell ** len(study.CLUSTER_COUNTS)
+            for clusters in study.CLUSTER_COUNTS:
+                coverage, bias = plug_in(law, estimand, clusters)
+                probability *= coverage_floor_pass(coverage, replicates) * bias_pass(
+                    bias, replicates
+                )
     return probability
 
 
-def calibration_family_pass(replicates: int) -> float:
-    """The probability that every positive's reported calibration reading is *calibrated*.
+def band_family_pass(replicates: int) -> float:
+    """The probability that every positive at the band counts is inside the band, at target.
 
-    At target: the SE ratio is the calibrated ratio at ``J`` (:func:`jensen_ratio`), the
-    coverage 0.95, the kurtosis :data:`~tests.studies.clustered_in_sample_tmle.SIZING_KURTOSIS`.
+    The SE ratio at the calibrated value (:func:`jensen_ratio`), coverage 0.95, the kurtosis
+    :data:`~tests.studies.clustered_in_sample_tmle.SIZING_KURTOSIS`: 15 cells, independent.
     """
     probability = 1.0
-    for clusters in study.CLUSTER_COUNTS:
+    for clusters in study.BAND_COUNTS:
         cell = se_band_pass(
             jensen_ratio(clusters), replicates, study.SIZING_KURTOSIS
         ) * coverage_band_pass(0.95, replicates)
@@ -315,26 +413,97 @@ def calibration_family_pass(replicates: int) -> float:
     return probability
 
 
+def band_family_plug_in(replicates: int) -> float:
+    """The same probability at the pilot's ``J = 100`` readings (1,500 draws; information)."""
+    readings = pilot()
+    probability = 1.0
+    for _, row in readings.loc[
+        (readings["clusters"] == 100) & (readings["arm"] == "normal_reference")
+    ].iterrows():
+        probability *= se_band_pass(
+            float(row["se_ratio"]), replicates, study.SIZING_KURTOSIS
+        ) * coverage_band_pass(float(row["coverage"]), replicates)
+    return probability
+
+
+def study_pass(replicates: int) -> float:
+    return gated_family_pass(replicates) * band_family_pass(replicates)
+
+
 def sized_replicates() -> int:
-    """The smallest multiple of 400 at which both family probabilities reach 0.95."""
+    """The smallest multiple of 400 at which the gated family passes with probability 0.95."""
     for replicates in range(400, 20_001, 400):
-        if gated_family_pass(replicates) >= 0.95 and calibration_family_pass(replicates) >= 0.95:
+        if study_pass(replicates) >= 0.95:
             return replicates
     raise AssertionError("no R up to 20,000 meets the sizing rule")
 
 
+def test_the_pilot_covers_the_grid_and_is_not_the_declared_stream() -> None:
+    readings = pilot()
+    assert set(readings["law"]) == set(study.LAWS)
+    assert set(readings["clusters"]) == set(properties.PILOT_COUNTS)
+    assert set(readings["estimand"]) == set(study.TAGS.values())
+    assert (readings["replicates"] == properties.PILOT_REPLICATES).all()
+    for law in study.LAWS:
+        declared = {
+            properties.sample_seed(properties.PROPERTY_STREAM, law, 40, r) for r in range(50)
+        }
+        piloted = {properties.sample_seed(properties.PILOT_STREAM, law, 40, r) for r in range(50)}
+        assert not declared & piloted
+    # The sizing kurtosis is above every measured one.
+    assert readings["kurtosis"].max() < study.SIZING_KURTOSIS
+
+
 def test_the_declared_replications_are_the_sized_replications() -> None:
-    assert study.PROPERTY_REPLICATES == sized_replicates() == 4_800
+    assert sized_replicates() == study.PROPERTY_REPLICATES
 
 
 def test_the_planning_table() -> None:
-    """The plan's numbers, so a change of model, margin or committed reading shows here."""
-    assert gated_family_pass(4_800) == pytest.approx(1.0, abs=1e-3)
-    assert calibration_family_pass(4_400) == pytest.approx(0.947, abs=2e-3)
-    assert calibration_family_pass(4_800) == pytest.approx(0.976, abs=2e-3)
-    readings = committed_j39()
-    assert readings["coverage"].min() == pytest.approx(0.9307, abs=1e-4)
-    assert readings["se_ratio"].min() == pytest.approx(0.9691, abs=1e-4)
-    # The calibration reading at the weakest committed J = 39 cell: likely finite-sample.
-    weakest = se_band_pass(0.9691, 4_800, study.SIZING_KURTOSIS) * coverage_band_pass(0.9307, 4_800)
-    assert weakest == pytest.approx(0.47, abs=0.03)
+    """The plan's numbers, so a change of model, margin or reading shows here."""
+    counts = (2_000, 4_000, 4_800, study.PROPERTY_REPLICATES)
+    table = {
+        "gated": [round(gated_family_pass(r), 3) for r in counts],
+        "band": [round(band_family_pass(r), 3) for r in counts],
+        "band_plug_in": round(band_family_plug_in(study.PROPERTY_REPLICATES), 3),
+        "study": round(study_pass(study.PROPERTY_REPLICATES), 3),
+    }
+    assert table == PLANNING_TABLE
+
+
+#: The numbers ``plan.md`` quotes.
+PLANNING_TABLE: dict[str, Any] = {
+    "gated": [0.243, 0.781, 0.882, 0.961],
+    "band": [0.062, 0.958, 0.993, 1.0],
+    "band_plug_in": 0.953,
+    "study": 0.961,
+}
+
+
+# ------------------------------------------------------------------------------ primary
+
+
+def primary_pass(replicates: int) -> float:
+    """The plug-in probability that every primary performance test passes.
+
+    Each estimand at its committed ``J = 39`` unequal-law reading: G1, the bias margin and the SE
+    screen (``margins.se_ratio_sanity``), independent.
+    """
+    readings = committed_j39().set_index(["law", "estimand"])
+    probability = 1.0
+    for estimand in study.PRIMARY_ESTIMANDS:
+        row = readings.loc[(study.PRIMARY_LAW, estimand)]
+        probability *= (
+            coverage_floor_pass(float(row["coverage"]), replicates)
+            * bias_pass(abs(float(row["standardized_bias"])), replicates)
+            * se_sanity_pass(float(row["se_ratio"]), replicates, study.SIZING_KURTOSIS)
+        )
+    return probability
+
+
+def test_the_primary_passes_with_probability_near_one() -> None:
+    assert primary_pass(study.PRIMARY_REPLICATES) >= 0.999
+    assert round(primary_pass(1_000), 3) == PRIMARY_AT_1000
+
+
+#: The primary's plug-in pass probability at 1,000 replications, which ``plan.md`` quotes.
+PRIMARY_AT_1000 = 0.912

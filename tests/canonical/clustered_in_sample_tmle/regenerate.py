@@ -20,12 +20,24 @@ which a declared run draws, and runs the shared driver's property step on them
 recordable failure and its accounting. It writes ``timings.csv`` (seconds per fit for each
 ``(law, J)``) and ``primary-smoke.csv`` into the output. The shared driver's own smoke form
 (``--replicates``) is not used: it draws the declared primary seeds.
+
+A pilot passes ``--pilot --output <scratch>``. It draws
+:data:`~tests.studies.clustered_in_sample_properties.PILOT_REPLICATES` replicates of every law
+at :data:`~tests.studies.clustered_in_sample_properties.PILOT_COUNTS` on the ``pilot`` stream
+and writes ``pilot-summary.csv``, the readings the design test sizes the log ratios and the
+cluster-randomized law from. The committed copy sits beside this file.
+
+A rate smoke passes ``--rate-smoke N --jobs J --output <scratch>``. It fits ``N`` replicates
+of every ``(law, J)`` on the ``smoke`` stream with ``J`` workers under the driver's checkpoints
+and prints keys per minute and the checkpoint-file count, which the run brief's wall estimate
+reads.
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -33,6 +45,7 @@ import pandas as pd
 from tests.canonical import property_smoke
 from tests.canonical.declared_run import outside, run
 from tests.studies import clustered_in_sample_properties, clustered_in_sample_tmle
+from tests.studies.evidence import replication
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import stream_seed
 
@@ -82,11 +95,48 @@ def smoke(replicates: int, output: Path) -> pd.DataFrame:
     return summary
 
 
+def pilot(output: Path, n_jobs: int) -> None:
+    """Write the pilot readings."""
+    summary = clustered_in_sample_properties.pilot_summary(n_jobs=n_jobs)
+    summary.to_csv(output / "pilot-summary.csv", index=False)
+    print(summary.to_string(index=False), flush=True)
+
+
+def rate_smoke(replicates: int, output: Path, n_jobs: int) -> None:
+    """Time ``replicates`` keys of every ``(law, J)`` with checkpoints, and print the rate."""
+    properties = clustered_in_sample_properties
+    keys = len(properties.keys(replicates, stream=properties.SMOKE_STREAM))
+    root = output / "checkpoints"
+    started = time.perf_counter()
+    with replication.checkpoints(root):
+        properties.generate_property_rows(
+            n_jobs=n_jobs, budget=replicates, stream=properties.SMOKE_STREAM
+        )
+    seconds = time.perf_counter() - started
+    files = sum(1 for path in root.rglob("*") if path.is_file())
+    print(
+        f"keys {keys} jobs {n_jobs} seconds {seconds:.1f} "
+        f"keys/min {60 * keys / seconds:.0f} checkpoint files {files}",
+        flush=True,
+    )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--property-smoke", type=int, default=None)
+    parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--rate-smoke", type=int, default=None)
     known, rest = parser.parse_known_args(sys.argv[1:])
-    if known.property_smoke is None:
+    if known.pilot or known.rate_smoke is not None:
+        options = argparse.ArgumentParser(add_help=False)
+        options.add_argument("--output", type=Path, required=True)
+        options.add_argument("--jobs", type=int, default=1)
+        arguments = options.parse_args(rest)
+        if known.pilot:
+            pilot(outside(arguments.output, "pilot"), arguments.jobs)
+        else:
+            rate_smoke(known.rate_smoke, outside(arguments.output, "smoke"), arguments.jobs)
+    elif known.property_smoke is None:
         run(
             clustered_in_sample_tmle,
             clustered_in_sample_properties,
