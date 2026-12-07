@@ -237,6 +237,12 @@ direct point fit weights each unit by its own arm's learned representer. Its tab
 [null band](validation-methods.md#covariate-balance-and-its-null-bands), because no treatment
 mechanism exists to draw treatments from; `band_note` redirects to `representer_frame()`.
 
+A direct fit has no propensity to truncate, so the shipped `PositivityWarning` never runs. Instead,
+when a direct stage's learned weights meet the `extreme` flag (Kish share below 0.1, or one row
+above 0.05 of the squared weight, the flag `riesz-weak-overlap` calibrated), the fit warns with
+`PositivityWarning` and names each flagged member and stage with its largest weight, Kish share
+and leverage.
+
 [Validation and sensitivity methods](validation-methods.md#riesz-tmle-fits) say which assessment
 operations read a Riesz fit and why the others refuse. A `RieszResult` saves through cloudpickle.
 After loading, a validity check rejects stage records with a type outside the checked set, a

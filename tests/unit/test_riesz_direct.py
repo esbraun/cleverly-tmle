@@ -62,6 +62,7 @@ from cleverly.exceptions import (
     ConvergenceWarning,
     DataError,
     MethodConfigurationError,
+    PositivityWarning,
     RefusalReason,
 )
 from cleverly.interventions import ModifiedPolicy, Piece, Piecewise, PolicySet, Shift, Support
@@ -944,6 +945,45 @@ def _growing(n: int) -> int:
 
 COSINES = {name: Cosine([name], 3, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
 SPLINES = {name: BSpline([name], 2, domains={name: (-1.0, 1.0)}) for name in ("W1", "W2")}
+
+
+@pytest.mark.parametrize(("k", "warns"), [(1.5, False), (4.0, True)])
+def test_a_direct_fit_warns_when_its_weights_have_extreme_tails(k: float, warns: bool) -> None:
+    """The direct fit's overlap flag reaches the reader as a ``PositivityWarning`` (X155-F6).
+
+    A direct fit fits no propensity, so the shipped truncation warning never runs; the
+    learned representer's ``Tails.extreme`` flag, which ``riesz-weak-overlap`` calibrated,
+    was only in ``representer_frame()``. At ``k = 4`` the smallest propensity is 0.013 and
+    the flag fires; at ``k = 1.5`` (smallest 0.13) it stays quiet.
+    """
+    frame = _arm_law(400, 3, k)[0]
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = study.identify(ATE()).estimate(
+            "riesz_tmle", outcome_learner=LogisticRegression(), random_state=0, n_folds=5
+        )
+    messages = [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+    frame_flags = result.diagnostics.nuisance_models().representer_frame()["extreme"]
+    assert bool(frame_flags.any()) is warns
+    assert len(messages) == int(warns)
+    if warns:
+        assert "extreme tails" in messages[0]
+        assert "representer_frame()" in messages[0]
+        # The analytic route keeps the shipped propensity warning and adds no tails warning.
+        with warnings.catch_warnings(record=True) as analytic:
+            warnings.simplefilter("always")
+            study.identify(ATE()).estimate(
+                "riesz_tmle",
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                representer=AnalyticRepresenter(),
+                random_state=0,
+                n_folds=5,
+            )
+        assert not [w for w in analytic if "extreme tails" in str(w.message)]
 
 
 def test_relabelling_the_arms_relabels_the_direct_representers() -> None:
