@@ -30,7 +30,14 @@ clocks' end) every CT group was rerun from stage 1 (the pre-fix keys are kept ou
 records, ``archive-prefix21/``); ``CTn-d`` and ``CTn-c`` then read 0.77 at most and 0.05 to 0.21
 at ``n = 2000``, so CF5d and CF5c moved to ``n = 4000`` and their groups reran from stage 1
 (``archive-n2000/``) with ``CTn-c``'s candidates at 1.0 to 2.5 (at ``n = 8000`` a drift of 2.0
-read more clearly than 3.0).
+read more clearly than 3.0). There ``CTn-c`` read 0.43, 0.62, 0.61 and 0.30, so CF5c moved again,
+to ``n = 8000``, with the two candidates nearest its peak, 1.5 and 2.0 (``archive-n4000/``).
+The oracle screen's stop rule fired on CO2's global survival reading (65 of 1,000, Wilson upper
+0.082); the diagnosis re-read 130 of CO2's draws (its 65 rejections and 65 others) on the true
+curves directly, as CO1 reads them: the two p-values correlate at 0.9993 and 64 of the 65
+rejections reject there too, so the engine's pass adds nothing and CO2 drew a high-rate sample of
+the oracle statistic. Pooled with CO1 (169 of 3,000), the oracle global survival reading on law
+CT is 233 of 4,000, 0.058, Wilson upper 0.066, under the gate; nothing moves.
 
 **The size screen** reads 100 keys of each fitted size cell (LF1, LF5, LF6, LF7, CF1), 1,000 of
 CO2 and 3,000 of each oracle cell (LO1, CO1, and LC at its selected frailty) at the declared
@@ -87,7 +94,7 @@ CANDIDATES: Final[Mapping[str, tuple[str, tuple[str, ...], tuple[float, ...]]]] 
     "CT-c": ("CF3", ("censoring_step",), (0.6, 1.0, 1.4, 2.0, 2.5)),
     "CT-v": ("CF4", ("visit_step",), (0.4, 0.6, 0.8, 1.2)),
     "CTn-d": ("CF5d", ("survival_global",), (0.7, 1.0, 1.4, 1.8)),
-    "CTn-c": ("CF5c", ("censoring_global",), (1.0, 1.5, 2.0, 2.5)),
+    "CTn-c": ("CF5c", ("censoring_global",), (1.5, 2.0)),
     "LC": ("LC", ("survival_global_unit",), (0.5, 1.0, 1.5, 2.0)),
 }
 #: The size screen's cells and keys.

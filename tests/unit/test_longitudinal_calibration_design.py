@@ -75,7 +75,8 @@ def test_the_cells_are_the_plans() -> None:
         "CF5c",
     }
     assert study.CELLS["L1LD"].n == study.CELLS["L1CT"].n == study.LARGE_N
-    assert study.CELLS["CF5d"].n == study.CELLS["CF5c"].n == study.DRIFT_N
+    assert study.CELLS["CF5d"].n == study.DRIFT_N["CF5d"] == 4_000
+    assert study.CELLS["CF5c"].n == study.DRIFT_N["CF5c"] == 8_000
     assert study.fits() == 6 * 3000 + 9 * 1000 + 2 * 500
 
 
