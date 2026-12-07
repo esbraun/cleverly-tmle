@@ -120,12 +120,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
     from ..validation._interpretation import Resolution
 
-__all__ = ["DEFAULT_GAMMA_GRID", "missingness_tilt", "tipping_gamma"]
+__all__ = ["DEFAULT_TILT_GRID", "missingness_tilt", "tipping_gamma"]
 
 #: Default tilt values.  On the logit scale, ``gamma = 1`` shifts a mean of 0.5 to
 #: about 0.73 -- a substantial departure from MAR, so the grid spans well past the
 #: range most analyses would consider plausible.
-DEFAULT_GAMMA_GRID: tuple[float, ...] = (
+DEFAULT_TILT_GRID: tuple[float, ...] = (
     -2.0,
     -1.5,
     -1.0,
@@ -535,7 +535,7 @@ def missingness_tilt(
     result : TMLEResult
         A fitted result whose outcomes are missing for some rows.
     gamma : sequence of float or None
-        Tilt values on the logit scale.  ``None`` uses :data:`DEFAULT_GAMMA_GRID`.
+        Tilt values on the logit scale.  ``None`` uses :data:`DEFAULT_TILT_GRID`.
     estimands : sequence of str or None
         Restrict to a subset.  ``None`` sweeps every reported parameter the tilt
         re-mixes and skips the rest.
@@ -732,7 +732,7 @@ def _tilt_payload(
         )
 
     direction = _tilt_direction(data, arm_gamma)
-    grid = tuple(DEFAULT_GAMMA_GRID if gamma is None else (float(g) for g in gamma))
+    grid = tuple(DEFAULT_TILT_GRID if gamma is None else (float(g) for g in gamma))
 
     inferential = _interval_targets(result, targets)
     if inputs is None:
