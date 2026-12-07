@@ -581,9 +581,11 @@ def _lars_starts(gram: FloatArray, linear: FloatArray, grid: FloatArray) -> list
     ``c'Gc / 2 - b'c + lambda |c|_1`` along a path that is linear in ``lambda`` between its
     knots, so the point at a grid penalty is the interpolation of the two knots around it.
     scikit-learn's ``lars_path_gram`` computes the path from ``G`` and ``b`` alone; with
-    ``n_samples=1`` its objective is this one up to a constant. Ties among the columns break
-    the path's one-at-a-time condition, and rounding moves it off the exact solutions, so
-    each point only starts :func:`_lasso`, which polishes it to the optimality slack. Where
+    ``n_samples=1`` its objective is this one up to a constant. The theorem assumes linearly
+    independent columns that join or leave the active set one at a time; dependent or tied
+    columns break both (Tibshirani 2013, Section 3, gives the path for any design), and
+    rounding moves the path off the exact solutions, so each point only starts
+    :func:`_lasso`, which polishes it to the optimality slack. Where
     the path cannot be computed the result is ``None`` and the caller warm-starts down the
     grid as before; a penalty below the path's last knot starts from that knot.
     """
@@ -751,7 +753,8 @@ def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatAr
     optimum ``x+ = p``. The only matrix factored is ``G_JJ + I / sigma``
     (:func:`_shifted_factor`), positive definite for any support, so a support wider than
     the rank of ``G``, where feature-sign search's solve is undefined, costs nothing
-    special, and the convergence needs neither full rank nor a unique solution.
+    special, and the convergence needs neither full rank nor a unique solution (Li, Sun and
+    Toh 2018, Theorem 2; Rockafellar's 1976 rate theorems assume a unique solution).
 
     After each outer step the iterate is refined on its support (:func:`_refine`). If no
     point meets the slack of :func:`_slack` within :data:`_NEWTON_OUTER` steps, the exact

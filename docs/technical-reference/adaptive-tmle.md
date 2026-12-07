@@ -616,4 +616,9 @@ a deleted sign, mask or counterfactual block fails at least one of them.
 - van der Laan, Qiu, Tarp and van der Laan, J. Causal Inference 14(1):20240025,
   doi:10.1515/jci-2024-0025 (arXiv:2405.07186v2): Sec 2.4 for $\Psi$, Lemma 2, Algorithm 1,
   Theorems 1 and 2, Appendix B (missing outcomes) and Appendix C (CV form).
-- [References](../references.md) lists the entry with the other sources.
+- For the lasso solver: Efron, Hastie, Johnstone and Tibshirani (2004), Section 3.1 (the LARS-lasso
+  path, for independent columns); Tibshirani (2013), Lemma 1 and Algorithm 1 (uniqueness, and the
+  path for any design); Lee, Battle, Raina and Ng (2007), Algorithm 1 (feature-sign search); Li,
+  Sun and Toh (2018), Theorems 2 and 3 (the semismooth Newton method, with no uniqueness needed);
+  Demmel, Grigori, Hoemmen and Langou (2012), Section 2.1 (sequential TSQR).
+- [References](../references.md) lists these entries with the other sources.

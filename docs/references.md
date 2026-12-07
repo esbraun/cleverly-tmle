@@ -1268,6 +1268,43 @@ sizes only the cluster sum is the delta-method variance of the row mean
   8452808 was read for the [differences from the algorithm](technical-reference/adaptive-tmle.md#differences-from-the-published-algorithm-and-the-atmle-package).
   The paper does not derive the trial-population effect, the $\Pi$ fluctuation, or a lasso-specific
   theorem. Those are stated on the technical page as extensions or as open (F40).
+- Efron, Hastie, Johnstone & Tibshirani (2004), [*Least angle
+  regression*](https://arxiv.org/abs/math/0406456), *Annals of Statistics* 32(2):407-499,
+  DOI 10.1214/009053604000000067. Read first-hand in arXiv:math/0406456v2; the discussion was not
+  read. Section 3.1 gives the lasso modification, and Theorem 1 says it yields all lasso solutions
+  under the "one at a time" condition. Section 2 also assumes linearly independent covariates. The
+  [adaptive TMLE](technical-reference/adaptive-tmle.md#the-dictionary) selection uses the path
+  only to start feature-sign search, which then meets the optimality conditions itself.
+- Tibshirani (2013), [*The lasso problem and uniqueness*](https://arxiv.org/abs/1206.0313),
+  *Electronic Journal of Statistics* 7:1456-1490, DOI 10.1214/13-EJS815. Read first-hand in
+  arXiv:1206.0313v2, whose numbering may differ in print. Lemma 1: every lasso solution has the same
+  fit, and for a positive penalty the same $\ell_1$ norm. Lemmas 2 to 4 give sufficient conditions
+  for a unique solution, which a basis of indicators with equal columns can miss. Section 3,
+  Algorithm 1, computes the path for any design, where the LARS path assumes full-rank active sets.
+- Lee, Battle, Raina & Ng (2007), [*Efficient sparse coding
+  algorithms*](https://papers.nips.cc/paper/2979-efficient-sparse-coding-algorithms), *Advances in
+  Neural Information Processing Systems* 19. Read first-hand. Algorithm 1 is feature-sign search,
+  and Theorem 3.3 claims finite convergence to a global optimum with a proof the authors call a
+  sketch. A singular active Gram matrix is handled only in footnote 3; the package hands that case
+  to the semismooth Newton method below.
+- Li, Sun & Toh (2018), [*A highly efficient semismooth Newton augmented Lagrangian method for
+  solving Lasso problems*](https://arxiv.org/abs/1607.05428), *SIAM Journal on Optimization*
+  28(1):433-458, DOI 10.1137/16M1097572. Read first-hand in arXiv:1607.05428v3, whose page numbers
+  may differ in print. Theorem 2 gives global convergence without full column rank or a unique
+  solution. Theorem 3 gives an asymptotic linear rate to the solution set under an error bound,
+  which holds for the lasso because its operator is polyhedral (Proposition 1, Remark 1). The paper
+  gives no values for its tuning constants; the package's are its own.
+- Rockafellar (1976), [*Augmented Lagrangians and applications of the proximal point algorithm in
+  convex programming*](https://doi.org/10.1287/moor.1.2.97), *Mathematics of Operations Research*
+  1(2):97-116. Read first-hand. It is the outer proximal point loop of the method above and the
+  source of its inexact stopping criteria. Its rate theorems assume a unique solution, so the rate
+  for a lasso with many solutions is cited from Li, Sun and Toh.
+- Demmel, Grigori, Hoemmen & Langou (2012), [*Communication-optimal parallel and sequential QR and
+  LU factorizations*](https://arxiv.org/abs/0808.2664), *SIAM Journal on Scientific Computing*
+  34(1):A206-A239, DOI 10.1137/080731992. Read first-hand in arXiv:0808.2664v1, whose section numbers
+  may differ in print. Section 2.1 gives sequential TSQR, which reads the rows once and keeps only
+  the triangle. The identity $R^\top R = X^\top X$ that the collinearity screen relies on is not
+  stated there; it follows from $X = QR$ with $Q^\top Q = I$.
 - Karim (2026), [*When Does Real-World Data Make a Randomized Trial More Efficient? Selection-Aware
   Inference for Adaptive-TMLE*](https://arxiv.org/abs/2607.02787), arXiv:2607.02787. This entry
   records a simulation caution. It reports undercoverage for selection-unaware standard errors and
