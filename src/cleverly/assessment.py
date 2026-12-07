@@ -4343,10 +4343,19 @@ class DiagnosticsFacade(_CapabilityFacade):
             policies = getattr(nuisance, "policies", None)
             records = tuple(getattr(policies, "tuning", ()))
         if not records:
+            # A fit that takes no policies, such as a dose-response curve, has no cap to
+            # declare, so it is offered no alternative it cannot follow (X158-F5).
+            takes_policies = _family(self._result) == "longitudinal" or hasattr(
+                getattr(self._result, "estimator", None), "policies"
+            )
             raise CapabilityError(
                 "the fit resolved no data-tuned cap, so it has no tuning record",
                 reason=RefusalReason.INVALID_DECLARATION,
-                alternative="Declare a policy whose cap is DoseQuantile or SupportBoundary.",
+                alternative=(
+                    "Declare a policy whose cap is DoseQuantile or SupportBoundary."
+                    if takes_policies
+                    else None
+                ),
             )
         return records
 

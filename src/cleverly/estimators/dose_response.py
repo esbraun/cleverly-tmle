@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
 
@@ -1361,6 +1361,23 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        # The band reads these three at the end of the fit, so they are checked here, before
+        # any learner (X158-F3).
+        if multiplier_kind not in get_args(MultiplierKind):
+            raise DataError(
+                f"multiplier_kind must be one of {list(get_args(MultiplierKind))}; "
+                f"got {multiplier_kind!r}"
+            )
+        if isinstance(alpha, bool) or not (
+            isinstance(alpha, (int, float, np.floating)) and 0.0 < float(alpha) < 1.0
+        ):
+            raise DataError(f"alpha must lie in (0, 1); got {alpha!r}")
+        if (
+            isinstance(n_replicates, bool)
+            or not isinstance(n_replicates, (int, np.integer))
+            or n_replicates < 1
+        ):
+            raise DataError(f"n_replicates must be a positive integer; got {n_replicates!r}")
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
