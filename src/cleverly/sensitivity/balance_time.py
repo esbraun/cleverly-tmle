@@ -702,28 +702,10 @@ def exposure_matrix(exposure: _Exposure) -> FloatArray:
     columns = [np.asarray(column, dtype=float) for _, _, column in exposure.covariates]
     n = int(exposure.rows.shape[0])
     out = np.empty((n, len(columns)))
-    # Runs of columns that are adjacent columns of one matrix (the data's baseline block, which
-    # is stored transposed, or a node's time-varying block) are copied as one ``(n, k)`` view.
-    runs: list[tuple[int, int, FloatArray]] = []
-    position = 0
-    while position < len(columns):
-        owner, view, first = _column_of(columns[position])
-        stop = position + 1
-        if owner is not None:
-            while stop < len(columns):
-                next_owner, next_view, index = _column_of(columns[stop])
-                # The same owner, read the same way round: a square owner matches both ways.
-                if (
-                    next_owner is not owner
-                    or next_view.strides != view.strides
-                    or index != first + stop - position
-                ):
-                    break
-                stop += 1
-            runs.append((position, stop, view[:, first : first + stop - position]))
-        else:
-            runs.append((position, stop, columns[position][:, None]))
-        position = stop
+    runs = [
+        (first, stop, columns[first][:, None] if view is None else view)
+        for first, stop, view in _column_runs(columns)
+    ]
     # Row blocks, every run within each: a transposed source is read in short strides and the
     # output block is written while it is in cache.
     for start in range(0, n, _FILL_ROWS):
@@ -731,6 +713,37 @@ def exposure_matrix(exposure: _Exposure) -> FloatArray:
         for first_column, stop_column, source in runs:
             out[rows, first_column:stop_column] = source[rows]
     return out
+
+
+def _column_runs(columns: Sequence[FloatArray]) -> list[tuple[int, int, FloatArray | None]]:
+    """The exposure's columns as runs: ``(first, stop, (n, stop - first) view or None)``.
+
+    Adjacent columns that are adjacent columns of one matrix (the data's baseline block, which
+    is stored transposed, or a node's time-varying block), read through the same view of it,
+    form one run with a view of those columns; any other column is a run of its own (``None``).
+    """
+    runs: list[tuple[int, int, FloatArray | None]] = []
+    position = 0
+    while position < len(columns):
+        owner, view, first = _column_of(columns[position])
+        stop = position + 1
+        if owner is None:
+            runs.append((position, stop, None))
+            position = stop
+            continue
+        while stop < len(columns):
+            next_owner, next_view, index = _column_of(columns[stop])
+            # The same owner, read the same way round: a square owner matches both ways.
+            if (
+                next_owner is not owner
+                or next_view.strides != view.strides
+                or index != first + stop - position
+            ):
+                break
+            stop += 1
+        runs.append((position, stop, view[:, first : first + stop - position]))
+        position = stop
+    return runs
 
 
 class ExposureColumns:
@@ -752,27 +765,10 @@ class ExposureColumns:
         self.columns = columns
         self._where: list[tuple[int, int]] = []  # per position: its run and row there
         self._runs: list[FloatArray] = []
-        position = 0
-        while position < len(columns):
-            owner, view, first = _column_of(columns[position])
-            stop = position + 1
-            if owner is not None:
-                while stop < len(columns):
-                    next_owner, next_view, index = _column_of(columns[stop])
-                    # The same owner, read the same way round: a square owner matches both ways.
-                    if (
-                        next_owner is not owner
-                        or next_view.strides != view.strides
-                        or index != first + stop - position
-                    ):
-                        break
-                    stop += 1
-                run = view[:, first : first + stop - position].T
-            else:
-                run = columns[position][None, :]
-            self._where.extend((len(self._runs), row) for row in range(stop - position))
+        for first, stop, view in _column_runs(columns):
+            run = columns[first][None, :] if view is None else view.T
+            self._where.extend((len(self._runs), row) for row in range(stop - first))
             self._runs.append(run)
-            position = stop
         self._complete: BoolArray | None = None
 
     @property
@@ -802,6 +798,8 @@ class ExposureColumns:
                 stop += 1
             source = self._runs[run][row : row + stop - start]
             if source.flags.c_contiguous:
+                # The rows are valid indices, so "clip" changes nothing; it only lets
+                # ``np.take`` write into ``out`` without an intermediate buffer.
                 np.take(source, rows, axis=1, out=out[start:stop], mode="clip")
             else:
                 # ``np.take`` would first copy a strided source whole; indexing reads its rows.
@@ -902,7 +900,7 @@ def _group_moments(
     out: list[_Moments2 | _Pending | None] = [None] * count
     plain_weights = base[index]
     weights = weighted[index]
-    # A zero weight total would divide by zero in the block reduction; today's pass meets
+    # A zero weight total would divide by zero in the block reduction; a per-column pass meets
     # that division only on a column whose pair it reads, so those columns wait.
     blockwise = float(plain_weights.sum()) != 0.0 and float(weights.sum()) != 0.0
     step = max(1, _GATHER_ELEMENTS // max(index.size, 1))

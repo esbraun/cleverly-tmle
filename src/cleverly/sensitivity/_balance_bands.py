@@ -993,7 +993,9 @@ def null_form(
         for index, contrast in enumerate(lay.contrasts):
             if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
                 # An arm the contrast reads has no weighted row here, so its observed moments,
-                # and the rows' null form with them, are undefined: the rows stay NaN.
+                # and the rows' null form with them, are undefined: the rows stay NaN. Data
+                # weights are finite and non-negative, so this is exactly when `_moments`
+                # would divide by a zero arm total.
                 continue
             moments = _moments(lay, treatment, contrast)
             part = slice(index * columns, (index + 1) * columns)

@@ -184,6 +184,8 @@ def _witnessed(
         owner[np.flatnonzero(group == 0)[3:4], 2] = -np.inf
     if count > 3:  # constant within each group, different between them
         owner[:, 3] = np.where(group >= 0, group, 0).astype(float)
+    if count > 4:  # a missing value on the last read row: the finite flags read every row
+        owner[np.flatnonzero(group >= 0)[-1], count - 1] = np.nan
     if order == "C":
         owner = np.ascontiguousarray(owner)
     if order == "T":  # the data's baseline block: each column a row of a (C, n) matrix
@@ -691,8 +693,8 @@ def test_layers_hold_no_matrix_and_gather_it_once(
     )
     assert bands.low
     assert len(gathered) == len(set(gathered)) > 0
-    # One matrix per exposure to build its layers, one to gather their layouts.
-    assert len(built) <= 2 * len(exposures)
+    # The records read the columns in place; the layouts copy each exposure's matrix once.
+    assert 0 < len(built) == len(set(built))
 
 
 @pytest.mark.parametrize("order", ["F", "C", "T", "own"])
@@ -713,6 +715,10 @@ def test_runs_of_a_matrix_are_copied_as_one_view(
     assert bt._column_of(matrix[1:, 0])[0] is None
     owner, view, index = bt._column_of(matrix[:, ::2][:, 1])
     assert owner is matrix and index == 2 and np.shares_memory(view, matrix)
+    # A view of the owner's diagonal has the owner's length but not its strides: no column.
+    diagonal = np.ravel(matrix[:6, :6].copy())[::7]
+    assert diagonal.base is not None and diagonal.base.shape == (6, 6)
+    assert bt._column_of(diagonal)[0] is None
     # A square owner read one column down and the next row across is two runs, not one.
     square = np.arange(36.0).reshape(6, 6).copy()
     mixed = replace(

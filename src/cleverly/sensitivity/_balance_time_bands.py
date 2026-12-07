@@ -206,7 +206,7 @@ class _Layer:
         ``matrix`` is the exposure's ``(n, C)`` matrix
         (:func:`~cleverly.sensitivity.balance_time.exposure_matrix`). Either way the layout's
         matrix is the C-ordered array of the layer's columns on its rows, centred in place: the
-        same numbers today's column stack gave.
+        same numbers a column stack gives.
         """
         if matrix is None:
             columns = [np.asarray(self.covariates[p][2], dtype=float) for p in self.positions]
@@ -240,7 +240,7 @@ class _Source:
     diagnostic: str
     exposure: str
     strata: list[_Stratum]
-    origin: _Exposure | None = None  # the comparison, for its covariate matrix
+    origin: _Exposure  # the comparison, for its covariate matrix
 
 
 @dataclass(frozen=True)
@@ -546,10 +546,10 @@ def _empty_columns() -> _Columns:
     return {"se": {}, "low": {}, "high": {}, "p": {}, "finding": {}}
 
 
-def _source_matrix(source: _Source) -> FloatArray | None:
+def _source_matrix(source: _Source) -> FloatArray:
     from .balance_time import exposure_matrix
 
-    return None if source.origin is None else exposure_matrix(source.origin)
+    return exposure_matrix(source.origin)
 
 
 def _normal(
@@ -571,7 +571,7 @@ def _normal(
         # of the call are never held together with that layout's moment temporaries.
         sizes = [layer.n * layer.columns for layer in banded]
         largest = sizes.index(max(sizes))
-        matrix = _source_matrix(source)
+        matrix: FloatArray | None = _source_matrix(source)
         order = [position for position in range(len(banded)) if position != largest] + [largest]
         for position in order:
             layer = banded[position]
@@ -683,7 +683,7 @@ def _redraws(
         ]
         if not banded:
             continue
-        matrix = _source_matrix(source)
+        matrix: FloatArray | None = _source_matrix(source)
         for number, stratum in enumerate(banded):
             # The stratum's layouts are gathered once, before its batches, and dropped after;
             # the matrix goes once the last stratum's layouts are gathered.
