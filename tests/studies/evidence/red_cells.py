@@ -1163,6 +1163,25 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "bias/ey1__flexible",
         ),
     ),
+    # X94 part D. The stacked Deep LTMLE initial, declared ``reporting`` before the run with
+    # each red row's reading (``calibration_reading`` and ``bias_readings`` of
+    # ``tests/studies/deep_ltmle_stack_properties.py``).
+    "X94-stack-conservative-se": _keys(
+        "deep-ltmle-stack",
+        "property",
+        "interval_calibration/risk_always_t3__stacked_initial",
+        "interval_calibration/risk_always_t5__stacked_initial",
+    ),
+    "X94-stack-learner-remainder": (
+        *_keys("deep-ltmle-stack", "property", "standardized_bias/ate_t5__stacked_initial"),
+        *_keys(
+            "deep-ltmle-stack",
+            "truth",
+            "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/ate_regimen[always vs never @ t=3]",
+            "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/ate_regimen[always vs never @ t=5]",
+            "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/risk_regimen[always @ t=5]",
+        ),
+    ),
 }
 
 

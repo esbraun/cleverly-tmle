@@ -449,7 +449,8 @@ class SupportKey:
         ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
         ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
         covariate block at a node after the first, and, last and on a joint fit only,
-        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction. No key
+        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
+        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key
         holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
         reads them, so they are checked against the row's ``band_options`` by
         :func:`band_support` alone.
@@ -1335,7 +1336,8 @@ def _longitudinal_nuisance_learners(
     the treatment learner. A mechanism whose every factor the data declare known is not fitted.
     A Deep LTMLE joint learner fits every node's sequential mean, so it is reported as the
     outcome and the pseudo-outcome learner, and its heads supply each mechanism whose learner
-    is unset, so it is reported there too.
+    is unset, so it is reported there too. Under ``joint_initial="stack"`` the outcome and
+    pseudo-outcome learners of the stacked recursion are reported as well.
     """
     known = set(known_factors)
     joint = getattr(estimator, "joint_learner", None)
@@ -1365,6 +1367,10 @@ def _longitudinal_nuisance_learners(
         competing = getattr(estimator, "competing_learner", None)
         if competing is not None:
             used.append(competing)
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        # The stacked initial also fits the recursion's own sequential means on each fold.
+        stacked = estimator.outcome_learner
+        used += [stacked, stacked if estimator.pseudo_learner is None else estimator.pseudo_learner]
     return used
 
 
@@ -2167,6 +2173,15 @@ def longitudinal_key(
                 if getattr(estimator, "joint_learner", None) is not None
                 else ()
             ),
+            # The stacked initial (X94 plan D): the network's sequential means combined with a
+            # recursion's on held-out risk. The value names the construction; the network's
+            # settings (``td_lambda``, ``n_networks``) and the recursion's library stay out.
+            *(
+                (("joint_initial", "stack"),)
+                if getattr(estimator, "joint_learner", None) is not None
+                and getattr(estimator, "joint_initial", "network") == "stack"
+                else ()
+            ),
             # A Riesz regimen fit keyed on the ``riesz_tmle`` engine names its representer,
             # submodel, dictionary and tuning, as a point fit does, and its fluctuation link,
             # so a row of one configuration never covers another (R1 plan 6.4). The analytic
@@ -2203,6 +2218,13 @@ def longitudinal_key(
             else estimator.censoring_learner
         ),
     }
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        learners["stacked_outcome"] = _learner_type(estimator.outcome_learner)
+        learners["stacked_pseudo"] = _learner_type(
+            estimator.outcome_learner
+            if estimator.pseudo_learner is None
+            else estimator.pseudo_learner
+        )
     if getattr(data, "eliminated", ()):
         # The censoring learner fits the prevented cause unless a competing learner is set.
         competing = estimator.competing_learner
