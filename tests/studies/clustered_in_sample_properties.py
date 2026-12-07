@@ -50,8 +50,16 @@ a defect suspect and is diagnosed before anything else (paired arms on fresh see
 and the cluster sums first). A red G1 or G2 at any count, a red control at any count, or a red
 band at 100 means no support row is registered from this run, and X182-F8 stays open. A band
 red at 100 is then routed by ``guide/studies.md`` "Red cells" (finite-sample, conservative or
-defect suspect, by its declared intervals and the diagnosis). No cell is re-sized, re-drawn,
-dropped or relabelled after a verdict is seen.
+defect suspect, by its declared intervals and the diagnosis).
+
+One reading is declared for the cluster-randomized law. If every red cell is an
+``unequal_crt`` cell, the diagnosis finds no defect, and the same cell's ``t_reference`` arm
+also reads low (coverage below 0.95), the shortfall is read as the normal reference's, at the
+number of clusters per arm (about ``J / 2``), not as a defect of the fit. X182-F8 then stays
+open, and a roadmap item covers the reference interval for cluster-randomized arm means
+(clusters per arm). No row is registered from this run in that case either.
+
+No cell is re-sized, re-drawn, dropped or relabelled after a verdict is seen.
 
 A fit that raises a recordable error, or returns a non-finite estimate or SE, is a failed
 replication of every cell of its draw (one key per draw). The draw is made outside the fit, so a
@@ -412,18 +420,19 @@ PROPERTY_RULES = (
 )
 
 
-#: The pilot (M6 of the design review): draws per cell, and the counts it reads.
+#: The pilot: draws per cell, and the counts it reads. Every law at every declared count, at
+#: the size of a committed ``J = 39`` cell, so that every gated cell is sized at its own reading
+#: and the pilot's own uncertainty is small enough for the predictive sizing.
 PILOT_STREAM: Final[str] = "pilot"
-PILOT_REPLICATES: Final[int] = 1_500
-PILOT_COUNTS: Final[tuple[int, ...]] = (40, 100)
+PILOT_REPLICATES: Final[int] = 6_000
+PILOT_COUNTS: Final[tuple[int, ...]] = CLUSTER_COUNTS
 
 
 def pilot_summary(*, n_jobs: int = STUDY_JOBS, replicates: int = PILOT_REPLICATES) -> pd.DataFrame:
     """Coverage, SE ratio, standardized bias and kurtosis of every arm, on the pilot stream.
 
-    One row per ``(law, J, estimand, arm)`` at :data:`PILOT_COUNTS`. It sizes the cells the
-    committed ``J = 39`` readings of ``few-cluster-arm-means`` do not cover: the log ratios and
-    the cluster-randomized law. The pilot stream is not the declared stream, so the declared run
+    One row per ``(law, J, estimand, arm)`` at :data:`PILOT_COUNTS`; the design test sizes every
+    gated cell at its own reading, with the pilot's uncertainty propagated. The pilot stream is not the declared stream, so the declared run
     never reads a pilot draw.
     """
     keys = [

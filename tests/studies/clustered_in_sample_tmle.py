@@ -42,7 +42,8 @@ logarithms of the risk ratio and the odds ratio of the two means.
 **What stays unmeasured** (:data:`LIMITS`): no observed cluster-level covariate (the only
 cluster-level input is the hidden latent); cluster sizes at most 18 with mild imbalance (uniform
 on 2 to 18), so a dominant cluster or heavy-tailed sizes are not measured; a binary outcome
-only; no weights; the estimated GLM propensity only.
+only; no weights; the estimated GLM propensity only; cluster-randomized assignment only at
+probability 1/2 with sizes 2 to 18, and no stratified or matched cluster-randomized design.
 
 **Primary.** The ATE and arm means of the subject on ``unequal_informative`` at 40 clusters,
 :data:`PRIMARY_REPLICATES` replications, nominal ``n = 400``. No comparator: no pinned implementation reports a
@@ -119,6 +120,8 @@ LIMITS: Final[tuple[str, ...]] = (
     "cluster or heavy-tailed sizes are not measured.",
     "Binary outcome, no weights, an estimated GLM propensity; a declared mechanism is not "
     "measured.",
+    "Cluster-randomized assignment measured only at treatment probability 1/2 with sizes 2 to "
+    "18; stratified or matched cluster-randomized designs are not measured.",
 )
 
 #: The estimands of every fit: the ``P1`` family (the two arm means and their difference) and
@@ -161,12 +164,12 @@ SCENARIO: Final[str] = f"{PRIMARY_LAW}_j{PRIMARY_CLUSTERS}"
 PRIMARY_ESTIMANDS: Final[tuple[str, ...]] = ("ey0", "ey1", "ate")
 
 #: Replications of every property cell. ``tests/unit/test_clustered_in_sample_design.py``
-#: recomputes the sizing: the smallest multiple of 400 at which the gated family passes
-#: together with probability at least 0.95. The gate is the registered rule over all 45 cells
-#: (plug-in at the committed ``J = 39`` readings, or the pilot where none exist) times the
-#: calibration band (``margins.calibration_se_ratio`` and ``margins.calibration_coverage``)
-#: over the 15 positive cells at ``J = 100`` under perfect calibration (:data:`SIZING_KURTOSIS`).
-PROPERTY_REPLICATES: Final[int] = 6_000
+#: recomputes the sizing: the smallest multiple of 400 at which the gated rule passes as a whole
+#: with predictive probability at least 0.95. Every positive is read at its own pilot reading
+#: (``pilot-summary.csv``, 6,000 draws per cell) with the pilot's sampling error propagated: G1
+#: and G2 over all 45 positives, times the calibration band (``margins.calibration_se_ratio``
+#: and ``margins.calibration_coverage``) over the 15 positives at ``J = 100``.
+PROPERTY_REPLICATES: Final[int] = 8_000
 #: The kurtosis of the estimate that the calibration sizing assumes: the law's cluster totals
 #: are light-tailed (excess kurtosis -1.6 to 0.8 per cluster, so -0.04 to 0.02 at J = 40), and
 #: 3.5 leaves room for the nonlinearity of the log ratios at 40 clusters.
