@@ -130,23 +130,7 @@ def test_every_pooled_cell_reads_between_its_peak_and_the_factor() -> None:
     # The records hold each cell's traced peak and the guard's counts at the calibration; the
     # installed prediction with the counts' pooled phases must cover every one within 3.5.
     for row in generate.pooled_cells():
-        counts_raw = dict(row["counts"])
-        counts_raw["horizons"] = tuple(counts_raw["horizons"])
-        counts_raw["pooled"] = _memory_guard.pooled_phases(
-            SimpleNamespace(
-                hazard_pooling="pooled",
-                survival_model="hazard" if row["case"]["est"] == "hz" else "iterated_mean",
-            ),
-            SimpleNamespace(
-                n_times=counts_raw["n_times"],
-                censoring_names=("C",),
-                known_mechanisms=None,
-                eliminated=("death",) if row["case"]["eliminate"] else (),
-            ),
-            plans=counts_raw["plans"],
-            levels=counts_raw["levels"],
-        )
-        counts = FitCounts(**counts_raw)
+        counts = generate.pooled_counts(row)
         ratio = _memory_guard.predicted_bytes(counts) / row["peak"]
         assert 1.0 <= ratio <= _memory_guard.FACTOR, (row["case"], ratio)
 
