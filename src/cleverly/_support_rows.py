@@ -145,6 +145,7 @@ def point_row(
     kinds: frozenset[Kind] = _WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
+    tilt_ratio: float | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
 
@@ -182,6 +183,9 @@ def point_row(
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
+    tilt_ratio : float or None, default None
+        The largest odds-tilt factor ratio the row's study measured, on a row of incremental
+        tilts (X157-F3), and ``None`` on every other row.
 
     Returns
     -------
@@ -189,6 +193,8 @@ def point_row(
         The row.
     """
     merged = default_options(engine[0]) | dict(options or {})
+    if tilt_ratio is not None:
+        merged["tilt_ratio"] = float(tilt_ratio)
     key = SupportKey(
         kind="point",
         engine=engine,
@@ -522,6 +528,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T15",
             ["canonical-stratified-incremental-msm"],
             families=("P9",),
+            tilt_ratio=2.0,
             qualifiers=["strata"],
             cells=["stratified_incremental"],
         )
@@ -741,6 +748,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T23",
             ["incremental-interventions"],
             families=("P9",),
+            tilt_ratio=2.0,
             cells=["binary_incremental_odds"],
         )
     )
@@ -1915,6 +1923,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "T31.incremental",
             ["known-treatment-mechanism"],
             families=("P9",),
+            tilt_ratio=2.0,
             qualifiers=["known_mechanism"],
             cells=["ey_ipsi__known_g__incremental"],
         )
@@ -3304,6 +3313,8 @@ def _categorical_point_rows() -> tuple[SupportRow, ...]:
     slug = ["categorical-incremental"]
     point: dict[str, Any] = {
         "families": ("P9",),
+        # T_a and T_b of tests/discrete_law_categorical_incremental.py (X157-F3).
+        "tilt_ratio": 4.0,
         "outcome": ("gaussian", "bounded"),
         "treatment": ("arms3",),
     }
@@ -4918,6 +4929,8 @@ def long_row(
     stacked_score_learners: Mapping[str, type] | None = None,
     kind_families: Mapping[Kind, Iterable[str]] | None = None,
     replicate: tuple[str, str] | None = None,
+    tilt_ratio: float | None = None,
+    rr_delta: tuple[float, float] | None = None,
 ) -> SupportRow:
     """One support row of a longitudinal estimator, with the defaults of a censored two-node fit.
 
@@ -5019,6 +5032,11 @@ def long_row(
     replicate : tuple of str or None, default None
         The replicate type and route (``replicate_type``, ``replicate_variance``) of a row of a
         replicate-weight design (X2), which the fit key records as options.
+    tilt_ratio : float or None, default None
+        The largest odds-tilt factor ratio the row's study measured, on a row of tilt
+        regimens (X157-F3).
+    rr_delta : tuple of float or None, default None
+        The ``RiskRatioTilt`` delta range the row's study measured (X157-F10).
 
     Returns
     -------
@@ -5095,6 +5113,8 @@ def long_row(
                 if replicate is not None
                 else ()
             ),
+            *((("tilt_ratio", float(tilt_ratio)),) if tilt_ratio is not None else ()),
+            *((("rr_delta", tuple(float(d) for d in rr_delta)),) if rr_delta is not None else ()),
         ),
     )
     return SupportRow(
@@ -5239,6 +5259,9 @@ def _long_rows() -> tuple[SupportRow, ...]:
                 density_learner_family="known" if suffix == "continuous" else None,
                 density_learner="known" if suffix == "continuous_cross_fitted" else None,
                 density_bins=320 if suffix == "continuous_cross_fitted" else None,
+                # The study fits RiskRatioTilt(0.25) alone; delta in [0.25, 1] gives a policy
+                # ratio no larger than it does, and delta > 1 is unmeasured (X157-F10).
+                rr_delta=(0.25, 1.0) if suffix == "rr_tilt" else None,
             )
         )
     # A declared dose atom at any node is a key axis of its own (X75): only the B_atom law of
@@ -5642,6 +5665,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             outcome=outcome,
             cells=cells,
             limits=ipsi_limits,
+            tilt_ratio=2.0,
         )
 
     rows += [
@@ -5765,6 +5789,10 @@ def _long_rows() -> tuple[SupportRow, ...]:
         "regimens": ("tilt",),
         "outcome": ("gaussian", "bounded"),
         "treatment": ("2", "2", "2"),
+        # The nine_tilts band cell of G33.cross_fitted measured a superset grid on
+        # geomspace(0.25, 4); its pointwise reading is an expected-fail control, so no row
+        # reads ratios above 2 (X157-F3).
+        "tilt_ratio": 2.0,
     }
     ipsi_survival = {**ipsi, "outcome": BINARY}
     rows += [
@@ -6018,6 +6046,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             "G44.law_i",
             rep,
             regimens=("tilt",),
+            tilt_ratio=2.0,
             engine="ipsi",
             outcome=("gaussian", "bounded"),
             missing=("complete",),
@@ -6382,6 +6411,8 @@ def _gformula_rows() -> list[SupportRow]:
         long_row(
             "G29.g1",
             study,
+            # odds_x2 cells: Incremental(2.0) (X157-F3).
+            tilt_ratio=2.0,
             regimens=("static", "rule", "tilt"),
             engine="parametric_gformula",
             treatment=three,
@@ -6391,6 +6422,8 @@ def _gformula_rows() -> list[SupportRow]:
         long_row(
             "G29.g2_g5",
             study,
+            # odds_x2 cells: Incremental(2.0) (X157-F3).
+            tilt_ratio=2.0,
             regimens=("static", "rule", "stochastic", "tilt"),
             outcome=CONTINUOUS,
             missing=("complete",),
@@ -6763,6 +6796,8 @@ def _categorical_long_rows() -> tuple[SupportRow, ...]:
         "regimens": ("tilt",),
         "outcome": ("gaussian", "bounded"),
         "treatment": ("3", "3"),
+        # T_a and T_b of tests/discrete_law_categorical_incremental.py (X157-F3).
+        "tilt_ratio": 4.0,
         "splitting": ("cross_fitted",),
     }
     return (
@@ -9008,6 +9043,7 @@ BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # cross-fitted SDR fit, so G23.in_sample has no band cell.
     "G23.cross_fitted": (_band("longitudinal_sdr", "six_regimens"),),
     # longitudinal_incremental_properties._band_rows: cross-fitted IPSI.
+    # The cell's grid is geomspace(0.25, 4): a superset of the row's tilt ratio of 2 (X157-F3).
     "G33.cross_fitted": (_band("npcausal_longitudinal_incremental", "nine_tilts"),),
     # longitudinal_incremental_dropout_properties._band_drawn: the band reads the five-fold
     # fit; the one-fold fit there gives a pointwise cell only.

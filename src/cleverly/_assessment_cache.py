@@ -779,7 +779,15 @@ def _is_stop(value: Any) -> bool:
     if "assessment_cache" in getattr(kind, "__dataclass_fields__", {}):
         return True
     module = kind.__module__
+    if module == "cleverly.estimators.ctmle" and kind.__name__ in _CTMLE_RECORDS:
+        # The frozen record a C-TMLE fit keeps in ``extra["ctmle"]``: a report that retains
+        # the selection holds the fit's own record, not a copy of it.
+        return True
     return module.startswith("cleverly.data") and kind.__name__ == "CausalData"
+
+
+#: The selection records of a C-TMLE fit (``result.ctmle_selection``), shared by reference.
+_CTMLE_RECORDS = frozenset({"CTMLESelection", "CTMLEOutcomeAdaptiveFit", "CTMLEDerivativeFit"})
 
 
 def _payload_nbytes(value: Any) -> int:
