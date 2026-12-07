@@ -215,10 +215,11 @@ cases.
 states the rule and the reason. The [randomized pilot](../examples/randomized-pilot.ipynb) example
 fits it with recorded chances.
 
-A cross-fitted fit refits each estimated mechanism once for each ordered pair of folds, so
-`n_folds=10` adds 90 fits per estimated factor. With the default learner library, a fit takes 30 to
-120 seconds, so pass explicit learners when the cost matters. Fitting in sample (`cross_fit=False`)
-is faster too, but with a flexible learner such as the default library its interval reads
+A cross-fitted fit refits each estimated mechanism once for each unordered pair of folds, so
+`n_folds=10` adds 45 fits per estimated factor. With the default learner library, a fit takes
+about 20 minutes at 3,000 rows and five covariates with a binary outcome on one core.
+`effect.planned_fits(method=...)` states the count before the fit, so pass explicit learners when
+the cost matters. Fitting in sample (`cross_fit=False`) is faster too, but with a flexible learner such as the default library its interval reads
 `experimental`.
 
 ```python
@@ -841,10 +842,11 @@ transformer network per fold, the Deep LTMLE joint learner. The network reads ea
 history in time order and predicts, at every time point, the treatment probability, the
 censoring probability and the expected outcome under each regimen. `cleverly` then corrects
 those predictions with its usual targeting step. It needs the optional extra
-(`pip install cleverly[torch]`). Its results are marked experimental: in the package's
-simulation its standard error came out 8 to 16% too large on average, so its intervals were wider
-than needed and covered the truth 95.4 to 96.4% of the time
+(`pip install cleverly[torch]`). A fit with the network alone is marked experimental: in the
+package's simulation its standard error came out 8 to 16% too large on average, so its intervals
+were wider than needed and covered the truth 95.4 to 96.4% of the time
 ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
+The stacked fit described below is supported on a cross-fitted survival panel of five time points.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is
@@ -884,6 +886,46 @@ joint_fit.diagnostics.nuisance_models().networks
 ```
 
 The last line lists each fold's epochs and loss curves.
+
+The defaults follow the published Deep LTMLE network with two exceptions, each measured in the
+package's simulation: training stops early when held-out loss stops improving, because a fixed
+epoch count overfit the treatment predictions, and the treatment loss keeps weight 1, because the
+published 0.1 made those predictions worse without improving the outcome predictions.
+
+The network's intervals run wide because its outcome predictions carry error. The same error
+biases the estimate: in the package's simulation the bias was 0.3 to 0.5 of the estimate's
+standard deviation, and the wide interval is what kept coverage near 95%. So `cleverly` offers an
+opt-in version that aims to predict better.
+`TDTransformer.full_path_ensemble()` trains each prediction on the person's whole observed path
+while they follow the regimen (`td_lambda=1.0`) and averages five networks trained from different
+seeds (`n_networks=5`).
+
+`LTMLE(joint_learner=..., joint_initial="stack", outcome_learner=...)` then blends, at each time
+point, the network's predictions with those of the usual chain of regressions fitted by
+`outcome_learner`, which may be any learner or a `SuperLearner`. The blend weight is chosen on the
+people each fold held out, so a better chain earns more weight and a worse one less. A stacked fit
+needs at least two folds, and it fits the chain of regressions in every fold besides the network,
+so pass an explicit learner: the default library costs far more than a regression. On one core,
+with five folds and five time points, the chain took about 1 second with a quadratic logistic
+regression at 2,000 and at 8,000 people, against 6 and 15 minutes with the default library, while
+the five-network ensemble took about 11 minutes at 2,000 people.
+`result.diagnostics.nuisance_models().stacks` records each time point's weight and held-out
+losses.
+
+The stacked fit has a registered simulation study: a five-time-point survival law at 2,000
+people, the five-network ensemble and a quadratic logistic chain, with 3,600 simulated data sets
+([the study](../technical-reference/method-evidence/deep-ltmle-stack.md)). Its estimates carry
+the `supported` label, with two limits stated on it. The standard error of the always-treat risk
+runs about 5 to 6% too large (up to 9% within the study's uncertainty), so that interval is
+slightly wide. The always-treat risk at the last time point and both risk differences kept a bias
+of about 0.15 to 0.22 of the estimate's standard deviation, from the network's prediction error,
+and the interval does not account for it. A joint fit without the stack stays `experimental`.
+
+The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
+treatment at each of five time points, cross-fitting, always or never treat, the Wald interval,
+and the stack. Any such fit carries `supported`, whatever its network, chain of regressions,
+sample size or data. The study measured one network, one chain, 2,000 people and one simulated
+population, so check your own learners' fit before you lean on the label.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps
@@ -1008,8 +1050,9 @@ lists every key and fold label, and the fits that refuse the option.
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
-  refuses a simultaneous band, because the band needs the joint influence curves of one draw. Pass
-  `simultaneous=False` to a repeated point-treatment fit. A longitudinal fit accepts `repeats` and
+  builds no simultaneous band, because the band needs the joint influence curves of one draw. With
+  `simultaneous` unset it reports pointwise intervals and `summary()` says why, and
+  `simultaneous=True` refuses before any model is fitted. A longitudinal fit accepts `repeats` and
   builds the band from every draw, as
   [repeated fold draws](../technical-reference/longitudinal-tmle.md#repeated-fold-draws) states.
 - `enabled=False` sets a one-fold analysis with no cross-fitting.
@@ -1031,6 +1074,11 @@ A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
 in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
+
+The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
+or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
+than an average, so passing one as `outcome_learner=` is refused before any learner
+([wrong by construction](../technical-reference/scope-and-refusals.md#wrong-by-construction)).
 
 Because the split reads no treatment, it cannot keep a rare arm in every training complement. The
 fit checks the realized draw instead, before the first learner. Each arm must appear in at least
@@ -1142,7 +1190,11 @@ the whole contract: the counts, the row binding, what validation checks, and eve
 ## Targeting and bounds
 
 `g_bounds="auto"` chooses target-aware treatment-mechanism truncation. The bound changes the
-finite-sample estimating procedure and should be reported with support diagnostics. The logistic
+finite-sample estimating procedure and should be reported with support diagnostics. A fixed bound
+narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
+the fit experimental. Such a bound truncates the propensity inside the range of its true values,
+which leaves a first-order remainder that the interval does not include, so the estimate is no
+longer doubly robust. The support label names the bound. The logistic
 submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

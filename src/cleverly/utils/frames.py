@@ -27,6 +27,7 @@ import narwhals as nw
 import numpy as np
 
 from .._typing import Backend, FloatArray
+from ..exceptions import DataError
 
 __all__ = [
     "as_frame",
@@ -180,9 +181,46 @@ def column_array(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> 
     """
     _require(frame, [name])
     series = frame[name]
+    _refuse_text(series, name, dtype)
     if dtype is float or dtype is np.float64:
-        return np.asarray(series.cast(nw.Float64).to_numpy(), dtype=float)
+        try:
+            cast = series.cast(nw.Float64)
+        except MemoryError:
+            raise
+        # Each backend raises its own class for a failed cast (pandas ValueError, polars
+        # InvalidOperationError, pyarrow ArrowInvalid); the cast is the only call inside.
+        except Exception as error:
+            detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error)
+            raise DataError(
+                f"column {name!r} is read as numbers and holds values that are not ({detail}). "
+                "Code it numerically first, for example a yes/no outcome as 1/0."
+            ) from None
+        return np.asarray(cast.to_numpy(), dtype=float)
     return np.asarray(series.to_numpy(), dtype=dtype)
+
+
+def _refuse_text(series: nw.Series[Any], name: str, dtype: Any) -> None:
+    """Refuse a column of text or categories that is read as numbers, naming it.
+
+    A float cast parses ``"2"`` as 2 and fails on ``"1,200"``, so a weights, outcome or
+    probability column exported as text would otherwise fit as numbers when every value
+    parses and fail with the backend's own error when one does not (X151-F7). A
+    categorical column would be read as its category values, a label read as a magnitude.
+    """
+    if not (dtype is float or dtype is np.float64):
+        return
+    kind = series.dtype
+    if kind == nw.Object:
+        text = any(isinstance(value, str | bytes) for value in series.to_numpy())
+    else:
+        text = kind in (nw.String, nw.Categorical, nw.Enum)
+    if text:
+        raise DataError(
+            f"column {name!r} is read as numbers and is stored as {kind}, and cleverly does "
+            "not read text or category labels as numbers. Code it numerically first, for "
+            "example a yes/no outcome as 1/0, or a weight exported as text with "
+            "pandas.to_numeric after removing any thousands separators."
+        )
 
 
 def matrix_from_columns(

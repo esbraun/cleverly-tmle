@@ -105,11 +105,13 @@ from ..msm import solve_projection
 from ..targets.base import arm_alias, parameter_name, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_TARGET
 from ..utils.bounds import expit, logit
+from ..utils.grids import real_grid
 from ._objects import MissingnessTilt
 from ._parameters import ArmParameter, reported_arm_parameters, stratum_refusal
 from ._tilt_targeting import (
     INFERENTIAL_KINDS,
     TiltInputs,
+    TiltPoint,
     targeted_tilt_estimates,
     tilt_interval_exclusion,
 )
@@ -283,7 +285,8 @@ class _TiltTarget:
     code : float or None
         The arm, regime or coefficient code the parameter is about.
     versus : float or None
-        The code a contrast is taken against, or ``None`` for a level.
+        The code a regime or ratio contrast is taken against, or ``None`` for a level.
+        Unset for the ``arm`` kind, whose contrast is ``parameter.versus``.
     parameter : ArmParameter or None
         The arm parameter, for the ``arm`` kind only.
     stem : str
@@ -485,7 +488,7 @@ def fit_wide_tilt_refusal(result: Any) -> Refusal | None:
 
 def missingness_tilt(
     result: TMLEResult,
-    gamma: Sequence[float] | None = None,
+    gamma: float | Sequence[float] | None = None,
     *,
     estimands: Sequence[str] | None = None,
     arm_gamma: Mapping[Any, float] | None = None,
@@ -534,8 +537,10 @@ def missingness_tilt(
     ----------
     result : TMLEResult
         A fitted result whose outcomes are missing for some rows.
-    gamma : sequence of float or None
-        Tilt values on the logit scale.  ``None`` uses :data:`DEFAULT_GAMMA_GRID`.
+    gamma : float, sequence of float, or None
+        Tilt values on the logit scale, each finite; one number is a grid of one, as
+        :func:`~cleverly.sensitivity.marginal_sensitivity_bounds` reads its ``gamma``.
+        ``None`` uses :data:`DEFAULT_GAMMA_GRID`.
     estimands : sequence of str or None
         Restrict to a subset.  ``None`` sweeps every reported parameter the tilt
         re-mixes and skips the rest.
@@ -696,7 +701,7 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
 
 def _tilt_payload(
     result: TMLEResult,
-    gamma: Sequence[float] | None,
+    gamma: float | Sequence[float] | None,
     estimands: Sequence[str] | None,
     arm_gamma: Mapping[Any, float] | None,
     inputs: dict[int, TiltInputs] | None = None,
@@ -723,6 +728,15 @@ def _tilt_payload(
                 raise CapabilityError.from_refusal(conditional)
             if known_score_fit(result) and parameter_stem(name) in ("att", "atc"):
                 raise CapabilityError.from_refusal(known_score_reader_refusal("the MNAR tilt"))
+        # A name the tilt cannot re-mix is refused even beside one it can, so an explicit
+        # request is never answered in part.
+        untiltable = [name for name in requested if name not in tiltable]
+        if untiltable and len(untiltable) < len(requested):
+            raise CapabilityError(
+                f"estimands {untiltable} are not tiltable; the tilt applies to the parameters "
+                f"{sorted(tiltable)} of this fit",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
     targets = tuple(tiltable[name] for name in requested if name in tiltable)
     if not targets:
         raise CapabilityError(
@@ -732,7 +746,7 @@ def _tilt_payload(
         )
 
     direction = _tilt_direction(data, arm_gamma)
-    grid = tuple(DEFAULT_GAMMA_GRID if gamma is None else (float(g) for g in gamma))
+    grid = DEFAULT_GAMMA_GRID if gamma is None else real_grid(gamma, "gamma")
 
     inferential = _interval_targets(result, targets)
     if inputs is None:
@@ -827,7 +841,9 @@ def _targeted_tilt(
     gamma: float,
     direction: Mapping[float, float],
     inputs: dict[int, TiltInputs] | None = None,
-) -> dict[str, ParameterEstimate]:
+    *,
+    point_only: bool = False,
+) -> dict[str, Any]:
     """The targeted tilted estimate of each target at ``gamma``, combined over the draws.
 
     Each draw solves its own tilt fluctuation from its own targeted regression and
@@ -836,10 +852,13 @@ def _targeted_tilt(
     fit's tolerance warns, as the fit's own targeting does.  ``inputs`` holds each draw's
     :class:`~cleverly.sensitivity._tilt_targeting.TiltInputs` by draw index; a caller that
     evaluates many ``gamma`` passes the same dict to every call, and a missing draw is built
-    and added on first use.
+    and added on first use.  ``point_only`` returns each target's
+    :class:`~cleverly.sensitivity._tilt_targeting.TiltPoint` instead, for a fit of one draw.
     """
     if not targets:
         return {}
+    if point_only and len(result.repeats) != 1:  # pragma: no cover - the caller checks
+        raise ValueError("the point-only tilt reads a fit of one draw")
     per_repeat = []
     converged = True
     shared = {} if inputs is None else inputs
@@ -847,7 +866,7 @@ def _targeted_tilt(
         if index not in shared:
             shared[index] = TiltInputs(result, repeat)
         estimates, solved = targeted_tilt_estimates(
-            result, repeat, targets, gamma, direction, shared[index]
+            result, repeat, targets, gamma, direction, shared[index], point_only=point_only
         )
         per_repeat.append(estimates)
         converged = converged and solved
@@ -859,6 +878,8 @@ def _targeted_tilt(
             ConvergenceWarning,
             stacklevel=4,
         )
+    if point_only:
+        return per_repeat[0]
     return median_estimates(per_repeat)
 
 
@@ -1231,11 +1252,463 @@ def tipping_interval_refusal(result: Any, estimand: str | None) -> Refusal | Non
     )
 
 
+def _resolve_tipping_estimand(result: Any, estimand: str | None, *, strict: bool = True) -> str:
+    """The parameter a ``tipping_gamma`` call that names ``estimand`` searches.
+
+    A named estimand is returned as given.  ``None`` resolves by the rule the sensitivity
+    facade applies to every operation that answers for one parameter
+    (:func:`~cleverly.assessment._default_estimand_candidates`): a reported ``"ate"``
+    wins, otherwise the sole parameter the tilt re-mixes.  A fit with none falls back to
+    ``"ate"``, which the request refusals then answer with the names the tilt does
+    re-mix.  Several leave a choice only the caller can make.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+    estimand : str or None
+        The requested name, or ``None``.
+    strict : bool
+        Whether several candidates raise.  ``False`` returns ``"ate"`` there, for a
+        reader that only describes a request the gates have already settled.
+
+    Returns
+    -------
+    str
+        The name the search runs on.
+
+    Raises
+    ------
+    CapabilityError
+        When ``strict`` and ``estimand`` is ``None`` on a fit with several candidates.
+    """
+    if estimand is not None:
+        return estimand
+    from ..assessment import _default_estimand_candidates
+
+    candidates = _default_estimand_candidates(result, _tilt_target_names(result))
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1 and strict:
+        raise CapabilityError.from_refusal(
+            Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                "tipping_gamma answers for one estimand, and this fit reports no 'ate' and "
+                f"several parameters the tilt re-mixes: {list(candidates)}.",
+                alternative=f"Name one, for example tipping_gamma(result, {candidates[0]!r}).",
+            )
+        )
+    return "ate"
+
+
+def _target_null(target: _TiltTarget, result: Any) -> float | None:
+    """The value at which ``target``'s conclusion changes, or ``None`` for a level.
+
+    A difference is null at 0 and a ratio at 1.  A mean has no null of its own: the
+    conclusion about ``ey1`` changes at whatever threshold the caller cares about.  An arm
+    parameter is a contrast when its :class:`ArmParameter` names the arm it is taken
+    against; :attr:`_TiltTarget.versus` is not set for that kind.  Of a working model, only
+    the treatment term of :meth:`~cleverly.msm.MSM.linear` and its interactions are
+    contrasts, because only that design names the treatment ``a``.
+    """
+    if target.kind == "ratio":
+        return 1.0
+    if target.kind in ("par", "paf"):
+        return 0.0
+    if target.kind == "arm":
+        assert target.parameter is not None
+        return 0.0 if target.parameter.versus is not None else None
+    if target.kind == "regime":
+        return 0.0 if target.versus is not None else None
+    if target.kind == "msm":
+        msm = result.repeats[0].nuisance.msm
+        term = dict(msm.labels)[target.code]
+        linear = bool(getattr(msm, "linear", False))
+        return 0.0 if linear and (term == "a" or term.startswith("a:")) else None
+    return None
+
+
+def tipping_null_refusal(result: Any, estimand: str | None) -> Refusal | None:
+    """Why a ``tipping_gamma`` call needs an explicit ``null_hypothesis``.
+
+    ``None`` when the parameter has a null of its own, and for a name the tilt does not
+    re-mix, which the call refuses later with the names it does.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result that the fit-wide tilt rules admit.
+    estimand : str or None
+        The requested name, or ``None`` for the parameter a bare call resolves to.
+
+    Returns
+    -------
+    Refusal or None
+        The refusal for a level, otherwise ``None``.
+    """
+    if fit_wide_tilt_refusal(result) is not None:
+        return None
+    name = _resolve_tipping_estimand(result, estimand, strict=False)
+    target = _tilt_targets(result).get(name)
+    if target is None or _target_null(target, result) is not None:
+        return None
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"tipping_gamma searches for the tilt at which {name!r} crosses its null, and "
+        f"{name!r} is a level, not a contrast, so it has no null of its own.",
+        alternative=(
+            f"Pass the threshold that matters, e.g. tipping_gamma(result, {name!r}, "
+            "null_hypothesis=0.5)."
+        ),
+    )
+
+
+def tipping_null(result: Any, estimand: str | None, null_hypothesis: float | None) -> float | None:
+    """The value a ``tipping_gamma`` call searches for a crossing of.
+
+    An explicit ``null_hypothesis`` is returned as given.  Unset, it is the parameter's own
+    null: 0 for a difference, ``par`` and ``paf``, 1 for ``rr`` and ``or``.  ``None`` for a
+    level, which :func:`tipping_null_refusal` refuses, and for a name the tilt does not
+    re-mix.  The call, its capability row and the combined report all read this one rule.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+    estimand : str or None
+        The requested name, or ``None`` for the parameter a bare call resolves to.
+    null_hypothesis : float or None
+        The caller's value, or ``None``.
+
+    Returns
+    -------
+    float or None
+        The null, or ``None`` when the parameter has none.
+    """
+    if null_hypothesis is not None:
+        return float(null_hypothesis)
+    if fit_wide_tilt_refusal(result) is not None:
+        return None
+    name = _resolve_tipping_estimand(result, estimand, strict=False)
+    target = _tilt_targets(result).get(name)
+    return None if target is None else _target_null(target, result)
+
+
+#: The coarse probe count of the tipping search, and the count whose spacing is the finest
+#: the refinement descends to: the dense grid the search used to evaluate whole.
+_COARSE_PROBES = 65
+_FINEST_PROBES = 1025
+#: ``max |expit''|``, which bounds the curvature of every tilted regression in its gamma.
+_EXPIT_CURVATURE = 1.0 / (6.0 * np.sqrt(3.0))
+#: The factor that covers the targeting step's own movement with gamma.
+_TARGETING_SLACK = 2.0
+#: The factor on the largest coarse second difference that the measured curvature floor
+#: takes, beside the analytic one.
+_MEASURED_SLACK = 2.0
+#: An interval is refined when its nearer end lies within this many widths of the largest
+#: secant slope nearby, the heuristic rule of :func:`_first_crossing`.
+_SECANT_WIDTHS = 4.0
+
+
+def _probe_grid(lower: float, upper: float, magnitudes: Sequence[float], count: int) -> FloatArray:
+    """``count`` points over the search and over each magnitude's logit transition range.
+
+    A multiplier reparameterizes gamma, so each magnitude gets its own grid over the range
+    where its tilt moves the regression; outside +/-40 on that effective scale expit is at
+    floating-point saturation.
+    """
+    parts = [np.linspace(lower, upper, count), np.asarray([0.0])]
+    for magnitude in magnitudes:
+        transition_lower = max(lower, -40.0 / magnitude)
+        transition_upper = min(upper, 40.0 / magnitude)
+        if transition_lower < transition_upper:
+            parts.append(np.linspace(transition_lower, transition_upper, count))
+    return np.unique(np.concatenate(parts))
+
+
+def _finest_spacing(lower: float, upper: float, magnitudes: Sequence[float]) -> float:
+    """The finest spacing of the dense grid: :data:`_FINEST_PROBES` over each range."""
+    spans = [upper - lower]
+    for magnitude in magnitudes:
+        transition_lower = max(lower, -40.0 / magnitude)
+        transition_upper = min(upper, 40.0 / magnitude)
+        if transition_lower < transition_upper:
+            spans.append(transition_upper - transition_lower)
+    return min(spans) / (_FINEST_PROBES - 1)
+
+
+def _tilt_points(
+    result: Any,
+    target: _TiltTarget,
+    values: Sequence[float],
+    direction: Mapping[float, float],
+    arm_gamma: Mapping[Any, float] | None,
+    inputs: dict[int, TiltInputs],
+) -> list[TiltPoint]:
+    """The tilted point of ``target`` at each gamma, as :func:`missingness_tilt` reports it.
+
+    A target with its own targeted tilt on a fit of one draw is solved without its
+    interval.  Any other reads the rows :func:`missingness_tilt` builds.  At ``gamma = 0``
+    the point is the fit's own estimate, as in the curve; its ``parts`` stay the solved
+    tilt's, which only the curvature floor's surrogate reads.
+    """
+    import narwhals as nw
+
+    if len(result.repeats) != 1 or not _interval_targets(result, [target]):
+        frame = nw.from_native(
+            _tilt_frame(
+                result, tuple(values), estimands=[target.name], arm_gamma=arm_gamma, inputs=inputs
+            ),
+            eager_only=True,
+        )
+        return [TiltPoint(float(value)) for value in frame["psi"]]
+    reported = float(result[target.name].psi)
+    points = []
+    for value in values:
+        point = _targeted_tilt(result, [target], float(value), direction, inputs, point_only=True)[
+            target.name
+        ]
+        points.append(replace(point, psi=reported) if value == 0.0 else point)
+    return points
+
+
+def _curvature_bound(
+    result: Any,
+    target: _TiltTarget,
+    null: float,
+    direction: Mapping[float, float],
+    inputs: dict[int, TiltInputs],
+) -> tuple[float, Callable[[TiltPoint], float]] | None:
+    """A curvature floor in gamma for a function that crosses 0 where the point crosses
+    ``null``, and that function, or ``None`` where no floor is derived.
+
+    The floor is a heuristic, not a bound.  It is derived at the starting mechanism and
+    outcome regression, but the targeting step solves the tilted (q, p) again at each gamma,
+    and on small fits with much missingness the measured curvature exceeds it (X176-F4
+    review: 2x to 230x on laws of 200 to 300 rows with half the outcomes missing).
+    :func:`_first_crossing` therefore takes the larger of it and the measured coarse
+    curvature.
+
+    Each tilted arm regression is ``pi Q + (1 - pi) expit(logit Q + m gamma)``, whose second
+    derivative in gamma is at most ``(1 - pi) m^2 max|expit''|``, and whose first is at most
+    ``(1 - pi) |m| / 4``.  A target that is linear in the arm means (an arm mean or contrast,
+    ``ey_obs``, ``par``) inherits the weighted sum.  A ratio crosses ``c`` where
+    ``m1 - c m0`` crosses 0, an odds ratio where ``m1 (1 - m0) - c m0 (1 - m1)`` does, and
+    ``paf`` where ``(1 - c) ey_obs - m_ref`` does, each with a positive factor between them,
+    so their floors follow from the arm means'.  :data:`_TARGETING_SLACK` stands in for the
+    targeting step's movement with gamma, which has no derived bound.  A conditional
+    contrast, a fit of several draws or of fold-evaluated estimates, and a target without a
+    targeted tilt get no floor.
+    """
+    if len(result.repeats) != 1 or not _interval_targets(result, [target]):
+        return None
+    if 0 not in inputs:
+        inputs[0] = TiltInputs(result, result.repeats[0])
+    shared = inputs[0]
+    if shared.folds is not None:
+        return None
+    weights = shared.weights / float(np.sum(shared.weights))
+    unobserved = 1.0 - np.asarray(shared.mechanism, dtype=float)
+    multiplier = np.array([direction[arm] for arm in shared.arms], dtype=float)
+    share = weights @ unobserved
+    curvature = _TARGETING_SLACK * _EXPIT_CURVATURE * multiplier**2 * share
+    slope = _TARGETING_SLACK * np.abs(multiplier) * share / 4.0
+    rows = np.arange(shared.received.size)
+    natural = float(
+        _TARGETING_SLACK
+        * _EXPIT_CURVATURE
+        * (weights @ (unobserved[rows, shared.received] * multiplier[shared.received] ** 2))
+    )
+    scale = float(result.repeats[0].nuisance.scaler.range)
+    column = shared.column
+
+    def linear(point: TiltPoint) -> float:
+        return point.psi - null
+
+    kind = target.kind
+    if kind == "arm":
+        parameter = target.parameter
+        assert parameter is not None
+        if parameter.conditions_on is not None:
+            return None
+        bound = curvature[column[parameter.arm]]
+        if parameter.versus is not None:
+            bound += curvature[column[parameter.versus]]
+        return scale * float(bound), linear
+    if kind == "natural_course":
+        return scale * natural, linear
+    if kind == "par":
+        return scale * (natural + float(curvature[column[target.code]])), linear
+    if kind == "paf":
+
+        def fraction(point: TiltPoint) -> float:
+            whole, base = point.parts
+            return (1.0 - null) * whole - base
+
+        # ``paf``, ``rr`` and ``or`` need a binary outcome, whose scale is 1.
+        reference = float(curvature[column[target.code]])
+        return abs(1.0 - null) * natural + reference, fraction
+    if kind == "ratio":
+        one = float(curvature[column[target.code]])
+        zero = float(curvature[column[target.versus]])
+        if target.stem == "rr":
+
+            def risk(point: TiltPoint) -> float:
+                arm, versus = point.parts
+                return arm - null * versus
+
+            return one + abs(null) * zero, risk
+
+        def odds(point: TiltPoint) -> float:
+            arm, versus = point.parts
+            return arm * (1.0 - versus) - null * versus * (1.0 - arm)
+
+        cross = 2.0 * float(slope[column[target.code]]) * float(slope[column[target.versus]])
+        bound = one + abs(null) * zero + abs(null - 1.0) * (one + cross + zero)
+        return bound, odds
+    return None
+
+
+def _nearby_slopes(secants: FloatArray) -> FloatArray:
+    """The largest absolute secant slope over each coarse interval and its two neighbours.
+
+    A symmetric dip has ends of equal value, so its own secant is flat; its neighbours'
+    slopes are what say that the curve is moving there.
+    """
+    nearby = secants.copy()
+    nearby[1:] = np.maximum(nearby[1:], secants[:-1])
+    nearby[:-1] = np.maximum(nearby[:-1], secants[1:])
+    return nearby
+
+
+def _measured_floor(
+    curvature: tuple[float, Callable[[TiltPoint], float]],
+    coarse: FloatArray,
+    points: Sequence[TiltPoint],
+    finest: float,
+) -> tuple[float, Callable[[TiltPoint], float]]:
+    """The analytic floor, raised to :data:`_MEASURED_SLACK` times the largest second
+    difference of the surrogate over the coarse grid.
+
+    Triples with a non-finite value, or a spacing below the finest, are left out: the
+    latter would read the solver's tolerance as curvature.
+    """
+    bound, surrogate = curvature
+    values = np.array([surrogate(point) for point in points], dtype=float)
+    steps = np.diff(coarse)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slopes = np.diff(values) / steps
+        seconds = 2.0 * np.abs(np.diff(slopes)) / (steps[:-1] + steps[1:])
+    usable = np.isfinite(seconds) & (steps[:-1] >= finest) & (steps[1:] >= finest)
+    if np.any(usable):
+        bound = max(bound, _MEASURED_SLACK * float(np.max(seconds[usable])))
+    return bound, surrogate
+
+
+def _first_crossing(
+    evaluate: Callable[[Sequence[float]], list[TiltPoint]],
+    null: float,
+    lower: float,
+    upper: float,
+    magnitudes: Sequence[float],
+    curvature: tuple[float, Callable[[TiltPoint], float]] | None,
+) -> float | None:
+    """The detected crossing of ``null`` nearest gamma = 0, or ``None``.
+
+    An arm-specific direction can make a contrast nonmonotone even though each arm mean is
+    monotone, so two crossings can share an interval whose ends have the same sign.  The
+    search used to evaluate a dense grid (spacing :func:`_finest_spacing`) to find them.  It
+    now evaluates a coarse grid and bisects, down to that spacing, only an interval where a
+    crossing can hide.  Two heuristic rules say where.  The curvature floor (the point
+    search only) is the larger of :func:`_curvature_bound` and twice the largest second
+    difference of the coarse grid; it lets the curve reach the null between ends that do not
+    when the nearer end lies within ``M h^2 / 8`` of it.  The secant rule fires where the
+    ends lie within four interval-widths of the largest secant slope nearby, and is the only
+    rule of the interval search, which follows a confidence limit.  An interval whose ends
+    cross is bisected too, down to that spacing, so that a crossing nearer 0 inside it is
+    found first, as the dense grid found it.  Intervals are visited outward from 0 on both
+    sides, and none farther than a crossing already found is refined.  A bracket at the
+    finest spacing is refined by ``brentq`` to ``xtol = 1e-4``.
+    """
+    from scipy import optimize
+
+    finest = _finest_spacing(lower, upper, magnitudes) * (1.0 + 1e-9)
+    coarse = _probe_grid(lower, upper, magnitudes, _COARSE_PROBES)
+    points = evaluate(tuple(float(value) for value in coarse))
+    deviations = np.array([point.psi - null for point in points], dtype=float)
+    widths = np.diff(coarse)
+    with np.errstate(invalid="ignore"):
+        secants = np.abs(np.diff(deviations)) / widths
+    nearby = _nearby_slopes(np.where(np.isfinite(secants), secants, 0.0))
+    if curvature is not None:
+        curvature = _measured_floor(curvature, coarse, points, finest)
+
+    def deviation(value: float) -> float:
+        return evaluate([value])[0].psi - null
+
+    def hides(left: TiltPoint, right: TiltPoint, width: float, slope: float) -> bool:
+        low = min(abs(left.psi - null), abs(right.psi - null))
+        if low <= _SECANT_WIDTHS * width * slope:
+            return True
+        if curvature is None:
+            return False
+        bound, surrogate = curvature
+        ends = (surrogate(left), surrogate(right))
+        return not all(np.isfinite(ends)) or min(map(abs, ends)) <= bound * width**2 / 8.0
+
+    def refine(a: float, b: float, left: TiltPoint, right: TiltPoint, slope: float) -> float | None:
+        da, db = left.psi - null, right.psi - null
+        width = b - a
+        if np.isfinite(da) and np.isfinite(db):
+            if da == 0.0 or db == 0.0:
+                return a if (da == 0.0 and (db != 0.0 or abs(a) <= abs(b))) else b
+            own = abs(db - da) / width
+            if np.sign(da) != np.sign(db):
+                if width <= finest:
+                    try:
+                        return float(optimize.brentq(deviation, a, b, xtol=1e-4, maxiter=100))
+                    except (ValueError, RuntimeError):  # pragma: no cover - no sign change
+                        return None
+                # Wider than the dense grid's spacing: a crossing nearer 0 can share it, so
+                # bisect, and the half whose ends agree is refined only where one can hide.
+            elif width <= finest or not hides(left, right, width, max(slope, own)):
+                return None
+            slope = max(slope, own)
+        elif width <= finest:
+            # A non-finite end at the finest spacing is skipped, as the dense grid skipped it.
+            # An exact zero beside it is lost here, which the dense grid kept; it needs a
+            # non-finite neighbour at every level down, which no tilt seen so far has.
+            return None
+        middle = 0.5 * (a + b)
+        centre = evaluate([middle])[0]
+        halves = [(a, middle, left, centre), (middle, b, centre, right)]
+        if b <= 0.0:
+            halves.reverse()
+        for low, high, low_point, high_point in halves:
+            found = refine(low, high, low_point, high_point, slope)
+            if found is not None:
+                return found
+        return None
+
+    order = sorted(range(widths.size), key=lambda i: min(abs(coarse[i]), abs(coarse[i + 1])))
+    best: float | None = None
+    for i in order:
+        near = min(abs(coarse[i]), abs(coarse[i + 1]))
+        if best is not None and near >= abs(best):
+            break
+        found = refine(
+            float(coarse[i]), float(coarse[i + 1]), points[i], points[i + 1], float(nearby[i])
+        )
+        if found is not None and (best is None or abs(found) < abs(best)):
+            best = found
+    return best
+
+
 def tipping_gamma(
     result: TMLEResult,
-    estimand: str = "ate",
+    estimand: str | None = None,
     *,
-    null_hypothesis: float = 0.0,
+    null_hypothesis: float | None = None,
     search: tuple[float, float] = (-8.0, 8.0),
     use_ci: bool = False,
     arm_gamma: Mapping[Any, float] | None = None,
@@ -1243,7 +1716,10 @@ def tipping_gamma(
     """The tilt at which the conclusion tips.
 
     Returns the detected crossing with the smallest ``|gamma|`` at which the estimate
-    crosses ``null_hypothesis``.
+    crosses ``null_hypothesis``, which defaults to the parameter's own null: 0 for a
+    difference, ``par`` and ``paf``, and 1 for ``rr`` and ``or``.  A level (an arm mean,
+    ``ey_obs``, a regime mean, an MSM intercept or modifier term) has no null of its own,
+    so the call refuses it until ``null_hypothesis`` names the threshold.
     Returns ``None`` if the search detects no crossing. Reporting this single number is
     usually more informative than the whole curve: it converts "is MAR plausible?"
     into "would the unobserved outcomes have to differ by *this much*?".
@@ -1267,14 +1743,21 @@ def tipping_gamma(
     ----------
     result : TMLEResult
         A fitted result with missing outcomes.
-    estimand : str
-        Alias to search over.
-    null_hypothesis : float
-        The value the conclusion is said to tip at.
+    estimand : str or None
+        Alias to search over.  ``None`` takes a reported ``"ate"``, otherwise the one
+        parameter the tilt re-mixes, and refuses a fit that leaves several.
+    null_hypothesis : float or None
+        The value the conclusion is said to tip at.  ``None`` takes the parameter's own
+        null, and refuses a level, which has none.
     search : tuple of float
         Lower and upper tilt the search brackets. The pair must be increasing and
-        contain zero. The search inspects an interior grid with extra resolution for
-        the declared arm-specific tilt magnitudes before refining each crossing.
+        contain zero. The search evaluates a coarse grid, with extra resolution for the
+        declared arm-specific tilt magnitudes, and bisects an interval whose ends do not
+        cross only where a crossing can hide inside it, down to the finest spacing of the
+        dense grid the search used to evaluate whole.  Two heuristic rules decide where:
+        a secant-slope rule, and for the point search of an arm mean or contrast,
+        ``ey_obs``, ``par``, ``paf``, ``rr`` and ``or`` a curvature floor as well.  A
+        crossing the coarse grid brackets is bisected the same way before it is solved.
     use_ci : bool
         Whether to tip when the confidence limit reaches the null rather than the
         point estimate. Follows the targeted tilt's limit, and refused for a parameter
@@ -1297,7 +1780,8 @@ def tipping_gamma(
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     import narwhals as nw
-    from scipy import optimize
+
+    estimand = _resolve_tipping_estimand(result, estimand)
 
     lower_search, upper_search = (float(bound) for bound in search)
     if (
@@ -1320,18 +1804,23 @@ def tipping_gamma(
         refuse_inference(
             result.estimates[estimand].inference, operation=_TIPPING_INTERVAL_OPERATION
         )
+    if null_hypothesis is None:
+        level = tipping_null_refusal(result, estimand)
+        if level is not None:
+            raise CapabilityError.from_refusal(level)
+    # A name the tilt does not re-mix has no null; the first tilt refuses it with the names
+    # it does, so the placeholder is never compared with anything.
+    resolved_null = tipping_null(result, estimand, null_hypothesis)
+    null_hypothesis = 0.0 if resolved_null is None else resolved_null
 
-    # Every frame of the search reads the same draws, so their gamma-invariant inputs are
-    # built once for the baseline, the probe grid and every root evaluation.
+    # Every evaluation of the search reads the same draws, so their gamma-invariant inputs
+    # are built once for the baseline, the probe grid and every root evaluation.
     inputs: dict[int, TiltInputs] = {}
 
-    def row_at(value: float) -> Any:
-        frame = _tilt_frame(
-            result, [value], estimands=[estimand], arm_gamma=arm_gamma, inputs=inputs
-        )
-        return nw.from_native(frame, eager_only=True)
-
-    baseline_row = row_at(0.0)
+    baseline_row = nw.from_native(
+        _tilt_frame(result, [0.0], estimands=[estimand], arm_gamma=arm_gamma, inputs=inputs),
+        eager_only=True,
+    )
     field = "psi"
     if use_ci:
         low = float(baseline_row["ci_lower"][0])
@@ -1341,50 +1830,37 @@ def tipping_gamma(
         # Follow the limit between the baseline interval and the null. Its signed
         # distance crosses zero exactly when that limit reaches the null.
         field = "ci_lower" if null_hypothesis < low else "ci_upper"
-
-    def deviation(value: float) -> float:
-        return float(row_at(value)[field][0]) - null_hypothesis
-
     baseline = float(baseline_row[field][0]) - null_hypothesis
     if baseline == 0.0:
         return 0.0
 
-    # An arm-specific direction can make a contrast nonmonotone even though each arm
-    # mean is monotone. Endpoint-only bracketing can therefore miss two interior
-    # crossings whose endpoint signs agree. A multiplier also reparameterizes gamma,
-    # so add a dense grid over the finite logit transition range for every magnitude.
-    # Outside +/-40 on that effective scale expit is at floating-point saturation.
+    target = _tilt_targets(result)[estimand]
     direction = _tilt_direction(result.data, arm_gamma)
-    probe_parts = [np.linspace(lower_search, upper_search, 257), np.asarray([0.0])]
-    for magnitude in {abs(value) for value in direction.values() if value != 0.0}:
-        transition_lower = max(lower_search, -40.0 / magnitude)
-        transition_upper = min(upper_search, 40.0 / magnitude)
-        if transition_lower < transition_upper:
-            probe_parts.append(np.linspace(transition_lower, transition_upper, 1025))
-    probes = np.unique(np.concatenate(probe_parts))
-    probe_frame = _tilt_frame(
-        result,
-        tuple(float(value) for value in probes),
-        estimands=[estimand],
-        arm_gamma=arm_gamma,
-        inputs=inputs,
-    )
-    probe_rows = nw.from_native(probe_frame, eager_only=True)
-    probe_deviations = np.asarray(probe_rows[field], dtype=float) - null_hypothesis
+    null = float(null_hypothesis)
 
-    roots = [
-        float(value) for value, delta in zip(probes, probe_deviations, strict=False) if delta == 0.0
-    ]
-    for left, right, left_delta, right_delta in zip(
-        probes[:-1], probes[1:], probe_deviations[:-1], probe_deviations[1:], strict=False
-    ):
-        if not np.isfinite(left_delta) or not np.isfinite(right_delta):
-            continue
-        if np.sign(left_delta) == np.sign(right_delta):
-            continue
-        try:
-            root = optimize.brentq(deviation, left, right, xtol=1e-4, maxiter=100)
-        except (ValueError, RuntimeError):  # pragma: no cover - no sign change
-            continue
-        roots.append(float(root))
-    return min(roots, key=abs) if roots else None
+    def evaluate(values: Sequence[float]) -> list[TiltPoint]:
+        # The interval search reads a confidence limit, so it takes the full rows; the point
+        # search reads the estimate alone.
+        if use_ci:
+            frame = nw.from_native(
+                _tilt_frame(
+                    result,
+                    tuple(values),
+                    estimands=[estimand],
+                    arm_gamma=arm_gamma,
+                    inputs=inputs,
+                ),
+                eager_only=True,
+            )
+            return [TiltPoint(float(value)) for value in frame[field]]
+        return _tilt_points(result, target, values, direction, arm_gamma, inputs)
+
+    curvature = None if use_ci else _curvature_bound(result, target, null, direction, inputs)
+    return _first_crossing(
+        evaluate,
+        null,
+        lower_search,
+        upper_search,
+        sorted({abs(value) for value in direction.values() if value != 0.0}),
+        curvature,
+    )

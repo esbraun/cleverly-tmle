@@ -901,7 +901,9 @@ def test_the_flat_shortcuts_route_into_the_riesz_groups() -> None:
     method = RieszTMLEMethod().with_overrides(
         submodel="weighted", fluctuation="linear", submodel_alpha=0.99, n_folds=4
     )
-    assert method.targeting == RieszTargeting(submodel="weighted", kind="linear", alpha=0.99)
+    assert method.targeting == RieszTargeting(
+        submodel="weighted", kind="linear", submodel_alpha=0.99
+    )
     assert method.cross_fitting.n_folds == 4
     with pytest.raises(MethodConfigurationError, match="unsupported riesz_tmle option"):
         RieszTMLEMethod().with_overrides(representers=DirectRiesz())
@@ -915,6 +917,13 @@ def test_the_dictionary_size_refusal_starts_above_the_limit() -> None:
     assert refusal is not None
     assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "R2"
     assert "stage outcome has 4097 columns" in refusal.condition
+    # A declared dictionary has the same limit and its own text (X155-F2).
+    assert records.dictionary_size_refusal("outcome", limit, default=False) is None
+    declared = records.dictionary_size_refusal("outcome", limit + 1, default=False)
+    assert declared is not None
+    assert declared.reason is RefusalReason.IMPLEMENTATION_GAP and declared.roadmap == "R2"
+    assert "declared dictionary for stage outcome has 4097 columns" in declared.condition
+    assert "AnalyticRepresenter()" in declared.alternative
 
 
 # ------------------------------------------------------------------ T-REF: the contracts

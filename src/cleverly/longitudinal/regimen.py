@@ -73,6 +73,8 @@ from ..interventions.base import (
     NaturalCourse,
     Stochastic,
     _as_array,
+    _frame_by_level,
+    _same_label,
     check_regime_density,
     natural_course_in_regimes,
     refuse_regime_densities,
@@ -588,37 +590,6 @@ class DynamicRegimen:
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"DynamicRegimen({self.label!r}, {describe_plan(self)})"
-
-
-def _frame_by_level(frame: Any, levels: tuple[object, ...], *, label: str, name: str) -> Any:
-    """A policy's dataframe as an ``(n, K)`` array in level order, or a ``DataError``.
-
-    The columns must be exactly the node's levels, matched by ``==`` on the analyst's own
-    labels.  A frame with any other column set is refused, because no order can be read
-    from a column the node does not have.
-    """
-    columns = list(frame.columns)
-    order: list[int] = []
-    for level in levels:
-        matches = [index for index, column in enumerate(columns) if _same_label(column, level)]
-        if len(matches) != 1:
-            break
-        order.append(matches[0])
-    if len(columns) != len(levels) or len(order) != len(levels) or len(set(order)) != len(levels):
-        raise DataError(
-            f"{label} returned columns {columns!r}. A frame must have exactly the levels "
-            f"{list(levels)!r} of treatment column {name!r}, or return an array in that "
-            "column order."
-        )
-    return np.column_stack([_as_array(frame[columns[index]]) for index in order])
-
-
-def _same_label(column: object, level: object) -> bool:
-    """Whether a frame column names a treatment level, by the label's own ``==``."""
-    try:
-        return bool(column == level)
-    except (TypeError, ValueError):
-        return False
 
 
 #: A regimen of either kind.  A closed union rather than a Protocol: :func:`resolve_regimens`

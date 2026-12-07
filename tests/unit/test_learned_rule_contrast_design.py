@@ -275,7 +275,7 @@ def test_the_fit_is_the_declared_one() -> None:
     assert [regime.name for regime in estimator.interventions] == ["always 1", "always 0"]
     assert estimator.cv_evaluation and estimator.targeting_scheme == "pooled"
     assert estimator.n_folds == 10 and estimator.g_bounds == "auto"
-    assert estimator.simultaneous and estimator.repeats == 1
+    assert estimator.simultaneous is None and estimator.repeats == 1
     assert not law.estimator(base.outcome_learner(), 5, law.ARMS, cv_evaluation=False).cv_evaluation
 
 
