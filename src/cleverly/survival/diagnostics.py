@@ -489,9 +489,10 @@ class ContinuousSurvivalNuisances:
         The number of cross-fitting folds, ``1`` for a full-sample fit.
     grid_size : int
         The number of distinct observed times up to the last target.
-    calibration : tuple of CensoredPIT
-        The censored PIT of the all-cause survival curve, then of the censoring curve, at
-        :data:`~cleverly.survival._pit.DEFAULT_BINS` bins (:func:`censored_pit`).
+    calibration : dict of str to CensoredPIT
+        The censored PIT of the all-cause survival curve (``"survival"``) and of the censoring
+        curve (``"censoring"``), at :data:`~cleverly.survival._pit.DEFAULT_BINS` bins
+        (:func:`censored_pit`).
     risk_calibration : tuple of RiskCalibration
         The predicted against IPCW observed risk of each cause at each target time, target
         times first, then causes in cause order; empty when the result holds no data.
@@ -501,7 +502,7 @@ class ContinuousSurvivalNuisances:
     cross_fitted: bool
     n_folds: int
     grid_size: int
-    calibration: tuple[CensoredPIT, CensoredPIT]
+    calibration: dict[str, CensoredPIT]
     risk_calibration: tuple[RiskCalibration, ...]
 
     #: The battery's row label: this fit has no outcome regression to name.
@@ -831,24 +832,33 @@ def censored_pit(result: Any, *, bins: int = _pit.DEFAULT_BINS) -> dict[str, Cen
     reading with a verdict carries the study's measured size, power and blind spot in
     :attr:`CensoredPIT.scope_sentence`.
 
+    On a longitudinal or continuous-time longitudinal fit each clock (the all-cause event,
+    the censoring and, in continuous time, the visits) is read along each unit's observed path:
+    a unit's interval is read off the product of its fitted hazards over the steps it was at
+    risk at, and the Wald test sums the rows of a unit (X131 Part C). Those readings print a
+    p-value with no verdict.
+
     Parameters
     ----------
-    result : ContinuousSurvivalResult
-        A continuous-time survival fit.
+    result : ContinuousSurvivalResult, LongitudinalResult or ContinuousLongitudinalResult
+        A continuous-time survival fit, or a TMLE-family fit of either longitudinal family.
     bins : int, default=10
         The number of equal bins, from 2 to 50.
 
     Returns
     -------
-    tuple of CensoredPIT
-        The survival curve's reading, then the censoring curve's.
+    dict of str to CensoredPIT
+        One reading per curve or clock: ``"survival"`` and ``"censoring"``, and ``"visit"``
+        on a continuous-time longitudinal fit. A clock the fit does not model is present and
+        withheld, its reason in :attr:`CensoredPIT.reason`.
 
     Raises
     ------
     CapabilityError
-        On a longitudinal or continuous-time longitudinal fit (``IMPLEMENTATION_GAP``,
-        roadmap X131), on any other fit that holds no survival curve, and on a bin count that
-        is not an integer from 2 to 50 (``INVALID_DECLARATION``).
+        On a longitudinal fit with an eliminated competing event (``IMPLEMENTATION_GAP``), on a
+        longitudinal fit by a method outside the TMLE family (``API_REDIRECTION``), on any
+        other fit that holds no survival curve, and on a bin count that is not an integer from
+        2 to 50 (``INVALID_DECLARATION``).
     """
     from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
     from .result import ContinuousSurvivalResult
@@ -1228,10 +1238,17 @@ def local_calibration(
     fit, a result without its data and a result without its estimator (whose arms cannot be
     coded) withhold the test. ``passed=True`` only means the test did not reject.
 
+    On a longitudinal or continuous-time longitudinal fit the test is per step
+    (:attr:`LocalCalibration.form` ``"per_step"``): each at-risk step's residual
+    :math:`dN - \hat\lambda` is regressed on the unit's full observed history at the step on
+    one half of the units, and the unit sums of the residual times the prediction are
+    studentized on the other half (X131 Part C). Those readings print a p-value with no
+    verdict.
+
     Parameters
     ----------
-    result : ContinuousSurvivalResult
-        A continuous-time survival fit.
+    result : ContinuousSurvivalResult, LongitudinalResult or ContinuousLongitudinalResult
+        A continuous-time survival fit, or a TMLE-family fit of either longitudinal family.
     regressor : estimator or None, default=None
         A scikit-learn regressor, cloned once per bin; ``None`` uses
         :func:`default_regressor`.
@@ -1241,14 +1258,15 @@ def local_calibration(
 
     Returns
     -------
-    tuple of LocalCalibration
-        The survival curve's reading, then the censoring curve's.
+    dict of str to LocalCalibration
+        One reading per curve or clock, keyed as :func:`censored_pit` keys them.
 
     Raises
     ------
     CapabilityError
-        On a longitudinal or continuous-time longitudinal fit (``IMPLEMENTATION_GAP``,
-        roadmap X131), on any other fit that holds no survival curve, on a regressor without
+        On a longitudinal fit with an eliminated competing event (``IMPLEMENTATION_GAP``), on a
+        longitudinal fit by a method outside the TMLE family (``API_REDIRECTION``), on any
+        other fit that holds no survival curve, on a regressor without
         ``fit`` and ``predict``, and on a seed that is not an integer (``INVALID_DECLARATION``).
     """
     from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY

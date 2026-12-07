@@ -618,7 +618,8 @@ unless the fit seeds it, and the curve and refutation controls listed in the val
 
 ### Calibration of the fitted curves
 
-`result.diagnostics.nuisance_models().calibration` holds two `CensoredPIT` readings, one of the
+`result.diagnostics.nuisance_models().calibration` holds two `CensoredPIT` readings, keyed
+`"survival"` and `"censoring"`, one of the
 all-cause survival curve $\hat S = \prod\{1 - \sum_j d\hat\Lambda_j\}$ and one of the censoring
 curve $\hat S_c$, read off the record with no refit, at each row's received arm and out of fold
 on a cross-fitted fit. `cleverly.survival.diagnostics.censored_pit(result, bins=B)` reads them at

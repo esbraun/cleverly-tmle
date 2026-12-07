@@ -521,10 +521,9 @@ def calibration(
     from ..survival.diagnostics import CensoredPIT, ContinuousSurvivalNuisances, LocalCalibration
     from ..survival.result import ContinuousSurvivalResult
 
+    items = tuple(source.values()) if isinstance(source, dict) else source
     if isinstance(source, LocalCalibration) or (
-        isinstance(source, tuple)
-        and source
-        and all(isinstance(item, LocalCalibration) for item in source)
+        isinstance(items, tuple) and items and all(isinstance(i, LocalCalibration) for i in items)
     ):
         from ._continuous import local_calibration_figure
 
@@ -532,7 +531,9 @@ def calibration(
             source, regimen=regimen, horizon=horizon, cause=cause, title=title or None, ax=ax
         )
 
-    if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances, CensoredPIT)):
+    if isinstance(source, (ContinuousSurvivalResult, ContinuousSurvivalNuisances, CensoredPIT)) or (
+        isinstance(source, dict) and items and all(isinstance(i, CensoredPIT) for i in items)
+    ):
         from ._continuous import survival_calibration
 
         return survival_calibration(

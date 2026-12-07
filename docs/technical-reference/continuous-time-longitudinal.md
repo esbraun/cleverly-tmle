@@ -261,6 +261,34 @@ each row's out-of-fold probability of treatment
 and no rate is measured. The treatment mechanism's place in this estimator's remainder is not
 read, so the readings name the nuisances and claim no product form.
 
+### Calibration of the clocks
+
+`cleverly.survival.diagnostics.censored_pit(result)` and `local_calibration(result)` read three
+clocks: `"survival"` (the all-cause death hazard), `"censoring"` and `"visit"` (the visit
+intensity, one path per gap between visits). The fit keeps them in `record.clocks`, a `ClockRows`
+filled after the fit by one pass that predicts each fold model of the largest cap $K^*$ for its own
+held-out units at the observed window $x_k$, with the observed treatment, not a regime's slot. A unit that follows no regime is read at its own treatment path. The pass costs
+about one targeting pass. The readings are the path censored PIT and the per-step split test of
+[the discrete-time family](longitudinal-tmle.md#calibration-of-the-fitted-hazards), on the grid up
+to the last target time, with the jumps bounded as the fit bounds them, and they print a p-value
+with no verdict until a registered study licenses one.
+
+The at-risk times follow the fit's own tie shifts, so each grid time is counted once:
+
+| clock | at risk on | a stop at $u$ |
+| --- | --- | --- |
+| survival | $(0, \min(\tilde T, \tau)]$ | censored at $u$: read through $u$ |
+| censoring | $(0, \min(\tilde T, \tau)]$, a visit time in the segment it opens | a death at $u$: read before $u$; a visit at $u$: the clock continues into the next segment's window |
+| visit | each gap $(s_k, s_{k+1}]$ with $k < K^*$ | a death at $u$: read before $u$; censored at $u$: read through $u$ |
+
+The visit clock sums its gaps by unit, in the Wald covariance and in the split test. Each clock
+tests its own model at the window $x_k$ of the last visit; past the cap the window is the cap's,
+and the visit clock is not read there. When the regimes' caps differ, the reading describes the
+largest cap's fits, which the reading's text says. An in-sample fit withholds every clock.
+`tests/unit/test_path_calibration.py` checks the tie rules by counting at-risk grid times under
+constant jumps, and that the pass reads the observed design. `plotting.calibration()` draws the
+dict either function returns.
+
 ## What is refused
 
 | request | refusal |
@@ -279,7 +307,7 @@ read, so the readings name the nuisances and claim no product form.
 | `refute()` and the truncation curve (`continuous_truncation_curve()`) | `CapabilityError`, implementation gap, roadmap [X105](../roadmap.md#x105-negative-controls-generated-outcomes-and-resampling-for-continuous-time-fits) part (d): no adapter replays a node pass. `validate()` and `assess()` run, and their refutation and truncation-curve items name this refusal |
 | a sensitivity analysis, through `sensitivity` or `evalue()` | `CapabilityError`, inference gap: an E-value reads one point exposure's risk ratio, and a sustained regime is not one. The sensitivity rows of `assess()` name this refusal |
 | `score_equations(tolerance=...)` | `CapabilityError`, invalid declaration: the node walks stop at $s_n / N$, and the report gates on $s_n$ |
-| the overlap, weight, balance, calibration and repeat plots | `CapabilityError` or `ValueError` from the plot: the record keeps no per-row treatment probability, weight or repeat |
+| the overlap, weight, balance and repeat plots, and `calibration(result)` | `CapabilityError` or `ValueError` from the plot: the record keeps no per-row treatment probability, weight or repeat; `calibration(censored_pit(result))` draws the clocks |
 
 The fit warns (`UserWarning`) when fewer than 30 units follow a regime at every decision visit
 and are at risk at the last target time, and when the estimated share past the cap exceeds

@@ -355,7 +355,7 @@ def crossfit() -> Any:
 
 
 def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
-    survival, censoring = local_calibration(crossfit)
+    survival, censoring = local_calibration(crossfit).values()
     for reading, curve in ((survival, "survival"), (censoring, "censoring")):
         assert isinstance(reading, LocalCalibration) and reading.curve == curve
         assert reading.p_value is not None and 0.0 <= reading.p_value <= 1.0
@@ -366,9 +366,9 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
         assert len(reading.where) == 10
         assert reading.to_frame().shape[0] == 10
     again = local_calibration(crossfit)
-    assert [r.statistic for r in again] == [survival.statistic, censoring.statistic]
+    assert [r.statistic for r in again.values()] == [survival.statistic, censoring.statistic]
     other = local_calibration(crossfit, seed=99)
-    assert other[0].statistic != survival.statistic
+    assert other["survival"].statistic != survival.statistic
 
 
 def _witness_frame(n: int, seed: int) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
@@ -428,14 +428,14 @@ def test_the_arm_reaches_the_reading_as_the_fit_s_code(
     labelled_x = survival_diagnostics._covariate_matrix(fit)
     np.testing.assert_array_equal(labelled_x, survival_diagnostics._covariate_matrix(coded))
     np.testing.assert_array_equal(labelled_x, draw["X"])
-    shipped = local_calibration(swapped)[0]
+    shipped = local_calibration(swapped)["survival"]
     assert shipped.statistic is not None and shipped.statistic > 3.0
     monkeypatch.setattr(
         survival_diagnostics,
         "_covariate_matrix",
         lambda result: np.column_stack([np.zeros(len(frame)), draw["X"][:, 1:]]),
     )
-    dropped = local_calibration(swapped)[0]
+    dropped = local_calibration(swapped)["survival"]
     assert dropped.statistic is not None and dropped.statistic < 2.0
 
 
@@ -450,7 +450,9 @@ def test_each_run_reads_its_own_curve_with_the_derived_seeds(witness: Any) -> No
         "survival": (record.survival_before_time, record.survival_through_time),
         "censoring": (record.retention_at_time, record.retention_through_time),
     }
-    for index, (curve, reading) in enumerate(zip(("survival", "censoring"), readings, strict=True)):
+    for index, (curve, reading) in enumerate(
+        zip(("survival", "censoring"), readings.values(), strict=True)
+    ):
         split_seed, model_seed = np.random.SeedSequence([0, 131, index]).spawn(2)
         regressor = seed_unset(default_regressor(), int(model_seed.generate_state(1)[0]))
         direct = _pit.local_reading(
@@ -464,7 +466,7 @@ def test_each_run_reads_its_own_curve_with_the_derived_seeds(witness: Any) -> No
             split_seed,
         )
         assert reading.statistic == direct.statistic
-    assert readings[0].statistic != readings[1].statistic
+    assert readings["survival"].statistic != readings["censoring"].statistic
 
 
 def test_a_licensed_rule_prints_the_verdict(witness: Any, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -476,7 +478,7 @@ def test_a_licensed_rule_prints_the_verdict(witness: Any, monkeypatch: pytest.Mo
             rung="L2", licensed=True, sentence="the rule's sentence"
         ),
     )
-    survival, censoring = local_calibration(witness[1])
+    survival, censoring = local_calibration(witness[1]).values()
     assert survival.p_value is not None and survival.p_value < 0.05
     assert survival.passed is False and survival.scope_sentence == "the rule's sentence"
     assert censoring.p_value is not None and censoring.p_value >= 0.05
@@ -484,26 +486,26 @@ def test_a_licensed_rule_prints_the_verdict(witness: Any, monkeypatch: pytest.Mo
 
 
 def test_an_in_sample_fit_withholds_the_test() -> None:
-    for reading in local_calibration(_fit(_frame(), cross_fit=False)):
+    for reading in local_calibration(_fit(_frame(), cross_fit=False)).values():
         assert reading.p_value is None and reading.where is None and reading.passed is None
         assert reading.reason == IN_SAMPLE_TEXT and reading.in_sample
 
 
 def test_a_result_built_by_hand_withholds_the_test(crossfit: Any) -> None:
-    for reading in local_calibration(dataclasses.replace(crossfit, data=None)):
+    for reading in local_calibration(dataclasses.replace(crossfit, data=None)).values():
         assert reading.p_value is None and reading.reason == NO_DATA_TEXT
 
 
 def test_a_fit_without_a_seed_still_reads_reproducibly() -> None:
     # The engine records the seed it resolved, so the split is reproducible from the result.
     fit = _fit(_frame(), cross_fit=True, random_state=None)
-    first, again = local_calibration(fit)[0], local_calibration(fit)[0]
+    first, again = local_calibration(fit)["survival"], local_calibration(fit)["survival"]
     assert first.p_value is not None and first.statistic == again.statistic
-    assert local_calibration(fit, seed=first.seed)[0].statistic == first.statistic
+    assert local_calibration(fit, seed=first.seed)["survival"].statistic == first.statistic
 
 
 def test_a_result_without_an_estimator_withholds_the_test(crossfit: Any) -> None:
-    for reading in local_calibration(dataclasses.replace(crossfit, estimator=None)):
+    for reading in local_calibration(dataclasses.replace(crossfit, estimator=None)).values():
         assert reading.p_value is None and reading.reason == NO_ESTIMATOR_TEXT
 
 
@@ -516,7 +518,7 @@ def test_another_regressor_prints_its_p_value_without_a_verdict(
         "resolve",
         lambda *args, **kwargs: pytest.fail("the registry is read for a user regressor"),
     )
-    reading = local_calibration(crossfit, regressor=_small())[0]
+    reading = local_calibration(crossfit, regressor=_small())["survival"]
     assert reading.p_value is not None and reading.passed is None
     assert reading.reason == OTHER_REGRESSOR_TEXT and not reading.default_regressor
 
@@ -525,7 +527,7 @@ def test_an_empty_registry_states_no_verdict(
     crossfit: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", ())
-    assert all(reading.passed is None for reading in local_calibration(crossfit))
+    assert all(reading.passed is None for reading in local_calibration(crossfit).values())
 
 
 def test_the_default_regressor_never_stops_early() -> None:
@@ -541,11 +543,13 @@ def test_local_calibration_refuses_every_other_family_and_bad_arguments(crossfit
         fit_ltmle,
     )
 
-    for fit in (fit_ltmle, fit_continuous_longitudinal):
-        with pytest.raises(CapabilityError) as caught:
-            local_calibration(fit())
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "X131" in str(caught.value)
+    # The longitudinal families read their clocks (test_path_calibration.py).
+    assert set(local_calibration(fit_ltmle())) == {"survival", "censoring"}
+    assert set(local_calibration(fit_continuous_longitudinal())) == {
+        "survival",
+        "censoring",
+        "visit",
+    }
     for call in (
         lambda: local_calibration(fit_binary()),
         lambda: local_calibration(crossfit, regressor=object()),
@@ -576,21 +580,21 @@ def test_the_plot_draws_one_panel_per_reading(crossfit: Any) -> None:
     bars = [p for ax in fig.axes for p in ax.patches if p.get_gid() == "cleverly-local-bin"]
     assert len(bars) == 2 * 2 * B
     plt.close(fig)
-    fig = readings[0].plot()
+    fig = readings["survival"].plot()
     assert len([ax for ax in fig.axes if ax.get_title(loc="left")]) == 1
     subtitle = " ".join(text.get_text() for text in fig.texts)
     subtitle += " ".join(text.get_text() for ax in fig.axes for text in ax.texts)
-    assert f"t = {readings[0].statistic:.3g}" in subtitle
-    assert f"p = {readings[0].p_value:.3g}" in subtitle
+    assert f"t = {readings['survival'].statistic:.3g}" in subtitle
+    assert f"p = {readings['survival'].p_value:.3g}" in subtitle
     plt.close(fig)
 
 
 def test_the_report_states_why_a_split_reads_nothing(crossfit: Any) -> None:
     constant = DummyRegressor(constant=0.1, strategy="constant")
-    for reading in local_calibration(crossfit, regressor=constant):
+    for reading in local_calibration(crossfit, regressor=constant).values():
         assert reading.p_value is None and reading.reason == _pit.NO_DIRECTION_TEXT
     small = _fit(_frame(n=150), cross_fit=True)
-    for reading in local_calibration(small):
+    for reading in local_calibration(small).values():
         assert reading.p_value is None and reading.reason == _pit.TOO_FEW_ROWS_TEXT
 
 
@@ -599,11 +603,11 @@ def test_the_plot_refuses_what_a_reading_does_not_hold(crossfit: Any) -> None:
     _, ax = plt.subplots()
     for kwargs in ({"regimen": "1"}, {"horizon": 0}, {"cause": "1"}):
         with pytest.raises(CapabilityError) as caught:
-            plotting.calibration(readings[0], **kwargs)
+            plotting.calibration(readings["survival"], **kwargs)
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     with pytest.raises(CapabilityError):
         plotting.calibration(readings, ax=ax)
-    withheld = local_calibration(_fit(_frame(), cross_fit=False))[0]
+    withheld = local_calibration(_fit(_frame(), cross_fit=False))["survival"]
     with pytest.raises(CapabilityError, match="no table to draw"):
         plotting.calibration(withheld)
     plt.close("all")

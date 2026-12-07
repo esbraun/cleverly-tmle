@@ -519,7 +519,7 @@ def test_an_in_sample_rows_arrays_move_with_the_other_rows(insample: Any) -> Non
 
 def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
     report = crossfit.diagnostics.nuisance_models()
-    survival, censoring = report.calibration
+    survival, censoring = report.calibration.values()
     assert (survival.curve, censoring.curve) == ("survival", "censoring")
     data = crossfit.data
     time, event = np.asarray(data.time), np.asarray(data.event)
@@ -527,7 +527,7 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
     assert survival.events == int((inside & (event > 0)).sum())
     assert censoring.events == int((inside & (event == 0)).sum())
     assert censoring.censored_share == pytest.approx(1 - censoring.events / crossfit.n)
-    for reading in report.calibration:
+    for reading in report.calibration.values():
         assert reading.bins == B and len(reading.masses) == B
         assert sum(reading.masses) == pytest.approx(1.0)
         assert reading.last == 2.0 and reading.grid_end == crossfit.record.grid_end
@@ -543,7 +543,7 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
 
 
 def test_an_in_sample_fit_shows_its_histogram_and_withholds_the_test(insample: Any) -> None:
-    for reading in insample.diagnostics.nuisance_models().calibration:
+    for reading in insample.diagnostics.nuisance_models().calibration.values():
         assert len(reading.masses) == B and reading.in_sample
         assert reading.p_value is None and reading.statistic is None and reading.passed is None
         assert reading.reason == IN_SAMPLE_TEXT
@@ -553,7 +553,7 @@ def test_an_in_sample_fit_shows_its_histogram_and_withholds_the_test(insample: A
 
 
 def test_another_bin_count_prints_its_p_value_without_a_verdict(crossfit: Any) -> None:
-    for reading in censored_pit(crossfit, bins=12):
+    for reading in censored_pit(crossfit, bins=12).values():
         assert reading.bins == 12 and len(reading.masses) == 12
         assert reading.p_value is not None
         assert reading.passed is None and reading.reason == OTHER_BINS_TEXT
@@ -568,25 +568,23 @@ def test_a_bin_count_outside_two_to_fifty_is_refused(crossfit: Any, bins: Any) -
 
 def test_a_result_built_by_hand_gives_withheld_readings(crossfit: Any) -> None:
     hand = dataclasses.replace(crossfit, data=None)
-    for reading in censored_pit(hand):
+    for reading in censored_pit(hand).values():
         assert reading.masses == () and reading.p_value is None and reading.passed is None
         assert reading.reason == NO_DATA_TEXT
         assert reading.caveats == PIT_CAVEATS
     assert hand.diagnostics.nuisance_models().risk_calibration == ()
 
 
-def test_censored_pit_refuses_every_other_family() -> None:
+def test_censored_pit_reads_the_longitudinal_families_and_refuses_the_rest() -> None:
     from tests.unit._capability_sweep_support import (
         fit_binary,
         fit_continuous_longitudinal,
         fit_ltmle,
     )
 
-    for fit in (fit_ltmle, fit_continuous_longitudinal):
-        with pytest.raises(CapabilityError) as caught:
-            censored_pit(fit())
-        assert caught.value.refusal.reason is RefusalReason.IMPLEMENTATION_GAP
-        assert "X131" in str(caught.value)
+    # The longitudinal families read their clocks (test_path_calibration.py).
+    assert set(censored_pit(fit_ltmle())) == {"survival", "censoring"}
+    assert set(censored_pit(fit_continuous_longitudinal())) == {"survival", "censoring", "visit"}
     with pytest.raises(CapabilityError) as caught:
         censored_pit(fit_binary())
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
@@ -597,12 +595,12 @@ def test_an_empty_registry_states_no_verdict(
     crossfit: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", ())
-    assert all(reading.passed is None for reading in censored_pit(crossfit))
+    assert all(reading.passed is None for reading in censored_pit(crossfit).values())
 
 
 def test_the_assessment_reports_both_p_values(crossfit: Any) -> None:
     item = next(i for i in crossfit.assess().validation.items if i.name == "nuisance_models")
-    survival, censoring = crossfit.diagnostics.nuisance_models().calibration
+    survival, censoring = crossfit.diagnostics.nuisance_models().calibration.values()
     assert f"survival curve p = {survival.p_value:.3g} (no verdict)" in item.detail
     assert f"censoring curve p = {censoring.p_value:.3g} (no verdict)" in item.detail
     assert item.status.value == "completed"
@@ -798,11 +796,11 @@ def test_a_fit_below_the_observed_share_range_prints_no_verdict(
 ) -> None:
     share = censored_pit_configuration(crossfit, "survival").observed_share
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, 0.0),))
-    covered = censored_pit(crossfit)[0]
+    covered = censored_pit(crossfit)["survival"]
     assert covered.passed is not None  # covered: the rule is licensed
     assert covered.scope_sentence == _covering(crossfit, 0.0).sentence
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(crossfit, share + 0.05),))
-    reading = censored_pit(crossfit)[0]
+    reading = censored_pit(crossfit)["survival"]
     assert reading.passed is None and reading.p_value is not None
     assert reading.scope_sentence is None
     assert "observed share" in str(reading.reason)
@@ -817,7 +815,7 @@ def test_a_fit_below_the_observed_share_range_prints_no_verdict(
         return dataclasses.replace(fit, observed_share=float(np.mean(events <= 2.0)))
 
     monkeypatch.setattr(interpretation, "censored_pit_configuration", from_event_share)
-    assert censored_pit(crossfit)[0].passed is not None
+    assert censored_pit(crossfit)["survival"].passed is not None
 
 
 def test_a_licensed_rejection_warns_in_the_assessment(
@@ -827,7 +825,7 @@ def test_a_licensed_rejection_warns_in_the_assessment(
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(result, 0.0),))
     # Every p-value is below a level of 1, so the licensed survival rule rejects.
     monkeypatch.setattr(survival_diagnostics, "PIT_LEVEL", 1.0)
-    survival, censoring = result.diagnostics.nuisance_models().calibration
+    survival, censoring = result.diagnostics.nuisance_models().calibration.values()
     assert survival.passed is False and censoring.passed is None
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
     assert item.status.value == "warning"
@@ -839,7 +837,7 @@ def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.Mon
     monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (_covering(result, 0.0),))
     # No p-value is below a level of 0, so the licensed survival rule does not reject.
     monkeypatch.setattr(survival_diagnostics, "PIT_LEVEL", 0.0)
-    survival, _ = result.diagnostics.nuisance_models().calibration
+    survival, _ = result.diagnostics.nuisance_models().calibration.values()
     assert survival.passed is True and survival.scope_sentence is not None
     item = next(i for i in result.assess().validation.items if i.name == "nuisance_models")
     assert item.status.value == "completed"
@@ -848,7 +846,7 @@ def test_a_licensed_non_rejection_points_to_its_evidence(monkeypatch: pytest.Mon
     assert item.next_steps == ()
     from cleverly.plotting import _continuous
 
-    notes = _continuous._pit_notes(result.diagnostics.nuisance_models().calibration)
+    notes = _continuous._pit_notes(tuple(result.diagnostics.nuisance_models().calibration.values()))
     assert f"All-cause survival curve: {survival.scope_sentence}" in notes
 
 
@@ -860,7 +858,7 @@ def _subtitle(fig: Any) -> str:
 
 
 def test_the_plot_draws_one_pit_panel_per_curve(crossfit: Any) -> None:
-    readings = crossfit.diagnostics.nuisance_models().calibration
+    readings = tuple(crossfit.diagnostics.nuisance_models().calibration.values())
     fig = plotting.calibration(crossfit)
     try:
         assert [axis.get_title(loc="left") for axis in fig.axes] == [
@@ -907,7 +905,7 @@ def test_the_plot_refuses_a_bad_selector(crossfit: Any, keywords: dict[str, Any]
 
 def test_the_plot_of_a_result_built_by_hand_is_refused_with_the_reason(crossfit: Any) -> None:
     hand = dataclasses.replace(crossfit, data=None)
-    for source in (hand, censored_pit(hand)[1]):
+    for source in (hand, censored_pit(hand)["censoring"]):
         with pytest.raises(CapabilityError) as caught:
             plotting.calibration(source)
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
@@ -934,6 +932,6 @@ def test_the_readings_return_frames_in_the_fits_backend() -> None:
     result = _fit(polars.from_pandas(_frame(n=300)), cross_fit=False)
     nuisances = result.diagnostics.nuisance_models()
     assert result.backend == "polars"
-    for reading in (*nuisances.calibration, *nuisances.risk_calibration):
+    for reading in (*nuisances.calibration.values(), *nuisances.risk_calibration):
         assert reading.backend == "polars"
         assert isinstance(reading.to_frame(), polars.DataFrame)

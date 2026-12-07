@@ -418,7 +418,7 @@ def continuous_longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
     weight = (
         np.ones(n) if data._weight is None else np.asarray(data._weight, dtype=float).reshape(n)
     )
-    notes = (WINDOW_TEXT,)
+    notes: tuple[str, ...] = (WINDOW_TEXT,)
     if len(set(getattr(result.record, "caps", ()) or ())) > 1:
         notes = (
             *notes,

@@ -266,7 +266,7 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
     # The public reading of a refitted declared key: the same p-values and observed shares the
     # run recorded, a configuration the rows cover, and so a verdict.
     result, recorded = replayed
-    readings = dict(zip(RUNS, censored_pit(result), strict=True))
+    readings = censored_pit(result)
     for curve, reading in readings.items():
         assert reading.p_value == pytest.approx(float(recorded[f"record_{curve}_p"]), rel=1e-6)
         fit = censored_pit_configuration(result, curve)

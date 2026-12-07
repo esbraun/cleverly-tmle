@@ -146,7 +146,7 @@ def key_record(group: str, index: int, stream: str) -> dict[str, Any]:
             treatment=laws.TREATMENT,
             baseline=list(laws.COVARIATES),
         )
-        readings = dict(zip(part_a.RUNS, local_calibration(result), strict=True))
+        readings = local_calibration(result)
     row: dict[str, Any] = {
         "stream": stream,
         "group": group,

@@ -677,17 +677,23 @@ def survival_calibration(
 
     if regimen is not None:
         raise _invalid("a continuous-time survival fit has no regimens; drop regimen=")
-    if isinstance(source, CensoredPIT):
+    if isinstance(source, dict):
+        # The clocks a family withholds (an in-sample fit, no censored unit) have no
+        # histogram: the dict draws the clocks that were read.
+        drawn = tuple(reading for reading in source.values() if reading.masses)
+        source = drawn or tuple(source.values())[:1]
+    if isinstance(source, (CensoredPIT, tuple)):
         if horizon is not None or cause is not None:
             raise _invalid(
                 "a censored PIT reading holds one curve's histogram; pass the fit or its "
                 "nuisance_models() for the time-t risk table"
             )
-        readings: tuple[Any, ...] = (source,)
+        readings: tuple[Any, ...] = source if isinstance(source, tuple) else (source,)
         tables: tuple[Any, ...] = ()
     else:
         report = source.diagnostics.nuisance_models() if hasattr(source, "diagnostics") else source
-        readings, tables = tuple(report.calibration), tuple(report.risk_calibration)
+        readings = tuple(report.calibration.values())
+        tables = tuple(report.risk_calibration)
     if horizon is None and cause is not None:
         raise _invalid("cause= selects in the time-t risk table, which horizon= draws")
     if horizon is not None:
@@ -849,6 +855,10 @@ def local_calibration_figure(
             "a local calibration reading has no regimens, target times or causes; drop "
             "regimen=, horizon= and cause="
         )
+    if isinstance(source, dict):
+        # A withheld clock has no table: the dict draws the clocks that were read.
+        drawn = tuple(reading for reading in source.values() if reading.where)
+        source = drawn or tuple(source.values())[:1]
     readings = tuple(source) if isinstance(source, tuple) else (source,)
     for reading in readings:
         if not reading.where:

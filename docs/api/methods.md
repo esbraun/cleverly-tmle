@@ -115,11 +115,14 @@ TMLE of each cause's risk under each arm with no time grid. You can also constru
 with the target times and call `fit()` on one row per unit. Its result is a
 `ContinuousSurvivalResult`, whose `record` is a `ContinuousSurvivalRecord`. `CoxHazard` is the
 hazard learner of its default libraries. `censored_pit(result)` checks the fitted all-cause
-survival and censoring curves against the observed times and returns one `CensoredPIT` per curve;
+survival and censoring curves against the observed times and returns a dict of one `CensoredPIT`
+per curve, keyed `"survival"` and `"censoring"`;
 `result.diagnostics.nuisance_models()` holds those readings and a `RiskCalibration` table of
 predicted against observed risk at each target time and cause. `local_calibration(result)`
-tests the same curves given the arm and the baseline covariates and returns one
-`LocalCalibration` per curve.
+tests the same curves given the arm and the baseline covariates and returns a dict of one
+`LocalCalibration` per curve. On a longitudinal or continuous-time longitudinal fit both read
+the fitted hazards along each unit's observed path, one reading per clock
+([calibration of the fitted hazards](../technical-reference/longitudinal-tmle.md#calibration-of-the-fitted-hazards)).
 
 ```{eval-rst}
 .. autosummary::

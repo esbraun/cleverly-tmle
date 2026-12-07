@@ -194,7 +194,7 @@ def _calibration_readings() -> dict[str, Any]:
     return {
         "CensoredPIT": nuisances.calibration[0],
         "RiskCalibration": nuisances.risk_calibration[0],
-        "LocalCalibration": local_calibration(fit)[0],
+        "LocalCalibration": local_calibration(fit)["survival"],
     }
 
 
