@@ -224,7 +224,7 @@ class TestRefusalsThatDoNotDependOnTheLevels:
         with pytest.raises(CapabilityError) as raised:
             TMLE(
                 incremental=[Incremental({2.0: 2.0})],
-                # make_cde's outcome is continuous: a classifier there is refused first.
+                # The outcome is continuous, so its learner is a regressor (X156-F6).
                 outcome_learner=CountingLinear(),
                 treatment_learner=CountingLogistic(),
                 cross_fit=False,

@@ -89,33 +89,46 @@ ensemble, so each of these is a lever:
 
 ## Use more cores
 
-`n_jobs=` sets the most jobs a fit runs at the same time, such as folds fitted side by side. Pass
-it to `estimate`; the [settings reference](settings.md) lists the fits that read it. With
-`n_jobs=1`, the default, the fit runs one job at a time.
+Two settings share out the cores, and both are yours. `n_jobs=` sets how many model fits run at
+the same time, such as folds fitted side by side; with `n_jobs=1`, the default, the fit runs one
+at a time. `threads_per_fit=` sets how many threads each model fit may use inside the numerical
+libraries it calls (BLAS, OpenMP, torch), as gradient-boosted models and linear models do. Pass
+both to `estimate`; the [settings reference](settings.md) lists the fits that read them.
 
-Some learners, such as gradient-boosted models and linear models built on numerical libraries,
-start several threads inside one fit. `cleverly` limits those threads to one per model fit by
-default, so a parallel run spreads across jobs rather than inside each model. A random forest's
-threads are set by its own `n_jobs` argument, which this limit does not change; the default
-library builds its forests with one. CatBoost and LightGBM run their own thread pools, which the
-limit cannot reach either: they use all cores (LightGBM all physical cores) unless you set
-CatBoost's `thread_count` or LightGBM's `n_jobs` yourself. Raising `n_jobs` as well trains
-several models at once, each with its own threads and working memory, so peak memory grows with
-`n_jobs` while a model that already uses every core gains little time.
+Often the fastest choice is one fit at a time on every core: leave `n_jobs` at 1 and
+`threads_per_fit` at its default, `None`, which leaves each library its own thread count, usually
+all the cores. To run several fits at once, give each a share, for example `n_jobs=4,
+threads_per_fit=1` on 4 cores. With `threads_per_fit=None` and several jobs, each job gets the
+cores divided by `n_jobs`; asking for more threads in total than there are cores makes every fit
+wait on the others and can be many times slower.
 
 ```python
-from cleverly.learners import get_thread_limit, set_thread_limit, thread_limit
-
-get_thread_limit()  # 1, one thread per model fit
-set_thread_limit(4)  # each model fit may use up to four threads
-with thread_limit(None):  # no limit inside this block: each library's own default
-    pass
-set_thread_limit(1)
+result = effect.estimate(n_jobs=4, threads_per_fit=1)
 ```
 
-The limit applies in your Python process. Jobs that `n_jobs` starts as separate processes keep one
-thread per model, so raising the limit helps mainly when `n_jobs` is 1 and one heavy learner does
-most of the work.
+The default learner library also gives its random forests and its cross-validated lasso
+`threads_per_fit` threads when you set a number. A learner you configure yourself keeps its own
+thread setting (a forest's `n_jobs`, CatBoost's `thread_count`); `threads_per_fit` limits only the
+libraries underneath it. CatBoost and LightGBM run their own thread pools, which it cannot reach:
+they use all cores (LightGBM all physical cores) unless you set CatBoost's `thread_count` or
+LightGBM's `n_jobs` yourself. With a number set, the estimates are the same, to the last digit, at
+any `n_jobs`, unless one of your learners sets its own thread count. With `None`, the thread count
+follows the machine, which can move the last digits;
+the result's provenance records the setting.
+
+To set the count for a whole session, or around fits you call yourself:
+
+```python
+from cleverly.learners import set_thread_limit, thread_limit
+
+set_thread_limit(2)  # every fit from now on: two threads each
+with thread_limit(4):  # four threads for the fits inside this block
+    pass
+set_thread_limit(None)  # back to each library's own count
+```
+
+The environment variable `CLEVERLY_THREAD_LIMIT` sets the same default when `cleverly` is
+imported, and child processes inherit it.
 
 Each job holds its own copy of the rows it trains on, which with the default folds is most of the
 data, plus whatever the learner needs while it fits. So memory grows with `n_jobs`: four jobs hold
@@ -178,6 +191,12 @@ times, so its count grows with the number of time points. A Super Learner holds 
 library and its out-of-fold predictions. No memory check counts them, and
 `result.fitted_learners.pickled_size()` gives their size in bytes, before the compression
 `result.save()` applies.
+
+A point-treatment fit with `repeats=` above 1 keeps every split's estimates with one value per row
+each, so that `covariance()`, `contrast()` and `ratio()` can combine the splits. That is the
+number of splits times the number of estimates times the number of rows, in floats: 5 splits, 5
+estimates and 100,000 rows take 20 MB, in memory and in the saved file. The number of features
+does not enter.
 
 A result also keeps the answers of its checks, so a second call returns at once. Set
 `result.assessment_cache.max_bytes` to cap that memory, as

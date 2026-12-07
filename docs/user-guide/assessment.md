@@ -434,6 +434,9 @@ all_cached = result.diagnostics.run_all()
 `LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
 training: its epochs, the epoch it kept and its loss curves
 ([one network for every time point](methods-learners.md#one-network-for-every-time-point)).
+With `joint_initial="stack"`, its `stacks` gives, for each regimen and horizon, the weight the
+network's prediction took at each time point against the shipped sequential fit, and each one's
+held-out risk.
 `corrections()` applies to a `DRTMLE` fit (a TMLE variant whose interval aims to stay valid
 when one of the two models is wrong) fitted with a guard, an extra term the fit subtracts to protect
 that interval, and to an adaptive TMLE fit of a [trial with external data](trial-with-external-data.md),
@@ -750,7 +753,9 @@ quality](../technical-reference/validation-methods.md#nuisance-model-quality) st
 A `method="riesz_tmle"` fit weights each residual by its Riesz representer, the weight the fit
 stored. `nuisance.representer_frame()` gives one row per arm or plan and stage, with the
 largest weight, the share of the effective sample size the weights leave and whether the tail
-check flagged them. When the fit learned the representer directly, with no treatment model, the
+check flagged them. When the tail check flags the learned weights, the fit also warns with
+`PositivityWarning`, as a fit with a treatment model does when its predicted chances reach the
+bounds. When the fit learned the representer directly, with no treatment model, the
 report has no treatment or censoring rows, and the checks that read a predicted chance of
 treatment, such as
 the overlap table, stop with an error that says so. [Riesz TMLE

@@ -2,8 +2,8 @@
 
 A classifier fitted on an outcome with few distinct values learns one class per value, and the
 regression read its ``predict``, a class label, as the conditional mean without a word.  The
-point, dose-response and mediation engines now refuse it before any learner and in
-``planned_fits``.
+point, dose-response, mediation and adaptive TMLE engines now refuse it before any learner and in
+``planned_fits`` (adaptive TMLE's tests are in ``test_atmle_refusals.py``).
 """
 
 from __future__ import annotations

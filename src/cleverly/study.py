@@ -8520,8 +8520,21 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         try:
             resolve_covariates(data, None)
         except CapabilityError:
-            return "covariate_types="
-        return None
+            pass
+        else:
+            return None
+        # The columns with no inferred law: observed values outside {0, 1} at nodes 2..T.
+        unknown: list[str] = []
+        for node in range(2, data.n_times + 1):
+            block = data.time_varying[node - 1]
+            rows = data.uncensored_through(node - 1) & data.event_free_through(node - 1)
+            for position, name in enumerate(data.time_varying_names[node - 1]):
+                values = block[rows, position]
+                finite = values[np.isfinite(values)]
+                if finite.size and not np.all(np.isin(finite, (0.0, 1.0))):
+                    unknown.append(name)
+        listed = ", ".join(repr(name) for name in unknown) or "each time-varying column"
+        return f"covariate_types= declaring the law of {listed}"
 
     def _baseline_plan_methods(self) -> tuple[bool, Refusal | None, bool, Refusal | None]:
         """The two baselines' availability as the plan set allows."""

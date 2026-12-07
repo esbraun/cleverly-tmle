@@ -330,6 +330,17 @@ def surface_failed_cell() -> Any:
 
 
 @_quiet
+def marginal_gamma_capped() -> Any:
+    """Bounds whose first gamma a study licenses and whose larger ones it does not (X176-F1)."""
+    from cleverly.validation._interpretation import Resolution
+
+    bounds = _sensitivity("marginal")
+    reading = Resolution(rung="L2", licensed=True, sentence="A covering study.")
+    first = dataclasses.replace(bounds.rows[0], limit_licensed=True, limit_reading=reading)
+    return dataclasses.replace(bounds, rows=(first, *bounds.rows[1:]))
+
+
+@_quiet
 def evalue_truncated() -> Any:
     """An E-value whose converted lower bound fell outside the risk-ratio scale."""
     return dataclasses.replace(_sensitivity("evalue_converted"), truncated_bound=-0.2)
@@ -403,6 +414,9 @@ FIXTURES = {
     ),
     "surface_failed_cell": Case(
         surface_failed_cell, names=sensitivity_names, fidelity=sensitivity_read.surface
+    ),
+    "marginal_gamma_capped": Case(
+        marginal_gamma_capped, names=sensitivity_names, fidelity=sensitivity_read.marginal
     ),
     "evalue_truncated": Case(
         evalue_truncated, names=sensitivity_names, fidelity=sensitivity_read.evalue

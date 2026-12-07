@@ -128,7 +128,9 @@ Each fit cross-fits these nuisances on the full history $H_t$, one set per node 
 | $m_{j,t}$ for $j \ge t$ | $E[Z_j \mid H_t]$ | `treatment_learner` as a classifier for a target in $\{0, 1\}$. `regression_learner` as a regression for any other target |
 
 `regression_learner` defaults to `outcome_learner`. A binary outcome with a dose node or a
-continuous feature needs it, because a classifier takes no target outside $\{0, 1\}$.
+continuous feature needs it, because a classifier takes no target outside $\{0, 1\}$. A learner
+that only classifies in the regression slot is refused (`invalid_declaration`): before any learner
+when the outcome is not binomial, and when the first such regression is resolved otherwise.
 
 For $j > t$ the feature map $\phi_j$ reads treatments that $H_t$ does not hold. The estimator
 splits each feature into the factors that $H_t$ determines and the factors it does not. It

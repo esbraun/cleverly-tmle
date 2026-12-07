@@ -3845,10 +3845,15 @@ def _single_pass(
 
 def _validate_refute_arguments(bound: inspect.BoundArguments) -> None:
     """Check a bound refutation request before a facade starts any operation."""
-    from .validation.refute import _validated_checkpoint, _validated_tests
+    from .validation.refute import (
+        _validated_checkpoint,
+        _validated_random_state,
+        _validated_tests,
+    )
 
     bound.apply_defaults()
     _validated_checkpoint(bound.arguments["checkpoint"], bound.arguments["progress"])
+    _validated_random_state(bound.arguments["random_state"])
     _validated_tests(
         bound.arguments["tests"],
         bound.arguments["n_replicates"],
@@ -4389,10 +4394,19 @@ class DiagnosticsFacade(_CapabilityFacade):
             policies = getattr(nuisance, "policies", None)
             records = tuple(getattr(policies, "tuning", ()))
         if not records:
+            # A fit that takes no policies, such as a dose-response curve, has no cap to
+            # declare, so it is offered no alternative it cannot follow (X158-F5).
+            takes_policies = _family(self._result) == "longitudinal" or hasattr(
+                getattr(self._result, "estimator", None), "policies"
+            )
             raise CapabilityError(
                 "the fit resolved no data-tuned cap, so it has no tuning record",
                 reason=RefusalReason.INVALID_DECLARATION,
-                alternative="Declare a policy whose cap is DoseQuantile or SupportBoundary.",
+                alternative=(
+                    "Declare a policy whose cap is DoseQuantile or SupportBoundary."
+                    if takes_policies
+                    else None
+                ),
             )
         return records
 
@@ -4555,9 +4569,11 @@ class DiagnosticsFacade(_CapabilityFacade):
         bounds : sequence of float or cumulative bound pairs, or None
             For a point-treatment result, lower bounds to evaluate; treatment-mechanism
             scalars use symmetric ``(bound, 1 - bound)`` bounds, while observation- and
-            intermediate-mechanism scalars use ``(bound, 1)``. Point-treatment defaults,
-            including each requested parameter's exact fitted pair, are used when omitted.
-            A longitudinal result requires an explicit, non-empty sequence. Each
+            intermediate-mechanism scalars use ``(bound, 1)``. A treatment-mechanism
+            entry may also be a ``(lower, upper)`` pair, kept exactly. Point-treatment
+            defaults, including each requested parameter's exact fitted pair, are used when
+            omitted; an explicit point grid is evaluated once per distinct pair and must not
+            be empty. A longitudinal result requires an explicit, non-empty sequence. Each
             longitudinal scalar ``b`` is cumulative ``(b, 1)`` shorthand and each
             ``(lower, upper)`` pair is preserved exactly.
         estimands : sequence of str or None

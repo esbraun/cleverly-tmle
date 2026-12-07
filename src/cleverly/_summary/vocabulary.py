@@ -1112,6 +1112,7 @@ STATISTIC_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bias": "std. bias",
         "se_ratio": "SE ratio",
         "coverage": "coverage",
+        "original estimate": "original estimate, ranked among the draws",
     }
 )
 
@@ -4378,6 +4379,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "no_inference_sensitivity": "warning",
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
+        "limits_descriptive_gamma": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4743,6 +4745,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "limits_descriptive_gamma": (
+            "No validation study licenses the {what} at gamma {gammas}: the study of this "
+            "kind of fit measured smaller gamma only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

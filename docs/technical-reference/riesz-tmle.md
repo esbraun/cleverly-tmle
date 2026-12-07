@@ -163,6 +163,9 @@ exceed 4,096 at any stage or node (R-D4):
 | 3,125 to 7,775 | 5 | 5 | 4 | 4 | 3 |
 | 7,776 to 16,806 | 6 | 4 | 4 | 3 | 3 |
 
+The limit is the solver's, so a declared dictionary above 4,096 columns at any stage or node is
+refused the same way, before any learner, with its own text.
+
 The studies reach two continuous columns with two levels, or one continuous column with four
 levels, so $p \le 51$ per stage. A fit within the limit but beyond that dimension ships with the
 same support condition, because the theory below does not depend on $d_c$ beyond the column bound.
@@ -236,6 +239,12 @@ constructs one. `plotting.weights` draws $|\omega|$ stage by stage, and `covaria
 direct point fit weights each unit by its own arm's learned representer. Its table carries no
 [null band](validation-methods.md#covariate-balance-and-its-null-bands), because no treatment
 mechanism exists to draw treatments from; `band_note` redirects to `representer_frame()`.
+
+A direct fit has no propensity to truncate, so the shipped `PositivityWarning` never runs. Instead,
+when a direct stage's learned weights meet the `extreme` flag (Kish share below 0.1, or one row
+above 0.05 of the squared weight, the flag `riesz-weak-overlap` calibrated), the fit warns with
+`PositivityWarning` and names each flagged member and stage with its largest weight, Kish share
+and leverage.
 
 [Validation and sensitivity methods](validation-methods.md#riesz-tmle-fits) say which assessment
 operations read a Riesz fit and why the others refuse. A `RieszResult` saves through cloudpickle.

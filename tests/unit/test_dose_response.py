@@ -1010,3 +1010,70 @@ def test_a_polars_fit_returns_its_frame_in_polars() -> None:
     assert result.backend == "polars"
     assert isinstance(result.to_frame(), pl.DataFrame)
     assert isinstance(result.to_frame("pandas"), pd.DataFrame)
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "match"),
+    [
+        ("multiplier_kind", "nope", "multiplier_kind must be one of"),
+        ("alpha", 1.5, r"alpha must lie in \(0, 1\)"),
+        ("alpha", 0.0, r"alpha must lie in \(0, 1\)"),
+        ("alpha", True, r"alpha must lie in \(0, 1\)"),
+        ("n_replicates", 0, "n_replicates must be a positive integer"),
+        ("n_replicates", 2.5, "n_replicates must be a positive integer"),
+    ],
+)
+def test_a_band_setting_the_band_cannot_use_is_refused_at_construction(
+    setting: str, value: object, match: str
+) -> None:
+    """X158-F3: the band reads these at the end of the fit, after every learner."""
+    with pytest.raises(DataError, match=match):
+        DoseResponseTMLE(FIT_CURVE, **{setting: value})  # type: ignore[arg-type]
+
+
+def _stratified_curve_fit(strata: bool) -> object:
+    rng = np.random.default_rng(1)
+    n = 600
+    w = rng.normal(size=n)
+    v = rng.integers(0, 2, n)
+    a = np.clip(2.5 + 0.8 * w + 0.3 * v + rng.normal(size=n), -1.0, 6.0)
+    y = rng.binomial(1, expit(0.6 * np.sin(a) + 0.5 * w))
+    frame = pd.DataFrame({"W": w, "V": v.astype(str), "A": a, "Y": y})
+    curve = DoseResponse(doses=(1.5, 2.5, 3.5), bandwidths=(1.0,), support=(0.5, 4.5))
+    estimator = DoseResponseTMLE(
+        curve,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        density_bins=8,
+        random_state=0,
+        n_replicates=500,
+    )
+    return estimator.fit(
+        frame,
+        outcome="Y",
+        treatment="A",
+        covariates=["W", "V"],
+        **({"strata": ["V"]} if strata else {}),
+    )
+
+
+@pytest.mark.parametrize("strata", [True, False])
+def test_the_short_summary_names_an_unlicensed_band(strata: bool) -> None:
+    """X158-F4: a stratified band reads experimental, and the short summary says so."""
+    result = _stratified_curve_fit(strata)
+    text = str(result.summary())  # type: ignore[attr-defined]
+    band = result.band.support  # type: ignore[attr-defined]
+    if band.label == "supported":
+        assert "The band is" not in text
+    else:
+        assert f"The band is {band.label}:" in text
+    if strata:
+        assert band.label != "supported"
+
+
+def test_tuning_on_a_dose_curve_offers_no_policy_it_cannot_take() -> None:
+    """X158-F5: a dose-response fit takes no policies, so no cap is suggested."""
+    result = _stratified_curve_fit(False)
+    with pytest.raises(CapabilityError, match="no data-tuned cap") as raised:
+        result.diagnostics.tuning()  # type: ignore[attr-defined]
+    assert "DoseQuantile" not in str(raised.value)

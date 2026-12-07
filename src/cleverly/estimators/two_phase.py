@@ -1423,6 +1423,7 @@ def _rebuilt(
         alpha=estimate.alpha,
         log_psi=estimate.log_psi,
         covariance_rule=estimate.covariance_rule,
+        partition=estimate.partition,
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,
@@ -1729,6 +1730,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
         The result, whose ``data`` is the cohort at the final weights :math:`C / \\pi^*`.
     """
     from .._support import classify_point_fit
+    from .tmle import score_verdict_support
 
     record: TwoPhaseRecord = data.two_phase
     n = data.n
@@ -1834,6 +1836,8 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
         source="two_phase.fit_two_phase",
         conditions=second.config.support_conditions,
     )
+    # The design's own equations decide its label, as on an ordinary fit (X150-F6).
+    result, classification = score_verdict_support(result, classification)
     return engine._with_simultaneous(result, result.repeats, classification)
 
 
@@ -2072,6 +2076,7 @@ def fit_case_control(estimator: TMLE, data: CausalData) -> TMLEResult:
         The result.
     """
     from .._support import classify_point_fit
+    from .tmle import score_verdict_support
 
     engine = copy.copy(estimator)
     engine._design_pass = True
@@ -2103,4 +2108,6 @@ def fit_case_control(estimator: TMLE, data: CausalData) -> TMLEResult:
         source="two_phase.fit_case_control",
         conditions=fitted.config.support_conditions,
     )
+    # The design's own equations decide its label, as on an ordinary fit (X150-F6).
+    result, classification = score_verdict_support(result, classification)
     return engine._with_simultaneous(result, result.repeats, classification)

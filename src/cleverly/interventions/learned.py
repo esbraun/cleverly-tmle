@@ -1602,8 +1602,9 @@ def mean_over_splits(
     Raises
     ------
     RuntimeError
-        When the splits report different names, fit statuses or support records, or an
-        estimate on a ratio or transformed scale.  No declaration or data reaches it.
+        When the splits report different names, fit statuses or support records, an
+        estimate on a ratio or transformed scale, or an estimate that carries a validation
+        partition (a clustered split).  No declaration or data reaches it.
     """
     from ..inference.influence import restamp_parameter_statuses
 
@@ -1632,6 +1633,14 @@ def mean_over_splits(
                 f"{name} has different inference statuses or support records across the "
                 f"splits, or is not on a level scale, so the mean over splits does not "
                 f"apply. {defect}"
+            )
+        if any(part.partition is not None for part in parts):
+            # The averaged curve has no single validation partition. Only a clustered
+            # fold-evaluated split carries one, and refuse_learned_rule_composition refuses
+            # repeats above 1 with clusters.
+            raise RuntimeError(
+                f"{name} carries a validation partition, which a mean over splits cannot "
+                f"combine. {defect}"
             )
         curve = np.mean([np.asarray(part.influence_curve, dtype=float) for part in parts], axis=0)
         out[name] = replace(
@@ -2740,6 +2749,20 @@ def _ep_modifier_refusal(
         return None
     adjustment = adjustment_columns(data)
     columns = tuple(rule.modifiers.columns)
+    sources = data.covariate_sources
+    twins = {
+        sources.get(name, name): sources.get(twin, twin) for name, twin in data.duplicate_covariates
+    }
+    copies = [column for column in columns if column in twins and column not in adjustment]
+    if copies:
+        named = ", ".join(f"{column!r} copies {twins[column]!r}" for column in copies)
+        return replace(
+            EP_RULE_MODIFIER_REFUSAL,
+            condition=(
+                f"{copies} were dropped from the adjustment set as exact duplicates ({named}); "
+                "declare the retained column as the modifier instead."
+            ),
+        )
     outside = [column for column in columns if column not in adjustment]
     if outside:
         return replace(

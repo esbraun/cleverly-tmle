@@ -86,7 +86,9 @@ class DirectRiesz:
         sieve: the full tensor product of cosine bases of the ECDF-transformed continuous
         history columns, crossed with the joint categorical cells and the intervention cell.
         Any other dictionary that is not dense withholds the interval. A sieve declares an
-        integer size or a schedule; a size chosen by cross-validation is refused.
+        integer size or a schedule; a size chosen by cross-validation is refused. A dictionary
+        of more than 4,096 columns at any stage, default or declared, is refused before any
+        learner (R-D4).
     penalty : "cv" or float, default "cv"
         The penalty scale ``c1``. ``"cv"`` chooses it by cross-validation inside each outer
         training fold. A positive number fixes it.
@@ -215,6 +217,16 @@ class DirectRiesz:
         A user :class:`~cleverly.bases.Sieve` of kind ``"sieve"`` meets the same theorem
         conditions as the default, but no registered study ran one, so it keys as
         ``"declared_sieve"`` and no row of the default dictionary covers it (X155-F4).
+
+        Parameters
+        ----------
+        kind : str
+            The dictionary kind, as :func:`dictionary_kind` gives it.
+
+        Returns
+        -------
+        str
+            The kind the support key names.
         """
         if kind == "sieve" and self.dictionary is not None:
             return "declared_sieve"
