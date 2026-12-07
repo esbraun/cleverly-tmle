@@ -14,6 +14,7 @@ from __future__ import annotations
 import functools
 import math
 import numbers
+import sys
 import textwrap
 import weakref
 from collections.abc import Callable, Iterator, Sequence
@@ -193,15 +194,111 @@ def labelled(plot: _Plot) -> _Plot:
                 figsize=outer.figsize or options.figsize,
             )
         token = _OPTIONS.set(options)
+        # the outermost plot closes what it opened when it raises: the caller never gets the
+        # figure, so cannot close it (a caller's own ax= figure was open before and stays)
+        opened_before = _open_figures() if outer is None else None
         try:
             fig = plot(*args, **kwargs)
+            relabel(fig, "x", chosen.get("xlabel"))
+            relabel(fig, "y", chosen.get("ylabel"))
+            if outer is None:
+                literal_dollars(fig, kept=_dollar_words((args, kwargs, chosen)))
+        except BaseException:
+            if opened_before is not None:
+                _close_figures_since(opened_before)
+            raise
         finally:
             _OPTIONS.reset(token)
-        relabel(fig, "x", chosen.get("xlabel"))
-        relabel(fig, "y", chosen.get("ylabel"))
         return fig
 
     return wrapper  # type: ignore[return-value]
+
+
+def _open_figures() -> set[int]:
+    """The numbers of the figures pyplot holds open, or none before pyplot is imported.
+
+    Returns
+    -------
+    set of int
+        The open figure numbers.
+    """
+    plt = sys.modules.get("matplotlib.pyplot")
+    return set() if plt is None else set(plt.get_fignums())
+
+
+def _close_figures_since(before: set[int]) -> None:
+    """Close every figure pyplot opened after ``before`` was read.
+
+    Parameters
+    ----------
+    before : set of int
+        The figure numbers open before.
+    """
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is None:
+        return
+    for number in set(plt.get_fignums()) - before:
+        plt.close(number)
+
+
+def _dollar_words(value: Any) -> list[str]:
+    """The strings with a dollar sign that the caller passed, at any depth of ``value``.
+
+    Parameters
+    ----------
+    value : Any
+        The call's arguments: strings, the values of mappings, sequences of them, and other
+        objects.
+
+    Returns
+    -------
+    list of str
+        Each caller string that holds ``$``.
+    """
+    if isinstance(value, str):
+        return [value] if "$" in value else []
+    if isinstance(value, dict):
+        # values only: a mapping's keys name things in the data (regimens, estimands)
+        return [word for item in value.values() for word in _dollar_words(item)]
+    if isinstance(value, (list, tuple)):
+        return [word for item in value for word in _dollar_words(item)]
+    return []
+
+
+def literal_dollars(fig: Figure, *, kept: Sequence[str] = ()) -> None:
+    """Draw every ``$`` that came from the data as a dollar sign, not as mathtext.
+
+    Column, arm, regimen and estimand names reach titles, labels, keys and row labels as the
+    data spell them, and matplotlib reads two ``$`` in one string as mathtext: the text
+    changes, or saving the figure fails. Each such ``$`` is escaped. Text that holds a string
+    the caller passed (``title=``, ``outcome_label=`` and the like) keeps its mathtext, and
+    the log-axis tick labels this module writes as mathtext are made at draw time and are
+    left alone.
+
+    Parameters
+    ----------
+    fig : Figure
+        A finished figure.
+    kept : sequence of str, default=()
+        The caller's strings that hold ``$``.
+    """
+    from matplotlib.text import Text
+    from matplotlib.ticker import FixedFormatter
+
+    def escaped(words: str) -> str:
+        if "$" not in words or "\\$" in words or any(word in words for word in kept):
+            return words
+        return words.replace("$", "\\$")
+
+    for text in fig.findobj(Text):
+        words = text.get_text()
+        if "$" in words:
+            text.set_text(escaped(words))
+    for axis in fig.axes:
+        for scale in (axis.xaxis, axis.yaxis):
+            formatter = scale.get_major_formatter()
+            if isinstance(formatter, FixedFormatter):
+                formatter.seq = [escaped(str(words)) for words in formatter.seq]
 
 
 def label_options() -> LabelOptions:

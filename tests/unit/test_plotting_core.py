@@ -12,6 +12,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import matplotlib
@@ -31,9 +32,11 @@ from cleverly._inference_status import status_record
 from cleverly._support import Support
 from cleverly.datasets import make_missing_outcome
 from cleverly.estimators import TMLE
+from cleverly.exceptions import CapabilityError
 from cleverly.plotting import (
     PALETTE,
     _core,
+    curve,
     forest,
     notes,
     overlap,
@@ -1453,3 +1456,59 @@ def test_a_plot_drawn_on_a_callers_axes_keeps_the_callers_figure_size(binary_fit
     bounds.plot(ax=ax, figsize=(9.0, 9.0), title="Mine")
     assert tuple(fig.get_size_inches()) == (4.0, 3.0)
     assert ax.get_title(loc="left") == "Mine"
+
+
+# ------------------------------------------------- refusals, empty results, names (X180)
+
+
+def test_a_result_with_no_estimates_is_refused_before_a_figure_is_made() -> None:
+    # X180-F1: an empty result raised matplotlib's ValueError (forest) or an IndexError (curve)
+    empty = SimpleNamespace(parameter_keys={}, estimates={})
+    open_before = plt.get_fignums()
+    with pytest.raises(ValueError, match="holds no estimates"):
+        curve(empty)
+    with pytest.raises(ValueError, match="hold no estimates"):
+        forest({})
+    assert plt.get_fignums() == open_before
+
+
+def test_a_refusal_after_drawing_closes_the_figure_it_made(binary_fit: Any) -> None:
+    # X180-F2: the caller never receives the figure, so the plot closes it
+    open_before = plt.get_fignums()
+    with pytest.raises(CapabilityError, match="truth="):
+        forest(binary_fit, truth={"no such row": 1.0})
+    with pytest.raises(ValueError, match="xlabel gives 9 labels"):
+        forest(binary_fit, xlabel=["a"] * 9)
+    assert plt.get_fignums() == open_before
+
+
+def test_a_refusal_on_the_callers_axes_leaves_the_callers_figure_open(binary_fit: Any) -> None:
+    fig, ax = plt.subplots()
+    with pytest.raises(CapabilityError, match="truth="):
+        forest(binary_fit["ate"], truth={"no such row": 1.0}, ax=ax)
+    assert fig.number in plt.get_fignums()
+
+
+def test_a_dollar_in_a_column_name_is_drawn_as_a_dollar(tmp_path: Path) -> None:
+    # X180-F4: two $ in a name started mathtext: the label changed, or savefig failed
+    rng = np.random.default_rng(3)
+    w = rng.normal(size=300)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    name = "cost_$x^{2$"
+    frame = pd.DataFrame({"W": w, "A": a, name: w + a + rng.normal(size=300)})
+    fit = (
+        CausalStudy(frame, design=PointTreatment(outcome=name, treatment="A", adjustment=("W",)))
+        .identify(ATE())
+        .estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
+    )
+    fig = forest(fit, title="Effect in $\\mu$g")
+    label = fig.axes[0].xaxis.label
+    assert label._preprocess_math(label.get_text()) == ("Difference in mean cost $x^{2$", False)
+    fig.savefig(tmp_path / "dollar.png")
+    shown = [text.get_text() for text in fig.findobj(Text) if "mu" in text.get_text()]
+    assert shown == ["Effect in $\\mu$g"]  # the caller's own mathtext is kept

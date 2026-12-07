@@ -500,6 +500,8 @@ def curve(
         )
     keys = getattr(obj, "parameter_keys", None)
     if isinstance(keys, Mapping) and hasattr(obj, "estimates"):
+        if not obj.estimates:
+            raise ValueError("curve() has nothing to draw: the result holds no estimates")
         axes = {str(key.axis) for key in keys.values()}
         if axes == {"msm"}:
             if means is None:
