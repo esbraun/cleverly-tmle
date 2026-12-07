@@ -437,13 +437,17 @@ class RieszTMLE(TMLE):
         nuisance: NuisanceEstimates,
         config: TMLEConfig,
         intermediate_value: float | None = None,
+        *,
+        estimands: Sequence[str] = (),
     ) -> None:
         """The shipped positivity warning; a direct fit has no mechanism to read it from.
 
         A direct fit's representer tails are recorded in its stage diagnostics instead.
         """
         if nuisance.riesz is None:
-            super()._warn_on_positivity(data, nuisance, config, intermediate_value)
+            super()._warn_on_positivity(
+                data, nuisance, config, intermediate_value, estimands=estimands
+            )
 
     # ------------------------------------------------------------------ targeting
 

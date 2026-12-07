@@ -68,7 +68,7 @@ from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
 from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
-from ..utils.bounds import g_bounds_for
+from ..utils.bounds import CONDITIONAL_GROUPS, g_bounds_for
 from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -302,7 +302,9 @@ class PositivityReport:
         submodel, and clipping for a targeted treatment mechanism is unavailable unless
         its fitted clipping mask was retained.
     bounds : tuple of float
-        Truncation bounds the fit applied to the treatment mechanism.
+        Truncation bounds the fit applied to the treatment mechanism: ``g_bounds``, or
+        ``g_bounds_conditional`` when every reported estimate is an ATT or ATC. ``truncated``,
+        ``effective_sample_size`` and ``weight_share`` read the same pair.
     n : int
         Number of observations the diagnostics were computed over.
     mechanisms : dict of str to dict of str to float
@@ -689,10 +691,23 @@ def _design_rows(result: TMLEResult) -> np.ndarray | None:
     return None if record is None else np.asarray(record.phase_two, dtype=bool)
 
 
+def _report_bounds(result: TMLEResult) -> tuple[float, float]:
+    """The bound pair the report's headline, unit count and arm weights read.
+
+    ``config.g_bounds``, unless every reported group that reads the propensity is ``att`` or
+    ``atc``: then no reported estimate applied ``g_bounds``, and the report reads the
+    ``g_bounds_conditional`` those groups applied (X177-F5).
+    """
+    groups = [group for group in result.fluctuations if group not in ("ipsi", "natural_course")]
+    if groups and all(group in CONDITIONAL_GROUPS for group in groups):
+        return result.config.g_bounds_conditional
+    return result.config.g_bounds
+
+
 def _binary_positivity_report(result: TMLEResult) -> PositivityReport:
     """Overlap for a two-armed treatment, in terms of the single propensity ``g(W)``."""
     data = result.data
-    bounds = result.config.g_bounds
+    bounds = _report_bounds(result)
     propensity = result.nuisance.propensity
     rows = _design_rows(result)
     keep = slice(None) if rows is None else rows
@@ -794,7 +809,7 @@ def _multi_arm_positivity_report(result: TMLEResult) -> PositivityReport:
     nearly deterministic -- related, but no longer the same number counted twice.
     """
     data = result.data
-    bounds = result.config.g_bounds
+    bounds = _report_bounds(result)
     propensity = result.nuisance.propensity
     rows = _design_rows(result)
     keep = slice(None) if rows is None else rows
