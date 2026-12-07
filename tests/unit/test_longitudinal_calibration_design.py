@@ -337,9 +337,5 @@ def test_p0_fixes_the_effects_or_the_run_is_pending() -> None:
 
 
 def test_the_primary_truth_is_the_laws() -> None:
-    if math.isnan(study.PRIMARY_TRUTH):
-        assert study.DECLARATION_PENDING
-        return
-    treated, se1 = study.ld_risk(1, 2_000_000, 1)
-    control, se0 = study.ld_risk(0, 2_000_000, 2)
-    assert treated - control == pytest.approx(study.PRIMARY_TRUTH, abs=4 * math.hypot(se1, se0))
+    risk, se = study.ld_risk(1, 2_000_000, 1)
+    assert risk == pytest.approx(study.PRIMARY_TRUTH, abs=4 * se)

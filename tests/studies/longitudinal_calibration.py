@@ -79,7 +79,7 @@ unit-sum contrast at or below the size gate means clustering is not shown to mat
 No threshold, count, law, effect size, learner or seed moves after a verdict is seen.
 
 **The primary phase** is a sanity row on fresh seeds: :data:`PRIMARY_REPLICATES` LF1-type fits of
-law ``LD``, each reporting the risk difference at node six against its value from the law
+law ``LD``, each reporting the risk at node six under ``always`` against its value from the law
 (:data:`PRIMARY_TRUTH`). It shows the fits whose hazards the readings read are the correctly
 specified fits they are declared to be.
 
@@ -390,7 +390,7 @@ PILOT_STREAM: Final[str] = "x131c-p0"
 SMOKE_STREAM: Final[str] = "x131c-smoke"
 
 PRIMARY_SCENARIO: Final[str] = "LD"
-PRIMARY_ESTIMAND: Final[str] = f"ate_regimen[always vs never @ t={laws.K}]"
+PRIMARY_ESTIMAND: Final[str] = f"risk_regimen[always @ t={laws.K}]"
 PRIMARY_REPLICATES: Final[int] = 1_000
 SCENARIOS: Final[Mapping[str, tuple[str, ...]]] = {PRIMARY_SCENARIO: (PRIMARY_ESTIMAND,)}
 SUBJECT: Final[str] = "cleverly-path-calibration"
@@ -906,10 +906,12 @@ RECORD_COLUMNS: Final[tuple[str, ...]] = (
 
 # ---- the primary phase --------------------------------------------------------------------------
 
-#: The risk difference at node six of law LD, always minus never, from the law with no
-#: censoring: :func:`ld_risk` at ``10**8`` units with seed 0, Monte Carlo SE about 6e-5
-#: (each arm), which the design test recomputes at ``10**7`` units.
-PRIMARY_TRUTH: Final[float] = math.nan
+#: The risk at node six of law LD under ``always``, from the law with no censoring:
+#: :func:`ld_risk` at ``10**8`` units with seed 0, Monte Carlo SE 2.1e-5, which the design test
+#: recomputes at ``2 * 10**6`` units. (The risk difference is about 0.001, the treatment's direct
+#: effect and its effect through :math:`L` nearly cancelling, so a sanity row on it could not
+#: show a sign error.)
+PRIMARY_TRUTH: Final[float] = 0.5988239500092568
 
 
 def ld_risk(treated: int, units: int, seed: int, chunk: int = 2_000_000) -> tuple[float, float]:
@@ -938,14 +940,14 @@ def ld_risk(treated: int, units: int, seed: int, chunk: int = 2_000_000) -> tupl
 
 
 def primary_truth() -> float:
-    """The exact risk difference of the primary row (:data:`PRIMARY_TRUTH`)."""
+    """The risk of the primary row (:data:`PRIMARY_TRUTH`)."""
     return PRIMARY_TRUTH
 
 
 def primary_rows(
     frame: pd.DataFrame, truth_map: Mapping[str, float], scenario: str, replicate: int, seed: int
 ) -> list[dict[str, Any]]:
-    """The risk difference of one LF1-type fit of law LD as a primary row."""
+    """The risk under ``always`` of one LF1-type fit of law LD as a primary row."""
     drawn = laws.Draw(
         frame, np.zeros((0, laws.K)), np.zeros((0, laws.K)), laws.ld_columns(laws.LD())
     )
