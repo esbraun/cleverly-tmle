@@ -826,24 +826,27 @@ class _ActiveCholesky:
     """A Cholesky factor of ``G`` on an active set, kept across feature-sign steps.
 
     Feature-sign search changes its active set by one entering column, or by the columns a
-    step drops at zero, so the factor of ``G_AA`` is updated rather than refactored: a
-    column enters by one row of the factor (``O(a^2)``), and leaves by Givens rotations that
-    restore the triangle (``O(a^2)``), where an LU solve of ``G_AA`` costs ``O(a^3)``
-    (X154-F2, the plan's first remedy for a missed run-time cell). The factor keeps its own
-    column order; :meth:`solve` maps to the sorted active set. Where ``G_AA`` is not
-    positive definite in floating point the factor is unavailable and the caller solves
-    ``G_AA`` as before.
+    step drops at zero, so the factor ``R`` of ``G_AA = R'R`` is updated rather than
+    refactored: a column enters by one column of ``R`` (``O(a^2)``), and leaves by Givens
+    rotations that restore the triangle (``O(a^2)``), where an LU solve of ``G_AA`` costs
+    ``O(a^3)`` (X154-F2, the plan's first remedy for a missed run-time cell). ``R`` is kept
+    upper triangular and row-major, which LAPACK reads as the lower factor without a copy.
+    The factor keeps its own column order; :meth:`solve` maps to the sorted active set.
+    Where ``G_AA`` is not positive definite beyond rounding the factor is unavailable and
+    the caller solves ``G_AA`` as before.
     """
 
     #: Refactor from scratch after this many updates, so rounding cannot accumulate, or
     #: when more than this share of the columns change at once.
     REFRESH = 64
     CHANGED_SHARE = 0.25
+    #: The smallest squared pivot, relative to its column's diagonal entry of ``G``.
+    PIVOT = 1e-12
 
     def __init__(self, gram: FloatArray) -> None:
         self.gram = gram
         self.index = np.empty(0, dtype=np.int64)
-        self.factor = np.zeros((0, 0))
+        self.upper = np.zeros((0, 0))
         self.updates = 0
         self.valid = True
 
@@ -851,46 +854,51 @@ class _ActiveCholesky:
         self.index = np.array(active, dtype=np.int64)
         self.updates = 0
         try:
-            self.factor = scipy.linalg.cholesky(
-                self.gram[np.ix_(active, active)], lower=True, check_finite=False
+            block = self.gram[np.ix_(active, active)]
+            self.upper = scipy.linalg.cholesky(block, lower=False, check_finite=False)
+            self.valid = bool(
+                np.all(np.isfinite(self.upper))
+                and np.all(np.diag(self.upper) ** 2 > self.PIVOT * np.diag(block))
             )
-            self.valid = bool(np.all(np.isfinite(self.factor)))
         except np.linalg.LinAlgError:
             self.valid = False
 
     def _add(self, j: int) -> None:
         a = self.index.size
-        column = self.gram[self.index, j]
-        row = (
-            scipy.linalg.solve_triangular(self.factor, column, lower=True, check_finite=False)
+        column = (
+            scipy.linalg.solve_triangular(
+                self.upper, self.gram[self.index, j], trans="T", check_finite=False
+            )
             if a
             else np.zeros(0)
         )
-        pivot = float(self.gram[j, j] - row @ row)
-        if not (pivot > 0.0 and np.isfinite(pivot)):
+        pivot = float(self.gram[j, j] - column @ column)
+        # A pivot at rounding level marks a column dependent on the factor's: the caller
+        # then solves G_AA as before, so a degenerate block behaves as it did.
+        if not (pivot > self.PIVOT * self.gram[j, j] and np.isfinite(pivot)):
             self.valid = False
             return
-        factor = np.zeros((a + 1, a + 1))
-        factor[:a, :a] = self.factor
-        factor[a, :a] = row
-        factor[a, a] = np.sqrt(pivot)
-        self.factor = factor
+        upper = np.zeros((a + 1, a + 1))
+        upper[:a, :a] = self.upper
+        upper[:a, a] = column
+        upper[a, a] = np.sqrt(pivot)
+        self.upper = upper
         self.index = np.append(self.index, j)
 
     def _remove(self, position: int) -> None:
-        # Dropping row ``position`` leaves a lower Hessenberg matrix; rotations on the
-        # column pairs (k, k + 1) zero its superdiagonal, and the last column is then zero.
-        m = np.delete(self.factor, position, axis=0)
-        for k in range(position, m.shape[0]):
-            x, y = m[k, k], m[k, k + 1]
+        # Dropping column ``position`` leaves an upper Hessenberg matrix; rotations of the
+        # row pairs (k, k + 1) zero its subdiagonal, and the last row is then zero.
+        m = np.delete(self.upper, position, axis=1)
+        for k in range(position, m.shape[1]):
+            x, y = m[k, k], m[k + 1, k]
             r = float(np.hypot(x, y))
             if r == 0.0:
                 continue
             cos, sin = x / r, y / r
-            left, right = m[k:, k].copy(), m[k:, k + 1].copy()
-            m[k:, k] = cos * left + sin * right
-            m[k:, k + 1] = -sin * left + cos * right
-        self.factor = np.ascontiguousarray(m[:, :-1])
+            top, bottom = m[k, k:].copy(), m[k + 1, k:].copy()
+            m[k, k:] = cos * top + sin * bottom
+            m[k + 1, k:] = -sin * top + cos * bottom
+        self.upper = np.ascontiguousarray(m[:-1])
         self.index = np.delete(self.index, position)
 
     def follow(self, active: IntArray) -> bool:
@@ -922,13 +930,14 @@ class _ActiveCholesky:
 
     def solve(self, active: IntArray, rhs: FloatArray) -> FloatArray:
         where = self.order(active)
+        inner = scipy.linalg.solve_triangular(self.upper, rhs[where], trans="T", check_finite=False)
         out = np.empty_like(rhs)
-        out[where] = scipy.linalg.cho_solve((self.factor, True), rhs[where], check_finite=False)
+        out[where] = scipy.linalg.solve_triangular(self.upper, inner, check_finite=False)
         return out
 
     def curvature(self, active: IntArray, direction: FloatArray) -> float:
-        """``d' G_AA d`` as ``|L' d|^2``."""
-        projected = self.factor.T @ direction[self.order(active)]
+        """``d' G_AA d`` as ``|R d|^2``."""
+        projected = self.upper @ direction[self.order(active)]
         return float(projected @ projected)
 
 
