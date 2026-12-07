@@ -148,6 +148,9 @@ class PlannedFits:
         tuned values.  Empty for most calls.
     notes : tuple of str
         Plain sentences about what the counts include and leave out.
+    backend : str or None
+        The dataframe backend of the study counted, which :meth:`to_frame` returns by
+        default; ``None`` for pandas when installed.
 
     Attributes
     ----------
@@ -191,6 +194,7 @@ class PlannedFits:
     folds: FoldState = "realized"
     unpreviewed: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    backend: str | None = None
 
     @property
     def total_fits(self) -> int:
@@ -235,8 +239,8 @@ class PlannedFits:
         Parameters
         ----------
         backend : {"pandas", "polars", "pyarrow"} or None, default=None
-            Dataframe backend to return. ``None`` uses pandas when installed, then the
-            first available backend.
+            Dataframe backend to return. ``None`` uses the study's backend
+            (:attr:`backend`), else pandas when installed, then the first available backend.
 
         Returns
         -------
@@ -257,7 +261,7 @@ class PlannedFits:
                 "min_fits": [row.min_fits for row in self.rows],
                 "why": [row.why for row in self.rows],
             },
-            backend=backend,
+            backend=backend if backend is not None else self.backend,
         )
 
     def __repr__(self) -> str:

@@ -307,8 +307,10 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     cells.
 # EXTENSIONS: per family, one ``(fields that leave the fitted bounds, the largest value of
 #     every field over the checked cells)`` pair per checked extension.
-# POOLED: the pooled phase's constants (X168-F6): ``c0`` in bytes, ``stack`` per stacked cell
-#     and ``rows`` per stacked row, in units of 8 n bytes (:func:`pooled_bytes`).
+# POOLED: the pooled phase's constants (X168-F6, refitted by X137 part 1), one set for ``sdr``,
+#     whose pooled censoring runs inside its recursion, and one for every other family:
+#     ``c0`` in bytes, ``stack`` per stacked cell, ``rows`` per stacked row and ``design`` per
+#     node-design cell, in units of 8 n bytes (:func:`pooled_bytes`).
 # POOLED_FAMILIES: the families the pooled calibration fitted.
 # POOLED_RANGE: ``(low, high)`` of each pooled field over the pooled calibration's fitted cells.
 CONSTANTS: dict[str, dict[str, float]] = {
@@ -1112,7 +1114,20 @@ EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {
         ),
     ),
 }
-POOLED: dict[str, float] = {"c0": 0.0, "stack": 1.0679190458333332, "rows": 7.787708933333334}
+POOLED: dict[str, dict[str, float]] = {
+    "default": {
+        "c0": 11662456.739714576,
+        "stack": 0.881203833429477,
+        "rows": 4.351043417891854,
+        "design": 1.4008043289463668,
+    },
+    "sdr": {
+        "c0": 0.0,
+        "stack": 0.6159965717608071,
+        "rows": 7.450171848958333,
+        "design": 2.6701493677584667,
+    },
+}
 POOLED_FAMILIES: tuple[str, ...] = ("hazard_one_node", "ltmle", "sdr")
 POOLED_RANGE: dict[str, tuple[int, int]] = {
     "n": (5000, 100000),
@@ -1198,13 +1213,16 @@ def draw_bytes(counts: FitCounts) -> float:
 def pooled_bytes(counts: FitCounts) -> float:
     """The predicted traced peak of the largest pooled phase, before :data:`MARGIN`.
 
-    A phase that stacks ``k`` designs over ``T`` nodes of ``width + 1`` columns (the grid time
-    is the extra column) holds ``k + 1`` stacks at its peak: the last build keeps its node
-    blocks beside the stacked copy, and the fit holds the stacks and one fold's training
-    rows.  Its row vectors (target, mask, weights, folds, units and predictions) add about
-    ``k + 6`` doubles per stacked row.  So one phase is
-    ``c0 + 8 n T ((width + 1)(k + 1) stack + (k + 6) rows)`` with the constants of
-    :data:`POOLED`, and the phases run one after another, so the largest counts.
+    A phase that stacks ``k`` designs over ``T`` nodes holds its node designs, ``width + 1``
+    columns each with the grid time, and builds the stacked rows a learner reads from them
+    (:class:`~cleverly.longitudinal.pooled_hazards.StackedRows`): a fold's gathered training
+    rows, then the rows it predicts at.  So it holds about one stack of ``T`` node blocks, the
+    node designs, and its row vectors (target, mask, weights, folds, units and predictions,
+    about ``k + 6`` doubles per stacked row).  One phase is
+    ``c0 + 8 n (T (width + 1) stack + T (k + 6) rows + (width + 1)(k + 1) design)`` with the
+    constants of :data:`POOLED` for the fit's family, and the phases run one after another, so
+    the largest counts.  ``sdr`` fits its pooled censoring inside its recursion, so its phases
+    peak beside the recursion's arrays and its constants are larger.
 
     Parameters
     ----------
@@ -1218,13 +1236,17 @@ def pooled_bytes(counts: FitCounts) -> float:
     """
     if not counts.pooled:
         return 0.0
+    constants = POOLED["sdr" if counts.family == "sdr" else "default"]
     return float(
         max(
-            POOLED["c0"]
+            constants["c0"]
             + 8.0
             * counts.n
-            * nodes
-            * ((counts.width + 1) * (stacks + 1) * POOLED["stack"] + (stacks + 6) * POOLED["rows"])
+            * (
+                nodes * (counts.width + 1) * constants["stack"]
+                + nodes * (stacks + 6) * constants["rows"]
+                + (counts.width + 1) * (stacks + 1) * constants["design"]
+            )
             for stacks, nodes in counts.pooled
         )
     )

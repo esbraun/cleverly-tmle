@@ -249,6 +249,12 @@ sensitivity model
 bounds](../technical-reference/validation-methods.md#marginal-sensitivity-model-bounds) gives the
 fits it covers, its conditions and each refusal.
 
+On a continuous outcome the bounds fit a quantile regression for each arm and each `gamma`, so on
+large data they take many times as long as the fit. To control that cost, pass a
+`quantile_learner=` that suits your data, for example
+`lambda tau: HistGradientBoostingRegressor(loss="quantile", quantile=tau)`. A yes/no outcome needs
+no quantile regression.
+
 ## Plant a confounder and refit
 
 `simulated_confounding()` adds a made-up confounder of chosen strengths to the data, refits the
@@ -309,9 +315,18 @@ W2          outcome        0.456
 Each cell's `movement` is its estimate minus the original one; in `surface.to_frame()` it is the
 `displacement` column. The last table puts the covariates you named in `benchmark_covariates` on the
 grid's scales: on the treatment axis, the share of rows whose predicted treatment changes when that
-covariate is set to its average, and on the outcome axis, how much the outcome changes per standard
-deviation of it. Here `W1` sits at 0.26 on the treatment axis and 1.10 on the outcome axis, beyond
-the largest values of this grid, so to ask whether a confounder as strong as `W1` would matter,
+covariate is set to its average, and on the outcome axis, the covariate's association with the
+outcome per standard deviation of the covariate, read from the covariate and the outcome alone. That
+association counts every path from the covariate to the outcome, the one through the treatment
+among them, so it can exceed the covariate's own effect. A planted cause has no path through the
+treatment, because the refit switches treatments without changing outcomes, so on a continuous
+outcome with no declared bounds, as here, its strength is its whole association with the outcome.
+Yes/no and bounded outcomes use other scales, which the
+[technical reference](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
+gives.
+
+Here `W1` sits at 0.26 on the treatment axis and 1.10 on the outcome axis, beyond the largest values
+of this grid, so to ask whether a confounder as strong as `W1` would matter,
 widen the grid to reach it, such as `treatment=(0.0, 0.15, 0.3)` and `outcome=(0.0, 0.6, 1.2)`; each
 cell is one more refit. Read the surface as a stress test: it shows how far the estimate moves, and
 gives no corrected estimate, bound, interval or pass or fail.

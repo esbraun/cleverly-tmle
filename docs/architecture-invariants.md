@@ -549,6 +549,12 @@ invariant above states that rule for every saved object.
 that operation must then declare itself non-deterministic from a saved result rather than entering
 the persistent cache silently.
 
+A key is exact or the answer is not filed (`_assessment_cache.exact_key`): an argument keys by its
+content, never by a `repr` that can elide it, and a function or class keys by an importable name
+outside `__main__`. A returned answer is a copy of the filed one, sharing only the fit's own
+objects (fitted learners, estimators, data containers and results), so editing its values never
+reaches the filed answer.
+
 The cache (`AssessmentCache`) keeps every answer unless its `max_bytes` budget is set. Under a
 budget it may drop only an answer it can recompute bit for bit: a request whose resolved row is a
 `summarize` or `retarget` declared deterministic from saved artifacts, `validate`,

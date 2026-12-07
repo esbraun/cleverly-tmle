@@ -61,6 +61,7 @@ from cleverly.targets.population_intervention import NATURAL_COURSE_SUPPORT_REFU
 from cleverly.validation.nuisance import nuisance_diagnostics
 from tests import discrete_law_mar
 from tests.conftest import IN_SAMPLE, OracleMissingness, OracleOutcome, OracleTreatment
+from tests.unit._cache_answers import same_answer
 from tests.unit._capability_sweep_support import KINDS
 from tests.unit._confounding_support import forbid_draw_and_refit
 
@@ -2139,8 +2140,8 @@ def test_refute_direct_aggregate_and_seed_replay_share_one_computation(point_res
     arguments = {"n_replicates": 1, "tests": ("placebo",)}
     direct = result.diagnostics.refute(**arguments)
     combined = result.diagnostics.run_all(include_refits=True, arguments={"refute": arguments})
-    assert combined.report("refute") is direct
-    assert result.diagnostics.refute(**combined["refute"].arguments) is direct
+    assert same_answer(combined.report("refute"), direct)
+    assert same_answer(result.diagnostics.refute(**combined["refute"].arguments), direct)
     assert calls == [1]
 
 

@@ -9,6 +9,7 @@ import importlib
 import inspect
 import io
 import math
+import pickle
 import pkgutil
 import threading
 import warnings
@@ -42,6 +43,7 @@ from cleverly import (
     VersionMismatchWarning,
     load,
 )
+from cleverly._assessment_cache import _unpack_cached
 from cleverly.datasets import (
     make_binary_outcome,
     make_longitudinal,
@@ -61,7 +63,15 @@ from cleverly.validation import (
 from cleverly.validation.score import DEFAULT_TOLERANCE
 from tests import discrete_law_mar
 from tests.conftest import IN_SAMPLE, OracleMissingness, OracleOutcome, OracleTreatment
+from tests.unit._cache_answers import from_cache
 from tests.unit._torch_support import walkable
+
+
+def _from_cache(result: Any, call: Any, filed: Any) -> bool:
+    """Whether ``call`` is answered from ``result``'s cache (a hit that files nothing new) with a
+    copy equal to the filed answer (a cached answer is returned as a copy, X178-F7)."""
+    value = from_cache(result, call)
+    return pickle.dumps(value) == pickle.dumps(_unpack_cached(filed))
 
 
 def _assert_same_graph(left: Any, right: Any, *, path: str = "result") -> None:
@@ -369,7 +379,7 @@ def test_generated_outcome_cache_and_records_survive_round_trip(point_result) ->
         "random_state": 17,
     }
     report = point_result.diagnostics.refute(**kwargs)
-    assert point_result.diagnostics.refute(**kwargs) is report
+    assert _from_cache(point_result, lambda: point_result.diagnostics.refute(**kwargs), report)
 
     restored = loads(dumps(point_result))
     cached = restored.diagnostics.refute(**kwargs)
@@ -385,7 +395,9 @@ def test_simulated_confounding_cache_survives_round_trip(point_result) -> None: 
     grid = ConfounderStrengthGrid(treatment=(0.0, 0.1), outcome=(0.0, 0.3))
     kwargs = {"grid": grid, "benchmark_covariates": ("W1",), "random_state": 17}
     report = point_result.sensitivity.simulated_confounding(**kwargs)
-    assert point_result.sensitivity.simulated_confounding(**kwargs) is report
+    assert _from_cache(
+        point_result, lambda: point_result.sensitivity.simulated_confounding(**kwargs), report
+    )
 
     # The witness that the recorded cells carry a refit and a calibration at all.
     assert report.complete
@@ -413,7 +425,11 @@ def test_binary_mean_simulated_confounding_cache_survives_round_trip(
         "random_state": 17,
     }
     report = binary_mean_result.sensitivity.simulated_confounding(**kwargs)
-    assert binary_mean_result.sensitivity.simulated_confounding(**kwargs) is report
+    assert _from_cache(
+        binary_mean_result,
+        lambda: binary_mean_result.sensitivity.simulated_confounding(**kwargs),
+        report,
+    )
     assert report.complete
     assert report.estimand == "ey1"
     assert any(abs(cell.displacement or 0.0) > 0.01 for cell in report.cells[1:])
@@ -433,7 +449,11 @@ def test_ratio_simulated_confounding_cache_survives_round_trip(
         "random_state": 17,
     }
     report = risk_ratio_result.sensitivity.simulated_confounding(**kwargs)
-    assert risk_ratio_result.sensitivity.simulated_confounding(**kwargs) is report
+    assert _from_cache(
+        risk_ratio_result,
+        lambda: risk_ratio_result.sensitivity.simulated_confounding(**kwargs),
+        report,
+    )
     assert report.complete
     assert report.estimand == "rr"
     assert report.movement_scale == "log_ratio"
@@ -459,7 +479,11 @@ def test_continuous_simulated_confounding_cache_survives_round_trip(
         "random_state": 17,
     }
     report = continuous_result.sensitivity.simulated_confounding(**kwargs)
-    assert continuous_result.sensitivity.simulated_confounding(**kwargs) is report
+    assert _from_cache(
+        continuous_result,
+        lambda: continuous_result.sensitivity.simulated_confounding(**kwargs),
+        report,
+    )
     assert report.complete
     assert report.treatment_family == "continuous"
     assert len(report.cells) == 4
@@ -491,7 +515,11 @@ def test_measurement_error_cache_and_records_survive_round_trip(categorical_poin
         "random_state": 17,
     }
     report = categorical_point_result.diagnostics.refute(**kwargs)
-    assert categorical_point_result.diagnostics.refute(**kwargs) is report
+    assert _from_cache(
+        categorical_point_result,
+        lambda: categorical_point_result.diagnostics.refute(**kwargs),
+        report,
+    )
     assert categorical_point_result["ate"].psi == report["bootstrap_measurement_error"].original
 
     # The witness that the recorded draws carry a perturbation at all.
@@ -629,7 +657,7 @@ def test_longitudinal_result_retains_the_complete_fitted_graph_and_assessment(
     cached_validation = next(
         value for key, value in restored.assessment_cache.items() if key.startswith("validate:")
     )
-    assert restored.validate() is cached_validation
+    assert _from_cache(restored, restored.validate, cached_validation)
 
     # ``restored.validate()``, ``restored.diagnostics.run_all()`` and ``restored.assess()``
     # are cache hits, so they return the unpickled objects the comparison above already

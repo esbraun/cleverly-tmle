@@ -630,15 +630,15 @@ def covariate_balance(
     can fail the bands on most fits of a law it could represent, which describes those
     weights, not the law or the learner's quality.
 
-    A call costs about ``6 B n m`` multiply-adds; ``B`` defaults to ``max(2000, 800 m)``,
-    reduced to keep the work within a fixed count (about 30 seconds) but to no fewer than
-    ``200 m``. Below that, and on every clustered fit, the band is normal: centred at the
-    plug-in null mean (the difference with each arm indicator replaced by its score, which is
-    0 without a clip) with the null-form standard error ``smd_weighted_se``, plus the
-    within-cluster cross-products on a clustered fit. Bands are empty, with the reason in
-    ``band_note``, on a non-TMLE fit, an in-sample fitted mechanism, a collaborative C-TMLE
-    working mechanism, a direct ``riesz_tmle`` fit, a mechanism whose rows do not sum to one,
-    and a fit with fewer than 40 clusters.
+    ``B`` defaults to ``max(2000, 800 m)``, reduced so the call's price (a deterministic count
+    of the redraw pass's cost per unit and draw, by arms and products, about 30 seconds on one
+    thread at the cap) stays within the cap, but to no fewer than ``200 m``. Below that, and on
+    every clustered fit, the band is normal: centred at the plug-in null mean (the difference
+    with each arm indicator replaced by its score, which is 0 without a clip) with the null-form
+    standard error ``smd_weighted_se``, plus the within-cluster cross-products on a clustered
+    fit. Bands are empty, with the reason in ``band_note``, on a non-TMLE fit, an in-sample
+    fitted mechanism, a collaborative C-TMLE working mechanism, a direct ``riesz_tmle`` fit, a
+    mechanism whose rows do not sum to one, and a fit with fewer than 40 clusters.
 
     A fit over time (a longitudinal TMLE or SDR fit, a discrete-time survival fit, or a
     continuous-time survival fit) returns a :class:`BalanceOverTime` instead, following
