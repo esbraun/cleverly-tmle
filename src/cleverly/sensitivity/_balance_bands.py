@@ -979,7 +979,7 @@ def null_form(
     Returns
     -------
     NullForm
-        Per row.
+        Per row; NaN on the rows of a contrast with an arm that has no weighted row.
     """
     n, columns = lay.n, lay.matrix.shape[1]
     centre = np.full(lay.rows, np.nan)
@@ -991,6 +991,10 @@ def null_form(
     positive = [bool(np.all(lay.score[:, arm] > 0)) for arm in range(lay.arms)]
     with np.errstate(divide="ignore", invalid="ignore"):
         for index, contrast in enumerate(lay.contrasts):
+            if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
+                # An arm the contrast reads has no weighted row here, so its observed moments,
+                # and the rows' null form with them, are undefined: the rows stay NaN.
+                continue
             moments = _moments(lay, treatment, contrast)
             part = slice(index * columns, (index + 1) * columns)
             centre[part] = _centre(lay, contrast, moments)

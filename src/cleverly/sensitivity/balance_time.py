@@ -791,8 +791,11 @@ def _group_moments(
         finite = complete[start:stop].copy()
         if not finite.all():
             finite |= np.isfinite(block).all(axis=0)
-        raw_mean, raw_variance = _block_moments(block, plain_weights)
-        weighted_mean, weighted_variance = _block_moments(block, weights)
+        # A column with an infinity is reduced here too and its result discarded below, so
+        # the invalid operations it meets (inf - inf) are not the caller's to hear about.
+        with np.errstate(invalid="ignore", over="ignore"):
+            raw_mean, raw_variance = _block_moments(block, plain_weights)
+            weighted_mean, weighted_variance = _block_moments(block, weights)
         for offset in range(stop - start):
             if finite[offset]:
                 out[start + offset] = (
