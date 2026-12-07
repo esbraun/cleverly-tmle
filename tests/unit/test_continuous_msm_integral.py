@@ -518,7 +518,7 @@ def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate() -> Non
 
 @pytest.mark.parametrize("n", [1_000, 2_000])
 def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
-    """Measured 1.04 and 0.88 of the prediction at these sizes; 0.88 to 0.94 at scale."""
+    """Measured 0.90 and 0.76 of the prediction at these sizes; 0.88 to 0.94 at scale."""
     import tracemalloc
 
     from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -540,8 +540,8 @@ def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    predicted = continuous_msm_memory(n, len(result.nuisance.msm.arms), 3, 1)
-    assert 0.75 < peak / predicted < 1.15
+    predicted = continuous_msm_memory(n, len(result.nuisance.msm.arms), len(model.terms), 1)
+    assert 0.7 < peak / predicted < 1.0
 
 
 def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:
