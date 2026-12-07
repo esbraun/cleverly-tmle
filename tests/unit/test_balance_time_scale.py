@@ -159,7 +159,13 @@ def _panel(seed: int = 5, n: int = N) -> dict[str, Any]:
         censoring_observed=(),
     )
     exposures, _ = bt.longitudinal_exposures(data, mechanism, BOUNDS, feedback=True)
-    return {"exposures": list(exposures), "base": rng.uniform(0.5, 2.0, size=n), "n": n}
+    return {
+        "exposures": list(exposures),
+        "base": rng.uniform(0.5, 2.0, size=n),
+        "n": n,
+        "data": data,
+        "mechanism": mechanism,
+    }
 
 
 def _witnessed(
@@ -184,6 +190,10 @@ def _witnessed(
         owner[np.flatnonzero(group == 0)[3:4], 2] = -np.inf
     if count > 3:  # constant within each group, different between them
         owner[:, 3] = np.where(group >= 0, group, 0).astype(float)
+    if count > 5:  # constant on one stratum's rows only, so that stratum leaves it out
+        read = np.flatnonzero(exposure.rows & (group >= 0))
+        codes, sizes = np.unique(exposure.strata[read], return_counts=True)
+        owner[read[exposure.strata[read] == codes[np.argmax(sizes)]], 4] = 7.0
     if count > 4:  # a missing value on the last read row: the finite flags read every row
         owner[np.flatnonzero(group >= 0)[-1], count - 1] = np.nan
     if order == "C":
@@ -295,6 +305,22 @@ def test_the_cells_are_the_frozen_cells(witness: dict[str, Any], small_chunks: N
         assert astuple(new_lost) == astuple(old_lost)
 
 
+@pytest.mark.parametrize("feedback", [True, False])
+def test_the_exposures_are_the_frozen_exposures(panel: dict[str, Any], feedback: bool) -> None:
+    """Built from a three-node panel, so a stratum is a history of two treatments, one of them
+    three-level: the mixed-radix stratum codes and every other field are the frozen ones."""
+    args = (panel["data"], panel["mechanism"], BOUNDS)
+    new, new_bound = bt.longitudinal_exposures(*args, feedback=feedback)
+    old, old_bound = frozen_bt.longitudinal_exposures(*args, feedback=feedback)
+    assert _same(new_bound, old_bound)
+    assert len(new) == len(old)
+    assert any(np.unique(exposure.strata[exposure.rows]).size > 3 for exposure in new)
+    for e_new, e_old in zip(new, old, strict=True):
+        assert [f.name for f in fields(e_new)] == [f.name for f in fields(e_old)]
+        for field in fields(e_new):
+            assert _same(getattr(e_new, field.name), getattr(e_old, field.name)), field.name
+
+
 def test_the_witnesses_reach_their_paths(witness: dict[str, Any]) -> None:
     """The witness panel holds what it claims: dropped strata, missing rows, partial layers."""
     base = witness["base"]
@@ -311,6 +337,8 @@ def test_the_witnesses_reach_their_paths(witness: dict[str, Any]) -> None:
         if not layer.local.all()
     ]
     assert partial
+    # A covariate constant on one stratum's rows only, varying elsewhere: left out there.
+    assert any(not layer.eligible.all() for layer in _layers(sources))
 
 
 def test_the_matrix_holds_the_columns(witness: dict[str, Any], small_chunks: None) -> None:
@@ -864,6 +892,15 @@ def test_stratum_codes_are_the_unique_rows_codes() -> None:
         expected = np.full(500, -1, dtype=np.int64)
         expected[rows] = np.unique(matrix[rows], axis=0, return_inverse=True)[1].reshape(-1)
         assert _same(bt._stratum_codes(matrix, rows), expected)
+    # One column's span alone past int64: the key would wrap, so np.unique decides.
+    big = np.iinfo(np.int64)
+    for matrix in (
+        np.array([[-(2**62)], [2**62], [0]]),
+        np.array([[big.min, 0], [big.max, 1], [0, 0], [0, 1]]),
+    ):
+        rows = np.ones(matrix.shape[0], dtype=bool)
+        expected = np.unique(matrix, axis=0, return_inverse=True)[1].reshape(-1)
+        assert _same(bt._stratum_codes(matrix, rows), expected)
 
 
 def test_constant_columns_are_the_zero_range_columns(panel: dict[str, Any]) -> None:
@@ -884,3 +921,13 @@ def test_constant_columns_are_the_zero_range_columns(panel: dict[str, Any]) -> N
         flags = tb._constant_columns(columns, rows, [0, 1, 2, 3, 4], elements)
         assert flags.tolist() == (np.ptp(values, axis=0) == 0.0).tolist()
         assert flags.tolist() == [True, False, False, True, True]
+    # Rows read through a spread-out subset: constant there, varying on the rows outside it.
+    subset = np.arange(1, n, 3)
+    values[:, 0] = np.arange(n)
+    values[subset, 0] = 4.0
+    exposure = replace(exposure, covariates=[("c", 0, values[:, j]) for j in range(5)])
+    columns = bt.ExposureColumns(exposure)
+    for elements in (7, 2**18):
+        flags = tb._constant_columns(columns, subset, [0, 1, 4], elements)
+        assert flags.tolist() == (np.ptp(values[subset][:, [0, 1, 4]], axis=0) == 0.0).tolist()
+        assert flags.tolist() == [True, False, True]

@@ -1056,9 +1056,11 @@ def _stratum_codes(matrix: IntArray, rows: BoolArray) -> IntArray:
         codes[rows] = 0
         return codes
     picked = np.asarray(matrix[rows], dtype=np.int64)
-    low = picked.min(axis=0)
-    spans = picked.max(axis=0) - low + 1
-    if float(np.prod(spans.astype(float))) < 2.0**62:
+    low, high = picked.min(axis=0), picked.max(axis=0)
+    # The spans in float first: one column's range alone can pass int64.
+    widths = high.astype(float) - low.astype(float) + 1.0
+    if float(np.prod(widths)) < 2.0**62:
+        spans = high - low + 1
         # One mixed-radix key per row, the first column most significant: its sorted order is
         # the lexicographic order ``np.unique(axis=0)`` sorts the rows in, so the codes agree.
         key = np.zeros(picked.shape[0], dtype=np.int64)

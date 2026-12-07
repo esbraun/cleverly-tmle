@@ -401,9 +401,9 @@ def _constant_columns(
 ) -> np.ndarray:
     """Per position, whether the column takes one value on ``rows``: ``np.ptp(...) == 0``.
 
-    The columns are finite on ``rows``, so a zero range means every value equals the first.
-    A column that differs on a few spread-out rows is not constant, and only the others are
-    read in full, a block of at most ``elements`` values at a time; max and min are exact.
+    A column that differs on a few spread-out rows of ``rows`` is not constant, and only the
+    others are read in full, a block of at most ``elements`` values at a time; max and min are
+    exact, so the flags are ``np.ptp``'s.
     """
     probe = rows[np.linspace(0, rows.size - 1, min(rows.size, 64)).astype(np.int64)]
     sample = columns.fortran(probe, positions)
