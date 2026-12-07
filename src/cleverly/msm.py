@@ -757,6 +757,13 @@ class MSM:
         loss against Lebesgue measure on ``[doses[0], doses[-1]]``; the doses do not weight
         the integral.  Put every kink or jump of ``h`` or of ``design`` among them, so that
         the quadrature has a break there.  Empty on the finite-arm path.
+    nodes_per_piece : int
+        Gauss-Legendre nodes on each piece of a continuous projection's quadrature
+        (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
+        computation, not of the estimand: the fit also projects on a rule with twice the
+        nodes, warns and labels the coefficients experimental when the two differ by more
+        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
+        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory.
     weights_kind : {"known", "estimated"} or None
         The declaration that ``weights`` is a known function.  A callable ``weights``
         needs ``"known"``: a fixed function of the arm and the covariates, chosen without
@@ -765,7 +772,7 @@ class MSM:
         ``h`` a functional of :math:`P` and the reported influence curve omits its
         pathwise derivative.  It is unrelated to
         :data:`cleverly.data.weighting.WeightKind`, which describes observation weights.
-        It follows ``doses``, so ``link`` stays the fourth positional argument.
+        It follows ``nodes_per_piece``, so ``link`` stays the fourth positional argument.
     design_kind : {"known", "estimated"} or None
         The declaration that ``design`` is a known function: a fixed function of the arm
         (or the regimen and horizon) and the covariates, chosen without reading the data.
@@ -776,13 +783,6 @@ class MSM:
         has the exact type that :meth:`linear` builds.  That design is known by
         construction, so :meth:`linear` leaves this field ``None``, and a design swapped
         into its model with :func:`dataclasses.replace` needs its own declaration.
-    nodes_per_piece : int
-        Gauss-Legendre nodes on each piece of a continuous projection's quadrature
-        (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
-        computation, not of the estimand: the fit also projects on a rule with twice the
-        nodes, warns and labels the coefficients experimental when the two differ by more
-        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
-        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory.
     """
 
     design: Callable[..., Any]
@@ -791,9 +791,9 @@ class MSM:
     link: MSMLink = "identity"
     from_linear: bool = False
     doses: tuple[float, ...] = ()
+    nodes_per_piece: int = DEFAULT_NODES_PER_PIECE
     weights_kind: MSMWeightsKind | None = None
     design_kind: FunctionKind | None = None
-    nodes_per_piece: int = DEFAULT_NODES_PER_PIECE
 
     def __post_init__(self) -> None:
         link_for(str(self.link))
