@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "4e179ed7e45366c121be6bdab4c265e5a9851fb2",
  "index": 1,
@@ -29,8 +29,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 15554.5,
+   "started": "2026-12-06T22:19:29+00:00"
+  }
+ ],
+ "seconds": 15554.5,
  "shard": "1/2",
  "slug": "survival-calibration-local",
  "total": 2
