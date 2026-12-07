@@ -466,13 +466,27 @@ SUPPORT_AXES: Final[Mapping[str, str]] = MappingProxyType(
         "engine": "the estimation method",
         "family": "the estimands",
         "outcome": "the outcome type or its declared range",
-        "missing": "missing data",
+        "missing": "missing data or a declared intermediate variable",
         "treatment": "the treatment type",
         "weighting": "observation weights",
         "splitting": "how the sample is split for the models",
         "dependence": "clustering or the number of clusters",
         "qualifiers": "strata or a known treatment mechanism",
         "options": "estimator options",
+    }
+)
+
+#: Plain names of the missing-data structures a support reason says the nearest validated fit
+#: differs on, keyed by the names of ``cleverly._support.SupportKey.missing``. A declared
+#: intermediate shares the axis but is not missing data. A reason that names none reads
+#: ``SUPPORT_AXES["missing"]``.
+SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "outcome": "missing outcomes",
+        "treatment": "missing treatments",
+        "intermediate": "a declared intermediate variable",
+        "censoring": "censoring",
+        "eliminated": "an eliminated competing event",
     }
 )
 
