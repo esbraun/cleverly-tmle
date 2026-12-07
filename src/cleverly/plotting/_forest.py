@@ -271,8 +271,9 @@ def forest(
     Raises
     ------
     ValueError
-        When ``labels`` does not match ``items``, when nothing is given, or when ``ax`` is
-        passed for estimates on more than one scale.
+        When ``labels`` does not match ``items``, when nothing is given or the results
+        given hold no estimates, or when ``ax`` is passed for estimates on more than one
+        scale.
     CapabilityError
         When ``truth`` names no drawn row, or is one number for rows that estimate
         different quantities.

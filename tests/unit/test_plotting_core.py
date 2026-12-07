@@ -1584,3 +1584,23 @@ def test_the_options_of_a_fit_over_time_are_refused_on_a_curve_without_time() ->
     for option in ({"scale": "risk"}, {"cause": "x"}, {"regimens": ["a"]}, {"labels": {"a": "b"}}):
         with pytest.raises(ValueError, match="fit over time"):
             curve(fit, **option)
+
+
+def test_a_dollar_in_a_row_label_is_drawn_as_a_dollar(binary_fit: Any, tmp_path: Path) -> None:
+    # X180-F4 (review): row labels come from a tick formatter written at draw time
+    fig = forest({"cost_$x^{2$": binary_fit["ate"]})
+    fig.savefig(tmp_path / "rows.png")
+    rows = [label.get_text() for label in fig.axes[0].get_yticklabels()]
+    assert rows == ["cost_\\$x^{2\\$"]
+
+
+def test_the_callers_own_mathtext_is_kept(binary_fit: Any) -> None:
+    fig, ax = plt.subplots()
+    fig.suptitle(r"My $\alpha$ study")
+    words = ax.text(0.5, 0.5, r"$x^2$")
+    forest(binary_fit["ate"], ax=ax)
+    assert fig.get_suptitle() == r"My $\alpha$ study"
+    assert words.get_text() == r"$x^2$"
+    long = r"A long title about the effect of the offer on spending, in $\mu$g per day " * 2
+    fig = forest(binary_fit["ate"], title=long)
+    assert r"\$" not in fig.axes[0].get_title(loc="left")
