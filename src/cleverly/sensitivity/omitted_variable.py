@@ -4223,7 +4223,8 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     ------
     DataError
         If the request names no covariate, names one twice, names an indicator column,
-        or names a covariate the fit does not adjust for.
+        names a column dropped as a copy of another, or names a covariate the fit does not
+        adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4240,6 +4241,15 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             raise DataError(
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
+            )
+    kept = result.data.covariate_sources
+    twin_of = {name: kept.get(twin, twin) for name, twin in result.data.duplicate_covariates}
+    for name in names:
+        if name in twin_of:
+            raise DataError(
+                f"{name!r} was dropped at ingestion as an exact copy of {twin_of[name]!r}, so "
+                f"this fit never adjusted for it, and a refit without it is the same fit. Name "
+                f"{twin_of[name]!r} to drop the information both columns carry"
             )
     fitted = _benchmark_covariates(result.data)
     unknown = sorted(set(names).difference(fitted))

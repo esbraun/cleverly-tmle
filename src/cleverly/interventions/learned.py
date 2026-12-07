@@ -2749,6 +2749,20 @@ def _ep_modifier_refusal(
         return None
     adjustment = adjustment_columns(data)
     columns = tuple(rule.modifiers.columns)
+    sources = data.covariate_sources
+    twins = {
+        sources.get(name, name): sources.get(twin, twin) for name, twin in data.duplicate_covariates
+    }
+    copies = [column for column in columns if column in twins and column not in adjustment]
+    if copies:
+        named = ", ".join(f"{column!r} copies {twins[column]!r}" for column in copies)
+        return replace(
+            EP_RULE_MODIFIER_REFUSAL,
+            condition=(
+                f"{copies} were dropped from the adjustment set as exact duplicates ({named}); "
+                "declare the retained column as the modifier instead."
+            ),
+        )
     outside = [column for column in columns if column not in adjustment]
     if outside:
         return replace(
