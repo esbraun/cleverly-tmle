@@ -1231,3 +1231,42 @@ def _null_cluster_test(rng: np.random.Generator, *, clusters: int, terms: int) -
         scale="difference",
         cluster=labels,
     )
+
+
+# ---------------------------------------------------------------- X159 audit minors
+
+
+def test_effect_curve_refuses_an_alpha_outside_the_unit_interval(projection_fit: Any) -> None:
+    with pytest.raises(ValueError, match=r"alpha must lie in \(0, 1\); got 1.5"):
+        projection_fit.effect_curve(alpha=1.5)
+
+
+def test_predict_on_no_rows_returns_no_predictions(projection_fit: Any) -> None:
+    curve = projection_fit.effect_curve()
+    assert curve.predict({"W": np.array([], dtype=float)}).shape == (0,)
+
+
+@pytest.mark.parametrize(
+    ("column", "values", "message"),
+    [
+        ("K", 1.0, "dropped from the adjustment set because it is constant"),
+        ("V", None, "exact duplicate of 'W'; declare 'W' as the modifier instead"),
+    ],
+)
+def test_a_modifier_the_fit_dropped_is_refused_with_why(
+    column: str, values: Any, message: str
+) -> None:
+    frame = law.frame()
+    frame[column] = frame["W"] if values is None else values
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", column))
+    )
+    contrast = ConditionalContrast(
+        Modifiers([column], domains={column: (0.0, 2.0)}), model=Linear([column])
+    )
+    NeverFit.calls = 0
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(DataError, match=message):
+            study.identify(contrast).estimate(**never())
+    assert NeverFit.calls == 0

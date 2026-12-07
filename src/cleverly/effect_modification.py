@@ -474,12 +474,27 @@ class ModifierReader:
         Raises
         ------
         DataError
-            If a modifier is not an adjustment column of ``data``.
+            If a modifier is not an adjustment column of ``data``, or was dropped from it as
+            constant or as an exact duplicate.
         """
         names = tuple(data.covariate_names)
         encodings = tuple(data.encodings)
         encoded = {encoding.column for encoding in encodings}
+        dropped = set(getattr(data, "dropped_covariates", ()))
+        twins = dict(getattr(data, "duplicate_covariates", ()))
         for column in columns:
+            if column not in names and column not in encoded and column in dropped:
+                if column in twins:
+                    raise DataError(
+                        f"the modifier {column!r} was dropped from the adjustment set as an "
+                        f"exact duplicate of {twins[column]!r}; declare {twins[column]!r} as "
+                        "the modifier instead"
+                    )
+                raise DataError(
+                    f"the modifier {column!r} was dropped from the adjustment set because it "
+                    "is constant in these rows, so the effect cannot vary with it; remove it "
+                    "from the modifiers"
+                )
             if column not in names and column not in encoded:
                 raise DataError(
                     f"the modifier {column!r} is not an adjustment column of this fit; the "

@@ -538,9 +538,10 @@ class _ShippedBasis:
         """
         values = _values_for(self.columns, frame, modifiers, self)
         n = _length(values, frame)
-        block = self._block(values, modifiers).reshape(n, -1)
+        # The width is the basis's own, so an empty frame gives a ``(0, k)`` design.
+        block = self._block(values, modifiers).reshape(n, len(self._block_names()))
         if self.intercept:
-            block = np.column_stack([np.ones(n), block]) if block.size else np.ones((n, 1))
+            block = np.column_stack([np.ones(n), block]) if block.shape[1] else np.ones((n, 1))
         return np.asarray(block, dtype=float)
 
 
@@ -1223,8 +1224,10 @@ class Tensor:
     """The tensor product of two bases: every product of a column of each.
 
     With both intercepts kept, the product carries the intercept, each basis's own terms,
-    and their interactions.  ``Tensor(basis, Linear(["A"]))`` is the basis, the column
-    ``A`` and ``A`` times every term of the basis.
+    and their interactions.  ``Tensor(basis, Linear(["A"]))`` holds the basis, the column
+    ``A`` and ``A`` times every term of the basis.  The columns run in left-major order:
+    each term of ``left`` times each term of ``right`` in turn, so that example reads
+    ``intercept, A, t1, t1:A, t2, t2:A, ...``.
 
     Parameters
     ----------
@@ -1308,7 +1311,7 @@ class Tensor:
         """
         a = np.asarray(self.left.evaluate(frame, modifiers), dtype=float)
         b = np.asarray(self.right.evaluate(frame, modifiers), dtype=float)
-        return np.einsum("ip,iq->ipq", a, b).reshape(a.shape[0], -1)
+        return np.einsum("ip,iq->ipq", a, b).reshape(a.shape[0], a.shape[1] * b.shape[1])
 
     def truncate(self, k: int) -> Tensor:
         """Both factors cut to ``min(k, their size)``.
@@ -1431,7 +1434,9 @@ class Interactions:
         for group in self._groups():
             product = np.ones((n, 1))
             for index in group:
-                product = np.einsum("ip,iq->ipq", product, blocks[index]).reshape(n, -1)
+                product = np.einsum("ip,iq->ipq", product, blocks[index]).reshape(
+                    n, product.shape[1] * blocks[index].shape[1]
+                )
             design.append(product)
         return np.column_stack(design)
 

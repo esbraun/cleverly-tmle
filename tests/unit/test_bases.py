@@ -113,6 +113,9 @@ def test_each_basis_names_one_term_per_design_column(basis, terms) -> None:
     assert resolved.basis_kind == "known"
     design = resolved.evaluate(FRAME, MODIFIERS)
     assert design.shape == (4, len(terms))
+    # An empty frame gives the basis's own width, not a reshape error (X159 minors).
+    empty = {name: values[:0] for name, values in FRAME.items()}
+    assert resolved.evaluate(empty, MODIFIERS).shape == (0, len(terms))
     if terms[0] == INTERCEPT:
         np.testing.assert_array_equal(design[:, 0], 1.0)
 

@@ -1717,8 +1717,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ------
         CapabilityError
             If this fit projects no conditional contrast.
+        ValueError
+            If ``alpha`` is not in ``(0, 1)``.
         """
         from ..effect_curves import EffectCurveResult, ProjectionCurve, ProjectionDraw
+
+        if not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
 
         contrast, names = self._projection_names(stratum)
         spec = contrast.spec
