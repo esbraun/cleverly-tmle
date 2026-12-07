@@ -907,7 +907,8 @@ approximately, and the reported influence curve is then not mean zero.
 influence curves and compares it against a tolerance scaled to the score's own units
 ([`validation/score.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/score.py)).
 A point-treatment fit compares the score in the outcome's units against
-`tolerance * se / sqrt(n)`. A longitudinal fit bounds each node's relative score.
+`tolerance * se / sqrt(n)`. The fluctuation solves its equation on the outcome rescaled to [0, 1],
+so each fluctuation, mechanism and reduced row multiplies that score by the outcome's span first. A longitudinal fit bounds each node's relative score.
 
 **What it does not tell you.** `score_check` is necessary and not sufficient. A clever covariate
 that is wrong in the same way in both the targeting step and the reported curve solves its own

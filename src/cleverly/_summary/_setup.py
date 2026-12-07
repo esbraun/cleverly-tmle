@@ -1146,12 +1146,11 @@ def _simulation_notes(result: StudyResult) -> list[Note]:
     summaries = list(result.summaries.values())
     notes: list[Note] = []
     if result.n_failed:
+        # ``n_replicates`` counts the draws that succeeded; ``n_declared`` adds the failed.
         notes.append(
             note(
                 "failed_replications",
-                texts["failed_replications"].format(
-                    count=result.n_failed, total=result.n_replicates
-                ),
+                texts["failed_replications"].format(count=result.n_failed, total=result.n_declared),
             )
         )
     if result._diagnostic:
