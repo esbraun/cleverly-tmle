@@ -1390,6 +1390,9 @@ _FINEST_PROBES = 1025
 _EXPIT_CURVATURE = 1.0 / (6.0 * np.sqrt(3.0))
 #: The factor that covers the targeting step's own movement with gamma.
 _TARGETING_SLACK = 2.0
+#: The factor on the largest coarse second difference that the measured curvature floor
+#: takes, beside the analytic one.
+_MEASURED_SLACK = 2.0
 #: An interval is refined when its nearer end lies within this many widths of the largest
 #: secant slope nearby, the heuristic rule of :func:`_first_crossing`.
 _SECANT_WIDTHS = 4.0
@@ -1434,7 +1437,8 @@ def _tilt_points(
 
     A target with its own targeted tilt on a fit of one draw is solved without its
     interval.  Any other reads the rows :func:`missingness_tilt` builds.  At ``gamma = 0``
-    the point is the fit's own estimate, as in the curve.
+    the point is the fit's own estimate, as in the curve; its ``parts`` stay the solved
+    tilt's, which only the curvature floor's surrogate reads.
     """
     import narwhals as nw
 
@@ -1463,8 +1467,15 @@ def _curvature_bound(
     direction: Mapping[float, float],
     inputs: dict[int, TiltInputs],
 ) -> tuple[float, Callable[[TiltPoint], float]] | None:
-    """A bound on the curvature in gamma of a function that crosses 0 where the point
-    crosses ``null``, and that function, or ``None`` where no bound is derived.
+    """A curvature floor in gamma for a function that crosses 0 where the point crosses
+    ``null``, and that function, or ``None`` where no floor is derived.
+
+    The floor is a heuristic, not a bound.  It is derived at the starting mechanism and
+    outcome regression, but the targeting step solves the tilted (q, p) again at each gamma,
+    and on small fits with much missingness the measured curvature exceeds it (X176-F4
+    review: 2x to 230x on laws of 200 to 300 rows with half the outcomes missing).
+    :func:`_first_crossing` therefore takes the larger of it and the measured coarse
+    curvature.
 
     Each tilted arm regression is ``pi Q + (1 - pi) expit(logit Q + m gamma)``, whose second
     derivative in gamma is at most ``(1 - pi) m^2 max|expit''|``, and whose first is at most
@@ -1472,9 +1483,10 @@ def _curvature_bound(
     ``ey_obs``, ``par``) inherits the weighted sum.  A ratio crosses ``c`` where
     ``m1 - c m0`` crosses 0, an odds ratio where ``m1 (1 - m0) - c m0 (1 - m1)`` does, and
     ``paf`` where ``(1 - c) ey_obs - m_ref`` does, each with a positive factor between them,
-    so their bounds follow from the arm means'.  :data:`_TARGETING_SLACK` covers the
-    targeting step's movement with gamma.  A conditional contrast, a fit of several draws
-    or of fold-evaluated estimates, and a target without a targeted tilt get no bound.
+    so their floors follow from the arm means'.  :data:`_TARGETING_SLACK` stands in for the
+    targeting step's movement with gamma, which has no derived bound.  A conditional
+    contrast, a fit of several draws or of fold-evaluated estimates, and a target without a
+    targeted tilt get no floor.
     """
     if len(result.repeats) != 1 or not _interval_targets(result, [target]):
         return None
@@ -1521,6 +1533,7 @@ def _curvature_bound(
             whole, base = point.parts
             return (1.0 - null) * whole - base
 
+        # ``paf``, ``rr`` and ``or`` need a binary outcome, whose scale is 1.
         reference = float(curvature[column[target.code]])
         return abs(1.0 - null) * natural + reference, fraction
     if kind == "ratio":
@@ -1556,6 +1569,30 @@ def _nearby_slopes(secants: FloatArray) -> FloatArray:
     return nearby
 
 
+def _measured_floor(
+    curvature: tuple[float, Callable[[TiltPoint], float]],
+    coarse: FloatArray,
+    points: Sequence[TiltPoint],
+    finest: float,
+) -> tuple[float, Callable[[TiltPoint], float]]:
+    """The analytic floor, raised to :data:`_MEASURED_SLACK` times the largest second
+    difference of the surrogate over the coarse grid.
+
+    Triples with a non-finite value, or a spacing below the finest, are left out: the
+    latter would read the solver's tolerance as curvature.
+    """
+    bound, surrogate = curvature
+    values = np.array([surrogate(point) for point in points], dtype=float)
+    steps = np.diff(coarse)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        slopes = np.diff(values) / steps
+        seconds = 2.0 * np.abs(np.diff(slopes)) / (steps[:-1] + steps[1:])
+    usable = np.isfinite(seconds) & (steps[:-1] >= finest) & (steps[1:] >= finest)
+    if np.any(usable):
+        bound = max(bound, _MEASURED_SLACK * float(np.max(seconds[usable])))
+    return bound, surrogate
+
+
 def _first_crossing(
     evaluate: Callable[[Sequence[float]], list[TiltPoint]],
     null: float,
@@ -1570,12 +1607,16 @@ def _first_crossing(
     monotone, so two crossings can share an interval whose ends have the same sign.  The
     search used to evaluate a dense grid (spacing :func:`_finest_spacing`) to find them.  It
     now evaluates a coarse grid and bisects, down to that spacing, only an interval where a
-    crossing can hide: where the curvature bound lets the curve reach the null between ends
-    that do not (a real bound, the point search only), or where the ends lie within four
-    interval-widths of the largest secant slope nearby (a heuristic, and the only rule the
-    interval search, which follows a confidence limit, has).  Intervals are visited outward
-    from 0 on both sides, and none farther than a crossing already found is refined.  A
-    bracket is refined by ``brentq`` to ``xtol = 1e-4``.
+    crossing can hide.  Two heuristic rules say where.  The curvature floor (the point
+    search only) is the larger of :func:`_curvature_bound` and twice the largest second
+    difference of the coarse grid; it lets the curve reach the null between ends that do not
+    when the nearer end lies within ``M h^2 / 8`` of it.  The secant rule fires where the
+    ends lie within four interval-widths of the largest secant slope nearby, and is the only
+    rule of the interval search, which follows a confidence limit.  An interval whose ends
+    cross is bisected too, down to that spacing, so that a crossing nearer 0 inside it is
+    found first, as the dense grid found it.  Intervals are visited outward from 0 on both
+    sides, and none farther than a crossing already found is refined.  A bracket at the
+    finest spacing is refined by ``brentq`` to ``xtol = 1e-4``.
     """
     from scipy import optimize
 
@@ -1587,6 +1628,8 @@ def _first_crossing(
     with np.errstate(invalid="ignore"):
         secants = np.abs(np.diff(deviations)) / widths
     nearby = _nearby_slopes(np.where(np.isfinite(secants), secants, 0.0))
+    if curvature is not None:
+        curvature = _measured_floor(curvature, coarse, points, finest)
 
     def deviation(value: float) -> float:
         return evaluate([value])[0].psi - null
@@ -1607,17 +1650,22 @@ def _first_crossing(
         if np.isfinite(da) and np.isfinite(db):
             if da == 0.0 or db == 0.0:
                 return a if (da == 0.0 and (db != 0.0 or abs(a) <= abs(b))) else b
-            if np.sign(da) != np.sign(db):
-                try:
-                    return float(optimize.brentq(deviation, a, b, xtol=1e-4, maxiter=100))
-                except (ValueError, RuntimeError):  # pragma: no cover - no sign change
-                    return None
             own = abs(db - da) / width
-            if width <= finest or not hides(left, right, width, max(slope, own)):
+            if np.sign(da) != np.sign(db):
+                if width <= finest:
+                    try:
+                        return float(optimize.brentq(deviation, a, b, xtol=1e-4, maxiter=100))
+                    except (ValueError, RuntimeError):  # pragma: no cover - no sign change
+                        return None
+                # Wider than the dense grid's spacing: a crossing nearer 0 can share it, so
+                # bisect, and the half whose ends agree is refined only where one can hide.
+            elif width <= finest or not hides(left, right, width, max(slope, own)):
                 return None
             slope = max(slope, own)
         elif width <= finest:
             # A non-finite end at the finest spacing is skipped, as the dense grid skipped it.
+            # An exact zero beside it is lost here, which the dense grid kept; it needs a
+            # non-finite neighbour at every level down, which no tilt seen so far has.
             return None
         middle = 0.5 * (a + b)
         centre = evaluate([middle])[0]
@@ -1693,10 +1741,11 @@ def tipping_gamma(
         Lower and upper tilt the search brackets. The pair must be increasing and
         contain zero. The search evaluates a coarse grid, with extra resolution for the
         declared arm-specific tilt magnitudes, and bisects an interval whose ends do not
-        cross only where a crossing can hide inside it, down to 1/1024 of the range.  For
-        the point search a curvature bound on the tilted curve decides that for an arm mean
-        or contrast, ``ey_obs``, ``par``, ``paf``, ``rr`` and ``or``; elsewhere, and for
-        the interval search, a secant-slope rule does, which is a heuristic.
+        cross only where a crossing can hide inside it, down to the finest spacing of the
+        dense grid the search used to evaluate whole.  Two heuristic rules decide where:
+        a secant-slope rule, and for the point search of an arm mean or contrast,
+        ``ey_obs``, ``par``, ``paf``, ``rr`` and ``or`` a curvature floor as well.  A
+        crossing the coarse grid brackets is bisected the same way before it is solved.
     use_ci : bool
         Whether to tip when the confidence limit reaches the null rather than the
         point estimate. Follows the targeted tilt's limit, and refused for a parameter

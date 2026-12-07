@@ -23,8 +23,10 @@ from sklearn.linear_model import LogisticRegression
 import cleverly.sensitivity.missingness as missingness_module
 from cleverly.estimators import TMLE
 from cleverly.sensitivity import missingness_tilt, tipping_gamma
+from cleverly.sensitivity._tilt_targeting import TiltPoint
 from cleverly.sensitivity.missingness import (
     _COARSE_PROBES,
+    _first_crossing,
     _probe_grid,
     _tilt_direction,
     _tilt_points,
@@ -162,14 +164,14 @@ PEAK = {1: 3.0, 0: 0.5}
 
 
 def _peak(
-    result: Any, width: float
+    result: Any, width: float, field: str = "psi"
 ) -> tuple[float, float, float, float, float, tuple[float, float]]:
     """A null just below the local maximum, whose two crossings lie about ``width`` either
     side of it; the crossings; the coarse interval that holds them; and the search, shifted
     so that the maximum sits mid-interval rather than on a grid point."""
 
     def curve(value: float) -> float:
-        return float(_curve(result, "ate", [value], arm_gamma=PEAK)[0])
+        return float(_curve(result, "ate", [value], field, arm_gamma=PEAK)[0])
 
     peak = optimize.minimize_scalar(
         lambda g: -curve(g), bounds=(0.25, 1.75), method="bounded", options={"xatol": 1e-6}
@@ -188,8 +190,12 @@ def _peak(
     return null, left, right, float(coarse[i]), float(coarse[i + 1]), search
 
 
-def _search(result: Any, null: float, search: tuple[float, float]) -> float | None:
-    return tipping_gamma(result, "ate", null_hypothesis=null, arm_gamma=PEAK, search=search)
+def _search(
+    result: Any, null: float, search: tuple[float, float], use_ci: bool = False
+) -> float | None:
+    return tipping_gamma(
+        result, "ate", null_hypothesis=null, arm_gamma=PEAK, search=search, use_ci=use_ci
+    )
 
 
 @pytest.mark.parametrize("width", [0.08, 0.02], ids=["dip", "near-touch"])
@@ -205,15 +211,44 @@ class TestTwoCrossingsInOneCoarseInterval:
         assert ends[0] < 0.0 and ends[1] < 0.0
         assert _search(result, null, search) == pytest.approx(left, abs=2e-4)
 
-    def test_the_curvature_bound_alone_finds_it(
+    def test_the_curvature_floor_alone_finds_it(
         self, fits: dict[int, Any], width: float, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The analytic floor is a real bound: with the secant heuristic off it still
+        """The curvature floor works on its own: with the secant rule off it still
         refines the interval."""
         result = fits[3]
         null, left, *_, search = _peak(result, width)
         monkeypatch.setattr(missingness_module, "_SECANT_WIDTHS", 0.0)
         assert _search(result, null, search) == pytest.approx(left, abs=2e-4)
+
+    def test_the_secant_rule_alone_finds_it(
+        self, fits: dict[int, Any], width: float, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The secant rule works on its own: with the curvature floor off it still
+        refines the interval."""
+        result = fits[3]
+        null, left, *_, search = _peak(result, width)
+        monkeypatch.setattr(missingness_module, "_curvature_bound", lambda *_: None)
+        assert _search(result, null, search) == pytest.approx(left, abs=2e-4)
+
+    def test_the_interval_search_finds_it(self, fits: dict[int, Any], width: float) -> None:
+        """The interval search, which has the secant rule alone, follows the upper limit
+        over its own local maximum."""
+        result = fits[3]
+        null, left, right, low, high, search = _peak(result, width, "ci_upper")
+        assert low < left < right < high
+        upper = _curve(result, "ate", [0.0, low, high], "ci_upper", arm_gamma=PEAK) - null
+        assert np.all(upper < 0.0)
+        assert _search(result, null, search, use_ci=True) == pytest.approx(left, abs=2e-4)
+
+    def test_the_interval_search_without_the_secant_rule_misses_it(
+        self, fits: dict[int, Any], width: float, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: the interval search has no curvature floor to fall back on."""
+        result = fits[3]
+        null, *_, search = _peak(result, width, "ci_upper")
+        monkeypatch.setattr(missingness_module, "_SECANT_WIDTHS", 0.0)
+        assert _search(result, null, search, use_ci=True) is None
 
     def test_without_refinement_it_is_missed(
         self, fits: dict[int, Any], width: float, monkeypatch: pytest.MonkeyPatch
@@ -244,3 +279,44 @@ def test_the_point_path_is_the_full_paths_point(fits: dict[int, Any], estimand: 
     points = _tilt_points(result, target, gammas, direction, PEAK, {})
     full = _curve(result, estimand, gammas, arm_gamma=PEAK)
     np.testing.assert_allclose([point.psi for point in points], full, rtol=0, atol=1e-12)
+
+
+def _synthetic(curve: Any) -> Any:
+    def evaluate(values: Any) -> list[TiltPoint]:
+        return [TiltPoint(float(curve(value))) for value in values]
+
+    return evaluate
+
+
+def _dip(g: float) -> float:
+    """A symmetric dip in the middle of the coarse interval [1, 1.25], with steep sides
+    outside it: the interval's own secant is flat."""
+    return 0.2 + 3.0 * abs(g - 1.125) - 0.6 * np.exp(-(((g - 1.125) / 0.03) ** 2))
+
+
+def test_the_neighbour_slopes_find_a_symmetric_dip(monkeypatch: pytest.MonkeyPatch) -> None:
+    left = optimize.brentq(_dip, 1.0, 1.125, xtol=1e-12)
+    assert _first_crossing(_synthetic(_dip), 0.0, -8.0, 8.0, [], None) == pytest.approx(
+        left, abs=2e-4
+    )
+    # Mutation control: the interval's own secant alone sees no movement.
+    monkeypatch.setattr(missingness_module, "_nearby_slopes", lambda secants: secants)
+    assert _first_crossing(_synthetic(_dip), 0.0, -8.0, 8.0, [], None) is None
+
+
+def _three(g: float) -> float:
+    """Ends of opposite sign on the coarse interval [1, 1.25], with a bump that crosses
+    twice before the crossing near 1.2."""
+    return (g - 1.2) + 0.3 * np.exp(-(((g - 1.045) / 0.02) ** 2))
+
+
+def test_a_bracket_with_three_crossings_returns_the_nearest() -> None:
+    nearest = optimize.brentq(_three, 1.0, 1.045, xtol=1e-12)
+    others = optimize.brentq(_three, 1.045, 1.1, xtol=1e-12), 1.2
+    assert _three(1.0) < 0.0 < _three(1.25)
+    assert others[0] - nearest > 16.0 / 1024
+    # Mutation control: ``brentq`` on the coarse bracket, the old rule, finds the farthest.
+    assert optimize.brentq(_three, 1.0, 1.25, xtol=1e-4) == pytest.approx(others[1], abs=2e-4)
+    assert _first_crossing(_synthetic(_three), 0.0, -8.0, 8.0, [], None) == pytest.approx(
+        nearest, abs=2e-4
+    )

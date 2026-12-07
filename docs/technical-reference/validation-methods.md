@@ -3517,18 +3517,22 @@ and checks that a ratio tips where its difference does on a law where both cross
 
 The search returns the detected crossing nearest $\gamma = 0$. An arm-specific direction can make a
 contrast nonmonotone, so two crossings can share an interval whose ends lie on one side of the null.
-The search evaluates 65 points over the range (and over each multiplier's logit transition range),
-and bisects an interval whose ends do not cross down to 1/1024 of the range only where a crossing
-can hide.
+The search evaluates 65 points over the range (and over each multiplier's logit transition range).
+It bisects an interval whose ends cross down to the dense grid's finest spacing before it solves
+the crossing, so a nearer crossing inside the same interval is found first. It bisects an interval
+whose ends do not cross only where a crossing can hide, and two heuristic rules say where.
 
-For the point search of an arm mean or contrast, `ey_obs`, `par`, `paf`, `rr` and `or`,
-that rule is a curvature bound: each tilted regression $\operatorname{expit}(\operatorname{logit}
-\bar{Q} + m\gamma)$ has second derivative at most $m^2/(6\sqrt{3})$ in $\gamma$, weighted by the
-share not observed and doubled for the targeting step's movement, and a curve with curvature at most
-$M$ can reach the null between two ends only if the nearer one lies within $M h^2/8$ of it. Every
-search also bisects where the nearer end lies within four widths of the largest secant slope over
-the interval and its neighbours, a heuristic that the interval search, which follows a confidence
-limit, relies on alone.
+Every search bisects where the nearer end lies within four widths of the largest secant slope over
+the interval and its neighbours. The interval search, which follows a confidence limit, has this
+rule alone. The point search of an arm mean or contrast, `ey_obs`, `par`, `paf`, `rr` and `or` also
+has a curvature floor: a curve with curvature at most $M$ can reach the null between two ends only
+if the nearer one lies within $M h^2/8$ of it. $M$ is the larger of twice the largest second
+difference over the coarse grid and an analytic value: each tilted regression
+$\operatorname{expit}(\operatorname{logit} \bar{Q} + m\gamma)$ has second derivative at most
+$m^2/(6\sqrt{3})$ in $\gamma$, weighted by the share not observed at the starting fit and doubled for
+the targeting step. The analytic value is not a bound, because the targeting step solves the
+regression and the missingness mechanism again at each $\gamma$: on fits of 200 to 300 rows with
+half the outcomes missing, the measured curvature exceeded it by 2 to 230 times.
 
 Intervals are visited outward from $\gamma = 0$, and none farther than a
 crossing already found is refined. The point search solves each tilt without forming its interval.
