@@ -66,7 +66,25 @@ def test_a_frame_is_read_by_string_labels() -> None:
     assert _psi(frame, _constant({"yes": 0.7, "no": 0.3})) == pytest.approx(in_order, abs=1e-12)
 
 
+def test_a_frame_is_read_by_bool_labels() -> None:
+    frame = _frame((False, True))
+    in_order = _psi(frame, _constant({False: 0.3, True: 0.7}))
+    assert _psi(frame, _constant({True: 0.7, False: 0.3})) == pytest.approx(in_order, abs=1e-12)
+
+
+def test_an_unlabelled_frame_on_string_levels_is_refused_with_the_remedy() -> None:
+    # pd.DataFrame(array) has columns 0 and 1, which name no level of "no"/"yes".
+    def unlabelled(covariates: Any) -> pd.DataFrame:
+        n = len(covariates)
+        return pd.DataFrame(np.column_stack([np.full(n, 0.3), np.full(n, 0.7)]))
+
+    with pytest.raises(DataError, match="or return an array in that column order"):
+        _psi(_frame(("no", "yes")), unlabelled)
+
+
 @pytest.mark.parametrize("columns", [{"x": 0.3, "y": 0.7}, {0: 0.3, 1: 0.6, 2: 0.1}, {1: 1.0}])
 def test_a_frame_without_exactly_the_levels_is_refused(columns: dict[Any, float]) -> None:
-    with pytest.raises(DataError, match="must have exactly the levels"):
+    with pytest.raises(
+        DataError, match=r"must have exactly the levels.*or return an array in that column order"
+    ):
         _psi(_frame(), _constant(columns))
