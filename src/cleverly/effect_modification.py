@@ -393,6 +393,16 @@ class EffectModification:
                 f"the basis reads {unread}, which are not declared modifiers "
                 f"{self.modifiers.columns}"
             )
+        terms = tuple(basis.terms)
+        repeated = sorted({term for term in terms if terms.count(term) > 1})
+        if repeated:
+            # Each coefficient is keyed by its term's name, so two terms with one name would
+            # collapse into one estimate (a modifier named like a generated product, "a:b").
+            raise DataError(
+                f"the basis names more than one term {repeated}; each coefficient is reported "
+                "under its term's name, so rename the modifier column whose name matches a "
+                "generated term"
+            )
         object.__setattr__(self, "basis", basis)
 
     @property

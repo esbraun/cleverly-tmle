@@ -1287,3 +1287,12 @@ def test_a_modifier_the_fit_dropped_is_refused_with_why(
         with pytest.raises(DataError, match=message):
             study.identify(contrast).estimate(**never())
     assert NeverFit.calls == 0
+
+
+def test_a_modifier_named_like_a_generated_term_is_refused() -> None:
+    from cleverly.bases import Additive, interactions
+
+    modifiers = Modifiers(["a", "b", "a:b"], domains=dict.fromkeys(["a", "b", "a:b"], (0.0, 2.0)))
+    basis = interactions(Additive(Linear(["a"]), Linear(["b"]), Linear(["a:b"])), order=2)
+    with pytest.raises(DataError, match=r"more than one term \['a:b'\]"):
+        ConditionalContrast(modifiers, model=basis)
