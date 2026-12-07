@@ -1,3 +1,4 @@
 shard 2/3: 16331 keys into /tmp/x131c-declared/s2
 shard 2/3: 16331 keys into /tmp/x131c-declared/s2
 cleverly-path-calibration/properties: reusing 2876 checkpointed replicates
+shard 2/3 wrote /tmp/x131c-declared/s2; complete: True
