@@ -97,6 +97,7 @@ from ._mediation_targeting import (
 
 __all__ = [
     "MEDIATION_MEASURED",
+    "MEDIATION_MEASURED_TILT_RATIO",
     "MediationResult",
     "MediationTMLE",
     "block_name",
@@ -130,6 +131,10 @@ MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
     "natural": frozenset({"difference"}),
     "incremental": frozenset({"difference"}),
 }
+
+#: The largest odds-tilt factor ratio, ``max(delta, 1 / delta)``, that the
+#: ``mediation-incremental`` study measured: its deltas are 0.5 and 2 (X157-F3).
+MEDIATION_MEASURED_TILT_RATIO: Final[float] = 2.0
 
 #: The effect names of each functional, in the order direct, indirect, total.
 _EFFECTS: Final[Mapping[str, tuple[str, str, str]]] = {
@@ -196,6 +201,7 @@ def mediation_support(
     cross_fitted: bool,
     arms: int,
     scale: str = "difference",
+    tilt_ratio: float | None = None,
     bound: float | None = None,
     n: float | None = None,
 ) -> Support:
@@ -228,6 +234,10 @@ def mediation_support(
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
+    tilt_ratio : float or None, default None
+        For ``"incremental"``, the largest ``max(delta, 1 / delta)`` over the fit's
+        interventions. Above :data:`MEDIATION_MEASURED_TILT_RATIO` the fit reads
+        ``experimental``. Read only for ``"incremental"``.
     bound : float or None, default None
         The lower bound of the treatment probabilities the fit divides by, or ``None`` for
         ``g_bounds="auto"``. The studies ran ``"auto"``, so a bound above ``"auto"`` at ``n``
@@ -269,6 +279,16 @@ def mediation_support(
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
+    if (
+        functional == "incremental"
+        and tilt_ratio is not None
+        and tilt_ratio > MEDIATION_MEASURED_TILT_RATIO * (1.0 + 1e-9)
+    ):
+        reasons.append(
+            f"The fit's odds tilts reach a factor ratio of {tilt_ratio:g}; the registered "
+            "mediation-incremental study measured ratios up to "
+            f"{MEDIATION_MEASURED_TILT_RATIO:g}."
+        )
     # X5 supplies the missing studies; no study licenses a bound inside the propensity range.
     evidence = ("X5",) if reasons else ()
     if bound is not None and n is not None:
@@ -1253,6 +1273,11 @@ class MediationTMLE:
             assert self.q_bounds is not None
             low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
         outcome = "binary" if data.family == "binomial" else "continuous"
+        tilt_ratio = (
+            max(max(delta, 1.0 / delta) for delta in self._deltas(data))
+            if self.functional == "incremental" and self.interventions
+            else None
+        )
         support, effect_support = (
             mediation_support(
                 functional=self.functional,
@@ -1260,6 +1285,7 @@ class MediationTMLE:
                 cross_fitted=self.cross_fit,
                 arms=data.n_arms,
                 scale=scale,
+                tilt_ratio=tilt_ratio,
                 bound=resolve_g_bounds(self.g_bounds, data.n)[0],
                 n=data.n,
             )
