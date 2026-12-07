@@ -467,3 +467,24 @@ def test_a_custom_method_named_atmle_is_refused_by_message_not_by_assert(
     assert error.value.refusal is not None and "AdaptiveTMLEMethod" in str(
         error.value.refusal.alternative
     )
+
+
+def test_the_lasso_optimality_refusal_names_the_method_keyword(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X154-F7: the KKT refusal points a study-API user at ``working_basis=``, the keyword
+    ``AdaptiveTMLEMethod`` takes, not at the engine's ``basis=``."""
+    from cleverly.estimators import atmle
+
+    rng = np.random.default_rng(0)
+    basis = np.column_stack([np.ones(60), rng.normal(size=(60, 4))])
+    multiplier = rng.normal(size=60)
+    response = multiplier * basis[:, 1] + rng.normal(size=60)
+    # A negative tolerance makes every solution miss it, so the refusal itself is exercised.
+    monkeypatch.setattr(atmle, "KKT_TOLERANCE", -1.0)
+    with pytest.raises(CapabilityError) as caught:
+        atmle.select_working_model(basis, multiplier, response, 1, np.arange(60) % 3)
+    text = str(caught.value)
+    assert "AdaptiveTMLEMethod(working_basis=...)" in text
+    assert "basis=," not in text
+    assert _code(caught) is RefusalReason.INVALID_DECLARATION
