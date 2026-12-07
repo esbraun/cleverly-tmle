@@ -226,20 +226,21 @@ class Incremental:
             )
             natural = all(value == 1.0 for value in declared)
             label = ", ".join(
-                f"{key} x{value:g}" for (key, _), value in zip(pairs, declared, strict=True)
+                f"{key} x{_factor_label(value)}"
+                for (key, _), value in zip(pairs, declared, strict=True)
             )
             default = "natural course" if natural else f"odds {label}"
         else:
             number = self._check_factor(delta, "delta")
-            default = "natural course" if number == 1.0 else f"odds x{number:g}"
+            default = "natural course" if number == 1.0 else f"odds x{_factor_label(number)}"
         if not self.name:
             object.__setattr__(self, "name", default)
 
     @staticmethod
     def _check_factor(value: Any, what: str) -> float:
         try:
-            if isinstance(value, (str, bytes)):
-                raise TypeError("a string is not a factor")
+            if isinstance(value, (str, bytes, bool, np.bool_)):
+                raise TypeError("a string or a boolean is not a factor")
             number = float(value)
         except (TypeError, ValueError):
             raise DataError(
@@ -711,6 +712,10 @@ class IncrementalSupport:
         ``top_5pct``, ``max_load``, ``zero_load``, ``reported_repeat`` and ``n_repeats``.
     score_load_omission : str or None
         Machine-readable reason why :attr:`score_load` is unavailable.
+    degenerate_share : float
+        Share of rows whose fitted mechanism puts all but
+        1e-6 of its mass on one level. Every tilt leaves such a
+        row's mechanism as it is, so the tilt's estimate there is the natural course.
     """
 
     name: str
@@ -725,6 +730,7 @@ class IncrementalSupport:
     #: why the siblings are unhashable for a different reason.
     score_load: _InterventionLoadRow | None = field(default=None, hash=False)
     score_load_omission: str | None = None
+    degenerate_share: float = 0.0
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """This tilt's overlap: the bound on its weights and what the data gave.
@@ -794,6 +800,7 @@ def check_incremental_support(
     score_loads, load_omission = _intervention_loads(
         labels, absolute_score_weights, equations, n, n_repeats
     )
+    degenerate = _degenerate_share(tilts.propensity)
     out: dict[str, IncrementalSupport] = {}
     for index, name in enumerate(tilts.names):
         factors = tilts.factors[index]
@@ -809,5 +816,40 @@ def check_incremental_support(
             ess_ratio=ess / n if n else 0.0,
             score_load=score_loads.get(name),
             score_load_omission=load_omission,
+            degenerate_share=degenerate,
         )
     return out
+
+
+#: How close to 1 a level's fitted probability must be for a row's mechanism to count as
+#: degenerate: there ``q = delta g / (delta g + 1 - g)`` equals ``g`` for every factor.
+DEGENERATE_TOLERANCE = 1e-6
+
+#: Warn when this share of rows has a degenerate fitted mechanism.
+DEGENERATE_WARN_SHARE = 0.05
+
+
+def _degenerate_share(propensity: FloatArray) -> float:
+    """The share of rows whose fitted mechanism puts its mass on one level.
+
+    Parameters
+    ----------
+    propensity : ndarray
+        ``(n, K)`` untruncated mechanism, one column per level.
+
+    Returns
+    -------
+    float
+        The share of rows whose largest level probability is within
+        1e-6 of 1; 0 for no rows.
+    """
+    g = np.asarray(propensity, dtype=float)
+    if g.size == 0:
+        return 0.0
+    return float(np.mean(g.max(axis=1) >= 1.0 - DEGENERATE_TOLERANCE))
+
+
+def _factor_label(value: float) -> str:
+    """A factor as a default name shows it: short, and distinct for distinct factors."""
+    short = f"{value:g}"
+    return short if float(short) == value else repr(value)

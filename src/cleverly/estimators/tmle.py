@@ -300,7 +300,11 @@ from ..interventions.base import (
     refuse_regime_densities,
     split_natural_course,
 )
-from ..interventions.incremental import refuse_continuous_tilt
+from ..interventions.incremental import (
+    DEGENERATE_WARN_SHARE,
+    _degenerate_share,
+    refuse_continuous_tilt,
+)
 from ..interventions.learned import (
     LEARNED_RULE_ARM_REMEDY,
     LEARNED_RULE_REMEDY,
@@ -870,7 +874,11 @@ def _check_tilt_treatment(policies: Sequence[object], data: CausalData) -> None:
     if not any(isinstance(item, RiskRatioTilt) for item in policies):
         return
     levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
-    if data.is_continuous_treatment or sorted(float(level) for level in levels) != [0.0, 1.0]:
+    try:
+        coded = sorted(float(level) for level in levels)
+    except (TypeError, ValueError):
+        coded = None  # a label such as "yes" is not a 0/1 code
+    if data.is_continuous_treatment or coded != [0.0, 1.0]:
         raise DataError(
             f"RiskRatioTilt sets a binary treatment coded 0 and 1, but {data.treatment_name} "
             + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
@@ -7312,7 +7320,23 @@ class TMLE:
         # leverage.  Which cells are outside is `Propensity.truncate`'s rule rather than a
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
-        if nuisance.fits_treatment:
+        if nuisance.fits_treatment and self._axis == "ipsi":
+            # An incremental fit reads the untruncated mechanism (X157-F8), so no unit's
+            # contribution is bounded. What can go wrong instead is a mechanism at 0 or 1,
+            # where every tilt is the identity and the estimate is the natural course.
+            degenerate = _degenerate_share(nuisance.propensity.values)
+            if degenerate > DEGENERATE_WARN_SHARE:
+                _warn(
+                    f"{degenerate:.1%} of units have an estimated treatment mechanism that "
+                    "puts all its mass on one level. At those units every incremental tilt "
+                    "leaves the mechanism as it is, so the estimate there is the natural "
+                    "course. Under true separation that is right; under an overfit treatment "
+                    "model it is an artefact of the fit. Inspect res.diagnostics.support() "
+                    "and the treatment model.",
+                    PositivityWarning,
+                    stacklevel=3,
+                )
+        elif nuisance.fits_treatment:
             units = nuisance.propensity.truncate(config.g_bounds).units
             if data.two_phase is not None:
                 # The other rows hold fill values and weight zero; no fit reads them (X7).

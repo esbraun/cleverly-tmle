@@ -3781,6 +3781,7 @@ T2_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "score_load": "note",
         "score_load_rows": "note",
         "natural_course_no_weights": "note",
+        "degenerate_mechanism": "warning",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T2_NOTE_CODES})
@@ -3800,6 +3801,11 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "their effective size read the estimated model before any limit. It counts the "
             "rows that effectively carry the estimating equation, of the rows the equation "
             "reads, so it is not the effective size of the ratios."
+        ),
+        "degenerate_mechanism": (
+            "The fitted mechanism puts all its mass on one level for {share} of rows. At those "
+            "rows every tilt leaves the mechanism as it is, so the estimate there is the "
+            "natural course. Check that the treatment model is not overfit."
         ),
         "natural_course_no_weights": (
             "{name} has no row because it uses no treatment weights: its value is the mean of "
