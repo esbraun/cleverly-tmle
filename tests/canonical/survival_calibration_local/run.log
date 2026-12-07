@@ -1,0 +1,22 @@
+=== survival-calibration-local declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/survival_calibration_local/regenerate.py --output /tmp/x131b-declared/merged --jobs 4
+commit: 4e179ed7e45366c121be6bdab4c265e5a9851fb2; upstream 4e179ed7e45366c121be6bdab4c265e5a9851fb2
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-07T03:02:07+00:00
+finished: 2026-12-07T03:02:16+00:00
+wall seconds: 9.1
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 gates.csv: 3156637349f860f80fbee06c4841f41481b00c8366c3ef8935e43cf20c96f417
+sha256 manifest.json: f5c064715e1b7728baf635eb5e16dd956268de49a8e8c9553f91dc04f2f1691d
+sha256 performance-tests.csv: 6c5b349fa7bc984dfcfe7a303b929b99c6dd2976dab3d49e895d6a6f13f17129
+sha256 properties.csv: 261283741f2eb96ff65d6e0e2b2d49ca950becbea5dfafd29c67b7c8180cb058
+sha256 property-replicates.parquet: a196ac600fa712339b3b6e53d6ff72af1430253e95d3f549367cb6c5da1c826d
+sha256 replicates.parquet: 237b8dc3debc2eb2e5deb815189af8afe2a1fe1fcfa61b5f2c72bb9219e40e6a
+sha256 summary.csv: 5fd6675562135682440b7f1f76c5bef2bb5b1bd023a9ef0e3db12d3c25fe8472
+
