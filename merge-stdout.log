@@ -1,0 +1,8 @@
+merging 2 shards through /root/.cache/cleverly/runs/survival-calibration-continuous/e8a69c2c0ea4
+run scratch: /root/.cache/cleverly/runs/survival-calibration-continuous/e8a69c2c0ea4
+regenerating censored PIT of continuous-time survival curves: 1000 x n=2000
+cleverly-censored-pit/primary: reusing 1000 checkpointed replicates
+cleverly-censored-pit/properties: reusing 24500 checkpointed replicates
+wrote 7 artefacts and a manifest to /tmp/x131a-window/merged
+kept the host scratch /root/.cache/cleverly/runs/survival-calibration-continuous/e8a69c2c0ea4 for audit
+copied 9 files from /tmp/x131a-window/merged to /home/user/cleverly-tmle/tests/canonical/survival_calibration_continuous
