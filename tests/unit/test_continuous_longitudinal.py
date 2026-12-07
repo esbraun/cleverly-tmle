@@ -1336,3 +1336,45 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
             monkeypatch.setattr(stream, "LADDER", 4)
             short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
         pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)
+
+
+# ---------------------------------------------------------------------- the fitting window
+
+
+def test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time() -> None:
+    # An administrative end after the last target time is not a censoring the fit reads: on the
+    # window, the censoring is proportional in L with coefficient 0.6, and a fit read through
+    # the end at day 30 bends it to about 0.36 (X131 Part C P0, CF1's censoring per-step).
+    rng = np.random.default_rng(1)
+    n = 4000
+    L = rng.normal(size=n)
+    A = (rng.random(n) < 0.5).astype(float)
+    death = rng.exponential(1 / (0.02 * np.exp(0.3 * A)), n)
+    censor = rng.exponential(1 / (0.02 * np.exp(0.6 * L)), n)
+    time = np.minimum.reduce([death, censor, np.full(n, 30.0)])
+    frame = pd.DataFrame(
+        {
+            "id": np.arange(n),
+            "start": 0.0,
+            "stop": time,
+            "event": np.where(time == death, 1, 0),
+            "A": A,
+            "W": rng.normal(size=n),
+            "L": L,
+        }
+    )
+    columns = {**CT_COLUMNS, "baseline": ["W"], "time_varying": ["L"]}
+    unit = np.zeros((2, 6))
+    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k], L one apart
+
+    def coefficient(horizon: float) -> float:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fit = ContinuousLongitudinalTMLE(
+                [horizon], regimes=REGIMES, reference="never", cross_fit=False, **COX
+            ).fit(frame, **columns)
+        return float(np.diff(fit.record.censoring.model.linear_predictor(unit))[0])
+
+    assert coefficient(15.0) == pytest.approx(0.6, abs=0.1)
+    # Witness: with the end inside the window the mass is read, and the fit bends.
+    assert coefficient(30.0) < 0.45
