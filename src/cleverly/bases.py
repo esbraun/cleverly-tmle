@@ -1273,8 +1273,13 @@ class Tensor:
 
     @property
     def n_terms(self) -> int:
-        """The number of design columns."""
-        return len(self.terms)
+        """The number of design columns: the product of the factors' counts.
+
+        Counted without naming the terms, whose number grows as a power of the number of
+        factors: a default Riesz dictionary over 30 columns has ``4**30`` of them, and its
+        size guard reads this count.
+        """
+        return int(self.left.n_terms) * int(self.right.n_terms)
 
     def named(self, modifiers: Modifiers | None) -> Tensor:
         """This basis with every level set resolved from ``modifiers``.
