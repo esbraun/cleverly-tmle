@@ -1355,6 +1355,7 @@ class _Fit:
         beyond = seg.stop > last
         stop = np.where(beyond, last, seg.stop)
         exit_code = np.where(beyond, _NO_EXIT, seg.exit)
+        censored = (exit_code == 0) & (stop < last)
         seed = self.seed
         hazard_library = tuple(seed_unset(m, seed) for m in est.hazard_library)
         visit_library = tuple(seed_unset(m, seed) for m in est.visit_library)
@@ -1411,12 +1412,12 @@ class _Fit:
                     records["visit"] = selection
             else:
                 visits.append(None)
-            stop_c = np.where((exit_code != 0) & ~beyond, stop - delta, stop)
+            stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
             selection = nuisance.fit_hazard(
                 censoring_library,
                 X[train],
                 stop_c[train],
-                (exit_code[train] == 0).astype(float),
+                censored[train].astype(float),
                 seg.entry[train] - delta,
                 inner_rows[train],
                 None if row_weight is None else row_weight[train],

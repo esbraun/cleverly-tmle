@@ -1565,7 +1565,17 @@ class ContinuousSurvivalTMLE:
         shape = self._memory_shape(n, J, grid.size, target_weights, L.shape[1], folds)
         gap = np.diff(np.unique(T))
         shift = 0.5 * float(gap.min()) if gap.size else 0.5
-        censor_time = np.where(D > 0, T - shift, T)
+        # Every hazard is fitted on the window the targets read, up to the last target time
+        # or restricted horizon: follow-up after it enters no fit.  A row followed past it ends
+        # there with no event, and a censoring at it is not one the targets read (they divide
+        # by the retention just before each time), so the censoring fit stops short of it.
+        # Read through, an administrative end of follow-up would enter the censoring fit as a
+        # mass of censorings at one time and bend a proportional hazards fit on the window.
+        last = max((*self.horizons, *self.restricted_horizons))
+        beyond = T > last
+        fit_time = np.minimum(T, last)
+        censor_time = np.where(beyond, last, np.where(D > 0, T - shift, T))
+        censored = (D == 0) & (T < last)
         hazard_library = tuple(seed_unset(member, seed) for member in self.hazard_library)
         censoring_library = tuple(seed_unset(member, seed) for member in self.censoring_library)
 
@@ -1634,11 +1644,15 @@ class ContinuousSurvivalTMLE:
                     censoring_library,
                     Xt,
                     censor_time[train],
-                    (D[train] == 0).astype(float),
+                    censored[train].astype(float),
                     inner,
                 )
             return select_hazard(
-                hazard_library, Xt, T[train], (D[train] == codes[kind]).astype(float), inner
+                hazard_library,
+                Xt,
+                fit_time[train],
+                ((D[train] == codes[kind]) & ~beyond[train]).astype(float),
+                inner,
             )
 
         threads = self._threads()
