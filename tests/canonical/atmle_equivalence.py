@@ -69,6 +69,9 @@ COUNTED = ("_lars_starts", "_newton", "_refine")
 _CURRENT: dict[str, Any] = {"key": None, "calls": []}
 _COUNTS: dict[str, int] = dict.fromkeys(COUNTED, 0)
 _SHIPPED: dict[str, Any] = {}
+#: The mismatching calls whose inputs one process saves: enough to diagnose, bounded on disk.
+DUMPS = 20
+_DUMPED = {"count": 0}
 
 
 def module_hashes() -> dict[str, str]:
@@ -219,14 +222,19 @@ def _record(entry: dict[str, Any], started: float) -> None:
 
 
 def _save_inputs(arrays: dict[str, Any]) -> str | None:
+    """Save a mismatching call's inputs, at most :data:`DUMPS` per process; never raises."""
     directory = os.environ.get(ENVIRONMENT)
-    if not directory:
+    if not directory or _DUMPED["count"] >= DUMPS:
         return None
-    folder = Path(directory) / "mismatch"
-    folder.mkdir(exist_ok=True)
-    key = "-".join(str(part) for part in (_CURRENT["key"] or ["unkeyed"]))
-    path = folder / f"{key}-{len(_CURRENT['calls'])}-{os.getpid()}.npz"
-    np.savez_compressed(path, **{k: np.asarray(v) for k, v in arrays.items()})
+    try:
+        folder = Path(directory) / "mismatch"
+        folder.mkdir(exist_ok=True)
+        key = "-".join(str(part) for part in (_CURRENT["key"] or ["unkeyed"]))
+        path = folder / f"{key}-{len(_CURRENT['calls'])}-{os.getpid()}.npz"
+        np.savez_compressed(path, **{k: np.asarray(v) for k, v in arrays.items()})
+    except Exception as error:  # a full disk must not lose the call's record
+        return f"not saved: {error!r}"
+    _DUMPED["count"] += 1
     return str(path)
 
 
@@ -406,7 +414,11 @@ def _write(record: Any, error: str | None) -> None:
 
 
 def _reference_seconds(directory: Path) -> float:
-    return sum(call.get("seconds", 0.0) for line in records(directory) for call in line["calls"])
+    try:
+        lines = list(records(directory))
+    except Exception:  # the note must never replace the run's own outcome
+        return float("nan")
+    return sum(call.get("seconds", 0.0) for line in lines for call in line["calls"])
 
 
 def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
@@ -421,8 +433,8 @@ def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
     shipped = declared_run.regenerate
 
     def noted(*args: Any, **kwargs: Any) -> Any:
-        # regenerate.main clears RUN_NOTES when it starts and the run log is written from them
-        # after it returns, so the note is added once it has returned or raised.
+        # publish_run clears RUN_NOTES before it calls regenerate and writes the run log from
+        # them after it returns, so the note is added once it has returned or raised.
         try:
             return shipped(*args, **kwargs)
         finally:
@@ -440,18 +452,27 @@ def _run(study: str, record_dir: Path, arguments: list[str]) -> None:
     runpy.run_path(str(script), run_name="__main__")
 
 
-def records(directory: Path, conflicts: list[Any] | None = None) -> Iterator[dict[str, Any]]:
+def records(
+    directory: Path, conflicts: list[Any] | None = None, broken: list[str] | None = None
+) -> Iterator[dict[str, Any]]:
     """Each replicate's latest record (a replicate rerun after a restart is written again).
 
-    A replicate written more than once with different verdicts is appended to ``conflicts``.
+    A replicate written more than once with different verdicts is appended to ``conflicts``. A
+    line that does not decode (one being written, or cut short by a crash) is skipped and its
+    file named in ``broken``; its replicate then counts as missing unless written again.
     """
     latest: dict[tuple[Any, ...], dict[str, Any]] = {}
     for path in sorted(directory.glob("*.jsonl")):
-        for text in path.read_text(encoding="utf-8").splitlines():
+        for text in path.read_text(encoding="utf-8", errors="replace").splitlines():
             if not text.strip():
                 continue
-            line = json.loads(text)
-            key = (line["study"], *line["key"])
+            try:
+                line = json.loads(text)
+                key = (line["study"], *line["key"])
+            except (ValueError, KeyError, TypeError):
+                if broken is not None:
+                    broken.append(path.name)
+                continue
             earlier = latest.get(key)
             if earlier is not None and conflicts is not None and earlier["match"] != line["match"]:
                 conflicts.append(line["key"])
@@ -472,7 +493,8 @@ def expected_replicates(study: str) -> int:
 def summarize(directory: Path, expected: int | None = None) -> dict[str, Any]:
     """The run's verdict: ``match`` needs every expected replicate recorded and matching."""
     conflicts: list[Any] = []
-    lines = list(records(directory, conflicts))
+    broken: list[str] = []
+    lines = list(records(directory, conflicts, broken))
     mismatched = [line for line in lines if not line["match"]]
     calls = [call for line in lines for call in line["calls"]]
     selections = [call for call in calls if call["kind"] == "selection" and "index" in call]
@@ -486,6 +508,7 @@ def summarize(directory: Path, expected: int | None = None) -> dict[str, Any]:
         "replicates_mismatched": len(mismatched),
         "match": complete and not mismatched,
         "conflicting_duplicates": conflicts,
+        "broken_lines": broken,
         "calls": len(calls),
         "selection_calls": sum(call["kind"] == "selection" for call in calls),
         "dictionary_calls": sum(call["kind"] == "dictionary" for call in calls),

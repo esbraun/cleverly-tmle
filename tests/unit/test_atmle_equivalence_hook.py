@@ -167,3 +167,26 @@ def test_a_failed_replicate_fails_the_run(tmp_path: Path) -> None:
     (tmp_path / "1.jsonl").write_text(_line([0], True, 1, error="DataError('x')") + "\n")
     summary = hook.summarize(tmp_path, expected=1)
     assert summary["replicates_failed"] == 1 and not summary["match"]
+
+
+def test_a_broken_record_line_is_skipped_and_named(tmp_path: Path) -> None:
+    # A line cut short by a crash, or read while a worker writes it, leaves the rest readable.
+    (tmp_path / "1.jsonl").write_text(_line([0], True, 1) + "\n" + _line([1], True, 2)[:40] + "\n")
+    summary = hook.summarize(tmp_path, expected=2)
+    assert summary["replicates"] == 1 and not summary["complete"]
+    assert summary["broken_lines"] == ["1.jsonl"]
+    assert hook._reference_seconds(tmp_path) == 0.0
+
+
+def test_the_mismatch_dumps_are_capped_and_never_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path))
+    monkeypatch.setitem(hook._DUMPED, "count", 0)
+    hook.begin(["k"])
+    saved = [hook._save_inputs({"x": np.zeros(3)}) for _ in range(hook.DUMPS + 5)]
+    assert sum(path is not None for path in saved) == hook.DUMPS
+    assert len(list((tmp_path / "mismatch").glob("*.npz"))) >= 1
+    monkeypatch.setitem(hook._DUMPED, "count", 0)
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path / "missing" / "deeper"))
+    assert str(hook._save_inputs({"x": np.zeros(3)})).startswith("not saved")
