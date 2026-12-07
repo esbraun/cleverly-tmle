@@ -907,7 +907,8 @@ approximately, and the reported influence curve is then not mean zero.
 influence curves and compares it against a tolerance scaled to the score's own units
 ([`validation/score.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/score.py)).
 A point-treatment fit compares the score in the outcome's units against
-`tolerance * se / sqrt(n)`. A longitudinal fit bounds each node's relative score.
+`tolerance * se / sqrt(n)`. The fluctuation solves its equation on the outcome rescaled to [0, 1],
+so each fluctuation, mechanism and reduced row multiplies that score by the outcome's span first. A longitudinal fit bounds each node's relative score.
 
 **What it does not tell you.** `score_check` is necessary and not sufficient. A clever covariate
 that is wrong in the same way in both the targeting step and the reported curve solves its own
@@ -1118,14 +1119,16 @@ reports a bare `ate` settles the `"ate"` default. A multi-arm fit reports `ate[h
 | `elements` | sensitivity | `"ate"` |
 | `benchmark` | sensitivity | `"ate"` |
 | `contour` | sensitivity | `"ate"` |
-| `tipping_gamma` | sensitivity | `"ate"` |
 | `refute` | diagnostics | `"ate"` |
+| `tipping_gamma` | sensitivity | `None`, resolved by the same `"ate"` rule |
 | `evalue` | sensitivity | `None` |
 | `marginal_bounds` | sensitivity | `None`, the fit's reported parameter |
 
 The library reads that default from the routed signature. `benchmark` takes `covariates` first and
 `estimand` by keyword, and the keyword default is as ambiguous as a positional one. `evalue`
 selects its own contrast from a `None` default, and defers when two contrasts qualify.
+`tipping_gamma` defaults to `None` and resolves it inside the call by the rule above: a reported
+`ate`, else the one parameter the tilt re-mixes. It raises on several, and its row defers on them.
 `marginal_bounds` reads the [default parameter](#marginal-sensitivity-model-bounds) rule of its
 own section. It can bound an arm parameter the fit did not report, so a fit that reports none it
 can take defers rather than reads `unavailable`.
@@ -1783,8 +1786,8 @@ and 0.1 and above half the gain of `W2`, which moves $g$
 (`test_an_unrelated_covariate_reads_a_positive_uniform_gain`). Read a small uniform gain against
 that floor.
 
-A stratum value refuses a covariate of its strata, on the learned-rule value and on the value of
-the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
+A stratum value refuses a covariate of its strata, on every fit: an arm contrast such as `ate[S=1]`,
+the learned-rule value and the value of the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
 stratum's value, and the short model would pool its regressions across the strata. The call and
 the row read the request's `estimand`, and the marginal value benchmarks the covariate.
 
@@ -1952,7 +1955,7 @@ before every refusal.
 | 3 | a `nu2_estimator` outside the three accepted values | `ValueError` |
 | 4 | a fit that the table above refuses | `CapabilityError` with that table's sentence |
 | 5 | an estimand that the bound does not cover, or that the fit did not report | `CapabilityError` from `resolve_parameter` |
-| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads or, on a stratum value, a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
+| 6 | every covariate of the fit, on a learned-rule fit a covariate that a rule reads, or on a stratum value a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | 7 | `nu_regressor=` on an estimand other than the value of the optimal rule or its contrast | `ValueError` |
 
 Name an encoded categorical covariate by its column. The refit then drops the whole block of
@@ -3503,6 +3506,16 @@ probability. At $\gamma = 0$ it reproduces the missing-at-random estimate by con
 the control that says the tilt is wired in. `arm_gamma=` gives per-arm tilt directions and must
 name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
 
+The search looks for a crossing of `null_hypothesis`, which defaults to the parameter's own null:
+0 for a difference (an arm contrast, a regime contrast, `par`, `paf`, and the treatment term `a`
+and its `a:*` interactions of `MSM.linear`), and 1 for `rr` and `or`. A level has no null of its
+own: an arm mean, `ey_obs`, a regime mean, the intercept and modifier terms of `MSM.linear`, and
+every coefficient of a design the user wrote, where a term named `a` need not be the treatment.
+For a level the call raises `invalid_declaration` until `null_hypothesis` names the threshold, and
+its capability row reads `deferred` with `null_hypothesis` among the required arguments. The
+combined report prints the null it searched. `tests/unit/test_tipping_null.py` checks each kind,
+and checks that a ratio tips where its difference does on a law where both cross (X176-F3).
+
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.
 A continuous outcome maps onto $[0, 1]$ through the declared `q_bounds`.
@@ -3581,8 +3594,9 @@ Both are defined there, so the formula does not change. The tilt holds the treat
 condition fixed: it moves the outcome's recording away from missing at random and leaves the
 treatment's recording at it.
 
-A bare `tipping_gamma()` on a fit with several tiltable parameters reads `deferred` and requires
-`estimand`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
+A bare `tipping_gamma()` searches a reported `ate`. On a fit with several tiltable parameters and
+no `ate` it reads `deferred` and requires `estimand`, and the free function raises the same choice. On a fit whose resolved parameter is a level it reads `deferred` and requires
+`null_hypothesis`. `tests/unit/test_attributable_mar_capabilities.py` checks the natural-course rows.
 
 The omitted-variable bound also answers on a fit with a response mechanism, with a joint strength
 over the treatment and response mechanisms
@@ -3745,6 +3759,17 @@ On a [replicate-weight design](replicate-weights.md), `bootstrap_measurement_err
 `bootstrap_stability` refuse with `invalid_declaration`. Each draws rows with replacement, and a
 duplicated row would carry its replicate weights twice, so the columns would no longer describe
 the design.
+
+**The placebo on a sampling design.** A two-phase fit permutes the recorded treatment among the
+phase-two rows and keeps every phase-one fill; phase two is selected on phase-one data, so the
+placebo is independent of $(W, Y)$ under the design weights. A case-control fit permutes the whole
+column. Its weights read only the outcome (and the matched set and matching level in design II),
+never the treatment, and the permutation does not depend on the data, so
+$E_w[Y \mid A', W] = E_w[Y \mid W]$ under the weighted law and every contrast is exactly 0. A
+permutation within outcome strata would keep $P(A' \mid Y) = P(A \mid Y)$, the crude association,
+and one within matched sets leaks through each unit's own treatment when the adjustment set holds
+more than the matching variable. The exact-law witnesses are
+`TestRefutations` in `tests/unit/test_case_control.py`.
 
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo
 law. The table names the two cases. The code reads the case from the realised design and weight
@@ -5241,8 +5266,8 @@ names it `l@t`. The noise scale of each node is the multiplier times the column'
 deviation at that node, over the recorded rows. A missing value stays missing. The report names
 the nodes of each column.
 
-A panel carries no categorical metadata, so the operation refuses a
-column whose values are all 0 or 1. It also refuses an outcome of the panel, a constant column,
+Gaussian noise would make a 0/1 column real-valued, so the operation refuses a column whose
+values are all 0 or 1, which includes the indicators of a text or category covariate. It also refuses an outcome of the panel, a constant column,
 and a name that is not a baseline or node covariate. `tests/unit/test_measurement_error_panels.py`
 holds the witnesses.
 

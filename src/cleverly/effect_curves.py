@@ -45,6 +45,7 @@ from .inference.influence import ParameterEstimate, family_of, make_estimate
 from .inference.multiplier import (
     MultiplierKind,
     _t_quantile,
+    check_band_draws,
     covariance_units,
     multiplier_critical_value,
     replicate_critical_value,
@@ -181,6 +182,9 @@ def heterogeneity_test(
     CapabilityError
         If the basis has no intercept column, or no non-constant term, or a clustered fit has
         more tested terms than the J - 2 degrees of freedom of its Hotelling reference.
+    DataError
+        If the joint covariance of the tested coefficients is singular or not finite, as when
+        the outcome is constant within each arm.
     """
     if not intercepts:
         raise CapabilityError(
@@ -227,6 +231,23 @@ def heterogeneity_test(
         )
     if covariance is None:
         covariance = estimate_covariance(estimates, list(selected), cluster=cluster)
+    covariance = np.atleast_2d(np.asarray(covariance, dtype=float))
+    rank = int(np.linalg.matrix_rank(covariance)) if np.all(np.isfinite(covariance)) else -1
+    if rank < df:
+        raise DataError(
+            f"the joint covariance of the {df} tested coefficients "
+            + (
+                "is not finite"
+                if rank < 0
+                else f"has rank {rank}, so the Wald statistic is undefined; their influence "
+                "curves do not vary independently, as when the outcome is constant within "
+                "each arm"
+            ),
+            alternative=(
+                "Read each coefficient's own estimate, or check the outcome column: a test of "
+                "heterogeneity needs outcomes that vary within the arms."
+            ),
+        )
     beta = np.array([estimates[name].psi for name in selected])
     statistic = float(beta @ np.linalg.solve(covariance, beta))
     # Under a declared stopping rule the coefficients' error is (P_n - P_0) D - s, with s the
@@ -591,7 +612,11 @@ class ProjectionCurve:
         ------
         CapabilityError
             If :attr:`inference` supplies no inference.
+        ValueError
+            As :func:`~cleverly.inference.multiplier.check_band_draws` refuses ``alpha`` and
+            ``n_replicates``.
         """
+        check_band_draws(n_replicates, alpha)
         refuse_inference(self.inference, operation="the curve's band")
         phi = self.design(grid)
         estimate = self.at_design(phi)

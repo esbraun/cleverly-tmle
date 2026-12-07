@@ -394,7 +394,9 @@ def _other_value(group: Any, item: dataclasses.Field[Any]) -> Any:
     if isinstance(default, int):
         return default + 1
     if isinstance(default, float):
-        return default / 2
+        # Halved toward a value the field's own range check accepts: a bound in (0.5, 1)
+        # moves halfway to one half, so the refusal tested is the ATMLE one (X150-F1).
+        return (default + 0.5) / 2 if 0.5 < default < 1.0 else default / 2
     raise KeyError(item.name)
 
 

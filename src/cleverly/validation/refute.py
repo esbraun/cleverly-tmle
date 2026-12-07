@@ -930,10 +930,13 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
         # The rows of the component block move together, so the placebo keeps the joint
         # law of the components and breaks only their link to the covariates and outcome.
         return np.asarray(rng.permutation(data.treatment_components, axis=0), dtype=float)
-    two_phase = getattr(data, "two_phase", None)
-    case_control = getattr(data, "case_control", None)
-    if two_phase is not None or case_control is not None:
+    if getattr(data, "two_phase", None) is not None:
         return _design_permuted_treatment(data, rng)
+    # A case-control fit permutes the whole column. Its design weights read the outcome (and the
+    # matched set and matching level in design II) and never the treatment, so a permutation
+    # independent of the data leaves ``A'`` independent of ``(W, Y)`` under the weighted law,
+    # and every contrast is exactly 0. A permutation within outcome strata would keep
+    # ``P(A' | Y) = P(A | Y)``, the crude association.
     if not data.has_missing_treatment:
         return np.asarray(rng.permutation(data.treatment), dtype=float)
     recorded = data.treatment_recorded
@@ -943,23 +946,15 @@ def _permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
 
 
 def _design_permuted_treatment(data: Any, rng: np.random.Generator) -> np.ndarray:
-    """The placebo treatment of a sampling-design fit, permuted within the design's groups.
+    """The placebo treatment of a two-phase fit: the recorded codes permuted among the
+    phase-two rows, the only rows that recorded one; every other row keeps its fill code.
 
-    A two-phase fit permutes the recorded codes among the phase-two rows, the only rows
-    that recorded one, and keeps every other row's fill code.  A case-control fit permutes
-    within each outcome stratum (design I) or within each matched set (design II), so the
-    placebo keeps the case and control counts the design fixed.
+    Phase two is selected on phase-one data and the permutation is uniform over its rows, so
+    the placebo treatment is independent of ``(W, Y)`` under the design weights.
     """
     permuted = np.asarray(data.treatment, dtype=float).copy()
-    if data.two_phase is not None:
-        groups = [np.flatnonzero(data.two_phase.phase_two)]
-    elif data.cluster is not None:
-        groups = [np.flatnonzero(data.cluster == label) for label in np.unique(data.cluster)]
-    else:
-        outcome = np.asarray(data.outcome, dtype=float)
-        groups = [np.flatnonzero(outcome == level) for level in (0.0, 1.0)]
-    for rows in groups:
-        permuted[rows] = rng.permutation(permuted[rows])
+    rows = np.flatnonzero(data.two_phase.phase_two)
+    permuted[rows] = rng.permutation(permuted[rows])
     return permuted
 
 
@@ -3986,8 +3981,8 @@ def _validate_node_measurement(data: Any, declaration: BootstrapMeasurementError
             if finite.size and bool(np.all(np.isin(finite, (0.0, 1.0)))):
                 raise CapabilityError(
                     f"bootstrap_measurement_error cannot perturb {name!r} at {where}: its "
-                    "values are all 0 or 1, and a panel carries no categorical metadata, so "
-                    "relative Gaussian noise would make a binary column real-valued",
+                    "values are all 0 or 1, so relative Gaussian noise would make a binary "
+                    "column real-valued",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
             if not finite.size or float(np.std(finite)) == 0.0:

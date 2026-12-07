@@ -376,6 +376,14 @@ from scikit-learn or derives from its `BaseEstimator`, screened (`screen_treatme
 not. cleverly copies the model once per fold with `sklearn.base.clone`, which reads `get_params`. Strings such as `"glm"` and `"default"` are
 rejected so the configuration always identifies the actual model being fitted.
 
+Your model receives a plain numeric array, not your data frame. Numeric covariates come first,
+then each text or category column as 0/1 indicator columns, one per level except the first in
+sorted order, and `study.data.covariate_names` lists the columns in that order. So a pipeline
+step that picks columns, such as `ColumnTransformer`, picks them by position; one that picks them
+by name is refused when you build the configuration. For the same reason, leave CatBoost's
+`cat_features` unset: your categories arrive already as 0/1 columns
+([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
+
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
 for a mean regression or L1 logistic cross-validation for a probability). When the method
@@ -984,20 +992,25 @@ labels, as in `kept.fitted_learners.select(nuisance="treatment", node=2)`.
 
 Keeping the models changes no number the result reports. Each repeat of a repeated fit keeps
 its own, in `result.repeats[r].nuisance.fitted_learners` (`result.repeats[r].fitted_learners`
-over time); bootstrap replicates and later refits keep none. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
+over time); bootstrap replicates, replicate-weight refits and later refits keep none. A
+two-phase fit also keeps its sampling model (`"sampling"`) and its phase-one regressions
+(`"phase_one"`), and its first pass under `scope="first-pass"`. The [technical reference](../technical-reference/nuisance-learners.md#fitted-learners-on-the-result)
 lists every key and fold label, and the fits that refuse the option.
 
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance
   fit that predicts it. Default 10.
-- `learner_folds` defines internal model-selection folds for learners such as a Super Learner.
-  Default 5.
+- `learner_folds` sets the folds of the model selection inside each training set: the default
+  Super Learner's scoring of its candidates, and the penalty or model choice of the adaptive,
+  collaborative and survival fits. Default 5, and at least 2. A `SuperLearner` you pass yourself
+  keeps its own `n_folds` (default 10).
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
-  refuses a simultaneous band, because the band needs the joint influence curves of one draw. Pass
-  `simultaneous=False` to a repeated point-treatment fit. A longitudinal fit accepts `repeats` and
+  builds no simultaneous band, because the band needs the joint influence curves of one draw. With
+  `simultaneous` unset it reports pointwise intervals and `summary()` says why, and
+  `simultaneous=True` refuses before any model is fitted. A longitudinal fit accepts `repeats` and
   builds the band from every draw, as
   [repeated fold draws](../technical-reference/longitudinal-tmle.md#repeated-fold-draws) states.
 - `enabled=False` sets a one-fold analysis with no cross-fitting.
@@ -1019,6 +1032,11 @@ A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
 in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
+
+The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
+or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
+than an average, so passing one as `outcome_learner=` is refused before any learner
+([wrong by construction](../technical-reference/scope-and-refusals.md#wrong-by-construction)).
 
 Because the split reads no treatment, it cannot keep a rare arm in every training complement. The
 fit checks the realized draw instead, before the first learner. Each arm must appear in at least

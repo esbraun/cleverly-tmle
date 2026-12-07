@@ -243,6 +243,11 @@ label is per fit: every estimate of a fit that adds such a rule to fixed plans r
 `experimental`. Estimators that follow a rule on observed histories, such as `LTMLE`, key a known
 rule with the static plans.
 
+The policies of `G29.g4` are the additive shifts `Shift(0.0)` and `Shift(0.5)`. The fit simulates
+a policy node through the branch code of its map, so a fit there with a `Scale`, `Piecewise` or
+declared `ModifiedPolicy` keeps its row and reads `experimental`, while a `Shift` with any cap
+keeps the label.
+
 The study fits no survival outcome, no cluster, no weight, no declared mechanism and no
 `n_draws` above `10` for these rows. The rows are in `cleverly._support_rows`, and each has a case
 in `tests/studies/support_cases.py`.
@@ -340,6 +345,7 @@ fit chooses the family of each model from its response.
 | `pseudo_learner=` | `CapabilityError`. The fit has no pseudo-outcome regression |
 | a risk-ratio tilt | `CapabilityError`, `api_redirection`. The fit simulates an odds tilt only |
 | an undeclared time-varying column that is not coded 0/1 | `CapabilityError`, before any learner. The message names `covariate_types=` |
+| a text or category covariate of three or more levels at nodes `2..T`, which the container expanded into indicators | `CapabilityError`, `invalid_declaration`, before any learner, whatever `covariate_types=` declares for the indicators. Each would be drawn as its own binary, so a unit could hold two levels. Recode the column as integer codes and declare it `"categorical"` |
 | a Gaussian covariate, or a stacked continuous natural treatment, with a learner that is not a `GLM` | `CapabilityError`. The in-sample residual variance of another learner is biased down |
 | a learner that nothing reads, such as `hazard_learner=` on an end-of-study outcome | `CapabilityError` |
 | a continuous outcome, a binomial `GLM`, and `q_bounds=None` | `CapabilityError`, as for `SequentialGComputation` |

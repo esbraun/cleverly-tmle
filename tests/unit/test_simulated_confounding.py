@@ -88,6 +88,7 @@ from cleverly.study import (
 from cleverly.targets import TARGETS
 from cleverly.utils import resolve_g_bounds
 from tests.conftest import IN_SAMPLE, assert_scale_normalizes_away, mean_one_weights, unweight
+from tests.unit._cache_answers import from_cache, same_answer
 from tests.unit._confounding_support import (
     _collaborative_method,
     alias_for,
@@ -656,7 +657,9 @@ def test_repeated_surface_metadata_cache_and_serialization_round_trip() -> None:
     }
     surface = result.sensitivity.simulated_confounding(**kwargs)
 
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert surface.n_repeats == 3
     assert surface.repeat_aggregation == "coordinatewise_median"
 
@@ -680,7 +683,9 @@ def test_fixed_weight_surface_repeats_cache_and_serialization_round_trip() -> No
     }
     surface = result.sensitivity.simulated_confounding(**kwargs)
 
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert surface.target_measure == "fixed_empirical_tilt"
     assert surface.weight_report == result.data.weight_report()
     assert surface.weight_report.name == "weight"
@@ -1060,7 +1065,9 @@ def test_fixed_weight_drtmle_repeat_median_cache_and_serialization_round_trip() 
     manual = _manual_repeated_refit(result, surface, treatment=0.1, outcome=0.0)
     per_draw = [repeat.psi["ate"] for repeat in manual.repeats]
 
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert surface.complete
     assert surface.n_repeats == 3
     assert surface.repeat_aggregation == "coordinatewise_median"
@@ -1902,7 +1909,9 @@ def test_fixed_weight_ctmle_preserves_provenance_repeat_cache_and_persistence(
     manual = _manual_repeated_refit(result, surface, treatment=0.1, outcome=0.2)
     per_draw = [repeat.psi["ate"] for repeat in manual.repeats]
 
-    assert result.sensitivity.simulated_confounding(**kwargs) is surface
+    assert same_answer(
+        from_cache(result, lambda: result.sensitivity.simulated_confounding(**kwargs)), surface
+    )
     assert surface.complete
     assert surface.root_seed == 31
     assert surface.n_repeats == 3
@@ -2645,7 +2654,13 @@ def test_ratio_facade_selects_its_sole_parameter_and_preserves_the_cache(
     assert capability.requires_arguments == ("grid",)
     assert surface.estimand == "rr"
     assert surface.movement_scale == "log_ratio"
-    assert risk_ratio_result.sensitivity.simulated_confounding(grid=grid) is surface
+    assert same_answer(
+        from_cache(
+            risk_ratio_result,
+            lambda: risk_ratio_result.sensitivity.simulated_confounding(grid=grid),
+        ),
+        surface,
+    )
 
 
 def test_ratio_cells_reuse_original_data_common_randomness_and_retain_failures(

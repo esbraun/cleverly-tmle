@@ -48,18 +48,19 @@ Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent w
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support
 from .._typing import FloatArray
+from .._warnings import FitWarning, records_fit
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError, RefusalReason
 from ..inference import ParameterEstimate
@@ -72,6 +73,7 @@ from ..inference.results import (
     smooth_contrast,
 )
 from ..interventions import Incremental
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
@@ -297,7 +299,7 @@ def mediation_support(
 
 
 @dataclass(frozen=True)
-class MediationResult:
+class MediationResult(Mapping[str, ParameterEstimate]):
     """A fitted set of mediation building blocks and their effects.
 
     Parameters
@@ -346,6 +348,8 @@ class MediationResult:
     estimator : MediationTMLE or None
         A copy of the estimator that produced the fit, which :meth:`MediationTMLE.refit` and
         the learner checks rerun.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     functional: Functional
@@ -368,17 +372,32 @@ class MediationResult:
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     interventions: tuple[Incremental, ...] = ()
     estimator: Any = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False, compare=False
     )
 
     #: The assessment family.
     assessment_family: ClassVar[str] = "mediation"
+    #: The mediation fit keeps no fold learners, so this is always ``None``.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(
+            self, scale=self.scale, alpha=self.alpha, interventions=repr(self.interventions)
+        )
 
     @property
     def n(self) -> int:
@@ -626,7 +645,7 @@ class MediationResult:
     # ---------------------------------------------------------------- reports
 
     def to_frame(self, backend: str | None = None) -> Any:
-        """One row per estimate: the estimate, its standard error and interval.
+        """One row per estimate, with the columns of a point-treatment report.
 
         Parameters
         ----------
@@ -636,20 +655,14 @@ class MediationResult:
         Returns
         -------
         DataFrame
-            Columns ``name``, ``estimate``, ``std_error``, ``lower``, ``upper`` and
-            ``support``.
+            The columns of :meth:`ParameterEstimate.to_dict
+            <cleverly.ParameterEstimate.to_dict>`: ``estimand``, ``psi``, ``support``,
+            ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value`` on an estimate with
+            inference, and the support reason columns on an experimental one.
         """
-        columns: dict[str, list[Any]] = {
-            key: [] for key in ("name", "estimate", "std_error", "lower", "upper", "support")
-        }
-        for name, estimate in self.estimates.items():
-            lower, upper = estimate.ci
-            columns["name"].append(name)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["support"].append(estimate.support.label)
+        rows = [estimate.to_dict() for estimate in self.estimates.values()]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns = {key: [row.get(key) for row in rows] for key in keys}
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -931,6 +944,7 @@ class MediationTMLE:
 
         treatment = resolve(self.treatment_learner, "classification")
         intermediate = resolve(self.intermediate_learner, "classification")
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         task = "classification" if data.family == "binomial" else "regression"
         return Learners(
             treatment=treatment,
@@ -948,6 +962,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @records_fit
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 
@@ -1258,7 +1273,9 @@ class MediationTMLE:
             notes.append(
                 f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
             )
-        provenance = record(data, folds, random_state=self.random_state, run_id=self.run_id)
+        provenance = record(
+            data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+        )
         confounder = () if data.confounder is None else (data.confounder,)
         provenance = replace(
             provenance,

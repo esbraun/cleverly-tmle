@@ -28,13 +28,15 @@ from .sensitivity import NAMES as sensitivity_names
 
 __all__ = ["FIXTURES"]
 
-#: One recorded warning for each category the summary names a code for.
+#: One recorded warning for each category the summary names a code for, and a plain
+#: ``UserWarning``, which prints under ``fit_warning_other``.
 _WARNING_CATEGORIES = (
     "PositivityWarning",
     "WeightingWarning",
     "MonteCarloWarning",
     "ParameterSpaceWarning",
     "DataWarning",
+    "UserWarning",
 )
 
 
