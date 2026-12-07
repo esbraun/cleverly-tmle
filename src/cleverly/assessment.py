@@ -3845,10 +3845,15 @@ def _single_pass(
 
 def _validate_refute_arguments(bound: inspect.BoundArguments) -> None:
     """Check a bound refutation request before a facade starts any operation."""
-    from .validation.refute import _validated_checkpoint, _validated_tests
+    from .validation.refute import (
+        _validated_checkpoint,
+        _validated_random_state,
+        _validated_tests,
+    )
 
     bound.apply_defaults()
     _validated_checkpoint(bound.arguments["checkpoint"], bound.arguments["progress"])
+    _validated_random_state(bound.arguments["random_state"])
     _validated_tests(
         bound.arguments["tests"],
         bound.arguments["n_replicates"],
@@ -6615,6 +6620,11 @@ def _marginal_row(result: Any, family: str) -> AssessmentCapability:
         # The row reads the default estimand, as the E-value row does; an explicit one is
         # the call's to answer (``_dispatch``).
         refusal = marginal_estimand_refusal(result)
+    # A binary outcome's quantile and tail are closed forms of the outcome regression. A
+    # continuous one fits a quantile and a tail regression per fold half, side, arm and
+    # Gamma, each a selection over the default candidates: many times the fit at large n.
+    data = getattr(result, "data", None)
+    continuous = refusal is None and getattr(data, "family", "binomial") != "binomial"
     return _capability(
         "marginal_bounds",
         family,
@@ -6623,7 +6633,7 @@ def _marginal_row(result: Any, family: str) -> AssessmentCapability:
         # It fits quantile and tail regressions on the fit's folds; the estimator is not
         # refitted.
         execution="refit",
-        cost="moderate",
+        cost="expensive" if continuous else "moderate",
         available=refusal is None,
         status=AssessmentStatus.PASSED if refusal is None else AssessmentStatus.UNAVAILABLE,
         refusal=refusal,
@@ -7129,6 +7139,31 @@ def _mediation_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
 
 #: The sensitivity declarations of a mediation fit.
 _MEDIATION_SENSITIVITY: tuple[AssessmentCapability, ...] = _mediation_sensitivity_rows()
+
+
+def family_bound_refusal(result: Any) -> Refusal | None:
+    """The refusal a dose-response or mediation fit declares for the marginal bounds.
+
+    Those families declare every bound refused with one record each, and
+    :func:`~cleverly.sensitivity.marginal.marginal_bound_refusal` raises the same record,
+    so a direct call and the facade refuse with one sentence (X176-F6).
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+
+    Returns
+    -------
+    Refusal or None
+        The family's record, or ``None`` for any other family.
+    """
+    family = getattr(result, "assessment_family", None)
+    if family == "dose_response":
+        return _DOSE_RESPONSE_BOUND_REFUSAL
+    if family == "mediation":
+        return _MEDIATION_BOUND_REFUSAL
+    return None
 
 
 def family_simulated_refusal(result: Any) -> Refusal | None:

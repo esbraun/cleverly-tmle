@@ -257,10 +257,11 @@ def _exact_or_refuse(value: Any, path: str) -> Any:
 def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozenset()) -> Any:
     """A process-stable key of a configuration object, refusing what has no stable key.
 
-    Arrays hash by content and scalars stand for themselves, as in the assessment cache. A
-    learner keys by class and ``get_params(deep=True)``; a dataclass by its fields; a partial by
-    its function and arguments; a function by module and qualname; anything else by class only
-    when its repr holds no memory address.
+    Arrays hash by content and scalars stand for themselves, as in the assessment cache; a
+    pandas or polars frame or series hashes by its values and labels. A learner keys by class
+    and ``get_params(deep=True)``; a dataclass by its fields; a partial by its function and
+    arguments; a function by module and qualname; anything else by its repr when that holds
+    no memory address.
 
     Parameters
     ----------
@@ -297,6 +298,10 @@ def config_key(value: Any, *, path: str = "value", seen: frozenset[int] = frozen
     # assessment cache does. A result is also a mapping of its estimates, so this comes
     # before the mapping branch, which would key it by its estimates alone.
     if callable(getattr(value, "_cache_token", None)):
+        return _exact_or_refuse(value, path)
+    if hasattr(value, "__array__") and not isinstance(value, Mapping):
+        # A pandas or polars frame or series: its repr shows only the head and tail rows,
+        # so it keys by the digest of its values and labels.
         return _exact_or_refuse(value, path)
     if isinstance(value, Mapping):
         return {

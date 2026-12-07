@@ -497,9 +497,6 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "an internal invariant, not a request: a fitted replay model has a jump at every "
     "observed time (check_models), so this raises only for a hand-built step model; the "
     "surface records it as each moved cell's failure",
-    ("src/cleverly/sensitivity/marginal.py", "this fit leaves a choice"): "a missing "
-    "argument: the fit reports two or more parameters the bounds take, so the call must name "
-    "one; the sensitivity facade defers the same case and asks for estimand=",
     ("src/cleverly/validation/refute.py", "support only failure_policy='fail'"): "a "
     "malformed argument: the field's declared type admits 'fail' alone",
     ("src/cleverly/validation/refute.py", "has no empirical draw records"): _INTERNAL,
@@ -508,6 +505,11 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "truth value, as Python's protocol for an undefined truth raises TypeError; the message "
     "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
+    (
+        "src/cleverly/sensitivity/missingness.py",
+        "the point-only tilt reads a fit of one draw",
+    ): "point-only tilt internal invariant (X176-F4): tipping_gamma calls the point-only path "
+    "only after checking the fit has one draw, so another count is a private-caller error",
     ("src/cleverly/plotting/_forest.py", "forest() has nothing to draw"): "an empty input, "
     "not a request: the results hold no estimate (a shift or incremental fit that returned "
     "none), so there is no row to draw; the fit side owns why it is empty (X180-F1)",

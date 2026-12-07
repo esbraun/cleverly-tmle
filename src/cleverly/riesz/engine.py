@@ -49,7 +49,13 @@ from ..learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refu
 from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler, g_bounds_for
 from ._refusals import direct_conditions, strategy_pending_refusal
-from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
+from .diagnostics import (
+    StageDiagnostics,
+    clipping,
+    direct_diagnostics,
+    tails,
+    warn_extreme_tails,
+)
 from .dictionary import dictionary_kind, history_kinds
 from .direct import DirectRepresenter, fit_point, history_columns, plan_dictionaries, point_history
 from .min_distance import APPENDIX_GRID, GRID
@@ -232,7 +238,10 @@ class RieszTMLE(TMLE):
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
         A direct fit names its dictionary's kind, read on the whole sample before any
-        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4).
+        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
+        declared sieve and a changed theorem tuning key apart from the studied defaults
+        (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
 
         Parameters
         ----------
@@ -251,8 +260,9 @@ class RieszTMLE(TMLE):
             return options
         names, observed, declared = history_columns(data, policy=bool(self.policies))
         continuous = history_kinds(observed, np.ones(data.n, dtype=bool), continuous=declared)
-        options["dictionary"] = dictionary_kind(strategy.dictionary, names, continuous)
-        options["tuning"] = strategy.tuning
+        kind = dictionary_kind(strategy.dictionary, names, continuous)
+        options["dictionary"] = strategy.support_dictionary(kind)
+        options["tuning"] = strategy.support_tuning
         if self.policies:
             options["policy_form"] = riesz_policy_form(self.policies, data.treatment_support)[0]
         return options
@@ -292,13 +302,13 @@ class RieszTMLE(TMLE):
     ) -> tuple[NuisanceEstimates, dict[str, Any]]:
         """The shipped regression phase and, for a direct fit, the learned representer.
 
-        A direct fit sizes each fold's dictionary first, so an oversized default refuses
-        (R-D4) before any learner. It then fits the outcome regression with the treatment
-        mechanism left unfitted (an :class:`~cleverly.estimators._nuisance.UnfittedPropensity`
-        or, on a dose, policies with no density) and no observation model for a missing
-        outcome, learns every member's representer on the
-        same folds, and writes a policy's representer into the policy set's ratios, which the
-        shipped policy submodel reads.
+        A direct fit sizes each fold's dictionary first, so an oversized one, default or
+        declared, refuses (R-D4) before any learner. It then fits the outcome regression
+        with the treatment mechanism left unfitted (an
+        :class:`~cleverly.estimators._nuisance.UnfittedPropensity` or, on a dose, policies
+        with no density) and no observation model for a missing outcome, learns every
+        member's representer on the same folds, and writes a policy's representer into the
+        policy set's ratios, which the shipped policy submodel reads.
         """
         strategy = self._direct
         if strategy is None:
@@ -414,8 +424,8 @@ class RieszTMLE(TMLE):
         Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
         grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
         the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve. An oversized default dictionary refuses here (R-D4), as the fit
-        does.
+        count as one solve. An oversized dictionary, default or declared, refuses here
+        (R-D4), as the fit does.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
@@ -549,11 +559,12 @@ class RieszTMLE(TMLE):
 
     def _fit_single(self, data: CausalData, **kwargs: Any) -> TMLEResult:
         result = super()._fit_single(data, **kwargs)
+        stacks = [
+            self._stage_fits(result.data, result, index) for index in range(len(result.repeats))
+        ]
+        warn_extreme_tails(stacks, stacklevel=3)
         return RieszResult.from_fit(
-            result,
-            [self._stage_fits(result.data, result, index) for index in range(len(result.repeats))],
-            strategy=self.representer.kind,
-            submodel=self.submodel,
+            result, stacks, strategy=self.representer.kind, submodel=self.submodel
         )
 
     def _stage_fits(

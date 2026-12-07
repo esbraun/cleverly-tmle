@@ -1909,6 +1909,7 @@ class TestPublishedVerdicts:
                     "pre_fix_control",
                     "pooled_tuner_truth_control",
                     "respondent_truth_control",
+                    "shifted_read_control",
                 ):
                     # ``point-mtp-tuning``: a stratum row scored on the pooled tuner's truth,
                     # and the missing-outcome row on the respondent tuner's, must miss.
@@ -1916,7 +1917,8 @@ class TestPublishedVerdicts:
                     # X11 PR C (``learned-rule-learners``): a rule learned on the validation
                     # rows that evaluate it is optimistic and must miss its own value.
                     # ``mtp-density-tails``: the DR arms' both-wrong and pre-fix controls must
-                    # read coverage below the band.
+                    # read coverage below the band. ``deep-ltmle-stack``: the stacked fit read
+                    # at the wrong node must miss where its shift is gated.
                     expected = row.coverage_ci_upper < study.margins.calibration_coverage[0]
                 elif suffix == "noise_control":
                     expected = (
@@ -2696,6 +2698,9 @@ BIAS_GATED_PROPERTIES = frozenset(
         # X33's bound necessity: valid bounds keep the bias inside the margin, and bounds that
         # exclude the truth move it beyond the margin.
         "bound_necessity",
+        # ``deep-ltmle-stack`` (X94 part D): the stacked and true-mechanism arms' bias rows,
+        # positives only, each read on its 99% bias interval inside the margin.
+        "standardized_bias",
         # X39: a positive's bias interval inside the margin, a control's outside it, each on
         # its own stream.
         "censoring_necessity",
@@ -2987,6 +2992,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
 #: not test that premise.  ``survival-node-bounds``: the binding witness shows that the bounds
 #: bind on the draws of the calibration cells, so the calibration cells measure a bounded fit.
 SAME_DRAW_FAMILIES = {
+    # ``deep-ltmle-stack`` (X94 part D): the bias rows repeat the calibration rows' estimates
+    # on the same fits. The calibration verdict reads the interval and the bias verdict the
+    # point estimate, and no claim reads two verdicts jointly.
+    "deep-ltmle-stack": (frozenset({"interval_calibration", "standardized_bias"}),),
     # ``blip-projection`` (X99, plan 5.3): each D-* scene's fit is read once per coefficient,
     # as a robustness row where the both-wrong limit misses the truth by at least 0.3 SD and as
     # a bias row where it does not. The two families read different coefficients of one fit,

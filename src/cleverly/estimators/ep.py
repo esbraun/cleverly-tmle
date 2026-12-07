@@ -41,6 +41,7 @@ refuses ``interval=True`` on an EP curve (R1 of the P1 plan).
 from __future__ import annotations
 
 import copy
+import math
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -81,6 +82,7 @@ __all__ = [
     "EP_INTERVAL_REFUSAL",
     "EP_MEASURED",
     "EP_MEASURED_OUTCOME",
+    "EP_MEASURED_SCHEDULE_N",
     "EP_RATIO_LEARNER_API_REFUSAL",
     "INNER_FOLDS",
     "Debiasing",
@@ -97,6 +99,8 @@ __all__ = [
     "ep_status",
     "final_stage",
     "fit_ratio_learner",
+    "follows_measured_schedule",
+    "measured_schedule",
     "nuisance_pieces",
     "one_step_risk",
     "ratio_learner_refusal",
@@ -783,6 +787,55 @@ EP_MEASURED_OUTCOME: dict[tuple[str, str, str], str] = {
     ("log_ratio", "schedule", "curve"): "binary",
 }
 
+#: The sample sizes at which the registered studies ran the declared schedule (``ep-cate`` and
+#: ``ep-crr`` gate the curve at 1,000 and 4,000 and read it at 2,000).
+EP_MEASURED_SCHEDULE_N: tuple[int, ...] = (1_000, 2_000, 4_000)
+
+
+def measured_schedule(n: int) -> int:
+    """The one sieve schedule the registered EP studies measured: ``3 + floor(log2(n / 1000))``.
+
+    ``ep-cate`` and ``ep-crr`` fit 3, 4 and 5 terms per component at 1,000, 2,000 and 4,000 rows
+    and gate the curve's growth across them (X159-F3).  A fit reads ``supported`` at a schedule
+    only when its schedule gives these sizes there and at its own ``n``.
+
+    Parameters
+    ----------
+    n : int
+        The sample size.
+
+    Returns
+    -------
+    int
+        The number of terms per component, at least 1.
+    """
+    return max(1, 3 + math.floor(math.log2(n / 1000.0) + 1e-9))
+
+
+def follows_measured_schedule(sieve: Any, n: int) -> bool:
+    """Whether ``sieve``'s schedule gives the measured sizes at the studies' ``n`` and at ``n``.
+
+    Parameters
+    ----------
+    sieve : Sieve
+        A sieve whose size is a declared schedule.
+    n : int
+        The fit's sample size.
+
+    Returns
+    -------
+    bool
+        ``True`` when :func:`measured_schedule` and the sieve agree at every size checked.
+    """
+    for rows in (*EP_MEASURED_SCHEDULE_N, int(n)):
+        try:
+            if int(sieve.size_at(rows)) != measured_schedule(rows):
+                return False
+        except Exception:
+            # A user's schedule that fails at a size the check reads is not the measured one.
+            return False
+    return True
+
 
 def ep_status(
     *,
@@ -797,6 +850,7 @@ def ep_status(
     by_arm: bool,
     arms: int,
     known_mechanism: bool,
+    measured_rule: bool,
     truncation: str | None = None,
 ) -> tuple[str, str]:
     """The support label of an EP curve and its reason (P1 plan 2.6).
@@ -829,6 +883,9 @@ def ep_status(
         The number of treatment arms.
     known_mechanism : bool
         Whether the design declares the treatment probabilities.
+    measured_rule : bool
+        Under a schedule, whether it is :func:`measured_schedule` (see
+        :func:`follows_measured_schedule`); ignored for a fixed size or cross-validation.
     truncation : str or None, default None
         The sentences of :func:`cleverly._support.truncation_reason` when the pseudo-outcomes
         divide by a propensity truncated at a fixed bound narrower than the studies ran.
@@ -883,6 +940,12 @@ def ep_status(
                 "ep-cate study measures a fixed size with a declared model, and the curve at a "
                 "declared schedule."
             )
+    if mode == "schedule" and not declared_learner and not measured_rule:
+        reasons.append(
+            "The registered EP studies measure one schedule, 3 + floor(log2(n / 1000)) terms "
+            "per component (3, 4 and 5 at 1,000, 2,000 and 4,000 rows), and this declared "
+            "schedule gives other sizes."
+        )
     measured_outcome = EP_MEASURED_OUTCOME.get((scale, mode, target))
     if (
         mode != "cv"
@@ -912,6 +975,13 @@ def ep_status(
             "against the oracle learner of arXiv:2402.01972v2, Theorem 5, whose conditions C1 "
             "to C6 the user must judge; the curve has no interval."
         )
+    claim += (
+        " The studies ran Sieve.default's additive cosines (and Linear at a fixed size) on "
+        "continuous modifiers at 1,000 to 4,000 rows; "
+        "the sieve family, the modifiers, the law and n are not in the key, so another family "
+        "(BSpline, Tensor, Indicators), another law or another n reads supported and rests on "
+        "the theory alone."
+    )
     return "supported", claim
 
 
@@ -1957,6 +2027,7 @@ class EPEstimator:
             by_arm=bool(self.tmle_kwargs.get("outcome_by_arm", False)),
             arms=int(data.n_arms),
             known_mechanism=divides_by_declaration(data),
+            measured_rule=self.mode != "schedule" or follows_measured_schedule(self.sieve, data.n),
             truncation=(
                 None
                 if divides_by_declaration(data)
