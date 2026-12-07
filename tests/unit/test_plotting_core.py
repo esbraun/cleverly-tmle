@@ -1512,3 +1512,75 @@ def test_a_dollar_in_a_column_name_is_drawn_as_a_dollar(tmp_path: Path) -> None:
     fig.savefig(tmp_path / "dollar.png")
     shown = [text.get_text() for text in fig.findobj(Text) if "mu" in text.get_text()]
     assert shown == ["Effect in $\\mu$g"]  # the caller's own mathtext is kept
+
+
+@pytest.fixture(scope="module")
+def survival_ltmle() -> Any:
+    from cleverly.datasets import make_longitudinal_survival
+    from cleverly.longitudinal import LTMLE
+
+    frame, _ = make_longitudinal_survival(n=300, seed=0)
+    return LTMLE(
+        {"always": 1, "never": 0},
+        n_folds=1,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        censoring_learner=LogisticRegression(max_iter=1000),
+    ).fit(
+        frame,
+        outcome=["Y1", "Y2"],
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        time_varying=[[], ["L2"]],
+        censoring=["C1", "C2"],
+    )
+
+
+def test_a_cause_on_a_fit_with_one_event_is_refused(survival_ltmle: Any) -> None:
+    # X180-F5: the made-up cause was drawn in the subtitle
+    for scale in ("risk", "survival"):
+        with pytest.raises(ValueError, match="declares no causes"):
+            curve(survival_ltmle, scale=scale, cause="relapse")
+
+
+def test_truth_on_the_survival_view_is_keyed_by_the_views_own_names(survival_ltmle: Any) -> None:
+    # X180-F6: a risk keyed by its risk name was drawn on the survival axis
+    shown = survival_ltmle.curve(scale="survival")
+    name, survival = str(shown["estimand"].iloc[0]), float(shown["psi"].iloc[0])
+    fig = curve(survival_ltmle, scale="survival", truth={name: survival})
+    marks = [
+        float(y)
+        for axis in fig.axes
+        for line in axis.get_lines()
+        if "truth" in str(line.get_gid())
+        for y in np.atleast_1d(line.get_ydata())
+    ]
+    assert marks == [pytest.approx(survival)]
+    with pytest.raises(CapabilityError, match="names no estimate this figure draws"):
+        curve(survival_ltmle, scale="survival", truth={str(shown["parameter"].iloc[0]): 0.1})
+
+
+def test_labels_must_name_the_fits_regimens(survival_ltmle: Any) -> None:
+    # X180-F7: an unknown key was passed over without a word
+    with pytest.raises(ValueError, match="not regimens of this fit"):
+        curve(survival_ltmle, labels={"nope": "X"})
+
+
+def test_the_options_of_a_fit_over_time_are_refused_on_a_curve_without_time() -> None:
+    # X180-F7: scale=, cause=, regimens=, labels= were ignored on a dose-response curve
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=400)
+    dose = rng.normal(2.5 + 0.6 * w, 1.2)
+    y = rng.binomial(1, 1 / (1 + np.exp(-(-1 + 0.5 * dose - 0.08 * dose * dose + 0.4 * w))))
+    from cleverly.estimators.dose_response import DoseResponse, DoseResponseTMLE
+
+    fit = DoseResponseTMLE(
+        DoseResponse.spanning((1.0, 4.0), 3, fractions=(0.25,)),
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        random_state=0,
+        n_folds=2,
+    ).fit(pd.DataFrame({"Y": y, "A": dose, "W": w}), outcome="Y", treatment="A", covariates=["W"])
+    for option in ({"scale": "risk"}, {"cause": "x"}, {"regimens": ["a"]}, {"labels": {"a": "b"}}):
+        with pytest.raises(ValueError, match="fit over time"):
+            curve(fit, **option)
