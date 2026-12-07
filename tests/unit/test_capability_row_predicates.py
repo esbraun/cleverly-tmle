@@ -50,6 +50,7 @@ from cleverly.sensitivity.missingness import (
     fit_wide_tilt_refusal,
     missingness_tilt,
     tipping_gamma,
+    tipping_null,
 )
 from cleverly.sensitivity.omitted_variable import (
     _EVALUE_POINTER,
@@ -148,21 +149,30 @@ def _text(refusal: Refusal | None) -> str | None:
 def _tilt_call(result: Any, operation: str) -> Callable[[], Any]:
     """The free tilt call for ``result``, naming the estimand a bare facade call supplies.
 
-    ``tipping_gamma`` defaults to ``"ate"``.  A fit the tilt admits that reports no
-    ``"ate"`` is asked about its first tiltable name, which is the name the facade
-    substitutes when it is the only one.
+    ``tipping_gamma`` resolves a bare call to a reported ``"ate"``.  A fit the tilt admits
+    that reports no ``"ate"`` is asked about its first tiltable name, which is the name the
+    facade substitutes when it is the only one.  A level has no null of its own, so the
+    call names a threshold for it, as the row's deferral asks (X176-F3).
     """
     call = TILT_CALLS[operation]
     if operation == "tipping_gamma" and "ate" not in result.estimates:
         names = _tilt_target_names(result)
         if names:
+            if tipping_null(result, names[0], None) is None:
+                return functools.partial(call, result, names[0], null_hypothesis=0.5)
             return functools.partial(call, result, names[0])
     return functools.partial(call, result)
 
 
 def _deferred_on_estimand(row: Any) -> bool:
-    """Whether ``row`` defers a bare request only because the fit names several estimands."""
-    return row.status is AssessmentStatus.DEFERRED and "estimand" in row.requires_arguments
+    """Whether ``row`` defers a bare request only on a choice the caller makes.
+
+    The fit names several estimands, or the estimand is a level whose threshold
+    ``tipping_gamma`` needs as ``null_hypothesis``.
+    """
+    return row.status is AssessmentStatus.DEFERRED and bool(
+        {"estimand", "null_hypothesis"} & set(row.requires_arguments)
+    )
 
 
 def _raised(call: Callable[[], Any]) -> str | None:
@@ -252,8 +262,15 @@ class TestTheTiltRowsReadTheCallsPredicate:
             # The nonzero witness: a fit the table admits runs both calls.
             assert raised is None
             if _deferred_on_estimand(row):
-                # Several tiltable names: the bare row asks which one.
-                assert len(_tilt_target_names(result)) > 1
+                # Several tiltable names, or a level: the bare row asks which one, or
+                # the threshold.
+                if "null_hypothesis" in row.requires_arguments:
+                    # A level: the bare call raises the sentence the row defers with.
+                    names = _tilt_target_names(result)
+                    assert tipping_null(result, names[0], None) is None
+                    assert _raised(functools.partial(tipping_gamma, result)) == _text(row.refusal)
+                else:
+                    assert len(_tilt_target_names(result)) > 1
                 return
             assert row.available and row.status is AssessmentStatus.PASSED
             assert row.reason is None

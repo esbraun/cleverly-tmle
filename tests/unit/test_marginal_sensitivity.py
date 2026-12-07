@@ -883,3 +883,236 @@ def test_the_frame_follows_the_backend_of_the_fit() -> None:
     assert isinstance(frame, polars.DataFrame)
     assert frame["gamma"].to_list() == [1.0, 1.5]
     assert isinstance(marginal_sensitivity_bounds(binary_fit(), 1.5).to_frame(), pd.DataFrame)
+
+
+# ---------------------------------------------------------------------------------------
+# The default linear quantile learner solves the dual programme (X143, audit X176-F2)
+
+
+def _quantile_law(n: int, p: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=(n, p))
+    y = x[:, : min(3, p)].sum(axis=1) + rng.standard_t(3, size=n)
+    return x, y
+
+
+def _check_loss(y: np.ndarray, q: np.ndarray, tau: float, w: np.ndarray) -> float:
+    u = y - q
+    return float(np.sum(w * np.maximum(tau * u, (tau - 1.0) * u)))
+
+
+@pytest.mark.parametrize("tau", [0.2, 0.5, 2.0 / 3.0, 0.8])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_dual_quantile_fit_is_the_primal_fit(tau: float, weighted: bool) -> None:
+    """Coefficients equal scikit-learn's primal solve of the same unpenalized programme."""
+    x, y = _quantile_law(600, 8, seed=int(tau * 100) + weighted)
+    weights = None
+    if weighted:
+        weights = np.random.default_rng(4).uniform(0.2, 3.0, size=y.size)
+        weights[:7] = 0.0
+    ours = marginal_module._LinearQuantile(quantile=tau).fit(x, y, sample_weight=weights)
+    primal = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs").fit(
+        x, y, sample_weight=weights
+    )
+    assert ours.solver_ == "dual"
+    assert ours.intercept_ == pytest.approx(primal.intercept_, abs=1e-8)
+    np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-8, rtol=0.0)
+    np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-8, rtol=0.0)
+    # Nonzero witness: the fit is not the median's or a constant's.
+    assert np.max(np.abs(ours.coef_)) > 0.5
+
+
+def test_degenerate_designs_give_the_primal_predictions_or_loss() -> None:
+    """A constant column and an exactly collinear pair take the primal route; ties in a
+    five-valued outcome leave the optimum non-unique, and the check loss agrees."""
+    x, y = _quantile_law(500, 5, seed=9)
+    x[:, 3] = 1.0
+    x[:, 4] = 2.0 * x[:, 0] - x[:, 1]
+    ours = marginal_module._LinearQuantile(quantile=0.7).fit(x, y)
+    primal = QuantileRegressor(quantile=0.7, alpha=0.0, solver="highs").fit(x, y)
+    assert ours.solver_ == "primal"
+    np.testing.assert_allclose(ours.predict(x), primal.predict(x), atol=1e-7, rtol=0.0)
+    tied = np.round(np.clip(y, -2.0, 2.0))
+    ours = marginal_module._LinearQuantile(quantile=0.6).fit(x[:, :3], tied)
+    assert ours.solver_ == "dual"
+    primal = QuantileRegressor(quantile=0.6, alpha=0.0, solver="highs").fit(x[:, :3], tied)
+    ones = np.ones(tied.size)
+    assert _check_loss(tied, ours.predict(x[:, :3]), 0.6, ones) == pytest.approx(
+        _check_loss(tied, primal.predict(x[:, :3]), 0.6, ones), rel=1e-9
+    )
+
+
+def test_the_default_quantile_programme_has_one_row_per_coefficient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Work guard: the default candidate's programme has ``p + 1`` rows, not one per row.
+
+    The primal programme scikit-learn builds has ``m`` equality rows and a basis of
+    ``m x m``; its time grew as ``m^1.9`` (X176-F2).
+    """
+    import scipy.optimize
+
+    shapes: list[tuple[int, int]] = []
+    original = scipy.optimize.linprog
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        shapes.append(np.shape(kwargs["A_eq"]))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(scipy.optimize, "linprog", recording)
+    x, y = _quantile_law(3000, 10, seed=2)
+    learner = marginal_module._default_quantile_candidates(0.6, seed=0)["linear quantile"]
+    learner.fit(x, y)
+    assert shapes == [(11, 3000)]
+
+
+def test_bounds_through_the_dual_fit_equal_bounds_through_the_primal_fit(
+    gaussian: Any,
+) -> None:
+    """End to end: the same bounds and standard errors from either solve of the programme."""
+    dual = marginal_sensitivity_bounds(
+        gaussian, (1.5, 2.0), quantile_learner=lambda tau: marginal_module._LinearQuantile(tau)
+    )
+    primal = marginal_sensitivity_bounds(
+        gaussian,
+        (1.5, 2.0),
+        quantile_learner=lambda tau: QuantileRegressor(quantile=tau, alpha=0.0, solver="highs"),
+    )
+    for ours, theirs in zip(dual.rows, primal.rows, strict=True):
+        for name in (
+            "lower",
+            "upper",
+            "lower_std_error",
+            "upper_std_error",
+            "lower_limit",
+            "upper_limit",
+        ):
+            assert getattr(ours, name) == pytest.approx(getattr(theirs, name), abs=1e-8)
+    assert dual.rows[-1].upper - dual.rows[-1].lower > 0.1
+
+
+@pytest.mark.parametrize("noise", [1e-9, 1e-8, 0.0])
+def test_a_nearly_collinear_design_falls_back_to_the_primal_solve(noise: float) -> None:
+    """A column equal to another plus ``noise``: the dual's equality rows, met to the
+    solver's tolerance, would move the coefficients (0.02 in predictions at 1e-9, with a
+    higher check loss), so the fit solves the primal programme and equals scikit-learn's."""
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((1600, 20))
+    y = x @ rng.standard_normal(20) + rng.standard_normal(1600)
+    near = np.column_stack((x, x[:, 0] + noise * np.random.default_rng(1).standard_normal(1600)))
+    ours = marginal_module._LinearQuantile(quantile=0.6).fit(near, y)
+    primal = QuantileRegressor(quantile=0.6, alpha=0.0, solver="highs").fit(near, y)
+    assert ours.solver_ == "primal"
+    np.testing.assert_allclose(ours.predict(near), primal.predict(near), atol=1e-8, rtol=0.0)
+    # Nonzero witness: the well-conditioned design takes the dual route.
+    assert marginal_module._LinearQuantile(quantile=0.6).fit(x, y).solver_ == "dual"
+
+
+def test_a_failed_dual_certificate_falls_back_to_the_primal_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutation control: a dual point that fails its certificate is not kept."""
+    monkeypatch.setattr(marginal_module, "_dual_certified", lambda *args: False)
+    x, y = _quantile_law(300, 4, seed=5)
+    ours = marginal_module._LinearQuantile(quantile=0.4).fit(x, y)
+    assert ours.solver_ == "primal"
+    primal = QuantileRegressor(quantile=0.4, alpha=0.0, solver="highs").fit(x, y)
+    np.testing.assert_allclose(ours.coef_, primal.coef_, atol=1e-12, rtol=0.0)
+
+
+def test_the_certificate_alone_rejects_a_nearly_collinear_dual_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the conditioning floor bypassed, the certificate still sends the fit to the
+    primal solve: the suboptimal dual point has a component in the design's column space.
+
+    Below the floor the Gram matrix is singular to working precision, so the projection is
+    read 400 to 500 times too small here; it is still far above the tolerance. Production
+    never computes it below the floor."""
+    monkeypatch.setattr(marginal_module, "_well_conditioned", lambda gram: True)
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((1600, 20))
+    y = x @ rng.standard_normal(20) + rng.standard_normal(1600)
+    near = np.column_stack((x, x[:, 0] + 1e-9 * np.random.default_rng(1).standard_normal(1600)))
+    for tau in (0.2, 0.6, 2.0 / 3.0):
+        assert marginal_module._LinearQuantile(quantile=tau).fit(near, y).solver_ == "primal"
+        assert marginal_module._LinearQuantile(quantile=tau).fit(x, y).solver_ == "dual"
+
+
+def test_tiny_weights_give_the_unit_weight_fit() -> None:
+    """The fit rescales the weights to a largest weight of one, so uniform weights of 1e-7
+    give the unweighted fit (unscaled, the dual broke its bounds by 30 to 63 percent)."""
+    x, y = _quantile_law(3000, 15, seed=3)
+    tiny = marginal_module._LinearQuantile(quantile=0.6).fit(
+        x, y, sample_weight=np.full(3000, 1e-7)
+    )
+    unit = marginal_module._LinearQuantile(quantile=0.6).fit(x, y)
+    assert tiny.solver_ == unit.solver_ == "dual"
+    np.testing.assert_allclose(tiny.predict(x), unit.predict(x), atol=1e-10, rtol=0.0)
+
+
+def test_the_certificate_reads_the_bounds_and_the_gap() -> None:
+    """Mutation controls: a dual point outside its bounds, and coefficients off the optimum,
+    each fail the certificate that the solver's own answer passes."""
+    from scipy.optimize import linprog
+
+    x, y = _quantile_law(800, 6, seed=4)
+    tau, weight = 0.7, np.ones(800)
+    design = np.column_stack((np.ones(800), x))
+    normalized, gram = marginal_module._normalized_gram(design)
+    solved = linprog(
+        -y,
+        A_eq=design.T,
+        b_eq=np.zeros(7),
+        bounds=np.column_stack((-(1.0 - tau) * weight, tau * weight)),
+        method="highs-ipm",
+    )
+    coefficients = -solved.eqlin.marginals
+
+    def certified(dual: np.ndarray, beta: np.ndarray) -> bool:
+        return marginal_module._dual_certified(normalized, gram, design, y, weight, tau, dual, beta)
+
+    assert certified(solved.x, coefficients)
+    assert not certified(1.5 * solved.x, coefficients)  # Z'(1.5 d) = 0, bounds broken
+    moved = coefficients.copy()
+    moved[1] += 1e-3
+    assert not certified(solved.x, moved)
+
+
+def test_a_zero_loss_fit_keeps_the_dual_route() -> None:
+    """A constant outcome and an outcome exactly linear in the design have zero check loss;
+    the gap is read against the outcome's spread there, so the exact dual fit is kept."""
+    x, _ = _quantile_law(500, 4, seed=8)
+    linear = 1.0 + x @ np.array([0.5, -1.0, 2.0, 0.0])
+    fit = marginal_module._LinearQuantile(quantile=0.3).fit(x, linear)
+    assert fit.solver_ == "dual"
+    np.testing.assert_allclose(fit.predict(x), linear, atol=1e-8, rtol=0.0)
+    constant = marginal_module._LinearQuantile(quantile=0.3).fit(x, np.full(500, 2.5))
+    assert constant.solver_ == "dual"
+    np.testing.assert_allclose(constant.predict(x), 2.5, atol=1e-8, rtol=0.0)
+
+
+def test_the_default_candidates_give_the_baseline_bounds(
+    gaussian: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End to end through the default candidate set: the baseline set (scikit-learn's primal
+    linear quantile and the same booster) gives the same bounds and standard errors."""
+    candidate = marginal_sensitivity_bounds(gaussian, (1.5, 2.0))
+    built = marginal_module._default_quantile_candidates
+
+    def baseline(tau: float, seed: int) -> dict[str, Any]:
+        candidates = built(tau, seed)
+        candidates["linear quantile"] = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs")
+        return candidates
+
+    monkeypatch.setattr(marginal_module, "_default_quantile_candidates", baseline)
+    reference = marginal_sensitivity_bounds(gaussian, (1.5, 2.0))
+    for ours, theirs in zip(candidate.rows, reference.rows, strict=True):
+        for name in ("lower", "upper", "lower_std_error", "upper_std_error"):
+            assert getattr(ours, name) == pytest.approx(getattr(theirs, name), abs=1e-8)
+
+
+def test_a_fit_with_no_positive_weight_says_so() -> None:
+    x, y = _quantile_law(50, 2, seed=1)
+    with pytest.raises(ValueError, match="positive weight"):
+        marginal_module._LinearQuantile(quantile=0.5).fit(x, y, sample_weight=np.zeros(50))

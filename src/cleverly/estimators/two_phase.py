@@ -114,6 +114,18 @@ CLUSTER_REFUSAL: Final = _gap(
     "Two-phase sampling of rows inside clusters is a different design: the sampling unit "
     "would be the cluster, with C constant within it and V a cluster-level record."
 )
+#: A case-control design beside ``cluster=``.
+CASE_CONTROL_CLUSTER_REFUSAL: Final = _gap(
+    "Case-control sampling inside clusters is a different design: the sampling unit would be "
+    "the cluster, and the design weights q0/n1 of the cases and (1 - q0)/n0 of the controls "
+    "would apply to whole clusters rather than to rows.",
+    alternative=(
+        "Drop cluster=. Fit the unmatched design on independent rows, or, when each case "
+        "was drawn with its own controls, declare those matched sets with "
+        "CaseControl(matched_set=, matched_on=, prevalence_given_match=), whose variance "
+        "already treats each set as a cluster."
+    ),
+)
 #: A replicate-weight design (``replicates=``) beside a sampling design.
 REPLICATES_REFUSAL: Final = _gap(
     "A replicate-weight design beside a two-phase or case-control design is not covered: the "
@@ -186,10 +198,27 @@ SAMPLE_WEIGHT_REFUSAL: Final = _invalid(
     "carry weight zero and case-control rows carry the design weights, so a learner that "
     "ignores sample_weight would fit the sample as drawn."
 )
+#: A classifier passed as ``phase_one_learner``.
+PHASE_ONE_CLASSIFIER_REFUSAL: Final = Refusal(
+    RefusalReason.INVALID_DECLARATION,
+    "phase_one_learner= is a classifier. It regresses each full-data influence curve, a "
+    "signed continuous target, on the phase-one columns among the phase-two rows, so it "
+    "needs a regressor.",
+    alternative=(
+        "Pass a regressor as phase_one_learner=, such as LinearRegression(), or leave it "
+        "None for the default. The classifier slot of a two-phase fit is sampling_learner=."
+    ),
+)
 #: A sampling probability at its upper bound on a row not declared certain.
 UPPER_BOUND_REFUSAL: Final = _invalid(
     "The fitted sampling probability reached 1 on rows not declared certain. Declare the "
     "certainty stratum (certain=), or check the sampling model."
+)
+#: A declared sampling probability of 1 on a row not declared certain.
+DECLARED_ONE_REFUSAL: Final = _invalid(
+    "The declared sampling probability is 1 on rows not declared certain. A unit sampled "
+    "with probability 1 is sampled with certainty: pass certain= a 0/1 column equal to the "
+    "rows whose sampling_probability= is 1, or correct the sampling_probability= column."
 )
 #: ``weights=`` beside a case-control design.
 CASE_CONTROL_WEIGHTS_REFUSAL: Final = _invalid(
@@ -250,6 +279,7 @@ BOUND_REFUSAL: Final = _gap(
 DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "classifier_route": CLASSIFIER_REFUSAL,
     "cluster": CLUSTER_REFUSAL,
+    "case_control_cluster": CASE_CONTROL_CLUSTER_REFUSAL,
     "replicates": REPLICATES_REFUSAL,
     "estimator": ESTIMATOR_REFUSAL,
     "regime": REGIME_REFUSAL,
@@ -262,6 +292,8 @@ DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "sample_law": SAMPLE_LAW_REFUSAL,
     "sample_weight": SAMPLE_WEIGHT_REFUSAL,
     "upper_bound": UPPER_BOUND_REFUSAL,
+    "declared_one": DECLARED_ONE_REFUSAL,
+    "phase_one_classifier": PHASE_ONE_CLASSIFIER_REFUSAL,
     "case_control_weights": CASE_CONTROL_WEIGHTS_REFUSAL,
     "binary_outcome": BINARY_OUTCOME_REFUSAL,
     "prevalence": PREVALENCE_REFUSAL,
@@ -664,7 +696,7 @@ def check_design_declaration(
     if case_control is not None and not isinstance(case_control, CaseControl):
         raise DataError(f"case_control= takes a CaseControl declaration; got {case_control!r}")
     if cluster is not None:
-        _raise(CLUSTER_REFUSAL)
+        _raise(CLUSTER_REFUSAL if phase_two is not None else CASE_CONTROL_CLUSTER_REFUSAL)
     if delta is not None or treatment_delta is not None:
         _raise(SECOND_COARSENING_REFUSAL)
     if mechanism_law == "sample":
@@ -843,7 +875,7 @@ def prepare_two_phase(
                 "with certainty is in phase two"
             )
     if declared is not None and np.any((declared == 1.0) & ~sure):
-        _raise(UPPER_BOUND_REFUSAL)
+        _raise(DECLARED_ONE_REFUSAL)
     if declared is not None and np.any(sure & (declared < 1.0)):
         _raise(CERTAIN_PROBABILITY_REFUSAL)
     phase_two_only = [name for name in dict.fromkeys(roles) if name not in phase_one]
@@ -1010,7 +1042,7 @@ def design_refusal(
         return REPLICATES_REFUSAL
     matched = data.case_control is not None and data.case_control.design == "matched"
     if data.cluster is not None and not matched:
-        return CLUSTER_REFUSAL
+        return CLUSTER_REFUSAL if data.two_phase is not None else CASE_CONTROL_CLUSTER_REFUSAL
     if (
         data.delta_name is not None
         or data.has_missing_outcome
@@ -1049,7 +1081,20 @@ def design_refusal(
     for learner in (estimator.outcome_learner, estimator.treatment_learner):
         if learner is not None and not supports_sample_weight(learner):
             return SAMPLE_WEIGHT_REFUSAL
+    if data.two_phase is not None and _is_classifier(estimator.phase_one_learner):
+        return PHASE_ONE_CLASSIFIER_REFUSAL
     return None
+
+
+def _is_classifier(learner: Any) -> bool:
+    """Whether an explicitly passed learner predicts classes."""
+    from ..learners._fitting import estimator_type
+
+    if learner is None or isinstance(learner, str):
+        return False
+    if getattr(learner, "task", None) == "classification":
+        return True
+    return estimator_type(learner) == "classifier"
 
 
 def refuse_design(estimator: Any, data: CausalData, estimands: Sequence[str] = ()) -> None:
@@ -1622,6 +1667,35 @@ def _first_pass(engine: TMLE, data: CausalData) -> TMLEResult:
     return first
 
 
+def _warn_declared_moved(
+    record: TwoPhaseRecord, declared: FloatArray, free: BoolArray, lower: float
+) -> int:
+    """Warn when the lower bound raises a declared sampling probability; return the row count.
+
+    The clip stays: the registered two-phase study's declared arm fits through it (X151-F13).
+    A declared value in ``(UPPER_BOUND, 1)`` is lowered to the fixed upper bound too, but that
+    moves its weight by less than ``1e-6`` relatively, and ``sampling_bounds`` sets only the
+    lower bound, so it is neither counted nor warned about. Rows in ``certain=`` are never
+    bounded.
+    """
+    from .._warnings import warn
+    from ..exceptions import PositivityWarning
+
+    moved = free & (declared < lower)
+    count = int(np.count_nonzero(moved))
+    if count:
+        warn(
+            f"{count} of {int(np.count_nonzero(free))} rows not declared certain have a "
+            f"declared sampling probability in {record.sampling_name!r} below the lower bound "
+            f"{lower:.4g} (smallest {float(declared[moved].min()):.4g}). The fit raises them to "
+            "the bound, which can move the estimate. Pass sampling_bounds= below the smallest "
+            "declared value to keep the declaration.",
+            PositivityWarning,
+            stacklevel=4,
+        )
+    return count
+
+
 def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     """Fit the augmented two-phase TMLE on a cohort ``CausalData``.
 
@@ -1678,6 +1752,9 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
                 _raise(UPPER_BOUND_REFUSAL)
         else:
             initial = np.asarray(record.sampling_probability, dtype=float).copy()
+        declared_moved = 0
+        if record.sampling_probability is not None:
+            declared_moved = _warn_declared_moved(record, initial, free, lower)
         initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
         user = record.user_weights
 
@@ -1728,6 +1805,7 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
         if free.any()
         else (1.0, 1.0),
         "bound_share": tilt["bound_share"],
+        "declared_moved": declared_moved,
         "basis": basis,
         "basis_rank": len(basis),
         "basis_residual": residual,

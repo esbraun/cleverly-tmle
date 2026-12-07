@@ -34,9 +34,6 @@ from ._balance_bands import (
     _FEWEST_DRAWS_PER_ROW,
     _INVERSE_HALF_ALPHA,
     _MIN_DEFAULT_DRAWS,
-    _WORK_CAP,
-    _WORK_PER_DRAW,
-    _WORK_RATE,
     BALANCE_ALPHA,
     BALANCE_TAG,
     BalanceLayout,
@@ -47,6 +44,7 @@ from ._balance_bands import (
     band_rank,
     batch_size,
     critical_value,
+    gemm_columns,
     is_finding,
     layout,
     normal_p,
@@ -64,6 +62,17 @@ __all__ = ["TimeBands", "exposure_stream", "minimum_expected", "time_bands"]
 #: The default draws per row of the family, as Part A: about 20 draws in each tail at the
 #: threshold.
 _DRAWS_PER_ROW: Final = 800
+
+#: The work count above which the default draws are reduced, in multiply-adds. The longitudinal
+#: bands keep this count; the point bands price a draw by :func:`._balance_bands.draw_price`.
+#: A count, not a time, so a recorded seed replays the same table on any machine.
+_WORK_CAP: Final = 6 * 10**10
+
+#: Multiply-adds per draw, per row of a layer and per unit: six weighted sums.
+_WORK_PER_DRAW: Final = 6
+
+#: Multiply-adds per second on one thread, for the time a forced call is said to take.
+_WORK_RATE: Final = 2 * 10**9
 
 #: Why a feedback row has no band.
 FEEDBACK_NO_BAND: Final = (
@@ -522,7 +531,14 @@ def stratum_null_draws(stratum: _Stratum, draws: int, rng: np.random.Generator) 
     """
     cumulative = np.cumsum(stratum.law, axis=1)
     outputs = [np.empty((draws, layer.lay.rows)) for layer in stratum.layers]
-    size = batch_size(stratum.law.shape[0])
+    # One batch serves every layer, and the layers run one at a time, so the batch is sized by
+    # the largest layer's chunk, with each layer's copy of its labels held beside the stratum's.
+    size = batch_size(
+        stratum.law.shape[0],
+        stratum.law.shape[1],
+        [(layer.lay.n, gemm_columns(layer.lay)) for layer in stratum.layers],
+        extra=max(layer.lay.n for layer in stratum.layers),
+    )
     for start in range(0, draws, size):
         stop = min(draws, start + size)
         labels = _drawn_treatments(cumulative, stop - start, rng)

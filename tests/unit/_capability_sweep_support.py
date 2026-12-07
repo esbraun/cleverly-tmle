@@ -4387,6 +4387,8 @@ def _fillers(result: Any) -> dict[str, Callable[[], Any]]:
         "tests": lambda: ("random_common_cause",),
         # The elements describe one draw, so a fit with several draws names the first.
         "repeat": lambda: 0,
+        # A level has no null of its own, so the tipping search is given a threshold.
+        "null_hypothesis": lambda: 0.5,
     }
 
 

@@ -238,7 +238,10 @@ class RieszTMLE(TMLE):
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
         A direct fit names its dictionary's kind, read on the whole sample before any
-        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4).
+        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
+        declared sieve and a changed theorem tuning key apart from the studied defaults
+        (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
 
         Parameters
         ----------
@@ -257,8 +260,9 @@ class RieszTMLE(TMLE):
             return options
         names, observed, declared = history_columns(data, policy=bool(self.policies))
         continuous = history_kinds(observed, np.ones(data.n, dtype=bool), continuous=declared)
-        options["dictionary"] = dictionary_kind(strategy.dictionary, names, continuous)
-        options["tuning"] = strategy.tuning
+        kind = dictionary_kind(strategy.dictionary, names, continuous)
+        options["dictionary"] = strategy.support_dictionary(kind)
+        options["tuning"] = strategy.support_tuning
         if self.policies:
             options["policy_form"] = riesz_policy_form(self.policies, data.treatment_support)[0]
         return options
@@ -420,12 +424,16 @@ class RieszTMLE(TMLE):
         Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
         grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
         the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve.
+        count as one solve. An oversized default dictionary refuses here (R-D4), as the fit
+        does.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
         if strategy is None:
             return []
+        # R-D4 refuses the plan as it refuses the fit, before any learner.
+        names, observed, declared = history_columns(data, policy=bool(self.policies))
+        plan_dictionaries(names, observed, declared, folds, strategy)
         grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
         searched = len(grid) if strategy.penalty == "cv" else 1
         inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0

@@ -33,6 +33,13 @@ union, ensemble, search or Super Learner library. So is a non-empty CatBoost `ca
 name or by index, since the matrix holds no categorical column
 (`tests/unit/test_learner_input_refusals.py`).
 
+A learner may write to the matrix it receives, for example to centre it in place. Inside a
+longitudinal fit the history design is built once and shared, read-only, by every node that reads
+it, so `fit_learner`, `predict_mean` and `predict_probabilities` hand a learner its own copy of a
+read-only matrix for the call, in the same memory order (`owned` in
+`src/cleverly/learners/_fitting.py`; `test_a_learner_may_write_to_the_shared_history` in
+`tests/unit/test_survival_memory.py`).
+
 A fit that splits by cluster, and the classifier ratio route, which stacks each unit's observed
 and policy rows, pass unit or cluster codes to every learner whose `fit` names `groups`. A learner
 that resamples internally without them splits a cluster across its inner folds. That learner has a
@@ -71,6 +78,13 @@ its task, that learner reads only a 0/1 target as classification. On a treatment
 arms, it would fit a regression ensemble with no class probabilities
 (`tests/unit/test_untasked_super_learner_roles.py`). A regression role leaves `task=None` to the
 target. Several slots never reach that default.
+
+A regression role refuses a learner that only classifies: a classifier, a `SuperLearner` declared
+`task="classification"`, or one with no task whose every candidate is a classifier. The outcome
+regression of an outcome whose family is not binomial reads `predict`, and a classifier's
+`predict` returns a class label, one per distinct outcome value. The point `TMLE`,
+`DoseResponseTMLE` and `MediationTMLE` fits refuse such an `outcome_learner=` before any learner
+([wrong by construction](scope-and-refusals.md#wrong-by-construction)).
 
 On the classifier density-ratio route of a continuous, vector or mixed dose, a `SuperLearner`
 whose `library` is `None` fits the default library plus two candidates,
