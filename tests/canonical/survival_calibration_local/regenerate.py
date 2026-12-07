@@ -53,6 +53,16 @@ Red-cell readings (declared before any run, plan-B section 5).
 * No threshold, count, law, interaction size, learner, fold count or seed moves after a verdict
   is seen. No rerun buys a pass. A fit that raises is never redrawn; a recordable fit failure
   counts against the failure bound of 0.01.
+
+Rerun (declared 2026-12-07). The declared run at ``4e179ed7`` (recorded at ``5ecd9043`` on
+``claude/x131b-declared``) fitted every nuisance hazard on all follow-up, past the last target
+time. Fix-21 fits them on the window up to it, a library defect fix, so that run reads fits the
+library no longer makes and stands as a pilot only, not because of any verdict (every gate there
+passed). This run is declared in full on the windowed fits, with the local test reading the
+censoring run up to the last time (``last``) as the global test does. P0 reran on the windowed
+fits under the same rule and seeds and selected the same interaction sizes. The cells, counts,
+gates, seeds and streams do not move. The switch laws NPH and CW (D5 to D7, readings) are Part A's
+laws, whose knots moved inside the window in Part A's second rerun. What this run reads stands.
 """
 
 import sys
