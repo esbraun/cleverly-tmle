@@ -61,7 +61,8 @@ registered verdict predates. The old switch knots lay at or past the switch laws
 outside that window, so the design moves once, before any run at the fixed commit, as the
 driver's docstring declares: knots that halve the base law's occurrences before ``t80``, switch
 sizes from a noncentrality search on windowed limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2),
-confirmed on 400 windowed fits each by P0's ``switch`` part. O1 to O3 must reproduce the
+confirmed on 400 windowed fits each by P0's ``switch`` part, where NPH and NPHc stepped to 0.8
+and 1.2 under its rule. O1 to O3 must reproduce the
 registered run's per-key records; the fitted cells and the primary are expected to move. The run
 is declared in full and what it reads stands.
 """

@@ -115,8 +115,8 @@ commit: each knot now halves its proportional base law's occurrences before ``t8
 (:mod:`tests.studies._survival_calibration_laws`), the noncentrality search reruns on windowed
 limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2), and P0's ``switch`` part confirms each size on
 400 windowed fits under the pilot's switch rule (a law below 0.85 steps up by 0.1), all before
-the declared run. The switch laws' target times and shares follow from the new laws. Cells,
-counts, gates, seeds and streams do not move. The oracle cells O1 to O3 read no fit and their
+the declared run: NPH read 0.77 and NPHc 0.81 there, so they stepped to 0.8 and 1.2. The switch
+laws' target times and shares follow from the new laws. Cells, counts, gates, seeds and streams do not move. The oracle cells O1 to O3 read no fit and their
 laws did not change, so their per-key records must reproduce the registered run's exactly (a
 difference is a defect suspect, diagnosed before anything registers); F1 to F3, D1 to D6, M1 and
 the primary read windowed fits and are expected to move. The run is declared in full at the
@@ -174,10 +174,10 @@ TARGET_TIME: Final[Mapping[str, float]] = {
     "Cc": 1.011657,
     "Ch": 0.761002,
     "C10": 0.475484,
-    "NPH": 1.168653,
+    "NPH": 1.146181,
     "INT": 1.294495,
     "CW": 1.081536,
-    "NPHc": 0.902839,
+    "NPHc": 0.886313,
     "INTc": 1.016770,
     "CWc": 0.875467,
 }
@@ -191,10 +191,10 @@ EVENT_SHARE: Final[Mapping[str, float]] = {
     "Cc": 0.5323,
     "Ch": 0.2043,
     "C10": 0.1019,
-    "NPH": 0.4833,
+    "NPH": 0.4933,
     "INT": 0.4512,
     "CW": 0.3559,
-    "NPHc": 0.5798,
+    "NPHc": 0.5869,
     "INTc": 0.5431,
     "CWc": 0.4349,
 }
@@ -203,10 +203,10 @@ CENSORED_SHARE: Final[Mapping[str, float]] = {
     "Cc": 0.2677,
     "Ch": 0.5957,
     "C10": 0.6981,
-    "NPH": 0.3167,
+    "NPH": 0.3067,
     "INT": 0.3488,
     "CW": 0.4441,
-    "NPHc": 0.2202,
+    "NPHc": 0.2131,
     "INTc": 0.2569,
     "CWc": 0.3651,
 }
