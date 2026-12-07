@@ -396,7 +396,10 @@ change, divided by the fitted pair's `std_err` when the frame carries one. A fra
 
 The returned frame records both ends of every evaluated pair. Scalar treatment-mechanism values
 remain symmetric shorthand for `[bound, 1 - bound]`; observation- and intermediate-mechanism
-values use `[bound, 1]`. It also records each parameter's own fitted pair and estimate, plus the
+values use `[bound, 1]`. A treatment-mechanism entry may also be an explicit `(lower, upper)`
+pair with `0 < lower < upper < 1`, such as an asymmetric fitted pair, and is kept exactly; an
+observation-axis entry is a number only. A repeated entry is evaluated once, and an empty grid is
+refused with `ValueError`, because it names no row. It also records each parameter's own fitted pair and estimate, plus the
 signed difference from that estimate. The default grid includes every exact fitted pair, without
 rounding, so every parameter has one fitted marker. An explicit grid is not expanded: when it omits
 the fitted configuration, the fitted columns retain that configuration and every marker is false.

@@ -1582,10 +1582,13 @@ def truncation_curve(
     ----------
     result : TMLEResult
         A fitted result.
-    bounds : sequence of float or None
+    bounds : sequence of float or (lower, upper) pairs, or None
         Lower truncation values to try.  ``None`` uses a grid from 0.001 to 0.2 and adds
         every exact bound pair the requested parameters used.  An explicit sequence is
-        evaluated exactly as requested and is never expanded with fitted points.  On a
+        evaluated exactly as requested and is never expanded with fitted points; a repeated
+        entry is evaluated once, and an empty one is refused.  On ``g(W)`` an entry may also
+        be a ``(lower, upper)`` pair with ``0 < lower < upper < 1``, such as an asymmetric
+        fitted pair.  On a
         declared known treatment mechanism, a ``g(W)`` pair that moves a declared value is
         one the fit refuses: an explicit one is refused, and the default grid omits it.
     estimands : sequence of str or None
@@ -1694,11 +1697,7 @@ def truncation_curve(
         )
         grid = sorted({*admitted, *pairs.values()})
     else:
-        lowers = sorted(float(value) for value in bounds)
-        for lower in lowers:
-            if not 0.0 < lower < 0.5:
-                raise ValueError(f"truncation bounds must lie in (0, 0.5); got {lower}")
-        grid = [pair_for(lower) for lower in lowers]
+        grid = _explicit_grid(bounds, pair_for, mechanism=mechanism)
         for pair in grid if known else ():
             count = _moved_known_count(result, pair)
             if count and declared is not None:
@@ -1800,6 +1799,49 @@ def truncation_curve(
     keys = list(dict.fromkeys(key for row in rows for key in row))
     payload = {key: [row.get(key) for row in rows] for key in keys}
     return result.data.frame_like(payload)
+
+
+def _explicit_grid(
+    bounds: Any, pair_for: Callable[[float], tuple[float, float]], *, mechanism: bool
+) -> list[tuple[float, float]]:
+    """An explicit point grid as sorted, distinct bound pairs, or a ``ValueError`` naming the entry.
+
+    A number ``b`` is the documented shorthand (``(b, 1 - b)`` on ``g(W)``, ``(b, 1)`` on the
+    observation axis) and must lie in (0, 0.5), the range the estimator's own bounds accept. On
+    ``g(W)`` an entry may also be a ``(lower, upper)`` pair with ``0 < lower < upper < 1``, the
+    form an asymmetric fitted pair takes. A repeated pair is evaluated once, as the default grid
+    and the longitudinal curve do, and an empty grid is refused because it names no row.
+    """
+    pairs: set[tuple[float, float]] = set()
+    for entry in bounds:
+        if isinstance(entry, (str, bytes)):
+            raise ValueError(
+                f"a truncation bound must be a number or a (lower, upper) pair; got {entry!r}"
+            )
+        if np.ndim(entry) == 0:
+            lower = float(entry)
+            if not 0.0 < lower < 0.5:
+                raise ValueError(f"truncation bounds must lie in (0, 0.5); got {lower}")
+            pairs.add(pair_for(lower))
+            continue
+        if mechanism:
+            raise ValueError(
+                "the observation-axis curve takes a number b for the pair (b, 1), not a "
+                f"pair; got {entry!r}"
+            )
+        values = tuple(float(value) for value in np.ravel(entry))
+        if len(values) != 2 or not 0.0 < values[0] < values[1] < 1.0:
+            raise ValueError(
+                "a truncation bound pair must be (lower, upper) with 0 < lower < upper < 1; "
+                f"got {entry!r}"
+            )
+        pairs.add((values[0], values[1]))
+    if not pairs:
+        raise ValueError(
+            "bounds is empty, so the curve has no row to evaluate; pass at least one bound, "
+            "or bounds=None for the default grid"
+        )
+    return sorted(pairs)
 
 
 def _moved_known_count(result: TMLEResult, pair: tuple[float, float]) -> int:

@@ -4509,9 +4509,11 @@ class DiagnosticsFacade(_CapabilityFacade):
         bounds : sequence of float or cumulative bound pairs, or None
             For a point-treatment result, lower bounds to evaluate; treatment-mechanism
             scalars use symmetric ``(bound, 1 - bound)`` bounds, while observation- and
-            intermediate-mechanism scalars use ``(bound, 1)``. Point-treatment defaults,
-            including each requested parameter's exact fitted pair, are used when omitted.
-            A longitudinal result requires an explicit, non-empty sequence. Each
+            intermediate-mechanism scalars use ``(bound, 1)``. A treatment-mechanism
+            entry may also be a ``(lower, upper)`` pair, kept exactly. Point-treatment
+            defaults, including each requested parameter's exact fitted pair, are used when
+            omitted; an explicit point grid is evaluated once per distinct pair and must not
+            be empty. A longitudinal result requires an explicit, non-empty sequence. Each
             longitudinal scalar ``b`` is cumulative ``(b, 1)`` shorthand and each
             ``(lower, upper)`` pair is preserved exactly.
         estimands : sequence of str or None
