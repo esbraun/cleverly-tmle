@@ -603,10 +603,10 @@ class TestTheLovePlot:
         _close(genuine)
         import cleverly.sensitivity._balance_bands as module
 
-        # The weighted difference is computed from the weights of ``_weights``; flip them.
-        original = module._weights
+        # The weighted difference is computed from the weights of ``_arm_weight``; flip them.
+        original = module._arm_weight
         flipped = lambda *args: 1.0 / original(*args)  # noqa: E731
-        monkeypatch.setattr(module, "_weights", flipped)
+        monkeypatch.setattr(module, "_arm_weight", flipped)
         mutated = plotting.balance(point)
         after = next(
             c for c in mutated.axes[1].collections if c.get_gid() == "cleverly-balance-after"

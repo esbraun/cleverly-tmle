@@ -393,6 +393,16 @@ class EffectModification:
                 f"the basis reads {unread}, which are not declared modifiers "
                 f"{self.modifiers.columns}"
             )
+        terms = tuple(basis.terms)
+        repeated = sorted({term for term in terms if terms.count(term) > 1})
+        if repeated:
+            # Each coefficient is keyed by its term's name, so two terms with one name would
+            # collapse into one estimate (a modifier named like a generated product, "a:b").
+            raise DataError(
+                f"the basis names more than one term {repeated}; each coefficient is reported "
+                "under its term's name, so rename the modifier column whose name matches a "
+                "generated term, or remove the repeated component"
+            )
         object.__setattr__(self, "basis", basis)
 
     @property
@@ -449,15 +459,11 @@ class ModifierReader:
         The fit's categorical encodings (:class:`~cleverly.data.CategoricalEncoding`).
     columns : tuple of str
         The modifier columns to read.
-    twins : tuple of tuple of str
-        ``(modifier, retained twin)`` for each modifier the data dropped as an exact copy
-        of a retained column: the twin's values are the modifier's (X147-F13).
     """
 
     names: tuple[str, ...]
     encodings: tuple[Any, ...]
     columns: tuple[str, ...]
-    twins: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def of(cls, data: CausalData, columns: tuple[str, ...]) -> ModifierReader:
@@ -478,26 +484,40 @@ class ModifierReader:
         Raises
         ------
         DataError
-            If a modifier is not an adjustment column of ``data``.
+            If a modifier is not an adjustment column of ``data``, or was dropped from it as
+            constant or as an exact duplicate.
         """
         names = tuple(data.covariate_names)
         encodings = tuple(data.encodings)
         encoded = {encoding.column for encoding in encodings}
-        twin_of = dict(getattr(data, "duplicate_covariates", ()))
-        twins = tuple(
-            (column, twin_of[column])
-            for column in columns
-            if column not in names and twin_of.get(column) in names
-        )
-        read = {column for column, _ in twins}
+        # The caller's names: a categorical modifier whose indicators were all dropped reads
+        # as the column it encodes, and a twin that is an indicator reads as its column.
+        sources = data.covariate_sources
+        dropped = set(data.dropped_sources)
+        twins = {
+            sources.get(name, name): sources.get(twin, twin)
+            for name, twin in data.duplicate_covariates
+        }
         for column in columns:
-            if column not in names and column not in encoded and column not in read:
+            if column not in names and column not in encoded and column in dropped:
+                if column in twins:
+                    raise DataError(
+                        f"the modifier {column!r} was dropped from the adjustment set as an "
+                        f"exact duplicate of {twins[column]!r}; declare {twins[column]!r} as "
+                        "the modifier instead"
+                    )
+                raise DataError(
+                    f"the modifier {column!r} was dropped from the adjustment set because it "
+                    "is constant in these rows, so the effect cannot vary with it; remove it "
+                    "from the modifiers"
+                )
+            if column not in names and column not in encoded:
                 raise DataError(
                     f"the modifier {column!r} is not an adjustment column of this fit; the "
                     "conditional effect given V is identified from the outcome regression "
                     "given W only when V is part of W"
                 )
-        return cls(names, encodings, tuple(columns), twins)
+        return cls(names, encodings, tuple(columns))
 
     def __call__(self, matrix: np.ndarray) -> dict[str, np.ndarray]:
         """The modifier values of every row of ``matrix``, keyed by name.
@@ -514,12 +534,10 @@ class ModifierReader:
         """
         covariates = np.asarray(matrix)
         encodings = {encoding.column: encoding for encoding in self.encodings}
-        twins = dict(self.twins)
         out: dict[str, np.ndarray] = {}
         for column in self.columns:
-            if column in self.names or column in twins:
-                source = twins.get(column, column)
-                out[column] = np.asarray(covariates[:, self.names.index(source)])
+            if column in self.names:
+                out[column] = np.asarray(covariates[:, self.names.index(column)])
                 continue
             encoding = encodings[column]
             values = np.empty(covariates.shape[0], dtype=object)

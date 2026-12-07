@@ -59,13 +59,20 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "NUISANCE_FLOOR_ALTERNATIVE",
+    "NUISANCE_FLOOR_OPENING",
     "POLICY_BREAKPOINT_REASON",
+    "POLICY_MAP_ALTERNATIVE",
+    "POLICY_MAP_OPENING",
     "POLICY_UNBOUNDED_REASON",
     "POLICY_UNCHECKED_REASON",
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
     "RIESZ_OPTION_VALUES",
+    "SCORE_ALTERNATIVE",
+    "SCORE_OPENING",
     "SOFT_QUALIFIERS",
+    "STUDIED_NUISANCE_BOUND",
     "TRUNCATION_ALTERNATIVE",
     "TRUNCATION_LONGITUDINAL_ALTERNATIVE",
     "TRUNCATION_OPENING",
@@ -98,26 +105,38 @@ __all__ = [
     "density_learner_kind",
     "donsker",
     "in_sample_learned_rule_learners",
+    "is_nuisance_floor_condition",
+    "is_policy_map_condition",
+    "is_score_condition",
     "is_truncation_condition",
     "learner_family",
     "longitudinal_bound_reason",
     "longitudinal_key",
+    "longitudinal_policy_maps",
     "longitudinal_truncation",
     "nuisance_class",
     "nuisance_family",
+    "nuisance_floor_reason",
     "point_key",
+    "point_nuisance_floor",
+    "point_policy_maps",
     "point_truncation",
+    "policy_map_kind",
+    "policy_map_reason",
     "record_fit",
     "record_refusal_site",
     "recording_directory",
     "regimen_kinds",
     "registered_rows",
     "replay_support",
+    "resolved_policy_maps",
     "riesz_options",
     "riesz_policy_form",
+    "score_reason",
     "structural_key",
     "support_for",
     "truncation_reason",
+    "with_score_condition",
     "without_truncation",
 ]
 
@@ -435,7 +454,8 @@ class SupportKey:
         ``stopping``, ``step_bound`` and ``iterate`` of a point key, and
         ``later_covariates``: whether a hazard fit (``survival_model="hazard"``) has a
         covariate block at a node after the first, and, last and on a joint fit only,
-        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction. No key
+        ``("joint_learner", "deep_ltmle")`` for the Deep LTMLE joint construction, followed under
+        ``joint_initial="stack"`` by ``("joint_initial", "stack")``. No key
         holds the band's ``multiplier_kind`` or ``band_scale``: pointwise inference never
         reads them, so they are checked against the row's ``band_options`` by
         :func:`band_support` alone.
@@ -1321,7 +1341,8 @@ def _longitudinal_nuisance_learners(
     the treatment learner. A mechanism whose every factor the data declare known is not fitted.
     A Deep LTMLE joint learner fits every node's sequential mean, so it is reported as the
     outcome and the pseudo-outcome learner, and its heads supply each mechanism whose learner
-    is unset, so it is reported there too.
+    is unset, so it is reported there too. Under ``joint_initial="stack"`` the outcome and
+    pseudo-outcome learners of the stacked recursion are reported as well.
     """
     known = set(known_factors)
     joint = getattr(estimator, "joint_learner", None)
@@ -1351,6 +1372,10 @@ def _longitudinal_nuisance_learners(
         competing = getattr(estimator, "competing_learner", None)
         if competing is not None:
             used.append(competing)
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        # The stacked initial also fits the recursion's own sequential means on each fold.
+        stacked = estimator.outcome_learner
+        used += [stacked, stacked if estimator.pseudo_learner is None else estimator.pseudo_learner]
     return used
 
 
@@ -2153,6 +2178,15 @@ def longitudinal_key(
                 if getattr(estimator, "joint_learner", None) is not None
                 else ()
             ),
+            # The stacked initial (X94 plan D): the network's sequential means combined with a
+            # recursion's on held-out risk. The value names the construction; the network's
+            # settings (``td_lambda``, ``n_networks``) and the recursion's library stay out.
+            *(
+                (("joint_initial", "stack"),)
+                if getattr(estimator, "joint_learner", None) is not None
+                and getattr(estimator, "joint_initial", "network") == "stack"
+                else ()
+            ),
             # A Riesz regimen fit keyed on the ``riesz_tmle`` engine names its representer,
             # submodel, dictionary and tuning, as a point fit does, and its fluctuation link,
             # so a row of one configuration never covers another (R1 plan 6.4). The analytic
@@ -2189,6 +2223,13 @@ def longitudinal_key(
             else estimator.censoring_learner
         ),
     }
+    if joint is not None and getattr(estimator, "joint_initial", "network") == "stack":
+        learners["stacked_outcome"] = _learner_type(estimator.outcome_learner)
+        learners["stacked_pseudo"] = _learner_type(
+            estimator.outcome_learner
+            if estimator.pseudo_learner is None
+            else estimator.pseudo_learner
+        )
     if getattr(data, "eliminated", ()):
         # The censoring learner fits the prevented cause unless a competing learner is set.
         competing = estimator.competing_learner
@@ -2450,13 +2491,15 @@ class SupportRow:
 
 #: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
 #: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
-#: (``"none"`` off the direct route) and ``tuning`` its penalty tuning (direct keys only).
+#: (``"none"`` off the direct route; ``"declared_sieve"`` for a user sieve of the default's
+#: kind) and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
+#: with ``penalty``, ``c2`` or ``inner_folds`` set away from the studied defaults).
 #: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
 RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
     "representer": ("analytic", "direct", "provided", "custom"),
     "submodel": ("covariate", "weighted"),
-    "dictionary": ("sieve", "sieve_unbounded", "saturated", "fixed", "none"),
-    "tuning": ("theorem", "appendix"),
+    "dictionary": ("sieve", "declared_sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "tuning": ("theorem", "appendix", "user"),
     "policy_form": ("single_covering_piece", "other"),
 }
 
@@ -2563,7 +2606,7 @@ def riesz_options(
         The fluctuation submodel.
     dictionary : str, default "none"
         The dictionary kind of a direct representer, and ``"none"`` for every other one.
-    tuning : {"theorem", "appendix"} or None, default None
+    tuning : {"theorem", "appendix", "user"} or None, default None
         The penalty tuning of a direct representer, and ``None`` for every other one.
     policy_form : {"single_covering_piece", "other"} or None, default None
         The :func:`riesz_policy_form` of a point MTP fit with a direct representer, and
@@ -2715,7 +2758,8 @@ _KIND_NAMES: Final[Mapping[str, str]] = {
 
 
 def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
-    """``axis`` with the qualifiers or options on which ``key`` and ``row_key`` differ.
+    """``axis`` with the qualifiers, missing-data structures or options on which ``key`` and
+    ``row_key`` differ.
 
     A reader then learns which declaration keeps the nearest row from covering the fit. An
     option reads ``name=value`` with the fit's value when that value is a bool, an integer,
@@ -2728,6 +2772,11 @@ def _named_axis(axis: str, key: SupportKey, row_key: SupportKey) -> str:
     """
     if axis == "qualifiers":
         return f"qualifiers ({' and '.join(sorted(key.qualifiers ^ row_key.qualifiers))})"
+    if axis == "missing":
+        # The axis also holds a declared intermediate, which is not missing data: name each
+        # structure the two keys do not share, so a reader learns which one keeps the row out.
+        named = sorted((set(key.missing) ^ set(row_key.missing)) - {"complete"})
+        return f"missing ({' and '.join(named)})" if named else axis
     if axis != "options":
         return axis
     mine, theirs = dict(key.options), dict(row_key.options)
@@ -3056,6 +3105,108 @@ def _with_truncation(classification: Classification, reason: str | None) -> Clas
     return replace(classification, conditions=kept)
 
 
+#: The opening of the text of the score condition, which identifies it (X150-F6).
+SCORE_OPENING: Final[str] = "Targeting did not solve the score equation for "
+
+#: The advice the score condition gives.
+SCORE_ALTERNATIVE: Final[str] = (
+    "Raise max_iter (and max_outer on DRTMLE), and read result.diagnostics.score_equations() "
+    "and the positivity diagnostics."
+)
+
+#: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
+#: a diagnostic that cannot fail.
+_NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
+
+
+def score_reason(check: Any) -> str | None:
+    """The sentence of a score check that failed, if it failed.
+
+    A fit whose targeting left a score equation unsolved is not fully targeted: its estimate
+    and interval rest on an equation that does not hold (X150-F6). The rows of
+    ``score_check()`` that judge an equation decide it; an ``identity`` row is a software
+    defect and is left to the check itself.
+
+    Parameters
+    ----------
+    check : ScoreCheck
+        The fit's score check at the default tolerance.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every equation is solved.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from cleverly._support import score_reason
+    >>> row = SimpleNamespace(name="ate", kind="fluctuation", passed=False, score=4.0,
+    ...                       threshold=1.0)
+    >>> score_reason(SimpleNamespace(rows=(row,))).startswith("Targeting did not solve")
+    True
+    >>> score_reason(SimpleNamespace(rows=())) is None
+    True
+    """
+    failed = [row for row in check.rows if not row.passed and row.kind not in _NOT_AN_EQUATION]
+    if not failed:
+        return None
+    ratios = [
+        float(row.score) / float(row.threshold) if float(row.threshold) > 0 else float("inf")
+        for row in failed
+    ]
+    names = [str(row.name) for row in failed]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    largest = max(ratios)
+    size = "far" if not math.isfinite(largest) else f"{largest:.3g} times"
+    return (
+        f"{SCORE_OPENING}{shown}: the largest score is {size} its threshold. The estimate is "
+        f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
+    )
+
+
+def is_score_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the score condition of :func:`score_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the score condition.
+    """
+    return condition.condition.startswith(SCORE_OPENING)
+
+
+def with_score_condition(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its score condition replaced by one for ``reason``.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    reason : str or None
+        The sentences of :func:`score_reason`, or ``None`` to remove the condition.
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_score_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=SCORE_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
 def without_truncation(classification: Classification | None) -> Classification | None:
     """``classification`` without its truncation condition.
 
@@ -3152,6 +3303,144 @@ def point_truncation(
     )
     reason = truncation_reason(pairs, n, studied=STUDIED_G_BOUNDS.get(classification.row.id))
     return _with_truncation(classification, reason)
+
+
+#: The opening of the text of the floor condition, which identifies it (X182-F7).
+NUISANCE_FLOOR_OPENING: Final[str] = "The estimated "
+
+#: The floor every registered study ran on the missingness and intermediate mechanisms.
+STUDIED_NUISANCE_BOUND: Final[float] = 0.01
+
+#: The advice the floor condition gives.
+NUISANCE_FLOOR_ALTERNATIVE: Final[str] = (
+    f"Keep nuisance_bound at {STUDIED_NUISANCE_BOUND} or below, and report the share bounded "
+    "with diagnostics.support()."
+)
+
+_FLOOR_TAIL: Final[str] = "is bounded below at nuisance_bound="
+
+
+def nuisance_floor_reason(floor: float, mechanisms: Sequence[str]) -> str | None:
+    """The sentence of a missingness or intermediate floor above the studied one, if any.
+
+    ``nuisance_bound`` floors the estimated probabilities the clever covariate divides by on a
+    fit with missing outcomes, missing treatments or an intermediate. A floor above the smallest
+    true probability leaves ``E[(pi - pi_b) / pi_b (Q_hat - Q)]``, first order and outside the
+    influence curve, as a narrow ``g_bounds`` does (X182-F7). Every registered study ran
+    :data:`STUDIED_NUISANCE_BOUND`.
+
+    Parameters
+    ----------
+    floor : float
+        The effective ``nuisance_bound``.
+    mechanisms : sequence of str
+        The floored mechanisms the fit divides by. Empty means the floor moves nothing.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when the floor is covered or reaches nothing.
+
+    Examples
+    --------
+    >>> from cleverly._support import nuisance_floor_reason
+    >>> nuisance_floor_reason(0.01, ["outcome missingness mechanism"]) is None
+    True
+    >>> nuisance_floor_reason(0.3, ["outcome missingness mechanism"]).startswith("The estimated")
+    True
+    """
+    if not mechanisms or floor <= STUDIED_NUISANCE_BOUND * (1.0 + _BOUND_TOLERANCE):
+        return None
+    named = " and ".join(mechanisms)
+    verb = "are" if len(mechanisms) > 1 else "is"
+    tail = _FLOOR_TAIL if verb == "is" else _FLOOR_TAIL.replace("is ", "are ", 1)
+    return (
+        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{floor:.4g}, above the floor "
+        f"{STUDIED_NUISANCE_BOUND} every study ran. A floor inside the range of the true "
+        "probability leaves a first-order remainder the interval does not include, and the "
+        f"estimate is no longer doubly robust. {NUISANCE_FLOOR_ALTERNATIVE}"
+    )
+
+
+def is_nuisance_floor_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the floor condition of :func:`nuisance_floor_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the floor condition.
+    """
+    text = condition.condition
+    return text.startswith(NUISANCE_FLOOR_OPENING) and " bounded below at nuisance_bound=" in text
+
+
+def _with_nuisance_floor(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its floor condition replaced by one for ``reason``."""
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_nuisance_floor_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=NUISANCE_FLOOR_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def point_nuisance_floor(
+    classification: Classification,
+    estimator: Any,
+    data: Any,
+    *,
+    nuisance_bound: float | None = None,
+) -> Classification:
+    """``classification`` with the floor condition of the missingness and intermediate bound.
+
+    It reads the data flags that decide ``TMLEConfig.bounded_mechanisms``, apart from the
+    treatment groups: the natural course, IPSI and a declared treatment mechanism divide by the
+    floored missingness mechanism too. A direct representer fits no missingness mechanism.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+    nuisance_bound : float or None, default None
+        The floor the fit targets, or ``None`` for the estimator's own.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier floor condition replaced.
+    """
+    options = dict(classification.key.options)
+    direct = (
+        classification.key.engine == ("riesz_tmle",) and options.get("representer") != "analytic"
+    )
+    mechanisms = (
+        []
+        if direct
+        else [
+            name
+            for name, present in (
+                ("outcome missingness mechanism", data.has_missing_outcome),
+                ("treatment missingness mechanism", data.has_missing_treatment),
+                ("intermediate mechanism", data.has_intermediate),
+            )
+            if present
+        ]
+    )
+    floor = getattr(estimator, "nuisance_bound", STUDIED_NUISANCE_BOUND)
+    floor = float(floor if nuisance_bound is None else nuisance_bound)
+    return _with_nuisance_floor(classification, nuisance_floor_reason(floor, mechanisms))
 
 
 def _bounded_node(kind: str, ratio: str) -> bool:
@@ -3264,6 +3553,317 @@ def longitudinal_bound_reason(
     )
 
 
+#: The opening of the text of the policy-map condition, which identifies it: the condition names
+#: no roadmap item, since a study of the map, not a missing feature, would license it (X156-F8).
+POLICY_MAP_OPENING: Final[str] = "The policy map is outside this row's studies: "
+
+#: The advice the policy-map condition gives.
+POLICY_MAP_ALTERNATIVE: Final[str] = (
+    "Fit additive shifts in a fit of their own, or fit this policy on a composition whose row "
+    "measured it. The condition is fit-wide, so every estimate of this fit reads experimental."
+)
+
+#: How the sentence names each kind of map.
+_POLICY_MAP_NAMES: Final[Mapping[str, str]] = {
+    "scale": "scale",
+    "piecewise": "piecewise",
+    "modified": "declared",
+    "fitted": "fitted",
+    "other": "non-shift",
+}
+
+#: What a row that fitted no map of a kind leaves unmeasured, by kind.
+_POLICY_MAP_GAPS: Final[Mapping[str, str]] = {
+    "scale": "the Jacobian term of its density ratio is not measured here",
+    "piecewise": (
+        "the code that sends each dose to its piece, and the Jacobian term of a scaled piece, "
+        "are not measured here"
+    ),
+    "modified": (
+        "the code that evaluates its declared pieces, inverses and derivatives is not measured here"
+    ),
+    "fitted": "the maps its fitting step returns are not measured here",
+    "other": "the density ratio of its map is not measured here",
+}
+
+
+def policy_map_kind(policy: object) -> str:
+    """The kind of map a declared policy applies, as a row's studies record it.
+
+    Parameters
+    ----------
+    policy : object
+        A declared policy.
+
+    Returns
+    -------
+    str
+        ``"shift"`` for a :class:`~cleverly.interventions.Shift` with any cap, a natural course
+        (:func:`~cleverly.interventions.policy.is_identity_policy`) and a
+        :class:`~cleverly.interventions.ModifiedPolicy` of identity pieces only, all of whose
+        density ratios carry a Jacobian of one through the shift code; ``"fitted"`` for an
+        unresolved :class:`~cleverly.interventions.FittedPolicy`; else ``"scale"``,
+        ``"piecewise"``, ``"modified"`` or ``"other"``.
+
+    Examples
+    --------
+    >>> from cleverly._support import policy_map_kind
+    >>> from cleverly.interventions import Scale, Shift
+    >>> policy_map_kind(Shift(0.5, cap=None)), policy_map_kind(Scale(1.2, cap=None))
+    ('shift', 'scale')
+    >>> policy_map_kind(Scale(1.0, cap=None))
+    'shift'
+    """
+    from .interventions.fitted import FittedPolicy
+    from .interventions.policy import (
+        ModifiedPolicy,
+        Piecewise,
+        Scale,
+        Shift,
+        is_identity_policy,
+    )
+
+    if isinstance(policy, Shift) or is_identity_policy(policy):
+        return "shift"
+    if isinstance(policy, ModifiedPolicy):
+        pieces = policy.pieces
+        if (
+            policy.randomizer is None
+            and isinstance(pieces, tuple)
+            and all(piece.is_identity for piece in pieces)
+        ):
+            return "shift"
+        return "modified"
+    if isinstance(policy, FittedPolicy):
+        return "fitted"
+    if isinstance(policy, Scale):
+        return "scale"
+    if isinstance(policy, Piecewise):
+        return "piecewise"
+    return "other"
+
+
+def policy_map_reason(
+    maps: Iterable[tuple[str, str]], studied: frozenset[str] | None
+) -> str | None:
+    """The sentence of the policy maps a row's studies never fitted, if any.
+
+    A row whose studies fitted additive shifts only measured no Jacobian term and no branch
+    code, so a scale, piecewise or declared policy on its composition is outside the evidence
+    (X156-F8).
+
+    Parameters
+    ----------
+    maps : iterable of (str, str)
+        Each policy's subject, such as ``"the policy 'x1.2'"``, and its kind
+        (:func:`policy_map_kind`).
+    studied : frozenset of str or None
+        The kinds the matched row's studies fitted, or ``None`` for an unrestricted row.
+
+    Returns
+    -------
+    str or None
+        The sentence, or ``None`` when every map is studied.
+
+    Examples
+    --------
+    >>> from cleverly._support import policy_map_reason
+    >>> policy_map_reason([("the policy '+1'", "shift")], frozenset({"shift"})) is None
+    True
+    >>> policy_map_reason([("the policy 'x1.2'", "scale")], frozenset({"shift"}))[:28]
+    'The policy map is outside th'
+    """
+    if studied is None:
+        return None
+    unstudied: dict[str, list[str]] = {}
+    for subject, kind in maps:
+        if kind not in studied and subject not in unstudied.setdefault(kind, []):
+            unstudied[kind].append(subject)
+    clauses = []
+    for kind, subjects in unstudied.items():
+        plural = len(subjects) > 1
+        name = _POLICY_MAP_NAMES[kind]
+        clauses.append(
+            f"{' and '.join(subjects)} {'use' if plural else 'uses'} "
+            f"{f'{name} maps' if plural else f'a {name} map'}, which no cell of them fitted, "
+            f"so {_POLICY_MAP_GAPS[kind]}"
+        )
+    if not clauses:
+        return None
+    return f"{POLICY_MAP_OPENING}{'; '.join(clauses)}. {POLICY_MAP_ALTERNATIVE}"
+
+
+def is_policy_map_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the policy-map condition of :func:`policy_map_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the policy-map condition.
+    """
+    return condition.condition.startswith(POLICY_MAP_OPENING)
+
+
+def _with_policy_maps(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its policy-map condition replaced by one for ``reason``.
+
+    A matched fit only: a fit with no row is experimental already.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_policy_map_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=POLICY_MAP_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def point_policy_maps(
+    classification: Classification,
+    policies: Sequence[object],
+    resolved: Iterable[Sequence[Any]] = (),
+) -> Classification:
+    """``classification`` with the policy-map condition of a point fit's policies.
+
+    Before the nuisances a :class:`~cleverly.interventions.FittedPolicy` reads as
+    ``"fitted"``. Once they exist, ``resolved`` holds each draw's
+    :attr:`~cleverly.interventions.PolicySet.fold_policies`, and a fitted policy reads as the
+    kinds of the maps it returned on each fold, so a fitting step that returns a scale map on a
+    row that studied returned shifts meets the condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    policies : sequence of object
+        The declared policies, in their declared order.
+    resolved : iterable of sequence, default ()
+        Per draw, the maps each declared policy resolved to: ``None`` for a fixed policy, a
+        map, or a tuple of fold maps.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier policy-map condition replaced.
+    """
+    from ._support_rows import STUDIED_POLICY_MAPS
+    from .interventions.fitted import FittedPolicy
+
+    if classification.row is None:
+        return _with_policy_maps(classification, None)
+    draws = [tuple(entry) for entry in resolved]
+    maps: list[tuple[str, str]] = []
+    for index, policy in enumerate(policies):
+        subject = f"the policy {str(getattr(policy, 'name', '')) or type(policy).__name__!r}"
+        returned = [draw[index] for draw in draws if index < len(draw) and draw[index] is not None]
+        if isinstance(policy, FittedPolicy) and returned:
+            for entry in returned:
+                for fold_map in entry if isinstance(entry, tuple) else (entry,):
+                    maps.append((subject, policy_map_kind(fold_map)))
+        else:
+            maps.append((subject, policy_map_kind(policy)))
+    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+    return _with_policy_maps(classification, reason)
+
+
+def resolved_policy_maps(
+    classification: Classification | None, estimator: Any, nuisances: Iterable[Any]
+) -> Classification | None:
+    """``classification`` with each fitted policy read as the maps its nuisances resolved.
+
+    A point fit classifies before its policies are fitted, and calls this once the nuisances
+    exist (:func:`point_policy_maps`). A fit that declares no
+    :class:`~cleverly.interventions.FittedPolicy` is returned as it is.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    estimator : TMLE
+        The estimator, whose ``policies`` are read.
+    nuisances : iterable of NuisanceEstimates
+        The fit's nuisances, one per draw.
+
+    Returns
+    -------
+    Classification or None
+        The classification, or ``None``.
+    """
+    from .interventions.fitted import FittedPolicy
+
+    policies = tuple(getattr(estimator, "policies", None) or ())
+    if classification is None or not any(isinstance(p, FittedPolicy) for p in policies):
+        return classification
+    resolved = [
+        getattr(getattr(nuisance, "policies", None), "fold_policies", ()) for nuisance in nuisances
+    ]
+    return point_policy_maps(classification, policies, resolved)
+
+
+def longitudinal_policy_maps(
+    classification: Classification, plans: Iterable[Any]
+) -> Classification:
+    """``classification`` with the policy-map condition of a longitudinal fit's regimens.
+
+    Every policy node of every plan is read. A
+    :class:`~cleverly.interventions.FittedPolicy` node reads as the maps the plan's folds
+    returned, which the plans hold before any learner runs, so a fitting step that returns a
+    scale map on a row that studied returned shifts meets the condition.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    plans : iterable of Plan
+        The resolved plans, each with ``regimen`` and ``fold_plans``.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier policy-map condition replaced.
+    """
+    from ._support_rows import STUDIED_POLICY_MAPS
+    from .interventions.fitted import FittedPolicy
+    from .interventions.policy import (
+        JointPolicy,
+        ModifiedPolicy,
+        Piecewise,
+        RiskRatioTilt,
+        Scale,
+        Shift,
+    )
+
+    if classification.row is None:
+        return _with_policy_maps(classification, None)
+    kinds = (Shift, Scale, Piecewise, ModifiedPolicy, FittedPolicy, JointPolicy, RiskRatioTilt)
+    maps: list[tuple[str, str]] = []
+    for plan in plans:
+        regimen = getattr(plan, "regimen", None)
+        subject = f"the regimen {str(getattr(regimen, 'label', ''))!r}"
+        folds = tuple(getattr(plan, "fold_plans", ()) or ())
+        for position, node in enumerate(getattr(regimen, "plan", ()) or ()):
+            if not isinstance(node, kinds):
+                continue
+            returned = [
+                fold.regimen.plan[position]
+                for fold in folds
+                if position < len(getattr(fold.regimen, "plan", ()))
+            ]
+            if isinstance(node, FittedPolicy) and returned:
+                maps.extend((subject, policy_map_kind(fold_map)) for fold_map in returned)
+            else:
+                maps.append((subject, policy_map_kind(node)))
+    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+    return _with_policy_maps(classification, reason)
+
+
 def replay_support(support: Support, reason: str | None) -> Support:
     """The support of an estimate replayed at another bound, from the fitted estimate's.
 
@@ -3313,13 +3913,19 @@ def classify(
     *,
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification:
     """Classify a point-treatment fit before any learner runs.
 
     A fit whose estimate divides by an estimated probability truncated at a fixed bound
     narrower than every covered bound meets the truncation condition
     (:func:`point_truncation`). An incoming truncation condition is replaced, so a caller that
-    passes back a fit's saved conditions with another bound reads that bound.
+    passes back a fit's saved conditions with another bound reads that bound. A floor on the
+    missingness and intermediate mechanisms above the studied one meets the floor condition
+    (:func:`point_nuisance_floor`) the same way. A policy whose kind of map the row's studies
+    never fitted meets the policy-map condition (:func:`point_policy_maps`), which is replaced
+    in the same way; a :class:`~cleverly.interventions.FittedPolicy` reads as declared until
+    the nuisances resolve it (:func:`resolved_policy_maps`).
 
     Parameters
     ----------
@@ -3335,6 +3941,9 @@ def classify(
         The mean-family pair the fit targets, or ``None`` for the estimator's own.
     g_bounds_conditional : tuple of float or None, default None
         The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -3350,7 +3959,11 @@ def classify(
         classification = replace(classify_key(shipped, learners, conditions), key=key)
     else:
         classification = classify_key(key, learners, conditions)
-    return point_truncation(classification, estimator, data, estimands, **bounds)
+    classification = point_truncation(classification, estimator, data, estimands, **bounds)
+    classification = point_nuisance_floor(
+        classification, estimator, data, nuisance_bound=nuisance_bound
+    )
+    return point_policy_maps(classification, tuple(getattr(estimator, "policies", None) or ()))
 
 
 def _analytic_riesz_twin(key: SupportKey) -> SupportKey | None:
@@ -3683,6 +4296,7 @@ def classify_point_fit(
     conditions: Sequence[Refusal] = (),
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification | None:
     """Classify a point-treatment fit before any learner runs.
 
@@ -3706,6 +4320,9 @@ def classify_point_fit(
         The mean-family pair the fit targets, or ``None`` for the estimator's own.
     g_bounds_conditional : tuple of float or None, default None
         The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -3720,6 +4337,7 @@ def classify_point_fit(
             conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
         )
     except Exception as error:
         directory = recording_directory()
@@ -3745,10 +4363,13 @@ def classify_longitudinal_fit(
     tuned_atoms: bool = False,
     fitted_policy: bool = False,
     separable_first: int | None = None,
+    plans: Iterable[Any] = (),
 ) -> Classification | None:
     """Classify a longitudinal fit before any mechanism is fitted.
 
-    A classifier failure never reaches the caller, as in :func:`classify_point_fit`.
+    A classifier failure never reaches the caller, as in :func:`classify_point_fit`. The
+    truncation condition (:func:`longitudinal_truncation`) and the policy-map condition
+    (:func:`longitudinal_policy_maps`) are applied to the matched row.
 
     Parameters
     ----------
@@ -3778,6 +4399,8 @@ def classify_longitudinal_fit(
         Whether a regimen has a fitted-policy node.
     separable_first : int or None, default None
         The 1-based position of the cause a ``Separable`` regimen counts first, or ``None``.
+    plans : iterable of Plan, default ()
+        The resolved plans, whose policy nodes the policy-map condition reads.
 
     Returns
     -------
@@ -3799,8 +4422,11 @@ def classify_longitudinal_fit(
             fitted_policy=fitted_policy,
             separable_first=separable_first,
         )
-        classification = longitudinal_truncation(
-            classify_key(key, learners), estimator, data, known_nodes=key.qualifiers
+        classification = longitudinal_policy_maps(
+            longitudinal_truncation(
+                classify_key(key, learners), estimator, data, known_nodes=key.qualifiers
+            ),
+            plans,
         )
     except Exception as error:
         directory = recording_directory()

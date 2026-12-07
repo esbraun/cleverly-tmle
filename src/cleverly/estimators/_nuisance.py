@@ -27,12 +27,12 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
-from ..data.causal_data import CausalData, RowDesign
+from ..data.causal_data import CausalData
 from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
@@ -99,9 +99,28 @@ __all__ = [
 #: predicts at, or one matrix per outer fold.  The second form is what a reduced regression
 #: needs, since fold ``k``'s companion design is fold ``k``'s own primary prediction --
 #: see :func:`~cleverly.estimators.reduced.fit_reduced`.
-#: A design matrix to predict at: an array, or a counterfactual design that builds the rows
-#: asked for (:class:`~cleverly.data.causal_data.RowDesign`).
-Design: TypeAlias = "FloatArray | RowDesign"
+
+
+class RowSource(Protocol):
+    """A design that builds the rows asked for rather than holding the whole matrix.
+
+    :class:`~cleverly.data.causal_data.RowDesign` (a point counterfactual design) and
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows` (a pooled stack) are two.
+    """
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the design this stands for."""
+        ...
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The design at ``index``, or the whole design for ``None``."""
+        ...
+
+
+#: A design matrix to fit or predict at: an array, or a design that builds the rows asked for
+#: (:class:`RowSource`).
+Design: TypeAlias = "FloatArray | RowSource"
 
 CompanionDesign: TypeAlias = "FloatArray | Sequence[FloatArray]"
 
@@ -1653,12 +1672,14 @@ def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
-    """``design[rows]`` of a matrix or of a :class:`~cleverly.data.causal_data.RowDesign`.
+    """``design[rows]`` of a matrix or of any :class:`RowSource`.
 
-    A ``RowDesign`` builds only those rows, which is the point of it: the counterfactual
-    designs of a fit are never all held at full size.  ``None`` means every row.
+    A row source (a :class:`~cleverly.data.causal_data.RowDesign`, or the pooled stack
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows`) builds only those rows, which
+    is the point of it: the counterfactual designs and the pooled stacks of a fit are never
+    all held at full size.  ``None`` means every row.
     """
-    if isinstance(design, RowDesign):
+    if not isinstance(design, np.ndarray):
         return design.rows(rows)
     return design if rows is None else design[rows]
 

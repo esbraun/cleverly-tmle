@@ -44,7 +44,6 @@ covariate; both rule learners refuse there (X11 (j2)).
 from __future__ import annotations
 
 import copy
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -230,9 +229,7 @@ _LEARNED_RULE_TARGET = (
 )
 
 
-def rule_inputs(
-    rule: LearnedRule, covariates: Sequence[str], twins: Mapping[str, str] | None = None
-) -> tuple[str, ...]:
+def rule_inputs(rule: LearnedRule, covariates: Sequence[str]) -> tuple[str, ...]:
     """Return the covariates among ``covariates`` that the learned rule reads.
 
     Every loss but ``"ep"`` learns from the outcome regression or a pseudo-outcome given every
@@ -245,10 +242,6 @@ def rule_inputs(
         The declared rule.
     covariates : sequence of str
         Adjustment covariates, named as the fit's ``adjustment`` names them.
-    twins : mapping of str to str or None, default=None
-        The retained twin of each covariate dropped as an exact copy
-        (:attr:`~cleverly.data.CausalData.duplicate_covariates`). A modifier named by a
-        dropped copy reads its twin.
 
     Returns
     -------
@@ -257,8 +250,7 @@ def rule_inputs(
     """
     if rule.loss != "ep":
         return tuple(covariates)
-    twin_of = twins or {}
-    modifiers = {twin_of.get(column, column) for column in rule.modifiers.columns}
+    modifiers = set(rule.modifiers.columns)
     return tuple(name for name in covariates if name in modifiers)
 
 
@@ -2747,36 +2739,29 @@ def _ep_modifier_refusal(
     if rule is None or rule.loss != "ep" or isinstance(rule, FrozenLearnedRule):
         return None
     adjustment = adjustment_columns(data)
-    # A modifier named by a column dropped as an exact copy reads its retained twin.
-    twin_of = dict(data.duplicate_covariates)
-    sources = data.indicator_sources
     columns = tuple(rule.modifiers.columns)
-    read = tuple(
-        sources.get(twin_of[column], twin_of[column]) if column in twin_of else column
-        for column in columns
-    )
-    outside = [column for column, name in zip(columns, read, strict=True) if name not in adjustment]
+    sources = data.covariate_sources
+    twins = {
+        sources.get(name, name): sources.get(twin, twin) for name, twin in data.duplicate_covariates
+    }
+    copies = [column for column in columns if column in twins and column not in adjustment]
+    if copies:
+        named = ", ".join(f"{column!r} copies {twins[column]!r}" for column in copies)
+        return replace(
+            EP_RULE_MODIFIER_REFUSAL,
+            condition=(
+                f"{copies} were dropped from the adjustment set as exact duplicates ({named}); "
+                "declare the retained column as the modifier instead."
+            ),
+        )
+    outside = [column for column in columns if column not in adjustment]
     if outside:
         return replace(
             EP_RULE_MODIFIER_REFUSAL,
             condition=f"{outside} are not adjustment columns. {EP_RULE_MODIFIER_REFUSAL.condition}",
         )
-    counts = Counter(read)
-    repeated = [
-        f"{column!r} copies {name!r}"
-        for column, name in zip(columns, read, strict=True)
-        if column in twin_of and counts[name] > 1
-    ]
-    if repeated:
-        return replace(
-            EP_RULE_MODIFIER_REFUSAL,
-            condition=(
-                f"The modifiers name one column twice ({', '.join(repeated)}; the copy was "
-                "dropped at ingestion). Name the retained column once."
-            ),
-        )
-    if optimal and set(read) != set(adjustment):
-        missing = [column for column in adjustment if column not in read]
+    if optimal and set(columns) != set(adjustment):
+        missing = [column for column in adjustment if column not in columns]
         return replace(
             EP_OPTIMAL_MODIFIERS_REFUSAL,
             condition=(

@@ -139,7 +139,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ParamSpec, cast
 
@@ -3478,6 +3478,9 @@ def _confounding_strength(cf_y: float, cf_d: float, rho: float) -> float:
     and the bound is finite at ``cf_y = 1`` (Theorem 2 of Chernozhukov et al., 2026).
     ``cf_d = 1`` divides by zero, so ``cf_d`` lies in ``[0, 1)``.
     """
+    for name, value in (("cf_y", cf_y), ("cf_d", cf_d), ("rho", rho)):
+        if isinstance(value, (bool, np.bool_)):
+            raise ValueError(f"{name} must be a number; got the boolean {value!r}")
     if not 0.0 <= cf_y <= 1.0:
         raise ValueError(f"cf_y must lie in [0, 1]; got {cf_y}")
     if not 0.0 <= cf_d < 1.0:
@@ -3620,8 +3623,9 @@ def omitted_variable_bounds(
     ------
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, if ``cf_y`` lies
-        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, or if
-        ``level`` lies outside ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
+        outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, if
+        ``cf_y``, ``cf_d`` or ``rho`` is a boolean, or if ``level`` lies outside
+        ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
         ``cf_d=`` is passed, or if the benchmark is of another estimand or another fit.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
@@ -4161,27 +4165,14 @@ class BenchmarkResult:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
 
-def _twin_sources(data: Any) -> dict[str, str]:
-    """Each column dropped as an exact copy, mapped to the covariate name of its retained twin.
-
-    A twin that is an indicator of an encoded covariate maps to that covariate, the name a
-    benchmark takes.
-    """
-    sources = data.indicator_sources
-    return {copy: sources.get(twin, twin) for copy, twin in data.duplicate_covariates}
-
-
 def _projection_modifiers(result: Any) -> frozenset[str]:
     """The modifier columns a conditional contrast's projection reads, as covariate names."""
     spec = getattr(result.repeats[0].nuisance.effect_modification, "spec", None)
     if spec is None:
         return frozenset()
-    # A modifier dropped as a copy of another covariate is read through its twin.
-    twins = _twin_sources(result.data)
+    columns = set(spec.modifiers.columns)
     sources = result.data.indicator_sources
-    return frozenset(
-        twins[name] if name in twins else sources.get(name, name) for name in spec.modifiers.columns
-    )
+    return frozenset(sources.get(name, name) for name in columns)
 
 
 def _benchmark_covariates(data: Any) -> tuple[str, ...]:
@@ -4229,8 +4220,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     Raises
     ------
     DataError
-        If the request names no covariate, names an indicator column, names a column
-        dropped as a copy of another, or names a covariate the fit does not adjust for.
+        If the request names no covariate, names one twice, names an indicator column,
+        names a column dropped as a copy of another, or names a covariate the fit does not
+        adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4238,6 +4230,9 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             "benchmark needs at least one covariate to drop; covariates= names none, and a "
             "refit that drops nothing measures nothing"
         )
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise DataError(f"covariates= names {repeated} more than once; name each covariate once")
     sources = result.data.indicator_sources
     for name in names:
         if name in sources:
@@ -4245,7 +4240,8 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
             )
-    twin_of = dict(result.data.duplicate_covariates)
+    kept = result.data.covariate_sources
+    twin_of = {name: kept.get(twin, twin) for name, twin in result.data.duplicate_covariates}
     for name in names:
         if name in twin_of:
             raise DataError(
@@ -4306,14 +4302,12 @@ def benchmark_refusal(
         except DataError:
             return None
         rule = getattr(result.estimator, "learned_rule", None)
-        kept = [n for n in fitted if n in named]
-        read = () if rule is None else rule_inputs(rule, kept, _twin_sources(result.data))
+        read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
         if read:
             return learned_rule_benchmark_refusal(read)
-    if getattr(result.config, "parameter_axis", None) == "learned_rule":
-        stratum = _stratum_benchmark_refusal(result, covariates, estimand)
-        if stratum is not None:
-            return stratum
+    stratum = _stratum_benchmark_refusal(result, covariates, estimand)
+    if stratum is not None:
+        return stratum
     if result.data.known_treatment is not None:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
@@ -4366,7 +4360,7 @@ def benchmark_refusal(
 def _stratum_benchmark_refusal(
     result: TMLEResult, covariates: Any, estimand: str | None
 ) -> Refusal | None:
-    """Why a learned-rule benchmark of a strata covariate on a stratum value is refused."""
+    """Why a benchmark of a strata covariate on a stratum value is refused, on every axis."""
     if estimand is None or covariates is None or not result.data.has_strata:
         return None
     try:
@@ -4434,6 +4428,21 @@ def _axis_target_moved(result: TMLEResult, short: TMLEResult) -> bool:
             and np.array_equal(result.data.weights, short.data.weights)
         )
     return False
+
+
+def _with_parameter_keys(short: TMLEResult, result: TMLEResult) -> TMLEResult:
+    """The short refit, carrying the fit's parameter keys where the refit has none.
+
+    The study layer, not ``estimator.refit``, attaches the keys, and a stratum value such as
+    ``ate[S=1]`` resolves through its key (:func:`stratum_parameter`).  The refit runs the
+    same estimator on the same rows, and ``CausalData.without_covariates`` keeps the strata,
+    so the short refit reports the same aliases and the fit's keys name the same parameters
+    on it.
+    """
+    keys = getattr(result, "parameter_keys", None)
+    if not keys or getattr(short, "parameter_keys", None):
+        return short
+    return replace(short, parameter_keys=dict(keys))
 
 
 def benchmark(
@@ -4508,9 +4517,9 @@ def benchmark(
     Raises
     ------
     DataError
-        If ``covariates`` is empty, names an indicator column of an encoded covariate, or
-        names a covariate the fit does not adjust for.  The argument is checked before any
-        refusal.
+        If ``covariates`` is empty, names a covariate twice, names an indicator column of an
+        encoded covariate, or names a covariate the fit does not adjust for.  The argument
+        is checked before any refusal.
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``nu_regressor`` is
         given for an estimand other than the value of the optimal rule or its contrast.
@@ -4577,6 +4586,7 @@ def benchmark(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names)) from error
         if _axis_target_moved(result, short_result):
             raise CapabilityError.from_refusal(_axis_benchmark_refusal(axis, names))
+    short_result = _with_parameter_keys(short_result, result)
     short_elements = _median_elements(short_result, estimand, moments)
     if uniform:
         return _uniform_benchmark(
@@ -4653,7 +4663,7 @@ def _learned_rule_refit(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
     level = result.intermediate_value
     if reports_optimal_rule(result):
-        replay = _short_optimal_estimator(estimator, names, _twin_sources(result.data))
+        replay = _short_optimal_estimator(estimator, names)
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
     replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
     short = replay.refit(
@@ -4675,9 +4685,7 @@ def _learned_rule_refit(
     return short
 
 
-def _short_optimal_estimator(
-    estimator: Any, names: tuple[str, ...], twins: Mapping[str, str]
-) -> Any:
+def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
     """The estimator of the value of the optimal rule on the covariates that remain.
 
     The EP rule of the optimal value reads every adjustment covariate as a modifier, so the
@@ -4692,12 +4700,7 @@ def _short_optimal_estimator(
     if rule.loss != "ep":
         return estimator
     modifiers = rule.modifiers
-    # A modifier named by a dropped copy reads its twin, so it leaves with the twin.
-    kept = tuple(
-        column
-        for column in modifiers.columns
-        if column not in names and twins.get(column) not in names
-    )
+    kept = tuple(column for column in modifiers.columns if column not in names)
     short_modifiers = type(modifiers)(
         kept,
         domains={key: value for key, value in modifiers.domains if key in kept},
@@ -5006,8 +5009,8 @@ def contour_data(
     ValueError
         If ``bound`` is not ``"lower"`` or ``"upper"``, if ``nu2_estimator`` is not one
         of :data:`NU2_ESTIMATORS`, if a ``cf_y`` value lies outside ``[0, 1]`` or a
-        ``cf_d`` value outside ``[0, 1)``, or if
-        ``|rho|`` exceeds one.
+        ``cf_d`` value outside ``[0, 1)``, if ``|rho|`` exceeds one or ``rho`` is a
+        boolean, or if ``grid_size`` is not an integer of at least 2.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
         refuses, an estimand the bound does not cover, or a doubly robust estimate of
@@ -5017,6 +5020,13 @@ def contour_data(
     refuse_continuous_survival(result, "contour_data")
     if bound not in ("lower", "upper"):
         raise ValueError(f"bound must be 'lower' or 'upper'; got {bound!r}")
+    if isinstance(grid_size, (bool, np.bool_)) or not isinstance(grid_size, (int, np.integer)):
+        raise ValueError(f"grid_size must be an integer of at least 2; got {grid_size!r}")
+    if grid_size < 2:
+        raise ValueError(
+            "grid_size must be at least 2, so each axis runs from zero to its bound; "
+            f"got {grid_size}"
+        )
     draws = _bound_draws(
         result,
         estimand,

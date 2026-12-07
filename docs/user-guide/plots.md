@@ -7,11 +7,14 @@ band (an interval that covers a whole curve at once), that the fit did not compu
 matplotlib with `pip install "cleverly[plot]"`.
 
 ```python
+import matplotlib.pyplot as plt
+
 from cleverly.plotting import forest, notes
 
 fig = forest(result)  # each estimate with its confidence interval
 print(notes(fig))  # what a reader of this figure needs to know
 fig.savefig("effect.png", bbox_inches="tight")
+plt.close(fig)  # in a script or loop, close each figure once it is saved
 ```
 
 ## Pick the plot by question

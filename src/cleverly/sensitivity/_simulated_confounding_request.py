@@ -1101,6 +1101,7 @@ def _calibration_names(data: Any, benchmark_covariates: Any) -> tuple[str, ...]:
         if not isinstance(name, str):
             raise TypeError("benchmark_covariates must contain only column names")
         twin = dict(data.duplicate_covariates).get(name)
+        twin = None if twin is None else data.covariate_sources.get(twin, twin)
         if twin is not None:
             raise ValueError(
                 f"benchmark covariate {name!r} was dropped at ingestion as an exact copy of "

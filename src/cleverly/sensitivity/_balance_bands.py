@@ -27,7 +27,7 @@ without a fit.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal
 
@@ -58,16 +58,24 @@ _INVERSE_HALF_ALPHA: Final = 40
 #: ``_SIMULATION_SEED_TAG = 0x47464D31``.
 BALANCE_TAG: Final = 0x42414C31
 
-#: The deterministic work count above which the default draws are reduced, in multiply-adds
-#: (about 30 seconds on one thread). A count, not a time, so a recorded seed replays the same
-#: table on any machine.
-_WORK_CAP: Final = 6 * 10**10
+#: The price of a point call above which the default draws are reduced, in picoseconds of one
+#: thread: 30 seconds. The price is a deterministic count (:func:`draw_price`), not a timing,
+#: so a recorded seed replays the same table on any machine.
+_POINT_WORK_CAP: Final = 30 * 10**12
 
-#: Multiply-adds per draw, per row of the call and per unit: six weighted sums.
-_WORK_PER_DRAW: Final = 6
-
-#: Multiply-adds per second on one thread, for the time a forced call is said to take.
-_WORK_RATE: Final = 2 * 10**9
+#: The point redraw pass's price per unit and draw, in picoseconds: ``_PRICE_DRAW`` for the
+#: uniform, ``_PRICE_ARM`` per arm (the treatment comparison and the indicator),
+#: ``_PRICE_COLUMN`` per GEMM column (:func:`gemm_columns`), and ``_PRICE_BUILD`` per element of
+#: ``M`` rebuilt once per batch. Each is set so the priced time is at least the measured one
+#: on every cell of the measurement grid (an upper envelope): warm medians of three whole
+#: redraw passes at one thread, K in {2, 3, 5}, the ATE, ATT and ATC, m in {1, 4, 11, 30} at
+#: n = 50,000 and 300,000, and five shapes at n = 3e6 and 1e7 (the smallest batches), on an
+#: Intel Xeon at 2.1 GHz with NumPy 2.5 and OpenBLAS 0.3.34 (SkylakeX). The envelope prices
+#: those cells at 1.0 to 1.8 times their measured time.
+_PRICE_DRAW: Final = 88
+_PRICE_ARM: Final = 5866
+_PRICE_COLUMN: Final = 68
+_PRICE_BUILD: Final = 5685
 
 #: The default draws per row of the call, and their floor: about 20 draws in each tail at
 #: the threshold.
@@ -78,14 +86,23 @@ _MIN_DEFAULT_DRAWS: Final = 2000
 #: about five draws in each tail at the threshold.
 _FEWEST_DRAWS_PER_ROW: Final = 200
 
-#: The memory budget of the draws in bytes: four ``batch x n`` arrays of 8 bytes at once.
+#: The memory budget of the draws in bytes (:func:`batch_size` states what it holds).
 _MEMORY_BUDGET: Final = 2**28
 
 #: How far a drawn score's row sum may depart from one.
 _SIMPLEX_TOLERANCE: Final = 1e-8
 
+#: Elements of one chunk of ``M`` in the redraw pass (8 MiB of float64 across every arm), and
+#: its most rows.
+_CHUNK_ELEMENTS: Final = 2**20
+_CHUNK_ROWS: Final = 8192
+
 #: Elements of one ``n x columns`` block of the influence curve.
 _BLOCK: Final = 2**22
+
+#: Elements per row chunk of a null-form block: a chunk's influence values and buffers stay in
+#: cache, and the column sums continue across chunks in row order (:func:`_continue_sum`).
+_NULL_CHUNK: Final = 2**15
 
 Reference = Literal["randomization", "normal_clustered", "normal_large"]
 
@@ -166,6 +183,8 @@ def layout(
     base: FloatArray,
     matrix: FloatArray,
     contrasts: tuple[Contrast, ...],
+    *,
+    owned: bool = False,
 ) -> BalanceLayout:
     """A :class:`BalanceLayout` with the matrix centred at its base-weighted means.
 
@@ -181,6 +200,9 @@ def layout(
         ``(n, p)`` columns.
     contrasts : tuple of Contrast
         The comparisons.
+    owned : bool, default=False
+        Whether ``matrix`` is a C-ordered float array that the caller hands over, so it is
+        centred in place instead of copied. The values are the same either way.
 
     Returns
     -------
@@ -191,11 +213,15 @@ def layout(
     matrix = np.asarray(matrix, dtype=float).reshape(base.shape[0], -1)
     total = float(base.sum())
     centre = (base @ matrix) / total if total > 0 else np.zeros(matrix.shape[1])
+    if owned:
+        matrix -= centre
+    else:
+        matrix = matrix - centre
     return BalanceLayout(
         score=np.asarray(score, dtype=float),
         clipped=np.asarray(clipped, dtype=float),
         base=base,
-        matrix=matrix - centre,
+        matrix=matrix,
         contrasts=tuple(contrasts),
     )
 
@@ -219,8 +245,184 @@ def balance_stream(seed: int) -> np.random.Generator:
 # ------------------------------------------------------------------ the statistic
 
 
+@dataclass(frozen=True)
+class _Columns:
+    """Which per-arm sums the call's contrasts read, and where each sits in its arm's block.
+
+    Arm ``a``'s block of ``M`` holds, for each unit, a spread part when ``a`` is in some
+    contrast's ``spread`` (``base x``, ``base x^2``, ``base``, ``base^2``: ``2 m + 2`` columns)
+    and a weight part for each focal ``f`` that some contrast reads at ``a`` with ``a != f``
+    (``omega x``, ``omega``: ``m + 1`` columns, ``omega`` from :func:`_arm_weight`). The sums
+    of a draw are ``1{T = a} @ M_a``, so a group or rest that holds no unit sums to an exact
+    zero and its Hajek mean is ``nan``, as the spread of an empty arm is.
+    """
+
+    spread: dict[int, int]  # arm -> offset of its spread part
+    weight: dict[tuple[int, int | None], int]  # (arm, focal) -> offset of its weight part
+    width: dict[int, int]  # arm -> its block's columns
+
+    @property
+    def total(self) -> int:
+        return sum(self.width.values())
+
+
+def _columns(lay: BalanceLayout) -> _Columns:
+    return _columns_of(lay.arms, int(lay.matrix.shape[1]), lay.contrasts)
+
+
+def _columns_of(arms: int, m: int, contrasts: Sequence[Contrast]) -> _Columns:
+    """:func:`_columns` from the layout's shape alone, so a layout need not be built."""
+    spread_arms = sorted({arm for contrast in contrasts for arm in contrast.spread})
+    pairs: list[tuple[int, int | None]] = []
+    for contrast in contrasts:
+        for arm in (contrast.group, *contrast.rest):
+            if arm == contrast.focal:
+                if arm not in spread_arms:
+                    raise ValueError(
+                        f"arm {arm} is the focal arm of a contrast but in no spread, so its "
+                        "base-weighted sums are not built"
+                    )
+                continue
+            if (arm, contrast.focal) not in pairs:
+                pairs.append((arm, contrast.focal))
+    spread: dict[int, int] = {}
+    weight: dict[tuple[int, int | None], int] = {}
+    width: dict[int, int] = {}
+    for arm in range(arms):
+        offset = 0
+        if arm in spread_arms:
+            spread[arm] = offset
+            offset += 2 * m + 2
+        for pair in pairs:
+            if pair[0] == arm:
+                weight[pair] = offset
+                offset += m + 1
+        if offset:
+            width[arm] = offset
+    return _Columns(spread=spread, weight=weight, width=width)
+
+
+def gemm_columns(lay: BalanceLayout) -> int:
+    """``W``: the columns of every arm's block of ``M`` together, the GEMM width of a draw.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
+
+    Returns
+    -------
+    int
+        ``K (3 m + 3)`` for the ATE, ``(K - 1)(3 m + 3)`` for the ATT,
+        ``(2 m + 2) + (K - 1)(m + 1)`` for the ATC, and the sum of the contrasts' blocks in
+        general.
+    """
+    return _columns(lay).total
+
+
+def gemm_width(arms: int, columns: int, contrasts: Sequence[Contrast]) -> int:
+    """:func:`gemm_columns` from the layout's shape alone.
+
+    Parameters
+    ----------
+    arms : int
+        ``K``.
+    columns : int
+        ``m``, the layout's columns.
+    contrasts : sequence of Contrast
+        The comparisons.
+
+    Returns
+    -------
+    int
+        The same width :func:`gemm_columns` gives for a layout of that shape.
+    """
+    return _columns_of(arms, columns, contrasts).total
+
+
+def _chunk_rows(n: int, width: int) -> int:
+    """Rows per chunk of ``M``, chosen from ``(n, W)`` only: at most :data:`_CHUNK_ROWS`, so the
+    ``(b, c)`` indicator stays small beside the ``(b, n)`` treatments, and at most
+    :data:`_CHUNK_ELEMENTS` elements of ``M``."""
+    return max(1, min(n, _CHUNK_ROWS, max(256, _CHUNK_ELEMENTS // max(width, 1))))
+
+
+def _checked_clip(lay: BalanceLayout) -> None:
+    clipped = lay.clipped
+    if not (np.all(np.isfinite(clipped)) and np.all(clipped > 0.0)):
+        bad = ~(np.isfinite(clipped) & (clipped > 0.0))
+        row, arm = (int(i) for i in np.argwhere(bad)[0])
+        raise ValueError(
+            "the bounded treatment probabilities the balance weights divide by must be finite "
+            f"and positive; arm {arm} of row {row} is {clipped[row, arm]!r}, so the lower "
+            "bound is zero or the score is unbounded there, and that unit has no finite weight"
+        )
+
+
+def _fill_block(
+    lay: BalanceLayout,
+    cols: _Columns,
+    arm: int,
+    rows: slice,
+    out: FloatArray,
+) -> None:
+    """Arm ``arm``'s block of ``M`` on ``rows``, written into ``out`` (``(c, W_a)``).
+
+    The weights are computed on the chunk alone, so no full-length array is held.
+    """
+    m = int(lay.matrix.shape[1])
+    x = lay.matrix[rows]
+    base = lay.base[rows]
+    offset = cols.spread.get(arm)
+    if offset is not None:
+        np.multiply(base[:, None], x, out=out[:, offset : offset + m])
+        np.multiply(out[:, offset : offset + m], x, out=out[:, offset + m : offset + 2 * m])
+        out[:, offset + 2 * m] = base
+        np.multiply(base, base, out=out[:, offset + 2 * m + 1])
+    for pair, start in cols.weight.items():
+        if pair[0] != arm:
+            continue
+        omega = _arm_weight(lay, arm, pair[1], rows)
+        np.multiply(omega[:, None], x, out=out[:, start : start + m])
+        out[:, start + m] = omega
+
+
+def _arm_sums(lay: BalanceLayout, cols: _Columns, treatment: IntArray) -> dict[int, FloatArray]:
+    """``1{T = a} @ M_a`` for every arm with a block, ``(B, W_a)``, accumulated over row chunks.
+
+    The chunks depend on ``(n, W)`` only. The last bits of a draw's sums may still vary with
+    the batch through the BLAS kernel (one draw runs as a matrix-vector product), as they did
+    before.
+    """
+    draws, n = treatment.shape
+    chunk = _chunk_rows(n, cols.total)
+    sums = {arm: np.zeros((draws, width)) for arm, width in cols.width.items()}
+    products = {arm: np.empty((draws, width)) for arm, width in cols.width.items()}
+    blocks = {arm: np.empty((chunk, width)) for arm, width in cols.width.items()}
+    hit = np.empty((draws, chunk), dtype=bool)
+    indicator = np.empty((draws, chunk))
+    for start in range(0, n, chunk):
+        stop = min(n, start + chunk)
+        size = stop - start
+        rows = slice(start, stop)
+        labels = treatment[:, rows]
+        for arm in cols.width:
+            block = blocks[arm][:size]
+            _fill_block(lay, cols, arm, rows, block)
+            np.equal(labels, arm, out=hit[:, :size])
+            np.copyto(indicator[:, :size], hit[:, :size])
+            np.matmul(indicator[:, :size], block, out=products[arm])
+            sums[arm] += products[arm]
+    return sums
+
+
 def smd(lay: BalanceLayout, treatment: IntArray) -> FloatArray:
     """The weighted SMD of every row for each of a batch of treatment vectors.
+
+    Each arm's sums are one product of its indicator with its block of ``M``
+    (:func:`gemm_columns`); the group, rest and spread sums are sums of those blocks. The
+    elementwise products are the ones a per-unit weight gives, so only the summation order
+    differs from summing each weighted column directly.
 
     Parameters
     ----------
@@ -233,53 +435,55 @@ def smd(lay: BalanceLayout, treatment: IntArray) -> FloatArray:
     -------
     FloatArray
         ``(B, rows)``; ``nan`` where a group or a spread arm is empty.
+
+    Raises
+    ------
+    ValueError
+        If a bounded probability is zero or not finite.
     """
+    _checked_clip(lay)
     treatment = np.atleast_2d(treatment)
     draws = treatment.shape[0]
-    base, matrix = lay.base, lay.matrix
-    squares = matrix**2
-    needed = sorted({arm for contrast in lay.contrasts for arm in contrast.spread})
+    m = int(lay.matrix.shape[1])
+    cols = _columns(lay)
+    sums = _arm_sums(lay, cols, treatment)
+
+    def part(arm: int, focal: int | None) -> tuple[FloatArray, FloatArray]:
+        """The weighted column sums and the weight total of ``arm``'s units toward ``focal``."""
+        block = sums[arm]
+        if arm == focal:
+            offset = cols.spread[arm]
+            return block[:, offset : offset + m], block[:, offset + 2 * m]
+        offset = cols.weight[(arm, focal)]
+        return block[:, offset : offset + m], block[:, offset + m]
+
     variance: dict[int, FloatArray] = {}
+    out = np.empty((draws, lay.rows))
     with np.errstate(divide="ignore", invalid="ignore"):
-        for arm in needed:
-            weighted = np.where(treatment == arm, base, 0.0)
-            total = weighted.sum(axis=1)
-            first = weighted @ matrix
-            second = weighted @ squares
-            square_weights = weighted @ base
-            del weighted
+        for arm, offset in cols.spread.items():
+            block = sums[arm]
+            first = block[:, offset : offset + m]
+            second = block[:, offset + m : offset + 2 * m]
+            total = block[:, offset + 2 * m]
+            square_weights = block[:, offset + 2 * m + 1]
             mean = first / total[:, None]
             effective = total - square_weights / total
             value = (second - first * mean) / effective[:, None]
             bad = ~(total > 0) | ~(effective > 0)
             value[bad] = np.nan
             variance[arm] = value
-        out = np.empty((draws, lay.rows))
-        columns = matrix.shape[1]
-        own = _own_score(lay.clipped, treatment)
-        cache: dict[int | None, FloatArray] = {}
         for index, contrast in enumerate(lay.contrasts):
-            omega = cache.get(contrast.focal)
-            if omega is None:
-                omega = _weights(lay, treatment, own, contrast.focal)
-                cache[contrast.focal] = omega
-            in_group = np.where(treatment == contrast.group, omega, 0.0)
-            group_total = in_group.sum(axis=1)
-            group_sum = in_group @ matrix
-            del in_group
-            others = tuple(arm for arm in range(lay.arms) if arm != contrast.group)
-            if contrast.rest == others:
-                rest_total = omega.sum(axis=1) - group_total
-                rest_sum = omega @ matrix - group_sum
-            else:
-                in_rest = np.where(np.isin(treatment, contrast.rest), omega, 0.0)
-                rest_total = in_rest.sum(axis=1)
-                rest_sum = in_rest @ matrix
-                del in_rest
+            group_sum, group_total = part(contrast.group, contrast.focal)
+            rest_sum = np.zeros((draws, m))
+            rest_total = np.zeros(draws)
+            for arm in contrast.rest:
+                arm_sum, arm_total = part(arm, contrast.focal)
+                rest_sum = rest_sum + arm_sum
+                rest_total = rest_total + arm_total
             spread = np.sqrt(np.mean([variance[arm] for arm in contrast.spread], axis=0))
             spread[~(spread > 0)] = np.nan
             difference = group_sum / group_total[:, None] - rest_sum / rest_total[:, None]
-            out[:, index * columns : (index + 1) * columns] = difference / spread
+            out[:, index * m : (index + 1) * m] = difference / spread
     return out
 
 
@@ -304,16 +508,40 @@ def _weights(
 # ------------------------------------------------------------------ the redraw reference
 
 
-def default_draws(lay: BalanceLayout, family: int) -> int | None:
-    """The draws a call runs without ``draws=``, or ``None`` when the normal reference serves.
+def draw_price(lay: BalanceLayout) -> int:
+    """The price of one point redraw, in picoseconds of one thread.
 
-    The default ``max(2000, 800 m)`` is reduced to the largest count whose work
-    ``6 B n m`` stays within :data:`_WORK_CAP`, provided ``B >= 200 m``.
+    ``n (c_draw + c_arm K + c_col W) + ceil(c_build n W / b)``, with ``W`` the GEMM columns
+    (:func:`gemm_columns`) and ``b`` the draws per batch (:func:`batch_size`), since ``M`` is
+    rebuilt once per batch. An integer computed from the layout alone.
 
     Parameters
     ----------
     lay : BalanceLayout
-        The layout; ``m`` in the work count is its rows.
+        The layout.
+
+    Returns
+    -------
+    int
+        Picoseconds.
+    """
+    n, width = lay.n, gemm_columns(lay)
+    batch = batch_size(n, lay.arms, [(n, width)])
+    per_unit = _PRICE_DRAW + _PRICE_ARM * lay.arms + _PRICE_COLUMN * width
+    return n * per_unit + -(-(_PRICE_BUILD * n * width) // batch)
+
+
+def default_draws(lay: BalanceLayout, family: int) -> int | None:
+    """The draws a call runs without ``draws=``, or ``None`` when the normal reference serves.
+
+    The default ``max(2000, 800 m)`` is reduced to the largest count whose price
+    ``B x draw_price`` stays within :data:`_POINT_WORK_CAP` (30 seconds), provided
+    ``B >= 200 m``.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout.
     family : int
         The rows in the family, which set the tail the draws must resolve.
 
@@ -323,10 +551,10 @@ def default_draws(lay: BalanceLayout, family: int) -> int | None:
         The draws.
     """
     wanted = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family)
-    per_draw = _WORK_PER_DRAW * lay.n * max(lay.rows, 1)
-    if wanted * per_draw <= _WORK_CAP:
+    per_draw = max(draw_price(lay), 1)
+    if wanted * per_draw <= _POINT_WORK_CAP:
         return wanted
-    allowed = _WORK_CAP // per_draw
+    allowed = _POINT_WORK_CAP // per_draw
     return int(allowed) if allowed >= _FEWEST_DRAWS_PER_ROW * family else None
 
 
@@ -343,35 +571,68 @@ def forced_seconds(lay: BalanceLayout, family: int) -> float:
     Returns
     -------
     float
-        Seconds at :data:`_WORK_RATE`.
+        The default draws times :func:`draw_price`, in seconds.
     """
     wanted = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family)
-    return wanted * _WORK_PER_DRAW * lay.n * max(lay.rows, 1) / _WORK_RATE
+    return wanted * draw_price(lay) / 10**12
 
 
-def batch_size(n: int) -> int:
-    """Draws per batch within the memory budget: four ``batch x n`` arrays of 8 bytes.
+def _uniform_draws(n: int) -> int:
+    """Uniform vectors drawn at once: their 9 bytes per element take an eighth of the budget."""
+    return max(1, _MEMORY_BUDGET // (8 * 9 * max(n, 1)))
+
+
+def batch_size(n: int, arms: int, layers: Sequence[tuple[int, int]], extra: int = 0) -> int:
+    """Draws per batch within :data:`_MEMORY_BUDGET`.
+
+    The largest ``b`` with ``t b n + 9 s n + max_l (9 b c_l + 8 c_l W_l + 16 b W_l) + b e <=
+    budget``: the drawn treatments (``t`` is the code's bytes plus one byte of headroom: 2 with
+    ``int8`` codes, 3 with ``int16`` at 127 arms or more), ``s`` uniform vectors and their
+    comparison (:func:`_uniform_draws`), and, for the widest layer, the ``(b, c_l)`` indicator
+    and mask of a chunk of ``c_l`` rows (:func:`_chunk_rows`), that chunk of ``M``, the product
+    and its accumulator, and ``e`` bytes per draw a caller holds beside them. Layers are summed
+    one at a time, so the largest one counts.
 
     Parameters
     ----------
     n : int
-        The rows of the data.
+        The rows the treatments are drawn for.
+    arms : int
+        The arms, which set the treatment code's width.
+    layers : sequence of (int, int)
+        Each layer's rows and GEMM columns ``W`` (:func:`gemm_columns`); a point call has one.
+    extra : int
+        Bytes per draw the caller holds besides (a longitudinal layer's copy of its labels).
 
     Returns
     -------
     int
         At least one.
     """
-    return max(1, _MEMORY_BUDGET // (8 * 4 * max(n, 1)))
+    n = max(n, 1)
+    code = 2 if arms < 127 else 3
+    chunks = [(_chunk_rows(max(rows, 1), width), width) for rows, width in layers]
+    fixed = 9 * _uniform_draws(n) * n + max(8 * c * w for c, w in chunks)
+    per_draw = code * n + max(9 * c + 16 * w for c, w in chunks) + extra
+    return max(1, (_MEMORY_BUDGET - fixed) // per_draw)
 
 
 def _drawn_treatments(cumulative: FloatArray, count: int, rng: np.random.Generator) -> IntArray:
-    """``count`` treatment vectors, each row's arm drawn from its score's cumulative row."""
-    uniform = rng.random((count, cumulative.shape[0]))
+    """``count`` treatment vectors, each row's arm drawn from its score's cumulative row.
+
+    The uniforms are drawn :func:`_uniform_draws` vectors at a time; the stream does not
+    depend on how the draws are split.
+    """
+    n = cumulative.shape[0]
     kind = np.int8 if cumulative.shape[1] < 127 else np.int16
-    treatment = np.zeros(uniform.shape, dtype=kind)
-    for arm in range(cumulative.shape[1] - 1):
-        treatment += uniform >= cumulative[:, arm]
+    treatment = np.zeros((count, n), dtype=kind)
+    step = _uniform_draws(n)
+    for start in range(0, count, step):
+        stop = min(count, start + step)
+        uniform = rng.random((stop - start, n))
+        for arm in range(cumulative.shape[1] - 1):
+            treatment[start:stop] += uniform >= cumulative[:, arm]
+        del uniform
     return treatment
 
 
@@ -380,8 +641,9 @@ def _smd_null_draws(lay: BalanceLayout, draws: int, rng: np.random.Generator) ->
 
     The treatments are drawn from the unclipped score; the weights, the Hajek means and the
     spread are recomputed from the clipped score in every draw. Draws run in batches sized
-    by :func:`batch_size`, so memory stays within :data:`_MEMORY_BUDGET` at any ``n``; the
-    stream does not depend on the batch size.
+    by :func:`batch_size`, so memory stays within :data:`_MEMORY_BUDGET` wherever one draw
+    fits in it (the layout itself, held by the caller, is not counted); the stream does not
+    depend on the batch size.
 
     Parameters
     ----------
@@ -399,7 +661,7 @@ def _smd_null_draws(lay: BalanceLayout, draws: int, rng: np.random.Generator) ->
     """
     cumulative = np.cumsum(lay.score, axis=1)
     out = np.empty((draws, lay.rows))
-    size = batch_size(lay.n)
+    size = batch_size(lay.n, lay.arms, [(lay.n, gemm_columns(lay))])
     for start in range(0, draws, size):
         stop = min(draws, start + size)
         treatment = _drawn_treatments(cumulative, stop - start, rng)
@@ -561,7 +823,10 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
         mean = (weighted @ matrix) / total
         effective = total - square / total
         means[arm] = mean
-        variances[arm] = (weighted @ (matrix - mean) ** 2) / effective
+        deviation = matrix - mean
+        np.square(deviation, out=deviation)
+        variances[arm] = (weighted @ deviation) / effective
+        del deviation
         totals[arm] = total
         squares[arm] = square
     spread = np.sqrt(np.mean([variances[arm] for arm in contrast.spread], axis=0))
@@ -582,14 +847,17 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
     )
 
 
-def _arm_weight(lay: BalanceLayout, arm: int, focal: int | None) -> FloatArray:
-    """``omega_i(a)``: the clipped weight each row would have at ``arm``."""
+def _arm_weight(
+    lay: BalanceLayout, arm: int, focal: int | None, rows: slice = slice(None)
+) -> FloatArray:
+    """``omega_i(a)``: the clipped weight each row would have at ``arm``, on ``rows``."""
+    base, clipped = lay.base[rows], lay.clipped[rows]
     with np.errstate(divide="ignore", invalid="ignore"):
         if focal is None:
-            return lay.base / lay.clipped[:, arm]
+            return base / clipped[:, arm]
         if arm == focal:
-            return lay.base.copy()
-        return lay.base * lay.clipped[:, focal] / lay.clipped[:, arm]
+            return base.copy()
+        return base * clipped[:, focal] / clipped[:, arm]
 
 
 def _influence_at(
@@ -711,44 +979,256 @@ def null_form(
     Returns
     -------
     NullForm
-        Per row.
+        Per row; NaN on the rows of a contrast with an arm that has no weighted row.
     """
     n, columns = lay.n, lay.matrix.shape[1]
     centre = np.full(lay.rows, np.nan)
     se = np.full(lay.rows, np.nan)
     not_psd = np.zeros(lay.rows, dtype=bool)
     codes = None if cluster is None else np.unique(np.asarray(cluster), return_inverse=True)[1]
+    # An arm whose score is positive on every row needs no ``np.where`` guard: the guarded and
+    # unguarded products are then the same numbers.
+    positive = [bool(np.all(lay.score[:, arm] > 0)) for arm in range(lay.arms)]
     with np.errstate(divide="ignore", invalid="ignore"):
         for index, contrast in enumerate(lay.contrasts):
+            if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
+                # An arm the contrast reads has no weighted row here, so its observed moments,
+                # and the rows' null form with them, are undefined: the rows stay NaN. Data
+                # weights are finite and non-negative, so this is exactly when `_moments`
+                # would divide by a zero arm total.
+                continue
             moments = _moments(lay, treatment, contrast)
             part = slice(index * columns, (index + 1) * columns)
             centre[part] = _centre(lay, contrast, moments)
             values = np.full(columns, np.nan)
             flags = np.zeros(columns, dtype=bool)
             for block in _blocks(columns, n):
-                mean = np.zeros((n, block.stop - block.start))
-                observed = np.zeros_like(mean)
-                for arm in range(lay.arms):
-                    at = _influence_at(lay, moments, contrast, arm, block)
-                    weight = lay.score[:, arm][:, None]
-                    mean += np.where(weight > 0, weight * at, 0.0)
-                    mask = treatment == arm
-                    observed[mask] = at[mask]
-                total = np.zeros(block.stop - block.start)
-                for arm in range(lay.arms):
-                    at = _influence_at(lay, moments, contrast, arm, block)
-                    weight = lay.score[:, arm][:, None]
-                    total += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
-                if codes is not None:
-                    residual = observed - mean
-                    sums = np.zeros((int(codes.max()) + 1, residual.shape[1]))
-                    np.add.at(sums, codes, residual)
-                    total += np.sum(sums**2, axis=0) - np.sum(residual**2, axis=0)
+                if block.stop - block.start == 1:
+                    total = _whole_block_total(lay, moments, contrast, block, treatment, codes)
+                else:
+                    total = _chunked_block_total(
+                        lay, moments, contrast, block, treatment, codes, positive
+                    )
                 flags[block] = ~(total > 0)
                 values[block] = np.where(total > 0, np.sqrt(np.maximum(total, 0.0)) / n, np.nan)
             se[part] = values
             not_psd[part] = flags if codes is not None else False
     return NullForm(centre=centre, se=se, not_psd=not_psd)
+
+
+def _whole_block_total(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    block: slice,
+    treatment: IntArray,
+    codes: IntArray | None,
+) -> FloatArray:
+    """``n^2 se^2`` of one block over all rows at once.
+
+    A one-column block is contiguous, so numpy sums it pairwise, and only this whole-array
+    form keeps that order.
+    """
+    n = lay.n
+    mean = np.zeros((n, block.stop - block.start))
+    observed = np.zeros_like(mean)
+    for arm in range(lay.arms):
+        at = _influence_at(lay, moments, contrast, arm, block)
+        weight = lay.score[:, arm][:, None]
+        mean += np.where(weight > 0, weight * at, 0.0)
+        mask = treatment == arm
+        observed[mask] = at[mask]
+    total = np.zeros(block.stop - block.start)
+    for arm in range(lay.arms):
+        at = _influence_at(lay, moments, contrast, arm, block)
+        weight = lay.score[:, arm][:, None]
+        total += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
+    if codes is not None:
+        residual = observed - mean
+        sums = np.zeros((int(codes.max()) + 1, residual.shape[1]))
+        np.add.at(sums, codes, residual)
+        total += np.sum(sums**2, axis=0) - np.sum(residual**2, axis=0)
+    return total
+
+
+def _continue_sum(running: FloatArray | None, chunk: FloatArray) -> FloatArray:
+    """The column sums of the rows so far and ``chunk``, in the order of one ``axis=0`` sum.
+
+    For a C-ordered ``(rows, b)`` float array with ``b >= 2``, numpy's ``axis=0`` sum adds the
+    rows one after another into the running row. Prepending the running row to the next chunk
+    continues that sequence exactly, so the chunked sums are the whole-array sums, bit for bit.
+    A one-column array is summed pairwise instead, which is why :func:`_whole_block_total`
+    handles it.
+    """
+    if chunk.ndim != 2 or chunk.shape[1] < 2:
+        raise ValueError("a continued column sum needs a chunk of at least two columns")
+    if running is None:
+        return np.add.reduce(chunk, axis=0)
+    return np.add.reduce(np.concatenate([running[None, :], chunk]), axis=0)
+
+
+@dataclass(frozen=True)
+class _ArmTerms:
+    """One arm's column constants of :func:`_influence_at` on one block."""
+
+    group: bool
+    rest: bool
+    spread_arm: bool
+    spread: FloatArray
+    group_mean: FloatArray
+    rest_mean: FloatArray
+    total: float
+    square: float
+    effective: float
+    arm_mean: FloatArray
+    arm_variance: FloatArray
+    divisor: FloatArray
+    smd: FloatArray
+
+
+def _arm_terms(moments: _Moments, contrast: Contrast, arm: int, block: slice) -> _ArmTerms:
+    group = arm == contrast.group
+    rest = arm in contrast.rest
+    spread_arm = arm in contrast.spread
+    spread = moments.spread[block]
+    total = square = effective = float("nan")
+    unused = np.empty(0)  # a term the arm does not read
+    arm_mean = arm_variance = divisor = smd_ = unused
+    if spread_arm:
+        total = moments.arm_total[arm]
+        square = moments.arm_square[arm]
+        effective = total - square / total
+        arm_mean = moments.arm_mean[arm][block]
+        arm_variance = moments.arm_variance[arm][block]
+        divisor = 2.0 * spread * len(contrast.spread)
+        smd_ = moments.smd[block]
+    return _ArmTerms(
+        group=group,
+        rest=rest,
+        spread_arm=spread_arm,
+        spread=spread,
+        group_mean=moments.group_mean[block] if group else unused,
+        rest_mean=moments.rest_mean[block] if rest else unused,
+        total=total,
+        square=square,
+        effective=effective,
+        arm_mean=arm_mean,
+        arm_variance=arm_variance,
+        divisor=divisor,
+        smd=smd_,
+    )
+
+
+def _influence_rows(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    arm: int,
+    terms: _ArmTerms,
+    rows: slice,
+    x: FloatArray,
+    value: FloatArray,
+    scratch: FloatArray,
+) -> FloatArray:
+    """:func:`_influence_at` on ``rows`` into ``value``: the same operations in the same order."""
+    n = lay.n
+    omega = _arm_weight(lay, arm, contrast.focal, rows)
+    value[...] = 0.0
+    if terms.group:
+        np.subtract(x, terms.group_mean, out=scratch)
+        scratch *= (n * omega / moments.group_total)[:, None]
+        value += scratch
+    if terms.rest:
+        np.subtract(x, terms.rest_mean, out=scratch)
+        scratch *= (n * omega / moments.rest_total)[:, None]
+        value -= scratch
+    value /= terms.spread
+    if terms.spread_arm:
+        w = lay.base[rows]
+        factor = 1.0 - 2.0 * w / terms.total + terms.square / terms.total**2
+        np.subtract(x, terms.arm_mean, out=scratch)
+        np.square(scratch, out=scratch)
+        scratch -= terms.arm_variance * factor[:, None]
+        np.multiply((n * w / terms.effective)[:, None], scratch, out=scratch)
+        scratch /= terms.divisor
+        np.multiply(terms.smd, scratch, out=scratch)
+        scratch /= terms.spread
+        value -= scratch
+    return value
+
+
+def _chunked_block_total(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    block: slice,
+    treatment: IntArray,
+    codes: IntArray | None,
+    positive: list[bool],
+) -> FloatArray:
+    """:func:`_whole_block_total` for a block of at least two columns, a row chunk at a time.
+
+    Each arm's influence on a chunk is computed once into a reused buffer, and every column sum
+    continues across chunks in row order (:func:`_continue_sum`), so the result is the same
+    bits as the whole-array form, with the chunk's arrays in cache.
+    """
+    n, width = lay.n, block.stop - block.start
+    step = max(64, _NULL_CHUNK // width)
+    terms = [_arm_terms(moments, contrast, arm, block) for arm in range(lay.arms)]
+    buffers = [np.empty((min(step, n), width)) for _ in range(lay.arms)]
+    scratch_all = np.empty((min(step, n), width))
+    mean_all = np.empty((min(step, n), width))
+    sums_by_arm: list[FloatArray | None] = [None] * lay.arms
+    cluster_sums = None if codes is None else np.zeros((int(codes.max()) + 1, width))
+    residual_sum: FloatArray | None = None
+    for start in range(0, n, step):
+        rows = slice(start, min(n, start + step))
+        size = rows.stop - rows.start
+        x = lay.matrix[rows, block]
+        scratch = scratch_all[:size]
+        mean = mean_all[:size]
+        mean[...] = 0.0
+        influence = []
+        for arm in range(lay.arms):
+            at = _influence_rows(
+                lay, moments, contrast, arm, terms[arm], rows, x, buffers[arm][:size], scratch
+            )
+            influence.append(at)
+            weight = lay.score[rows, arm][:, None]
+            if positive[arm]:
+                np.multiply(weight, at, out=scratch)
+                mean += scratch
+            else:
+                mean += np.where(weight > 0, weight * at, 0.0)
+        if codes is not None:
+            observed = np.zeros_like(mean)
+            held = treatment[rows]
+            for arm in range(lay.arms):
+                mask = held == arm
+                observed[mask] = influence[arm][mask]
+        for arm in range(lay.arms):
+            weight = lay.score[rows, arm][:, None]
+            if positive[arm]:
+                np.subtract(influence[arm], mean, out=scratch)
+                np.square(scratch, out=scratch)
+                np.multiply(weight, scratch, out=scratch)
+                squared = scratch
+            else:
+                squared = np.where(weight > 0, weight * (influence[arm] - mean) ** 2, 0.0)
+            sums_by_arm[arm] = _continue_sum(sums_by_arm[arm], squared)
+        if codes is not None and cluster_sums is not None:
+            residual = observed - mean
+            np.add.at(cluster_sums, codes[rows], residual)
+            residual_sum = _continue_sum(residual_sum, residual**2)
+    total = np.zeros(width)
+    for arm in range(lay.arms):
+        running = sums_by_arm[arm]
+        assert running is not None
+        total += running
+    if cluster_sums is not None:
+        assert residual_sum is not None
+        total += np.sum(cluster_sums**2, axis=0) - residual_sum
+    return total
 
 
 def _centre(lay: BalanceLayout, contrast: Contrast, moments: _Moments) -> FloatArray:
