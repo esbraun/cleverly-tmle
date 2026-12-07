@@ -753,7 +753,8 @@ experimental.
 | request | code | reason |
 | --- | --- | --- |
 | an estimator other than the point `TMLE` | `implementation_gap` | the corrections need the full-data curve as the design weight times the curve at the tilted law, tested for the point TMLE only |
-| `id=` beside either design | `implementation_gap` | sampling inside clusters makes the cluster the sampling unit, with $C$ constant within it |
+| `id=` beside a two-phase design | `implementation_gap` | sampling inside clusters makes the cluster the sampling unit, with $C$ constant within it |
+| `id=` beside a case-control design | `implementation_gap` | the design weights $q_0/n_1$ and $(1-q_0)/n_0$ would apply to whole clusters; drop `id=`, or declare matched sets, whose variance is already the cluster variance over the sets |
 | `cv_evaluation=True`, `repeats` above 1, a learned rule, `msm=`, `incremental=`, effect modification, a conditional form, `strata=`, `intermediate=` or a natural-course target | `implementation_gap` | the option's curve is not the normalised weight times a curve at the tilted law |
 | `n_bootstrap` above 0, and the bootstrap refutations | `implementation_gap` | a replicate must redraw cohort units and refit both passes, or resample within the outcome strata or the sets |
 | `interventions=` or a regime | `implementation_gap` | no identity test covers a regime curve under these designs |

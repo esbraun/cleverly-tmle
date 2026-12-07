@@ -114,6 +114,18 @@ CLUSTER_REFUSAL: Final = _gap(
     "Two-phase sampling of rows inside clusters is a different design: the sampling unit "
     "would be the cluster, with C constant within it and V a cluster-level record."
 )
+#: A case-control design beside ``cluster=``.
+CASE_CONTROL_CLUSTER_REFUSAL: Final = _gap(
+    "Case-control sampling inside clusters is a different design: the sampling unit would be "
+    "the cluster, and the design weights q0/n1 of the cases and (1 - q0)/n0 of the controls "
+    "would apply to whole clusters rather than to rows.",
+    alternative=(
+        "Drop cluster=. Fit the unmatched design on independent rows, or, when each case "
+        "was drawn with its own controls, declare those matched sets with "
+        "CaseControl(matched_set=, matched_on=, prevalence_given_match=), whose variance "
+        "already treats each set as a cluster."
+    ),
+)
 #: A replicate-weight design (``replicates=``) beside a sampling design.
 REPLICATES_REFUSAL: Final = _gap(
     "A replicate-weight design beside a two-phase or case-control design is not covered: the "
@@ -261,6 +273,7 @@ BOUND_REFUSAL: Final = _gap(
 DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "classifier_route": CLASSIFIER_REFUSAL,
     "cluster": CLUSTER_REFUSAL,
+    "case_control_cluster": CASE_CONTROL_CLUSTER_REFUSAL,
     "replicates": REPLICATES_REFUSAL,
     "estimator": ESTIMATOR_REFUSAL,
     "regime": REGIME_REFUSAL,
@@ -676,7 +689,7 @@ def check_design_declaration(
     if case_control is not None and not isinstance(case_control, CaseControl):
         raise DataError(f"case_control= takes a CaseControl declaration; got {case_control!r}")
     if cluster is not None:
-        _raise(CLUSTER_REFUSAL)
+        _raise(CLUSTER_REFUSAL if phase_two is not None else CASE_CONTROL_CLUSTER_REFUSAL)
     if delta is not None or treatment_delta is not None:
         _raise(SECOND_COARSENING_REFUSAL)
     if mechanism_law == "sample":
@@ -1022,7 +1035,7 @@ def design_refusal(
         return REPLICATES_REFUSAL
     matched = data.case_control is not None and data.case_control.design == "matched"
     if data.cluster is not None and not matched:
-        return CLUSTER_REFUSAL
+        return CLUSTER_REFUSAL if data.two_phase is not None else CASE_CONTROL_CLUSTER_REFUSAL
     if (
         data.delta_name is not None
         or data.has_missing_outcome
