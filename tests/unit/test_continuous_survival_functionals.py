@@ -338,7 +338,11 @@ def test_the_fit_reports_and_targets_every_restricted_mean() -> None:
     assert all(e.support.label == "experimental" for e in fit.values())
     for name in (names[0], "cif_regimen[treated, death @ t=1]"):
         assert "past the last target time" in fit[name].support.reason
-        assert fit[name].support.limits[-1] == FUNCTIONALS_LIMITS[0]
+        # A pending rerun of a quoted study adds its own limits last.
+        pending = pending_limits(tuple(RERUNS_PENDING))
+        assert [item for item in fit[name].support.limits if item not in pending][
+            -1
+        ] == FUNCTIONALS_LIMITS[0]
     # ratio() reads the fit's own risk ratio's label, in either order, not the unmeasured one.
     stored = fit["rr_regimen[treated vs control, death @ t=1]"].support
     pair = ("cif_regimen[treated, death @ t=1]", "cif_regimen[control, death @ t=1]")
