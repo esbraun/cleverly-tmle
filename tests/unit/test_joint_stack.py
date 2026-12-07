@@ -465,6 +465,19 @@ def test_an_ltmle_subclass_refuses_the_stack() -> None:
         SurvivalCTMLE(REGIMENS, joint_learner=TDTransformer(), joint_initial="stack")
 
 
+def test_each_draw_of_a_repeated_stacked_fit_stacks_on_its_own_folds() -> None:
+    """``repeats=2``: each draw chooses its own weights on its own folds, so the draws' stack
+    records differ, and both draws report one for every cell."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(joint_module, "fit_networks", shipped_stub(_shipped()))
+        result = _stacked(repeats=2).fit(_frame(), **fit_kwargs(NODES))
+    assert result.n_repeats == 2
+    first, second = (draw.joint for draw in result.repeats)
+    assert first is not None and second is not None
+    assert first.stacks.keys() == second.stacks.keys() and first.stacks
+    assert any(first.stacks[key] != second.stacks[key] for key in first.stacks)
+
+
 def test_the_nuisance_diagnostics_report_the_stack() -> None:
     result, _ = _captured(*SHIFTS)
     stacks = result.diagnostics.nuisance_models().stacks
