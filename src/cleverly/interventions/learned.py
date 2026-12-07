@@ -229,7 +229,9 @@ _LEARNED_RULE_TARGET = (
 )
 
 
-def rule_inputs(rule: LearnedRule, covariates: Sequence[str]) -> tuple[str, ...]:
+def rule_inputs(
+    rule: LearnedRule, covariates: Sequence[str], twins: Mapping[str, str] | None = None
+) -> tuple[str, ...]:
     """Return the covariates among ``covariates`` that the learned rule reads.
 
     Every loss but ``"ep"`` learns from the outcome regression or a pseudo-outcome given every
@@ -242,6 +244,10 @@ def rule_inputs(rule: LearnedRule, covariates: Sequence[str]) -> tuple[str, ...]
         The declared rule.
     covariates : sequence of str
         Adjustment covariates, named as the fit's ``adjustment`` names them.
+    twins : mapping of str to str or None, default=None
+        The retained twin of each covariate dropped as an exact copy
+        (:attr:`~cleverly.data.CausalData.duplicate_covariates`). A modifier named by a
+        dropped copy reads its twin.
 
     Returns
     -------
@@ -250,7 +256,8 @@ def rule_inputs(rule: LearnedRule, covariates: Sequence[str]) -> tuple[str, ...]
     """
     if rule.loss != "ep":
         return tuple(covariates)
-    modifiers = set(rule.modifiers.columns)
+    twin_of = twins or {}
+    modifiers = {twin_of.get(column, column) for column in rule.modifiers.columns}
     return tuple(name for name in covariates if name in modifiers)
 
 

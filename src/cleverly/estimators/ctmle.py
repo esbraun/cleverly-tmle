@@ -517,6 +517,33 @@ def declares_no_selection(
     return len(covariate_names) > 0 and sorted(candidates[0]) == sorted(covariate_names)
 
 
+def _refuse_dropped_copies(data: CausalData, argument: str, names: Sequence[str]) -> None:
+    """Refuse a candidate or an ordering name that ingestion dropped as a copy of another column.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    argument : str
+        The estimator argument that holds the names, for the message.
+    names : sequence of str
+        The names the argument holds.
+
+    Raises
+    ------
+    ValueError
+        If a name is a covariate dropped as an exact copy of a retained one.
+    """
+    twin_of = dict(data.duplicate_covariates)
+    copies = list(dict.fromkeys(name for name in names if name in twin_of))
+    if copies:
+        pairs = ", ".join(f"{name!r} copies {twin_of[name]!r}" for name in copies)
+        raise ValueError(
+            f"{argument} names {copies}, dropped at ingestion as exact copies ({pairs}); "
+            "name the retained column instead"
+        )
+
+
 def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[str]) -> None:
     """Refuse a candidate or an ordering name that lies outside the treatment-mechanism covariates.
 
@@ -4309,8 +4336,15 @@ default="greedy"
         CapabilityError
             For ``strategy="oat"`` beside a declared subset.
         ValueError
-            For a candidate or an ordering that names a covariate outside the subset.
+            For a candidate or an ordering that names a covariate outside the subset, or a
+            column dropped at ingestion as a copy of another.
         """
+        if self.candidates is not None:
+            _refuse_dropped_copies(
+                data, "candidates", [name for names in self.candidates for name in names]
+            )
+        if self.ordering is not None:
+            _refuse_dropped_copies(data, "ordering", self.ordering)
         if data.treatment_covariate_names is None:
             return
         if self.strategy == "oat":

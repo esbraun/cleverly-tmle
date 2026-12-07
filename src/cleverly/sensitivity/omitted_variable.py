@@ -139,7 +139,7 @@ from __future__ import annotations
 
 import copy
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ParamSpec, cast
 
@@ -4166,7 +4166,9 @@ def _projection_modifiers(result: Any) -> frozenset[str]:
     spec = getattr(result.repeats[0].nuisance.effect_modification, "spec", None)
     if spec is None:
         return frozenset()
-    columns = set(spec.modifiers.columns)
+    # A modifier dropped as a copy of another covariate is read through its twin.
+    twin_of = dict(getattr(result.data, "duplicate_covariates", ()))
+    columns = {twin_of.get(name, name) for name in spec.modifiers.columns}
     sources = result.data.indicator_sources
     return frozenset(sources.get(name, name) for name in columns)
 
@@ -4216,8 +4218,8 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     Raises
     ------
     DataError
-        If the request names no covariate, names an indicator column, or names a
-        covariate the fit does not adjust for.
+        If the request names no covariate, names an indicator column, names a column
+        dropped as a copy of another, or names a covariate the fit does not adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4231,6 +4233,14 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             raise DataError(
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
+            )
+    twin_of = dict(getattr(result.data, "duplicate_covariates", ()))
+    for name in names:
+        if name in twin_of:
+            raise DataError(
+                f"{name!r} was dropped at ingestion as an exact copy of {twin_of[name]!r}, so "
+                f"this fit never adjusted for it, and a refit without it is the same fit. Name "
+                f"{twin_of[name]!r} to drop the information both columns carry"
             )
     fitted = _benchmark_covariates(result.data)
     unknown = sorted(set(names).difference(fitted))
@@ -4285,7 +4295,9 @@ def benchmark_refusal(
         except DataError:
             return None
         rule = getattr(result.estimator, "learned_rule", None)
-        read = () if rule is None else rule_inputs(rule, [n for n in fitted if n in named])
+        twins = dict(getattr(result.data, "duplicate_covariates", ()))
+        kept = [n for n in fitted if n in named]
+        read = () if rule is None else rule_inputs(rule, kept, twins)
         if read:
             return learned_rule_benchmark_refusal(read)
     if getattr(result.config, "parameter_axis", None) == "learned_rule":
@@ -4631,7 +4643,9 @@ def _learned_rule_refit(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
     level = result.intermediate_value
     if reports_optimal_rule(result):
-        replay = _short_optimal_estimator(estimator, names)
+        replay = _short_optimal_estimator(
+            estimator, names, dict(getattr(result.data, "duplicate_covariates", ()))
+        )
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
     replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
     short = replay.refit(
@@ -4653,7 +4667,9 @@ def _learned_rule_refit(
     return short
 
 
-def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
+def _short_optimal_estimator(
+    estimator: Any, names: tuple[str, ...], twins: Mapping[str, str]
+) -> Any:
     """The estimator of the value of the optimal rule on the covariates that remain.
 
     The EP rule of the optimal value reads every adjustment covariate as a modifier, so the
@@ -4668,7 +4684,12 @@ def _short_optimal_estimator(estimator: Any, names: tuple[str, ...]) -> Any:
     if rule.loss != "ep":
         return estimator
     modifiers = rule.modifiers
-    kept = tuple(column for column in modifiers.columns if column not in names)
+    # A modifier named by a dropped copy reads its twin, so it leaves with the twin.
+    kept = tuple(
+        column
+        for column in modifiers.columns
+        if column not in names and twins.get(column) not in names
+    )
     short_modifiers = type(modifiers)(
         kept,
         domains={key: value for key, value in modifiers.domains if key in kept},

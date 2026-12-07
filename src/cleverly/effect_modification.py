@@ -449,11 +449,15 @@ class ModifierReader:
         The fit's categorical encodings (:class:`~cleverly.data.CategoricalEncoding`).
     columns : tuple of str
         The modifier columns to read.
+    twins : tuple of tuple of str
+        ``(modifier, retained twin)`` for each modifier the data dropped as an exact copy
+        of a retained column: the twin's values are the modifier's (X147-F13).
     """
 
     names: tuple[str, ...]
     encodings: tuple[Any, ...]
     columns: tuple[str, ...]
+    twins: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def of(cls, data: CausalData, columns: tuple[str, ...]) -> ModifierReader:
@@ -479,14 +483,21 @@ class ModifierReader:
         names = tuple(data.covariate_names)
         encodings = tuple(data.encodings)
         encoded = {encoding.column for encoding in encodings}
+        twin_of = dict(getattr(data, "duplicate_covariates", ()))
+        twins = tuple(
+            (column, twin_of[column])
+            for column in columns
+            if column not in names and twin_of.get(column) in names
+        )
+        read = {column for column, _ in twins}
         for column in columns:
-            if column not in names and column not in encoded:
+            if column not in names and column not in encoded and column not in read:
                 raise DataError(
                     f"the modifier {column!r} is not an adjustment column of this fit; the "
                     "conditional effect given V is identified from the outcome regression "
                     "given W only when V is part of W"
                 )
-        return cls(names, encodings, tuple(columns))
+        return cls(names, encodings, tuple(columns), twins)
 
     def __call__(self, matrix: np.ndarray) -> dict[str, np.ndarray]:
         """The modifier values of every row of ``matrix``, keyed by name.
@@ -503,10 +514,12 @@ class ModifierReader:
         """
         covariates = np.asarray(matrix)
         encodings = {encoding.column: encoding for encoding in self.encodings}
+        twins = dict(self.twins)
         out: dict[str, np.ndarray] = {}
         for column in self.columns:
-            if column in self.names:
-                out[column] = np.asarray(covariates[:, self.names.index(column)])
+            if column in self.names or column in twins:
+                source = twins.get(column, column)
+                out[column] = np.asarray(covariates[:, self.names.index(source)])
                 continue
             encoding = encodings[column]
             values = np.empty(covariates.shape[0], dtype=object)
