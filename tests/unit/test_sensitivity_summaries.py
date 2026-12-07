@@ -241,10 +241,35 @@ def test_the_marginal_coverage_sentence_needs_a_licence() -> None:
     text = bounds.summary().note("sensitivity_assumption").text
     assert TEXTS["marginal_interval"].format(level="95%") not in text
     reading = Resolution(rung="L1", licensed=True, sentence="A covering study.")
-    licensed = dataclasses.replace(bounds, limit_reading=reading)
+
+    def licensing(*gammas: float) -> Any:
+        rows = tuple(
+            dataclasses.replace(row, limit_licensed=True, limit_reading=reading)
+            if row.gamma in gammas
+            else row
+            for row in bounds.rows
+        )
+        return dataclasses.replace(bounds, rows=rows)
+
+    grid = tuple(row.gamma for row in bounds.rows)
+    licensed = licensing(*grid)
     assert not licensed.limit_descriptive
     text = licensed.summary().note("sensitivity_assumption").text
     assert text.endswith(TEXTS["marginal_interval"].format(level="95%"))
+    assert "limits_descriptive_gamma" not in licensed.summary().note_codes
+    # X176-F1: rows above the measured gamma read descriptive by name, the others licensed.
+    mixed = licensing(grid[0])
+    assert mixed.limit_descriptive
+    assert mixed.descriptive_gammas == grid[1:]
+    summary = mixed.summary()
+    assert summary.note("sensitivity_assumption").text.endswith(
+        TEXTS["marginal_interval"].format(level="95%")
+    )
+    named = summary.note("limits_descriptive_gamma").text
+    assert named == TEXTS["limits_descriptive_gamma"].format(
+        what="interval for the range", gammas=", ".join(f"{value:g}" for value in grid[1:])
+    )
+    assert "limits_descriptive" not in summary.note_codes
 
 
 def test_the_tilt_claims_an_interval_only_where_it_retargets() -> None:

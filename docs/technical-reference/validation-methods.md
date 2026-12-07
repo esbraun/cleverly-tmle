@@ -3486,8 +3486,16 @@ composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
 two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
-The `binary` row also needs at least 875 events and non-events in each arm. Every other fit prints
-its limits as descriptive.
+The `binary` row also needs at least 875 events and non-events in each arm.
+
+Each row covers
+$\Gamma \le 1.5$, the value the cells measured: at $\Gamma = 1$ the limits are the fit's own interval
+of the AIPW estimate, and values in between rest on the pointwise validity of the limits at each
+fixed $\Gamma$ with those two anchors, not on a measurement. A larger $\Gamma$ moves the quantile
+level $\Gamma / (1 + \Gamma)$ into the tail, where no cell measured the quantile and tail
+regressions. The registry reads each grid value on its own (`MarginalSensitivityRow.limit_licensed`),
+so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5. Every
+other fit prints its limits as descriptive.
 
 ### Missingness tilt and tipping gamma
 

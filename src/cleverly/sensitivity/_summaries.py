@@ -1132,16 +1132,40 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 ("", f"first grid gamma that includes {null}", "last that excludes it"),
                 (
                     _breakdown_row("range", bounds.breakdown, grid),
-                    _breakdown_row(f"{level} interval", bounds.limit_breakdown, grid),
+                    _breakdown_row(
+                        f"{level} interval"
+                        + (
+                            " (descriptive)"
+                            if bounds.limit_breakdown is not None
+                            and not bounds.limit_breakdown_licensed
+                            and len(bounds.descriptive_gammas) < len(bounds.rows)
+                            else ""
+                        ),
+                        bounds.limit_breakdown,
+                        grid,
+                    ),
                 ),
                 title=f"Where the range reaches {null}",
             )
         )
     assumption = TEXTS["assumption_marginal"].format(estimand=bounds.estimand)
-    if not bounds.limit_descriptive:
+    descriptive = bounds.descriptive_gammas
+    licensed_any = len(descriptive) < len(bounds.rows)
+    if licensed_any:
         assumption += " " + TEXTS["marginal_interval"].format(level=level)
     notes = [note("sensitivity_assumption", assumption)]
-    if bounds.limit_descriptive:
+    if descriptive and licensed_any:
+        # The fit is one the study covers, but some grid values lie above the gamma it measured.
+        notes.append(
+            note(
+                "limits_descriptive_gamma",
+                TEXTS["limits_descriptive_gamma"].format(
+                    what="interval for the range",
+                    gammas=", ".join(f"{value:g}" for value in descriptive),
+                ),
+            )
+        )
+    elif descriptive:
         notes.append(_descriptive("interval for the range"))
     sections: list[SummarySection] = []
     if detail == "full":
@@ -1162,8 +1186,11 @@ def marginal_summary(bounds: MarginalSensitivityBounds, detail: Detail) -> Summa
                 f"Reference distribution of the interval: t, {bounds.reference_df} df, the "
                 "fit's own few-cluster rule."
             )
-        if bounds.limit_reading is not None:
-            settings.append(f"Evidence for the interval: {_formal(bounds.limit_reading.sentence)}")
+        sentences = dict.fromkeys(
+            row.limit_reading.sentence for row in bounds.rows if row.limit_reading is not None
+        )
+        for sentence in sentences:
+            settings.append(f"Evidence for the interval: {_formal(sentence)}")
         sections = [
             SummarySection(
                 V.SECTION_ASSUMPTIONS,
