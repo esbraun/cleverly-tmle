@@ -124,3 +124,25 @@ def test_a_regressor_and_a_binary_outcome_still_fit(counts: pd.DataFrame) -> Non
             censoring_learner=LogisticRegression(max_iter=1000),
         ).fit(binary, **SPEC)
     assert np.isfinite(fitted["ate_regimen[always vs never]"].psi)
+
+
+@pytest.mark.parametrize("slot", ["outcome_learner", "regression_learner"])
+def test_the_structural_nested_mean_refuses_it(slot: str) -> None:
+    from cleverly.longitudinal import StructuralNestedMean
+
+    frame, _ = make_longitudinal(n=600, seed=2)
+    frame = frame[(frame["C1"] == 1) & (frame["C2"] == 1)].copy()
+    frame["Y"] = np.random.default_rng(0).normal(size=len(frame)) + frame["A2"]
+    learners = {"outcome_learner": LinearRegression(), slot: FloatLabelClassifier()}
+    with (
+        pytest.raises(CapabilityError, match=f"{slot}=FloatLabelClassifier is a classifier"),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("ignore")
+        StructuralNestedMean(treatment_learner=LogisticRegression(), **learners).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+        )

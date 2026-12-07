@@ -1270,6 +1270,7 @@ class StructuralNestedMean:
             continuous_treatment=continuous_treatment,
         )
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
         regimens = _static_regimens(self.regimens, prepared)
         reads_covariates = _reads_covariate(nodes)
@@ -1368,6 +1369,26 @@ class StructuralNestedMean:
         template._frozen_folds = None
         template._frozen_seed = None
         return template
+
+    def _refuse_classifier_regression(self, data: LongitudinalData) -> None:
+        """Refuse a classifier as the regression of a non-binomial outcome, before any learner.
+
+        Every target outside {0, 1} is regressed with ``regression_learner``, which defaults
+        to ``outcome_learner``; a classifier there returns class labels from ``predict()``.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+        """
+        from .estimator import _refuse_classifier_regression
+
+        if self.regression_learner is not None:
+            _refuse_classifier_regression(
+                self.regression_learner, data.family, slot="regression_learner"
+            )
+        else:
+            _refuse_classifier_regression(self.outcome_learner, data.family)
 
     @staticmethod
     def _refuse_design(data: LongitudinalData) -> None:
@@ -1469,6 +1490,7 @@ class StructuralNestedMean:
             If a static regimen assigns a value that is not a dose or a level.
         """
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         _parse_blip_features(prepared, self.blip_features)
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
@@ -1654,6 +1676,7 @@ class StructuralNestedMean:
         from .._summary._learners import learner_name
 
         self._refuse_design(prepared)
+        self._refuse_classifier_regression(prepared)
         nodes = _parse_blip_features(prepared, self.blip_features)
         regimens = _static_regimens(self.regimens, prepared)
         if regimens and _reads_covariate(nodes):
