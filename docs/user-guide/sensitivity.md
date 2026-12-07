@@ -455,6 +455,10 @@ on an ordinary `TMLE` fit, the arm means, their contrasts and ratios, `ey_obs`, 
 re-estimated at each $\gamma$, each with its own confidence interval, and
 `tipping_gamma(use_ci=True)` finds where an interval limit reaches the null.
 
+The search uses the estimate's own null: 0 for a difference and 1 for a risk or odds ratio. A
+mean, such as `ey1` or `ey_obs`, has no natural null, so `tipping_gamma()` asks you for one with
+`null_hypothesis=` (for example, the risk level that would change a decision).
+
 A [simulation study](../technical-reference/method-evidence/missingness-tilt.md) backs those
 intervals for a yes/no outcome with two arms and at least 1,000 rows. The study fitted correctly
 specified logistic regressions. Other models are covered only when they predict well enough as

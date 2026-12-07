@@ -199,8 +199,11 @@ def test_natural_course_round_trip_retains_score_and_capability_contract(
         natural_course_result.nuisance.missingness,
     )
     assert restored.diagnostics.score_equations().passed
-    for operation in ("missingness", "tipping_gamma"):
-        assert restored.sensitivity.capability(operation).available
+    assert restored.sensitivity.capability("missingness").available
+    # ``ey_obs`` is a level, so the search defers on its threshold, after a load as before.
+    assert restored.sensitivity.capability("tipping_gamma") == (
+        natural_course_result.sensitivity.capability("tipping_gamma")
+    )
     # The restored fit tilts its natural-course mean exactly as the original does.
     pd.testing.assert_frame_equal(
         restored.sensitivity.missingness(gamma=[0.0, 1.0]).to_frame(),

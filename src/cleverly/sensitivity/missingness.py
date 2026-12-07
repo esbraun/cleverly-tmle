@@ -283,7 +283,8 @@ class _TiltTarget:
     code : float or None
         The arm, regime or coefficient code the parameter is about.
     versus : float or None
-        The code a contrast is taken against, or ``None`` for a level.
+        The code a regime or ratio contrast is taken against, or ``None`` for a level.
+        Unset for the ``arm`` kind, whose contrast is ``parameter.versus``.
     parameter : ArmParameter or None
         The arm parameter, for the ``arm`` kind only.
     stem : str
@@ -1231,11 +1232,153 @@ def tipping_interval_refusal(result: Any, estimand: str | None) -> Refusal | Non
     )
 
 
+def _resolve_tipping_estimand(result: Any, estimand: str | None, *, strict: bool = True) -> str:
+    """The parameter a ``tipping_gamma`` call that names ``estimand`` searches.
+
+    A named estimand is returned as given.  ``None`` resolves by the rule the sensitivity
+    facade applies to every operation that answers for one parameter
+    (:func:`~cleverly.assessment._default_estimand_candidates`): a reported ``"ate"``
+    wins, otherwise the sole parameter the tilt re-mixes.  A fit with none falls back to
+    ``"ate"``, which the request refusals then answer with the names the tilt does
+    re-mix.  Several leave a choice only the caller can make.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+    estimand : str or None
+        The requested name, or ``None``.
+    strict : bool
+        Whether several candidates raise.  ``False`` returns ``"ate"`` there, for a
+        reader that only describes a request the gates have already settled.
+
+    Returns
+    -------
+    str
+        The name the search runs on.
+
+    Raises
+    ------
+    CapabilityError
+        When ``strict`` and ``estimand`` is ``None`` on a fit with several candidates.
+    """
+    if estimand is not None:
+        return estimand
+    from ..assessment import _default_estimand_candidates
+
+    candidates = _default_estimand_candidates(result, _tilt_target_names(result))
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1 and strict:
+        raise CapabilityError.from_refusal(
+            Refusal(
+                RefusalReason.INVALID_DECLARATION,
+                "tipping_gamma answers for one estimand, and this fit reports no 'ate' and "
+                f"several parameters the tilt re-mixes: {list(candidates)}.",
+                alternative=f"Name one, for example tipping_gamma(result, {candidates[0]!r}).",
+            )
+        )
+    return "ate"
+
+
+def _target_null(target: _TiltTarget, result: Any) -> float | None:
+    """The value at which ``target``'s conclusion changes, or ``None`` for a level.
+
+    A difference is null at 0 and a ratio at 1.  A mean has no null of its own: the
+    conclusion about ``ey1`` changes at whatever threshold the caller cares about.  An arm
+    parameter is a contrast when its :class:`ArmParameter` names the arm it is taken
+    against; :attr:`_TiltTarget.versus` is not set for that kind.  Of a working model, only
+    the treatment term of :meth:`~cleverly.msm.MSM.linear` and its interactions are
+    contrasts, because only that design names the treatment ``a``.
+    """
+    if target.kind == "ratio":
+        return 1.0
+    if target.kind in ("par", "paf"):
+        return 0.0
+    if target.kind == "arm":
+        assert target.parameter is not None
+        return 0.0 if target.parameter.versus is not None else None
+    if target.kind == "regime":
+        return 0.0 if target.versus is not None else None
+    if target.kind == "msm":
+        msm = result.repeats[0].nuisance.msm
+        term = dict(msm.labels)[target.code]
+        linear = bool(getattr(msm, "linear", False))
+        return 0.0 if linear and (term == "a" or term.startswith("a:")) else None
+    return None
+
+
+def tipping_null_refusal(result: Any, estimand: str | None) -> Refusal | None:
+    """Why a ``tipping_gamma`` call needs an explicit ``null_hypothesis``.
+
+    ``None`` when the parameter has a null of its own, and for a name the tilt does not
+    re-mix, which the call refuses later with the names it does.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result that the fit-wide tilt rules admit.
+    estimand : str or None
+        The requested name, or ``None`` for the parameter a bare call resolves to.
+
+    Returns
+    -------
+    Refusal or None
+        The refusal for a level, otherwise ``None``.
+    """
+    if fit_wide_tilt_refusal(result) is not None:
+        return None
+    name = _resolve_tipping_estimand(result, estimand, strict=False)
+    target = _tilt_targets(result).get(name)
+    if target is None or _target_null(target, result) is not None:
+        return None
+    return Refusal(
+        RefusalReason.INVALID_DECLARATION,
+        f"tipping_gamma searches for the tilt at which {name!r} crosses its null, and "
+        f"{name!r} is a level, not a contrast, so it has no null of its own.",
+        alternative=(
+            f"Pass the threshold that matters, e.g. tipping_gamma(result, {name!r}, "
+            "null_hypothesis=0.5)."
+        ),
+    )
+
+
+def tipping_null(result: Any, estimand: str | None, null_hypothesis: float | None) -> float | None:
+    """The value a ``tipping_gamma`` call searches for a crossing of.
+
+    An explicit ``null_hypothesis`` is returned as given.  Unset, it is the parameter's own
+    null: 0 for a difference, ``par`` and ``paf``, 1 for ``rr`` and ``or``.  ``None`` for a
+    level, which :func:`tipping_null_refusal` refuses, and for a name the tilt does not
+    re-mix.  The call, its capability row and the combined report all read this one rule.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+    estimand : str or None
+        The requested name, or ``None`` for the parameter a bare call resolves to.
+    null_hypothesis : float or None
+        The caller's value, or ``None``.
+
+    Returns
+    -------
+    float or None
+        The null, or ``None`` when the parameter has none.
+    """
+    if null_hypothesis is not None:
+        return float(null_hypothesis)
+    if fit_wide_tilt_refusal(result) is not None:
+        return None
+    name = _resolve_tipping_estimand(result, estimand, strict=False)
+    target = _tilt_targets(result).get(name)
+    return None if target is None else _target_null(target, result)
+
+
 def tipping_gamma(
     result: TMLEResult,
-    estimand: str = "ate",
+    estimand: str | None = None,
     *,
-    null_hypothesis: float = 0.0,
+    null_hypothesis: float | None = None,
     search: tuple[float, float] = (-8.0, 8.0),
     use_ci: bool = False,
     arm_gamma: Mapping[Any, float] | None = None,
@@ -1243,7 +1386,10 @@ def tipping_gamma(
     """The tilt at which the conclusion tips.
 
     Returns the detected crossing with the smallest ``|gamma|`` at which the estimate
-    crosses ``null_hypothesis``.
+    crosses ``null_hypothesis``, which defaults to the parameter's own null: 0 for a
+    difference, ``par`` and ``paf``, and 1 for ``rr`` and ``or``.  A level (an arm mean,
+    ``ey_obs``, a regime mean, an MSM intercept or modifier term) has no null of its own,
+    so the call refuses it until ``null_hypothesis`` names the threshold.
     Returns ``None`` if the search detects no crossing. Reporting this single number is
     usually more informative than the whole curve: it converts "is MAR plausible?"
     into "would the unobserved outcomes have to differ by *this much*?".
@@ -1267,10 +1413,12 @@ def tipping_gamma(
     ----------
     result : TMLEResult
         A fitted result with missing outcomes.
-    estimand : str
-        Alias to search over.
-    null_hypothesis : float
-        The value the conclusion is said to tip at.
+    estimand : str or None
+        Alias to search over.  ``None`` takes a reported ``"ate"``, otherwise the one
+        parameter the tilt re-mixes, and refuses a fit that leaves several.
+    null_hypothesis : float or None
+        The value the conclusion is said to tip at.  ``None`` takes the parameter's own
+        null, and refuses a level, which has none.
     search : tuple of float
         Lower and upper tilt the search brackets. The pair must be increasing and
         contain zero. The search inspects an interior grid with extra resolution for
@@ -1299,6 +1447,8 @@ def tipping_gamma(
     import narwhals as nw
     from scipy import optimize
 
+    estimand = _resolve_tipping_estimand(result, estimand)
+
     lower_search, upper_search = (float(bound) for bound in search)
     if (
         not np.isfinite(lower_search)
@@ -1320,6 +1470,14 @@ def tipping_gamma(
         refuse_inference(
             result.estimates[estimand].inference, operation=_TIPPING_INTERVAL_OPERATION
         )
+    if null_hypothesis is None:
+        level = tipping_null_refusal(result, estimand)
+        if level is not None:
+            raise CapabilityError.from_refusal(level)
+    # A name the tilt does not re-mix has no null; the first tilt refuses it with the names
+    # it does, so the placeholder is never compared with anything.
+    resolved_null = tipping_null(result, estimand, null_hypothesis)
+    null_hypothesis = 0.0 if resolved_null is None else resolved_null
 
     # Every frame of the search reads the same draws, so their gamma-invariant inputs are
     # built once for the baseline, the probe grid and every root evaluation.
