@@ -1108,25 +1108,23 @@ def fixed_replicates(
     return FIXED_CANDIDATES[-1], False
 
 
+#: The coefficient (B)'s 1/pi witness reads, declared before the run (X159 plan rev 4,
+#: section 3 (B)).
+WITNESS_TERM = "(intercept)"
+
+
 def fixed_mutation_detected(
     pilot: Mapping[tuple[str, str], Mapping[str, float]], replicates: int
 ) -> float:
-    """P(some rescue row of the mutated EP reads outside ``+-0.25``) at ``R``.
+    """P(the mutated EP's intercept rescue row reads outside ``+-0.25``) at ``R``.
 
-    The pilot reads where the mutation shows: the error is almost linear in ``W3``, which the
-    basis spans, so the arm-wise debiasing without ``1 / pi`` still removes most of it from the
-    ``W3`` slope, and the displacement lands on the intercept (the ``1 / pi`` tilt of each
-    arm's covariate law moves the arm means).  The witness is detected when any coefficient's
-    row goes red; the largest single row's detection probability, a lower bound on that, is
-    what this returns.
+    The error is almost linear in ``W3``, which the basis spans, so the arm-wise debiasing
+    without ``1 / pi`` still removes most of it from the ``W3`` slope; the displacement lands
+    on the intercept, where the ``1 / pi`` tilt of each arm's covariate law moves the arm
+    means.  The witness is that row (:data:`WITNESS_TERM`).
     """
-    return max(
-        1.0
-        - projection.bias_pass_probability(
-            fixed_standardized(pilot, "ep_rescue_unit_weight", term), replicates, control=False
-        )
-        for term in projection.TERMS
-    )
+    bias = fixed_standardized(pilot, "ep_rescue_unit_weight", WITNESS_TERM)
+    return 1.0 - projection.bias_pass_probability(bias, replicates, control=False)
 
 
 def signal_ratios(pilot: Mapping[tuple[str, str], Mapping[str, float]]) -> dict[str, float]:
