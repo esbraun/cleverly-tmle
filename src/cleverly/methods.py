@@ -2587,10 +2587,12 @@ class AdaptiveIPTWMethod(TMLEMethod):
         Raises
         ------
         MethodConfigurationError
-            When ``longitudinal`` is true.
+            When ``longitudinal`` is true, or ``max_memory_bytes`` is set: adaptive IPTW runs
+            no memory guard.
         """
         if longitudinal:
             raise MethodConfigurationError.from_refusal(ADAPTIVE_IPTW_LONGITUDINAL_REFUSAL)
+        _refuse_unguarded_memory(self, "AdaptiveIPTW")
         return {
             **super().estimator_kwargs(),
             "form": self.form,

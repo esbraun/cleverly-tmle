@@ -22,6 +22,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import (
     ATE,
+    AdaptiveIPTWMethod,
     CausalStudy,
     CollaborativeTMLEMethod,
     DRTMLEMethod,
@@ -45,6 +46,7 @@ from cleverly import (
 )
 from cleverly import methods as methods_module
 from cleverly.datasets import make_linear_ate, make_longitudinal
+from cleverly.estimators import CTMLE, DRTMLE, AdaptiveIPTW
 from cleverly.estimators.tmle import TMLE
 from cleverly.exceptions import CapabilityError, CleverlyError, MethodConfigurationError
 from cleverly.interventions import Incremental
@@ -466,9 +468,39 @@ class TestRefusals:
             )
             assert error.refusal.reason == reason
 
-    def test_ep_refuses_the_budget_through_the_point_translation(self) -> None:
-        method = EPMethod().with_overrides(max_memory_bytes=2**30)
+    @pytest.mark.parametrize("method_type", [EPMethod, AdaptiveIPTWMethod])
+    def test_an_unguarded_point_method_refuses_the_budget_through_its_translation(
+        self, method_type: type[TMLEMethod]
+    ) -> None:
+        # The point route forwards the budget for the continuous-dose MSM's guard, so an
+        # engine that never reads it must refuse it in its own translation.
+        method = method_type().with_overrides(max_memory_bytes=2**30)
         _refuses(method.estimator_kwargs, MethodConfigurationError, "runs no memory guard")
+
+    def test_adaptive_iptw_refuses_the_budget_at_construction(self) -> None:
+        _refuses(
+            lambda: AdaptiveIPTW(max_memory_bytes=2**30),
+            MethodConfigurationError,
+            "AdaptiveIPTW runs no memory guard",
+        )
+
+    @pytest.mark.parametrize("engine", [TMLE, DRTMLE, CTMLE, AdaptiveIPTW])
+    def test_a_point_fit_without_a_continuous_msm_refuses_the_budget(self, engine: type) -> None:
+        frame, _ = make_linear_ate(n=200, seed=0)
+        estimator = engine(
+            outcome_learner=None if engine is AdaptiveIPTW else LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            estimands=["ate"],
+        )
+        # Set after construction so that the fit's own preflight, not the constructor, refuses.
+        estimator.max_memory_bytes = 2**30
+        _refuses(
+            lambda: estimator.fit(
+                frame, outcome="Y", treatment="A", covariates=["W1", "W2", "W3", "W4"]
+            ),
+            MethodConfigurationError,
+            "runs no memory guard",
+        )
 
     def test_a_binned_fit_refuses_the_continuous_settings(self) -> None:
         method = TMLEMethod().with_overrides(hazard_library=(CoxHazard("main"),))
