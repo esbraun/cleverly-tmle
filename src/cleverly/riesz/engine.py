@@ -414,12 +414,16 @@ class RieszTMLE(TMLE):
         Each solve is a Lasso along the penalty grid. With ``penalty="cv"`` a fold runs the
         grid on each inner fold and once more on its training rows: ``6 x 5 + 6`` solves at
         the defaults, ``4 x 5 + 4`` under ``tuning="appendix"``, whose loading passes each
-        count as one solve.
+        count as one solve. An oversized default dictionary refuses here (R-D4), as the fit
+        does.
         """
         del seed, counter, builder, config, level
         strategy = self._direct
         if strategy is None:
             return []
+        # R-D4 refuses the plan as it refuses the fit, before any learner.
+        names, observed, declared = history_columns(data, policy=bool(self.policies))
+        plan_dictionaries(names, observed, declared, folds, strategy)
         grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
         searched = len(grid) if strategy.penalty == "cv" else 1
         inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0

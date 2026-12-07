@@ -929,7 +929,9 @@ class RieszLTMLE(LTMLE):
         training fold (a regimen no unit follows, a level a training set lacks); a Riesz fit
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
         Before any learner it refuses what the catalog refuses on the study route: a
-        survival, competing-risk or repeated outcome (R-X4), and an in-sample split (R-L1).
+        survival, competing-risk or repeated outcome (R-X4), an in-sample split (R-L1), and a
+        direct representer whose default dictionary at some node exceeds the solver's column
+        limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
 
         Parameters
         ----------
@@ -948,8 +950,8 @@ class RieszLTMLE(LTMLE):
         LongitudinalError
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
         CapabilityError
-            R-X4 on a survival, competing-risk or repeated outcome, and R-L1 on an in-sample
-            split.
+            R-X4 on a survival, competing-risk or repeated outcome, R-L1 on an in-sample
+            split, and R-D4 on an oversized default dictionary.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
@@ -974,6 +976,15 @@ class RieszLTMLE(LTMLE):
             raise CapabilityError.from_refusal(R_X4)
         if any(folds.is_single for folds, _ in state.draws):
             raise CapabilityError.from_refusal(R_L1)
+        strategy = self.representer
+        if isinstance(strategy, DirectRiesz) and state.plans and state.horizons:
+            # R-D4 before any learner, on fits and plans alike: every regimen's dictionaries
+            # at every node of every draw. A node's history and at-risk rows do not depend on
+            # the horizon, so the last horizon covers every node.
+            horizon = max(int(h) for h in state.horizons)
+            for folds, _ in state.draws:
+                for plan in state.plans:
+                    plan_regimen_dictionaries(prepared, plan, folds, strategy, horizon=horizon)
         return state
 
     def _plan_draw(

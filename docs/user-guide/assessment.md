@@ -496,7 +496,9 @@ analyses `missingness()` and `tipping_gamma()` are retargets on a fit with missi
 The weight-cap curve of a `DRTMLE` fit with a guard refits the smaller regressions that the guard
 needs (its reduced regressions) at every cap, and that of a treatment over time reruns its whole
 backward recursion (the step-by-step fit from the last time point to the first), so both ask for
-`include_refits=True`. An E-value that needs one more outcome regression is a refit too. On a fit of
+`include_refits=True`. An E-value that needs one more outcome regression is a refit too, and so is
+an E-value derived from a risk ratio on a guarded `DRTMLE` or an `AdaptiveIPTW` fit, which refits
+the smaller regressions its guard needs to recompute the ratio. On a fit of
 a treatment over time, a check whose formulas have not been worked out for that kind of fit reads
 `unavailable`, and its reason says why; the package does not reuse the formulas for a treatment
 given once.

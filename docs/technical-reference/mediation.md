@@ -378,7 +378,9 @@ ratio row; the blocks of that fit are measured and read `supported`. The registe
 validates the interval with correctly specified nuisances, so the label claims an interval that
 holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
 of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
-which a user checks for their own learners. Any other
+which a user checks for their own learners. The studies ran `g_bounds="auto"`, so a lower bound
+above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ inside its range
+and leaves a first-order remainder the interval does not include. Any other
 configuration reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`

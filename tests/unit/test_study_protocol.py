@@ -26,6 +26,7 @@ from cleverly import (
 )
 from cleverly._summary import vocabulary
 from cleverly.datasets import make_linear_ate, make_longitudinal
+from cleverly.exceptions import DataError
 from tests.conftest import FAST_KWARGS, IN_SAMPLE
 
 
@@ -84,6 +85,8 @@ def test_protocol_is_frozen_and_its_schema_version_cannot_be_supplied() -> None:
         _protocol(schema_version=2)
     with pytest.raises(ValueError, match="schema_version must be 1"):
         StudyProtocol.from_dict({**protocol.to_dict(), "schema_version": 2})
+    with pytest.raises(DataError, match=r"no field \['horizn'\]"):
+        StudyProtocol.from_dict({**protocol.to_dict(), "horizn": "90 days"})
 
 
 def test_from_dict_requires_schema_version() -> None:
@@ -124,7 +127,7 @@ def test_protocol_rejects_blank_required_text(field: str, value: Any) -> None:
     ],
 )
 def test_protocol_rejects_a_scalar_string_for_every_sequence(field: str) -> None:
-    with pytest.raises(TypeError, match="sequence of text entries"):
+    with pytest.raises(DataError, match="sequence of text entries"):
         _protocol(**{field: "one undivided sentence"})
 
 
@@ -134,7 +137,7 @@ def test_protocol_rejects_a_scalar_string_for_every_sequence(field: str) -> None
     ids=["set", "mapping", "generator"],
 )
 def test_protocol_rejects_unordered_or_one_shot_iterables(value: Any) -> None:
-    with pytest.raises(TypeError, match="ordered sequence of text entries"):
+    with pytest.raises(DataError, match="ordered sequence of text entries"):
         _protocol(eligibility=value)
 
 

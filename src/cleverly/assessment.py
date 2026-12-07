@@ -37,6 +37,7 @@ from ._assessment_cache import (
     _RETAIN_PACKED,
     AssessmentCache,
     CacheEntry,
+    NoExactKey,
     _cache_key,
     _cached,
     _file,
@@ -1338,7 +1339,10 @@ class SensitivityRoute:
     ``needs_estimand`` is a property of the target's *signature*, not of the operation's
     name: four omitted-variable analyses and :func:`tipping_gamma` all take ``estimand``
     as their second positional argument, so the facade can fill that position in for a fit
-    that reports no bare ``"ate"``.  ``benchmark`` and ``missingness`` take ``covariates``
+    that reports no bare ``"ate"``.  :func:`tipping_gamma` defaults it to ``None`` and
+    resolves that by the facade's own rule, so a filled name and the call's resolution
+    agree; it keeps the positional flag because a caller may pass the name there.
+    ``benchmark`` and ``missingness`` take ``covariates``
     and ``gamma`` there, and ``evalue`` selects for itself from a ``None`` sentinel --
     injecting a name into any of those positions would silently pass it as something else.
 
@@ -2304,6 +2308,38 @@ class ValidationReport:
                 return item
         raise KeyError(f"no validation check named {name!r}")
 
+    def report(self, name: str) -> Any:
+        """Return the retained object for a check that ran.
+
+        Parameters
+        ----------
+        name : str
+            Check name.
+
+        Returns
+        -------
+        Any
+            The check's retained report or dataframe.
+
+        Raises
+        ------
+        KeyError
+            If the report has no check ``name``, or the check did not run.
+        """
+        return _retained(self[name], "validation check")
+
+    def reports(self) -> dict[str, Any]:
+        """Return retained objects for checks that ran.
+
+        Returns
+        -------
+        dict of str to Any
+            Check names mapped to their retained reports.
+        """
+        return {
+            item.name: item.report for item in self.items if item._report is not _AbsentReport.TOKEN
+        }
+
     def next_steps(self) -> tuple[str, ...]:
         """Return de-duplicated next steps in report order.
 
@@ -3016,9 +3052,10 @@ def _defaults_to_ambiguous_estimand(function: Callable[..., Any]) -> bool:
 def _default_estimand_candidates(result: Any, eligible: Container[str]) -> tuple[str, ...]:
     """Reported parameters an operation defaulting to ``"ate"`` is left to choose between.
 
-    Eight operations across the two facades declare ``estimand="ate"`` and answer for one
-    parameter: the five omitted-variable analyses, ``tipping_gamma``,
-    ``simulated_confounding`` and ``refute``.  A fit that reports a bare ``"ate"`` settles
+    Eight operations across the two facades answer for one parameter and default to
+    ``"ate"``: the five omitted-variable analyses, ``simulated_confounding`` and ``refute``
+    declare it, and ``tipping_gamma`` declares ``estimand=None`` and resolves it by this
+    rule inside the call.  A fit that reports a bare ``"ate"`` settles
     the choice, and this returns nothing.  A fit that reports none has to be asked which
     one, and the answer separates three cases a combined report has to tell apart:
 
@@ -3719,15 +3756,24 @@ class _CapabilityFacade:
         name = f"{self._attribute}.{operation}"
         report = _cached(self._result, name, (), effective, compute)
         resolved = _cache_arguments(operation, _bound_arguments(bound, report))
-        if _normalize(resolved) != _normalize(effective):
+        try:
+            aliased = _normalize(resolved) != _normalize(effective)
+        except NoExactKey:
+            # A request with no exact key filed nothing, so it has nothing to alias (X178-F1).
+            aliased = False
+        if aliased:
             # The alias is pinned when the answer it repeats is kept and pinned. An answer the
             # budget did not keep leaves an evictable alias, which the budget drops as well.
+            # The alias files the stored answer itself, not the caller's copy, so the two
+            # keys share one object.
             cache = self._result.assessment_cache
             primary = _cache_key(name, (), effective)
             _file(
                 cache,
                 _cache_key(name, (), resolved),
-                _pack_cached(report, _result_backend(self._result)),
+                cache[primary]
+                if primary in cache
+                else _pack_cached(report, _result_backend(self._result)),
                 evictable=primary not in cache or _is_evictable(cache, primary),
             )
         return report
@@ -5870,10 +5916,17 @@ def _missingness_item(
 def _tipping_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .sensitivity.missingness import tipping_null
+
+    # The null the call searched, by the resolver the call reads, so the report cannot name
+    # a different one.
+    null = tipping_null(_result, _arguments.get("estimand"), _arguments.get("null_hypothesis"))
+    shown = "the null" if null is None else f"{null:g}"
+    lower, upper = _arguments.get("search", (-8.0, 8.0))
     detail = (
-        "no tipping value occurred in the searched interval"
+        f"no crossing of {shown} in [{float(lower):g}, {float(upper):g}]"
         if report is None
-        else f"tipping gamma {float(report):.4g}"
+        else f"tipping gamma {float(report):.4g} (null {shown})"
     )
     if _arguments.get("use_ci") and report is not None:
         from .sensitivity.missingness import tipping_interval_reading
@@ -7531,7 +7584,9 @@ class SensitivityFacade(_CapabilityFacade):
 
     def _evalue_row(self, estimand: str | None = None) -> AssessmentCapability:
         from .sensitivity.evalue import _DERIVED_RR, _EValueRefusal
+        from .sensitivity.positivity import refits_reduced_regressions
 
+        expensive = False
         status: AssessmentStatus
         refusal: Refusal | None
         execution: Literal["summarize", "retarget", "refit"]
@@ -7557,6 +7612,12 @@ class SensitivityFacade(_CapabilityFacade):
             if "response_sd" in selected.features:
                 # One more outcome regression, of Y^2, fitted on the fit's folds.
                 execution = "refit"
+            if selected.branch == _DERIVED_RR and refits_reduced_regressions(self._result):
+                # A guarded DR-TMLE fit refits every reduced regression on every fold to
+                # retarget the ratio, and an AdaptiveIPTW fit refits its reduced regression in
+                # each targeting round, as their truncation curves do (X178-F2). So the default
+                # run defers it and the cache pins its answer.
+                execution, expensive = "refit", True
             requires_arguments = ()
         return _capability(
             "evalue",
@@ -7568,8 +7629,9 @@ class SensitivityFacade(_CapabilityFacade):
             status=status,
             refusal=refusal,
             execution=execution,
-            cost="moderate" if execution == "refit" else "cheap",
+            cost="expensive" if expensive else "moderate" if execution == "refit" else "cheap",
             requires_arguments=requires_arguments,
+            requires_replay="retarget_cached_nuisances" if expensive else None,
         )
 
     def _capability_for_arguments(
@@ -7721,7 +7783,13 @@ class SensitivityFacade(_CapabilityFacade):
     def _tipping_interval_gated(
         self, capability: AssessmentCapability, arguments: Mapping[str, Any]
     ) -> AssessmentCapability:
-        """Resolve the ``tipping_gamma`` row for a ``use_ci=True`` request.
+        """Resolve the ``tipping_gamma`` row for its ``null_hypothesis`` and ``use_ci``.
+
+        A request whose parameter is a level, which has no null of its own, defers on
+        ``null_hypothesis`` in the sentence
+        :func:`~cleverly.sensitivity.missingness.tipping_null_refusal` gives, the one the
+        call raises.  The argument joins ``requires_arguments`` on this deferred row only:
+        on the declared row it would turn every bare call into a missing argument.
 
         The interval search follows the limit of the targeted tilt, which some tilted
         parameters carry off ``gamma = 0`` and others do not.  A parameter without one makes
@@ -7731,18 +7799,22 @@ class SensitivityFacade(_CapabilityFacade):
         parameter, makes the row unavailable with the inference refusal.  The default point
         search stays available, which is why a request without ``use_ci`` reads the row
         unchanged.
-        """
-        if not arguments.get("use_ci"):
-            return capability
-        from .sensitivity.missingness import _TIPPING_INTERVAL_OPERATION, tipping_interval_refusal
 
+        The interval refusals come first, as in the call: an availability refusal outranks
+        a missing argument.
+        """
+        from .sensitivity.missingness import (
+            _TIPPING_INTERVAL_OPERATION,
+            _resolve_tipping_estimand,
+            tipping_interval_refusal,
+        )
+
+        # The estimand the call searches: the named one, else the one the call resolves a
+        # bare request to.  The estimand gate has already deferred an ambiguous one.
+        estimand = _resolve_tipping_estimand(self._result, arguments.get("estimand"), strict=False)
+        if not arguments.get("use_ci"):
+            return self._tipping_null_gated(capability, arguments, estimand)
         if capability.available:
-            # The estimand the call searches: the named one, else the one the facade
-            # substitutes, else the signature's default.
-            estimand = arguments.get("estimand")
-            if estimand is None:
-                candidates = self._estimand_candidates("tipping_gamma")
-                estimand = candidates[0] if len(candidates) == 1 else "ate"
             target = tipping_interval_refusal(self._result, estimand)
             if target is not None:
                 return replace(
@@ -7756,12 +7828,31 @@ class SensitivityFacade(_CapabilityFacade):
             estimate.inference for estimate in self._result.estimates.values()
         )
         if supplies_inference(status):
-            return capability
+            return self._tipping_null_gated(capability, arguments, estimand)
         return replace(
             capability,
             available=False,
             status=AssessmentStatus.UNAVAILABLE,
             refusal=inference_refusal(_TIPPING_INTERVAL_OPERATION, status),
+        )
+
+    def _tipping_null_gated(
+        self, capability: AssessmentCapability, arguments: Mapping[str, Any], estimand: str
+    ) -> AssessmentCapability:
+        """Defer an available ``tipping_gamma`` row whose parameter has no null of its own."""
+        from .sensitivity.missingness import tipping_null_refusal
+
+        if not capability.available or arguments.get("null_hypothesis") is not None:
+            return capability
+        level = tipping_null_refusal(self._result, estimand)
+        if level is None:
+            return capability
+        return replace(
+            capability,
+            available=False,
+            status=AssessmentStatus.DEFERRED,
+            refusal=level,
+            requires_arguments=(*capability.requires_arguments, "null_hypothesis"),
         )
 
     def _estimand_candidates(self, operation: str) -> tuple[str, ...]:
@@ -7798,6 +7889,12 @@ class SensitivityFacade(_CapabilityFacade):
 
             candidates = default_estimand_candidates(self._result)
             return () if len(candidates) == 1 else candidates
+        if operation == "tipping_gamma":
+            # Its ``estimand=None`` resolves by this same rule inside the call, which raises
+            # on several candidates, so the row defers on them and a sole one is filled.
+            from .sensitivity.missingness import _tilt_target_names
+
+            return _default_estimand_candidates(self._result, _tilt_target_names(self._result))
         function, _ = self._routed_callable(operation)
         if not _defaults_to_ambiguous_estimand(function):
             return ()
@@ -7816,10 +7913,6 @@ class SensitivityFacade(_CapabilityFacade):
             )
             if len(binary) == 1:
                 return binary
-        if operation == "tipping_gamma":
-            from .sensitivity.missingness import _tilt_target_names
-
-            return _default_estimand_candidates(self._result, _tilt_target_names(self._result))
         from .sensitivity._parameters import arm_parameters
         from .sensitivity.omitted_variable import axis_parameters
 
@@ -8109,6 +8202,10 @@ class SensitivityFacade(_CapabilityFacade):
                 # The row reads the covariates however they are passed: a positional one is
                 # benchmark's first argument after the result.
                 request = {"covariates": args[0], **kwargs} if args else kwargs
+            elif operation == "tipping_gamma":
+                # The row reads the estimand, ``null_hypothesis`` and ``use_ci``; a positional
+                # estimand is the first argument after the result.
+                request = {"estimand": args[0], **kwargs} if args else kwargs
             self._require(operation, request)
 
     def _with_default_parameter(

@@ -51,8 +51,10 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    check_band_draws,
     simultaneous_bands,
 )
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
@@ -1361,6 +1363,7 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        check_band_draws(n_replicates, alpha)
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
@@ -1497,6 +1500,7 @@ class DoseResponseTMLE:
         state: Literal["realized", "one draw"] = (
             "realized" if self.random_state is not None else "one draw"
         )
+        refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
         roles = plan_nuisances(
             prepared,
@@ -1576,6 +1580,7 @@ class DoseResponseTMLE:
         nodes = np.concatenate([rule.nodes, fine.nodes])
         folds = engine._folds(data, self.random_state)
         scaler = engine._scaler(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         outcome_task = "classification" if data.family == "binomial" else "regression"
         with keeping_draw(folds, self) as kept:
             nuisance = fit_nuisances(
