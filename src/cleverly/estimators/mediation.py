@@ -48,18 +48,19 @@ Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent w
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support
 from .._typing import FloatArray
+from .._warnings import FitWarning, records_fit
 from ..data.mediation_data import MediationData
 from ..exceptions import DataError, RefusalReason
 from ..inference import ParameterEstimate
@@ -193,6 +194,8 @@ def mediation_support(
     cross_fitted: bool,
     arms: int,
     scale: str = "difference",
+    bound: float | None = None,
+    n: float | None = None,
 ) -> Support:
     """The support of a mediation fit's intervals.
 
@@ -223,6 +226,13 @@ def mediation_support(
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
+    bound : float or None, default None
+        The lower bound of the treatment probabilities the fit divides by, or ``None`` for
+        ``g_bounds="auto"``. The studies ran ``"auto"``, so a bound above ``"auto"`` at ``n``
+        makes the fit experimental: a bound inside the range of the true propensity leaves a
+        first-order remainder the interval does not include.
+    n : float or None, default None
+        The sample size ``"auto"`` resolves at. Needed with ``bound``.
 
     Returns
     -------
@@ -257,8 +267,20 @@ def mediation_support(
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
+    # X5 supplies the missing studies; no study licenses a bound inside the propensity range.
+    evidence = ("X5",) if reasons else ()
+    if bound is not None and n is not None:
+        auto = resolve_g_bounds("auto", n)[0]
+        if bound > auto * (1.0 + 1e-9):
+            reasons.append(
+                f"The treatment mechanism is truncated at g_bounds={bound:.4g}, above the lower "
+                f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
+                "ran. A bound inside the range of the true propensity leaves a first-order "
+                "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
+                "least as wide."
+            )
     if reasons:
-        return Support("experimental", " ".join(reasons), ("X5",))
+        return Support("experimental", " ".join(reasons), evidence)
     study = MEDIATION_MEASURED[(functional, outcome)]
     return Support(
         "supported",
@@ -276,7 +298,7 @@ def mediation_support(
 
 
 @dataclass(frozen=True)
-class MediationResult:
+class MediationResult(Mapping[str, ParameterEstimate]):
     """A fitted set of mediation building blocks and their effects.
 
     Parameters
@@ -325,6 +347,8 @@ class MediationResult:
     estimator : MediationTMLE or None
         A copy of the estimator that produced the fit, which :meth:`MediationTMLE.refit` and
         the learner checks rerun.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     functional: Functional
@@ -347,17 +371,32 @@ class MediationResult:
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     interventions: tuple[Incremental, ...] = ()
     estimator: Any = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     assessment_cache: AssessmentCache = field(
         default_factory=AssessmentCache, init=False, repr=False, compare=False
     )
 
     #: The assessment family.
     assessment_family: ClassVar[str] = "mediation"
+    #: The mediation fit keeps no fold learners, so this is always ``None``.
+    fitted_learners: ClassVar[None] = None
     #: The method identity of the result.
     fitted_method: ClassVar[str] = "tmle"
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(
+            self, scale=self.scale, alpha=self.alpha, interventions=repr(self.interventions)
+        )
 
     @property
     def n(self) -> int:
@@ -605,7 +644,7 @@ class MediationResult:
     # ---------------------------------------------------------------- reports
 
     def to_frame(self, backend: str | None = None) -> Any:
-        """One row per estimate: the estimate, its standard error and interval.
+        """One row per estimate, with the columns of a point-treatment report.
 
         Parameters
         ----------
@@ -615,20 +654,14 @@ class MediationResult:
         Returns
         -------
         DataFrame
-            Columns ``name``, ``estimate``, ``std_error``, ``lower``, ``upper`` and
-            ``support``.
+            The columns of :meth:`ParameterEstimate.to_dict
+            <cleverly.ParameterEstimate.to_dict>`: ``estimand``, ``psi``, ``support``,
+            ``std_err``, ``ci_lower``, ``ci_upper`` and ``p_value`` on an estimate with
+            inference, and the support reason columns on an experimental one.
         """
-        columns: dict[str, list[Any]] = {
-            key: [] for key in ("name", "estimate", "std_error", "lower", "upper", "support")
-        }
-        for name, estimate in self.estimates.items():
-            lower, upper = estimate.ci
-            columns["name"].append(name)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["support"].append(estimate.support.label)
+        rows = [estimate.to_dict() for estimate in self.estimates.values()]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns = {key: [row.get(key) for row in rows] for key in keys}
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -927,6 +960,7 @@ class MediationTMLE:
 
     # ------------------------------------------------------------------ fit
 
+    @records_fit
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 
@@ -1216,6 +1250,8 @@ class MediationTMLE:
                 cross_fitted=self.cross_fit,
                 arms=data.n_arms,
                 scale=scale,
+                bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+                n=data.n,
             )
             for scale in ("difference", self.scale)
         )
@@ -1235,7 +1271,9 @@ class MediationTMLE:
             notes.append(
                 f"experimental: an in-sample fit; {theorem} needs cross-fitting or a Donsker class"
             )
-        provenance = record(data, folds, random_state=self.random_state, run_id=self.run_id)
+        provenance = record(
+            data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+        )
         confounder = () if data.confounder is None else (data.confounder,)
         provenance = replace(
             provenance,

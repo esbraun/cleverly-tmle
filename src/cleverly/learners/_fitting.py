@@ -618,11 +618,15 @@ def predict_probabilities(
     see the arms in a different order, or not to see one at all, must still line up
     with the arm whose clever-covariate column it will divide.
 
-    **Two arms delegate to :func:`predict_mean` and take the complement.**  That is
-    not an optimisation, it is what keeps a binary fit bit-for-bit unchanged: the
+    **Two arms coded 0 and 1 delegate to :func:`predict_mean` and take the
+    complement.**  That is not an optimisation, it is what keeps a binary fit
+    bit-for-bit unchanged: the
     clever covariate has always been built from ``g1`` and ``1 - g1``, and reading
     ``predict_proba``'s own zero column instead would differ in the last bit and move
-    every influence curve with it.
+    every influence curve with it.  Any other two classes, such as the two atoms of a
+    dose density or two levels of a categorical covariate seen on the fit rows, are read
+    from ``classes_`` like more arms are: :func:`predict_mean` reads the class equal to
+    1, which is the first of the classes ``(1, 2)``, not the second.
 
     A degenerate fold -- one whose training rows held a single arm -- yields ``1`` for
     that arm and ``0`` for the others, so the row still sums to one and the missing
@@ -641,7 +645,7 @@ def predict_probabilities(
     if wanted.size < 2:
         raise ValueError(f"need at least two classes to predict over; got {wanted.tolist()}")
 
-    if wanted.size == 2:
+    if wanted.size == 2 and wanted[0] == 0.0 and wanted[1] == 1.0:
         positive = predict_mean(estimator, x, "classification")
         return np.column_stack([1.0 - positive, positive])
 

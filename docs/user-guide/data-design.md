@@ -20,6 +20,20 @@ outcome is continuous.
 gives both requirements and their refusals. Missing values are supported only in roles whose design
 explicitly models missingness; a missing adjustment or treatment value is not silently imputed.
 
+### Column names and text columns
+
+Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
+are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+columns, such as `adjustment` or `strata`, reads one string as one column.
+
+An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
+the first in sorted order becomes its own 0/1 column, named `<column>__<category>`, so the first
+category is the one every other is compared with. A boolean column stays one 0/1 column. A column
+with one value, numeric or not, is dropped with a warning, as is an exact copy of another column.
+A text column with more than 50 categories is refused: if it holds numbers stored as text, convert
+it to a numeric dtype; if it is a true category, group its rare values first. A generated name that
+equals another column's name is refused, so rename one of the two.
+
 ## Point treatment
 
 ```python
@@ -59,6 +73,9 @@ study = CausalStudy(
   cross-fits with whole-cluster folds.
   [Flexible models and shared teams](../examples/cross-fitting.ipynb) declares the navigator team
   of each patient as the cluster.
+
+  Every row needs a cluster identifier: a missing one is refused rather than read as a cluster
+  of its own.
 
   Clusters may differ in size. Below 40 clusters that hold at least one row with a nonzero
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
@@ -238,6 +255,10 @@ assigned. If it holds, the estimate stays on target when either model is right; 
 a right outcome model keeps it on target. The interval needs the assumption and both models to be
 reasonably accurate. To leave out a column that predicts who is treated and has no other path to
 the outcome, drop it from `adjustment` instead, which removes it from both models.
+
+An adjustment column that exactly copies an earlier one is dropped with a warning, because it adds
+no information. If `treatment_adjustment` names the copy, the treatment model reads the column it
+copies. A column dropped because it is constant is read by neither model.
 
 ```python
 restricted = CausalStudy(
@@ -561,6 +582,13 @@ Sampling weights change the population represented by the empirical distribution
 weights change the definition of the projection. Clever covariates weight observations inside an
 estimating equation. These three roles are deliberately separate.
 
+Sampling weights that rest the sample on a few rows cost precision. The Kish effective sample size
+$(\sum w)^2 / \sum w^2$ counts the unweighted rows carrying the same information, and
+`data.weight_report()` prints it. Below a quarter of the rows the data warn with
+`WeightingWarning`. Below three effective rows they refuse with `DataError`: one weight of a
+million among a few thousand rows makes the estimate one unit's outcome, and no standard error is
+defined.
+
 ### Replicate-weight designs
 
 Many national surveys publish replicate weights: extra weight columns, each a perturbed copy of
@@ -600,7 +628,10 @@ study = CausalStudy(
 
 - `type` names how the agency built the columns: `"BRR"`, `"Fay"` (with `rho=`), the jackknives
   `"JK1"` and `"JKn"`, the `"bootstrap"`, or `"other"` with the constants from the agency's
-  documentation. The type fixes the constants that turn the columns into a variance.
+  documentation. The type fixes the constants that turn the columns into a variance, so a wrong
+  type gives a wrong interval. `CausalData` refuses `"JK1"` when a column drops more than one
+  PSU or a PSU is dropped in more than one column, and `"BRR"` when a PSU is dropped in fewer than 3/8 or more than 5/8 of
+  the columns, where half-samples drop each PSU in half of them.
 - `cluster` names the PSU, or the masked pseudo-PSU of a public-use file. Without it the PSUs are
   read from which rows each column zeroes or up-weights.
 - `strata=` names the design strata, which also keep each PSU whole and balanced when the fit

@@ -208,7 +208,13 @@ outcomes read experimental. An R comparison is pending.
 - Karim's (C4): the learners do not memorize the finite population. No fit can check it.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups
   from `id=` or from the columns' zero or up-weighting pattern and refuses a declaration whose
-  columns contradict its type.
+  columns contradict its type. For JK1 no column may delete more than one PSU group and no
+  group may be deleted in more than one column. For BRR each deleted group must be deleted in
+  3/8 to 5/8 of the columns (half on a Hadamard design). Groups
+  that no column deletes, such as a certainty stratum or PSUs a domain subset drops, are left
+  out, and a deleting type whose columns set no row to zero refuses. Without these checks,
+  JK1 columns declared as BRR give a variance $1/(R-1)$ of the right one, and BRR columns
+  declared as JK1 give one $R-1$ times too large.
 - For the refit, a smooth stack: GLM nuisances (a theory condition of the expansion, not a
   claim about any learner's fit), a fixed number of targeting steps, and refits
   that do not separate. A refit that raises withholds the interval. The theorems it extends

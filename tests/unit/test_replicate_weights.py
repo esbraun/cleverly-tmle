@@ -756,6 +756,98 @@ def test_t8c_a_certainty_stratum_needs_id() -> None:
     assert np.unique(rw.groups).size == np.unique(psu).size
 
 
+@pytest.mark.parametrize("strata", [True, False])
+def test_t8e_delete_one_columns_declared_brr_refuse(strata: bool) -> None:
+    """X151-F2: JK1 columns read as BRR gave a variance 1/(R - 1) of the right one."""
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", cluster=psu, strata=stratum if strata else None)
+    with pytest.raises(CapabilityError, match="type='BRR' builds each replicate from half-samples"):
+        _resolve(_jk1(psu), "BRR", strata=stratum if strata else None)
+
+
+def test_t8e_half_sample_columns_declared_jk1_refuse() -> None:
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="column r0 deletes 4 groups"):
+        _resolve(_brr(psu, stratum, 4), "JK1", cluster=psu)
+
+
+def test_t8e_brr_refuses_a_group_deleted_in_too_few_columns() -> None:
+    """Half-samples mixed with delete-one columns: groups deleted in one column of eight."""
+    psu, stratum, _ = _paired(L=4)
+    m = np.column_stack([_brr(psu, stratum, 4)[:, :4], _jk1(psu)[:, 4:8]])
+    m[np.isin(psu, [4, 5, 6, 7]), :4] = 1.0
+    with pytest.raises(CapabilityError, match=r"PSU group \d is deleted in [12] of the 8 columns"):
+        _resolve(m, "BRR", cluster=psu)
+
+
+@pytest.mark.parametrize("kind", ["BRR", "JK1"])
+def test_t8e_a_domain_subset_that_drops_a_psu_still_resolves(kind: str) -> None:
+    """The checks count deletions per column and per group, so a subset of the rows that drops a
+    PSU (and with it every deletion of that PSU) keeps a valid design."""
+    psu, stratum, curve = _paired(L=4)
+    m = _brr(psu, stratum, 4) if kind == "BRR" else _jk1(psu)
+    keep = psu != 7
+    full = _resolve(m, kind, cluster=psu, strata=stratum if kind == "BRR" else None)
+    sub = _resolve(
+        m[keep], kind, cluster=psu[keep], strata=stratum[keep] if kind == "BRR" else None
+    )
+    assert np.unique(sub.groups).size == np.unique(full.groups).size - 1
+    assert np.isfinite(replicate_variance(curve[keep] - curve[keep].mean(), sub))
+
+
+def test_t8e_a_domain_subset_fits_end_to_end() -> None:
+    frame, design = _brr_frame(L=16, per=4)
+    frame = frame[frame["psu"] != 31]
+    result = _fit(_tmle(), _data(frame, replicates=design, id="psu"))
+    assert np.isfinite(result["ate"].std_error)
+
+
+def test_t8e_a_delete_two_jackknife_declared_brr_refuses() -> None:
+    """A cyclic delete-2-of-8 jackknife deletes each group in a quarter of the columns."""
+    psu, _, _ = _paired(L=4)
+    m = np.column_stack([np.where((psu == r) | (psu == (r + 1) % 8), 0.0, 8 / 6) for r in range(8)])
+    with pytest.raises(CapabilityError, match="is deleted in 2 of the 8 columns"):
+        _resolve(m, "BRR", cluster=psu)
+
+
+def test_t8e_a_jk1_group_deleted_twice_refuses() -> None:
+    psu, _, _ = _paired(L=4)
+    m = _jk1(psu)
+    m = np.column_stack([m, m[:, 0]])
+    with pytest.raises(CapabilityError, match="is deleted in 2 columns"):
+        _resolve(m, "JK1", cluster=psu)
+
+
+def test_t8e_brr_columns_that_delete_nothing_refuse() -> None:
+    """Fay columns (no zeros) declared BRR with id= would take the BRR constants."""
+    psu, stratum, _ = _paired(L=4)
+    with pytest.raises(CapabilityError, match="no replicate column sets a positive-weight row"):
+        _resolve(_brr(psu, stratum, 4, low=0.5), "BRR", cluster=psu)
+
+
+def test_t8e_a_group_split_by_strata_names_the_split() -> None:
+    psu, stratum, _ = _paired(L=4)
+    split = stratum.copy()
+    split[np.flatnonzero(psu == 0)[0]] = 3
+    with pytest.raises(CapabilityError, match="more than one design stratum"):
+        _resolve(_brr(psu, stratum, 4), "BRR", cluster=psu, strata=split)
+
+
+def test_t8e_mutation_without_the_check_the_variance_collapses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The witness: with the check removed, JK1 columns read as BRR give the JK1 variance over
+    R - 1, the anti-conservative interval X151-F2 found."""
+    psu, _stratum, curve = _paired(L=4)
+    jk1 = replicate_variance(curve, _resolve(_jk1(psu), "JK1", cluster=psu))
+    monkeypatch.setattr(replicates_module, "check_type_pattern", lambda *args: None)
+    as_brr = replicate_variance(curve, _resolve(_jk1(psu), "BRR", cluster=psu))
+    R = np.unique(psu).size
+    assert as_brr == pytest.approx(jk1 / (R - 1), rel=1e-9)
+    assert as_brr < 0.2 * jk1
+
+
 def test_t8d_a_finer_id_refuses_and_a_coarser_one_passes() -> None:
     psu, stratum, _ = _paired(L=4)
     finer = psu * 2 + (np.arange(psu.size) % 2)

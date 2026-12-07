@@ -9,11 +9,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._refusal import RefusalReason
 from .._support import Support, combine_support
 from .._typing import FloatArray
+from .._warnings import FitWarning
 from ..exceptions import CapabilityError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
@@ -1577,6 +1578,8 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         The rows, the digests of the data and of the outer folds, the seed and the package
         versions of the fit; a study fit adds its protocol's fingerprint.  ``None`` only on a
         result built by hand.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
 
     Notes
     -----
@@ -1611,6 +1614,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
     bootstrap_failures: tuple[str, ...] = ()
     bootstrap_jump_bounded: int = 0
     provenance: Provenance | None = field(default=None, repr=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -1637,6 +1641,10 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self)
 
     @property
     def initial_estimates(self) -> dict[str, float]:

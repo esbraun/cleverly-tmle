@@ -780,10 +780,8 @@ def _joined(fits: Sequence[FittedTuner], data: CausalData) -> FittedTuner | Stra
     if not data.has_strata:
         (fit,) = fits
         return fit
-    sources = data.indicator_sources
-    columns = tuple(
-        name for name in data.covariate_names if sources.get(name, name) in data.strata_names
-    )
+    # A stratum column dropped as a duplicate is read through the column it copies.
+    columns = data.columns_carrying(data.strata_names)
     position = [data.covariate_names.index(name) for name in columns]
     codes = np.asarray(data.strata)
     keys = tuple(

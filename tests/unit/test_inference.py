@@ -1781,7 +1781,9 @@ class TestTheHelpersRefuseMalformedInputsByName:
             delta_method(lambda p: p[0] - p[1], [1.0, 2.0], [np.zeros(3), np.zeros(4)])
 
     def test_delta_method_refuses_a_function_that_returns_an_array(self) -> None:
-        with pytest.raises(ValueError, match=r"single number; got an array of shape \(2,\)"):
+        with pytest.raises(
+            ValueError, match=r"must return one number; it returned an array of shape \(2,\)"
+        ):
             delta_method(lambda p: p * 2.0, [1.0, 2.0], [np.ones(3), np.ones(3)])
         value, _ = delta_method(lambda p: np.array([p[0] - p[1]]), [1.0, 2.0], [np.ones(3)] * 2)
         assert value == -1.0

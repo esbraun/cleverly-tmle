@@ -843,3 +843,20 @@ class TestTheSupportLabel:
             pooled = effect.estimate("ep", sieve=schedule, **settings)
         assert by_arm.status == "supported"
         assert pooled.status == "experimental"
+
+    def test_a_narrow_bound_makes_the_curve_experimental(self) -> None:
+        """The pseudo-outcomes divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
+        settings = {
+            "outcome_learner": LogisticRegression(),
+            "treatment_learner": LogisticRegression(),
+            "n_folds": 2,
+            "random_state": 0,
+            "outcome_by_arm": True,
+        }
+        schedule = Sieve(Cosine(["W"], 3), size=lambda n: 2)
+        effect = law_study().identify(ConditionalContrast(MODIFIERS))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            narrow = effect.estimate("ep", sieve=schedule, g_bounds=0.3, **settings)
+        assert narrow.status == "experimental"
+        assert "truncated at g_bounds=(0.3, 0.7)" in narrow.status_reason

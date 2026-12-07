@@ -32,7 +32,7 @@ from scipy.stats import f as f_distribution
 from ._assessment_cache import AssessmentCache
 from ._inference_status import FEW_CLUSTER_THRESHOLD, REPLICATE_DF_FLOOR
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
-from ._support import REPLICATE_BELOW_FLOOR_REASON, Support
+from ._support import REPLICATE_BELOW_FLOOR_REASON, Support, truncation_reason
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
@@ -1174,6 +1174,12 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         "a replicate-weight design: the interval reads the replicate variance on a t reference "
         "at the design degrees of freedom, which no study of the score assessment measures"
     ),
+    "truncation": (
+        "the ATE fit truncates the treatment mechanism at a fixed g_bounds narrower than the "
+        "studies ran and than the default at this sample size, which leaves a first-order "
+        "remainder the interval does not include; keep g_bounds='auto' or a bound at least as "
+        "wide"
+    ),
 }
 
 #: The limits every supported score assessment states.
@@ -1232,6 +1238,7 @@ def score_assessment_codes(
     cross_fitted: bool,
     reduced_span: bool = False,
     replicate: bool = False,
+    truncated: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1260,6 +1267,10 @@ def score_assessment_codes(
         Whether the data declare a replicate-weight design (``replicates=``). Its PSU groups
         are the data's clusters, so it replaces the cluster codes with ``"replicate"``, which
         no study lifts (X2).
+    truncated : bool, default False
+        Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
+        narrower than every covered bound (:func:`cleverly._support.truncation_reason`), which
+        no study lifts.
 
     Returns
     -------
@@ -1284,6 +1295,7 @@ def score_assessment_codes(
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
             (reduced_span, "reduced_span"),
+            (truncated, "truncation"),
         )
         if flag
     ]
@@ -1309,6 +1321,7 @@ def score_assessment_support(
     cross_fitted: bool,
     reduced_span: bool = False,
     replicate: bool = False,
+    truncated: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1347,6 +1360,9 @@ def score_assessment_support(
         measures.
     replicate : bool, default False
         Whether the data declare a replicate-weight design, which no study measures.
+    truncated : bool, default False
+        Whether the ATE fit truncates an estimated treatment mechanism at a fixed bound
+        narrower than every covered bound, which no study measures.
 
     Returns
     -------
@@ -1380,6 +1396,7 @@ def score_assessment_support(
         cross_fitted=cross_fitted,
         reduced_span=reduced_span,
         replicate=replicate,
+        truncated=truncated,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -2055,6 +2072,9 @@ def score_assessment(
         "cross_fitted": bool(getattr(fit.config, "cross_fit", True)),
         "reduced_span": targeted.span["reduced"] > 0,
         "replicate": data.replicates is not None,
+        "truncated": not divides_by_declaration(data)
+        and truncation_reason([(tuple(fit.config.g_bounds), False)], float(data.effective_n))
+        is not None,
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)

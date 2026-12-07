@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     InferenceStatus,
     is_labelled,
@@ -32,6 +32,7 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    without_truncation,
 )
 from .._typing import FloatArray, ParameterAxis
 from .._warnings import FitWarning
@@ -493,7 +494,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult:
+class TMLEResult(Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to
@@ -799,6 +800,9 @@ class TMLEResult:
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
 
     @property
     def estimate(self) -> ParameterEstimate:
@@ -1835,6 +1839,11 @@ class TMLEResult:
             source="TMLEResult.effect_curve",
             conditions=self.config.support_conditions,
         )
+        policies = getattr(self.nuisance, "policies", None)
+        if policies is not None and not policies.reads_bounded_probability:
+            # As in the fit: a policy that reads no bounded probability has no truncation
+            # condition, which the classification before the policies were built assumes.
+            classification = without_truncation(classification)
         return band_support(
             classification,
             str(self.inference_status),
@@ -1948,14 +1957,9 @@ class TMLEResult:
 
         The repr is a rounded one-line summary that two different fits can share.
         """
-        return {
-            "method": self.fitted_method,
-            "config": repr(self.config),
-            "n": self.data.n,
-            "estimates": {
-                name: estimate._cache_token() for name, estimate in self.estimates.items()
-            },
-        }
+        return result_cache_token(
+            self, fitted_method=self.fitted_method, config=repr(self.config), n=self.data.n
+        )
 
 
 @dataclass(frozen=True)
