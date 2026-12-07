@@ -126,8 +126,15 @@ def test_natural_course_assessment_tilts_the_natural_course_mean(
     assert curve["psi"].iloc[1] != pytest.approx(curve["psi"].iloc[0], abs=1e-4)
 
     combined = natural_course_result.sensitivity.run_all(include_retargets=True)
-    for operation in ("missingness", "tipping_gamma"):
-        assert combined[operation].status is AssessmentStatus.COMPLETED
+    assert combined["missingness"].status is AssessmentStatus.COMPLETED
+    assert combined["tipping_gamma"].status is AssessmentStatus.DEFERRED
+    # Given the threshold, the search runs on ``ey_obs``.
+    threshold = float(natural_course_result["ey_obs"].psi)
+    named = natural_course_result.sensitivity.run_all(
+        include_retargets=True, arguments={"tipping_gamma": {"null_hypothesis": threshold}}
+    )
+    assert named["tipping_gamma"].status is AssessmentStatus.COMPLETED
+    natural_course_result.assessment_cache.clear()
 
 
 def test_natural_course_diagnostics_are_truthful_without_a_propensity(
