@@ -282,7 +282,8 @@ def test_a_declared_key_reads_its_record_and_is_licensed(replayed: tuple[Any, pd
     # The public reading of a refitted declared key: the same p-values and observed shares the
     # run recorded, a configuration the rows cover, and so a verdict with the row's sentence.
     result, recorded = replayed
-    readings = dict(zip(RUNS, local_calibration(result), strict=True))
+    readings = local_calibration(result)
+    assert tuple(readings) == RUNS
     for curve, reading in readings.items():
         assert reading.p_value == pytest.approx(float(recorded[f"record_{curve}_p"]), rel=1e-6)
         fit = censored_pit_configuration(result, curve, local=True)
@@ -302,7 +303,7 @@ def test_an_explicit_regressor_prints_no_verdict(replayed: tuple[Any, pd.Series]
     from sklearn.ensemble import HistGradientBoostingRegressor
 
     result, _ = replayed
-    for reading in local_calibration(result, regressor=HistGradientBoostingRegressor()):
+    for reading in local_calibration(result, regressor=HistGradientBoostingRegressor()).values():
         assert reading.passed is None
         assert reading.scope_sentence is None
 
