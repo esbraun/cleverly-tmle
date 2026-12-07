@@ -97,6 +97,7 @@ from .weighting import (
     _prepare_weights,
     describe_weights,
     effective_sample_size,
+    refuse_if_degenerate,
 )
 
 __all__ = [
@@ -512,7 +513,8 @@ class CausalData:
             The 0/1 column that is 1 where the outcome is observed, which declares an
             outcome missing at random.
         weights : str or None
-            The weight column.
+            The weight column.  Weights whose Kish effective sample size is below three are
+            refused (:func:`~cleverly.data.weighting.refuse_if_degenerate`).
         weights_type : str
             How to read ``weights``.  ``"probability"`` (also ``"sampling"``,
             ``"survey"``, ``"design"``) is the supported reading: the weights encode a
@@ -1733,7 +1735,8 @@ class CausalData:
         Parameters
         ----------
         weights : array-like
-            ``(n,)`` the new weights, before normalisation.  Zero weights are kept.
+            ``(n,)`` the new weights, before normalisation.  Zero weights are kept; weights
+            whose Kish effective sample size is below three are refused.
         estimated : bool
             What :attr:`WeightSpec.estimated` records.
 
@@ -1743,6 +1746,7 @@ class CausalData:
             The copy.
         """
         values = check_weights(np.asarray(weights, dtype=float), self.n, "weights")
+        refuse_if_degenerate(values, self.weight_spec.name or "weights")
         spec = self.weight_spec
         return replace(
             self,

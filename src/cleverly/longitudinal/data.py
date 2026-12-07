@@ -672,7 +672,8 @@ class LongitudinalData:
             Observation weights: one column, one value per unit, present at every row.
             The estimand becomes the causal parameter in the tilted population
             ``dP_w = w dP / E[w]`` -- see :mod:`cleverly.data.weighting`, which states it
-            for the point-treatment estimator in the same terms it holds here.
+            for the point-treatment estimator in the same terms it holds here.  Weights whose
+            Kish effective sample size is below three are refused.
         weights_type:
             How to read ``weights``, as for
             :meth:`cleverly.data.CausalData.from_frame`.  ``"frequency"`` -- counts of
@@ -4825,11 +4826,13 @@ def _missing_columns(missing: Sequence[Any], columns: Sequence[Any]) -> DataErro
     refusal that says so rather than a "not found" that lists the column it names.
     """
     texts = {str(column): column for column in columns if not isinstance(column, str)}
-    clashing = [texts[str(name)] for name in missing if str(name) in texts]
+    clashing = list(dict.fromkeys(texts[str(name)] for name in missing if str(name) in texts))
+    absent = list(dict.fromkeys(name for name in missing if str(name) not in texts))
     if clashing:
+        also = f" The frame also has no column {absent}." if absent else ""
         return DataError(
             f"the frame's column(s) {clashing} are not named by strings, and the longitudinal "
-            "containers name each node column by joining a string name with its time.",
+            f"containers name each node column by joining a string name with its time.{also}",
             alternative=(
                 "Rename the columns to strings first, such as "
                 "frame.columns = [str(column) for column in frame.columns], and declare the "

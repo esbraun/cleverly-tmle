@@ -79,3 +79,40 @@ def test_a_non_string_column_name_is_refused_as_such() -> None:
     assert "frame.columns = [str(column)" in str(caught.value)
     with pytest.raises(DataError, match="columns not found in the frame: \\['W9'\\]"):
         LongitudinalData.from_frame(frame, baseline=["W9", "W2"], **SPEC)
+
+
+def test_a_long_panel_refuses_a_non_string_column_name() -> None:
+    rng = np.random.default_rng(0)
+    long = pd.DataFrame(
+        {
+            "id": np.repeat(np.arange(50), 2),
+            "t": np.tile([1, 2], 50),
+            1: rng.normal(size=100),
+            "A": rng.integers(0, 2, 100),
+            "Y": rng.integers(0, 2, 100).astype(float),
+        }
+    )
+    for declared in ([1], ["1"]):
+        with pytest.raises(DataError, match=r"column\(s\) \[1\] are not named by strings"):
+            LongitudinalData.from_long_panel(
+                long, unit="id", time="t", treatment="A", baseline=declared, outcome="Y"
+            )
+
+
+def test_a_clash_and_a_missing_name_are_both_reported() -> None:
+    frame, _ = make_longitudinal(n=300, seed=1)
+    frame = frame.rename(columns={"W1": 1})
+    with pytest.raises(DataError, match=r"\[1\] are not named .* no column \['W9'\]"):
+        LongitudinalData.from_frame(frame, baseline=[1, "W9"], **SPEC)
+
+
+def test_library_built_sampling_weights_are_refused_when_degenerate() -> None:
+    rng = np.random.default_rng(0)
+    n = 200
+    x = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    frame = pd.DataFrame({"Y": x + a + rng.normal(size=n), "A": a, "X": x})
+    data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=["X"])
+    with pytest.raises(DataError, match="effective sample size"):
+        data.with_weights(_dominated(n), estimated=True)
+    assert data.with_weights(np.ones(n) * 2.0, estimated=True).n == n

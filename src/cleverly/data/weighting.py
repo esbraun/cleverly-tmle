@@ -173,7 +173,11 @@ summary names it where it takes effect.  An explicit ``g_bounds=`` is never seco
 
 A design effect above :data:`CONCENTRATED_DESIGN_EFFECT` warns at construction, because
 past that point the number governing the truncation, the asymptotics and the width of the
-interval is one the user has not been shown.
+interval is one the user has not been shown.  Below
+:data:`MIN_EFFECTIVE_SAMPLE_SIZE` (three effective rows) the weights are refused: the
+estimate is one or two units' outcome, and the normalised variance above is read from rows
+that carry almost none of the weight, so it reports a standard error near zero rather than
+any standard error at all.
 
 Which weighting problem is which
 --------------------------------
@@ -547,7 +551,7 @@ def refuse_if_degenerate(weights: FloatArray, name: str) -> None:
     One weight of ``1e6`` among a few thousand units gives a Kish size of about one: the
     targeted estimate moves to that unit's outcome, its own influence term is near zero, and
     the variance is read from the units of negligible weight, which reports a standard
-    error near zero (X163-F5).
+    error near zero.
 
     Parameters
     ----------
