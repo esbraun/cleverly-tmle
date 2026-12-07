@@ -102,6 +102,51 @@ def test_a_treatment_with_more_than_two_levels_is_refused(no_engine: None) -> No
     assert _code(error) is RefusalReason.IMPLEMENTATION_GAP
 
 
+class _CountingClassifier(LogisticRegression):
+    fits = 0
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _CountingClassifier:
+        type(self).fits += 1
+        return super().fit(X, y, sample_weight=sample_weight)
+
+
+def _integer_outcome_effect() -> Any:
+    frame = _frame(seed=3)
+    frame["Y"] = np.clip(np.round(frame["Y"]), -2, 5).astype(int)
+    return CausalStudy(frame, design=_design()).identify(TrialATE(population="trial"))
+
+
+def _method(outcome_learner: Any) -> AdaptiveTMLEMethod:
+    return AdaptiveTMLEMethod(
+        models=ModelSpec(outcome_learner=outcome_learner, treatment_learner=LogisticRegression()),
+        cross_fitting=CrossFitting(n_folds=3),
+    ).with_overrides(random_state=0)
+
+
+def test_a_classifier_outcome_learner_on_an_integer_outcome_refuses_before_any_fit(
+    no_engine: None,
+) -> None:
+    """X154-F6: a classifier's predict() is a class label, not a conditional mean."""
+    effect = _integer_outcome_effect()
+    _CountingClassifier.fits = 0
+    for call in (effect.planned_fits, effect.estimate):
+        with pytest.raises(CapabilityError, match="outcome_learner=_CountingClassifier") as error:
+            call(method=_method(_CountingClassifier()))
+        assert _code(error) is RefusalReason.INVALID_DECLARATION
+    assert _CountingClassifier.fits == 0
+
+
+def test_a_regressor_on_the_integer_outcome_still_fits_and_a_refit_refuses_a_classifier() -> None:
+    from cleverly.estimators.atmle_result import refit_trial_effect
+
+    effect = _integer_outcome_effect()
+    result = effect.estimate(method=_method(LinearRegression()))
+    assert np.isfinite(result.estimate.psi)
+    with pytest.raises(CapabilityError, match="is a classifier") as error:
+        refit_trial_effect(result, learners={"outcome": LogisticRegression()})
+    assert _code(error) is RefusalReason.INVALID_DECLARATION
+
+
 def test_a_vector_treatment_is_refused_at_declaration() -> None:
     with pytest.raises(CapabilityError, match="binary treatment"):
         _design(treatment=("A", "W"))
