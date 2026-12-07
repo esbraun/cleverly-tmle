@@ -299,9 +299,13 @@ the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with
 difference scale (`ep-cate`) or a binary outcome on the log-ratio scale (`ep-crr`), or a fixed
 size with `model=` declared on a binary outcome on the difference scale (`ep-cate`'s
 `ep_fixed_obs_4k` cells), each with one outcome regression per arm, two arms, an estimated
-mechanism and no weights, clusters or missing outcomes. The other outcome type reads
-`experimental` in each of the three, as the projection's support rows read the outcome type. The
-label carries no interval. A size chosen by cross-validation (the default) or a declared
+mechanism and no weights, clusters or missing outcomes. The studies ran `Sieve.default`'s additive
+cosines (and `Linear` at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the projection's rows, the sieve family,
+the modifiers, the law and $n$ are not in the key: another family (`BSpline`, `Tensor`,
+`Indicators`), law or $n$ reads `supported` and rests on the theory alone, and the reason says so.
+
+The other outcome type reads `experimental` in each of the three, as the projection's support
+rows read the outcome type. The label carries no interval. A size chosen by cross-validation (the default) or a declared
 `final_learner` lies outside EPL's theorems and stays `experimental` after any study, and
 [F42](../roadmap.md#f42-ep-learner-theory) keeps both claims. So
 do a pooled outcome regression, a fixed size with `model=None`, the log-ratio fixed size (its

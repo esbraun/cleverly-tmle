@@ -963,6 +963,15 @@ class TestTheMeasuredSchedule:
         assert label == "experimental"
         assert "3 + floor(log2(n / 1000))" in reason
 
+    @pytest.mark.parametrize("mode", ["schedule", "fixed"])
+    def test_a_supported_reason_names_what_the_key_leaves_out(self, mode: str) -> None:
+        """The key holds neither the sieve family nor n, so the claim says it rests on theory."""
+        key = next(k for k in ep.EP_MEASURED if k[1] == mode)
+        base = dict(zip(("scale", "mode", "target"), key, strict=True))
+        label, reason = ep.ep_status(**base, **MEASURED, outcome=ep.EP_MEASURED_OUTCOME[key])
+        assert label == "supported"
+        assert "the sieve family, the modifiers, the law and n are not in the key" in reason
+
     def test_a_constant_schedule_reads_experimental_through_the_study_layer(self) -> None:
         rng = np.random.default_rng(3)
         w = rng.uniform(0.0, 2.0, 600)

@@ -975,6 +975,13 @@ def ep_status(
             "against the oracle learner of arXiv:2402.01972v2, Theorem 5, whose conditions C1 "
             "to C6 the user must judge; the curve has no interval."
         )
+    claim += (
+        " The studies ran Sieve.default's additive cosines (and Linear at a fixed size) on "
+        "continuous modifiers at 1,000 to 4,000 rows; "
+        "the sieve family, the modifiers, the law and n are not in the key, so another family "
+        "(BSpline, Tensor, Indicators), another law or another n reads supported and rests on "
+        "the theory alone."
+    )
     return "supported", claim
 
 
