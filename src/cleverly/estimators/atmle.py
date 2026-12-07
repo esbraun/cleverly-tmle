@@ -506,18 +506,21 @@ def _optimality(gram: FloatArray, linear: FloatArray, penalty: float, c: FloatAr
     return float(np.max(residual)) if residual.size else 0.0
 
 
-#: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`).
-_LARS_STEPS_PER_COLUMN = 2
+#: The most LARS steps per column of the penalty path's Gram (:func:`_lars_starts`). One
+#: step per column keeps scikit-learn from growing the path array, which copies it several
+#: times over (X141 plan review 5); penalties below an early-stopped path's last knot
+#: start from the previous solution.
+_LARS_STEPS_PER_COLUMN = 1
 
 #: The active-set steps of feature-sign search from the previous penalty's solution above
 #: which the path computes its LARS starts.
 _STALLED_STEPS = 8
 
-#: The widest penalized problem the path computes LARS starts for. LARS holds about six
-#: copies of the Gram and a path array; a fixed width, not the memory free at run time, keeps
-#: a fit's solver path the same on every machine (X141).
+#: The width up to which a path may always compute LARS starts; :func:`lars_columns` raises
+#: it where the dictionary phase already holds more (X141).
 _LARS_COLUMNS = 5_800
-_LARS_FACTOR = 8
+#: LARS's buffers and path (at most ``q`` steps), with the problem's Gram, in ``q^2``.
+_LARS_FACTOR = 7
 
 #: The bytes of the segment points feature-sign search evaluates at once.
 _SEGMENT_BYTES = 64 * 1024**2
@@ -550,7 +553,7 @@ def _lars_starts(gram: FloatArray, linear: FloatArray, grid: FloatArray) -> list
                 n_samples=1,
                 method="lasso",
                 alpha_min=float(positive.min()),
-                max_iter=_LARS_STEPS_PER_COLUMN * gram.shape[0] + 100,
+                max_iter=_LARS_STEPS_PER_COLUMN * gram.shape[0],
                 copy_Gram=True,
             )
     except (ValueError, FloatingPointError, np.linalg.LinAlgError):
@@ -616,6 +619,42 @@ def _active_solve(sub: FloatArray, rhs: FloatArray) -> FloatArray:
         return np.asarray(np.linalg.lstsq(sub, rhs, rcond=None)[0], dtype=float)
 
 
+def _lasso_objective_at(
+    current: FloatArray, gradient: FloatArray, linear: FloatArray, penalty: float
+) -> float:
+    """The objective at ``c`` from its active block: ``c'Gc / 2 = c'(g + b) / 2``."""
+    return float(0.5 * current @ (gradient + linear) - linear @ current) + penalty * float(
+        np.sum(np.abs(current))
+    )
+
+
+def _segment_values(
+    sub: FloatArray,
+    linear: FloatArray,
+    gradient: FloatArray,
+    current: FloatArray,
+    direction: FloatArray,
+    crossing: FloatArray,
+    t: FloatArray,
+    penalty: float,
+) -> tuple[FloatArray, FloatArray]:
+    """The objective at the points ``c + t d`` of a feature-sign segment, in closed form.
+
+    With ``g = G c - b`` at ``c`` the quadratic part at ``c + t d`` is its value at ``c``
+    plus ``t g'd + t^2 d'G d / 2``, so one product with ``G``'s active block serves every
+    crossing (audit finding X154-F2). A coefficient that crosses zero at the step is set to
+    exactly zero, and the l1 term is taken at the points so set. All arrays are on the active
+    set; the result is the values and the points.
+    """
+    base = float(0.5 * current @ (gradient + linear) - linear @ current)
+    slope = float(gradient @ direction)
+    curvature = float(direction @ (sub @ direction))
+    points = current[None, :] + t[:, None] * direction[None, :]
+    points[crossing[None, :] == t[:, None]] = 0.0
+    values = base + t * slope + 0.5 * t**2 * curvature + penalty * np.sum(np.abs(points), axis=1)
+    return values, points
+
+
 def _feature_sign(
     gram: FloatArray,
     linear: FloatArray,
@@ -672,22 +711,15 @@ def _feature_sign(
         crossing = np.full(current.size, np.inf)
         crossing[moving] = -current[moving] / direction[moving]
         ts = np.unique(np.append(crossing[(crossing > 0.0) & (crossing < 1.0)], 1.0))
-        # The objective at each point of the segment, in closed form: with g = G c - b at c,
-        # the quadratic part at c + t d is its value at c plus t g'd + t^2 d'G d / 2, so one
-        # product with G's active block serves every crossing (audit finding X154-F2). A
-        # coefficient that crosses zero at the step is set to exactly zero, as before.
-        linear_active = linear[active]
-        base = float(0.5 * current @ (gradient[active] + linear_active) - linear_active @ current)
-        slope = float(gradient[active] @ direction)
-        curvature = float(direction @ (sub @ direction))
-        best, best_value = c, base + penalty * float(np.sum(np.abs(current)))
+        best, best_value = (
+            c,
+            _lasso_objective_at(current, gradient[active], linear[active], penalty),
+        )
         chunk = max(1, _SEGMENT_BYTES // (8 * max(current.size, 1)))
         for first in range(0, ts.size, chunk):
             t = ts[first : first + chunk]
-            points = current[None, :] + t[:, None] * direction[None, :]
-            points[crossing[None, :] == t[:, None]] = 0.0
-            values = (
-                base + t * slope + 0.5 * t**2 * curvature + penalty * np.sum(np.abs(points), axis=1)
+            values, points = _segment_values(
+                sub, linear[active], gradient[active], current, direction, crossing, t, penalty
             )
             lowest = int(np.argmin(values))
             if values[lowest] < best_value:
@@ -2764,7 +2796,8 @@ def _dictionary_bytes(q_e: int, q_b: int) -> int:
 def lars_columns(q_e: int, q_b: int) -> int:
     """The widest problem of a selection whose path may take LARS warm starts.
 
-    LARS with its path and the problem's Gram holds about ``8 q^2`` elements. Above
+    LARS with its path (at most ``q`` steps) and the problem's Gram holds at most about
+    ``7 q^2`` elements. Above
     5,800 columns LARS runs only where that stays within the dictionary phase that the
     memory guard already counts, so it never raises the predicted peak. The rule reads the
     pre-screen widths only, so the guard and the solver apply the same one.

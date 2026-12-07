@@ -1,0 +1,632 @@
+"""Adaptive TMLE's streamed working-model selection (X141) against the dense one it replaced.
+
+The R-loss problem is now built from centred moments a block of rows at a time, the
+collinearity screen runs on TSQR R factors, and the path solver takes LARS starts. Each test
+compares with the dense ``bcf54f01`` code, copied verbatim into
+``tests/unit/_atmle_dense_reference.py`` and ``tests/unit/_atmle_dense_basis_reference.py``,
+and carries a mutation control where a term can vanish at the truth. Matrix tolerances are
+norm-relative.
+"""
+
+from __future__ import annotations
+
+import tracemalloc
+from typing import Any
+
+import numpy as np
+import pytest
+import scipy.linalg
+import threadpoolctl
+from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression
+
+from cleverly.estimators import _working_basis as basis_module
+from cleverly.estimators import atmle
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
+from tests.unit import _atmle_dense_basis_reference as dense_basis
+from tests.unit import _atmle_dense_reference as dense
+
+BOUNDS = (0.01, 0.99)
+
+
+def _relative(a: Any, b: Any) -> float:
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    scale = float(np.linalg.norm(b))
+    return float(np.linalg.norm(a - b)) / (scale if scale > 0.0 else 1.0)
+
+
+def _problem(seed: int, n: int, q: int, k: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A random R-loss problem with weights that vanish on some rows."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=(n, q))
+    x[:, 0] = 1.0
+    arm = rng.binomial(1, 0.4, n).astype(float)
+    if k == 2:
+        x[:, 1] = arm
+    # A column that varies only where the multiplier is zero: constant on informative rows.
+    multiplier = arm - rng.uniform(0.2, 0.8, n)
+    multiplier[: n // 10] = 0.0
+    x[n // 10 :, -1] = 3.0
+    response = multiplier * (x[:, :3] @ np.array([0.5, -0.3, 0.2])) + rng.normal(size=n) * 0.3
+    return x, multiplier, response
+
+
+def _blocks(monkeypatch: pytest.MonkeyPatch, rows: int | None) -> None:
+    if rows is not None:
+        monkeypatch.setattr(atmle._Columns, "block_rows", lambda self: rows)
+
+
+# ------------------------------------------------------------------- 1. moments
+
+
+@pytest.mark.parametrize("k", [1, 2])
+@pytest.mark.parametrize("rows", [None, 7])
+def test_the_moments_equal_the_dense_problem(
+    monkeypatch: pytest.MonkeyPatch, k: int, rows: int | None
+) -> None:
+    _blocks(monkeypatch, rows)
+    for seed in range(5):
+        x, m, r = _problem(seed, 157, 9, k)
+        new = atmle._RLoss(x, m, r, k)
+        old = dense._RLoss(x, m, r, k)
+        np.testing.assert_array_equal(new.usable, old.usable)
+        assert _relative(new.scale, old.scale) < 1e-12
+        assert _relative(new.gram, old.z.T @ old.z / old.total) < 1e-12
+        assert _relative(new.linear, old.z.T @ old.y / old.total) < 1e-12
+        assert new.lambda_max == pytest.approx(old.lambda_max, rel=1e-12)
+        assert _relative(new.grid(), old.grid()) < 1e-12
+
+
+@pytest.mark.parametrize("rows", [None, 7])
+def test_collinear_unpenalized_columns_refuse_as_before(
+    monkeypatch: pytest.MonkeyPatch, rows: int | None
+) -> None:
+    _blocks(monkeypatch, rows)
+    for seed in range(100):
+        x, m, r = _problem(seed, 60, 5, 2)
+        x[:, 1] = 2.0 * x[:, 0]
+        with pytest.raises(ValueError, match="collinear"):
+            dense._RLoss(x, m, r, 2)
+        with pytest.raises(ValueError, match="collinear"):
+            atmle._RLoss(x, m, r, 2)
+
+
+# ------------------------------------------------------------ 2. centring witnesses
+
+
+def _exact_gram(x: np.ndarray, m: np.ndarray, r: np.ndarray, k: int) -> tuple[Any, Any]:
+    """``G`` and ``b`` in long double: the penalized columns, residualized on the weighted
+    unpenalized span and scaled by the weighted standard deviation."""
+    xl, ml, rl = (np.asarray(v, dtype=np.longdouble) for v in (x, m, r))
+    w = ml**2
+    total = w.sum()
+    fixed, penalized = xl[:, :k], xl[:, k:]
+    if k == 1:
+        centred = penalized - (w @ penalized) / total
+    else:
+        arm = fixed[:, 1] != 0.0
+        centred = penalized.copy()
+        for side in (arm, ~arm):
+            centred[side] -= (w[side] @ penalized[side]) / w[side].sum()
+    mean = (w @ penalized) / total
+    scale = np.sqrt((w @ (penalized - mean) ** 2) / total)
+    z = centred * ml[:, None] / scale
+    y = rl
+    if k == 2:
+        # Remove the response's component in the span of m * [1, A].
+        span = fixed * ml[:, None]
+        coef = np.linalg.lstsq(span.astype(float), r, rcond=None)[0]
+        y = rl - span @ np.asarray(coef, dtype=np.longdouble)
+    return (z.T @ z / total).astype(float), (z.T @ y / total).astype(float)
+
+
+def _offset_problem(seed: int, n: int, k: int, noise: float) -> tuple[Any, Any, Any]:
+    rng = np.random.default_rng(seed)
+    arm = rng.binomial(1, 0.5, n).astype(float)
+    columns = [np.ones(n)] + ([arm] if k == 2 else [])
+    base = 2026.0 + noise * rng.normal(size=n)
+    columns += [arm * base if k == 2 else base, 1e4 * rng.normal(size=n), rng.normal(size=n)]
+    x = np.column_stack(columns)
+    m = arm - 0.5 + 0.1 * rng.normal(size=n)
+    # A response with a nonzero component in the unpenalized span.
+    r = m * (3.0 + 2.0 * arm + x[:, -1]) + 0.1 * rng.normal(size=n)
+    return x, m, r
+
+
+def _uncentred_gram(x: np.ndarray, m: np.ndarray, r: np.ndarray, k: int) -> Any:
+    """The mutation: raw moments with the exact Schur correction, no centring first."""
+    xm = x * m[:, None]
+    fixed, penalized = xm[:, :k], xm[:, k:]
+    total = float(np.sum(m**2))
+    p = penalized[:, : penalized.shape[1]]
+    ff = fixed.T @ fixed
+    fp = fixed.T @ p
+    schur = p.T @ p - fp.T @ np.linalg.solve(ff, fp)
+    w = m**2
+    mean = (w @ x[:, k:]) / total
+    scale = np.sqrt((w @ (x[:, k:] - mean) ** 2) / total)
+    return schur / np.outer(scale, scale) / total
+
+
+def test_centring_holds_the_offset_columns_to_the_exact_moments() -> None:
+    x, m, r = _offset_problem(3, 400, 1, 1e-4)
+    gram, linear = _exact_gram(x, m, r, 1)
+    new = atmle._RLoss(x, m, r, 1)
+    assert _relative(new.gram, gram) < 1e-9
+    assert _relative(new.linear, linear) < 1e-9
+    # Mutation control: the same algebra on uncentred moments loses the offset column.
+    assert _relative(_uncentred_gram(x, m, r, 1), gram) > 1e-6
+
+
+def test_the_arm_offsets_are_centred_per_arm() -> None:
+    x, m, r = _offset_problem(5, 400, 2, 1e-3)
+    gram, linear = _exact_gram(x, m, r, 2)
+    new = atmle._RLoss(x, m, r, 2)
+    assert _relative(new.gram, gram) < 1e-9
+    assert _relative(new.linear, linear) < 1e-9
+    # Mutation control: global centring of the A * offset column misses its arm means.
+    w = m**2
+    xg = x.copy()
+    xg[:, 2:] -= (w @ x[:, 2:]) / w.sum()
+    z = xg[:, 2:] * m[:, None]
+    scale = np.sqrt((w @ (x[:, 2:] - (w @ x[:, 2:]) / w.sum()) ** 2) / w.sum())
+    assert _relative(z.T @ z / np.outer(scale, scale) / w.sum(), gram) > 1e-4
+
+
+def test_the_response_is_partialled_out_of_the_unpenalized_span() -> None:
+    """The Schur correction of ``b`` removes what rounding left of the response's component
+    in the unpenalized span after the columns' centring."""
+    x, m, r = _offset_problem(7, 400, 1, 1e-4)
+    _, linear = _exact_gram(x, m, r, 1)
+    new = atmle._RLoss(x, m, r, 1)
+    assert _relative(new.linear, linear) < 1e-10
+    # Mutation control: the code's own centring with the correction of b dropped.
+    fixed, penalized = x[:, :1], x[:, 1:]
+    _, factor = np.linalg.qr(fixed * m[:, None])
+    projection = scipy.linalg.cho_solve((factor, False), (fixed * (m**2)[:, None]).T @ penalized)
+    centred = penalized - fixed @ projection
+    dropped = ((centred * m[:, None]).T @ r)[new.usable - 1] / new.scale / new.total
+    assert _relative(dropped, linear) > 1e-9
+
+
+# ------------------------------------------------------- 3. unpenalized coefficients
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_the_original_scale_coefficients_equal_the_dense_ones(k: int) -> None:
+    x, m, r = _offset_problem(11, 300, k, 1.0)
+    new, old = atmle._RLoss(x, m, r, k), dense._RLoss(x, m, r, k)
+    standardized = np.random.default_rng(1).normal(size=new.usable.size)
+    assert _relative(new.coefficients(standardized), old.coefficients(standardized)) < 1e-10
+
+
+# ----------------------------------------------------------------- 4. risk ties
+
+
+def _tie_fixture() -> tuple[Any, Any, Any, Any]:
+    """Two inner folds and a column marking fold 1, so constant on each fold's training
+    rows, beside a column with no signal. The marker sets the grid's top; the fold paths
+    keep only their nonzero intercept until the noise column enters, so the top penalties
+    have identical fold solutions and their risks tie at the minimum."""
+    rng = np.random.default_rng(2)
+    n = 200
+    inner = np.arange(n) % 2
+    marker = (inner == 1).astype(float)
+    x = np.column_stack([np.ones(n), marker, rng.normal(size=n)])
+    m = 0.5 + 0.2 * rng.random(n)
+    r = m * (2.0 + 1.5 * marker) + 0.3 * rng.normal(size=n)
+    return x, m, r, inner
+
+
+@pytest.mark.parametrize("rows", [None, 7, 50])
+def test_tied_risks_choose_the_dense_penalty(monkeypatch: pytest.MonkeyPatch, rows: Any) -> None:
+    _blocks(monkeypatch, rows)
+    x, m, r, inner = _tie_fixture()
+    new = atmle.select_working_model(x, m, r, 1, inner)
+    old = dense.select_working_model(x, m, r, 1, inner)
+    assert np.flatnonzero(old.risk == old.risk.min()).size >= 2
+    assert np.flatnonzero(new.risk == new.risk.min()).size >= 2
+    # The grids agree to rounding (the moments are summed by blocks); the index is exact.
+    assert int(np.flatnonzero(new.grid == new.penalty)[0]) == int(
+        np.flatnonzero(old.grid == old.penalty)[0]
+    )
+    assert new.penalty == pytest.approx(old.penalty, rel=1e-12)
+    np.testing.assert_array_equal(new.selected, old.selected)
+
+
+def test_a_tie_split_by_one_ulp_moves_the_choice() -> None:
+    x, m, r, inner = _tie_fixture()
+    chosen = atmle.select_working_model(x, m, r, 1, inner)
+    risk = chosen.risk.copy()
+    tied = np.flatnonzero(risk == risk.min())
+    assert tied.size >= 2 and tied[0] == 0
+    mutated = risk.copy()
+    mutated[tied[1:]] = np.nextafter(mutated[tied[1:]], -np.inf)
+    index = int(np.flatnonzero(risk == risk.min())[0])
+    assert int(np.flatnonzero(mutated == mutated.min())[0]) != index
+
+
+# ---------------------------------------------------------------- 5. path solver
+
+
+def _well_conditioned(seed: int, n: int, q: int) -> tuple[Any, Any]:
+    rng = np.random.default_rng(seed)
+    z = rng.normal(size=(n, q))
+    y = z[:, :4] @ np.array([1.0, -0.5, 0.25, 0.1]) + rng.normal(size=n)
+    return z.T @ z / n, z.T @ y / n
+
+
+def test_the_path_matches_the_dense_solver_when_rows_exceed_columns() -> None:
+    for seed in range(5):
+        gram, linear = _well_conditioned(seed, 300, 20)
+        assert np.linalg.cond(gram) < 1e6
+        top = float(np.max(np.abs(linear)))
+        new = np.zeros(20)
+        old = np.zeros(20)
+        for lam in top * np.exp(np.linspace(0.0, np.log(1e-4), 30)):
+            new = atmle._lasso(gram, linear, float(lam), new)
+            old = dense._lasso(gram, linear, float(lam), old)
+            assert atmle._optimality(gram, linear, float(lam), new) <= atmle._slack(
+                linear, float(lam)
+            )
+            assert _relative(new, old) < 1e-8
+            np.testing.assert_array_equal(new != 0.0, old != 0.0)
+
+
+def test_the_fit_and_l1_norm_match_when_columns_exceed_rows() -> None:
+    rng = np.random.default_rng(4)
+    n, q = 30, 60
+    z = rng.normal(size=(n, q))
+    y = z[:, :3] @ np.array([1.0, -1.0, 0.5]) + 0.1 * rng.normal(size=n)
+    gram, linear = z.T @ z / n, z.T @ y / n
+    lam = 0.05 * float(np.max(np.abs(linear)))
+    new = atmle._lasso(gram, linear, lam, np.zeros(q))
+    old = dense._lasso(gram, linear, lam, np.zeros(q))
+    reference = Lasso(
+        alpha=lam, fit_intercept=False, precompute=True, tol=1e-14, max_iter=10**6
+    ).fit(z, y)
+    for other in (old, reference.coef_):
+        assert _relative(z @ new, z @ other) < 1e-8
+        assert np.sum(np.abs(new)) == pytest.approx(np.sum(np.abs(other)), rel=1e-8)
+
+
+def test_tied_columns_still_meet_the_slack_through_lars_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rng = np.random.default_rng(6)
+    n = 80
+    z = rng.normal(size=(n, 12))
+    z[:, 1] = z[:, 0]
+    y = z[:, 0] + rng.normal(size=n)
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
+    problem = atmle._RLoss(np.column_stack([np.ones(n), z]), np.ones(n), y, 1)
+    grid = problem.grid()
+    for lam, coef in zip(grid, problem.path(grid), strict=True):
+        assert problem.kkt(coef, float(lam)) <= problem.tolerance()
+
+
+def test_an_early_stopped_lars_path_still_meets_the_slack(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
+    monkeypatch.setattr(atmle, "_LARS_STEPS_PER_COLUMN", 0)
+    gram, linear = _well_conditioned(8, 120, 40)
+    starts = atmle._lars_starts(gram, linear, np.array([1e-3]))
+    assert starts is not None
+    x, m, r = _problem(8, 150, 30, 1)
+    problem = atmle._RLoss(x, m, r, 1)
+    grid = problem.grid()
+    for lam, coef in zip(grid, problem.path(grid), strict=True):
+        assert problem.kkt(coef, float(lam)) <= problem.tolerance()
+
+
+# ---------------------------------------------------------- 6. segment objective
+
+
+def test_the_closed_form_segment_objective_equals_the_objective() -> None:
+    rng = np.random.default_rng(9)
+    for _ in range(20):
+        q = 8
+        z = rng.normal(size=(40, q))
+        gram, linear = z.T @ z / 40, rng.normal(size=q)
+        penalty = 0.1
+        c = rng.normal(size=q) * (rng.random(q) < 0.6)
+        active = np.flatnonzero(c)
+        direction = rng.normal(size=active.size)
+        current = c[active]
+        crossing = np.full(active.size, np.inf)
+        moving = direction != 0.0
+        crossing[moving] = -current[moving] / direction[moving]
+        t = np.unique(np.append(crossing[(crossing > 0) & (crossing < 1)], [0.3, 1.0]))
+        gradient = atmle._gradient(gram, linear, c)
+        sub = gram[np.ix_(active, active)]
+        values, points = atmle._segment_values(
+            sub, linear[active], gradient[active], current, direction, crossing, t, penalty
+        )
+        for value, point in zip(values, points, strict=True):
+            full = np.zeros(q)
+            full[active] = point
+            exact = atmle._lasso_objective(gram, linear, penalty, full)
+            assert value == pytest.approx(exact, rel=1e-12, abs=1e-12)
+        # Mutation control: the t^2 term is not zero on these segments.
+        curvature = float(direction @ sub @ direction)
+        assert np.max(0.5 * t**2 * curvature) > 1e-6
+
+
+# ----------------------------------------------------------------- 7. TSQR screen
+
+
+def _dictionary_inputs(seed: int, n: int, p: int, controls_only: bool) -> dict[str, Any]:
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=(n, p))
+    a = rng.binomial(1, 0.5, n).astype(float)
+    s = rng.binomial(1, 0.5, n).astype(float)
+    if controls_only:
+        a[s == 0] = 0.0
+    rows = np.flatnonzero(a == 0.0) if controls_only else np.arange(n)
+    return {"covariates": w, "treatment": a, "source": s, "bias_rows": rows}
+
+
+@pytest.mark.parametrize("controls_only", [False, True])
+def test_the_screen_keeps_the_dense_columns(controls_only: bool) -> None:
+    for seed in range(10):
+        data = _dictionary_inputs(seed, 300, 3, controls_only)
+        options: dict[str, Any] = {
+            "controls_only": controls_only,
+            "covariate_names": None,
+            "random_state": 0,
+        }
+        new = basis_module.WorkingDictionary.fit(
+            basis_module.WorkingBasis(),
+            data["covariates"],
+            data["treatment"],
+            data["source"],
+            data["bias_rows"],
+            **options,
+        )
+        old = dense_basis.WorkingDictionary.fit(
+            dense_basis.WorkingBasis(),
+            data["covariates"],
+            data["treatment"],
+            data["source"],
+            data["bias_rows"],
+            **options,
+        )
+        np.testing.assert_array_equal(new.phi_keep, old.phi_keep)
+        np.testing.assert_array_equal(new.psi_keep, old.psi_keep)
+
+
+def test_the_r_factor_screen_keeps_the_span_of_dependent_columns() -> None:
+    rng = np.random.default_rng(12)
+    x = rng.normal(size=(200, 6))
+    x = np.column_stack([np.ones(200), x, x[:, 2], x[:, 3] + 1e-11 * rng.normal(size=200)])
+    dense_kept = basis_module.independent_columns(x, 1)
+    r = np.linalg.qr(x, mode="r")
+    factor_kept = basis_module.independent_columns(r, 1)
+    assert dense_kept.size == factor_kept.size
+    for kept in (factor_kept,):
+        basis = x[:, kept]
+        residual = x - basis @ np.linalg.lstsq(basis, x, rcond=None)[0]
+        assert np.max(np.abs(residual)) / np.max(np.abs(x)) < 1e-10
+    # Near duplicates above the tolerance are kept by both.
+    near = np.column_stack([np.ones(200), x[:, 1], x[:, 1] * (1 + 1e-9 * rng.normal(size=200))])
+    np.testing.assert_array_equal(
+        basis_module.independent_columns(near, 1),
+        basis_module.independent_columns(np.linalg.qr(near, mode="r"), 1),
+    )
+
+
+def test_the_assembled_bias_factor_has_the_bias_gram() -> None:
+    rng = np.random.default_rng(13)
+    phi = np.column_stack([np.ones(120), rng.normal(size=(120, 4))])
+    a = rng.binomial(1, 0.5, 120).astype(float)
+    psi = np.column_stack([phi, a[:, None] * phi])
+    r0 = np.linalg.qr(phi[a == 0], mode="r")
+    r1 = np.linalg.qr(phi[a == 1], mode="r")
+    assembled = np.block([[r0, np.zeros_like(r0)], [r1, r1]])
+    assert _relative(assembled.T @ assembled, psi.T @ psi) < 1e-12
+    # Mutation control: without R1 in the right block the Gram is another matrix.
+    wrong = np.block([[r0, np.zeros_like(r0)], [r1, np.zeros_like(r1)]])
+    assert _relative(wrong.T @ wrong, psi.T @ psi) > 1e-2
+
+
+# ------------------------------------------------------------------ 10. the guard
+
+
+FITS: list[str] = []
+
+
+class CountingRegression(LinearRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CountingRegression:
+        FITS.append("outcome")
+        return super().fit(X, y, sample_weight=sample_weight)
+
+
+class CountingClassifier(LogisticRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CountingClassifier:
+        FITS.append("propensity")
+        return super().fit(X, y, sample_weight=sample_weight)
+
+
+def _trial(seed: int, n: int, p: int) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=(n, p))
+    s = rng.binomial(1, 0.5, n).astype(float)
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), rng.binomial(1, 0.3, n)).astype(float)
+    y = 1 + w[:, 0] + 1.5 * a + (1 - s) * 0.5 + rng.normal(size=n)
+    return {"outcome": y, "treatment": a, "source": s, "covariates": w}
+
+
+def _guarded_fit(data: dict[str, np.ndarray], **options: Any) -> Any:
+    return atmle.fit_adaptive_tmle(
+        **data,
+        outcome_learner=CountingRegression(),
+        treatment_learner=CountingClassifier(),
+        source_learner=CountingClassifier(),
+        g_bounds=BOUNDS,
+        **options,
+    )
+
+
+def _spy_checks(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
+    """Record every memory check's stage and prediction, then run it."""
+    from cleverly.utils import memory
+
+    calls: list[tuple[str, int]] = []
+    original = memory.check_memory_budget
+
+    def spy(predicted: int, **kwargs: Any) -> Any:
+        calls.append((kwargs["what"], int(predicted)))
+        return original(predicted, **kwargs)
+
+    monkeypatch.setattr(memory, "check_memory_budget", spy)
+    return calls
+
+
+def _small_buffers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``B`` and ``C`` at 1 MiB, so the ``q^2`` terms of the prediction dominate."""
+    monkeypatch.setattr(atmle, "_BLOCK_BYTES", 1024**2)
+    monkeypatch.setattr(atmle, "_SEGMENT_BYTES", 1024**2)
+    monkeypatch.setattr(basis_module, "_BLOCK_BYTES", 1024**2)
+
+
+def test_a_budget_below_the_prediction_refuses_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _spy_checks(monkeypatch)
+    data = _trial(1, 400, 12)
+    FITS.clear()
+    with pytest.raises(MethodConfigurationError, match="max_memory_bytes") as refusal:
+        _guarded_fit(data, max_memory_bytes=1024)
+    assert FITS == []
+    text = str(refusal.value) + str(getattr(refusal.value, "alternative", ""))
+    assert "WorkingBasis(interactions=False)" in text
+    assert calls and "Selecting adaptive TMLE's working models" in calls[0][0]
+    predicted = calls[0][1]
+    FITS.clear()
+    _guarded_fit(data, max_memory_bytes=predicted)
+    assert FITS
+
+
+def test_the_units_are_checked_again_at_the_selected_widths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _small_buffers(monkeypatch)
+    calls = _spy_checks(monkeypatch)
+    data = _trial(2, 20_000, 4)
+    _guarded_fit(data, max_memory_bytes=2**40)
+    selection = next(c for c in calls if c[0].startswith("Selecting"))[1]
+    units = next(c for c in calls if c[0].startswith("Building"))[1]
+    assert selection < units
+    calls.clear()
+    FITS.clear()
+    with pytest.raises(MethodConfigurationError, match="working units at the selected widths"):
+        _guarded_fit(data, max_memory_bytes=(selection + units) // 2)
+    assert FITS
+
+
+def test_the_selection_peak_is_within_its_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+    _small_buffers(monkeypatch)
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", -1)
+    calls = _spy_checks(monkeypatch)
+    peaks: list[int] = []
+    original = atmle._select
+
+    def measured(*args: Any, **kwargs: Any) -> Any:
+        tracemalloc.start()
+        try:
+            start = tracemalloc.get_traced_memory()[0]
+            out = original(*args, **kwargs)
+            peaks.append(tracemalloc.get_traced_memory()[1] - start)
+        finally:
+            tracemalloc.stop()
+        return out
+
+    monkeypatch.setattr(atmle, "_select", measured)
+    _guarded_fit(_trial(3, 2_000, 30), max_memory_bytes=2**40)
+    prediction = next(c for c in calls if c[0].startswith("Selecting"))[1]
+    assert max(peaks) <= prediction
+    assert max(peaks) >= prediction / atmle._BUDGET_FACTOR
+
+
+def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pandas as pd
+
+    from cleverly import (
+        AdaptiveTMLEMethod,
+        CausalStudy,
+        CrossFitting,
+        ModelSpec,
+        TrialATE,
+        TrialWithExternalData,
+    )
+
+    data = _trial(4, 300, 5)
+    frame = pd.DataFrame(data["covariates"], columns=[f"W{j}" for j in range(5)])
+    frame["Y"], frame["A"], frame["S"] = data["outcome"], data["treatment"], data["source"]
+    design = TrialWithExternalData(
+        outcome="Y", treatment="A", adjustment=tuple(f"W{j}" for j in range(5)), source="S"
+    )
+    effect = CausalStudy(frame, design=design).identify(TrialATE("trial"))
+    method = AdaptiveTMLEMethod(
+        models=ModelSpec(
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+        ),
+        source_learner=LogisticRegression(),
+        cross_fitting=CrossFitting(n_folds=3, learner_folds=3),
+    ).with_overrides(random_state=0)
+    plan = effect.planned_fits(method=method)
+    calls = _spy_checks(monkeypatch)
+    effect.estimate(method=method)
+    guarded = next(c for c in calls if c[0].startswith("Selecting"))[1]
+    assert plan.peak_bytes == guarded
+    notes = " ".join(plan.notes)
+    assert "effect and" in notes and "penalty paths" in notes
+
+
+def test_each_selection_has_its_own_width() -> None:
+    rng = np.random.default_rng(5)
+    n = 300
+    w = np.column_stack([np.arange(n) % 9, rng.normal(size=n)]).astype(float)
+    split = atmle.random_partition(n, 5, seed=0)
+    held = np.asarray(split.assignment) == 0
+    # The ninth level appears only on fold 0's rows, so the selection without them sees 8.
+    w[~held & (w[:, 0] == 8.0), 0] = 7.0
+    budget = atmle.selection_budget(w, split, "cv", None, 0, False)
+    widths = [q_e for q_e, _ in budget.widths]
+    assert len(set(widths)) > 1
+
+
+# --------------------------------------------------------- 11. fold-path refusal
+
+
+def test_a_fold_path_that_misses_the_tolerance_above_the_cap_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(atmle, "_UNCAPPED_COLUMNS", 5)
+    monkeypatch.setattr(atmle, "_coordinate_descent", lambda gram, linear, penalty, c: c)
+    monkeypatch.setattr(atmle, "_feature_sign", lambda gram, linear, penalty, start, *a: start)
+    monkeypatch.setattr(atmle, "_STALLED_STEPS", 10**9)
+    x, m, r = _problem(14, 120, 12, 1)
+    with pytest.raises(CapabilityError, match="Karush-Kuhn-Tucker"):
+        atmle.select_working_model(x, m, r, 1, np.arange(120) % 3)
+
+
+# ---------------------------------------------------------------- 12. threads
+
+
+def test_the_path_runs_on_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int] = []
+    original = atmle._lasso
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.extend(
+            info["num_threads"]
+            for info in threadpoolctl.threadpool_info()
+            if info["user_api"] == "blas"
+        )
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(atmle, "_lasso", spy)
+    before = [i["num_threads"] for i in threadpoolctl.threadpool_info()]
+    x, m, r = _problem(15, 100, 8, 1)
+    atmle.select_working_model(x, m, r, 1, np.arange(100) % 3)
+    assert seen and set(seen) == {1}
+    assert [i["num_threads"] for i in threadpoolctl.threadpool_info()] == before
