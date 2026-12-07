@@ -24,8 +24,8 @@ recordable failure and its accounting. It writes ``timings.csv`` (seconds per fi
 A pilot passes ``--pilot --output <scratch>``. It draws
 :data:`~tests.studies.clustered_in_sample_properties.PILOT_REPLICATES` replicates of every law
 at :data:`~tests.studies.clustered_in_sample_properties.PILOT_COUNTS` on the ``pilot`` stream
-and writes ``pilot-summary.csv``, the readings the design test sizes the log ratios and the
-cluster-randomized law from. The committed copy sits beside this file.
+and writes ``pilot-summary.csv``, the readings the design test sizes every gated cell from.
+The committed copy sits beside this file.
 
 A rate smoke passes ``--rate-smoke N --jobs J --output <scratch>``. It fits ``N`` replicates
 of every ``(law, J)`` on the ``smoke`` stream with ``J`` workers under the driver's checkpoints
