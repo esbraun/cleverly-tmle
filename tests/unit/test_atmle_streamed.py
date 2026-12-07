@@ -673,7 +673,9 @@ class _Measured(Exception):
     """Stops a fit once its first selection has been measured."""
 
 
-def _selection_peak(monkeypatch: pytest.MonkeyPatch, n: int, p: int) -> tuple[int, int, int, int]:
+def _selection_peak(
+    monkeypatch: pytest.MonkeyPatch, n: int, p: int, data: dict[str, np.ndarray] | None = None
+) -> tuple[int, int, int, int]:
     """The first selection's tracemalloc peak, the guard's prediction, and the kept and
     pre-screen bias widths."""
     calls = _spy_checks(monkeypatch)
@@ -694,7 +696,7 @@ def _selection_peak(monkeypatch: pytest.MonkeyPatch, n: int, p: int) -> tuple[in
 
     monkeypatch.setattr(atmle, "_select", measured)
     with pytest.raises(_Measured):
-        _guarded_fit(_trial(3, n, p), max_memory_bytes=2**40)
+        _guarded_fit(_trial(3, n, p) if data is None else data, max_memory_bytes=2**40)
     _, q_b = next(iter(calls_widths(calls)))
     prediction = next(c for c in calls if c[0].startswith("Selecting"))[1]
     return peaks[0], prediction, kept[0], q_b
@@ -721,6 +723,49 @@ def test_the_block_terms_of_the_prediction_hold_at_the_default_blocks(
     assert prediction >= 64 * 1024**2
     assert peak <= prediction
     assert peak >= prediction / atmle._BUDGET_FACTOR
+
+
+def test_the_row_arrays_of_the_prediction_hold_on_long_narrow_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """100,000 rows of two covariates with 4 MiB blocks: the selection rows' arrays
+    (``_ROW_VECTORS``) are what keeps the prediction above the peak; without them it is about
+    1.3 times short (implementation review 2, J2)."""
+    monkeypatch.setattr(atmle, "_BLOCK_BYTES", 4 * 1024**2)
+    monkeypatch.setattr(basis_module, "_BLOCK_BYTES", 4 * 1024**2)
+    peak, prediction, _, _ = _selection_peak(monkeypatch, 100_000, 2)
+    assert peak <= prediction
+    assert peak >= prediction / atmle._BUDGET_FACTOR
+
+
+@pytest.mark.parametrize("controls_only", [True, False])
+def test_building_the_dictionary_holds_at_most_one_block_beside_its_output(
+    controls_only: bool,
+) -> None:
+    """The prediction counts each block the dictionary is built through as one block; the
+    build share (``_BUILD_SHARE``) keeps the transformer's temporaries within it. With a share
+    of one, ``phi`` holds about two blocks and a fit's peak passes its prediction
+    (implementation review 2, J2)."""
+    rng = np.random.default_rng(0)
+    n, p = 60_000, 20
+    w = (rng.random((n, p)) < 0.01).astype(float)
+    w[:, 0] = rng.normal(size=n)
+    s = rng.binomial(1, 0.5, n).astype(float)
+    external = 0.0 if controls_only else rng.binomial(1, 0.3, n)
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), external).astype(float)
+    dictionary = basis_module.WorkingDictionary.fit(
+        None, w, a, s, np.flatnonzero(s == 0), controls_only=controls_only, random_state=0
+    )
+    assert 8 * n * len(dictionary.names) > 2 * basis_module._BLOCK_BYTES
+    for build in (lambda: dictionary.phi(w), lambda: dictionary.psi(w, a)):
+        tracemalloc.start()
+        try:
+            start = tracemalloc.get_traced_memory()[0]
+            out = build()
+            transient = tracemalloc.get_traced_memory()[1] - start - out.nbytes
+        finally:
+            tracemalloc.stop()
+        assert transient <= basis_module._BLOCK_BYTES
 
 
 def calls_widths(calls: list[tuple[str, int]]) -> list[tuple[int, int]]:
@@ -1038,7 +1083,7 @@ def test_the_active_factor_follows_entering_and_leaving_columns() -> None:
         np.arange(10, 40),
         np.arange(11, 40),
     ]
-    for _ in range(12):  # past REFRESH updates
+    for _ in range(12):  # twelve single additions (the refresh has its own test)
         sequence.append(np.union1d(sequence[-1], [int(rng.integers(0, 10))]))
     for active in sequence:
         assert factor.follow(active)
@@ -1061,6 +1106,72 @@ def test_a_dependent_entering_column_leaves_the_solve_to_the_dense_path() -> Non
     # A later set without the dependent column is factored again from scratch.
     assert factor.follow(np.arange(4))
     assert factor.valid
+
+
+def test_the_active_factor_is_refactored_after_refresh_updates() -> None:
+    # One entering column at a time, past REFRESH updates: the count never passes REFRESH,
+    # so the factor is rebuilt from G rather than updated forever (implementation review 2,
+    # m1), and it still solves G_AA.
+    rng = np.random.default_rng(24)
+    x = rng.normal(size=(400, 100))
+    gram = x.T @ x / 400
+    factor = atmle._ActiveCholesky(gram)
+    assert factor.follow(np.arange(10))
+    counts = []
+    for size in range(11, 11 + atmle._ActiveCholesky.REFRESH + 10):
+        active = np.arange(size)
+        assert factor.follow(active)
+        counts.append(factor.updates)
+        rhs = rng.normal(size=size)
+        exact = np.linalg.solve(gram[np.ix_(active, active)], rhs)
+        assert _relative(factor.solve(active, rhs), exact) < 1e-10
+    assert max(counts) <= atmle._ActiveCholesky.REFRESH
+    assert min(counts[atmle._ActiveCholesky.REFRESH :]) < atmle._ActiveCholesky.REFRESH
+
+
+def test_a_nearly_dependent_block_is_not_factored_from_scratch() -> None:
+    # The pivot check of a fresh factorization: a column 1e-7 off a sum of two others
+    # factors without error, with a squared pivot far below PIVOT, so the dense path solves.
+    rng = np.random.default_rng(25)
+    x = rng.normal(size=(100, 5))
+    x = np.column_stack([x, x[:, 0] + x[:, 1] + 1e-7 * rng.normal(size=100)])
+    gram = x.T @ x / 100
+    factor = atmle._ActiveCholesky(gram)
+    assert not factor.follow(np.arange(6))
+    assert not factor.valid
+
+
+def test_the_dense_step_uses_the_curvature_of_the_active_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Without the factor, each feature-sign step's line search reads d'G_AA d from the
+    # active block itself (implementation review 2, m1).
+    x, m, r = _problem(26, 400, 30, 1)
+    problem = atmle._RLoss(x, m, r, 1)
+    actives: list[np.ndarray] = []
+    seen: list[tuple[float, np.ndarray, np.ndarray]] = []
+
+    class Dense(atmle._ActiveCholesky):
+        def follow(self, active: Any) -> bool:
+            actives.append(np.array(active))
+            return False
+
+    original = atmle._segment_values
+
+    def spy(
+        curvature: float, linear: Any, gradient: Any, current: Any, direction: Any, *rest: Any
+    ) -> Any:
+        seen.append((curvature, np.array(direction), actives[-1]))
+        return original(curvature, linear, gradient, current, direction, *rest)
+
+    monkeypatch.setattr(atmle, "_ActiveCholesky", Dense)
+    monkeypatch.setattr(atmle, "_segment_values", spy)
+    problem.path(problem.grid())
+    gram = problem.gram
+    assert seen
+    for curvature, direction, active in seen:
+        exact = float(direction @ gram[np.ix_(active, active)] @ direction)
+        assert curvature == pytest.approx(exact, rel=1e-10, abs=1e-14)
 
 
 def test_the_kept_factor_leaves_the_path_unchanged() -> None:

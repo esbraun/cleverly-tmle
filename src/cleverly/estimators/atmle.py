@@ -3318,9 +3318,21 @@ def check_selection_budget(
         "dictionary columns (the default WorkingBasis adds a product for every pair of "
         "covariates, so its width grows with the square of their number)"
     )
+    # The prediction reads the widths before the screens: about 1.5 times the peak where the
+    # screens keep most columns, and up to about 2.6 times where they drop most (implementation
+    # review 2, m2).
+    excess = (
+        f"The prediction is computed at the dictionary widths before the screens, so it may "
+        f"exceed the true peak by up to a factor of {_BUDGET_FACTOR:g} when the screens keep "
+        "most columns, and by more when they drop most"
+    )
     try:
         check_memory_budget(
-            budget.peak_bytes, max_memory_bytes=max_memory_bytes, what=what, factor=_BUDGET_FACTOR
+            budget.peak_bytes,
+            max_memory_bytes=max_memory_bytes,
+            what=what,
+            factor=_BUDGET_FACTOR,
+            excess=excess,
         )
         return
     except MethodConfigurationError:
@@ -3347,6 +3359,7 @@ def check_selection_budget(
         what=what,
         factor=_BUDGET_FACTOR,
         alternative=alternative,
+        excess=excess,
     )
 
 
