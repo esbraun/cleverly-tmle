@@ -241,6 +241,7 @@ class TestTheDesignNumbers:
         assert row["product"] >= study.LAW_TARGET, label
 
     def test_the_fixed_r_is_the_sizing_rules(self, numbers: dict) -> None:
+        # (B)'s product is of pass probabilities at the pilot point, not of assurances.
         fixed = numbers["fixed"]
         assert fixed["replicates"] == study.FIXED_REPLICATES
         assert fixed["powered"]
@@ -250,6 +251,22 @@ class TestTheDesignNumbers:
         assert numbers["laws"][A_RESCUE]["mutation_detected"] > 0.99
         assert numbers["fixed"]["mutation_detected"] > 0.99
 
+    def test_the_whole_study_includes_the_primary(self, numbers: dict) -> None:
+        primary = numbers["primary"]
+        assert set(primary) == {f"tmle_{label}" for label in projection.TERM_LABELS.values()}
+        product = (
+            np.prod([row["product"] for row in numbers["laws"].values()])
+            * numbers["fixed"]["product"]
+            * np.prod(list(primary.values()))
+        )
+        assert numbers["whole_study"] == pytest.approx(product)
+        assert numbers["whole_study"] >= study.LAW_TARGET
+
+    def test_the_plug_in_control_shift_dwarfs_the_ep_spread(self) -> None:
+        # The W3 control's shift, 0.35 + 0.45 / pi = 0.493, is at least 4 SDs of EP's W3 row.
+        rows = study.pilot_rows()
+        assert (0.35 + 0.45 / math.pi) / rows[(study.FIXED_LABEL, "ep_W3")]["sd"] >= 4.0
+
     @pytest.mark.parametrize("label", [law.label for law in study.LAWS])
     def test_the_signal_floor(self, numbers: dict, label: str) -> None:
         floor = study.SIGNAL_FLOOR if LAW[label].dimension == 3 else study.SIGNAL_FLOOR_D20
@@ -257,6 +274,7 @@ class TestTheDesignNumbers:
         assert study.floor_rows()[label]["draws"] == study.FLOOR_DRAWS
 
     def test_ep_with_the_true_regression_reads_at_the_oracle(self) -> None:
+        # (C)'s recorded reading, not a gate: (C) is declared and not run (NOT_RUN_READING).
         # Plan section 3 (C): the c = 0 sanity cell.  With mu exact, EP's log ISE ratio against
         # the oracle lies within +-log 1.5 at 4,000: the plug-in of the true regression carries
         # no pseudo-outcome noise, so it may sit below the oracle, and a broken rescue fit

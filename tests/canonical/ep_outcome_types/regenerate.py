@@ -26,12 +26,12 @@ controls included, is green.
   C2 is not met at these ``n``: the group's label stays experimental with that reason, and no
   margin moves.
 * A red rescue row with its control green is a defect suspect of the debiasing on that outcome
-  type.  A red control (an ``__t_*`` row of (A), or (B)'s ``plug_in_W3`` row) makes its
+  type.  A red control ((A)'s ``binary_d3_complex_limited_4k__t_offset`` row, or (B)'s ``plug_in_W3`` row) makes its
   group uninformative, not a pass: the misspecification is too weak for the cells to see the
   debiasing, the label stays experimental and the reason names the control, until the control
   is repaired under a fresh declaration.
 * The 1/pi witnesses (the unit-weight mutation of the debiasing) are read by the pilot, not by
-  the run: the declaration states their detection probability at the declared ``R``, and a
+  the run, each as its rescue family's event (the family goes red under the mutation): the declaration states their detection probability at the declared ``R``, and a
   witness below the family target makes its group uninformative before any run.
 * A row red only because a replicate failed is read from the recorded exception: a learner or
   numerical refusal is a finding about the learner or the law, reported with the exception,

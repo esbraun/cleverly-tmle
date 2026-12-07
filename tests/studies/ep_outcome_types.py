@@ -1110,7 +1110,15 @@ def fixed_standardized(
 def fixed_gates(
     pilot: Mapping[tuple[str, str], Mapping[str, float]], replicates: int
 ) -> dict[str, float]:
-    """(B)'s pass probabilities at ``R``: every EP row, the rescue rows, the ``W3`` control."""
+    """(B)'s pass probabilities at ``R``: every EP row, the rescue rows, the ``W3`` control.
+
+    Each is a pass probability at the pilot point (the pilot's standardized bias taken as the
+    truth), not an assurance over the pilot's uncertainty as the curve laws' numbers are: the
+    bias rows' endpoint has no pilot-SD term to integrate.  The pilot's EP intercept at
+    ``-0.128`` SD sits furthest from zero; an independent 1,200-draw probe read it at
+    ``-0.0001`` SD (X159 design re-review rev 4.1, item 2), so the pilot's reading is noise
+    and the point probability is conservative there.
+    """
     out = {}
     for term in projection.TERMS:
         label = projection.TERM_LABELS[term]
@@ -1142,7 +1150,12 @@ WITNESS_TERM = "(intercept)"
 def fixed_mutation_detected(
     pilot: Mapping[tuple[str, str], Mapping[str, float]], replicates: int
 ) -> float:
-    """P(the mutated EP's intercept rescue row reads outside ``+-0.25``) at ``R``.
+    """A lower bound on (B)'s 1/pi witness at ``R``: P(the mutated EP's intercept row fails).
+
+    The witness is the family event: some gated EP rescue coefficient's 99% interval of the
+    standardized bias falls outside ``+-0.25`` under the mutation, which turns the rescue
+    family red.  Its probability is at least that of the declared coefficient's row, which is
+    what this returns, so it needs no assumption on how the coefficients' errors depend.
 
     The error is almost linear in ``W3``, which the basis spans, so the arm-wise debiasing
     without ``1 / pi`` still removes most of it from the ``W3`` slope; the displacement lands
@@ -1151,6 +1164,24 @@ def fixed_mutation_detected(
     """
     bias = fixed_standardized(pilot, "ep_rescue_unit_weight", WITNESS_TERM)
     return 1.0 - projection.bias_pass_probability(bias, replicates, control=False)
+
+
+def primary_gates(pilot: Mapping[tuple[str, str], Mapping[str, float]]) -> dict[str, float]:
+    """The primary TMLE rows' bias pass probabilities at :data:`PRIMARY_REPLICATES`.
+
+    The primary is the projection TMLE on (B)'s law, so the pilot's ``tmle_*`` errors read its
+    standardized bias, at the pilot point as :func:`fixed_gates`.  These enter the whole-study
+    product.  The primary's coverage floor and SE-ratio screen are not in it: the pilot did not
+    record the TMLE's intervals.  A red primary coverage or SE row is a finding against the
+    projection TMLE on this law, read as such, and moves no EP verdict.
+    """
+    out = {}
+    for term in projection.TERMS:
+        bias = fixed_standardized(pilot, "tmle", term)
+        out[f"tmle_{projection.TERM_LABELS[term]}"] = projection.bias_pass_probability(
+            bias, PRIMARY_REPLICATES, control=False
+        )
+    return out
 
 
 #: The committed oracle-only pilot of the signal floor (:func:`oracle_ise_draws`).
@@ -1255,6 +1286,7 @@ def design_numbers() -> dict[str, Any]:
         }
         if law.rescue:
             laws[law.label]["mutation_detected"] = mutation_detected(law, pilot, replicates)
+    primary = primary_gates(pilot)
     replicates, powered = fixed_replicates(pilot)
     gates = fixed_gates(pilot, replicates)
     fixed = {
@@ -1264,10 +1296,15 @@ def design_numbers() -> dict[str, Any]:
         "product": float(np.prod(list(gates.values()))),
         "mutation_detected": fixed_mutation_detected(pilot, replicates),
     }
-    whole = float(np.prod([row["product"] for row in laws.values()]) * fixed["product"])
+    whole = float(
+        np.prod([row["product"] for row in laws.values()])
+        * fixed["product"]
+        * float(np.prod(list(primary.values())))
+    )
     return {
         "laws": laws,
         "fixed": fixed,
+        "primary": primary,
         "whole_study": whole,
         "signal": signal_ratios(),
         "not_run": {
