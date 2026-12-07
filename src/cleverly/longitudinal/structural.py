@@ -128,7 +128,7 @@ from ._blip_features import (
     _reads_covariate,
 )
 from .data import LongitudinalData, Repeated
-from .estimator import LTMLE, _reference_df, refuse_unsupported
+from .estimator import LTMLE, _only_classifies, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -335,6 +335,22 @@ class _Learners:
                     n_jobs=1,
                 )
             else:
+                if task == "regression" and _only_classifies(spec):
+                    # A target outside {0, 1} (a non-binary outcome, a dose, or a product with a
+                    # dose or a continuous feature) needs a conditional mean, and a classifier's
+                    # predict() returns a class label.
+                    raise CapabilityError(
+                        f"{self.field(role)}={type(spec).__name__} only classifies, but a "
+                        "structural nested mean regresses every target outside {0, 1} (a "
+                        "non-binary outcome, a continuous treatment, or a blip feature product "
+                        "with a dose or a continuous feature) with it, and a classifier's "
+                        "predict() returns a class label.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                        alternative=(
+                            "Pass a regressor as regression_learner=, such as "
+                            "LinearRegression() or CatBoostRegressor()."
+                        ),
+                    )
                 self._cache[key] = resolve_learner(
                     spec,
                     task=task,  # type: ignore[arg-type]

@@ -146,3 +146,41 @@ def test_the_structural_nested_mean_refuses_it(slot: str) -> None:
             baseline=["W1", "W2"],
             time_varying=[[], ["L2"]],
         )
+
+
+def _dosed_binary() -> pd.DataFrame:
+    """A binary outcome with a continuous second treatment: its dose is regressed."""
+    frame, _ = make_longitudinal(n=600, seed=2)
+    frame = frame[(frame["C1"] == 1) & (frame["C2"] == 1)].copy()
+    frame["A2"] = np.random.default_rng(1).normal(size=len(frame)) + frame["L2"]
+    return frame
+
+
+@pytest.mark.parametrize("regression", [None, LinearRegression()])
+def test_the_structural_nested_mean_refuses_a_classifier_for_a_dose(regression: Any) -> None:
+    """A binary outcome passes the family check, but a dose target still needs a regressor."""
+    from cleverly.longitudinal import StructuralNestedMean
+
+    estimator = StructuralNestedMean(
+        outcome_learner=FloatLabelClassifier(),
+        treatment_learner=LogisticRegression(),
+        regression_learner=regression,
+    )
+    fit_args = {
+        "outcome": "Y",
+        "treatment": ["A1", "A2"],
+        "baseline": ["W1", "W2"],
+        "time_varying": [[], ["L2"]],
+        "continuous_treatment": ["A2"],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if regression is None:
+            with pytest.raises(
+                CapabilityError, match="outcome_learner=FloatLabelClassifier only classifies"
+            ):
+                estimator.fit(_dosed_binary(), **fit_args)
+        else:
+            # The positive control: with a regressor in its slot the same fit runs.
+            fitted = estimator.fit(_dosed_binary(), **fit_args)
+            assert all(np.isfinite(fitted[name].psi) for name in fitted)
