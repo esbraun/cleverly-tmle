@@ -457,7 +457,7 @@ def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
         result = CausalStudy(frame, design=design).estimate(
             MSMProjection(model),
             outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
             q_bounds=(-30.0, 30.0),
             random_state=0,
         )
@@ -493,3 +493,182 @@ def test_the_dose_curve_rule_is_unchanged_by_the_shared_helper(refine: int) -> N
         nodes, weights = _old_quadrature(curve, extra, refine)
         np.testing.assert_array_equal(rule_now.nodes, nodes)
         np.testing.assert_array_equal(rule_now.weights, weights)
+
+
+# ------------------------------------------------------------------ the Gateaux oracle
+
+
+class TrueOutcome(WrongOutcome):
+    """The law's own outcome regression, so the reported curve is the EIF at ``P_0``."""
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        design = np.asarray(X, dtype=float)
+        p = q_true(design[:, 0], design[:, 1])
+        return np.column_stack([1.0 - p, p])
+
+
+def integral_beta(link: str, p_w: np.ndarray, q: Any) -> np.ndarray:
+    """``beta`` of the integral projection, longhand, by a fixed-step complex Newton.
+
+    No library code: ``q`` is ``Q`` at this function's own 16-node rule, so the complex
+    step differentiates through the solve.
+    """
+    _, da, design, h = _longhand_rule()
+    inverse = {"identity": lambda z: z, "log": np.exp, "logit": lambda z: 1 / (1 + np.exp(-z))}
+    beta = np.zeros(len(TERMS), dtype=complex)
+    for _ in range(60):
+        m = inverse[link](design @ beta)
+        slope = {"identity": np.ones_like(m), "log": m, "logit": m * (1 - m)}[link]
+        score = np.einsum("w,wk,wkj->j", p_w, da[None, :] * h * (q - m), design)
+        jacobian = np.einsum("w,wk,wkj,wkl->jl", p_w, da[None, :] * h * slope, design, design)
+        beta = beta + np.linalg.solve(jacobian, score)
+    return beta
+
+
+def _longhand_rule() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    inside = EDGES[(EDGES > LOWER) & (EDGES < UPPER)]
+    points = np.unique(np.concatenate([[LOWER, UPPER], inside]))
+    x, wq = np.polynomial.legendre.leggauss(16)
+    a = np.concatenate([0.5 * (r - l) * x + 0.5 * (r + l) for l, r in itertools.pairwise(points)])
+    da = np.concatenate([0.5 * (r - l) * wq for l, r in itertools.pairwise(points)])
+    w = np.arange(3.0)
+    design = np.stack(
+        [np.ones((3, a.size)), np.broadcast_to(a, (3, a.size)), np.repeat(w[:, None], a.size, 1)],
+        axis=2,
+    )
+    return a, da, design, 1.0 + 0.3 * a[None, :] + 0.2 * w[:, None]
+
+
+@pytest.mark.parametrize(
+    ("link", "fluctuation"), [("identity", "linear"), ("log", "logistic"), ("logit", "logistic")]
+)
+def test_the_reported_curve_is_the_integral_functionals_gateaux_derivative(
+    monkeypatch: pytest.MonkeyPatch, link: str, fluctuation: str
+) -> None:
+    """Along ``W`` and ``Y | A, W`` scores the derivative is ``E[IC s]``; along ``A | W``, zero.
+
+    The reported curve is weighted to mean zero over the law rows, so ``E_0[D s]`` is the
+    plain mean of ``IC s``.
+    """
+    result = fit(monkeypatch, link, fluctuation, reference_rule(), outcome=TrueOutcome())
+    tol = max(10 * gap(result), 1e-10)
+    rows = law_rows()
+    a, w, y = rows["A"].to_numpy(), rows["W"].to_numpy(), rows["Y"].to_numpy()
+    curve = np.column_stack([result[f"msm[{term}]"].influence_curve for term in TERMS])
+    nodes, _, _, _ = _longhand_rule()
+    levels = np.arange(3.0)
+    q0 = q_true(nodes[None, :], levels[:, None])
+    np.testing.assert_allclose(estimate(result), integral_beta(link, P_W, q0).real, atol=tol)
+
+    step = 1e-20
+    s_w = (levels - 1.0) ** 2 - np.sum(P_W * (levels - 1.0) ** 2)
+    along_w = integral_beta(link, P_W * (1 + 1j * step * s_w), q0).imag / step
+    np.testing.assert_allclose(
+        (curve * s_w[w.astype(int)][:, None]).mean(axis=0), along_w, atol=tol
+    )
+
+    def c(dose: np.ndarray, level: np.ndarray) -> np.ndarray:
+        return 0.5 + 0.2 * dose - 0.1 * level
+
+    tilted = q0 + 1j * step * q0 * (1 - q0) * c(nodes[None, :], levels[:, None])
+    along_y = integral_beta(link, P_W, tilted).imag / step
+    s_y = (y - q_true(a, w)) * c(a, w)
+    np.testing.assert_allclose((curve * s_y[:, None]).mean(axis=0), along_y, atol=tol)
+    assert np.max(np.abs(along_y)) > 0.05
+
+    e = a**2 * (1 + w)
+    p = rows["p"].to_numpy()
+    conditional = {k: np.sum((p * e)[w == k]) / np.sum(p[w == k]) for k in range(3)}
+    s_a = e - np.array([conditional[int(k)] for k in w])
+    np.testing.assert_allclose((curve * s_a[:, None]).mean(axis=0), 0.0, atol=tol)
+
+
+# ------------------------------------------------------------------ the fit's own rule
+
+
+def test_on_a_real_fit_the_estimate_is_the_integral_not_the_trapezoid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Implementation witness on a learned fit: its rule's estimate is the targeted ``Q*``'s
+    64-node integral projection, and far from the trapezoid on the declared doses.
+
+    Test-only arms ride along with zero weight: the 64-node rule, the doubled rule and the
+    declared doses, all read from the same fluctuation.
+    """
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly import CausalStudy, MSMProjection
+    from cleverly.msm import msm_rule
+
+    doses = (-1.25, -0.4, 0.5, 1.25)
+    sizes: dict[str, int] = {}
+
+    def evaluated(self: TMLE, data: Any) -> MSMSet:
+        base = msm_rule(self.msm, data, self.density_bins)
+        fine = MSMRule.build(doses[0], doses[-1], base.breaks, 32)
+        extra = np.concatenate([fine.fine_nodes, base.fine_nodes, doses])
+        mass = np.concatenate([fine.fine_mass, np.zeros(base.fine_nodes.size + len(doses))])
+        sizes.update(
+            coarse=base.nodes.size, fine=fine.fine_nodes.size, doubled=base.fine_nodes.size
+        )
+        sizes["doubled_mass"] = base.fine_mass  # type: ignore[assignment]
+        return MSMSet.evaluate(
+            self.msm, data, rule=MSMRule(base.nodes, base.mass, extra, mass, base.breaks)
+        )
+
+    monkeypatch.setattr(TMLE, "_msm", evaluated)
+    frame, design = _probe_frame(600)
+    frame["Y"] = frame["Y"] + 0.8 * np.sin(2.0 * frame["A"])
+    result = CausalStudy(frame, design=design).estimate(
+        MSMProjection(MSM.linear(doses=doses, modifiers=("W1",))),
+        outcome_learner=_SinLearner(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        q_bounds=(-30.0, 30.0),
+        random_state=0,
+    )
+    msm = result.nuisance.msm
+    fluctuation = result.fluctuations["msm"]
+    predictions = result.nuisance.scaler.unscale_levels(
+        np.column_stack([fluctuation.targeted.arms[arm] for arm in msm.arms])
+    )
+    k, f, d = sizes["coarse"], sizes["fine"], sizes["doubled"]
+    weights = result.data.weights / result.data.weights.mean()
+    h = msm.clever_weights
+
+    def project(columns: slice, mass: np.ndarray) -> np.ndarray:
+        return solve_projection(
+            msm.design[:, columns],
+            h[:, columns] * mass[None, :],
+            predictions[:, columns],
+            weights,
+            "identity",
+        ).beta
+
+    coarse = estimate_of(result, msm.terms)
+    integral = project(slice(k, k + f), msm.fine_weights[0, :f] / h[0, k : k + f])
+    doubled = project(slice(k + f, k + f + d), np.asarray(sizes["doubled_mass"]))
+    a = np.asarray(doses)
+    trapezoid_mass = np.r_[np.diff(a)[0] / 2, (a[2:] - a[:-2]) / 2, np.diff(a)[-1] / 2]
+    trapezoid = project(slice(k + f + d, k + f + d + a.size), trapezoid_mass)
+    tol = 10 * float(np.max(np.abs(doubled - coarse))) + 1e-12
+    np.testing.assert_allclose(coarse, integral, rtol=0, atol=tol)
+    assert np.max(np.abs(trapezoid - integral)) > 50 * tol
+
+
+def estimate_of(result: Any, terms: tuple[str, ...]) -> np.ndarray:
+    return np.array([result[f"msm[{term}]"].psi for term in terms])
+
+
+class _SinLearner(BaseEstimator):
+    """Least squares on ``[1, A, sin 2A, W]``: a learned ``Q`` that is not polynomial in ``A``."""
+
+    def _features(self, X: Any) -> np.ndarray:
+        x = np.asarray(X, dtype=float)
+        return np.column_stack([np.ones(len(x)), x[:, 0], np.sin(2.0 * x[:, 0]), x[:, 1:]])
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _SinLearner:
+        self.coef_ = np.linalg.lstsq(self._features(X), np.asarray(y, dtype=float), rcond=None)[0]
+        return self
+
+    def predict(self, X: Any) -> np.ndarray:
+        return self._features(X) @ self.coef_
