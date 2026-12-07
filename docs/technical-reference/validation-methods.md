@@ -3263,6 +3263,14 @@ It then applies the common-outcome square-root approximation before calculating 
 The resulting conversion is $RR \approx \exp((1.81 / 2)d) = \exp(0.905d)$.
 This retains an approximate analysis, not an exact continuous-outcome risk ratio.
 
+The standardized difference $d$ divides by the marginal outcome standard deviation, which is the
+conservative reading of the E-value's authors. Their target for a regression is the residual
+standard deviation given the treatment and the covariates. That is no larger than the marginal
+one, so it gives a larger $|d|$ and a larger E-value
+([EValue](https://cran.r-project.org/package=EValue) 4.1.4, `evalues.OLS`). Both readings treat
+the standard deviation as known in the confidence limit. The EValue package rounds the constant
+to 0.91.
+
 #### Controlled direct effect
 
 A fit with `intermediate=` reports the risk ratio of arms $a$ and $a'$ at the fixed level $z$. The
