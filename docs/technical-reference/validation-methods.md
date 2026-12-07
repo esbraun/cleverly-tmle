@@ -3746,6 +3746,17 @@ On a [replicate-weight design](replicate-weights.md), `bootstrap_measurement_err
 duplicated row would carry its replicate weights twice, so the columns would no longer describe
 the design.
 
+**The placebo on a sampling design.** A two-phase fit permutes the recorded treatment among the
+phase-two rows and keeps every phase-one fill; phase two is selected on phase-one data, so the
+placebo is independent of $(W, Y)$ under the design weights. A case-control fit permutes the whole
+column. Its weights read only the outcome (and the matched set and matching level in design II),
+never the treatment, and the permutation does not depend on the data, so
+$E_w[Y \mid A', W] = E_w[Y \mid W]$ under the weighted law and every contrast is exactly 0. A
+permutation within outcome strata would keep $P(A' \mid Y) = P(A \mid Y)$, the crude association,
+and one within matched sets leaks through each unit's own treatment when the adjustment set holds
+more than the matching variable. The exact-law witnesses are
+`TestRefutations` in `tests/unit/test_case_control.py`.
+
 The placebo reads an MSM coefficient of a point treatment against its value under the placebo
 law. The table names the two cases. The code reads the case from the realised design and weight
 arrays.
@@ -5241,8 +5252,8 @@ names it `l@t`. The noise scale of each node is the multiplier times the column'
 deviation at that node, over the recorded rows. A missing value stays missing. The report names
 the nodes of each column.
 
-A panel carries no categorical metadata, so the operation refuses a
-column whose values are all 0 or 1. It also refuses an outcome of the panel, a constant column,
+Gaussian noise would make a 0/1 column real-valued, so the operation refuses a column whose
+values are all 0 or 1, which includes the indicators of a text or category covariate. It also refuses an outcome of the panel, a constant column,
 and a name that is not a baseline or node covariate. `tests/unit/test_measurement_error_panels.py`
 holds the witnesses.
 

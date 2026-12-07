@@ -279,7 +279,10 @@ def _methods_check(text: str, records: Any, *, fitting_only: bool) -> None:
     for row, record in zip(rows, shown, strict=True):
         assert len(row) == (3 if with_fits else 2), row
         if with_fits:
-            assert row[1] == ("yes" if record.available else "no"), (row, record)
+            expected = "yes" if record.available else "no"
+            if record.available and record.only is not None:
+                expected = vocabulary.METHOD_FITS_WITH_SETTING
+            assert row[1] == expected, (row, record)
 
 
 #: The start of the identification statement that says how the mean as treated is read, a

@@ -735,7 +735,6 @@ def test_the_nuisance_jobs_warnings_reach_the_caller_in_job_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """X139 A4: at n_jobs 3 the jobs finish out of order; their warnings arrive in job order."""
-    from cleverly._warnings import recording
     from cleverly._warnings import warn as package_warn
 
     select = engine.select_hazard
@@ -760,11 +759,11 @@ def test_the_nuisance_jobs_warnings_reach_the_caller_in_job_order(
     for jobs in (1, 3):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            with recording() as records:
-                fits[jobs] = _fit("two causes", rows=37, resident=0.0, n_jobs=jobs, cross_fit=True)
+            fits[jobs] = _fit("two causes", rows=37, resident=0.0, n_jobs=jobs, cross_fit=True)
+        # The fit records its own warnings (records_fit) and attaches them to its result.
         seen[jobs] = [
             str(record.message)
-            for record in records
+            for record in fits[jobs].result.fit_warnings
             if str(record.message).startswith(("hazard", "treatment"))
         ]
     # Three folds, each with two causes, the censoring and the treatment.

@@ -111,7 +111,7 @@ from ..learners.glm import GLM
 from ..learners.kept import FittedLearners
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearner, resolve_learner
-from ..provenance import Provenance, fingerprint_array
+from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ._blip_features import (
     _coding,
@@ -1884,6 +1884,8 @@ class StructuralNestedMean:
                 ),
             ),
             fold_fingerprint=fingerprint_array(folds.assignment),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )

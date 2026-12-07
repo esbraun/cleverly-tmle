@@ -1947,7 +1947,7 @@ class LongitudinalTreatment:
         blocks = (
             tuple(empty for _ in range(data.n_times if held else len(declared_treatment)))
             if self.time_varying is None
-            else tuple(tuple(block) for block in self.time_varying)
+            else tuple(_kept(data, block) for block in self.time_varying)
         )
         repeated = self.outcome.columns if isinstance(self.outcome, Repeated) else ()
         # The container records Y_s as the first covariate of node s + 1, unless the covariate
@@ -1956,7 +1956,7 @@ class LongitudinalTreatment:
         unmatched = {*repeated, *data.repeated_names}
         blocks = tuple(tuple(name for name in block if name not in unmatched) for block in blocks)
         prepared_blocks = tuple(
-            tuple(name for name in block if name not in unmatched)
+            _source_names(data, [name for name in block if name not in unmatched])
             for block in data.time_varying_names
         )
         expected: tuple[tuple[str, Any, Any], ...] = (
@@ -1964,7 +1964,7 @@ class LongitudinalTreatment:
             ("held treatment", held, data.treatment_held),
             ("markov_order", self.markov_order, data.markov_order),
             ("time grid", None, data.time_grid),
-            ("baseline", tuple(self.baseline), tuple(data.baseline_names)),
+            ("baseline", _kept(data, self.baseline), _source_names(data, data.baseline_names)),
             ("time_varying", blocks, prepared_blocks),
             ("censoring", tuple(self.censoring or ()), tuple(data.censoring_names)),
             ("cluster", self.cluster, data.cluster_name),
@@ -2305,7 +2305,7 @@ class TimeToEvent:
             ("event", self.event, data.event_name),
             ("treatment", (self.treatment,), tuple(data.treatment_names)),
             ("held treatment", True, data.treatment_held),
-            ("baseline", tuple(self.baseline), tuple(data.baseline_names)),
+            ("baseline", _kept(data, self.baseline), _source_names(data, data.baseline_names)),
             ("cluster", self.cluster, data.cluster_name),
             ("weights", self.weights, data.weights_name),
             ("weights_type", self.weights_type, data.weight_spec.kind),
@@ -2565,8 +2565,12 @@ class LongPanel:
                 (self.treatment,) if isinstance(self.treatment, str) else self.treatment,
                 layout.treatment,
             ),
-            ("baseline", tuple(self.baseline), layout.baseline),
-            ("time_varying", tuple(self.time_varying), layout.time_varying),
+            ("baseline", _kept(data, self.baseline), _source_names(data, layout.baseline)),
+            (
+                "time_varying",
+                _kept(data, self.time_varying),
+                _source_names(data, layout.time_varying),
+            ),
             ("censoring", self.censoring, layout.censoring),
             ("outcome", self.outcome, layout.outcome),
             ("event", event, layout.event),
@@ -7087,7 +7091,7 @@ class CausalStudy:
         estimand: PointEstimand,
         method: str | EstimationMethod | None = None,
         **overrides: Any,
-    ) -> TMLEResult | LongitudinalResult | AdaptiveTMLEResult: ...
+    ) -> TMLEResult | LongitudinalResult | AdaptiveTMLEResult | ContinuousSurvivalResult: ...
 
     def estimate(
         self,
@@ -7101,6 +7105,7 @@ class CausalStudy:
         | AdaptiveTMLEResult
         | DoseResponseResult
         | MediationResult
+        | ContinuousSurvivalResult
     ):
         """Identify and estimate one causal quantity.
 
@@ -7116,10 +7121,17 @@ class CausalStudy:
 
         Returns
         -------
-        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult or DoseResponseResult
+        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult, \
+DoseResponseResult, MediationResult or ContinuousSurvivalResult
             Fitted result for the declared design; an EP fit returns its curve, a trial
-            pooled with external data returns an adaptive TMLE result, and a
-            :class:`DoseResponseCurve` returns the fitted curve.
+            pooled with external data returns an adaptive TMLE result, a
+            :class:`DoseResponseCurve` returns the fitted curve, a mediation estimand
+            returns a :class:`~cleverly.estimators.MediationResult`, and a
+            :class:`TimeToEvent` design in continuous time returns a
+            :class:`~cleverly.survival.ContinuousSurvivalResult`. Point, longitudinal,
+            mediation and adaptive results satisfy :class:`CausalResult`; the dose-response,
+            EP curve and continuous-survival results do not, and
+            :doc:`/api/results-assessment` lists the surface each one has.
         """
         return self.identify(estimand).estimate(method=method, **overrides)
 
@@ -7817,8 +7829,17 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         iptw_reason = self._adaptive_iptw_refusal(design)
         if iptw_reason is None and estimated_declaration:
             iptw_reason = KNOWN_SAMPLE_ADAPTIVE_IPTW_REFUSAL
+        # The default fit is cross-fitted, and a cross-fitted fit of an outcome that is not
+        # binary refuses without a declared support (``TMLE._outcome_scale_refusal``), so
+        # the three engines that apply that rule name the setting they need (X150-F7).
+        data = getattr(self._study, "data", None)
+        scale_needed = (
+            "q_bounds=(lower, upper) or cross_fit=False"
+            if point and getattr(data, "family", "binomial") != "binomial"
+            else None
+        )
         records: tuple[MethodAvailability, ...] = (
-            MethodAvailability("tmle", tmle, tmle_reason),
+            MethodAvailability("tmle", tmle, tmle_reason, only=scale_needed if tmle else None),
             MethodAvailability("adaptive_iptw", iptw_reason is None, iptw_reason),
             MethodAvailability(
                 "collaborative_tmle",
@@ -7826,14 +7847,20 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 None if collaborative else collaborative_blocker,
                 # Every strategy but the derivative one refuses id= before its first learner.
                 only=(
-                    "strategy='derivative'"
-                    if collaborative
-                    and isinstance(design, PointTreatment)
-                    and design.cluster is not None
-                    else None
+                    None
+                    if not collaborative
+                    else "strategy='derivative'"
+                    + ("" if scale_needed is None else f" and either {scale_needed}")
+                    if isinstance(design, PointTreatment) and design.cluster is not None
+                    else scale_needed
                 ),
             ),
-            MethodAvailability("drtmle", drtmle, None if drtmle else drtmle_blocker),
+            MethodAvailability(
+                "drtmle",
+                drtmle,
+                None if drtmle else drtmle_blocker,
+                only=scale_needed if drtmle else None,
+            ),
             MethodAvailability("sdr", sdr, sdr_reason),
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
@@ -9425,6 +9452,30 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 "structured parameter keys disagree with the longitudinal estimator output"
             )
         return keys
+
+
+def _kept(data: Any, declared: Sequence[str]) -> tuple[str, ...]:
+    """``declared`` without the text or category covariates the container screened away.
+
+    A one-level text column is encoded as one indicator, which the constant-covariate screen
+    drops with its warning; the design still names the column, and the comparison with the
+    prepared container skips it rather than refusing a container built from that design.
+    """
+    held: set[str] = set(data.baseline_names)
+    for block in data.time_varying_names:
+        held.update(block)
+    stems = {name.rpartition("@")[0] for name in held if "@" in name}
+    screened = {
+        encoding.column
+        for encoding in getattr(data, "encodings", ())
+        if not (set(encoding.generated) & (held | stems))
+    }
+    return tuple(name for name in declared if name not in screened)
+
+
+def _source_names(data: Any, names: Sequence[str]) -> tuple[str, ...]:
+    """``names`` with each generated indicator read as the covariate it encodes, in order."""
+    return tuple(data.source_names(names))
 
 
 def _replicate_facts(design: Any) -> tuple[tuple[str, ...], str] | None:

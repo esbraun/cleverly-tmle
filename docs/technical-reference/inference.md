@@ -442,10 +442,11 @@ A contrast inherits the status of its inputs, so a contrast of two diagnostic es
 `CapabilityError`. A status that shows its interval, without a $t$ reference, builds a band. The
 band carries `support`, which combines the estimates' support with the `band` kind of the matching
 row. The summary header prints `[experimental]` when that support is experimental. On a fit with a
-withheld status, `TMLE` and `LTMLE` skip the band, so the default `simultaneous=True` does not
-raise. An explicit `simultaneous=True` has the same behavior. Neither case emits a warning;
-`summary()` states the omission on a fit with two or more estimates. The constructor default does
-not distinguish an explicit request from the default.
+withheld status, `TMLE` and `LTMLE` skip the band, so the default (`None` on `TMLE`, `True` on
+`LTMLE`) does not raise. An explicit `simultaneous=True` has the same behavior. Neither case emits a
+warning; `summary()` states the omission on a fit with two or more estimates. A repeated point fit
+is the exception: the default skips its band, and an explicit `simultaneous=True` refuses before
+any learner.
 
 A selection that mixes statuses either takes the parameter status or raises `ValueError`.
 

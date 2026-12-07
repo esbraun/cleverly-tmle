@@ -2,9 +2,11 @@
 
 Cross-fitting and the Super Learner already provide parallelism at the level that
 matters: independent fits across folds and candidates, dispatched with joblib.  The
-native thread pools inside individual learners (OpenMP in LightGBM and scikit-learn's
-histogram gradient boosting, BLAS in the linear models) then add a *second* layer of
-parallelism over the same cores.
+native thread pools inside individual learners (OpenMP in scikit-learn's histogram
+gradient boosting, BLAS in the linear models) then add a *second* layer of parallelism over
+the same cores.  CatBoost (``thread_count``) and LightGBM (``n_jobs``, which it applies to
+OpenMP itself on every call) set their own counts, which these limits do not reach: measured
+at a limit of one, both used about 3.8 cores of 4 (audit finding X146-F4).
 
 Nested parallelism is redundant at best.  Each joblib worker spawns as many native
 threads as there are visible cores, so with ``n_jobs=4`` on four cores the process asks
@@ -81,7 +83,7 @@ loaded, applying ``limits=1`` in the main thread and reading the pools from anot
 OpenMP's thread count is an ICV that ``omp_set_num_threads`` sets for the *calling* thread,
 so a second thread that took a reference on the first thread's block instead of applying
 would run its OpenMP regions unlimited -- silently, and only for the backends that use
-OpenMP, which here is LightGBM and scikit-learn's histogram gradient boosting.  It is also
+OpenMP, which here is scikit-learn's histogram gradient boosting.  It is also
 why "apply one outer limit from the coordinating thread" is not the fix it sounds like: the
 coordinating thread's ICV is not the workers'.  Re-applying is cheap in any case -- the
 walk is what the cache removed, and setting the counts on already-discovered libraries is
@@ -200,8 +202,8 @@ def refresh_thread_pools() -> None:
     """Discard the cached controller, so the next limit re-scans the loaded libraries.
 
     Call this after loading a native library whose thread pool should be limited --
-    importing a learner backend, or ``dlopen``-ing something directly.  The package calls
-    it itself where it imports LightGBM.  It is cheap: the cost is one deferred walk, on
+    importing a learner backend, or ``dlopen``-ing something directly.  The package calls it
+    itself only in a forked child.  It is cheap: the cost is one deferred walk, on
     the next :func:`thread_limit` entry rather than on this call.
 
     It deliberately leaves ``_STACK`` and ``_ROOT`` alone.  Blocks that are already open

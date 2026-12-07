@@ -93,8 +93,13 @@ def _build_call_location(constructor) -> tuple[str, int]:
     return str(Path(inspect.getfile(inspect.unwrap(constructor))).resolve()), start + offset
 
 
+#: Whole numbers averaging 2.9 (the counts warning) with a Kish size of 4.1 of 20 rows (the
+#: concentration warning), above the refusal floor of three effective rows.
+CONCENTRATED_COUNTS = np.array([20.0, 20.0] + [1.0] * 18)
+
+
 def test_weight_warnings_keep_order_messages_and_constructor_locations() -> None:
-    frame = _frame(np.array([1000.0] + [1.0] * 19))
+    frame = _frame(CONCENTRATED_COUNTS)
     messages = []
     for kind, constructor in [
         ("point", CausalData.from_frame),
@@ -115,7 +120,7 @@ def test_weight_warnings_keep_order_messages_and_constructor_locations() -> None
 
 
 def test_array_constructor_keeps_its_warning_location() -> None:
-    frame = _frame(np.array([1000.0] + [1.0] * 19))
+    frame = _frame(CONCENTRATED_COUNTS)
     with pytest.warns(WeightingWarning) as caught:
         CausalData.from_arrays(
             frame["Y"].to_numpy(),

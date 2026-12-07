@@ -15,6 +15,8 @@ gradient makes it exact.
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 import sklearn.linear_model
@@ -143,3 +145,31 @@ class TestClustering:
         )
         assert contrast.n_clusters == result["ate"].n_clusters < result.n
         assert contrast.variance == pytest.approx(result["ate"].variance, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("function", "text"),
+    [
+        (lambda values: values, "must return one number"),
+        (lambda values: np.array([[values[0]]]), "must return one number"),
+        (lambda values: float("nan"), "must be finite"),
+        (lambda values: float("inf"), "must be finite"),
+    ],
+    ids=["vector", "matrix", "nan", "inf"],
+)
+def test_a_contrast_function_must_return_one_finite_number(function: Any, text: str) -> None:
+    """X148-F8: a vector or non-finite value is refused by name, not passed on."""
+    from cleverly.inference import delta_method
+
+    with pytest.raises(ValueError, match=text):
+        delta_method(function, [0.2, 0.4], [np.zeros(3), np.ones(3)])
+
+
+def test_a_zero_dimensional_contrast_value_is_one_number() -> None:
+    from cleverly.inference import delta_method
+
+    value, curve = delta_method(
+        lambda v: np.asarray(v[1] - v[0]), [0.2, 0.5], [np.zeros(3), np.ones(3)]
+    )
+    assert value == pytest.approx(0.3)
+    assert curve == pytest.approx(np.ones(3))

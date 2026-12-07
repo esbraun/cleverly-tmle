@@ -50,6 +50,25 @@ the same sample is not a fixed rule, because its inference must account for the 
 it as a learned plan, `LearnedRegimen`, which [Declare a dynamic rule](longitudinal-plans.md#declare-a-dynamic-rule)
 describes.
 
+### Text and category columns
+
+A covariate stored as text or as a pandas or polars category becomes 0/1 indicator columns, as in a
+single-decision study. The levels are sorted, the first is the reference, and every other level
+gets a column named `f"{column}__{level}"`, such as `segment__retail`. A category of numbers, such
+as region codes 10 to 50, is read as labels, not as amounts. A missing value counts as missing in
+every indicator, so it follows the usual rule: recorded while the unit is in the study, missing
+after it leaves. A column with more than 50 levels is refused; encode it yourself first.
+
+`data.encodings` lists each expanded column and its levels, and `data.source_names(names)` reads
+indicator names back as the columns you passed. The study and result summaries list
+the column you passed, and an error about an indicator names that column too. A dynamic rule reads
+the indicator columns, so a rule on a segment at node 2 of a long panel reads
+`segment__retail@2`. The parametric g-formula
+[refuses](../technical-reference/parametric-gformula.md#refusals) a time-varying column of three or more
+levels from node 2 on, and the plasmode check refuses one at any node, because each would draw the
+indicators one at a time and could put a unit in two levels at once. Recode such a column as
+integer codes and declare it `"categorical"` in `covariate_types=` to fit the g-formula.
+
 ## Read a long panel
 
 Customer data usually arrives as one row per customer and decision time. Each row holds the
@@ -202,13 +221,14 @@ back = long_study.data.to_long_panel()
 print(back.head(3))
 ```
 
-The result differs from the input in three ways.
+The result differs from the input in four ways.
 
 | difference | reason |
 | --- | --- |
 | the weights have mean one | the container normalizes the weights |
 | a covariate screened out at a node is missing at that node | the node holds no column for it |
 | the known probability columns are not returned | the container keeps them as mechanisms, not as covariates |
+| a text or category column comes back as its indicator columns | the container keeps the indicators, not the labels |
 
 `to_long_panel` raises `DataError` on a container built from a wide frame.
 
@@ -227,6 +247,8 @@ Each refusal raises `DataError` before any learner. A message about one unit nam
 | an `outcome` that varies within a customer | an end-of-study outcome holds one value per unit. A per-row event indicator is `event=` |
 | `outcome=Repeated([...])` | a long panel takes one outcome column. Declare a repeated outcome on a wide frame |
 | one column in two roles, or a covariate that equals the outcome or the row's event | a rule could read the outcome under another name |
+| a declared column whose name is a number, such as an integer column `1` | the reader names each time point's column by joining the name with the time, so a column name must be text. Rename the columns first, as in `frame.columns = [str(c) for c in frame.columns]` |
+| weights whose effective sample size is below three rows | the estimate would be one or two customers' outcome, with no defined standard error. [Observation weights](data-design.md#observation-weights-are-not-estimand-weights) gives the rule |
 | a time-varying column with no value at a node after its first recorded node | the column would leave that node's adjustment set |
 | `baseline=` with no column | the package fits no intercept-only nuisance design. The refusal has code `implementation_gap`, and [X63](../roadmap.md#x63-missing-data-intermediates-and-designs) part (c) tracks it. The wide layout refuses the same declaration |
 | a treatment that never changes within a customer | that is one baseline decision held over every node. Build the wide frame and declare `treatment="A"` |
