@@ -659,9 +659,10 @@ class CrossFitting:
     n_folds : int, default=10
         Number of outer folds.
     learner_folds : int, default=5
-        Inner folds of the default Super Learner, which scores its candidates on them inside
-        each training set. An explicit :class:`~cleverly.learners.SuperLearner` keeps its own
-        ``n_folds``. At least 2.
+        Folds of the model selection inside each training set: the default Super Learner's
+        scoring of its candidates, and the penalty or library selection of the adaptive,
+        collaborative and survival fits. An explicit :class:`~cleverly.learners.SuperLearner`
+        keeps its own ``n_folds``. At least 2.
     repeats : int, default=1
         Independent outer-fold assignments to combine by their median, on a point-treatment
         or a longitudinal design. A learned-rule value combines them by their mean. A value

@@ -48,7 +48,7 @@ from sklearn.base import BaseEstimator
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import DataError
+from ..exceptions import DataError, MethodConfigurationError
 from ..utils.parallel import map_parallel
 from ._fitting import (
     Task,
@@ -402,14 +402,14 @@ class SuperLearner(BaseEstimator):
         )
 
         usable: BoolArray = np.asarray(~np.isnan(cv_predictions).any(axis=0), dtype=bool)
-        failed = tuple(
-            f"{name} ({errors.get(index, 'no prediction')})"
-            for index, (name, ok) in enumerate(zip(names, usable, strict=True))
-            if not ok
-        )
+        dropped = [index for index, ok in enumerate(usable) if not ok]
+        failed = tuple(names[index] for index in dropped)
         if failed:
+            reasons = "; ".join(
+                f"{names[index]} ({errors.get(index, 'predicted NaN')})" for index in dropped
+            )
             _warn(
-                f"dropping learner(s) from the ensemble, as fitting raised: {'; '.join(failed)}",
+                f"dropping learner(s) {list(failed)} from the ensemble: {reasons}",
                 UserWarning,
                 stacklevel=2,
             )
@@ -569,8 +569,9 @@ class SuperLearner(BaseEstimator):
             except (KeepingError, MemoryError):
                 raise  # a defect in cleverly, or the machine's limit: never a failed candidate
             except Exception as error:  # a candidate that cannot fit this fold is dropped
-                first = (str(error).strip().splitlines() or [""])[0]
-                return index, test, f"{type(error).__name__}: {first} (fold {fold})"
+                first = (str(error).strip().splitlines() or [""])[0][:200]
+                text = f"{type(error).__name__}: {first}" if first else type(error).__name__
+                return index, test, f"{text}, fold {fold}"
 
         predictions = np.full((x.shape[0], len(library)), np.nan)
         errors: dict[int, str] = {}
@@ -917,6 +918,12 @@ def resolve_learner(
     if spec is None:
         spec = fallback
     if spec is None:
+        if isinstance(n_folds, bool) or not isinstance(n_folds, (int, np.integer)) or n_folds < 2:
+            raise MethodConfigurationError(
+                "learner_folds sets the folds the default Super Learner scores its candidates "
+                f"on, which needs at least 2; got {n_folds!r}.",
+                alternative="Pass learner_folds of at least 2; the default is 5.",
+            )
         return SuperLearner(
             task=task,
             n_folds=n_folds,

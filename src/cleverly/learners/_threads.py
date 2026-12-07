@@ -202,8 +202,8 @@ def refresh_thread_pools() -> None:
     """Discard the cached controller, so the next limit re-scans the loaded libraries.
 
     Call this after loading a native library whose thread pool should be limited --
-    importing a learner backend, or ``dlopen``-ing something directly.  The package never
-    calls it itself.  It is cheap: the cost is one deferred walk, on
+    importing a learner backend, or ``dlopen``-ing something directly.  The package calls it
+    itself only in a forked child.  It is cheap: the cost is one deferred walk, on
     the next :func:`thread_limit` entry rather than on this call.
 
     It deliberately leaves ``_STACK`` and ``_ROOT`` alone.  Blocks that are already open

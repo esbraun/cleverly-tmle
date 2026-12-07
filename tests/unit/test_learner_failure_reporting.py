@@ -41,11 +41,18 @@ def _sample() -> tuple[np.ndarray, np.ndarray]:
 def test_a_dropped_candidate_names_its_error_and_fold() -> None:
     x, y = _sample()
     library = [("ols", LinearRegression()), ("broken", _Raises())]
-    with pytest.warns(
-        UserWarning, match=r"broken \(RuntimeError: deliberate failure \(fold \d\)\)"
-    ):
+    with pytest.warns(UserWarning, match=r"broken \(RuntimeError: deliberate failure, fold 0\)"):
         model = SuperLearner(library=library, n_folds=3, random_state=0).fit(x, y)
     assert model.learner_names_ == ("ols",)
+    assert model.diagnostics_.failed == ("broken",)
+
+
+def test_a_dropped_candidate_is_reported_under_parallel_folds() -> None:
+    x, y = _sample()
+    library = [("ols", LinearRegression()), ("broken", _Raises())]
+    with pytest.warns(UserWarning, match=r"broken \(RuntimeError: deliberate failure, fold 0\)"):
+        model = SuperLearner(library=library, n_folds=3, random_state=0, n_jobs=2).fit(x, y)
+    assert model.diagnostics_.failed == ("broken",)
 
 
 def test_a_candidate_out_of_memory_stops_the_fit() -> None:
@@ -72,3 +79,10 @@ def test_planned_fits_refuses_learner_folds_of_one() -> None:
         effect.planned_fits(n_folds=2, learner_folds=1)
     with pytest.raises(MethodConfigurationError, match="learner_folds"):
         TMLEMethod(models=ModelSpec(), cross_fitting=CrossFitting(learner_folds=1))
+
+
+def test_the_estimator_path_names_learner_folds_too() -> None:
+    from cleverly.learners.super_learner import resolve_learner
+
+    with pytest.raises(MethodConfigurationError, match="learner_folds"):
+        resolve_learner(None, task="regression", n_folds=1)

@@ -143,3 +143,13 @@ def test_catboost_categorical_features_are_refused(categorical: list[object]) ->
 def test_catboost_without_categorical_features_is_accepted() -> None:
     catboost = pytest.importorskip("catboost")
     ModelSpec(treatment_learner=catboost.CatBoostClassifier(iterations=5, verbose=0))
+    ModelSpec(treatment_learner=catboost.CatBoostClassifier(iterations=5, cat_features=[]))
+
+
+def test_a_cat_features_toggle_outside_catboost_is_accepted() -> None:
+    class Toggle(LogisticRegression):
+        def __init__(self, cat_features: bool = False) -> None:
+            super().__init__()
+            self.cat_features = cat_features
+
+    ModelSpec(treatment_learner=Toggle())

@@ -98,8 +98,8 @@ start several threads inside one fit. `cleverly` limits those threads to one per
 default, so a parallel run spreads across jobs rather than inside each model. A random forest's
 threads are set by its own `n_jobs` argument, which this limit does not change; the default
 library builds its forests with one. CatBoost and LightGBM run their own thread pools, which the
-limit cannot reach either: they take every core unless you set CatBoost's `thread_count` or
-LightGBM's `n_jobs` yourself. With `n_jobs=4` on four cores, give each such model one thread, or
+limit cannot reach either: they use all cores (LightGBM all physical cores) unless you set
+CatBoost's `thread_count` or LightGBM's `n_jobs` yourself. With `n_jobs=4` on four cores, give each such model one thread, or
 the jobs compete for the same cores.
 
 ```python

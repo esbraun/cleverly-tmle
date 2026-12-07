@@ -416,7 +416,7 @@ def _names_columns(columns: Any) -> bool:
 def _named_column_selector(value: Any, depth: int = 0) -> str | None:
     """The first column selection by name or categorical declaration inside ``value``, or ``None``.
 
-    A non-empty ``cat_features`` (CatBoost's categorical columns) counts too: the float matrix a
+    A CatBoost learner's non-empty ``cat_features`` counts too: the float matrix a
     learner receives holds no categorical column, by name or by position. The walk enters a
     column transformer's transformers, a Super Learner's library and every learner-valued
     parameter of any other object, lists of (name, learner) pairs included (pipelines, feature
@@ -443,7 +443,8 @@ def _named_column_selector(value: Any, depth: int = 0) -> str | None:
         except Exception:  # a best-effort walk never fails the configuration
             params = {}
         categorical = params.get("cat_features")
-        if categorical is not None and np.asarray(categorical, dtype=object).size > 0:
+        from_catboost = type(value).__module__.split(".")[0] == "catboost"
+        if from_catboost and categorical is not None and np.size(categorical) > 0:
             return f"cat_features={categorical!r} of {type(value).__name__}"
         inner_learners += [inner for _, inner in _nested(params)]
     for inner in inner_learners:
