@@ -357,8 +357,19 @@ def ratio_library(
             )
         )
     out = clone(learner)
-    out.library = library
+    out.library = DefaultLibrary(library)
     return out
+
+
+class DefaultLibrary(list):  # type: ignore[type-arg]
+    """A library built from the default one, which fits like the default library.
+
+    A :class:`~cleverly.learners.SuperLearner` whose library is ``None`` or one of these fits
+    the forests and cross-validated penalties of its candidates at the thread count of an
+    integer ``threads_per_fit`` (:func:`cleverly.learners._fitting.fit_learner`). A library
+    the user writes, even one equal to the default, keeps every candidate's own ``n_jobs``.
+    It is a list, so it compares, prints and fingerprints like one.
+    """
 
 
 def _validate_learner(value: Any, name: str, *, optional: bool = True) -> None:

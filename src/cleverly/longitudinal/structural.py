@@ -106,6 +106,7 @@ from ..inference.results import (
 )
 from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.glm import GLM
 from ..learners.kept import FittedLearners
@@ -1047,6 +1048,11 @@ class StructuralNestedMean:
         A label for the provenance record.
     n_jobs : int, default=1
         Workers for the nuisance fits.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool, default=False
         Keep each fold's fitted nuisance learner on the result, as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -1124,6 +1130,7 @@ class StructuralNestedMean:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         msm: Any = None,
         pseudo_learner: Any = None,
@@ -1179,12 +1186,14 @@ class StructuralNestedMean:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
 
     # ------------------------------------------------------------------ fit
 
     @records_fit
     @keeps_learners
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -1471,6 +1480,7 @@ class StructuralNestedMean:
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
 
+    @carries_threads
     def refit(
         self,
         data: LongitudinalData,
@@ -1629,6 +1639,7 @@ class StructuralNestedMean:
         )
         return self._plan_prepared(prepared, nominal=nominal)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: LongitudinalData,

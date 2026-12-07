@@ -341,6 +341,10 @@ class Provenance:
         so it moves with weights, clusters, strata and the other declared design arrays
         that ``data_fingerprint`` leaves out. Equal data and design fingerprints mean the
         fit read the same arrays.
+    threads_per_fit : int or None
+        The native threads each nuisance-model fit was limited to
+        (:func:`cleverly.learners.thread_limit`), or ``None`` for no limit, when each
+        library's own thread count, and so the machine, can move the last digits.
     """
 
     cleverly_version: str
@@ -357,6 +361,7 @@ class Provenance:
     package_versions: dict[str, str] = field(default_factory=dict)
     protocol_fingerprint: str | None = None
     design_fingerprint: str | None = None
+    threads_per_fit: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-compatible representation.
@@ -442,6 +447,7 @@ def build(
     quietly ship a record with the package versions missing.
     """
     from ._version import __version__
+    from .learners._threads import get_thread_limit
 
     return Provenance(
         cleverly_version=__version__,
@@ -460,6 +466,7 @@ def build(
             **{name: _version(name) for name in ("numpy", "scipy", "sklearn", "narwhals")},
         },
         design_fingerprint=design_fingerprint,
+        threads_per_fit=get_thread_limit(),
     )
 
 

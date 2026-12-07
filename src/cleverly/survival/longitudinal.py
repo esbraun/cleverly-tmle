@@ -48,6 +48,7 @@ from .._warnings import records_fit
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError, PositivityWarning
 from ..learners._fitting import seed_unset
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..utils.memory import check_max_memory_bytes
 from ..utils.random import note_fresh_entropy
 from . import _chunked
@@ -616,6 +617,11 @@ class ContinuousLongitudinalTMLE:
         on it.
     n_jobs : int or None
         Threads that build and walk each node's row blocks; results do not depend on it.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
 
     See Also
     --------
@@ -697,6 +703,7 @@ class ContinuousLongitudinalTMLE:
         simultaneous: bool = False,
         max_memory_bytes: int | None = None,
         n_jobs: int | None = None,
+        threads_per_fit: int | None = None,
     ) -> None:
         times = tuple(float(t) for t in horizons)
         if not times or any(not np.isfinite(t) or t <= 0 for t in times):
@@ -733,6 +740,7 @@ class ContinuousLongitudinalTMLE:
         self.simultaneous = bool(simultaneous)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.n_jobs = 1 if n_jobs is None else int(n_jobs)
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         _user_learners_in_sample(self)
 
     def _default_nuisances_only(self) -> bool:
@@ -748,6 +756,7 @@ class ContinuousLongitudinalTMLE:
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -836,6 +845,7 @@ class ContinuousLongitudinalTMLE:
         )
         return _Fit(self, container).plan()
 
+    @carries_threads
     def refit(self, data: Any, *, random_state: int | None = None) -> Any:
         """Refuse: no adapter refits the node passes of this engine.
 
@@ -861,6 +871,7 @@ class ContinuousLongitudinalTMLE:
 
         raise CapabilityError.from_refusal(replay_refusal("refit()"))
 
+    @carries_threads
     def _planned_refit(
         self, data: Any, *, random_state: int | None = None, nominal: bool = False
     ) -> Any:

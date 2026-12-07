@@ -9,8 +9,9 @@ estimator code never branches on learner type.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
 import numpy as np
@@ -22,7 +23,7 @@ from .._warnings import warn as _warn
 from ..exceptions import MethodConfigurationError
 from ..utils.random import note_learner_fit
 from ._keeping import file_fit, inside_learner
-from ._threads import thread_limit
+from ._threads import get_thread_limit, thread_limit
 
 __all__ = [
     "Task",
@@ -485,6 +486,28 @@ def _warn_ungrouped(message: str) -> None:
     _warn(message, UngroupedResamplingWarning, stacklevel=3)
 
 
+@contextlib.contextmanager
+def _following(model: Learner, follow: bool) -> Iterator[None]:
+    """Fit ``model``'s ``n_jobs`` at the thread setting, and restore its own values after."""
+    limit = get_thread_limit() if follow else None
+    own = (
+        {}
+        if limit is None or not hasattr(model, "get_params")
+        else {
+            key: value
+            for key, value in model.get_params(deep=True).items()
+            if key == "n_jobs" or key.endswith("__n_jobs")
+        }
+    )
+    if own:
+        model.set_params(**dict.fromkeys(own, limit))
+    try:
+        yield
+    finally:
+        if own:
+            model.set_params(**own)
+
+
 def fit_learner(
     estimator: Learner,
     x: FloatArray,
@@ -496,6 +519,7 @@ def fit_learner(
     copy: bool = True,
     warn_unweighted: bool = True,
     check_groups: bool = True,
+    follow_threads: bool = False,
 ) -> Learner:
     """Fit ``estimator``, routing weights and cluster codes to wherever they belong.
 
@@ -517,6 +541,13 @@ def fit_learner(
     ``fit`` names it (:func:`accepts_units`), a pipeline's final step included, and is dropped
     for every other learner, so a fit that passes it is unchanged unless such a learner sits
     in the pipeline.
+
+    ``follow_threads`` marks a candidate of the default library (a
+    :class:`~cleverly.learners.SuperLearner` passes it): under an integer thread setting
+    (:func:`~cleverly.learners.get_thread_limit`), each ``n_jobs`` inside it (the forests' and
+    the cross-validated penalties') takes that count for the fit and gets its own value back
+    before anything predicts, since a forest that predicts on several threads sums its trees
+    in completion order. Fitting at any ``n_jobs`` gives the same model.
     """
     note_learner_fit()
     checked = groups is not None and check_groups
@@ -550,7 +581,7 @@ def fit_learner(
                 stacklevel=2,
             )
 
-    with thread_limit(), inside_learner():
+    with thread_limit(), inside_learner(), _following(model, follow_threads):
         model.fit(x, y, **params)
     file_fit(model)
     # A wrapper can hold a Super Learner the walk cannot see (an attribute set outside its

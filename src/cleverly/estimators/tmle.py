@@ -344,6 +344,7 @@ from ..learners._keeping import (
     reopened,
 )
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
     CrossFitPlan,
@@ -1405,6 +1406,11 @@ class TMLE:
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife and replicate
         refits in parallel.
+    threads_per_fit:
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` (default) keeps the setting
+        in force: :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     sampling_learner, phase_one_learner:
         The learners of a two-phase design (``phase_two=`` in :meth:`fit`): the classifier of
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
@@ -1661,6 +1667,7 @@ class TMLE:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         cluster_variance: ClusterVariance = "influence_curve",
         replicate_variance: ReplicateRoute = "linearized",
         sampling_learner: Learner | None = None,
@@ -1763,6 +1770,7 @@ class TMLE:
         self.iterate = iterate
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
@@ -2232,6 +2240,7 @@ class TMLE:
 
     @records_fit
     @keeps_learners
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -2430,6 +2439,7 @@ class TMLE:
         with continued_by(resolved):
             return resolved._fit_prepared(prepared)
 
+    @carries_threads
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
 
@@ -3418,6 +3428,7 @@ class TMLE:
             draws.append((folds, nuisance, seed))
         return scaler, tuple(draws)
 
+    @carries_threads
     def refit(
         self,
         data: CausalData,
@@ -3497,6 +3508,7 @@ class TMLE:
         )
         return estimator._fit_single(data, intermediate_value=intermediate_value)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: CausalData,
@@ -3557,6 +3569,7 @@ class TMLE:
             )
         return builder.build(state)
 
+    @carries_threads
     def _refit_estimator(
         self,
         data: CausalData,
@@ -4670,6 +4683,7 @@ class TMLE:
 
         return result
 
+    @carries_threads
     def _jackknife(
         self,
         data: CausalData,
@@ -4758,6 +4772,7 @@ class TMLE:
             )
         return out
 
+    @carries_threads
     def _replicate_refit(
         self,
         data: CausalData,

@@ -7,6 +7,7 @@ convention users already know from scikit-learn.
 
 from __future__ import annotations
 
+import functools
 import math
 import os
 from collections.abc import Callable, Iterable
@@ -134,6 +135,7 @@ def map_parallel(
     n_jobs: int | None = 1,
     prefer: str | None = None,
     require: str | None = None,
+    hand_threads: bool = True,
 ) -> list[T]:
     """Apply ``func`` to each payload, in parallel when ``n_jobs != 1``.
 
@@ -141,6 +143,9 @@ def map_parallel(
     else is passed as a single argument.  ``prefer`` is joblib's hint, which a backend the
     caller set with ``joblib.parallel_config`` overrides; ``require="sharedmem"`` holds the
     work to threads whatever that backend is, for a ``func`` that writes into shared arrays.
+    In parallel, each task enters the caller's threads-per-fit setting
+    (:func:`cleverly.learners.thread_limit`); ``hand_threads=False`` leaves that to a ``func``
+    that already runs in the caller's own context and thread settings.
 
     Each task runs under its own warning recorder and returns its records with its
     value, because a worker's warnings never reach the parent. The parent merges them
@@ -151,6 +156,12 @@ def map_parallel(
     note_parallel()
     items = list(payloads)
     jobs = resolve_n_jobs(n_jobs)
+    if hand_threads and jobs != 1 and len(items) > 1:
+        # A worker process or a joblib thread sees neither this context's thread setting nor
+        # this process's default, so each task enters the caller's setting itself.
+        func = functools.partial(
+            _with_threads, get_thread_limit(), thread_share(jobs), os.getpid(), func
+        )
     frame = handover()
     if frame is not None:
         return _map_in_frame(frame, func, items, jobs, prefer, require)
@@ -174,6 +185,49 @@ def map_parallel(
         merge(records)
         values.append(value)
     return values
+
+
+def thread_share(jobs: int) -> int:
+    """The native threads each of ``jobs`` concurrent tasks may use when none is set.
+
+    The caller's budget divided by the tasks, at least one. The budget is the
+    ``OMP_NUM_THREADS`` this process runs under where one is set (joblib sets it in each
+    worker process to that worker's share), else the CPUs the process may use, so a task
+    nested inside a worker splits the worker's share rather than the machine.
+
+    Parameters
+    ----------
+    jobs : int
+        The concurrent tasks, joblib style: ``-1`` is one per CPU.
+
+    Returns
+    -------
+    int
+        Threads per task.
+    """
+    cpus = available_cpus()
+    try:
+        budget = max(1, int(os.environ.get("OMP_NUM_THREADS", "")))
+    except ValueError:
+        budget = cpus
+    workers = jobs if jobs > 0 else max(1, cpus + 1 + jobs)  # joblib's -1 is every core
+    return max(1, budget // max(1, workers))
+
+
+def _with_threads(
+    limit: int | None, share: int, parent: int, func: Callable[..., T], *args: Any
+) -> T:
+    """Run one task under the caller's threads-per-fit setting.
+
+    With no limit (``None``), a task in a worker process keeps the thread cap joblib gives
+    each worker. Joblib caps no thread, so a task on a thread of the caller's process gets
+    the caller's :func:`thread_share`: ``jobs`` threads that each start every core's worth
+    of native threads would oversubscribe the machine.
+    """
+    if limit is None and os.getpid() == parent:
+        limit = share
+    with thread_limit(limit):
+        return func(*args)
 
 
 def _map_in_frame(
@@ -222,3 +276,4 @@ from ..learners._keeping import (  # noqa: E402
     merge_entries,
     run_in_frame,
 )
+from ..learners._threads import get_thread_limit, thread_limit  # noqa: E402

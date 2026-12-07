@@ -73,6 +73,7 @@ from ..inference.results import (
     smooth_contrast,
 )
 from ..interventions import Incremental
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
@@ -747,6 +748,10 @@ class MediationTMLE:
         The seed of the split and the learners.
     run_id : str or None
         A label the provenance records.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools).
+        ``None`` keeps the setting in force: :func:`cleverly.learners.set_thread_limit`, or an
+        enclosing :func:`cleverly.learners.thread_limit` block.
     """
 
     def __init__(
@@ -774,6 +779,7 @@ class MediationTMLE:
         alpha: float = 0.05,
         random_state: int | None = None,
         run_id: str | None = None,
+        threads_per_fit: int | None = None,
     ) -> None:
         if functional not in (*_EFFECTS, "incremental"):
             raise DataError('functional must be "interventional", "natural" or "incremental"')
@@ -801,6 +807,7 @@ class MediationTMLE:
         self.alpha = alpha
         self.random_state = random_state
         self.run_id = run_id
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self._frozen_folds: Any = None
 
     # ---------------------------------------------------------------- checks
@@ -940,6 +947,7 @@ class MediationTMLE:
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @carries_threads
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 
@@ -1284,6 +1292,7 @@ class MediationTMLE:
         stored._frozen_folds = None
         return stored
 
+    @carries_threads
     def refit(
         self,
         data: MediationData,
@@ -1311,6 +1320,7 @@ class MediationTMLE:
         """
         return self._refit_estimator(data, random_state, frozen_folds).fit(data)
 
+    @carries_threads
     def _refit_estimator(
         self, data: MediationData, random_state: int | None, frozen_folds: Any
     ) -> MediationTMLE:
@@ -1334,6 +1344,7 @@ class MediationTMLE:
         estimator._frozen_folds = frozen_folds
         return estimator
 
+    @carries_threads
     def _planned_refit(
         self,
         data: MediationData,

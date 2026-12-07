@@ -61,7 +61,7 @@ from ._fitting import (
 )
 from ._keeping import KeepingError
 from .crossfit import Folds, make_folds
-from .library import _resolve_library
+from .library import DefaultLibrary, _resolve_library
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -446,6 +446,7 @@ class SuperLearner(BaseEstimator):
                 groups=groups,
                 warn_unweighted=sample_weight is not None,
                 check_groups=False,
+                follow_threads=self._follows_threads(),
             )
             for name, estimator in library
             if name in set(kept_names)
@@ -471,6 +472,13 @@ class SuperLearner(BaseEstimator):
         """
         for name in [key for key in vars(self) if key.endswith("_") and not key.startswith("_")]:
             delattr(self, name)
+
+    def _follows_threads(self) -> bool:
+        """Whether the candidates are the default library's, which follow ``threads_per_fit``.
+
+        A library the user names keeps every candidate's own ``n_jobs``.
+        """
+        return self.library is None or isinstance(self.library, DefaultLibrary)
 
     def _fit_one_vs_rest(
         self,
@@ -564,6 +572,7 @@ class SuperLearner(BaseEstimator):
                     groups=None if groups is None else np.asarray(groups)[train],
                     warn_unweighted=False,
                     check_groups=False,
+                    follow_threads=self._follows_threads(),
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
             except (KeepingError, MemoryError):
