@@ -175,7 +175,9 @@ def _reference_lasso(gram: np.ndarray, linear: np.ndarray, penalty: float) -> np
     raise AssertionError("the reference coordinate descent did not converge")
 
 
-def _stalled(gram: np.ndarray, linear: np.ndarray, penalty: float, start: np.ndarray) -> Any:
+def _stalled(
+    gram: np.ndarray, linear: np.ndarray, penalty: float, start: np.ndarray, *rest: Any
+) -> Any:
     return np.array(start, dtype=float)
 
 
