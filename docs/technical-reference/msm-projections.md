@@ -45,9 +45,43 @@ so the score equation is one per coefficient rather than one per arm. The counte
 the arms. What changed is the summary. A **saturated** working model, with one indicator per arm,
 reproduces the per-arm report exactly, at the point estimate and at the influence curve.
 
-On a continuous dose, a trapezoid sum over the declared grid `doses=` replaces the sum over arms.
-The clever covariate then divides by the conditional treatment density at the observed dose and
-at each grid dose. `build_submodel` in `src/cleverly/estimators/targeting.py` builds it.
+On a continuous dose, an integral over the dose range replaces the sum over arms. The estimand
+is the projection on Lebesgue measure over $[d_1, d_K]$, the first and last of the declared
+`doses=`:
+
+$$\int_{d_1}^{d_K} E_W\big[h(a,V)\,\phi(a,V)\,\{\bar Q(a,W) - m(a,V;\beta)\}\big]\,da = 0,$$
+
+with efficient influence function
+$M^{-1}[h\phi(A)\,1\{A\in[d_1,d_K]\}(Y-\bar Q)/g(A\mid W) + \int h\phi\,(\bar Q(a,W) - m)\,da]$ and
+$M = E\int h\,m'\,\phi\phi^\top da$. The declared doses do not weight the integral; they set
+its range and are break points of the rule that computes it. The rule is composite
+Gauss-Legendre with `nodes_per_piece` nodes (default 4) on each piece between the declared doses
+and the binned density's edges and bin centres, so that $1/g$ is smooth on every piece. The
+clever covariate divides by the conditional treatment density at the observed dose and at each
+node. `MSMSet.evaluate` in `src/cleverly/msm.py` builds the rule, and `build_submodel` in
+`src/cleverly/estimators/targeting.py` builds the covariate. Until X158-F2 the package summed
+over the declared grid by the trapezoid rule, which is not a pathwise-differentiable functional.
+
+The integral asks more of the data than the grid did. The density must be positive on all of
+$[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
+bin, refuses with a `DataError` that names the dose range. $1/g$ at the range's ends is larger.
+
+The rule converges at its order when the outcome regression is smooth in the dose on each piece;
+a learner with steps in the dose (trees, zero-order HAL, binned regressions) leaves a quadrature
+error of order the total variation times the piece width over the node count, which does not
+shrink with $n$. Every fit therefore also projects on the doubled rule, whose nodes are extra
+arms that follow the same fluctuation with no weight in the projection. When a coefficient moves
+by more than 0.05 standard errors between the two rules (`QUADRATURE_SHIFT_LIMIT`), the fit
+raises a `DataWarning`, records the shift in `result.extra["msm_quadrature"]`, and every
+coefficient's interval reads `experimental`; raise `nodes_per_piece` to fix it. Put every kink
+or jump of $h$ or of the design among `doses=` so the rule breaks there.
+
+The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
+both rules, and the saved result grows with `K`. A guard refuses, before any learner and in
+`planned_fits`, a fit whose predicted footprint
+(`cleverly.msm.continuous_msm_memory`) exceeds `max_memory_bytes`, or the memory available when
+it is `None`. On the stratified L2 law a default fit tops out near n = 18,000 to 20,000, lower on
+wider dose ranges; a tiled evaluation that lifts the limit is X158-F2 part B.
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That
 curve reports a Wald interval per declared pair and a simultaneous band over the pairs, and its
@@ -413,4 +447,9 @@ guidance rather than an optional extra.
 
 The registered rows cover fixed projections. In sample they cover the identity link. Under
 cross-fitting they cover the identity link and the calibration of a logit link. The continuous-dose
-test still uses a linear truth, and a nonlinear continuous-dose Gateaux oracle remains absent.
+integral has an exact witness: `tests/unit/test_continuous_msm_integral.py` recovers the
+integral truth from a wrong outcome regression on an exact law under every link, checks the
+reported curve against a complex-step Gateaux derivative of the nonlinear integral functional
+along `W`, `A | W` and `Y | A, W` scores, and makes four deliberate mutations (the trapezoid,
+a rule without the density's breaks, the quadrature mass in the clever covariate, the
+observed-dose indicator dropped) each miss.
