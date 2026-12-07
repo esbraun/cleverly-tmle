@@ -864,3 +864,23 @@ def test_stratum_codes_are_the_unique_rows_codes() -> None:
         expected = np.full(500, -1, dtype=np.int64)
         expected[rows] = np.unique(matrix[rows], axis=0, return_inverse=True)[1].reshape(-1)
         assert _same(bt._stratum_codes(matrix, rows), expected)
+
+
+def test_constant_columns_are_the_zero_range_columns(panel: dict[str, Any]) -> None:
+    """The sampled check never decides "constant" alone: one differing row anywhere counts."""
+    n = panel["n"]
+    values = np.ones((n, 5))
+    values[:, 1] = np.arange(n)
+    values[n - 2, 2] = 2.0  # differs on one row the sample skips
+    values[:, 3] = -0.0
+    values[::2, 3] = 0.0  # zero and minus zero: one value
+    exposure = replace(
+        panel["exposures"][0],
+        covariates=[("c", 0, values[:, j]) for j in range(5)],
+    )
+    columns = bt.ExposureColumns(exposure)
+    rows = np.arange(n)
+    for elements in (7, 2**18):
+        flags = tb._constant_columns(columns, rows, [0, 1, 2, 3, 4], elements)
+        assert flags.tolist() == (np.ptp(values, axis=0) == 0.0).tolist()
+        assert flags.tolist() == [True, False, False, True, True]

@@ -56,7 +56,7 @@ from ._balance_bands import (
 )
 
 if TYPE_CHECKING:
-    from .balance_time import TimeBalanceRow, _Exposure
+    from .balance_time import ExposureColumns, TimeBalanceRow, _Exposure
 
 __all__ = ["TimeBands", "exposure_stream", "minimum_expected", "time_bands"]
 
@@ -352,14 +352,7 @@ def _sources(
             for mask_bytes, positions in groups.items():
                 local = np.frombuffer(mask_bytes, dtype=bool).copy()
                 chosen = inside[local]
-                # A column is constant when its range is zero; max and min are exact, so the
-                # columns are read a block at a time.
-                constant = np.empty(len(positions), dtype=bool)
-                step = max(1, _GATHER_ELEMENTS // max(chosen.size, 1))
-                for start in range(0, len(positions), step):
-                    block = columns.fortran(chosen, positions[start : start + step])
-                    constant[start : start + step] = np.ptp(block, axis=0) == 0.0
-                    del block
+                constant = _constant_columns(columns, chosen, positions, _GATHER_ELEMENTS)
                 keys: list[int | None] = []
                 eligible: list[bool] = []
                 for contrast in contrasts:
@@ -401,6 +394,30 @@ def _sources(
             strata.append(_Stratum(law=law, layers=layers))
         sources.append(_Source(exposure.diagnostic, exposure.exposure, strata, exposure))
     return sources, every, candidates
+
+
+def _constant_columns(
+    columns: ExposureColumns, rows: IntArray, positions: list[int], elements: int
+) -> np.ndarray:
+    """Per position, whether the column takes one value on ``rows``: ``np.ptp(...) == 0``.
+
+    The columns are finite on ``rows``, so a zero range means every value equals the first.
+    A column that differs on a few spread-out rows is not constant, and only the others are
+    read in full, a block of at most ``elements`` values at a time; max and min are exact.
+    """
+    probe = rows[np.linspace(0, rows.size - 1, min(rows.size, 64)).astype(np.int64)]
+    sample = columns.fortran(probe, positions)
+    constant = ~(sample != sample[0]).any(axis=0)
+    left = [position for position, flag in zip(positions, constant, strict=True) if flag]
+    if left:
+        full = np.empty(len(left), dtype=bool)
+        step = max(1, elements // max(rows.size, 1))
+        for start in range(0, len(left), step):
+            block = columns.fortran(rows, left[start : start + step])
+            full[start : start + step] = np.ptp(block, axis=0) == 0.0
+            del block
+        constant[constant] = full
+    return constant
 
 
 def _expected_counts(layer: _Layer, stratum_law: FloatArray) -> FloatArray:
