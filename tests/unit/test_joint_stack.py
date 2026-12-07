@@ -371,7 +371,8 @@ def _row(nodes: int, **settings: Any) -> str | None:
     from cleverly._support import classify_key, longitudinal_key
 
     def reached(estimator: Any, data: Any, **kwargs: Any) -> None:
-        kwargs.pop("source", None)
+        for name in ("source", "plans"):
+            kwargs.pop(name, None)
         raise _Keyed(longitudinal_key(estimator, data, **kwargs))
 
     estimator = LTMLE(
