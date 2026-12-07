@@ -1912,8 +1912,8 @@ _CENSORED_PIT_LOCAL_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float
         "models, the default regressor, censorings at or before the grid's end in 24% to 64% of "
         "the rows. The study measured a false-alarm rate of 0.026 to 0.030 on the fitted curves "
         "(0.030 at n = 8,000) and 0.037 to 0.042 on the true curves, and detected an interaction "
-        "between covariates of size 0.55 that the censoring model omits in 94% to 98% of fits, where the "
-        "global censored PIT rejected 2% to 3% of them.",
+        "between covariates of size 0.55 that the censoring model omits in 94% to 98% of fits, "
+        "where the global censored PIT rejected 2% to 3% of them.",
     ),
 }
 
