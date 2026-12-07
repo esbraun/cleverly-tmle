@@ -676,6 +676,9 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
         carried = weight > 0.0
         if not np.all(carried):
             x, target, weight = x[carried], target[carried], weight[carried]
+        # The minimizer does not depend on the weights' scale; on the largest weight's scale
+        # the solver's absolute tolerances read the bounds on ``d`` at their own size.
+        weight = weight / np.max(weight)
         tau = float(self.quantile)
         design = np.column_stack((np.ones(target.size), x))
         self.solver_ = "none"
@@ -709,7 +712,9 @@ class _LinearQuantile(RegressorMixin, BaseEstimator):
         marginals = getattr(getattr(solved, "eqlin", None), "marginals", None)
         if solved.status == 0 and marginals is not None:
             coefficients = -np.asarray(marginals, dtype=float)
-            if _dual_certified(normalized, gram, weight, solved.x):
+            if _dual_certified(
+                normalized, gram, design, target, weight, tau, solved.x, coefficients
+            ):
                 self.intercept_ = float(coefficients[0])
                 self.coef_ = coefficients[1:]
                 self.solver_ = "dual"
@@ -762,27 +767,50 @@ def _well_conditioned(gram: FloatArray) -> bool:
     return bool(largest > 0.0 and eigenvalues[0] >= (_DUAL_CONDITION**2) * largest)
 
 
-#: The largest component of a dual point in the column space of the normalized design,
-#: relative to the largest row weight, that certifies it.  A feasible dual point satisfies
-#: ``Z'd = 0`` and has no such component.  Dual solves that agree with the primal fit leave
-#: at most 5e-10; the suboptimal solves of a nearly collinear design (plan review 2 of X143,
-#: with the conditioning floor bypassed) left 1.8e-2 to 4.1e-2.
+#: The certificate's tolerances, relative to the largest row weight (one after the fit
+#: rescales the weights) or to the check loss.  A feasible dual point satisfies ``Z'd = 0``
+#: and its bounds; at a feasible point the gap between the check loss at the read
+#: coefficients and the dual objective bounds their excess loss over the optimum.  Dual
+#: solves that agree with the primal fit leave projections of at most 5e-10 and gaps of at
+#: most 1.1e-11 (plan reviews 2 and 3 of X143); the suboptimal solves of a nearly collinear
+#: design leave projections of 1.8e-2 to 4.1e-2.
 _DUAL_CERTIFICATE = 1e-8
+_DUAL_GAP = 1e-9
 
 
 def _dual_certified(
-    normalized: FloatArray, gram: FloatArray, weight: FloatArray, dual: FloatArray
+    normalized: FloatArray,
+    gram: FloatArray,
+    design: FloatArray,
+    target: FloatArray,
+    weight: FloatArray,
+    tau: float,
+    dual: FloatArray,
+    coefficients: FloatArray,
 ) -> bool:
-    """Whether a dual point meets ``Z'd = 0`` to :data:`_DUAL_CERTIFICATE`.
+    """Whether a dual point is feasible and the coefficients read from it are optimal.
 
-    The test projects ``d`` on the column space of the column-normalized design and
-    compares the projection's largest entry with the largest weight, the scale of the
-    bounds on ``d``.  Unlike the raw residual ``Z'd``, the projection does not grow with the
-    rows, and it is the part of ``d`` that moves the coefficients read from the dual.
+    Three checks, each against the largest weight's scale: the projection of ``d`` on the
+    column space of the column-normalized design (zero for ``Z'd = 0``; unlike the raw
+    residual it does not grow with the rows) has no entry above :data:`_DUAL_CERTIFICATE`;
+    ``d`` lies within its bounds ``-(1 - tau) w <= d <= tau w`` to the same tolerance; and
+    the check loss at the coefficients exceeds the dual objective ``y'd`` by at most
+    :data:`_DUAL_GAP` of the loss.  With ``d`` feasible, weak duality makes ``y'd`` a lower
+    bound on the optimal loss, so the last check certifies the coefficients.  The projection
+    is computed through the Gram matrix, which the conditioning floor has already checked.
     """
+    scale = float(np.max(weight))
     projected = normalized @ np.linalg.solve(gram, normalized.T @ dual)
     size = float(np.max(np.abs(projected)))
-    return bool(np.isfinite(size) and size <= _DUAL_CERTIFICATE * float(np.max(weight)))
+    if not np.isfinite(size) or size > _DUAL_CERTIFICATE * scale:
+        return False
+    slack = _DUAL_CERTIFICATE * scale
+    if np.any(dual < -(1.0 - tau) * weight - slack) or np.any(dual > tau * weight + slack):
+        return False
+    u = target - design @ coefficients
+    loss = float(np.sum(weight * np.maximum(tau * u, (tau - 1.0) * u)))
+    objective = float(target @ dual)
+    return bool(np.isfinite(loss) and loss - objective <= _DUAL_GAP * max(abs(loss), 1e-300))
 
 
 def _default_quantile_candidates(tau: float, seed: int) -> dict[str, Any]:

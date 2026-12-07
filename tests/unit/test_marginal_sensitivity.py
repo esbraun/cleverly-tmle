@@ -1024,7 +1024,11 @@ def test_the_certificate_alone_rejects_a_nearly_collinear_dual_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With the conditioning floor bypassed, the certificate still sends the fit to the
-    primal solve: the suboptimal dual point has a component in the design's column space."""
+    primal solve: the suboptimal dual point has a component in the design's column space.
+
+    Below the floor the Gram matrix is singular to working precision, so the projection is
+    read 400 to 500 times too small here; it is still far above the tolerance. Production
+    never computes it below the floor."""
     monkeypatch.setattr(marginal_module, "_well_conditioned", lambda gram: True)
     rng = np.random.default_rng(0)
     x = rng.standard_normal((1600, 20))
@@ -1033,3 +1037,43 @@ def test_the_certificate_alone_rejects_a_nearly_collinear_dual_solve(
     for tau in (0.2, 0.6, 2.0 / 3.0):
         assert marginal_module._LinearQuantile(quantile=tau).fit(near, y).solver_ == "primal"
         assert marginal_module._LinearQuantile(quantile=tau).fit(x, y).solver_ == "dual"
+
+
+def test_tiny_weights_give_the_unit_weight_fit() -> None:
+    """The fit rescales the weights to a largest weight of one, so uniform weights of 1e-7
+    give the unweighted fit (unscaled, the dual broke its bounds by 30 to 63 percent)."""
+    x, y = _quantile_law(3000, 15, seed=3)
+    tiny = marginal_module._LinearQuantile(quantile=0.6).fit(
+        x, y, sample_weight=np.full(3000, 1e-7)
+    )
+    unit = marginal_module._LinearQuantile(quantile=0.6).fit(x, y)
+    assert tiny.solver_ == unit.solver_ == "dual"
+    np.testing.assert_allclose(tiny.predict(x), unit.predict(x), atol=1e-10, rtol=0.0)
+
+
+def test_the_certificate_reads_the_bounds_and_the_gap() -> None:
+    """Mutation controls: a dual point outside its bounds, and coefficients off the optimum,
+    each fail the certificate that the solver's own answer passes."""
+    from scipy.optimize import linprog
+
+    x, y = _quantile_law(800, 6, seed=4)
+    tau, weight = 0.7, np.ones(800)
+    design = np.column_stack((np.ones(800), x))
+    normalized, gram = marginal_module._normalized_gram(design)
+    solved = linprog(
+        -y,
+        A_eq=design.T,
+        b_eq=np.zeros(7),
+        bounds=np.column_stack((-(1.0 - tau) * weight, tau * weight)),
+        method="highs-ipm",
+    )
+    coefficients = -solved.eqlin.marginals
+
+    def certified(dual: np.ndarray, beta: np.ndarray) -> bool:
+        return marginal_module._dual_certified(normalized, gram, design, y, weight, tau, dual, beta)
+
+    assert certified(solved.x, coefficients)
+    assert not certified(1.5 * solved.x, coefficients)  # Z'(1.5 d) = 0, bounds broken
+    moved = coefficients.copy()
+    moved[1] += 1e-3
+    assert not certified(solved.x, moved)
