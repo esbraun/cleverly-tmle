@@ -114,7 +114,7 @@ bias left, toward zero.
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
 | `node_bounds` | `node_bounds` | `None` | over time | a declared outcome range at chosen times |
-| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
+| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted, declared or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
 | `norm` | `norm` | `None` | exact times | how the correction weighs the estimates at the different times when it chooses its direction: by their covariance (`None`), their variances alone, or equally |
 
 [Targeting and bounds](methods-learners.md) describes the main choices, and

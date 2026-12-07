@@ -468,7 +468,8 @@ REFUSALS: dict[str, tuple[Any, dict[str, Any], Any]] = {
     "declared_one": (
         lambda: _refusing(),
         {"sampling_probability": "one"},
-        two_phase.UPPER_BOUND_REFUSAL,
+        # X151-F13: its own text, which names certain=; nothing was fitted.
+        two_phase.DECLARED_ONE_REFUSAL,
     ),
     # Review 1, minor 6: a declared probability below 1 on a row declared certain.
     "certain_below_one": (
@@ -536,6 +537,14 @@ class TestRefusals:
         alternative = two_phase.TARGETING_REFUSAL.alternative
         assert "targeting_scheme='pooled'" in alternative
         assert "target_weights=False" in alternative
+
+    def test_a_declared_one_is_not_called_fitted(self) -> None:
+        """X151-F13: the declared route's text names ``certain=``, the fitted one's does not."""
+        declared = two_phase.DECLARED_ONE_REFUSAL.condition
+        assert "declared sampling probability is 1" in declared
+        assert "certain=" in declared
+        assert "fitted" not in declared
+        assert "fitted" in two_phase.UPPER_BOUND_REFUSAL.condition
 
     def test_a_fitted_probability_at_one_is_refused(self) -> None:
         class AtOne(law.OracleSamplingLearner):

@@ -214,6 +214,12 @@ UPPER_BOUND_REFUSAL: Final = _invalid(
     "The fitted sampling probability reached 1 on rows not declared certain. Declare the "
     "certainty stratum (certain=), or check the sampling model."
 )
+#: A declared sampling probability of 1 on a row not declared certain.
+DECLARED_ONE_REFUSAL: Final = _invalid(
+    "The declared sampling probability is 1 on rows not declared certain. A unit sampled "
+    "with probability 1 is sampled with certainty: pass certain= a 0/1 column equal to the "
+    "rows whose sampling_probability= is 1, or correct the sampling_probability= column."
+)
 #: ``weights=`` beside a case-control design.
 CASE_CONTROL_WEIGHTS_REFUSAL: Final = _invalid(
     "A tilt of a case-control population needs the prevalence under the tilt, which the "
@@ -286,6 +292,7 @@ DESIGN_REFUSALS: Final[Mapping[str, Refusal]] = {
     "sample_law": SAMPLE_LAW_REFUSAL,
     "sample_weight": SAMPLE_WEIGHT_REFUSAL,
     "upper_bound": UPPER_BOUND_REFUSAL,
+    "declared_one": DECLARED_ONE_REFUSAL,
     "phase_one_classifier": PHASE_ONE_CLASSIFIER_REFUSAL,
     "case_control_weights": CASE_CONTROL_WEIGHTS_REFUSAL,
     "binary_outcome": BINARY_OUTCOME_REFUSAL,
@@ -868,7 +875,7 @@ def prepare_two_phase(
                 "with certainty is in phase two"
             )
     if declared is not None and np.any((declared == 1.0) & ~sure):
-        _raise(UPPER_BOUND_REFUSAL)
+        _raise(DECLARED_ONE_REFUSAL)
     if declared is not None and np.any(sure & (declared < 1.0)):
         _raise(CERTAIN_PROBABILITY_REFUSAL)
     phase_two_only = [name for name in dict.fromkeys(roles) if name not in phase_one]
