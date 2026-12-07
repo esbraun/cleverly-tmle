@@ -12,7 +12,11 @@ Each condition below was declared with the study and is checked here from the la
   the declaration measured 1.37, 0.83 and 0.53 of its own SD, so the 99% interval of its
   standardized bias clears the 0.25 margin at R = 1,200 by design;
 * the single-correct robustness configurations have the truth as their population limit;
-* the published cells are the declared cells, with the declared law's truths, before any run.
+* the published cells are the declared cells, with the declared law's truths, before any run;
+* X158-F2: the 16 gating dose calibration cells pass together with at least 0.95 at R = 3,600
+  and a true SE ratio of 1, and each reading's chance per cell is the stated one; the
+  interval-normal hazard contains L2's binned density, and its ``-0.4 V^2`` mutation control
+  does not; the dose cells' sizes, seeds and roles are the declared ones.
 
 It also pins why three planned families are not declared: on L1 their controls stay near the
 truth, so they could not fail.
@@ -23,15 +27,27 @@ as weights, so no number here is a Monte Carlo estimate.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 from scipy.special import expit, logit
+from scipy.stats import binom, norm
 from sklearn.linear_model import LogisticRegression
 
+from cleverly.learners.density import _long_expansion
 from tests.studies import canonical_stratified_incremental_msm as study
+from tests.studies import repeated_sizing
 from tests.studies import stratified_alternating_law as law
 from tests.studies import stratified_incremental_msm_properties as properties
+from tests.studies.evidence.inference import Interval, clopper_pearson
 from tests.studies.evidence.properties import TRUTH_ABSOLUTE_FLOOR
+from tests.studies.evidence.property_verdicts import (
+    CALIBRATION_READINGS,
+    DIAGNOSTIC_ROLE,
+    calibration_reading,
+)
+from tests.studies.evidence.seeds import stream_seed
 
 N = 2_000
 #: The displacement, in efficiency SDs, that a declared targeting control must reach.
@@ -333,8 +349,20 @@ class TestTheUndeclaredControlsCouldNotFail:
         assert abs(displacement) < 0.6
 
 
-def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
-    """Pre-run guard for the truth-binding gate of ``tests/unit/test_method_evidence.py``."""
+def test_the_declared_cells_are_the_cells_a_run_publishes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pre-run guard for the truth-binding gate of ``tests/unit/test_method_evidence.py``.
+
+    The n = 8,000 dose calibration fits run at n = 2,000 here: a name and a truth do not read
+    the size, and two fits at n = 8,000 would take most of the test's memory budget.
+    """
+    monkeypatch.setattr(
+        properties,
+        "BATCHES",
+        tuple(
+            (family, key, 2_000 if n == 8_000 else n, budget)
+            for family, key, n, budget in properties.BATCHES
+        ),
+    )
     declared = {(cell.property, cell.cell): cell for cell in properties.declared_cells()}
     rows = properties.generate_property_rows(n_jobs=1, budget=2)
     published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
@@ -488,3 +516,319 @@ def test_the_dose_truths_are_the_integral_projection() -> None:
     nodes, mass = law.quadrature()
     assert mass.sum() == pytest.approx(law.GRID[-1] - law.GRID[0], abs=1e-14)
     assert nodes.min() > law.GRID[0] and nodes.max() < law.GRID[-1]
+
+
+# ------------------------------------------------------------ X158-F2: the dose calibration
+
+
+#: The true SE ratios at which the design states each reading's chance.
+TRUE_RATIOS = (0.99, 1.00, 1.02, 1.10)
+#: Each reading's chance per gating cell at R = 3,600, at each of :data:`TRUE_RATIOS`, in the
+#: order of :data:`~tests.studies.evidence.property_verdicts.CALIBRATION_READINGS`
+#: (calibrated, conservative, finite-sample, defect suspect), to four places.
+READING_CHANCES = {
+    0.99: (0.9948, 0.0000, 0.0000, 0.0052),
+    1.00: (0.9992, 0.0004, 0.0000, 0.0004),
+    1.02: (0.9434, 0.0566, 0.0000, 0.0000),
+    1.10: (0.0000, 0.6030, 0.0000, 0.3970),
+}
+#: The pass probability of the 8 gating cells of one link, and of the 16 of both links, at
+#: each true ratio.  Products over positively correlated cells, so slightly low.
+FAMILY_PASS = {
+    0.99: (0.9594, 0.9204),
+    1.00: (0.9938, 0.9877),
+    1.02: (0.6269, 0.3930),
+    1.10: (0.0000, 0.0000),
+}
+
+
+def _gating_replicates() -> int:
+    return study.DOSE_CALIBRATION_REPLICATES[8_000]
+
+
+def reading_chances(ratio: float, replicates: int) -> dict[str, float]:
+    """The chance of each calibration reading of one cell at a true SE ratio.
+
+    The rule's own model (:func:`tests.studies.repeated_sizing.calibration_pass`): the SE
+    ratio's estimate is normal with relative SD ``1 / sqrt(2 (R - 1))`` and its 99% interval
+    has half-width ``z_{0.995}`` of that SD at the true ratio; the covered count is binomial at
+    the Wald coverage of the ratio, read through its exact interval.  The two are independent.
+    Each grid point and count is read as
+    :func:`~tests.studies.evidence.property_verdicts.calibration_reading` reads it, which a
+    sample of points checks.
+    """
+    margins = study.STUDY.margins
+    z = float(norm.ppf(0.5 + margins.confidence_level / 2.0))
+    spread = ratio / np.sqrt(2.0 * (replicates - 1))
+    half = z * spread
+    coverage = float(repeated_sizing.wald_coverage(margins, np.array([ratio]))[0])
+    counts = np.arange(replicates + 1)
+    mass = binom.pmf(counts, replicates, coverage)
+    counts, mass = counts[mass > 1e-15], mass[mass > 1e-15]
+    exact = [
+        clopper_pearson(int(k), replicates, confidence_level=margins.confidence_level)
+        for k in counts
+    ]
+    cover_low = np.array([interval.low for interval in exact])[None, :]
+    cover_high = np.array([interval.high for interval in exact])[None, :]
+    edges = np.linspace(ratio - 9.0 * spread, ratio + 9.0 * spread, 6_001)
+    middle = (edges[:-1] + edges[1:]) / 2.0
+    weight = np.diff(norm.cdf((edges - ratio) / spread))[:, None] * mass[None, :]
+    low, high = (middle - half)[:, None], (middle + half)[:, None]
+    se_band, coverage_band = margins.calibration_se_ratio, margins.calibration_coverage
+    nominal = 1.0 - margins.alpha
+    calibrated = (
+        (low >= se_band[0])
+        & (high <= se_band[1])
+        & (cover_low >= coverage_band[0])
+        & (cover_high <= coverage_band[1])
+    )
+    conservative = ~calibrated & (low > 1.0) & (low <= se_band[1]) & (cover_low >= coverage_band[0])
+    finite = ~calibrated & ~conservative & (low <= 1.0) & (high >= 1.0) & (cover_high >= nominal)
+    rng = np.random.default_rng(0)
+    for i, j in zip(
+        rng.integers(middle.size, size=400), rng.integers(counts.size, size=400), strict=True
+    ):
+        flags = (calibrated[i, j], conservative[i, j], finite[i, j])
+        expected = ("calibrated", "conservative", "finite_sample", "defect_suspect")[
+            flags.index(True) if any(flags) else 3
+        ]
+        assert expected == calibration_reading(
+            Interval(float(low[i, 0]), float(high[i, 0])),
+            exact[j],
+            se_band=se_band,
+            coverage_band=coverage_band,
+            nominal=nominal,
+        )
+    chances = {
+        "calibrated": float(np.sum(weight * calibrated)),
+        "conservative": float(np.sum(weight * conservative)),
+        "finite_sample": float(np.sum(weight * finite)),
+    }
+    chances["defect_suspect"] = float(np.sum(weight)) - sum(chances.values())
+    return chances
+
+
+#: The SE ratio's SD at a ratio of 1 and R = 3,600 that the declaration's sizing read.
+DECLARED_RATIO_SD = 0.0120
+
+
+def _se_leg(spread: float) -> float:
+    """The SE-ratio half of the rule at a true ratio of 1 and a given SD of the estimate."""
+    low, high = study.STUDY.margins.calibration_se_ratio
+    z = float(norm.ppf(0.5 + study.STUDY.margins.confidence_level / 2.0))
+    return float(
+        norm.cdf((high - z * spread - 1.0) / spread) - norm.cdf((low + z * spread - 1.0) / spread)
+    )
+
+
+def test_the_gating_dose_cells_pass_together_at_a_true_ratio_of_one() -> None:
+    """The 16 gating cells of both links pass together with at least 0.95 at R = 3,600.
+
+    On the rule's own model (:func:`tests.studies.repeated_sizing.calibration_pass`: relative
+    SD ``1 / sqrt(2 (R - 1))``, 0.0118 at a ratio of 1, and the exact coverage half), each
+    cell passes with 0.9992 and the 16 together with 0.988.  At the SD the declaration's sizing
+    read, 0.0120 at R = 3,600, the SE-ratio half alone gives 0.982, and at R = 3,200 (that SD
+    times ``sqrt(3,600 / 3,200)``) 0.946, below the floor, which is why R is 3,600.
+    :data:`FAMILY_PASS` states the per-link and two-link products at each true ratio.
+    """
+    margins = study.STUDY.margins
+    replicates = _gating_replicates()
+    assert replicates == 3_600
+    gating = [label for label in study.DOSE_CALIBRATION_LABELS if "_n8000_" in label]
+    assert len(gating) == 16
+    for ratio, (link, both) in FAMILY_PASS.items():
+        cell = float(repeated_sizing.calibration_pass(margins, replicates, np.array([ratio]))[0])
+        assert cell**8 == pytest.approx(link, abs=5e-5)
+        assert cell ** len(gating) == pytest.approx(both, abs=5e-5)
+    one = float(repeated_sizing.calibration_pass(margins, replicates, np.array([1.0]))[0])
+    assert one ** len(gating) >= 0.95
+    declared = _se_leg(DECLARED_RATIO_SD) ** len(gating)
+    assert declared >= 0.95
+    assert declared == pytest.approx(0.982, abs=5e-4)
+    shorter = _se_leg(DECLARED_RATIO_SD * np.sqrt(replicates / 3_200)) ** len(gating)
+    assert shorter == pytest.approx(0.946, abs=5e-4)
+    assert shorter < 0.95
+
+
+@pytest.mark.parametrize("ratio", TRUE_RATIOS)
+def test_each_reading_s_chance_is_the_stated_one(ratio: float) -> None:
+    """Each reading's chance per gating cell at R = 3,600 (:data:`READING_CHANCES`).
+
+    Every n = 8,000 reading other than calibrated is a red cell to diagnose; the calibrated
+    chance is the cell's pass probability.
+    """
+    chances = reading_chances(ratio, _gating_replicates())
+    stated = dict(zip(CALIBRATION_READINGS, READING_CHANCES[ratio], strict=True))
+    for name, value in stated.items():
+        assert chances[name] == pytest.approx(value, abs=5e-5), name
+    assert sum(chances.values()) == pytest.approx(1.0, abs=1e-9)
+    margins = study.STUDY.margins
+    passing = repeated_sizing.calibration_pass(margins, _gating_replicates(), np.array([ratio]))
+    assert chances["calibrated"] == pytest.approx(float(passing[0]), abs=1e-3)
+
+
+def test_the_dose_controls_leave_the_band() -> None:
+    """Both derived controls of a gating cell fail the SE-ratio band with near certainty.
+
+    The fitted SE times ``sqrt(n)`` reads within 0.96 to 1.03 of ``l2_efficiency_sd``, so the
+    shrunken control sits near 0.70 and the noise control near ``1 / sqrt(2)``.
+    """
+    margins = study.STUDY.margins
+    for ratio in (properties.SHRUNKEN_SE_FACTOR * 1.03, 1.0 / np.sqrt(1.0 + 0.96**2)):
+        for replicates in study.DOSE_CALIBRATION_REPLICATES.values():
+            chance = repeated_sizing.calibration_control_probability(margins, replicates, ratio)
+            assert chance > 0.9999, (ratio, replicates, chance)
+
+
+def _binned_law(edges: np.ndarray, mean: float) -> tuple[np.ndarray, np.ndarray]:
+    """The law's bin probabilities and binned hazards, outer bins open, on survival tails."""
+    survival = norm.sf(edges[:-1] - mean)
+    survival[0] = 1.0
+    following = np.r_[norm.sf(edges[1:-1] - mean), 0.0]
+    probabilities = survival - following
+    return probabilities, (probabilities / survival)[:-1]
+
+
+#: The ``(W, V)`` cells of L2 and their probabilities.
+L2_CELLS = tuple((w, v) for v in range(3) for w in range(3))
+
+
+def _l2_cell_mass(w: int, v: int) -> float:
+    return float(law.base.P_V[v] * law.base.P_W_GIVEN_V[v][w])
+
+
+def _hazard_design(edges: np.ndarray, w: int, v: int) -> np.ndarray:
+    """The library's pooled records of one cell in every hazard bin."""
+    design, _, _ = _long_expansion(
+        np.array([[w, v]], dtype=float), np.array([edges.size - 2]), edges.size - 2
+    )
+    return np.asarray(design)
+
+
+def _hazard_error(
+    hazard: properties.IntervalNormalHazard, mean: Callable[[int, int], float]
+) -> float:
+    """The largest gap between a hazard's predictions and a law's binned hazards."""
+    edges = np.asarray(hazard.edges, dtype=float)
+    worst = 0.0
+    for w, v in L2_CELLS:
+        _, expected = _binned_law(edges, mean(w, v))
+        fitted = hazard.predict_proba(_hazard_design(edges, w, v))[:, 1]
+        worst = max(worst, float(np.max(np.abs(fitted - expected))))
+    return worst
+
+
+def _population_fit(
+    edges: np.ndarray, mean: Callable[[int, int], float]
+) -> properties.IntervalNormalHazard:
+    """The hazard's maximum-likelihood fit to a law's population records on ``edges``."""
+    covariates, bins, weights = [], [], []
+    for w, v in L2_CELLS:
+        probabilities, _ = _binned_law(edges, mean(w, v))
+        for b, probability in enumerate(probabilities):
+            covariates.append([w, v])
+            bins.append(b)
+            weights.append(_l2_cell_mass(w, v) * probability)
+    design, target, rows = _long_expansion(
+        np.asarray(covariates, dtype=float), np.asarray(bins), edges.size - 2
+    )
+    return properties.IntervalNormalHazard(edges=edges).fit(
+        design, target, sample_weight=np.asarray(weights)[rows]
+    )
+
+
+def _mutated_mean(w: int, v: int) -> float:
+    """The mutation: a ``-0.4 V^2`` term the model's linear mean cannot carry."""
+    return float(law.dose_mean(w, v)) - 0.4 * v**2
+
+
+@pytest.mark.parametrize("n", sorted(study.DOSE_CALIBRATION_REPLICATES))
+def test_the_hazard_contains_the_binned_law(n: int) -> None:
+    """At the law's parameters the hazard reproduces its binned hazards to 1e-12.
+
+    ``(b0, b_W, b_V, log s) = (0, 0.5, -0.4, 0)`` on the edges a draw of size ``n`` reads,
+    against the binned law computed on survival tails.  The maximum-likelihood fit to the law's
+    population records recovers it (to 1e-6, the optimizer's tolerance).  Its mutation control:
+    with a ``-0.4 V^2`` mean the same check fails at those parameters, and the population fit
+    stays more than 0.01 off in some bin, because no linear mean contains it.
+    """
+    edges = properties.dose_edges(law.l2_sample(n, 0))
+    assert edges.size - 1 > 6
+    truth = properties.IntervalNormalHazard(edges=edges)
+    truth.coef_ = np.array([0.0, 0.5, -0.4, 0.0])
+    assert _hazard_error(truth, law.dose_mean) < 1e-12
+    fitted = _population_fit(edges, law.dose_mean)
+    assert fitted.converged_
+    assert _hazard_error(fitted, law.dose_mean) < 1e-6
+    # The mutation control.
+    assert _hazard_error(truth, _mutated_mean) > 0.01
+    mutated = _population_fit(edges, _mutated_mean)
+    assert _hazard_error(mutated, _mutated_mean) > 0.01
+
+
+def test_the_dose_cells_seeds_and_roles_are_the_declared_ones() -> None:
+    """The X158-F2 cells: each configuration's n, R, stream root and roles, as declared.
+
+    The calibration streams read indexes 1,000 + r of ``("interval_calibration",
+    "dose_<link>_n<n>")`` for replicate ids 0 to R - 1; the wrong-outcome streams read index
+    r of ``("double_robustness", "dose_wrong_<link>")``.
+    """
+    table = {
+        ("interval_calibration", "dose_identity_n2000"): (2_000, 2_000, 1_000),
+        ("interval_calibration", "dose_logit_n2000"): (2_000, 2_000, 1_000),
+        ("interval_calibration", "dose_identity_n8000"): (8_000, 3_600, 1_000),
+        ("interval_calibration", "dose_logit_n8000"): (8_000, 3_600, 1_000),
+        ("double_robustness", "dose_wrong_identity"): (2_000, 1_200, 0),
+        ("double_robustness", "dose_wrong_logit"): (2_000, 1_200, 0),
+    }
+    batches = {(family, key): (n, r) for family, key, n, r in properties.BATCHES}
+    payloads = properties._payloads()
+    for (family, key), (n, replicates, offset) in table.items():
+        assert batches[family, key] == (n, replicates)
+        keys = [payload[0] for payload in payloads if payload[0][:2] == (family, key)]
+        assert [k[2] for k in keys] == list(range(replicates))
+        assert all(k[3] == n and k[4] == replicates for k in keys)
+        for k in (keys[0], keys[1], keys[-1]):
+            assert k[5] == stream_seed(study.STUDY, "property_sample", family, key, offset + k[2])
+    names = set(law.l2_truths("identity"))
+    roles: dict[tuple[str, str], str] = {}
+    for cell in properties.declared_cells():
+        if not cell.cell.startswith("dose_"):
+            continue
+        roles[cell.property, cell.cell] = cell.role
+        link = cell.cell.split("_")[1]
+        if cell.property == "interval_calibration":
+            size = cell.cell.split("_")[2]
+            n, replicates, offset = table[cell.property, f"dose_{link}_{size}"]
+            configuration = f"dose_{link}_{size}"
+        else:
+            n, replicates, offset = table[cell.property, f"dose_wrong_{link}"]
+            configuration = f"dose_wrong_{link}"
+        assert (cell.n, cell.replicates) == (n, replicates)
+        assert cell.seed == stream_seed(
+            study.STUDY, "property_sample", cell.property, configuration, offset
+        )
+        assert cell.dgp.name == f"stratified_l2_{link}"
+        assert cell.estimand in names
+    calibration = {
+        cell: role for (family, cell), role in roles.items() if family == "interval_calibration"
+    }
+    assert len(calibration) == 96
+    for cell, role in calibration.items():
+        kind = cell.rsplit("__", 1)[1]
+        if "_n2000_" in cell:
+            assert role == DIAGNOSTIC_ROLE, cell
+        else:
+            assert role == ("positive" if kind == "correctly_specified" else "control"), cell
+    robustness = {
+        cell: role for (family, cell), role in roles.items() if family == "double_robustness"
+    }
+    expected = {}
+    for label in study.DOSE_WRONG_LABELS:
+        slope = label.endswith("_a")
+        expected[f"{label}__treatment_correct"] = "positive" if slope else DIAGNOSTIC_ROLE
+        gated = slope and label != "dose_logit_v1_a"
+        expected[f"{label}__untargeted"] = "control" if gated else DIAGNOSTIC_ROLE
+    assert robustness == expected
+    assert sorted(set(expected.values())) == sorted({"positive", "control", DIAGNOSTIC_ROLE})
