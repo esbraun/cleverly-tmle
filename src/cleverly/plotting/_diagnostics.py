@@ -1768,24 +1768,31 @@ def _line_points(
     return np.unique(np.concatenate([spread, [0, top, count]]))
 
 
-def _variance_gap(estimate: Any, total: float, units: int, rows: int) -> str | None:
+def _variance_gap(estimate: Any, result: Any, total: float, units: int, rows: int) -> str | None:
     """The note that the reported variance is not this curve's, or ``None`` when it is.
 
     The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
-    on ``m`` clusters, as :func:`~cleverly.inference.influence_variance` computes it. A fit
-    whose reported variance differs from that, beyond rounding, gets a note naming the rule
-    the estimate records, or a plain one when it records none.
+    on ``m`` clusters, as :func:`~cleverly.inference.influence_variance` computes it. Under
+    the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
+    gets no note for that divisor alone. A fit whose reported variance differs from the
+    curve's, beyond rounding, gets a note naming the rule the estimate records, or a plain
+    one when it records none.
     """
     reported = float(getattr(estimate, "variance", float("nan")))
     if not math.isfinite(reported) or units < 2:
         return None
+    rule = str(getattr(estimate, "covariance_rule", "centered"))
     if units == rows:
         implied = total / ((units - 1) * rows)
     else:
         implied = units * total / ((units - 1) * float(rows) ** 2)
     if math.isclose(implied, reported, rel_tol=1e-6, abs_tol=0.0):
         return None
-    rule = str(getattr(estimate, "covariance_rule", "centered"))
+    if rule == "second_moment" and units == rows:
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        raw = float(np.mean(np.square(curve)) / rows)
+        if math.isclose(raw, reported, rel_tol=1e-6, abs_tol=0.0):
+            return None
     if getattr(estimate, "replicate", None) is not None:
         why = "This fit reports the variance across its replicate weights"
     elif rule == "switched":
@@ -1800,6 +1807,11 @@ def _variance_gap(estimate: Any, total: float, units: int, rows: int) -> str | N
         )
     elif rule == "second_moment":
         why = "This estimate's variance is the raw second moment of the curve, not centred"
+    elif getattr(getattr(result, "fit", None), "form", None) == "cv":
+        why = (
+            "This adaptive TMLE fit reports the mean of its validation folds' variances "
+            '(form="cv")'
+        )
     elif str(getattr(estimate, "inference", "")) == "working_model_projection":
         why = "This estimate's variance comes from its working-model projection"
     else:
@@ -1848,8 +1860,11 @@ def influence(
     repeats the stored curve is the median draw's (the mean of the two central draws for
     an even count). Whenever the reported variance is not the one this curve gives, as on
     those fits, a fit evaluated within folds, an estimate that adds the boundary-node
-    supplement, a jackknife, replicate-weight, switched or policy-weighted variance, or a
-    working-model projection, :func:`~cleverly.plotting.notes` says so and names why.
+    supplement, a jackknife, replicate-weight, switched or policy-weighted variance, an
+    adaptive TMLE fit's mean of validation-fold variances (``form="cv"``) or another
+    working-model projection, :func:`~cleverly.plotting.notes` says so and names why. A
+    variance under the ``second_moment`` rule is this curve's raw second moment, so it gets
+    no note when it matches.
 
     Parameters
     ----------
@@ -2063,7 +2078,7 @@ def influence(
             "this curve is not the reported variance."
         )
     if not any("not the reported variance" in line for line in found):
-        reason = _variance_gap(estimate, total, count, np.size(estimate.influence_curve))
+        reason = _variance_gap(estimate, result, total, count, np.size(estimate.influence_curve))
         if reason is not None:
             found.append(reason)
     if str(estimate.scale) == "ratio":

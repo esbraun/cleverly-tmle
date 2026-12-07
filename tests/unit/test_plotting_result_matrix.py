@@ -2097,7 +2097,7 @@ def test_influence_says_the_curve_is_not_the_jackknife_variance(fits: Any, famil
         ("continuous_survival", "the switched variance"),
         ("point_tmle_replicate", "the variance across its replicate weights"),
         ("ltmle_policy_weighted_study", "the policy-weighted variance"),
-        ("adaptive_tmle", "its working-model projection"),
+        ("adaptive_tmle", "the mean of its validation folds' variances"),
     ],
 )
 def test_influence_names_a_reported_variance_that_is_not_the_curves(

@@ -1074,6 +1074,15 @@ def test_v19_says_when_the_reported_variance_is_not_the_curves(single: Any) -> N
     for fields, reason in cases.items():
         lines = notes(influence(replace(estimate, variance=moved, **dict(fields))))
         assert any(reason in line and _NOT_THE_VARIANCE in line for line in lines), (fields, lines)
+    # the raw second moment of this very curve is its variance under that rule: no note, though
+    # it differs from the centred variance by more than rounding (mutation control: centred)
+    curve = np.asarray(estimate.influence_curve, dtype=float)
+    raw = float(np.mean(np.square(curve)) / curve.size)
+    assert not np.isclose(raw, estimate.variance, rtol=1e-6)
+    second = replace(estimate, variance=raw, covariance_rule="second_moment")
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(second))
+    centred = replace(estimate, variance=raw)
+    assert "a variance computed otherwise" in _core.note_text(influence(centred))
     # a rounding-level gap is not a gap
     assert _NOT_THE_VARIANCE not in _core.note_text(
         influence(replace(estimate, variance=estimate.variance * (1 + 1e-9)))
