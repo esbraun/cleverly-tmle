@@ -212,6 +212,7 @@ from ..fluctuation.submodel import (
 )
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
+    FoldPartition,
     cluster_inference_status,
     cross_validated_variance,
     fewest_clusters,
@@ -4511,7 +4512,7 @@ class TMLE:
                     psi={name: value.psi for name, value in estimates.items()},
                     seed=seed,
                     inference=draw_record,
-                    projection=None if self.effect_modification is None else dict(estimates),
+                    estimates=dict(estimates),
                 )
             )
             details.append(detail)
@@ -4736,7 +4737,7 @@ class TMLE:
             }
             bands = (
                 median_bands(
-                    [repeat.projection for repeat in repeats if repeat.projection is not None],
+                    [repeat.estimates for repeat in repeats if repeat.estimates is not None],
                     banded,
                     **band_options,
                 )
@@ -9936,6 +9937,13 @@ def _average_over_folds(
     out: dict[str, ParameterEstimate] = {}
     dropped: list[str] = []
     n_clusters = n if cluster is None else int(np.unique(cluster).size)
+    # The clustered covariance sums each fold's cluster-robust covariance, so it needs the
+    # partition; independent rows read the stored curves alone.
+    partition = (
+        None
+        if cluster is None
+        else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
+    )
 
     for name in supported:
         if not all(name in values for values in per_fold):
@@ -9972,9 +9980,11 @@ def _average_over_folds(
             alpha=alpha,
             log_psi=log_psi,
             # Declared, not inherited from the fold pieces. The stored variance is the
-            # cross-validated one above, and covariance reads the curve under the centered
-            # rule. docs/technical-reference/inference.md states this contract.
-            covariance_rule="centered",
+            # cross-validated one above, and the covariance, contrasts and ratios read the
+            # matrix it is the diagonal of (fold_evaluated_covariance).
+            # docs/technical-reference/inference.md states this contract.
+            covariance_rule="fold_evaluated",
+            partition=partition,
             bounds=parts[0].bounds,
             rule_widened=any(part.rule_widened for part in parts),
         )

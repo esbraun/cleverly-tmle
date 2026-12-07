@@ -58,7 +58,6 @@ from cleverly.exceptions import (
     DataError,
     LongitudinalError,
     MethodConfigurationError,
-    RefusalReason,
 )
 from cleverly.inference.influence import _median_adjusted_variance
 from cleverly.learners.crossfit import Folds, SplitPlan, random_partition
@@ -848,11 +847,9 @@ def test_a_repeated_point_ate_reports_the_median_rule(strategy: str) -> None:
     variances = [repeat.inference["ate"].se ** 2 for repeat in result.repeats]
     # The contrast is the median of the draws' contrasts (``points``), each formed in its draw.
     _assert_median(estimate, points, variances)
-    with pytest.raises(CapabilityError, match="no established joint aggregation rule") as raised:
-        result.covariance()
-    # The record of ``refuse_after_repeats``, which the point result raises over median draws.
-    assert raised.value.refusal.reason == RefusalReason.INFERENCE_GAP
-    assert "covariance()" in str(raised.value)
+    # The joint matrix is the rule of equation 3.14 over the draws, whose one-name selection is
+    # the reported variance (X148-F7).
+    assert result.covariance(["ate"])[0, 0] == estimate.variance
 
 
 @pytest.mark.parametrize("strategy", ["analytic", "direct"])

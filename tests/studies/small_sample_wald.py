@@ -544,8 +544,6 @@ def rule_columns(frame: pd.DataFrame, estimand: str, estimate: Any, family: str)
 
     Returns every :data:`EXTRA_PROPERTY_COLUMNS` entry; the caller sets ``covered``.
     """
-    from cleverly.inference import kish_count
-
     trigger = withheld_trigger(frame, estimand, estimate)
     limits = bounded(estimate)
     if (
@@ -572,14 +570,22 @@ def rule_columns(frame: pd.DataFrame, estimand: str, estimate: Any, family: str)
             estimate, outcome_family=family, interval_scale=scale, withheld=trigger
         ),
         "nu": math.nan if nu is None else float(nu),
-        "kish": kish_count(
-            curve, rows=curve != 0.0, centered=estimate.covariance_rule == "centered"
-        ),
+        "kish": _kish(estimate, curve),
         "bound_low": math.nan if limits is None else limits[0],
         "bound_high": math.nan if limits is None else limits[1],
         "rule_lower": low,
         "rule_upper": high,
     }
+
+
+def _kish(estimate: Any, curve: np.ndarray) -> float:
+    """The Kish count of the terms the estimate's own df reads (X148-F7)."""
+    from cleverly.inference import kish_count
+
+    terms = estimate._carrying_curve()
+    if terms is None:
+        return kish_count(curve, rows=curve != 0.0, centered=estimate.covariance_rule == "centered")
+    return kish_count(terms[0], rows=terms[1], centered=terms[2])
 
 
 # ------------------------------------------------------------------------------ the record

@@ -1423,6 +1423,7 @@ def _rebuilt(
         alpha=estimate.alpha,
         log_psi=estimate.log_psi,
         covariance_rule=estimate.covariance_rule,
+        partition=estimate.partition,
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,

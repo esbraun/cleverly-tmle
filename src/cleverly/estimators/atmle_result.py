@@ -28,6 +28,7 @@ from .._trial_family import AUGMENTED_TRIAL_FAMILY
 from .._typing import FloatArray
 from .._warnings import FitWarning
 from ..exceptions import DataError, MethodConfigurationError
+from ..inference.cluster import FoldPartition
 from ..inference.influence import ParameterEstimate
 from ..inference.results import (
     estimate_curves,
@@ -1115,7 +1116,14 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         n_clusters=n,
         scale="difference",
         alpha=alpha,
-        covariance_rule="centered" if fit.form == "cv" else "second_moment",
+        # The cv form's variance is the mean of the folds' centred variances over n, the
+        # fold-centred form of the fold-evaluated rule, which reads the validation folds.
+        covariance_rule="fold_evaluated" if fit.form == "cv" else "second_moment",
+        partition=(
+            FoldPartition(tuple(test for _, test in fit.folds), form="fold_centered")
+            if fit.form == "cv"
+            else None
+        ),
         inference=WORKING_MODEL_STATUS,
         support=_support(),
         outcome_family=family,
