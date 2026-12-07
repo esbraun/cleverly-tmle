@@ -620,7 +620,7 @@ def _pit_notes(readings: Sequence[Any]) -> list[str]:
                 f"{name}: {reading.censored_share:.0%} of rows are censored in this run and "
                 f"{reading.events} occurrences are observed."
             )
-    found.extend(first.caveats)
+    found.extend(dict.fromkeys(item for reading in readings for item in reading.caveats))
     return found
 
 
@@ -949,7 +949,7 @@ def local_calibration_figure(
             found.append(f"{name}: {reading.reason}")
         if reading.scope_sentence is not None:
             found.append(f"{name}: {reading.scope_sentence}")
-    found.extend(readings[0].caveats)
+    found.extend(dict.fromkeys(item for reading in readings for item in reading.caveats))
     heading = title or (
         "Local calibration of the fitted hazards"
         if per_step

@@ -798,6 +798,14 @@ NON_TMLE_PIT_REFUSAL: Final = Refusal(
     "IPW and the parametric g-formula are not read.",
     alternative="Fit LTMLE, SDR or IPSI on the same data and read its nuisances.",
 )
+#: Why a path reading of a continuous-time longitudinal fit whose visit cap falls short of some
+#: unit's visits prints no verdict: every cell of ``longitudinal-calibration`` stopped its law's
+#: visits below the cap, so no reading past it was measured.
+PATH_CAP_TEXT: Final[str] = (
+    "some unit has more visits than the fit's visit cap, past which each clock is read at the "
+    "cap's window; the registered study longitudinal-calibration measured the readings with every "
+    "visit inside the cap, so this reading is descriptive"
+)
 #: Why a path reading of a fit whose treatment is decided at more than one node prints no
 #: verdict: every cell of ``longitudinal-calibration`` decided it at baseline and held it.
 PATH_DECIDED_TEXT: Final[str] = (
@@ -1391,6 +1399,15 @@ def _path_licence(result: Any, curve: str, clock: Any, *, step: bool) -> tuple[b
         sum(not data.is_held_node(time) for time in range(1, int(data.n_times) + 1)) > 1
     ):
         return False, PATH_DECIDED_TEXT
+    rows = getattr(getattr(result, "record", None), "clocks", None)
+    visits = getattr(data, "visit_index", None)
+    if (
+        rows is not None
+        and visits is not None
+        and np.size(visits)
+        and int(np.max(visits)) > int(rows.cap)
+    ):
+        return False, PATH_CAP_TEXT
     estimator = getattr(result, "estimator", None)
     fit = (
         path_calibration_configuration(result, clock, step=step)

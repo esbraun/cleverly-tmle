@@ -13,6 +13,7 @@ import warnings
 from dataclasses import replace
 from functools import cache
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import numpy as np
@@ -472,3 +473,117 @@ def test_the_pages_state_the_committed_rates() -> None:
     for key in ROWS:
         low, high = _row(key).scope.observed_share_range or (0.0, 0.0)
         assert f"{low:g} to {high:g}" in page, key
+
+
+def _small_ld(**changes: Any) -> Any:
+    """A small LD fit (n = 600) of LF1's form, with ``changes`` to the frame's keywords."""
+    spec = study.CELLS["LF1"]
+    drawn = study.draw(spec.law, 600, 23)
+    frame = drawn.frame.copy()
+    columns = dict(drawn.columns)
+    if changes.pop("uncensored_first", False):
+        frame = frame.loc[frame["C1"] == 1].reset_index(drop=True)
+    if changes.pop("weighted", False):
+        frame["w"] = np.random.default_rng(5).uniform(0.5, 1.5, len(frame))
+        columns["weights"] = "w"
+    if changes.pop("clustered", False):
+        frame["cluster"] = np.arange(len(frame)) // 5
+        columns["id"] = "cluster"
+    assert not changes
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.ltmle(spec, 3).fit(frame, **columns)
+
+
+def _fit_axes(result: Any, clock: str) -> FitConfiguration:
+    value = survival_diagnostics._path_clocks(result)[clock]
+    return path_calibration_configuration(result, value, step=False)
+
+
+def test_the_builder_reads_weights_clusters_and_constant_nodes() -> None:
+    # Witnesses through real fits: the configuration builder's weight and cluster axes, and a node
+    # with no censoring in the data, which the fit records itself and which declares nothing.
+    plain = _fit_axes(_small_ld(), "survival")
+    assert not plain.weighted and plain.clusters is None and not plain.known_mechanism
+    assert _fit_axes(_small_ld(weighted=True), "survival").weighted
+    assert _fit_axes(_small_ld(clustered=True), "survival").clusters == 120
+    constant = _small_ld(uncensored_first=True)
+    assert 1 in tuple(constant.mechanism.no_censoring_nodes)
+    for clock in ("survival", "censoring"):
+        fit = _fit_axes(constant, clock)
+        assert not fit.known_mechanism, clock
+        # At LF1's n and width the same axes are covered: the constant node withdraws nothing.
+        scaled = replace(
+            fit, n=2000, covariates_per_row=LD_WIDTH / 2000, observed_share=_mid(clock)
+        )
+        assert resolve(PATH_PIT_INSTRUMENT, clock, scaled).licensed, clock
+
+
+def _mid(clock: str) -> float:
+    low, high = _row((PATH_PIT_INSTRUMENT, clock, "LTMLE")).scope.observed_share_range or (0, 0)
+    return (low + high) / 2
+
+
+def test_a_visit_cap_below_the_visits_reads_descriptive(
+    refits: dict[str, tuple[Any, pd.Series]],
+) -> None:
+    result, _ = refits["CF1"]
+    assert int(np.max(result.data.visit_index)) <= int(result.record.clocks.cap)
+    short = replace(result.record.clocks, cap=int(np.max(result.data.visit_index)) - 1)
+    standin = SimpleNamespace(
+        assessment_family=result.assessment_family,
+        data=result.data,
+        estimator=result.estimator,
+        record=SimpleNamespace(clocks=short),
+    )
+    clock = survival_diagnostics._path_clocks(result)["survival"]
+    licensed, text = survival_diagnostics._path_licence(standin, "survival", clock, step=True)
+    assert not licensed and text == survival_diagnostics.PATH_CAP_TEXT
+    licensed, _ = survival_diagnostics._path_licence(result, "survival", clock, step=True)
+    assert licensed
+
+
+def test_the_page_states_the_remaining_rates() -> None:
+    page = _flat(DOCS / "method-evidence" / "longitudinal-calibration.md")
+    gated = GATES.loc[GATES["role"] != "reading"]
+    # The global reading on each per-step power cell's own clock.
+    same_clock = [
+        _rate(cell, f"{clock}_global")
+        for cell, clock in (
+            ("LF2", "survival"),
+            ("LF3", "censoring"),
+            ("CF2", "survival"),
+            ("CF3", "censoring"),
+            ("CF4", "visit"),
+        )
+    ]
+    assert f"at most {max(same_clock):.3f} on the same clock" in page
+    mutations = gated.loc[gated["cell"].isin(["M1", "M2", "M3L", "M3C"])]
+    assert set(mutations["replicates"]) == {3000}
+    assert f"at least {int(mutations['rejections'].min()):,} of 3,000 draws" in page
+    others = gated.loc[gated["cell"].isin(["LF5", "LF6", "LF7"]) & (gated["role"] == "size")]
+    low, high = others["rate"].min(), others["rate"].max()
+    assert f"at {low:.4f} to {high:.3f}" in page
+    assert f"its size passed ({_rate('CF1', 'visit_global'):.3f} on CF1)" in page
+    primary = pd.read_csv(ARTIFACTS / "performance-tests.csv").iloc[0]
+    assert (
+        f"bias ${primary['bias']:.4f}$, coverage {primary['coverage']:.3f} and SE ratio "
+        f"{primary['se_ratio']:.3f}" in page
+    )
+    records = _records()
+    for cell, clock, key in (
+        ("LF4h", "survival", "LF1"),
+        ("LF4c", "censoring", "LF1"),
+        ("CF5c", "censoring", "CF1"),
+        ("LF2", "survival", "LF1"),
+        ("CF5d", "survival", "CF1"),
+        ("CF3", "censoring", "CF1"),
+    ):
+        shares = records.loc[records["record_cell"] == cell, f"record_{clock}_fired"]
+        method = "ContinuousLongitudinalTMLE" if key == "CF1" else "LTMLE"
+        low, high = _row((PATH_STEP_INSTRUMENT, clock, method)).scope.observed_share_range or (0, 0)
+        outside = float(((shares < low) | (shares > high)).mean())
+        if outside == 1.0:
+            assert f"({shares.min():.4g} to {shares.max():.4g})" in page, cell
+        else:
+            assert f"{round(100 * outside)}% of {cell}'s" in page, cell

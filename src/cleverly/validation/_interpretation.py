@@ -784,7 +784,8 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
     :data:`PATH_PIT_KIND` or :data:`PATH_STEP_KIND` and the instrument as the inference tag. Its
     burden axis is :attr:`FitConfiguration.observed_share`, the share of the clock's paths
     that fire: units, or on the visit clock the gaps between visits. A fit whose censoring
-    nodes are declared or constant records ``known_mechanism=True``, so no row covers it.
+    nodes are declared records ``known_mechanism=True`` on its censoring clock, so no row covers
+    that clock.
 
     Parameters
     ----------
@@ -836,16 +837,18 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
             arms=2,
             nodes=None,
             causes=causes,
-            weighted=weight is not None and not bool(np.all(np.asarray(weight) == 1.0)),
+            weighted=weight is not None and not bool(np.allclose(np.asarray(weight), 1.0)),
             coarsened=True,
             observed_share=share,
         )
+    # A declared retention leaves the censoring clock's steps unmodelled, which no cell ran. A
+    # node with no censoring in the data (``no_censoring_nodes``, which the fit fills itself) is
+    # not a declaration, and the event clock never reads the censoring model.
     mechanism = getattr(result, "mechanism", None)
-    declared = bool(getattr(mechanism, "known_censoring_nodes", ()) or ()) or bool(
-        getattr(mechanism, "no_censoring_nodes", ()) or ()
+    declared = clock.name == "censoring" and bool(
+        getattr(mechanism, "known_censoring_nodes", ()) or ()
     )
     axes = _longitudinal_axes(result)
-    weights = np.asarray(result.data.weights, dtype=float)
     return replace(
         axes,
         method=path_method(result),
@@ -853,7 +856,7 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
         inference=instrument,
         known_mechanism=axes.known_mechanism or declared,
         min_event_count=None,
-        weighted=not bool(np.all(weights == 1.0)),
+        weighted=bool(result.data.is_weighted),
         observed_share=share,
     )
 

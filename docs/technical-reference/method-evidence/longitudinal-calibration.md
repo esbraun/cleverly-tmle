@@ -205,7 +205,7 @@ that the conservatism turns into excess.
 The per-step reading detects a covariate measured after baseline that the fit omits in 0.965 of
 fits (the event hazard, LF2) and 0.992 (the retention, LF3). On CT it detects the omission in
 0.899 (death), 0.858 (censoring) and 0.900 (visits) of fits. On the same fits the global reading
-rejects in at most 0.004, as the theory says it must: the path PIT is calibrated for any
+rejects in at most 0.004 on the same clock, as the theory says it must: the path PIT is calibrated for any
 filtration. With the regressor given only the baseline history, or with the history's rows
 permuted, the same fits reject in 0.011 to 0.046 (M4), so the detection runs through the omitted
 covariate. The global reading detects a quadratic term the fit leaves linear in 0.984 (event
@@ -235,7 +235,8 @@ not a scope axis.
 A covered reading prints `passed=False` on a rejection at 5% and `passed=True` otherwise, which
 means only that the reading did not reject. Its `scope_sentence` carries the row's sentence, with
 the measured size and power, and the clock's notes join its caveats. A per-step reading with an
-explicit regressor, a fit whose treatment is decided at more than one node, and every reading
+explicit regressor, a fit whose treatment is decided at more than one node, a continuous-time fit
+with a unit whose visits pass the visit cap, and every reading
 outside a row print the p-value with `passed=None` and a reason. An in-sample fit withholds the
 readings. `tests/unit/test_longitudinal_calibration_registry.py` checks each scope against the
 committed run. It refits declared keys of LF1, LF5, LF6, LF7 and CF1 through the public readings.
@@ -317,8 +318,9 @@ from the committed results and checked at the precision printed.
 | The kinds of misfit measured | The per-step reading was measured against one omitted covariate per clock, and the global reading against one quadratic term or one change of effect over time. A miss that keeps every step's residual uncorrelated with the history may be harder to see. A non-rejection never certifies a hazard |
 | The continuous-time global readings need a larger $n$ | A change of effect over time is detected at $n = 4000$ (death) and $n = 8000$ (censoring) only. Below those sizes the global readings print no verdict. The global visit reading prints none at any size: its size passed (0.009 on CF1), but no misfit power cell ran |
 | Clustered and weighted fits | LC's cluster sums hold their size on the true hazards, but no power cell is clustered, and no cell used weights, so such fits print no verdict |
+| Visits past the continuous-time visit cap | Law CT stops its visits at three, inside every fold's cap, so no reading past the cap was measured. A continuous-time fit with a unit whose visits pass the cap reads each clock at the cap's window there, and prints no verdict |
 | A treatment decided at more than one node | Every longitudinal cell decided the treatment at baseline and held it. A fit that decides it at several nodes reads a different hazard array and prints no verdict |
-| The power cells' shares lie outside their rows | LF4h's events (0.596 to 0.666), LF4c's censorings (0.44 to 0.51) and CF5c's censorings (0.202 to 0.231) lie outside the size cells' ranges, which bound the rows. A fit with those shares prints no verdict |
+| The power cells' laws have shares of their own | A misfit law moves the share of paths that fire. All of LF4h's events (0.596 to 0.666), LF4c's censorings (0.44 to 0.5105) and CF5c's censorings (0.202 to 0.2311) lie outside the size cells' ranges, which bound the rows, and so do 98% of LF2's fits (0.351 to 0.42), 76% of CF5d's and 59% of CF3's. A fit with such a share prints no verdict, so the power was measured partly outside the covered burden |
 | The default regressor and bin count only | A per-step reading with any other regressor, or a global reading with another bin count, prints its p-value with no verdict |
 | Several fold draws | A fit with repeated fold draws is read on its first draw, which is itself an out-of-fold fit |
 

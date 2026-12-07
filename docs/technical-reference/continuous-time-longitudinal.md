@@ -278,7 +278,8 @@ The registered study
 ten-fold cross-fitted fits with two causes inside its scope: the per-step reading of each clock at
 $n \ge 2000$, the global reading of the death clock at $n \ge 4000$ and of the censoring clock at
 $n \ge 8000$, the sizes at which it measured power against a change of effect over time. The
-global visit reading prints its p-value with no verdict: no misfit power cell ran it.
+global visit reading prints its p-value with no verdict: no misfit power cell ran it. Nor does a
+fit with a unit whose visits pass the visit cap, which the study never ran.
 
 The at-risk times follow the fit's own tie shifts, so each grid time is counted once:
 
