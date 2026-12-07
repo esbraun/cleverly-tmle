@@ -757,7 +757,7 @@ class TestTheProjectionAxis:
         ``target_weights=True``. The weighted form solves the same score equations along
         another submodel, so the estimates and ``sigma^2`` agree to second order. The bound
         reads the same representer, so ``nu^2`` and its curve are equal.  Both fits use the
-        law's own mechanisms, at which the two submodels' estimates agree to ``1e-3``.
+        law's own mechanisms, at which the two submodels' estimates agree to rounding.
         """
         plain = projection_fit(_indicators(intercept=False), covariates=("W", "V"), oracle=True)
         weighted = projection_fit(
@@ -766,7 +766,7 @@ class TestTheProjectionAxis:
         assert set(plain.estimates) == set(weighted.estimates)
         for name in plain.estimates:
             assert weighted.estimates[name].psi == pytest.approx(
-                plain.estimates[name].psi, abs=1e-3
+                plain.estimates[name].psi, abs=1e-10
             )
             mine = ov.sensitivity_elements(weighted, name)
             theirs = ov.sensitivity_elements(plain, name)
