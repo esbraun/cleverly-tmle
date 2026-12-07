@@ -3777,8 +3777,9 @@ $$
 with $r$ the `repeats` draws, all kept by the result, and pooled the largest pooled phase of a
 `hazard_pooling="pooled"` fit ([pooled hazards](#pooled-hazards-in-the-guard)), 0 for a
 node-wise fit. In the workers and bootstrap terms below a pooled fit's draw is
-$\max(\text{draw}, \text{pooled})$, because a worker or a replicate rebuilds the stacks. With $j$ the worker count `n_jobs` resolves
-to (`joblib.effective_n_jobs`) and $b$ = `n_bootstrap`,
+$\max(\text{draw}, \text{pooled})$, because a worker or a replicate rebuilds the stacks.
+With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $b$ =
+`n_bootstrap`,
 
 $$
 \begin{aligned}
@@ -3930,17 +3931,18 @@ worker:
 | plans | 2 to 3 |
 | causes | 1 to 2 |
 
-Every fitted cell reads 1.35 to 2.95 times its traced peak with the margin, and the six held-out
-cells (separable arms, eliminated causes, 50,000 units at 12 nodes and 51 columns) read 1.45 to
-2.09 (`pooled/fit.out`). Before this term a pooled fit read 0.17 to 1.40 of its peak; at 100,000
-units, 20 nodes and 101 columns the pooled hazard fit traced 10.0 GB against a 3.2 GB prediction
-(audit finding X168-F6). A pooled fit is inside the calibrated range only on one worker, in a
-fitted family and within the pooled bounds above, besides its family's own range; outside, the
-preview and the refusal name it. `IPSI` reaches pooling only on a design with one decision, which it
-refuses, and hazard fits over several decisions refuse pooling, so neither is calibrated.
-`tests/unit/test_longitudinal_memory_guard_pooled.py` holds the phase counts, the max form and a
-traced witness that the node-wise prediction misses (0.50 and 0.36 of the peak) and the pooled
-term covers (1.73 and 1.78).
+Every fitted cell reads 1.35 to 2.95 times its traced peak with the margin, and the six
+held-out cells (separable arms, eliminated causes, 50,000 units at 12 nodes and 51 columns) read
+1.45 to 2.09 (`pooled/fit.out`). Before this term a pooled fit read 0.17 to 1.50 of its peak; at
+100,000 units, 20 nodes and 101 columns the pooled hazard fit traced 10.0 GB against a 3.2 GB
+prediction (audit finding X168-F6). A pooled fit is inside the calibrated range only on one worker,
+in a fitted family and within the pooled bounds above, besides its family's own range; outside,
+the preview and the refusal name it. A pooled fit of one regimen is outside these bounds, so its
+prediction reads as an extrapolation. `IPSI` reaches pooling only on a design with one decision,
+which it refuses, and hazard fits over several decisions refuse pooling, so neither is calibrated.
+`tests/unit/test_longitudinal_memory_guard_pooled.py` counts the stacks each kind of pooled fit
+builds against the guard's phases, and holds a traced fit that the node-wise prediction misses and
+the pooled term covers.
 
 ### The density route
 

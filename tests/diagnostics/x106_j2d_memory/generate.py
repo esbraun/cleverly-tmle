@@ -207,6 +207,63 @@ def pooled_table() -> str:
     return "\n".join(rows)
 
 
+def pooled_readings() -> dict[str, Any]:
+    """The pooled section's quoted readings, from ``pooled/cells.jsonl`` and the installed guard.
+
+    Each cell's ratio is the margined prediction over its traced peak, with the pooled phases
+    the installed guard counts (``after``) and without them (``before``).
+    """
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    ratios: dict[str, list[float]] = {"fitted": [], "checked": [], "before": []}
+    largest: tuple[float, float] = (0.0, 0.0)
+    for row in pooled_cells():
+        raw = dict(row["counts"])
+        raw["horizons"] = tuple(raw["horizons"])
+        case = row["case"]
+        raw["pooled"] = guard.pooled_phases(
+            SimpleNamespace(
+                hazard_pooling="pooled",
+                survival_model="hazard" if case["est"] == "hz" else "iterated_mean",
+            ),
+            SimpleNamespace(
+                n_times=raw["n_times"],
+                censoring_names=("C",),
+                known_mechanisms=None,
+                eliminated=("death",) if case["eliminate"] else (),
+            ),
+            plans=raw["plans"] - (1 if case["separable"] else 0),
+            levels=raw["levels"],
+        )
+        counts = guard.FitCounts(**raw)
+        peak = float(row["peak"])
+        ratios["checked" if pooled_checked(case) else "fitted"].append(
+            guard.predicted_bytes(counts) / peak
+        )
+        node = guard.predicted_bytes(replace(counts, pooled=()))
+        ratios["before"].append(node / peak)
+        if peak > largest[0]:
+            largest = (peak, float(node))
+    return {
+        **{key: (min(values), max(values)) for key, values in ratios.items()},
+        "largest": largest,
+    }
+
+
+def pooled_phrases() -> tuple[str, ...]:
+    """The sentences of the reference's pooled section that quote :func:`pooled_readings`."""
+    r = pooled_readings()
+    return (
+        f"Every fitted cell reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times its traced peak",
+        f"read {_two(r['checked'][0])} to {_two(r['checked'][1])}",
+        f"Before this term a pooled fit read {_two(r['before'][0])} to {_two(r['before'][1])} of its peak",
+        f"traced {r['largest'][0] / 1e9:.1f} GB against a {r['largest'][1] / 1e9:.1f} GB prediction",
+    )
+
+
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
     """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())

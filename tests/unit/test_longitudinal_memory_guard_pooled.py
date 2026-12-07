@@ -56,8 +56,10 @@ def _counts(**changes: Any) -> FitCounts:
     return replace(base, **changes)
 
 
-def _panel(n: int, n_times: int, extra: int) -> LongitudinalData:
-    frame, _ = make_point_survival(n=n, seed=7, n_times=n_times)
+def _panel(
+    n: int, n_times: int, extra: int, *, causes: int = 1, eliminate: bool = False
+) -> LongitudinalData:
+    frame, _ = make_point_survival(n=n, seed=7, n_times=n_times, causes=causes)
     rng = np.random.default_rng(3)
     for k in range(extra):
         frame[f"X{k}"] = rng.normal(size=n)
@@ -68,10 +70,19 @@ def _panel(n: int, n_times: int, extra: int) -> LongitudinalData:
         treatment="A",
         baseline=["W1", "W2"] + [f"X{k}" for k in range(extra)],
         grid=list(range(1, n_times + 1)),
+        **({"causes": {1: "relapse", 2: "death"}} if causes == 2 else {}),
+        **({"eliminate": ["death"]} if eliminate else {}),
     )
 
 
-def _engine(model: str, *, pooling: str = "pooled", folds: int = 2) -> LTMLE:
+def _engine(
+    model: str,
+    *,
+    pooling: str = "pooled",
+    folds: int = 2,
+    regimens: dict[str, Any] | None = None,
+    causes: int = 1,
+) -> LTMLE:
     kw: dict[str, Any] = {
         "treatment_learner": LogisticRegression(max_iter=1000),
         "censoring_learner": LogisticRegression(max_iter=1000),
@@ -81,11 +92,15 @@ def _engine(model: str, *, pooling: str = "pooled", folds: int = 2) -> LTMLE:
         "horizons": [8],
         "simultaneous": False,
     }
+    if causes > 1:
+        kw["competing_learner"] = LogisticRegression(max_iter=1000)
     if model == "hazard":
         kw.update(outcome_learner=LogisticRegression(max_iter=1000), survival_model="hazard")
     else:
         kw.update(outcome_learner=LinearRegression(), pseudo_learner=LinearRegression())
-    return LTMLE({"a1": 1, "a0": 0}, **kw)
+    if regimens is not None:
+        kw["targeting"] = "one_step"
+    return LTMLE({"a1": 1, "a0": 0} if regimens is None else regimens, **kw)
 
 
 # ------------------------------------------------------------------ calibration literals
@@ -102,6 +117,13 @@ def test_the_installed_pooled_literals_are_the_pooled_records() -> None:
 def test_the_reference_carries_the_pooled_table() -> None:
     reference = Path(__file__).parents[2] / "docs" / "technical-reference" / "longitudinal-tmle.md"
     assert generate.pooled_table() in reference.read_text()
+
+
+def test_the_reference_quotes_the_pooled_readings() -> None:
+    reference = Path(__file__).parents[2] / "docs" / "technical-reference" / "longitudinal-tmle.md"
+    text = " ".join(reference.read_text().split())
+    missing = [phrase for phrase in generate.pooled_phrases() if phrase not in text]
+    assert not missing, missing
 
 
 def test_every_pooled_cell_reads_between_its_peak_and_the_factor() -> None:
@@ -194,32 +216,53 @@ def test_eliminated_causes_add_the_competing_phase() -> None:
     assert phases == ((5, 8), (5, 8), (3, 8))
 
 
-def test_the_counts_of_a_real_pooled_fit() -> None:
-    data = _panel(200, 4, 0)
-    hazard = _memory_guard.fit_counts(
-        _engine("hazard"),
-        data,
-        plans=2,
-        horizons=(4,),
-        folds=2,
-        repeats=1,
-        paths=None,
-        multinode=False,
-        later=False,
-    )
-    assert hazard.pooled == ((5, 4), (3, 4))
-    node = _memory_guard.fit_counts(
-        _engine("hazard", pooling="node"),
-        data,
-        plans=2,
-        horizons=(4,),
-        folds=2,
-        repeats=1,
-        paths=None,
-        multinode=False,
-        later=False,
-    )
-    assert node.pooled == ()
+def _separable() -> dict[str, Any]:
+    from cleverly.longitudinal import Separable
+
+    return {"a0": 0, "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")}
+
+
+@pytest.mark.parametrize(
+    ("model", "causes", "eliminate", "separable"),
+    [
+        ("hazard", 1, False, False),
+        ("iterated_mean", 1, False, False),
+        ("hazard", 2, True, False),
+        ("iterated_mean", 2, True, False),
+        ("hazard", 2, False, True),
+    ],
+)
+def test_the_guard_counts_the_stacks_the_fit_builds(
+    model: str, causes: int, eliminate: bool, separable: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Independent of pooled_phases: count every stacked design the fit actually builds.
+    from cleverly.longitudinal import hazard as hazard_module
+    from cleverly.longitudinal import pooled_hazards
+
+    built: list[int] = []
+    real = pooled_hazards.stacked_design
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        built.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pooled_hazards, "stacked_design", counting)
+    monkeypatch.setattr(hazard_module, "stacked_design", counting)
+    seen: list[FitCounts] = []
+    check = _memory_guard.check_fit
+
+    def spy(estimator: Any, data: Any, **counts: Any) -> _memory_guard.Prediction:
+        prediction = check(estimator, data, **counts)
+        seen.append(prediction.counts)
+        return prediction
+
+    monkeypatch.setattr(_memory_guard, "check_fit", spy)
+    engine = _engine(model, causes=causes, regimens=_separable() if separable else None, folds=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        engine.fit(_panel(400, 8, 0, causes=causes, eliminate=eliminate))
+    assert seen and seen[0].pooled
+    assert sum(stacks for stacks, _ in seen[0].pooled) == len(built)
 
 
 # ------------------------------------------------------------------ the prediction
@@ -336,6 +379,21 @@ def test_parallel_and_uncalibrated_pooled_fits_are_extrapolations() -> None:
     assert parallel is not None and "hazard_pooling='pooled' with n_jobs 2" in parallel
     other = _memory_guard.outside_range(_counts(family="ltmle_continuous"))
     assert other is not None and "hazard_pooling='pooled' on the ltmle_continuous" in other
+
+
+def test_the_preview_carries_the_pooled_prediction() -> None:
+    notes = _engine("hazard")._planned_fits(_panel(300, 8, 0)).notes
+    note = next(note for note in notes if "predicted to need" in note)
+    assert "hazard_pooling='pooled'" in note
+    assert "the pooled stacks" in note
+    node = _engine("hazard", pooling="node")._planned_fits(_panel(300, 8, 0)).notes
+    assert not any("pooled" in note for note in node)
+
+
+def test_the_stacks_are_named_only_when_they_set_the_peak() -> None:
+    small = _memory_guard.predict(_counts(n=20_000, width=5, n_times=4, pooled=((2, 1),)))
+    assert small.pooled < small.draw
+    assert "the pooled stacks" not in _memory_guard.preview_note(small)
 
 
 def test_the_refusal_names_the_pooling_and_the_stacks() -> None:
