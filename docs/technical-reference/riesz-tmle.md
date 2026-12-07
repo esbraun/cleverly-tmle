@@ -291,6 +291,11 @@ A longitudinal Riesz key names the representer, submodel, dictionary, tuning and
 a regimen fit on any other configuration reads experimental. The analytic weighted fit is the
 exact twin of `LTMLE` and takes the shipped row.
 
+On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
+`inner_folds=5`, the settings every registered direct arm ran: a theorem tuning with any of
+them set by hand keys as `user`. A user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
+covers either, so such a fit reads experimental.
+
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped
 engines), `test_riesz_direct.py`, `test_riesz_nested.py`, `test_riesz_mar.py`,

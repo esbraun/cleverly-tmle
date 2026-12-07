@@ -458,6 +458,17 @@ def test_a_direct_longitudinal_fit_reads_its_row() -> None:
         assert estimate.support.label == "experimental"
 
 
+def test_a_hand_set_regimen_tuning_reads_experimental() -> None:
+    """A regimen fit at a fixed penalty keys its tuning as ``user``, outside ``RZ05`` (X155-F4).
+
+    ``riesz-regimen`` ran the cross-validated penalty only; the same panel on the studied
+    defaults reads ``RZ05`` (:func:`test_a_direct_longitudinal_fit_reads_its_row`).
+    """
+    for estimate in _direct(representer=DirectRiesz(penalty=0.5)).estimates.values():
+        assert estimate.support.label == "experimental"
+        assert "tuning='user'" in estimate.support.reason
+
+
 #: The levels of ``NESTED3``'s covariates, from which each node's saturated dictionary is built.
 NESTED_LEVELS = {"W": (0, 1, 2), "L2": (0, 1), "L3": (0, 1)}
 
