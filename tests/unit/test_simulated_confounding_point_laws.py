@@ -809,7 +809,7 @@ def _recording_linprog(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, float
 def test_constraint_generation_returns_the_dense_programmes_verdict(
     kind: str, separates: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every law has more pairs than the first restricted programme holds, so rounds run.
+    """Every law has more pairs than the first restricted programme can hold.
 
     On a separable law the last restricted optimum is the dense optimum.
     """
