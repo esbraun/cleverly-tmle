@@ -91,6 +91,11 @@ HEAVY: dict[str, int] = {
     "test_the_replication_file_satisfies_the_shared_contract[few-cluster-floor-tmle]": 2427,
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-floor-tmle]": 2370,
+    # The longitudinal weight-calibration rows: +1512 MiB on main 21e74e26 and +1538 MiB on
+    # PR #1011, either side of the limit.
+    "tests/unit/test_method_evidence.py::TestArtifacts::"
+    "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
+    "[inverse-weight-calibration-longitudinal]": 1538,
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-floor-tmle]": 2978,
