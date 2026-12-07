@@ -175,7 +175,7 @@ CASES = {
             covariates=list(COLUMNS),
         ),
         "simultaneous=True is not defined",
-        "Set simultaneous=False, report one estimate, or fit one split.",
+        "Leave simultaneous unset (or set it to False) for pointwise intervals, or fit one split.",
         None,
         whole=False,
     ),

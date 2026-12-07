@@ -25,6 +25,7 @@ from .._inference_status import (
     NO_JACKKNIFE_BANDS,
     NO_KNOWN_REGIME_BANDS,
     NO_LOGIT_RANGE_BANDS,
+    NO_REPEATED_BANDS,
     NO_REPLICATE_T_BANDS,
     NO_SIMULTANEOUS_BANDS,
     NO_T_REFERENCE_BANDS,
@@ -1142,12 +1143,20 @@ def _band_settings(result: TMLEResult) -> list[str]:
     estimates = result.estimates
     if result.simultaneous is not None or len(estimates) < 2:
         return []
-    if not bool(getattr(result.estimator, "simultaneous", True)):
+    if getattr(result.estimator, "simultaneous", None) is False:
         # Bands were not asked for, so no reason why the fit has none applies.
         return []
     t_reference = any(estimate.reference_df is not None for estimate in estimates.values())
     if not supplies_inference(result.inference_status):
         return [NO_SIMULTANEOUS_BANDS]
+    estimator = result.estimator
+    if (
+        len(result.repeats) > 1
+        and getattr(estimator, "simultaneous", None) is None
+        and getattr(estimator, "learned_rule", None) is None
+        and getattr(estimator, "effect_modification", None) is None
+    ):
+        return [NO_REPEATED_BANDS]
     if t_reference and any(
         getattr(estimate, "replicate", None) is not None for estimate in estimates.values()
     ):

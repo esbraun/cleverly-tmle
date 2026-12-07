@@ -743,6 +743,27 @@ def log_odds_ratio_influence(
     return log_psi, ic
 
 
+def _scalar_value(function: Callable[[FloatArray], float], psi: FloatArray) -> float:
+    """``function`` at ``psi`` as one float, refusing a value that is not one finite number.
+
+    A value of finite estimates that is an array, or that is not finite, would otherwise
+    leave as a raw NumPy ``TypeError`` or as an estimate of ``nan`` with no word.
+    """
+    raw = np.asarray(function(psi), dtype=float)
+    if raw.ndim != 0 and raw.shape != (1,):
+        raise ValueError(
+            f"the contrast function must return one number; it returned an array of shape "
+            f"{raw.shape} at the estimates {psi.tolist()}"
+        )
+    value = float(raw.reshape(-1)[0])
+    if not np.isfinite(value) and np.all(np.isfinite(psi)):
+        raise ValueError(
+            f"the contrast function returned {value} at the finite estimates "
+            f"{psi.tolist()}; it must be finite there for the delta method"
+        )
+    return value
+
+
 def delta_method(
     function: Callable[[FloatArray], float],
     estimates: Sequence[float],
@@ -800,7 +821,7 @@ def delta_method(
     if curves.shape[1] != psi.shape[0]:
         raise ValueError(f"got {psi.shape[0]} estimate(s) but {curves.shape[1]} influence curve(s)")
 
-    value = float(function(psi))
+    value = _scalar_value(function, psi)
     if gradient is not None:
         grad = np.asarray(gradient(psi), dtype=float).reshape(-1)
     else:

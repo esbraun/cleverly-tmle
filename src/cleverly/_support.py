@@ -430,7 +430,9 @@ class SupportKey:
         ``iterate``; under ``stopping="relative"`` those two read ``"none"`` and ``"last"``,
         because the walk then stops only at a solved score equation. A point key on the policy
         axis holds the policy density ``ratio``, ``tuned_cap`` when a policy has a cap tuned
-        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A
+        on the data, and ``fitted_policy`` when a policy is fitted on each fold. A two-phase
+        point key holds the ``sampling`` route, and ``user_weights`` when its user weights vary
+        over the phase-two rows. A case-control key holds how the ``prevalence`` is given. A
         longitudinal key holds the inverse-probability ``normalization``, the policy density
         ``ratio``, the ``survival_model``, the hazard ``targeting`` algorithm, the
         ``isotonic`` projection, whether the fit declares ``node_bounds``, the
@@ -1834,6 +1836,12 @@ def point_key(
         # a row of one route never covers the other. No key reads the sampling or phase-one
         # learner (X129: no row certifies a nuisance learner).
         options["sampling"] = two_phase.route
+        # User weights on top of the design's own: no two-phase cell passed weights=, so a
+        # fit with non-constant ones matches no row (X151-F12). Constant weights rescale to
+        # the unweighted fit.
+        user = np.asarray(two_phase.user_weights, dtype=float)[np.asarray(two_phase.phase_two)]
+        if user.size and float(np.ptp(user)) > 1e-12 * float(np.max(np.abs(user))):
+            options["user_weights"] = "non_constant"
     case_control = getattr(data, "case_control", None)
     if case_control is not None:
         # A prevalence declared with a standard error adds its term to the curve, which no

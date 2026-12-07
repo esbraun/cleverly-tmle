@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     InferenceStatus,
     is_labelled,
@@ -494,7 +494,7 @@ class CVTargeting:
 
 
 @dataclass(frozen=True)
-class TMLEResult:
+class TMLEResult(Mapping[str, ParameterEstimate]):
     """Store a fitted point-treatment TMLE result.
 
     Behaves like a mapping from estimand name to
@@ -800,6 +800,9 @@ class TMLEResult:
 
     def __iter__(self) -> Iterator[str]:
         return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
 
     @property
     def estimate(self) -> ParameterEstimate:
@@ -1954,14 +1957,9 @@ class TMLEResult:
 
         The repr is a rounded one-line summary that two different fits can share.
         """
-        return {
-            "method": self.fitted_method,
-            "config": repr(self.config),
-            "n": self.data.n,
-            "estimates": {
-                name: estimate._cache_token() for name, estimate in self.estimates.items()
-            },
-        }
+        return result_cache_token(
+            self, fitted_method=self.fitted_method, config=repr(self.config), n=self.data.n
+        )
 
 
 @dataclass(frozen=True)

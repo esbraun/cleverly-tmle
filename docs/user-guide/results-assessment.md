@@ -35,7 +35,9 @@ group. [Plotting](../api/plotting.md) lists which results each plot draws.
 ## Result structure
 
 A result (`CausalResult`) is a read-only mapping from each row name of the summary, such as `ate` or
-`ey[1]`, to that row's estimate (`ParameterEstimate`).
+`ey[1]`, to that row's estimate (`ParameterEstimate`). A dose-response curve, a conditional effect
+curve and an exact-event-time survival fit return results with a different shape; [results and
+assessment](../api/results-assessment.md) lists what each one has.
 
 ```python
 names = list(result.estimates)
@@ -137,6 +139,25 @@ A curve from `fit.effect_curve()` on a [conditional effect](conditional-effects.
 the same way as a result. The loaded curve keeps its coefficients, their joint covariance, the
 declared modifiers and basis, and any band, so `curve.predict(rows, interval=True)` evaluates it at
 new rows after loading.
+
+### Tell two fits apart
+
+When two runs of the same analysis disagree, `result.provenance` says what differed. Its
+`data_fingerprint` is a short digest of the outcome, treatment and covariates.
+`design_fingerprint` digests every array the fit read. It also moves when the weights, the cluster
+labels, the strata or another declared design column change. `fold_fingerprint` digests
+the realized fold split, and `package_versions` names the version of `numpy`, `scipy`, `sklearn`
+(scikit-learn), `narwhals` and of each library the fit's models come from, such as `catboost`.
+
+```python
+record = result.provenance
+print(record.data_fingerprint, record.design_fingerprint, record.fold_fingerprint)
+print(record.package_versions)
+```
+
+Equal data and design digests mean both fits read the same arrays. The default unstratified split
+depends only on the row count, the cluster labels and the seed. A stratified split also moves with
+the row order and the scikit-learn version.
 
 ### Limit the memory of saved answers
 

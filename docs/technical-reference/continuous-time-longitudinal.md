@@ -267,6 +267,7 @@ read, so the readings name the nuisances and claim no product form.
 | --- | --- |
 | a known stochastic policy, a modified treatment policy, an odds tilt, a continuous treatment, or an intervention on the visit intensity | `CapabilityError`, implementation gap: the continuous-time submodel of these policies is not written. The discrete-time hazard LTMLE fits known stochastic policies |
 | a treatment with more than two levels | `CapabilityError`, implementation gap: the treatment model at each visit is a binary logistic library |
+| a text or category covariate | `DataError` naming the column: the container reads numbers and does not encode levels as the discrete-time containers do |
 | `rmtl()` or `rmst()` | `CapabilityError`, API redirection: the fit targets the risks at its target times only |
 | a bare callable as a regime, or a `Rule` whose `rule_kind` is not `"known"` | `CapabilityError`, invalid declaration (an implementation gap for `"estimated"`), with the package's text: a callable can close over an estimate, so the declaration is the check |
 | a rule that returns a level outside the treatment's levels, or a missing value | `DataError` naming the rule, the value and the count |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..estimators._point_summary import _warning_notes
 from ..survival.engine import OFF_GRID_TIMES
 from ..survival.result import BOOTSTRAP_FAILURE_SHARE
 from . import Summary, SummarySection, check_detail, note, vocabulary
@@ -164,6 +165,14 @@ def continuous_survival_summary(result: Any, *, detail: str = "short") -> Summar
             )
         )
     notes.extend(_bootstrap_notes(result))
+    # The not-converged note above restates the fit's walk warning; every other recorded
+    # warning prints as its note.
+    kept = [
+        item
+        for item in result.fit_warnings
+        if record.converged or not item.message.startswith("The targeting walk stopped")
+    ]
+    notes.extend(_warning_notes(kept))
     sections = []
     if detail == "full":
         lines = vocabulary.CONTINUOUS_TARGETING_LINES
