@@ -149,6 +149,7 @@ __all__ = [
     "MSMWeightsKind",
     "ProjectionFit",
     "WorkingModelMeans",
+    "check_density_breaks",
     "check_projection_rank",
     "link_for",
     "msm_rule",
@@ -1032,12 +1033,15 @@ class MSMRule:
         ``(K_fine,)`` the doubled rule's doses.
     fine_mass : ndarray
         ``(K_fine,)`` their quadrature masses.
+    breaks : tuple of float
+        The partition's points: both ends and every break strictly inside, sorted.
     """
 
     nodes: FloatArray
     mass: FloatArray
     fine_nodes: FloatArray
     fine_mass: FloatArray
+    breaks: tuple[float, ...] = ()
 
     @classmethod
     def build(
@@ -1069,7 +1073,10 @@ class MSMRule:
 
         nodes, mass = composite_rule(lower, upper, breaks, nodes_per_piece)
         fine_nodes, fine_mass = composite_rule(lower, upper, breaks, 2 * nodes_per_piece)
-        return cls(nodes, mass, fine_nodes, fine_mass)
+        inside = np.asarray(list(breaks), dtype=float)
+        inside = inside[(inside > lower) & (inside < upper)]
+        points = np.unique(np.concatenate([[float(lower), float(upper)], inside]))
+        return cls(nodes, mass, fine_nodes, fine_mass, tuple(float(x) for x in points))
 
 
 def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSMRule:
@@ -1152,6 +1159,9 @@ class MSMSet:
     n_coarse: int | None = None
     #: ``(n, K_fine)`` ``h(a, V)`` times the doubled rule's mass at its nodes, or ``None``.
     fine_weights: FloatArray | None = None
+    #: On a continuous dose, the quadrature's partition points (:attr:`MSMRule.breaks`), so
+    #: the fit can check that every edge of the density it fitted is one of them.
+    quadrature_breaks: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         link_for(str(self.link))
@@ -1303,7 +1313,10 @@ class MSMSet:
                 observed_weights=observed_weights,
                 dose_values=tuple(float(dose) for dose in nodes),
                 n_coarse=coarse,
-                fine_weights=clever[:, coarse:] * rule.fine_mass[None, :],
+                fine_weights=(
+                    clever[:, coarse:] * rule.fine_mass[None, :] if rule.fine_nodes.size else None
+                ),
+                quadrature_breaks=rule.breaks,
             )
         designs: list[FloatArray] = []
         weights: list[FloatArray] = []
@@ -1463,6 +1476,40 @@ class MSMSet:
             observed_weights=(
                 None if self.observed_weights is None else np.asarray(self.observed_weights)[idx]
             ),
+        )
+
+
+def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
+    """Check that every density edge inside the dose range is a break of the rule.
+
+    The rule is built before any learner from the bin edges the density will read
+    (:func:`msm_rule`), so that :math:`1/g` is smooth on each piece.  A density whose
+    edges differ would put a kink inside a piece, and the rule would no longer converge at
+    its order; this is an internal invariant, not a user error.
+
+    Parameters
+    ----------
+    msm : MSMSet
+        A continuous working model evaluated with its rule.
+    edges : ndarray
+        The fitted density's bin edges.
+
+    Raises
+    ------
+    RuntimeError
+        If an edge inside the range is not a break.
+    """
+    if not msm.continuous or msm.quadrature_breaks is None:
+        return
+    breaks = np.asarray(msm.quadrature_breaks, dtype=float)
+    lower, upper = breaks[0], breaks[-1]
+    inside = np.asarray(edges, dtype=float)
+    inside = inside[(inside > lower) & (inside < upper)]
+    missing = inside[~np.isin(inside, breaks)]
+    if missing.size:
+        raise RuntimeError(
+            f"the continuous MSM's quadrature does not break at the density edge(s) "
+            f"{missing.tolist()}; the rule and the density were built from different bins"
         )
 
 

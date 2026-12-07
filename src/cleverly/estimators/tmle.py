@@ -363,6 +363,7 @@ from ..msm import (
     MSM,
     QUADRATURE_SHIFT_LIMIT,
     MSMSet,
+    check_density_breaks,
     quadrature_shift,
     refuse_continuous_msm_mechanisms,
     refuse_continuous_msm_memory,
@@ -6911,6 +6912,9 @@ class TMLE:
             regimes = regimes_by_level[primary]
         else:
             regimes = self._regimes(data, estimates, seed=seed)
+        if msm is not None and msm.continuous and estimates.density is not None:
+            # The rule was built before any learner from the bins the density reads.
+            check_density_breaks(msm, np.asarray(getattr(estimates.density, "edges", ())))
         return replace(
             estimates,
             regimes=regimes,
