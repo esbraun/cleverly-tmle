@@ -726,3 +726,28 @@ def test_a_gather_holds_the_columns(panel: dict[str, Any], order: str) -> None:
             gathered = columns.fortran(rows, positions)
             assert gathered.flags.f_contiguous
             assert _same(np.ascontiguousarray(gathered), stacked[rows][:, positions])
+
+
+def test_an_f_ordered_partial_layout_is_seen(panel: dict[str, Any]) -> None:
+    """A partial-pattern layout left F-ordered moves the centring's last bits, and is caught."""
+    exposures = _witness_exposures(panel, "T")
+    base = panel["base"]
+    rows = _rows(frozen_bt, exposures, base)
+    new, _, _ = tb._sources(exposures, rows, base, None, {})
+    old, _, _ = frozen_tb._sources(exposures, rows, base, None, {})
+    pairs = [
+        (l_new, l_old, bt.exposure_matrix(source.origin))
+        for source, source_old in zip(new, old, strict=True)
+        for s_new, s_old in zip(source.strata, source_old.strata, strict=True)
+        for l_new, l_old in zip(s_new.layers, s_old.layers, strict=True)
+        if l_new.columns >= 2 and l_new.columns < len(l_new.covariates)
+    ]
+    assert pairs
+    moved = 0
+    for l_new, l_old, matrix in pairs:
+        assert _layouts_bits(l_new.layout(matrix)) == _layouts_bits(l_old.lay)
+        f_ordered = np.take(matrix, l_new.chosen, axis=0)[:, l_new.positions]
+        assert f_ordered.flags.f_contiguous
+        lay = bb.layout(l_new.score, l_new.clipped, l_new.base, f_ordered, l_new.contrasts)
+        moved += _layouts_bits(lay) != _layouts_bits(l_old.lay)
+    assert moved > 0
