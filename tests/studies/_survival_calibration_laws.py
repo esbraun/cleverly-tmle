@@ -70,7 +70,7 @@ STATED_SWITCH: Final[Mapping[str, float]] = {"NPH": 0.7, "NPHc": 0.7, "CW": 1.1,
 #: The declared switch sizes: the first size of the noncentrality search
 #: (:mod:`tests.studies.survival_calibration_continuous_switch`) whose median ``lambda`` reaches
 #: 20 at ``n = 2000``, read off ``survival_calibration_continuous_switch.json``.
-SWITCH: Final[Mapping[str, float]] = {"NPH": 0.7, "NPHc": 1.1, "CW": 1.1, "CWc": 1.2}
+SWITCH: Final[Mapping[str, float]] = {"NPH": 0.8, "NPHc": 1.2, "CW": 1.1, "CWc": 1.2}
 
 COVARIATES: Final[tuple[str, ...]] = ("L1", "L2", "L3")
 TREATMENT: Final[str] = "A"

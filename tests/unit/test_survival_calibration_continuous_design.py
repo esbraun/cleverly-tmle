@@ -268,12 +268,22 @@ def test_the_switch_search_is_the_declared_method() -> None:
 
 @pytest.mark.parametrize("law", sorted(switch.BROKEN_RUN))
 def test_each_switch_size_is_the_first_to_reach_the_target(law: str) -> None:
-    """From the stated size up in steps of 0.1, every limit fit converged, and the declared size
+    """From the stated size up in steps of 0.1, every limit fit converged, and the search's size
     is the first whose median ``lambda`` of the broken run reaches 20 (power at least 0.90 at
-    its degrees of freedom)."""
+    its degrees of freedom). The declared size is the search's, or above it by the pilot's switch
+    rule: each smaller size read below the floor on 400 windowed fits in an earlier round."""
     search = _artifact()["laws"][law]
     assert not search["capped"]
-    assert search["chosen"] == pytest.approx(laws.SWITCH[law])
+    declared = laws.SWITCH[law]
+    assert declared >= search["chosen"] - 1e-9
+    if declared > search["chosen"] + 1e-9:
+        summary = json.loads(pilot.SWITCH_SUMMARY.read_text(encoding="utf-8"))
+        earlier = [r["groups"][f"win-{law}"] for r in summary["earlier_rounds"]]
+        sizes = sorted(g["switch"] for g in earlier)
+        steps_up = round((declared - search["chosen"]) / switch.STEP)
+        assert sizes == pytest.approx([search["chosen"] + switch.STEP * k for k in range(steps_up)])
+        m = str(study.MERGE_EVENTS)
+        assert all(g["m"][m][switch.BROKEN_RUN[law]]["rate"] < pilot.SWITCH_FLOOR for g in earlier)
     steps = search["steps"]
     assert steps[0]["size"] == pytest.approx(laws.STATED_SWITCH[law])
     for previous, step in itertools.pairwise(steps):
@@ -335,7 +345,7 @@ def test_every_sample_seed_of_the_run_and_the_pilot_is_distinct() -> None:
     for law in switch.BROKEN_RUN:
         for pair in range(switch.PAIRS):
             seeds += list(switch.pair_seeds(law, pair))
-    assert len(seeds) == 24_500 + 82_000 + 20 * len(study.CELLS) + 8 * switch.PAIRS + 1_000
+    assert len(seeds) == 24_500 + 83_600 + 20 * len(study.CELLS) + 8 * switch.PAIRS + 1_000
     assert len(set(seeds)) == len(seeds)
 
 
@@ -373,7 +383,12 @@ def test_the_pilot_chunks_are_disjoint_and_cover_each_part() -> None:
     shards = [pilot.shard_chunks(pilot.PARTS["all"], (i, 3)) for i in range(1, 4)]
     assert sorted(c for s in shards for c in s) == sorted(every)
     keys = sum(stop - first for _, first, stop in every)
-    assert keys == sum(count for _, _, count in pilot.GROUPS.values()) == 82_000
+    switch_keys = sum(
+        stop - first for _, first, stop in pilot.shard_chunks(pilot.PARTS["switch"], None)
+    )
+    assert keys == 82_000 and switch_keys == 1_600
+    assert keys + switch_keys == sum(count for _, _, count in pilot.GROUPS.values())
+    assert not set(pilot.PARTS["all"]) & set(pilot.PARTS["switch"])
 
 
 def test_one_oracle_key_records_every_field() -> None:
