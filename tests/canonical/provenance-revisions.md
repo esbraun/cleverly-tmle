@@ -1516,3 +1516,13 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The dose-curve quadrature helper (X158-F2, 2026-12-07)
+
+`DoseResponse.quadrature` in `src/cleverly/dose_response.py` now builds its composite
+Gauss-Legendre rule through `composite_rule`, shared with the continuous-dose working model,
+and `DoseResponseTMLE._quadrature` reads its density breaks through `density_breaks`. The nodes
+and weights are bit-identical to the inline code they replace
+(`tests/unit/test_continuous_msm_integral.py::test_the_dose_curve_rule_is_unchanged_by_the_shared_helper`,
+with and without density breaks, at `refine` 1 and 2), so no dose-response study moves and the
+manifests keep the module bytes that ran.
