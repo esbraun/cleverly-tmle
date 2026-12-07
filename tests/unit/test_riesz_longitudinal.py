@@ -661,6 +661,82 @@ def test_a_direct_fit_refuses_a_mechanism_learner_and_an_in_sample_fit() -> None
         DirectRiesz(target="cumulative")  # type: ignore[arg-type]
 
 
+class _RefusingRegression(LinearRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise AssertionError("a learner ran before the dictionary refusal")
+
+
+def test_an_oversized_regimen_dictionary_is_refused_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Ten continuous baseline columns give each node's default dictionary over 4**10 columns.
+    # Naming them exhausted memory before the size guard ran, and planned_fits did not refuse
+    # (X155-F1): both refuse R-D4 now, before any learner and without naming a term.
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame, _ = make_longitudinal(n=300, seed=3)
+    rng = np.random.default_rng(97)
+    extra = [f"Z{c}" for c in range(8)]
+    frame = frame.assign(**{name: rng.normal(size=len(frame)) for name in extra})
+    effect = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2", *extra],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+    ).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", n_folds=2, **learners)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", n_folds=2, **learners)
+    assert planned.value.refusal == fitted.value.refusal
+    assert fitted.value.refusal.roadmap == "R2"
+    assert "4,096" in str(fitted.value)
+
+
+def test_a_later_regimen_too_wide_alone_is_refused_before_any_learner() -> None:
+    # S has two values among A1 = 1 units and three among A1 = 0 units, so at node 2 the
+    # "always" regimen's dictionary has 2,049 columns and the "never" one 4,097: only the
+    # second regimen is too wide, and both plan and fit refuse it before the first one's learners.
+    frame, _ = make_longitudinal(n=600, seed=3)
+    rng = np.random.default_rng(1)
+    extra = [f"Z{c}" for c in range(4)]
+    frame = frame.assign(**{name: rng.normal(size=len(frame)) for name in extra})
+    a1 = frame["A1"].to_numpy()
+    frame["S"] = np.where(
+        a1 == 1, rng.integers(0, 2, len(frame)), rng.integers(0, 3, len(frame))
+    ).astype(float)
+    effect = CausalStudy(
+        frame,
+        design=LongitudinalTreatment(
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=[*extra, "S"],
+            time_varying=[[], ["L2"]],
+            censoring=["C1", "C2"],
+        ),
+    ).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", n_folds=2, **learners)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", n_folds=2, **learners)
+    assert planned.value.refusal == fitted.value.refusal
+    assert "'never'" in str(fitted.value) and "4097 columns" in str(fitted.value)
+
+
 # ------------------------------------------------------------------ T-REPEATS
 
 

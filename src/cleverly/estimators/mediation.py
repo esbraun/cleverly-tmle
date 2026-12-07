@@ -73,6 +73,7 @@ from ..inference.results import (
     smooth_contrast,
 )
 from ..interventions import Incremental
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners.crossfit import Folds
 from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
@@ -943,6 +944,7 @@ class MediationTMLE:
 
         treatment = resolve(self.treatment_learner, "classification")
         intermediate = resolve(self.intermediate_learner, "classification")
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         task = "classification" if data.family == "binomial" else "regression"
         return Learners(
             treatment=treatment,

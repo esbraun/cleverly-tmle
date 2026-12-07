@@ -368,6 +368,9 @@ QUESTION_PHRASES: Final[Mapping[str, str]] = MappingProxyType(
 
 #: The Question fact when a table reports several rows; the key table says what each is.
 SEVERAL_ROWS_QUESTION: Final = "effect of {A} on {Y}; each row is defined below"
+SEVERAL_ROWS_PAIR_QUESTION: Final = (
+    "effect of {A} on {Y} ({t} compared with {r}); each row is defined below"
+)
 #: The Question fact of a controlled direct effect.
 DIRECT_EFFECT_QUESTION: Final = "effect of {A} on {Y} with {Z} held at {z} for every unit"
 #: The meaning of a projection coefficient of a controlled direct effect (P1 PR 2), which the
@@ -743,6 +746,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "folds_reduced": (
             "The fit asked for {declared} folds and used {used}, because the rarest group "
             "or the cluster count allowed no more."
+        ),
+        "folds_reduced_strata": (
+            "The fit asked for {declared} folds and used {used}: replicates= declares "
+            "strata, so the folds deal whole PSUs within each stratum, and the smallest "
+            "stratum holds {used} PSUs with positive weight. The cross-fitted estimate is "
+            "this split's, so it can differ from the same fit without replicates=."
         ),
         "fit_warning": "During the fit cleverly warned: {messages}",
         "fit_warning_more": (

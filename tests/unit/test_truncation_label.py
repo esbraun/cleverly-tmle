@@ -328,6 +328,7 @@ class TestOtherLabels:
             "scale": "difference",
             "mode": "schedule",
             "target": "curve",
+            "outcome": "continuous",
             "declared_learner": False,
             "weighted": False,
             "clustered": False,

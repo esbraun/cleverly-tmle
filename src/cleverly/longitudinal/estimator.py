@@ -220,6 +220,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
     band_member,
+    check_band_draws,
     check_band_reference,
     constant_arm_members,
     median_bands,
@@ -6179,6 +6180,7 @@ class _SequentialEstimator:
                 "significance level of the reported intervals; alpha= is the "
                 "probability shrink applied before the logit, and defaults to 0.9995"
             )
+        check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         self._validate_targeting()
         if self.n_folds < 1:
             raise ValueError(f"n_folds must be at least 1; got {self.n_folds}")
@@ -7382,6 +7384,7 @@ class _SequentialEstimator:
                 ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
+                plans=plans,
             )
             if self._record_support
             else None
@@ -13844,7 +13847,7 @@ def _ratio_trim_curve(
         )
     try:
         reported = select_estimates(result.estimates, estimands)
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         raise CapabilityError.from_refusal(
             _caught_refusal(
                 "a longitudinal truncation curve cannot report the requested estimands: ",
@@ -14050,7 +14053,7 @@ def longitudinal_truncation_curve(
             )
     try:
         reported = select_estimates(result.estimates, estimands)
-    except (KeyError, ValueError) as error:
+    except (KeyError, TypeError, ValueError) as error:
         # Same reasoning as the empty grid: an estimand this fit does not report is a
         # caller-input refusal, not a defect in the battery that asked for it.  The
         # selector's own sentence is reused, and ``args[0]`` rather than ``str`` because a

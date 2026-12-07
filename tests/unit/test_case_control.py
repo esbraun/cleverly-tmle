@@ -539,6 +539,30 @@ class TestRefusals:
         if refusal.reason == RefusalReason.IMPLEMENTATION_GAP:
             assert refusal.roadmap == "X7"
 
+    @pytest.mark.parametrize("preview", [False, True])
+    def test_a_cluster_gets_the_case_control_text(self, preview: bool) -> None:
+        """X151-F10: not the two-phase text, which names C and V; the alternative drops ``id``."""
+        frame = _sample().assign(cl=lambda f: np.arange(len(f)) // 4)
+        estimator = _refusing()
+        run = estimator._planned_fits if preview else estimator.fit
+        with pytest.raises(CapabilityError) as caught:
+            run(frame, **ROLES, id="cl", case_control=CaseControl(prevalence=Q0))
+        refusal = caught.value.refusal
+        assert refusal == two_phase.CASE_CONTROL_CLUSTER_REFUSAL
+        assert refusal != two_phase.CLUSTER_REFUSAL
+        assert "Case-control sampling inside clusters" in refusal.condition
+        assert "Drop cluster=" in refusal.alternative
+
+    def test_a_cluster_on_the_design_gets_the_case_control_text(self) -> None:
+        from cleverly import PointTreatment
+
+        with pytest.raises(CapabilityError) as caught:
+            PointTreatment(**ROLES_PREVIEW, cluster="cl", case_control=CaseControl(prevalence=Q0))
+        assert caught.value.refusal == two_phase.CASE_CONTROL_CLUSTER_REFUSAL
+        with pytest.raises(CapabilityError) as caught:
+            PointTreatment(**ROLES_PREVIEW, cluster="cl", phase_two="C", phase_one=("W1",))
+        assert caught.value.refusal == two_phase.CLUSTER_REFUSAL
+
     def test_weights(self) -> None:
         frame = _sample().assign(w=1.0)
         with pytest.raises(CapabilityError) as caught:

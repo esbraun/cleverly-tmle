@@ -1033,6 +1033,11 @@ equal to the outcome's known support. With `q_bounds=None` the scale would come 
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
 in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
 
+The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
+or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
+than an average, so passing one as `outcome_learner=` is refused before any learner
+([wrong by construction](../technical-reference/scope-and-refusals.md#wrong-by-construction)).
+
 Because the split reads no treatment, it cannot keep a rare arm in every training complement. The
 fit checks the realized draw instead, before the first learner. Each arm must appear in at least
 two independent units, which are rows for iid data and clusters when the design declares them (`cluster=`). Each training

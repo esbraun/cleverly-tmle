@@ -114,7 +114,7 @@ bias left, toward zero.
 | `isotonic` | `isotonic` | `False` | over time | keep the risk curve and its band from going down over time |
 | `ratio_trim` | `ratio_trim` | `None` | over time | trim per-time density ratios at this quantile. A trim that moves a ratio removes the interval |
 | `node_bounds` | `node_bounds` | `None` | over time | a declared outcome range at chosen times |
-| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
+| `sampling_bounds` | `sampling_bounds` | `None` | point | the smallest fitted, declared or adjusted chance of entering the measured subsample of a two-phase cohort. `None` uses 5/(√n log n) at the cohort size |
 | `norm` | `norm` | `None` | exact times | how the correction weighs the estimates at the different times when it chooses its direction: by their covariance (`None`), their variances alone, or equally |
 
 [Targeting and bounds](methods-learners.md) describes the main choices, and
@@ -129,7 +129,7 @@ states their contracts.
 | `n_bootstrap` | `n_bootstrap` | `0` | point, over time, exact times | full-refit bootstrap replicates. `0` runs none; a positive count adds a bootstrap standard error and interval beside the usual interval |
 | `bootstrap_resampling` | `bootstrap_resampling` | `'auto'` | point, over time | resample rows (`"iid"`) or clusters (`"cluster"`). `"auto"` resamples clusters when the design declares them |
 | `simultaneous` | `simultaneous` | `None` | point, over time, exact times, dose curve | whether a fit with several estimates adds a band that covers all of them at once. `None` is the method's own choice |
-| `n_multiplier` | `n_multiplier` | `10000` | point, over time, exact times, dose curve | the random draws behind the band |
+| `n_multiplier` | `n_multiplier` | `10000` | point, over time, exact times, dose curve | the random draws behind the band; fewer than `1 / alpha` are refused |
 | `multiplier_kind` | `multiplier_kind` | `'mammen'` | point, over time, exact times, dose curve | the distribution of those draws |
 | `band_scale` | `band_scale` | `'logit'` | point, over time, exact times | build the band of a probability on the logit scale, so it stays inside 0 to 1, or on the estimate's own scale (`"identity"`) |
 | `band_reference` | `band_reference` | `'normal'` | point, over time, dose curve | the reference distribution of the band: normal, or a Student t for each estimate (`"t"`) |

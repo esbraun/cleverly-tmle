@@ -50,6 +50,7 @@ __all__ = [
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
+    "STUDIED_POLICY_MAPS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -69,6 +70,12 @@ BOUNDED: Final[tuple[str, ...]] = ("gaussian", "bounded")
 _WALD: Final[frozenset[Kind]] = frozenset({"point", "wald"})
 _WALD_T: Final[frozenset[Kind]] = frozenset({"point", "wald_t"})
 _POINT: Final[frozenset[Kind]] = frozenset({"point"})
+#: Why no row licenses a continuous-dose MSM interval (X158-F1): its registered cells measure
+#: bias only, and the measured slope intervals under-cover.
+DOSE_MSM_INTERVAL_LIMIT: Final[str] = (
+    "No study licenses the continuous-dose MSM interval: the registered dose cells measure bias "
+    "only, and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
+)
 
 
 def default_options(engine: str) -> dict[str, Any]:
@@ -529,7 +536,23 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=["The logit slope at the smallest stratum is red."],
         ),
         "treatment",
-        {"logit_binary": ("binary",), "dose_logit": ("continuous",)},
+        {"logit_binary": ("binary",)},
+    )
+    # X158-F1: the continuous-dose cells of this study are robustness cells that measure bias
+    # only, and their slope intervals covered 0.83 to 0.86 (SE ratio 0.69 to 0.75), so these
+    # rows license the point estimate and no interval. Roadmap: X158-F2 (cleverly-beta-plans fix
+    # table), whose calibration family is the only route back to a licensed interval.
+    rows.append(
+        point_row(
+            "T16.dose_logit",
+            ["canonical-stratified-incremental-msm"],
+            families=("P10",),
+            treatment=("continuous",),
+            qualifiers=["strata"],
+            kinds=_POINT,
+            cells=["double_robustness/continuous_logit"],
+            limits=[DOSE_MSM_INTERVAL_LIMIT],
+        )
     )
     rows.append(
         point_row(
@@ -539,7 +562,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             outcome=CONTINUOUS,
             treatment=("continuous",),
             qualifiers=["strata"],
-            cells=["stratified_l2_identity"],
+            kinds=_POINT,
+            cells=["double_robustness/continuous_identity"],
+            limits=[DOSE_MSM_INTERVAL_LIMIT],
         )
     )
     rows.append(
@@ -2732,11 +2757,6 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
         # Roadmap: X8.
         "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
     ),
-    ("T16.dose_logit", "wald"): (
-        "Row T16.dose_logit is red for the logit slope at the smallest stratum: coverage "
-        # Roadmap: X8.
-        "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
-    ),
     # X40: the owner chose this label for the four red price_down cells of the five-node price
     # study (2026-10-16). To flip it to a stated limit, move each sentence to MEASURED_LIMITS
     # under the same row id, and change the four dispositions of ``mtp-pricing`` in
@@ -3143,12 +3163,77 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 }
 
 
+#: The kinds of policy map each row's studies fitted, where the row covers fewer than every kind
+#: (:func:`cleverly._support.policy_map_kind`). A row not here is unrestricted. Each listed row's
+#: studies fitted additive shifts only: shift-policies (T21, capped and uncapped),
+#: point-shift-learned-density, point-mtp-tuning (a ``Shift`` with a tuned cap, and on ``.fitted``
+#: a ``FittedPolicy`` returning shifts), two-phase-tmle (an uncapped ``Shift(DELTA)``),
+#: mtp-tuning and mtp-tuning-extensions (G41: shifts with tuned caps, and a ``FittedPolicy``
+#: returning shifts on ``.ltmle_cross_fitted_fitted``), hazard-mtp (G61's continuous rows, beside
+#: an identity ``ModifiedPolicy``) and parametric-gformula (G29.g4: ``Shift(0.0)`` and
+#: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
+#: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
+#: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
+#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
+#: record against the rows.
+STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {
+        **dict.fromkeys(
+            (
+                "T21",
+                "T-point-shift-learned-density",
+                "T-point-mtp-tuning",
+                "T-point-mtp-tuning.strata",
+                "T-point-mtp-tuning.missing",
+                "T-point-mtp-tuning.intermediate",
+                "T-point-mtp-tuning.atoms",
+                "T-two-phase-tmle.shift.declared",
+                "T-two-phase-tmle.shift.fitted",
+                "G41.ltmle",
+                "G41.sdr",
+                "G41.ltmle_cross_fitted",
+                "G41.ltmle_cross_fitted_classifier",
+                "G41.ltmle_atoms",
+                "G41.ltmle_cross_fitted_atoms",
+                "G41.ltmle_cross_fitted_stopping",
+                "G41.ltmle_repeated_classifier",
+                "G61.density",
+                "G61.classifier",
+                "G61.cross_fitted",
+                "G29.g4",
+            ),
+            frozenset({"shift"}),
+        ),
+        **dict.fromkeys(
+            ("T-point-mtp-tuning.fitted", "G41.ltmle_cross_fitted_fitted"),
+            frozenset({"shift", "fitted"}),
+        ),
+    }
+)
+
+#: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
+_POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
+    frozenset({"shift"}): (
+        "Its studies fitted additive shifts only, so a Shift with any cap or the natural course "
+        "keeps the label, and a fit with a Scale, Piecewise or declared ModifiedPolicy reads "
+        "experimental."
+    ),
+    frozenset({"shift", "fitted"}): (
+        "Its studies fitted additive shifts only, and a FittedPolicy whose fitting step returned "
+        "shifts, so a Shift with any cap, the natural course or such a fitted policy keeps the "
+        "label, and a fit with a Scale, Piecewise or declared ModifiedPolicy, or a FittedPolicy "
+        "that returns one, reads experimental."
+    ),
+}
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
     The tables are :data:`SHORTFALLS`, :data:`MEASURED_LIMITS`, :data:`T_BAND_CELLS`,
     :data:`BAND_OPTION_DRAWS`, :data:`POLICY_CELLS`, :data:`POLICY_NOTES`,
-    :data:`TAIL_NOTES` and :data:`ADAPTIVE_LEARNER_NOTES`. A ``t`` band cell measured the band at
+    :data:`TAIL_NOTES`, :data:`ADAPTIVE_LEARNER_NOTES` and the policy-map limit of each row of
+    :data:`STUDIED_POLICY_MAPS`. A ``t`` band cell measured the band at
     :data:`DEFAULT_BAND_DRAWS` draws.
     """
     out = []
@@ -3164,6 +3249,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
+                    *(
+                        (_POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]],)
+                        if row.id in STUDIED_POLICY_MAPS
+                        else ()
+                    ),
                 )
             )
         )

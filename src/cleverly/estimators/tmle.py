@@ -124,6 +124,7 @@ from .._support import (
     point_interval_floor,
     record_fit,
     record_refusal_site,
+    resolved_policy_maps,
     support_for,
     without_truncation,
 )
@@ -258,6 +259,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
     MultiplierKind,
     band_member,
+    check_band_draws,
     check_band_reference,
     constant_arm_members,
     known_regime_estimates,
@@ -327,6 +329,7 @@ from ..interventions.learned import (
 from ..interventions.policy import (
     JointPolicy,
     declares_fitted,
+    preflight_discrete_policies,
     preflight_point_policies,
     preflight_vector_policies,
     refuse_policy_declarations,
@@ -335,7 +338,7 @@ from ..interventions.policy import (
     vector_route_refusal,
     whole_vector_refusal,
 )
-from ..learners._fitting import Task, infer_task
+from ..learners._fitting import Task, infer_task, refuse_classifier_outcome
 from ..learners._keeping import (
     DrawHandle,
     check_keep_learners,
@@ -1421,7 +1424,9 @@ class TMLE:
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
         ``sampling_probability=`` is declared, and the regression of each full-data curve
         on the phase-one columns among phase-two rows.  Default to the concrete default
-        :class:`~cleverly.learners.SuperLearner` of each task.  See
+        :class:`~cleverly.learners.SuperLearner` of each task.  A classifier as
+        ``phase_one_learner`` is refused before any learner, since its target is a signed
+        curve.  See
         :mod:`cleverly.estimators.two_phase`.
     sampling_bounds:
         The lower bound of the sampling probability of a two-phase design, on the rows not
@@ -2070,6 +2075,7 @@ class TMLE:
                 "level Inference.alpha (the alpha= shortcut) sets.",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+        check_band_draws(self.n_multiplier, self.alpha_sig, draws="n_multiplier", level="alpha_sig")
         if not 0.5 < self.alpha < 1.0:
             raise MethodConfigurationError(
                 f"alpha must lie in (0.5, 1); got {self.alpha}. It is Targeting.submodel_alpha "
@@ -3977,6 +3983,7 @@ class TMLE:
         self._refuse_vector_compositions(data)
         self._refuse_known_compositions(data)
         self._refuse_mismatched_arm_columns(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         if self.outcome_by_arm:
             _refuse_by_arm_dose(data)
         if data.has_missing_treatment:
@@ -4394,6 +4401,8 @@ class TMLE:
         if _reads_no_bounded_probability(nuisances[0]):
             # A policy fit classified as bounded before its policies were built.
             classification = without_truncation(classification)
+        # A fitted policy classified as declared before its fold maps were fitted.
+        classification = resolved_policy_maps(classification, self, nuisances)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(data, nuisances[0], config, intermediate_value)
@@ -6526,6 +6535,10 @@ class TMLE:
                 )
             return
         _check_tilt_treatment(self.policies, data)
+        if not data.is_continuous_treatment and fixed:
+            # A map on a categorical treatment must return levels; checked before any learner
+            # rather than when the ratio is built (X156-F2).
+            preflight_discrete_policies(fixed, data)
         if data.is_continuous_treatment and self.policies:
             # The declared support, the declared atoms and the undeclared-atom check, all
             # before any learner (X40 parts (a) and (b)).
@@ -7425,6 +7438,7 @@ class TMLE:
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)
+        classification = resolved_policy_maps(classification, self, (nuisance,))
         estimates, fluctuations, _ = self._retarget_detailed(
             data,
             nuisance,

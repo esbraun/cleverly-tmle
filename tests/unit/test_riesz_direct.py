@@ -912,6 +912,28 @@ def test_an_oversized_default_dictionary_is_refused_before_any_learner(
         _fit(frame, adjustment=adjustment, learner=_Refusing())
     assert raised.value.refusal.roadmap == "R2"
     assert f"{DICTIONARY_LIMIT:,}" in str(raised.value)
+    effect = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=adjustment)
+    ).identify(ATE())
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", outcome_learner=_Refusing(), n_folds=5)
+    assert planned.value.refusal == raised.value.refusal
+
+
+def test_a_wide_default_dictionary_is_sized_without_naming_its_terms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 30 continuous columns give 1 + 4**30 columns: naming them exhausted memory before the
+    # size guard ran (X155-F1). The guard must count them, never enumerate them.
+    def unnamed(self: Any) -> Any:
+        raise AssertionError("the size guard named the tensor's terms")
+
+    monkeypatch.setattr(Tensor, "terms", property(unnamed))
+    frame = _wide(30, 0)
+    adjustment = tuple(c for c in frame.columns if c not in ("A", "Y"))
+    with pytest.raises(CapabilityError) as raised:
+        _fit(frame, adjustment=adjustment, learner=_Refusing())
+    assert f"has {default_columns(30, 1, 4)} columns" in str(raised.value)
 
 
 def _growing(n: int) -> int:
