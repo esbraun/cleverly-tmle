@@ -125,7 +125,9 @@ from .._support import (
     record_fit,
     record_refusal_site,
     resolved_policy_maps,
+    score_reason,
     support_for,
+    with_score_condition,
     without_truncation,
 )
 from .._typing import (
@@ -1060,6 +1062,69 @@ def _fit_defaults() -> dict[str, Any]:
         for name, parameter in inspect.signature(TMLE._planned_fits).parameters.items()
         if parameter.kind is inspect.Parameter.KEYWORD_ONLY
     }
+
+
+def score_verdict_support(
+    result: TMLEResult, classification: Classification | None
+) -> tuple[TMLEResult, Classification | None]:
+    """``result`` and ``classification`` with the score condition of the fit's own check.
+
+    A fit whose ``score_check()`` fails at the default tolerance reads experimental and names
+    the unsolved equations (X150-F6). A fit with a constant arm cell is left to its
+    ``constant_arm_cell_plugin`` status, which is the documented handling of that case. The
+    estimates, the draws' projections and the fold-level reports are stamped again from the
+    new classification, so every record equals what a later
+    :func:`~cleverly._support.support_for` call builds. A check that refuses or fails to run
+    adds nothing, so the fit never raises here.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report, before its band and bootstrap.
+    classification : Classification or None
+        The fit's classification.
+
+    Returns
+    -------
+    tuple of TMLEResult and Classification or None
+        Both, unchanged when the check passes.
+    """
+    if classification is None or any(
+        estimate.inference == CONSTANT_ARM_CELL_STATUS for estimate in result.estimates.values()
+    ):
+        # A constant arm cell leaves its arm's equation unsolvable by construction, and its
+        # status already withholds the intervals that read the cell and keeps the others.
+        return result, classification
+    try:
+        from ..validation.score import score_check
+
+        reason = score_reason(score_check(result))
+    except Exception:
+        return result, classification
+    updated = with_score_condition(classification, reason)
+    if updated == classification:
+        return result, classification
+    repeats = tuple(
+        repeat
+        if repeat.projection is None
+        else replace(
+            repeat,
+            projection=stamp_inference(repeat.projection, "influence_curve", None, updated),
+        )
+        for repeat in result.repeats
+    )
+    extra = dict(result.extra)
+    detail = extra.get("cv_tmle")
+    if isinstance(detail, CVTargeting):
+        extra["cv_tmle"] = detail.stamped("influence_curve", None, updated)
+    result = replace(
+        result,
+        estimates=stamp_inference(result.estimates, "influence_curve", None, updated),
+        repeats=repeats,
+        extra=extra,
+        config=replace(result.config, support_conditions=updated.conditions),
+    )
+    return result, updated
 
 
 class TMLE:
@@ -4556,8 +4621,10 @@ class TMLE:
         centring = replicate_centring_warning(result)
         if centring is not None:
             _warn(centring, UserWarning, stacklevel=3)
+        # Before the band and the bootstrap, which read the classification (X150-F6).
+        result, classification = score_verdict_support(result, classification)
 
-        result = self._with_simultaneous(result, repeats, classification)
+        result = self._with_simultaneous(result, result.repeats, classification)
 
         if self.n_bootstrap:
             bootstrap = run_bootstrap(
@@ -7435,6 +7502,7 @@ class TMLE:
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)

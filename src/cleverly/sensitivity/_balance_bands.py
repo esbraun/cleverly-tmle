@@ -100,6 +100,10 @@ _CHUNK_ROWS: Final = 8192
 #: Elements of one ``n x columns`` block of the influence curve.
 _BLOCK: Final = 2**22
 
+#: Elements per row chunk of a null-form block: a chunk's influence values and buffers stay in
+#: cache, and the column sums continue across chunks in row order (:func:`_continue_sum`).
+_NULL_CHUNK: Final = 2**15
+
 Reference = Literal["randomization", "normal_clustered", "normal_large"]
 
 
@@ -179,6 +183,8 @@ def layout(
     base: FloatArray,
     matrix: FloatArray,
     contrasts: tuple[Contrast, ...],
+    *,
+    owned: bool = False,
 ) -> BalanceLayout:
     """A :class:`BalanceLayout` with the matrix centred at its base-weighted means.
 
@@ -194,6 +200,9 @@ def layout(
         ``(n, p)`` columns.
     contrasts : tuple of Contrast
         The comparisons.
+    owned : bool, default=False
+        Whether ``matrix`` is a C-ordered float array that the caller hands over, so it is
+        centred in place instead of copied. The values are the same either way.
 
     Returns
     -------
@@ -204,11 +213,15 @@ def layout(
     matrix = np.asarray(matrix, dtype=float).reshape(base.shape[0], -1)
     total = float(base.sum())
     centre = (base @ matrix) / total if total > 0 else np.zeros(matrix.shape[1])
+    if owned:
+        matrix -= centre
+    else:
+        matrix = matrix - centre
     return BalanceLayout(
         score=np.asarray(score, dtype=float),
         clipped=np.asarray(clipped, dtype=float),
         base=base,
-        matrix=matrix - centre,
+        matrix=matrix,
         contrasts=tuple(contrasts),
     )
 
@@ -254,10 +267,14 @@ class _Columns:
 
 
 def _columns(lay: BalanceLayout) -> _Columns:
-    m = int(lay.matrix.shape[1])
-    spread_arms = sorted({arm for contrast in lay.contrasts for arm in contrast.spread})
+    return _columns_of(lay.arms, int(lay.matrix.shape[1]), lay.contrasts)
+
+
+def _columns_of(arms: int, m: int, contrasts: Sequence[Contrast]) -> _Columns:
+    """:func:`_columns` from the layout's shape alone, so a layout need not be built."""
+    spread_arms = sorted({arm for contrast in contrasts for arm in contrast.spread})
     pairs: list[tuple[int, int | None]] = []
-    for contrast in lay.contrasts:
+    for contrast in contrasts:
         for arm in (contrast.group, *contrast.rest):
             if arm == contrast.focal:
                 if arm not in spread_arms:
@@ -271,7 +288,7 @@ def _columns(lay: BalanceLayout) -> _Columns:
     spread: dict[int, int] = {}
     weight: dict[tuple[int, int | None], int] = {}
     width: dict[int, int] = {}
-    for arm in range(lay.arms):
+    for arm in range(arms):
         offset = 0
         if arm in spread_arms:
             spread[arm] = offset
@@ -301,6 +318,26 @@ def gemm_columns(lay: BalanceLayout) -> int:
         general.
     """
     return _columns(lay).total
+
+
+def gemm_width(arms: int, columns: int, contrasts: Sequence[Contrast]) -> int:
+    """:func:`gemm_columns` from the layout's shape alone.
+
+    Parameters
+    ----------
+    arms : int
+        ``K``.
+    columns : int
+        ``m``, the layout's columns.
+    contrasts : sequence of Contrast
+        The comparisons.
+
+    Returns
+    -------
+    int
+        The same width :func:`gemm_columns` gives for a layout of that shape.
+    """
+    return _columns_of(arms, columns, contrasts).total
 
 
 def _chunk_rows(n: int, width: int) -> int:
@@ -786,7 +823,10 @@ def _moments(lay: BalanceLayout, treatment: IntArray, contrast: Contrast) -> _Mo
         mean = (weighted @ matrix) / total
         effective = total - square / total
         means[arm] = mean
-        variances[arm] = (weighted @ (matrix - mean) ** 2) / effective
+        deviation = matrix - mean
+        np.square(deviation, out=deviation)
+        variances[arm] = (weighted @ deviation) / effective
+        del deviation
         totals[arm] = total
         squares[arm] = square
     spread = np.sqrt(np.mean([variances[arm] for arm in contrast.spread], axis=0))
@@ -939,44 +979,256 @@ def null_form(
     Returns
     -------
     NullForm
-        Per row.
+        Per row; NaN on the rows of a contrast with an arm that has no weighted row.
     """
     n, columns = lay.n, lay.matrix.shape[1]
     centre = np.full(lay.rows, np.nan)
     se = np.full(lay.rows, np.nan)
     not_psd = np.zeros(lay.rows, dtype=bool)
     codes = None if cluster is None else np.unique(np.asarray(cluster), return_inverse=True)[1]
+    # An arm whose score is positive on every row needs no ``np.where`` guard: the guarded and
+    # unguarded products are then the same numbers.
+    positive = [bool(np.all(lay.score[:, arm] > 0)) for arm in range(lay.arms)]
     with np.errstate(divide="ignore", invalid="ignore"):
         for index, contrast in enumerate(lay.contrasts):
+            if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
+                # An arm the contrast reads has no weighted row here, so its observed moments,
+                # and the rows' null form with them, are undefined: the rows stay NaN. Data
+                # weights are finite and non-negative, so this is exactly when `_moments`
+                # would divide by a zero arm total.
+                continue
             moments = _moments(lay, treatment, contrast)
             part = slice(index * columns, (index + 1) * columns)
             centre[part] = _centre(lay, contrast, moments)
             values = np.full(columns, np.nan)
             flags = np.zeros(columns, dtype=bool)
             for block in _blocks(columns, n):
-                mean = np.zeros((n, block.stop - block.start))
-                observed = np.zeros_like(mean)
-                for arm in range(lay.arms):
-                    at = _influence_at(lay, moments, contrast, arm, block)
-                    weight = lay.score[:, arm][:, None]
-                    mean += np.where(weight > 0, weight * at, 0.0)
-                    mask = treatment == arm
-                    observed[mask] = at[mask]
-                total = np.zeros(block.stop - block.start)
-                for arm in range(lay.arms):
-                    at = _influence_at(lay, moments, contrast, arm, block)
-                    weight = lay.score[:, arm][:, None]
-                    total += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
-                if codes is not None:
-                    residual = observed - mean
-                    sums = np.zeros((int(codes.max()) + 1, residual.shape[1]))
-                    np.add.at(sums, codes, residual)
-                    total += np.sum(sums**2, axis=0) - np.sum(residual**2, axis=0)
+                if block.stop - block.start == 1:
+                    total = _whole_block_total(lay, moments, contrast, block, treatment, codes)
+                else:
+                    total = _chunked_block_total(
+                        lay, moments, contrast, block, treatment, codes, positive
+                    )
                 flags[block] = ~(total > 0)
                 values[block] = np.where(total > 0, np.sqrt(np.maximum(total, 0.0)) / n, np.nan)
             se[part] = values
             not_psd[part] = flags if codes is not None else False
     return NullForm(centre=centre, se=se, not_psd=not_psd)
+
+
+def _whole_block_total(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    block: slice,
+    treatment: IntArray,
+    codes: IntArray | None,
+) -> FloatArray:
+    """``n^2 se^2`` of one block over all rows at once.
+
+    A one-column block is contiguous, so numpy sums it pairwise, and only this whole-array
+    form keeps that order.
+    """
+    n = lay.n
+    mean = np.zeros((n, block.stop - block.start))
+    observed = np.zeros_like(mean)
+    for arm in range(lay.arms):
+        at = _influence_at(lay, moments, contrast, arm, block)
+        weight = lay.score[:, arm][:, None]
+        mean += np.where(weight > 0, weight * at, 0.0)
+        mask = treatment == arm
+        observed[mask] = at[mask]
+    total = np.zeros(block.stop - block.start)
+    for arm in range(lay.arms):
+        at = _influence_at(lay, moments, contrast, arm, block)
+        weight = lay.score[:, arm][:, None]
+        total += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
+    if codes is not None:
+        residual = observed - mean
+        sums = np.zeros((int(codes.max()) + 1, residual.shape[1]))
+        np.add.at(sums, codes, residual)
+        total += np.sum(sums**2, axis=0) - np.sum(residual**2, axis=0)
+    return total
+
+
+def _continue_sum(running: FloatArray | None, chunk: FloatArray) -> FloatArray:
+    """The column sums of the rows so far and ``chunk``, in the order of one ``axis=0`` sum.
+
+    For a C-ordered ``(rows, b)`` float array with ``b >= 2``, numpy's ``axis=0`` sum adds the
+    rows one after another into the running row. Prepending the running row to the next chunk
+    continues that sequence exactly, so the chunked sums are the whole-array sums, bit for bit.
+    A one-column array is summed pairwise instead, which is why :func:`_whole_block_total`
+    handles it.
+    """
+    if chunk.ndim != 2 or chunk.shape[1] < 2:
+        raise ValueError("a continued column sum needs a chunk of at least two columns")
+    if running is None:
+        return np.add.reduce(chunk, axis=0)
+    return np.add.reduce(np.concatenate([running[None, :], chunk]), axis=0)
+
+
+@dataclass(frozen=True)
+class _ArmTerms:
+    """One arm's column constants of :func:`_influence_at` on one block."""
+
+    group: bool
+    rest: bool
+    spread_arm: bool
+    spread: FloatArray
+    group_mean: FloatArray
+    rest_mean: FloatArray
+    total: float
+    square: float
+    effective: float
+    arm_mean: FloatArray
+    arm_variance: FloatArray
+    divisor: FloatArray
+    smd: FloatArray
+
+
+def _arm_terms(moments: _Moments, contrast: Contrast, arm: int, block: slice) -> _ArmTerms:
+    group = arm == contrast.group
+    rest = arm in contrast.rest
+    spread_arm = arm in contrast.spread
+    spread = moments.spread[block]
+    total = square = effective = float("nan")
+    unused = np.empty(0)  # a term the arm does not read
+    arm_mean = arm_variance = divisor = smd_ = unused
+    if spread_arm:
+        total = moments.arm_total[arm]
+        square = moments.arm_square[arm]
+        effective = total - square / total
+        arm_mean = moments.arm_mean[arm][block]
+        arm_variance = moments.arm_variance[arm][block]
+        divisor = 2.0 * spread * len(contrast.spread)
+        smd_ = moments.smd[block]
+    return _ArmTerms(
+        group=group,
+        rest=rest,
+        spread_arm=spread_arm,
+        spread=spread,
+        group_mean=moments.group_mean[block] if group else unused,
+        rest_mean=moments.rest_mean[block] if rest else unused,
+        total=total,
+        square=square,
+        effective=effective,
+        arm_mean=arm_mean,
+        arm_variance=arm_variance,
+        divisor=divisor,
+        smd=smd_,
+    )
+
+
+def _influence_rows(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    arm: int,
+    terms: _ArmTerms,
+    rows: slice,
+    x: FloatArray,
+    value: FloatArray,
+    scratch: FloatArray,
+) -> FloatArray:
+    """:func:`_influence_at` on ``rows`` into ``value``: the same operations in the same order."""
+    n = lay.n
+    omega = _arm_weight(lay, arm, contrast.focal, rows)
+    value[...] = 0.0
+    if terms.group:
+        np.subtract(x, terms.group_mean, out=scratch)
+        scratch *= (n * omega / moments.group_total)[:, None]
+        value += scratch
+    if terms.rest:
+        np.subtract(x, terms.rest_mean, out=scratch)
+        scratch *= (n * omega / moments.rest_total)[:, None]
+        value -= scratch
+    value /= terms.spread
+    if terms.spread_arm:
+        w = lay.base[rows]
+        factor = 1.0 - 2.0 * w / terms.total + terms.square / terms.total**2
+        np.subtract(x, terms.arm_mean, out=scratch)
+        np.square(scratch, out=scratch)
+        scratch -= terms.arm_variance * factor[:, None]
+        np.multiply((n * w / terms.effective)[:, None], scratch, out=scratch)
+        scratch /= terms.divisor
+        np.multiply(terms.smd, scratch, out=scratch)
+        scratch /= terms.spread
+        value -= scratch
+    return value
+
+
+def _chunked_block_total(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    block: slice,
+    treatment: IntArray,
+    codes: IntArray | None,
+    positive: list[bool],
+) -> FloatArray:
+    """:func:`_whole_block_total` for a block of at least two columns, a row chunk at a time.
+
+    Each arm's influence on a chunk is computed once into a reused buffer, and every column sum
+    continues across chunks in row order (:func:`_continue_sum`), so the result is the same
+    bits as the whole-array form, with the chunk's arrays in cache.
+    """
+    n, width = lay.n, block.stop - block.start
+    step = max(64, _NULL_CHUNK // width)
+    terms = [_arm_terms(moments, contrast, arm, block) for arm in range(lay.arms)]
+    buffers = [np.empty((min(step, n), width)) for _ in range(lay.arms)]
+    scratch_all = np.empty((min(step, n), width))
+    mean_all = np.empty((min(step, n), width))
+    sums_by_arm: list[FloatArray | None] = [None] * lay.arms
+    cluster_sums = None if codes is None else np.zeros((int(codes.max()) + 1, width))
+    residual_sum: FloatArray | None = None
+    for start in range(0, n, step):
+        rows = slice(start, min(n, start + step))
+        size = rows.stop - rows.start
+        x = lay.matrix[rows, block]
+        scratch = scratch_all[:size]
+        mean = mean_all[:size]
+        mean[...] = 0.0
+        influence = []
+        for arm in range(lay.arms):
+            at = _influence_rows(
+                lay, moments, contrast, arm, terms[arm], rows, x, buffers[arm][:size], scratch
+            )
+            influence.append(at)
+            weight = lay.score[rows, arm][:, None]
+            if positive[arm]:
+                np.multiply(weight, at, out=scratch)
+                mean += scratch
+            else:
+                mean += np.where(weight > 0, weight * at, 0.0)
+        if codes is not None:
+            observed = np.zeros_like(mean)
+            held = treatment[rows]
+            for arm in range(lay.arms):
+                mask = held == arm
+                observed[mask] = influence[arm][mask]
+        for arm in range(lay.arms):
+            weight = lay.score[rows, arm][:, None]
+            if positive[arm]:
+                np.subtract(influence[arm], mean, out=scratch)
+                np.square(scratch, out=scratch)
+                np.multiply(weight, scratch, out=scratch)
+                squared = scratch
+            else:
+                squared = np.where(weight > 0, weight * (influence[arm] - mean) ** 2, 0.0)
+            sums_by_arm[arm] = _continue_sum(sums_by_arm[arm], squared)
+        if codes is not None and cluster_sums is not None:
+            residual = observed - mean
+            np.add.at(cluster_sums, codes[rows], residual)
+            residual_sum = _continue_sum(residual_sum, residual**2)
+    total = np.zeros(width)
+    for arm in range(lay.arms):
+        running = sums_by_arm[arm]
+        assert running is not None
+        total += running
+    if cluster_sums is not None:
+        assert residual_sum is not None
+        total += np.sum(cluster_sums**2, axis=0) - residual_sum
+    return total
 
 
 def _centre(lay: BalanceLayout, contrast: Contrast, moments: _Moments) -> FloatArray:

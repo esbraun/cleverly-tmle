@@ -53,6 +53,7 @@ from cleverly import (
 from cleverly.bases import Cosine, Indicators, Sieve, Tensor
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import (
+    CapabilityError,
     ConvergenceWarning,
     DataError,
     LongitudinalError,
@@ -443,6 +444,29 @@ def test_the_direct_products_are_formed_innermost_first() -> None:
         )
 
 
+def test_a_direct_regimen_fit_warns_on_extreme_tails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A regimen node whose learned weights meet the tails flag warns (X155-F6).
+
+    The panel's weights are moderate, so the fit is quiet; with the Kish-share threshold
+    raised to 1 every node is flagged, and the fit warns once, naming both regimens.
+    """
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.riesz import diagnostics
+
+    def fit() -> list[str]:
+        settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _panel_study(600, 4).identify(CONTRAST).estimate("riesz_tmle", **settings)
+        return [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+
+    assert fit() == []
+    monkeypatch.setattr(diagnostics, "TAIL_ESS_SHARE", 1.01)
+    messages = fit()
+    assert len(messages) == 1
+    assert "member 'always'" in messages[0] and "member 'never'" in messages[0]
+
+
 def test_a_direct_longitudinal_fit_reads_its_row() -> None:
     """The censored two-node panel on the default dictionary and tuning is row ``RZ05``.
 
@@ -729,6 +753,23 @@ def test_an_oversized_regimen_dictionary_is_refused_before_any_learner(
     assert planned.value.refusal == fitted.value.refusal
     assert fitted.value.refusal.roadmap == "R2"
     assert "4,096" in str(fitted.value)
+
+
+def test_an_oversized_declared_regimen_dictionary_is_refused_before_any_learner() -> None:
+    """A declared dictionary above the limit is refused at the first node it reaches (X155-F2)."""
+    wide = Tensor(*(Cosine([name], 70, domains={name: (-4.0, 4.0)}) for name in ("W1", "W2")))
+    effect = _panel_study(300, 3).identify(CONTRAST)
+    learners = {
+        "outcome_learner": _RefusingRegression(),
+        "pseudo_learner": _RefusingRegression(),
+    }
+    options = {"n_folds": 2, "representer": DirectRiesz(dictionary=wide), **learners}
+    with pytest.raises(CapabilityError) as planned:
+        effect.planned_fits("riesz_tmle", **options)
+    with pytest.raises(CapabilityError) as fitted:
+        _quiet(effect.estimate, "riesz_tmle", **options)
+    assert planned.value.refusal == fitted.value.refusal
+    assert "declared dictionary" in str(fitted.value)
 
 
 def test_a_later_regimen_too_wide_alone_is_refused_before_any_learner() -> None:

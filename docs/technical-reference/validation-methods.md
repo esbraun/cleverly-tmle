@@ -313,6 +313,7 @@ continuous-time survival fit's balance carries no bands.
 | witness | what it checks |
 | --- | --- |
 | `tests/unit/test_balance_time_bands.py` | on a two-node fixed-score panel, the stratum layout against the table's SMDs; the stratum's redraw law, bounded denominators and covariates against the panel's declared scores; the Monte Carlo p-values and band ends against the exact law over all $2^{18}$ label assignments of one stratum, computed from those declared scores, at $B = 20{,}000$; three mutations against that law, each of which moves the band: holding the observed own factor, holding the observed spread, and redrawing the earlier node; feedback and small-strata rows without a band; the seed replay and the exposure streams; $e_{\min}$ at two family sizes; the draw floor; the clustered and the large-call calls printing errors with no band or finding, and the normal bands the study's form reads; on a fit, the point columns unchanged by the bands and the in-sample omission |
+| `tests/unit/test_balance_time_scale.py` | the balance-over-time table, its band layers, layouts and null forms, and whole calls on every reference (randomization, clustered, large normal, and a fitted LTMLE table), bit for bit against a frozen copy of the code before its scaling rewrite, on witness panels with partial and whole-group missing values, infinities, constant groups, a singleton group, a stratum with no reference row, a three-level node, data weights, zero scores and four column layouts; the point report's null form on multi-arm, focal and zero-score contrasts; controls that a reordered sum, a re-associated product and an F-ordered layout are caught; an arm with no weighted row in a layer reads NaN rather than raising |
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
@@ -3263,6 +3264,14 @@ It then applies the common-outcome square-root approximation before calculating 
 The resulting conversion is $RR \approx \exp((1.81 / 2)d) = \exp(0.905d)$.
 This retains an approximate analysis, not an exact continuous-outcome risk ratio.
 
+The standardized difference $d$ divides by the marginal outcome standard deviation, which is the
+conservative reading of the E-value's authors. Their target for a regression is the residual
+standard deviation given the treatment and the covariates. That is no larger than the marginal
+one, so it gives a larger $|d|$ and a larger E-value
+([EValue](https://cran.r-project.org/package=EValue) 4.1.4, `evalues.OLS`). Both readings treat
+the standard deviation as known in the confidence limit. The EValue package rounds the constant
+to 0.91.
+
 #### Controlled direct effect
 
 A fit with `intermediate=` reports the risk ratio of arms $a$ and $a'$ at the fixed level $z$. The
@@ -3513,8 +3522,18 @@ composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
 two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
-The `binary` row also needs at least 875 events and non-events in each arm. Every other fit prints
-its limits as descriptive.
+The `binary` row also needs at least 875 events and non-events in each arm.
+
+Each row covers
+$\Gamma \le 1.5$, the value the cells measured: at $\Gamma = 1$ the limits are the fit's own interval
+of the AIPW estimate, and values in between rest on the pointwise validity of the limits at each
+fixed $\Gamma$ with those two anchors, not on a measurement. A larger $\Gamma$ moves the quantile
+level $\Gamma / (1 + \Gamma)$ into the tail, where no cell measured the quantile and tail
+regressions. The registry reads each grid value on its own (`MarginalSensitivityRow.limit_licensed`),
+so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5;
+`MarginalSensitivityBounds.descriptive_gammas` lists the descriptive values, and
+`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one. Every
+other fit prints its limits as descriptive.
 
 ### Missingness tilt and tipping gamma
 
@@ -3539,6 +3558,30 @@ For a level the call raises `invalid_declaration` until `null_hypothesis` names 
 its capability row reads `deferred` with `null_hypothesis` among the required arguments. The
 combined report prints the null it searched. `tests/unit/test_tipping_null.py` checks each kind,
 and checks that a ratio tips where its difference does on a law where both cross (X176-F3).
+
+The search returns the detected crossing nearest $\gamma = 0$. An arm-specific direction can make a
+contrast nonmonotone, so two crossings can share an interval whose ends lie on one side of the null.
+The search evaluates 65 points over the range (and over each multiplier's logit transition range).
+It bisects an interval whose ends cross down to the dense grid's finest spacing before it solves
+the crossing, so a nearer crossing inside the same interval is found first. It bisects an interval
+whose ends do not cross only where a crossing can hide, and two heuristic rules say where.
+
+Every search bisects where the nearer end lies within four widths of the largest secant slope over
+the interval and its neighbours. The interval search, which follows a confidence limit, has this
+rule alone. The point search of an arm mean or contrast, `ey_obs`, `par`, `paf`, `rr` and `or` also
+has a curvature floor: a curve with curvature at most $M$ can reach the null between two ends only
+if the nearer one lies within $M h^2/8$ of it. $M$ is the larger of twice the largest second
+difference over the coarse grid and an analytic value: each tilted regression
+$\operatorname{expit}(\operatorname{logit} \bar{Q} + m\gamma)$ has second derivative at most
+$m^2/(6\sqrt{3})$ in $\gamma$, weighted by the share not observed at the starting fit and doubled for
+the targeting step. The analytic value is not a bound, because the targeting step solves the
+regression and the missingness mechanism again at each $\gamma$: on fits of 200 to 300 rows with
+half the outcomes missing, the measured curvature exceeded it by 2 to 230 times.
+
+Intervals are visited outward from $\gamma = 0$, and none farther than a
+crossing already found is refined. The point search solves each tilt without forming its interval.
+`tests/unit/test_tipping_search.py` checks the answer against the previous dense 1,025-point search
+on six laws, and puts two crossings inside one coarse interval with mutation controls (X176-F4).
 
 The tilt applies $\gamma$ on the logit of the outcome scale that the fit uses.
 A binary outcome uses that scale directly.

@@ -171,8 +171,9 @@ def map_parallel(
             )
         )
     values = []
+    foreign = not (jobs == 1 or len(items) <= 1)
     for value, records in outcomes:
-        merge(records)
+        merge(records, foreign=foreign)
         values.append(value)
     return values
 
@@ -209,8 +210,9 @@ def _map_in_frame(
             )
         )
     values = []
+    foreign = not (jobs == 1 or len(items) <= 1)
     for value, records, entries in outcomes:
-        merge(records)
+        merge(records, foreign=foreign)
         merge_entries(entries)
         values.append(value)
     return values

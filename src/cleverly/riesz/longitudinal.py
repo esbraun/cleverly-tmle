@@ -84,7 +84,13 @@ from ..longitudinal.sequential import (
 )
 from ..utils.bounds import OutcomeScaler
 from ._refusals import R_L1, dictionary_size_refusal
-from .diagnostics import StageDiagnostics, clipping, direct_diagnostics, tails
+from .diagnostics import (
+    StageDiagnostics,
+    clipping,
+    direct_diagnostics,
+    tails,
+    warn_extreme_tails,
+)
 from .dictionary import StageDictionary, fit_dictionary, history_kinds
 from .direct import (
     DirectRepresenter,
@@ -254,7 +260,7 @@ def _stage_dictionaries(
     stage: StageName,
     label: str,
 ) -> tuple[StageDictionary, ...]:
-    """Each outer fold's dictionary on its training moment rows, refusing an oversized default."""
+    """Each outer fold's dictionary on its training moment rows, refusing an oversized one."""
     trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
     n_max = max(int(rows.sum()) for rows in trains)
     continuous = history_kinds(
@@ -270,8 +276,10 @@ def _stage_dictionaries(
             declared_continuous=continuous,
             n_max=n_max,
         )
-        refusal = dictionary_size_refusal(stage.text(label), fitted.n_columns)
-        if fitted.default and refusal is not None:
+        refusal = dictionary_size_refusal(
+            stage.text(label), fitted.n_columns, default=fitted.default
+        )
+        if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
         dictionaries.append(fitted)
     return tuple(dictionaries)
@@ -400,7 +408,8 @@ def plan_regimen_dictionaries(
     Raises
     ------
     CapabilityError
-        R-D4, when a node's default dictionary exceeds the solver's column limit.
+        R-D4, when a node's dictionary, default or declared, exceeds the solver's column
+        limit.
     """
     masks = plan.masks(data)
     out = {}
@@ -933,8 +942,8 @@ class RieszLTMLE(LTMLE):
         refuses one (R-L1), so the sentence names the cross-fitting the fit requires instead.
         Before any learner it refuses what the catalog refuses on the study route: a
         survival, competing-risk or repeated outcome (R-X4), an in-sample split (R-L1), and a
-        direct representer whose default dictionary at some node exceeds the solver's column
-        limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
+        direct representer whose dictionary, default or declared, at some node exceeds the
+        solver's column limit (R-D4), so ``planned_fits`` refuses what the fit refuses.
 
         Parameters
         ----------
@@ -954,7 +963,7 @@ class RieszLTMLE(LTMLE):
             Every refusal of the shipped preflight, reworded where it offered an in-sample fit.
         CapabilityError
             R-X4 on a survival, competing-risk or repeated outcome, R-L1 on an in-sample
-            split, and R-D4 on an oversized default dictionary.
+            split, and R-D4 on an oversized dictionary, default or declared.
         """
         from ..exceptions import LongitudinalError
         from ..longitudinal.sequential import _CROSS_FIT_NODE_REMEDY
@@ -1106,6 +1115,9 @@ class RieszLTMLE(LTMLE):
     def _fit_preflighted(self, state: Any) -> LongitudinalResult:
         """The shipped fit, named ``riesz_tmle``, with the interval withheld where unsolved.
 
+        A direct node whose learned weights meet the extreme-tails flag warns once for the fit
+        (:func:`~cleverly.riesz.diagnostics.warn_extreme_tails`).
+
         A node whose score equation was left unsolved, or a direct solve that stopped at its
         sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
         is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
@@ -1117,6 +1129,18 @@ class RieszLTMLE(LTMLE):
             for fit in repeat.fits.values()
             if isinstance(fit, RieszRegimenFit)
         ]
+        warn_extreme_tails(
+            [
+                [
+                    stage
+                    for fit in repeat.fits.values()
+                    if isinstance(fit, RieszRegimenFit)
+                    for stage in fit.stages
+                ]
+                for repeat in result.repeats
+            ],
+            stacklevel=3,
+        )
         applied: list[str] = []
         if not all(fit.solved for fit in regimen_fits):
             applied.append(UNSOLVED)
