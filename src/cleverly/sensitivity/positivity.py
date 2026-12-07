@@ -249,8 +249,10 @@ class PositivityReport:
     tail_mass : dict of float to dict of str to float
         Fraction of units with ``g(W)`` below each threshold, and above its mirror.
     effective_sample_size : dict of str to dict of str to float
-        Kish ESS of the inverse-probability weights per arm, with the nominal arm
-        size alongside for comparison.
+        Kish ESS of the inverse-probability weights per arm, bounded at ``bounds``, with
+        the nominal arm size alongside for comparison. On an ATT or ATC fit these are not
+        the weights the estimate used (1 for the focal arm and the propensity odds for the
+        other).
     weight_share : dict of str to dict of str to float
         Share of the total weight held by the largest 1% and 5% of weights.
     truncated : dict of str to float
@@ -303,7 +305,8 @@ class PositivityReport:
         its fitted clipping mask was retained.
     bounds : tuple of float
         Truncation bounds the fit applied to the treatment mechanism: ``g_bounds``, or
-        ``g_bounds_conditional`` when every reported estimate is an ATT or ATC. ``truncated``,
+        ``g_bounds_conditional`` when every reported estimate is an ATT or ATC (ignoring
+        ``ipsi`` and ``natural_course``, which read no bounded propensity). ``truncated``,
         ``effective_sample_size`` and ``weight_share`` read the same pair.
     n : int
         Number of observations the diagnostics were computed over.
@@ -694,9 +697,10 @@ def _design_rows(result: TMLEResult) -> np.ndarray | None:
 def _report_bounds(result: TMLEResult) -> tuple[float, float]:
     """The bound pair the report's headline, unit count and arm weights read.
 
-    ``config.g_bounds``, unless every reported group that reads the propensity is ``att`` or
-    ``atc``: then no reported estimate applied ``g_bounds``, and the report reads the
-    ``g_bounds_conditional`` those groups applied (X177-F5).
+    ``config.g_bounds``, unless every reported group that reads a bounded propensity (all but
+    ``ipsi`` and ``natural_course``) is ``att`` or ``atc``: then no reported estimate applied
+    ``g_bounds``, and the report reads the ``g_bounds_conditional`` those groups applied
+    (X177-F5).
     """
     groups = [group for group in result.fluctuations if group not in ("ipsi", "natural_course")]
     if groups and all(group in CONDITIONAL_GROUPS for group in groups):

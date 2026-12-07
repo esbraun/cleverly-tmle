@@ -197,21 +197,22 @@ IW_NO_TREATMENT: Final = (
 #: What every inverse-weight reading and every balance table with bands prints that it cannot
 #: show (X132 plan sec. 2.12), before the reference's own sentence. The second sentence,
 #: ``_IW_GROUPS_INDEX``, describes the calibration test's groups of the score; a balance table
-#: groups nothing by the score, so it leaves that sentence out.
+#: runs no calibration test, so it leaves that sentence out, and the others name the balance
+#: bands and the calibration test each by name so they read true in both places (X177-F3).
 _IW_CANNOT_SHOW: Final[tuple[str, ...]] = (
     "Balance on finitely many functions is a necessary condition only, and a calibrated weight "
     "can still be the wrong function of W.",
-    "The test reads the calibration of the fitted score within groups of that score, summed "
-    "over folds; opposite miscalibrations in two folds can cancel, and a coarsened score that "
-    "is calibrated passes.",
-    "A correct learner with many covariates relative to the sample size can fail it, because "
-    "its out-of-fold predictions are noisier than the law; a correctly specified parametric "
-    "learner fitted by maximum likelihood is conservative. A flexible learner's out-of-fold "
-    "weights can fail the test and the balance bands on most fits of a law it could represent; "
-    "that describes those weights, not the law or the learner's quality.",
+    "The calibration test reads the calibration of the fitted score within groups of that "
+    "score, and a coarsened score that is calibrated passes.",
+    "Out-of-fold readings pool the folds, so opposite miscalibrations in two folds can cancel.",
+    "A correct learner with many covariates relative to the sample size can fail the balance "
+    "bands, and a reading's calibration test, because its out-of-fold predictions are noisier "
+    "than the law; a correctly specified parametric learner fitted by maximum likelihood is "
+    "conservative. A flexible learner's out-of-fold weights can fail them on most fits of a law "
+    "it could represent; that describes those weights, not the law or the learner's quality.",
     "A learned score nearly balances the functions it fits as terms, so on learned scores the "
-    "test is conservative there and informative mainly on other functions; declare them with "
-    "functions=.",
+    "balance bands are conservative there and informative mainly on other functions; declare "
+    "them with functions=.",
 )
 
 #: The position in ``_IW_CANNOT_SHOW`` of the calibration test's groups sentence.
@@ -220,7 +221,8 @@ _IW_GROUPS_INDEX: Final = 1
 #: The last sentence on a longitudinal reading, whose balance tables take no functions=.
 _IW_LEARNED_LONGITUDINAL: Final = (
     "A learned score nearly balances the functions it fits as terms, so on learned scores the "
-    "test is conservative there and informative mainly on other functions of the history."
+    "balance bands are conservative there and informative mainly on other functions of the "
+    "history."
 )
 
 #: The redraw reference's sentence.

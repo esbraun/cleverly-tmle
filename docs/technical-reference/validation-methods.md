@@ -526,11 +526,13 @@ The `truncated_fraction` column counts the units the bound moves. It follows the
 `Propensity` applies.
 
 The count belongs to the bound pair the curve evaluated that row at. The `support()` report reads
-`config.g_bounds`, or `config.g_bounds_conditional` when every reported estimate is an ATT or ATC,
-so the two agree on a row that carries the report's pair. On a fit that also reports a mean-group
-estimate, an `att` or `atc` row carries `config.g_bounds_conditional` instead, and its count then
-differs. The fit's `PositivityWarning` counts each group against the pair it applied and names
-the ATT or ATC pair when that one crosses 5%. A shift fit clips no arm
+`config.g_bounds`, or `config.g_bounds_conditional` when every reported estimate is an ATT or ATC
+(ignoring `ipsi` and `natural_course`, which read no bounded propensity), so the two agree on a
+row that carries the report's pair. On a fit that also reports a mean-group estimate, an `att` or
+`atc` row carries `config.g_bounds_conditional` instead, and its count then differs. The fit's
+`PositivityWarning` counts each group against the pair it applied and names the ATT or ATC pair
+when that one moves more than 5% of units. A default binary fit reports `att` and `atc`, so it
+warns at that pair too. A shift fit clips no arm
 probability, so the column reports no value there.
 
 Guarded DR-TMLE and longitudinal TMLE are refit exceptions. Guarded DR-TMLE refits its reduced
@@ -882,7 +884,7 @@ exact reference where the chi-square one is not good enough at the member level.
 **What it does not tell you.** Every reading prints the sentences of `iw_cannot_show`, with the
 sentence of the reference it used. Calibration on finitely many
 groups is a necessary condition only, and a calibrated weight can still be the wrong function of
-$W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
+$W$. Groups pool the folds, so opposite miscalibrations in two folds can cancel. A flexible
 learner's out-of-fold weights can fail the test and the
 [balance bands](#covariate-balance-and-its-null-bands) on most fits of a law it could represent;
 that describes those weights, not the law. A learned score nearly balances the functions it fits as

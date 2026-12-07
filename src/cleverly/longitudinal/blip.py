@@ -2492,6 +2492,14 @@ class BlipProjectionResult:
                 f"estimands {unknown or names!r} name no coefficient this fit reported; choose "
                 f"from {list(self.estimates)}"
             )
+        bounds = list(bounds)
+        if not bounds:
+            # An empty grid would return a frame the curve's summary and plot cannot read
+            # (X177-F2); the other sweeps refuse it the same way.
+            raise _invalid(
+                "the truncation curve needs at least one cumulative bound; the requested grid "
+                "is empty"
+            )
         fitted = tuple(float(value) for value in self.config.g_bounds)
         rows: list[dict[str, Any]] = []
         for bound in bounds:

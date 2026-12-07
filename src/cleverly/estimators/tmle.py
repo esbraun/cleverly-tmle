@@ -7193,9 +7193,10 @@ class TMLE:
         """Each treatment-probability bound the fit's target groups apply, with its name.
 
         ``att`` and ``atc`` apply ``g_bounds_conditional``; every other group applies
-        ``g_bounds``. A pair only the conditional groups apply carries their names, so the
-        warning says whose bound it is; a pair a plain group applies carries none, and a fit
-        without a conditional group warns as before. ``ipsi`` and ``natural_course`` move no
+        ``g_bounds``. A pair only the conditional groups apply, and that differs from
+        ``g_bounds``, carries their names, so the warning says whose bound it is; a pair a
+        plain group applies carries none, and a fit without a conditional group warns as
+        before. ``ipsi`` and ``natural_course`` move no
         unit, as in the known-mechanism check; with no other group, ``g_bounds`` is read.
         """
         named: dict[tuple[float, float], list[str]] = {}
@@ -7211,7 +7212,12 @@ class TMLE:
                 plain.add(pair)
         if not named:
             return [(config.g_bounds, ())]
-        return [(pair, () if pair in plain else tuple(names)) for pair, names in named.items()]
+        # A pair equal to ``g_bounds`` (any explicit pair resolves both bounds to it) is the
+        # fit's own bound and is not attributed to a group.
+        return [
+            (pair, () if pair in plain or pair == config.g_bounds else tuple(names))
+            for pair, names in named.items()
+        ]
 
     def _warn_on_positivity(
         self,

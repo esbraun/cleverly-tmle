@@ -7,7 +7,6 @@ stay silent and print the ATE count.
 
 from __future__ import annotations
 
-import importlib
 import warnings
 
 import numpy as np
@@ -18,9 +17,6 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly.estimators import TMLE
 from cleverly.exceptions import PositivityWarning
 from cleverly.sensitivity import positivity_report
-
-# The package re-exports a ``tmle`` function, so the module is read from the import system.
-tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 
 @pytest.fixture(scope="module")
@@ -81,8 +77,13 @@ def test_a_mixed_fit_names_only_the_conditional_bound(frame) -> None:
 
 
 def test_reading_g_bounds_for_every_group_misses_the_warning(frame, monkeypatch) -> None:
-    # Deliberate mutation: every group reads the mean bound, as before X177-F5.
-    monkeypatch.setattr(tmle_module, "g_bounds_for", lambda group, mean, conditional: mean)
+    # Deliberate mutation: the warning reads the mean bound for every group, as before X177-F5,
+    # while the targeting step still applies each group's own bound.
+    monkeypatch.setattr(
+        TMLE,
+        "_positivity_bound_groups",
+        lambda self, data, config, estimands: [(config.g_bounds, ())],
+    )
     _, messages = _fit(frame, ("att",))
     assert messages == []
 
@@ -98,3 +99,24 @@ def test_the_report_reads_the_bound_the_reported_estimates_applied(frame) -> Non
     # A fit that also reports a mean-group estimate keeps g_bounds in the headline.
     mixed, _ = _fit(frame, ("ate", "att"))
     assert positivity_report(mixed).bounds == mixed.config.g_bounds
+
+
+def test_an_explicit_pair_is_not_attributed_to_a_group(frame) -> None:
+    # Any explicit g_bounds resolves both bounds to the same pair; the warning then names no
+    # group, as before.
+    result = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        estimands=("att",),
+        g_bounds=(0.03, 0.97),
+        q_bounds=(-30.0, 30.0),
+        random_state=0,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fit = result.fit(frame, outcome="Y", treatment="A").single()
+    assert fit.config.g_bounds == fit.config.g_bounds_conditional == (0.03, 0.97)
+    messages = [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+    assert len(messages) == 1
+    assert "[0.03, 0.97] for at least one arm" in messages[0]
+    assert "the bounds of" not in messages[0]

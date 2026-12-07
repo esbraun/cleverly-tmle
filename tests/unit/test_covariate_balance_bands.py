@@ -613,9 +613,14 @@ def test_a_table_with_bands_prints_what_it_cannot_show() -> None:
     # The table runs no calibration test within groups of the score, so that sentence is left
     # out (X177-F3); the inverse-weight readings still print it.
     groups = " ".join(iw._IW_CANNOT_SHOW[iw._IW_GROUPS_INDEX].split())
-    assert groups.startswith("The test reads the calibration of the fitted score within groups")
+    assert groups.startswith("The calibration test reads the calibration of the fitted score")
     assert groups not in text
     assert groups in " ".join(" ".join(iw.iw_cannot_show(("redraw",))).split())
+    # Every sentence the table keeps names what it is about: no pronoun is left pointing at the
+    # dropped calibration-test sentence.
+    assert "can fail the balance bands" in text
+    assert "can fail it" not in text
+    assert "on learned scores the balance bands are conservative" in text
     # The balance table prints its own reference sentence and none of the inverse-weight ones.
     for sentence in (iw.IW_REDRAW, iw.IW_CLUSTERED, iw.iw_large_note(None)):
         assert " ".join(sentence.split()) not in text
