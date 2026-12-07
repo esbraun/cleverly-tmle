@@ -218,8 +218,9 @@ keys, and any other multiplier kind, draw count or key reads `experimental`.
 chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
 coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
-that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused. The test is of
-the absence of variation along the basis, not the absence of heterogeneity.
+that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
+joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
+of the absence of variation along the basis, not the absence of heterogeneity.
 
 ## The EP learner
 
