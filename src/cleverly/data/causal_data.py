@@ -1,7 +1,7 @@
 """The :class:`CausalData` container.
 
 A single validated, numpy-backed view of a causal dataset that every estimator
-consumes.  Users hand in a pandas or polars dataframe (or raw arrays); the
+consumes.  Users hand in a pandas or polars dataframe or a pyarrow Table (or raw arrays); the
 container records which backend it came from so results can be returned in the
 same one.
 
@@ -41,9 +41,10 @@ clustered fold rule and refusal applies to them (:mod:`cleverly.data.replicates`
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 import narwhals as nw
 import numpy as np
@@ -541,17 +542,20 @@ class CausalData:
         trial: Any = 1,
         replicates: ReplicateDesign | None = None,
     ) -> CausalData:
-        """Build from a pandas or polars dataframe by column name.
+        """Build from a pandas or polars dataframe or a pyarrow Table by column name.
 
         ``covariates=None`` uses every column that has not been claimed by
         another role.  Non-numeric covariate columns are one-hot encoded with the
         first (sorted) level dropped, which keeps the design matrix full rank for
-        linear learners; the encoding is recorded on :attr:`encodings`.
+        linear learners; the encoding is recorded on :attr:`encodings`.  Indicators are
+        named ``<column>__<level>``; a boolean column stays one column; a column of one
+        value is dropped with a :class:`~cleverly.exceptions.DataWarning`, as a constant
+        numeric column is; more than 50 levels are refused.  Column names are strings.
 
         Parameters
         ----------
         data : Any
-            A pandas or polars dataframe.
+            A pandas (numpy- or Arrow-backed) or polars dataframe, or a pyarrow Table.
         outcome : str
             The outcome column.
         treatment : str or Sequence[str]
@@ -652,13 +656,26 @@ class CausalData:
             The validated inputs.
         """
         if not is_dataframe(data):
-            raise DataError(
-                "from_frame expects a pandas or polars DataFrame.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative="Use CausalData.from_arrays for numpy input.",
-            )
+            _refuse_frame(data)
         frame = as_frame(data)
         columns = list(frame.columns)
+        _require_string_labels(
+            [
+                outcome,
+                *_label_list(treatment),
+                delta,
+                weights,
+                id,
+                intermediate,
+                treatment_delta,
+                source,
+                *_label_list(strata),
+                *_label_list(covariates),
+                *_label_list(treatment_covariates),
+                *_label_list(continuous_treatment),
+            ],
+            "the column names",
+        )
 
         components = _vector_components(treatment, continuous_treatment, treatment_kind)
         treatment_name = "+".join(components) if components else str(treatment)
@@ -681,7 +698,7 @@ class CausalData:
             roles.update({f"replicate column {name!r}": name for name in replicates.columns})
             if replicates.strata is not None:
                 roles["replicate strata"] = replicates.strata
-        strata_names = tuple(strata or ())
+        strata_names = tuple(_label_list(strata))
         absent_strata = [name for name in strata_names if name not in columns]
         if absent_strata:
             raise DataError(f"strata columns not found: {absent_strata}; available: {columns}")
@@ -703,12 +720,13 @@ class CausalData:
         claimed = set(roles.values()) | {name for _, name in (probability_names or ())}
         if covariates is None:
             covariate_names = [name for name in columns if name not in claimed]
+            _require_string_labels(covariate_names, "the unclaimed columns read as covariates")
             if not covariate_names:
                 raise DataError(
                     "no covariate columns left after assigning roles; pass covariates=[...]"
                 )
         else:
-            covariate_names = list(covariates)
+            covariate_names = _label_list(covariates)
             overlap = claimed.intersection(covariate_names)
             if overlap:
                 raise DataError(
@@ -780,7 +798,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=(
                 None
@@ -894,7 +912,7 @@ class CausalData:
             mechanism_law=mechanism_law,
             treatment_covariates=treatment_covariates,
             component_names=components,
-            continuous_components=tuple(str(name) for name in continuous_treatment),
+            continuous_components=tuple(str(name) for name in _label_list(continuous_treatment)),
             replicates=replicates,
             replicate_data=replicate_data,
         )
@@ -2900,6 +2918,62 @@ def _continuous_component(values: Any, name: str) -> FloatArray:
     return dose
 
 
+def _refuse_frame(data: Any) -> NoReturn:
+    """Refuse input that is not an eager dataframe, saying what it is when that is known.
+
+    A duplicated column label and a lazy frame are both dataframes to the caller, so a
+    refusal that says "expects a DataFrame" names the wrong problem.
+    """
+    try:
+        nw.from_native(data, eager_only=True)
+    except nw.exceptions.DuplicateError as error:
+        raise DataError(
+            f"the frame repeats a column label ({error}). Each role names one column, so "
+            "rename or drop the repeated columns first."
+        ) from None
+    except TypeError:
+        pass
+    try:
+        lazy = not isinstance(data, np.ndarray) and isinstance(nw.from_native(data), nw.LazyFrame)
+    except (TypeError, ValueError):
+        lazy = False
+    if lazy:
+        raise DataError(
+            "this is a lazy frame, and the data are read eagerly: call .collect() on it first."
+        )
+    raise DataError(
+        "from_frame expects a pandas or polars DataFrame or a pyarrow Table.",
+        reason=RefusalReason.API_REDIRECTION,
+        alternative="Use CausalData.from_arrays for numpy input.",
+    )
+
+
+def _label_list(value: Any) -> list[Any]:
+    """The labels a role argument names: one label, a sequence of them, or none."""
+    if value is None:
+        return []
+    if isinstance(value, str) or not isinstance(value, Iterable):
+        return [value]
+    return list(value)
+
+
+def _require_string_labels(names: Iterable[Any], where: str) -> None:
+    """Refuse a column label that is not a string, before any column is read.
+
+    narwhals reads an integer key as a row position, so ``frame[0]`` is a row, not the
+    column labelled ``0``; and a label turned into a string no longer names the column.
+    A frame built as ``pd.DataFrame(array)`` has integer labels, so this is a likely
+    input, and the fix is one line.
+    """
+    bad = [name for name in names if name is not None and not isinstance(name, str)]
+    if bad:
+        raise DataError(
+            f"{where} {bad!r} are not strings. Column names are read as strings; a frame "
+            "built as pd.DataFrame(array) has integer labels. Rename the columns first, for "
+            "example frame.columns = frame.columns.astype(str), and name them as strings."
+        )
+
+
 def _reject_null_labels(frame: nw.DataFrame[Any], name: str, role: str) -> None:
     """Refuse a null in a column that will not be cast to float.
 
@@ -3049,6 +3123,10 @@ def _carrying_columns(
     return tuple(name for name in retained if name in carried)
 
 
+#: The most levels a non-numeric covariate may have and still be one-hot encoded.
+MAX_COVARIATE_LEVELS = 50
+
+
 def _encode_covariates(
     frame: nw.DataFrame[Any], names: Sequence[str]
 ) -> tuple[FloatArray, list[str], tuple[CategoricalEncoding, ...]]:
@@ -3084,17 +3162,39 @@ def _encode_covariates(
             )
             continue
         values = frame[name].to_numpy()
-        levels = tuple(np.unique(values).tolist())
-        if len(levels) < 2:
-            raise DataError(f"covariate {name!r} is constant")
-        if len(levels) > 50:
+        # Levels from a hash-based ``unique`` and codes from ``searchsorted``: one sort of
+        # the levels and one pass over the rows, where ``np.unique`` on the rows sorts
+        # every Python object and ``values == level`` scans the rows once per level (15 s
+        # against 2 s on ten such columns at a million rows, X147-F12).  The levels are
+        # still sorted, so names and the dropped level do not change.
+        try:
+            level_array = np.sort(np.asarray(frame[name].unique().to_numpy(), dtype=values.dtype))
+        except TypeError as error:
             raise DataError(
-                f"covariate {name!r} has {len(levels)} levels; encode it yourself "
-                "(target/frequency encoding) before handing it to CausalData"
+                f"covariate {name!r} holds values of more than one type (for example numbers "
+                "and strings, as a CSV column with a stray entry does), so its levels have no "
+                "order. Convert it to one type: a numeric dtype for a quantity, strings for "
+                "categories."
+            ) from error
+        levels = tuple(level_array.tolist())
+        if len(levels) < 2:
+            # Constant, as a constant numeric column is: one zero column that
+            # ``check_covariates`` drops with the same warning.
+            blocks.append(np.zeros((values.shape[0], 1)))
+            out_names.append(name)
+            continue
+        if len(levels) > MAX_COVARIATE_LEVELS:
+            raise DataError(
+                f"covariate {name!r} is not numeric, so it is read as categorical, and it has "
+                f"{len(levels)} levels (at most {MAX_COVARIATE_LEVELS} are one-hot encoded). If "
+                "it holds a quantity stored as text, objects or dates, convert it to a numeric "
+                "dtype. If it is a categorical with many levels, group its rare levels or "
+                "encode it yourself without reading the outcome."
             )
         dropped, kept = levels[0], levels[1:]
         generated = tuple(f"{name}__{level}" for level in kept)
-        indicators = np.column_stack([np.asarray(values == level, dtype=float) for level in kept])
+        codes = np.searchsorted(level_array, values)
+        indicators = (codes[:, None] == np.arange(1, len(levels))).astype(float)
         blocks.append(indicators)
         out_names.extend(generated)
         encodings.append(
@@ -3106,6 +3206,14 @@ def _encode_covariates(
     if numeric:
         blocks.insert(0, matrix_from_columns(frame, numeric))
         out_names = numeric + out_names
+
+    collisions = sorted(name for name, count in Counter(out_names).items() if count > 1)
+    if collisions:
+        raise DataError(
+            f"covariate names {collisions} occur twice: a categorical column's indicators are "
+            "named <column>__<level>, and a covariate column already has that name. Rename "
+            "one of them so each design column has its own name."
+        )
 
     if not blocks:
         raise DataError("no usable covariate columns")

@@ -26,7 +26,7 @@ from ._typing import Family, FloatArray
 from ._warnings import records_fit
 from .bases import Constant, Modifiers, Sieve
 from .data import CausalData
-from .data.causal_data import _vector_components
+from .data.causal_data import _label_list, _require_string_labels, _vector_components
 from .data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -743,8 +743,27 @@ class PointTreatment:
                 "beside weights, and this design declares no treatment_probabilities. Drop "
                 "mechanism_law=, or declare the probabilities."
             )
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
-        object.__setattr__(self, "strata", tuple(self.strata))
+        # A bare string names one column in every role that takes several, as
+        # ``phase_one=`` and ``continuous_treatment=`` already read it; ``tuple("W1")``
+        # would split it into characters.
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
+        object.__setattr__(self, "strata", tuple(_label_list(self.strata)))
+        _require_string_labels(
+            [
+                self.outcome,
+                *_label_list(self.treatment),
+                *self.adjustment,
+                *self.strata,
+                *_label_list(self.treatment_adjustment),
+                *_label_list(self.continuous_treatment),
+                self.missingness,
+                self.intermediate,
+                self.weights,
+                self.cluster,
+                self.treatment_missingness,
+            ],
+            "PointTreatment names",
+        )
         object.__setattr__(self, "dose_atoms", _point_atoms(self.dose_atoms))
         continuous = self.continuous_treatment
         object.__setattr__(
@@ -1183,7 +1202,7 @@ class MediatedTreatment:
             )
         mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
         object.__setattr__(self, "mediators", tuple(map(str, mediators)))
-        object.__setattr__(self, "adjustment", tuple(map(str, self.adjustment)))
+        object.__setattr__(self, "adjustment", tuple(map(str, _label_list(self.adjustment))))
         if not self.mediators:
             raise DataError(
                 "MediatedTreatment(mediators=) names at least one mediator column",
@@ -1454,7 +1473,7 @@ class TrialWithExternalData:
                 raise CapabilityError.from_refusal(refusal)
         # An empty list of strata declares nothing; store it as the default.
         object.__setattr__(self, "strata", ())
-        object.__setattr__(self, "adjustment", tuple(self.adjustment))
+        object.__setattr__(self, "adjustment", tuple(_label_list(self.adjustment)))
         if not isinstance(self.treatment, str):
             raise CapabilityError.from_refusal(TRIAL_BINARY_TREATMENT_REFUSAL)
         if not self.outcome or not self.treatment or not self.source:
@@ -1849,13 +1868,13 @@ class LongitudinalTreatment:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if self.time_varying is not None:
             object.__setattr__(
                 self, "time_varying", tuple(tuple(block) for block in self.time_varying)
             )
         if self.censoring is not None:
-            object.__setattr__(self, "censoring", tuple(self.censoring))
+            object.__setattr__(self, "censoring", tuple(_label_list(self.censoring)))
         if not self.treatment:
             raise DataError("a longitudinal design needs at least one treatment node")
 
@@ -2189,7 +2208,7 @@ class TimeToEvent:
                 "TimeToEvent takes one baseline treatment column; a treatment that changes "
                 "over time needs LongitudinalTreatment on the wide layout"
             )
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         if isinstance(self.grid, str):
             if self.grid != "continuous":
                 raise ValueError("TimeToEvent(grid=) is a sequence of times, 'continuous' or None")
@@ -2481,7 +2500,7 @@ class LongPanel:
             )
         if not isinstance(self.treatment, str):
             object.__setattr__(self, "treatment", tuple(self.treatment))
-        object.__setattr__(self, "baseline", tuple(self.baseline))
+        object.__setattr__(self, "baseline", tuple(_label_list(self.baseline)))
         object.__setattr__(self, "time_varying", tuple(self.time_varying))
         if isinstance(self.event, Mapping):
             object.__setattr__(self, "event", tuple(self.event.items()))
@@ -6897,7 +6916,8 @@ class CausalStudy:
     Parameters
     ----------
     data : dataframe, CausalData, or LongitudinalData
-        Observed study data. Pandas and Polars dataframes are supported.
+        Observed study data: a pandas (numpy- or Arrow-backed) or polars dataframe, or a
+        pyarrow Table.
     design : StudyDesign
         One of PointTreatment, MediatedTreatment, LongitudinalTreatment, TimeToEvent, LongPanel
         or TrialWithExternalData: the column roles and treatment-time structure.
@@ -6943,7 +6963,7 @@ class CausalStudy:
         protocol: StudyProtocol | None = None,
     ) -> None:
         if protocol is not None and not isinstance(protocol, StudyProtocol):
-            raise TypeError("protocol must be a StudyProtocol or None")
+            raise MethodConfigurationError("protocol must be a StudyProtocol or None")
         self._design = design
         self._data = design.prepare(data)
         self._protocol = protocol
@@ -7705,6 +7725,14 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         fold-evaluated report; ``CrossFitting(enabled=False)`` fits the value of the one rule
         learned on every row, a different target (experimental).
         """
+        records = self._listed_methods()
+        # Table output comes back in the study's backend (X147-F9).
+        return MethodAvailabilities(
+            records, question=records.question, backend=self._output_backend()
+        )
+
+    def _listed_methods(self) -> MethodAvailabilities:
+        """The records :meth:`available_methods` returns, before the output backend is set."""
         if self.functional.axis == "trial":
             return self._trial_methods()
         if self.functional.axis == "dose_response":
@@ -7865,7 +7893,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -7941,7 +7974,12 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             MethodAvailability("ipsi", ipsi, ipsi_reason),
             MethodAvailability("gcomp", gcomp, gcomp_reason),
             MethodAvailability("ipw", ipw, ipw_reason),
-            MethodAvailability("parametric_gformula", gformula, gformula_reason),
+            MethodAvailability(
+                "parametric_gformula",
+                gformula,
+                gformula_reason,
+                only=self._gformula_only() if gformula else None,
+            ),
             self._riesz_availability(),
             MethodAvailability("ep", False, EP_OTHER_ESTIMAND_REFUSAL),
             MethodAvailability("atmle", False, ATMLE_POINT_REFUSAL),
@@ -8169,7 +8207,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
         ):
             return MethodAvailability("collaborative_tmle", False, PROJECTION_DATA_REFUSAL)
-        return MethodAvailability("collaborative_tmle", True, None)
+        # Every other strategy refuses before any learner (R-ct-strategy, X147-F8).
+        return MethodAvailability(
+            "collaborative_tmle", True, None, only="strategy='oat', oat_design='per_arm'"
+        )
 
     def _drtmle_projection_record(self, scale: str) -> MethodAvailability:
         """The DR-TMLE projection on the difference scale (P1 PR 3).
@@ -8295,6 +8336,10 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
                 sdr, sdr_reason = False, _sequential.repeated_outcome_refusal("SDR")
             if "ipsi" not in kinds:
                 ipsi, ipsi_reason = False, _sequential.repeated_outcome_refusal("IPSI")
+        # A time-to-event design holds one baseline decision over every node, which IPSI
+        # refuses at every setting before any learner (X147-F8).
+        if getattr(data, "treatment_held", False):
+            ipsi, ipsi_reason = False, _sequential.IPSI_HELD_TREATMENT_REFUSAL
         return tmle, tmle_reason, sdr, sdr_reason, ipsi, ipsi_reason
 
     def _tilt_methods(
@@ -8360,6 +8405,33 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
             if "parametric_gformula" not in kinds:
                 return False, _sequential.repeated_outcome_refusal("ParametricGFormula")
         return True, None
+
+    def _gformula_only(self) -> str | None:
+        """The declaration ``parametric_gformula`` needs on this data, or ``None``.
+
+        A time-varying column after the first node that is not coded 0/1 has no inferred
+        law, so the fit refuses it at the default ``covariate_types=None`` before any
+        learner; the listing names the declaration rather than offering a default that
+        refuses (X147-F8).
+        """
+        from .longitudinal.data import LongitudinalData
+        from .longitudinal.gformula import resolve_covariates
+
+        data = getattr(self._study, "data", None)
+        if not isinstance(data, LongitudinalData):
+            return None
+        names = [
+            name
+            for node in range(2, data.n_times + 1)
+            for name in data.time_varying_names[node - 1]
+        ]
+        if not names:
+            return None
+        try:
+            resolve_covariates(data, None)
+        except CapabilityError:
+            return "covariate_types="
+        return None
 
     def _baseline_plan_methods(self) -> tuple[bool, Refusal | None, bool, Refusal | None]:
         """The two baselines' availability as the plan set allows."""
@@ -8626,6 +8698,16 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         >>> [(row.role, row.fits) for row in plan.rows]
         [('treatment_learner', 10), ('outcome_learner', 10)]
         """
+        plan = self._counted_fits(method, overrides)
+        # Table output comes back in the study's backend (X147-F9).
+        return replace(plan, backend=self._output_backend())
+
+    def _output_backend(self) -> str | None:
+        """The backend the study's data came from, or ``None`` with no study."""
+        return getattr(getattr(self._study, "data", None), "backend", None)
+
+    def _counted_fits(self, method: str | EstimationMethod | None, overrides: Any) -> PlannedFits:
+        """The record :meth:`planned_fits` returns, before the output backend is set."""
         normalized = self._checked_method(method, overrides)
         if self.functional.axis == "trial":
             from .estimators.atmle_result import plan_trial_effect

@@ -425,7 +425,13 @@ def read_methods(methods: Any, text: str) -> None:
     _check_accounted(
         text,
         (),
-        [fitting, len(records), *(float(value) for value in _NUMBER.findall(question))],
+        [
+            fitting,
+            len(records),
+            *(float(value) for value in _NUMBER.findall(question)),
+            # The numbered notes, one per method that fits only with a named setting.
+            *range(1, 1 + sum(bool(r.available and r.only is not None) for r in records)),
+        ],
     )
 
 

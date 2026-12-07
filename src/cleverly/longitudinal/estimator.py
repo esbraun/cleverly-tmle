@@ -518,6 +518,15 @@ SDR_REFUSED_SETTINGS: tuple[str, ...] = (
     "iterate",
 )
 
+#: Why IPSI refuses a design that holds one baseline decision over every node (a
+#: ``TimeToEvent`` design); :meth:`IdentifiedEffect.available_methods` lists it with this.
+IPSI_HELD_TREATMENT_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "IPSI fits one treatment decision per node, and this design holds one baseline decision "
+    "over every node.",
+    alternative="For one decision fit TMLE(incremental=[...]) on the baseline row.",
+)
+
 #: Why a baseline estimator refuses cross-fitting.  ``{estimator}`` is the class name, which
 #: :func:`baseline_cross_fit_refusal` fills in.
 _BASELINE_CROSS_FIT_REFUSAL = Refusal(
@@ -11976,12 +11985,7 @@ class IPSI(_SequentialEstimator):
             when the design holds one baseline decision over every node.
         """
         if data.treatment_held:
-            raise CapabilityError(
-                "IPSI fits one treatment decision per node, and this design holds one "
-                "baseline decision over every node.",
-                reason=RefusalReason.API_REDIRECTION,
-                alternative="For one decision fit TMLE(incremental=[...]) on the baseline row.",
-            )
+            raise CapabilityError.from_refusal(IPSI_HELD_TREATMENT_REFUSAL)
         for plan in plans:
             for time in plan.mtp_nodes:
                 node = plan.regimen.plan[time - 1]  # type: ignore[union-attr]
