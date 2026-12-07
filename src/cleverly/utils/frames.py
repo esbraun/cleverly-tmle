@@ -27,6 +27,7 @@ import narwhals as nw
 import numpy as np
 
 from .._typing import Backend, FloatArray
+from ..exceptions import DataError
 
 __all__ = [
     "as_frame",
@@ -181,7 +182,19 @@ def column_array(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> 
     _require(frame, [name])
     series = frame[name]
     if dtype is float or dtype is np.float64:
-        return np.asarray(series.cast(nw.Float64).to_numpy(), dtype=float)
+        try:
+            cast = series.cast(nw.Float64)
+        except MemoryError:
+            raise
+        # Each backend raises its own class for a failed cast (pandas ValueError, polars
+        # InvalidOperationError, pyarrow ArrowInvalid); the cast is the only call inside.
+        except Exception as error:
+            detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error)
+            raise DataError(
+                f"column {name!r} is read as numbers and holds values that are not ({detail}). "
+                "Code it numerically first, for example a yes/no outcome as 1/0."
+            ) from None
+        return np.asarray(cast.to_numpy(), dtype=float)
     return np.asarray(series.to_numpy(), dtype=dtype)
 
 

@@ -696,7 +696,9 @@ def methods_table(records: Sequence[MethodAvailability], *, fits: bool = True) -
         if fits:
             fits_text = "no" if not record.available else "yes"
             if record.available and record.only is not None:
-                fits_text = f"only with {record.only}"
+                # The setting can run to fifty characters, which would push the table past
+                # the summary width; the note under the table names it.
+                fits_text = vocabulary.METHOD_FITS_WITH_SETTING
             cells.append(Cell(record.available, fits_text))
         cells.append(Cell(plain, plain))
         rows.append(tuple(cells))
@@ -896,6 +898,9 @@ def question_summary(effect: IdentifiedEffect, detail: Detail) -> Summary:
                 ),
             )
         )
+    # The short table lists names only, so a method whose default settings refuse this
+    # question says here which setting it needs (X150-F7).
+    notes.extend(_setting_notes(fitting))
     tables.append(methods_table(fitting or records, fits=not fitting))
     return Summary.build(
         title=vocabulary.QUESTION_TITLE.format(name=effect.estimand.name),
@@ -923,6 +928,24 @@ def question_repr(effect: IdentifiedEffect) -> str:
     )
 
 
+def _setting_notes(records: Sequence[MethodAvailability]) -> list[Note]:
+    """One note per setting that methods fitting this question need, naming the methods."""
+    needs: dict[str, list[str]] = {}
+    for record in records:
+        if record.available and record.only is not None:
+            needs.setdefault(record.only, []).append(record.name)
+    if not needs:
+        return []
+    # One note, a sentence per setting: a summary's note codes are unique.
+    text = " ".join(
+        vocabulary.NOTE_TEXTS["methods_need"].format(
+            methods=listed(names), fit="fits" if len(names) == 1 else "fit", setting=setting
+        )
+        for setting, names in needs.items()
+    )
+    return [note("methods_need", text)]
+
+
 def methods_summary(
     records: Sequence[MethodAvailability], question: str | None, detail: Detail
 ) -> Summary:
@@ -948,7 +971,7 @@ def methods_summary(
         header.append((vocabulary.QUESTION, question))
     split = len(header)
     header.append((vocabulary.METHODS_FIT, methods_fact(records)))
-    notes = []
+    notes = _setting_notes(records)
     if not any(record.available for record in records):
         notes.append(note("no_method", vocabulary.NOTE_TEXTS["no_method"]))
     return Summary.build(

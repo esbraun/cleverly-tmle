@@ -27,12 +27,12 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, TypeAlias, cast
+from typing import TYPE_CHECKING, Any, Protocol, TypeAlias, cast
 
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
-from ..data.causal_data import CausalData, RowDesign
+from ..data.causal_data import CausalData
 from ..data.known_mechanism import divides_by_declaration
 from ..data.weighting import effective_sample_size
 from ..exceptions import CapabilityError, DataError, RefusalReason
@@ -99,9 +99,28 @@ __all__ = [
 #: predicts at, or one matrix per outer fold.  The second form is what a reduced regression
 #: needs, since fold ``k``'s companion design is fold ``k``'s own primary prediction --
 #: see :func:`~cleverly.estimators.reduced.fit_reduced`.
-#: A design matrix to predict at: an array, or a counterfactual design that builds the rows
-#: asked for (:class:`~cleverly.data.causal_data.RowDesign`).
-Design: TypeAlias = "FloatArray | RowDesign"
+
+
+class RowSource(Protocol):
+    """A design that builds the rows asked for rather than holding the whole matrix.
+
+    :class:`~cleverly.data.causal_data.RowDesign` (a point counterfactual design) and
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows` (a pooled stack) are two.
+    """
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the design this stands for."""
+        ...
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The design at ``index``, or the whole design for ``None``."""
+        ...
+
+
+#: A design matrix to fit or predict at: an array, or a design that builds the rows asked for
+#: (:class:`RowSource`).
+Design: TypeAlias = "FloatArray | RowSource"
 
 CompanionDesign: TypeAlias = "FloatArray | Sequence[FloatArray]"
 
@@ -1162,8 +1181,8 @@ class RepeatFit:
         targeted outcome regression.
     psi : mapping of str to float, default={}
         This draw's own point estimates, per estimand -- the numbers the reported estimate
-        is the mean of.  The point estimates alone and not the whole
-        :class:`~cleverly.ParameterEstimate`: what they exist for is
+        is the median of (the mean, for a learned-rule value).  The point estimates alone
+        and not the whole :class:`~cleverly.ParameterEstimate`: what they exist for is
         :meth:`~cleverly.estimators.base.TMLEResult.repeat_spread`, and keeping ``R``
         further copies of every influence curve to compute a standard deviation of ``R``
         scalars would multiply the memory a fit holds for nothing.
@@ -1200,7 +1219,7 @@ class RepeatFit:
 
 def cross_fit_predictions(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     folds: Folds,
@@ -1224,7 +1243,9 @@ def cross_fit_predictions(
     Parameters
     ----------
     design, target, weights:
-        Training data for the regression.
+        Training data for the regression.  ``design`` may be a
+        :class:`~cleverly.data.causal_data.RowDesign`, so each fold builds only its own
+        training rows.
     predict_designs:
         Named design matrices to predict on -- for the outcome regression these are
         the observed treatment and every counterfactual arm, so a single pass over the
@@ -1302,7 +1323,7 @@ _NODE_MATRIX = "\x00nodes"
 
 def cross_fit_companion(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     folds: Folds,
@@ -1651,12 +1672,14 @@ def _companion_matrix(design: CompanionDesign, fold: int) -> FloatArray:
 
 
 def _design_rows(design: Design, rows: IntArray | None) -> FloatArray:
-    """``design[rows]`` of a matrix or of a :class:`~cleverly.data.causal_data.RowDesign`.
+    """``design[rows]`` of a matrix or of any :class:`RowSource`.
 
-    A ``RowDesign`` builds only those rows, which is the point of it: the counterfactual
-    designs of a fit are never all held at full size.  ``None`` means every row.
+    A row source (a :class:`~cleverly.data.causal_data.RowDesign`, or the pooled stack
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows`) builds only those rows, which
+    is the point of it: the counterfactual designs and the pooled stacks of a fit are never
+    all held at full size.  ``None`` means every row.
     """
-    if isinstance(design, RowDesign):
+    if not isinstance(design, np.ndarray):
         return design.rows(rows)
     return design if rows is None else design[rows]
 
@@ -1687,7 +1710,7 @@ def tilt_missingness(nuisance: NuisanceEstimates, lower: float) -> FloatArray | 
 
 def fit_on_rows(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     rows: IntArray,
@@ -1713,7 +1736,7 @@ def fit_on_rows(
     """
     return fit_learner(
         learner,
-        design[rows],
+        _design_rows(design, rows),
         as_target(target[rows], task),
         weights[rows],
         groups=None if groups is None else np.asarray(groups)[rows],
@@ -3096,6 +3119,8 @@ def fit_nuisances(
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
+        # Released before the outcome step, which would otherwise hold a second ``[A, W]``.
+        del missingness_design
         missingness = _mechanism_columns(missing_out, arms, policy_set)
         if missing_diagnostics:
             diagnostics["missingness"] = missing_diagnostics
@@ -3128,6 +3153,7 @@ def fit_nuisances(
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
+        del intermediate_design
         intermediate = _mechanism_columns(intermediate_out, arms, policy_set)
         if intermediate_diagnostics:
             diagnostics["intermediate"] = intermediate_diagnostics
@@ -3153,7 +3179,8 @@ def fit_nuisances(
         if data.has_intermediate and intermediate_value is None:
             raise ValueError("intermediate_value is required when the data carries an intermediate")
         include_z = data.has_intermediate
-        outcome_design = data.treatment_design(include_intermediate=include_z, missing_as=fill)
+        # Built by rows: no fit holds the whole observed design (X136).
+        outcome_design = data.observed_rows(include_intermediate=include_z, missing_as=fill)
         scaled = scaler.scale(data.outcome)
 
         # Every requested level of the intermediate in one pass over the folds. The
@@ -3973,7 +4000,7 @@ def fit_inner_designs(
             "reduced_crossfit='pooled'."
         )
     arms = nuisance.arms
-    outcome_design = data.treatment_design()
+    outcome_design = data.observed_rows()
     designs: dict[str, Design] = {"observed": outcome_design}
     for arm in arms:
         designs[f"arm{arm}"] = data.counterfactual_rows(arm)

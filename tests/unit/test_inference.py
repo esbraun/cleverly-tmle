@@ -1019,6 +1019,92 @@ class TestSimultaneousBands:
             simultaneous_bands(estimates)
 
 
+class TestABandOverClusteredEstimatesNeedsTheirCodes:
+    """X149-F1: a band over clustered estimates draws one multiplier per cluster or refuses.
+
+    The estimates carry the cluster variance; draws per row would standardize row-level noise
+    by cluster-level standard errors. The witness shows that the refused construction is not
+    harmless: on a law with a strong cluster effect its critical value falls below 1.96.
+    """
+
+    @staticmethod
+    def _family() -> tuple[dict[str, ParameterEstimate], np.ndarray]:
+        rng = np.random.default_rng(149)
+        n_clusters, size = 60, 40
+        cluster = np.repeat(np.arange(n_clusters), size)
+        shared = np.repeat(rng.normal(size=n_clusters), size)
+        estimates = {}
+        for name, loading in (("a", 1.0), ("b", 0.4), ("c", -0.7)):
+            ic = loading * shared + rng.normal(size=cluster.size)
+            estimates[name] = make_estimate(
+                name, 0.1, ic - ic.mean(), n=cluster.size, cluster=cluster, rule_widened=False
+            )
+        return estimates, cluster
+
+    def test_no_codes_are_refused_before_any_draw(self) -> None:
+        estimates, _ = self._family()
+        with pytest.raises(CapabilityError, match="60 clusters, but no cluster codes") as info:
+            simultaneous_bands(estimates, random_state=0)
+        assert info.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+
+    def test_coarser_codes_are_refused(self) -> None:
+        estimates, cluster = self._family()
+        with pytest.raises(CapabilityError, match="cluster holds 30 codes"):
+            simultaneous_bands(estimates, random_state=0, cluster=cluster // 2)
+
+    def test_one_code_per_row_is_refused(self) -> None:
+        estimates, cluster = self._family()
+        with pytest.raises(CapabilityError, match=f"cluster holds {cluster.size} codes"):
+            simultaneous_bands(estimates, random_state=0, cluster=np.arange(cluster.size))
+
+    def test_the_codes_give_the_cluster_band(self) -> None:
+        estimates, cluster = self._family()
+        bands = simultaneous_bands(estimates, random_state=0, cluster=cluster)
+        ic = np.column_stack([estimates[name].influence_curve for name in "abc"])
+        se = np.array([estimates[name].std_error for name in "abc"])
+        expected = multiplier_critical_value(
+            ic,
+            se,
+            n=ic.shape[0],
+            cluster=cluster,
+            n_replicates=10_000,
+            kind="mammen",
+            random_state=0,
+        )
+        assert bands.critical_value == expected
+        assert bands.critical_value > 1.96
+
+    def test_witness_row_draws_give_a_band_below_the_pointwise_level(self) -> None:
+        # The construction the refusal blocks: cluster standard errors, row multipliers.
+        estimates, _ = self._family()
+        ic = np.column_stack([estimates[name].influence_curve for name in "abc"])
+        se = np.array([estimates[name].std_error for name in "abc"])
+        row_draws = multiplier_critical_value(
+            ic, se, n=ic.shape[0], n_replicates=10_000, kind="mammen", random_state=0
+        )
+        assert row_draws < 1.96
+
+    def test_median_bands_refuses_without_codes(self) -> None:
+        estimates, cluster = self._family()
+        with pytest.raises(CapabilityError, match="no cluster codes"):
+            multiplier.median_bands([estimates, estimates], estimates, random_state=0)
+        bands = multiplier.median_bands(
+            [estimates, estimates], estimates, random_state=0, cluster=cluster
+        )
+        assert (
+            bands.critical_value
+            == simultaneous_bands(estimates, random_state=0, cluster=cluster).critical_value
+        )
+
+    def test_unclustered_estimates_need_no_codes(self) -> None:
+        rng = np.random.default_rng(0)
+        estimates = {
+            name: make_estimate(name, 0.1, rng.normal(size=300), n=300, rule_widened=False)
+            for name in "ab"
+        }
+        assert np.isfinite(simultaneous_bands(estimates, random_state=0).critical_value)
+
+
 class TestBootstrapResampling:
     """The cluster membership index is now built once and reused across replicates."""
 

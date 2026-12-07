@@ -194,6 +194,8 @@ def mediation_support(
     cross_fitted: bool,
     arms: int,
     scale: str = "difference",
+    bound: float | None = None,
+    n: float | None = None,
 ) -> Support:
     """The support of a mediation fit's intervals.
 
@@ -224,6 +226,13 @@ def mediation_support(
         The treatment levels.
     scale : {"difference", "ratio"}
         The scale of the estimates the support describes.
+    bound : float or None, default None
+        The lower bound of the treatment probabilities the fit divides by, or ``None`` for
+        ``g_bounds="auto"``. The studies ran ``"auto"``, so a bound above ``"auto"`` at ``n``
+        makes the fit experimental: a bound inside the range of the true propensity leaves a
+        first-order remainder the interval does not include.
+    n : float or None, default None
+        The sample size ``"auto"`` resolves at. Needed with ``bound``.
 
     Returns
     -------
@@ -258,8 +267,20 @@ def mediation_support(
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
         reasons.append(f"The treatment has {arms} levels, and only two-level effects are planned.")
+    # X5 supplies the missing studies; no study licenses a bound inside the propensity range.
+    evidence = ("X5",) if reasons else ()
+    if bound is not None and n is not None:
+        auto = resolve_g_bounds("auto", n)[0]
+        if bound > auto * (1.0 + 1e-9):
+            reasons.append(
+                f"The treatment mechanism is truncated at g_bounds={bound:.4g}, above the lower "
+                f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
+                "ran. A bound inside the range of the true propensity leaves a first-order "
+                "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
+                "least as wide."
+            )
     if reasons:
-        return Support("experimental", " ".join(reasons), ("X5",))
+        return Support("experimental", " ".join(reasons), evidence)
     study = MEDIATION_MEASURED[(functional, outcome)]
     return Support(
         "supported",
@@ -1229,6 +1250,8 @@ class MediationTMLE:
                 cross_fitted=self.cross_fit,
                 arms=data.n_arms,
                 scale=scale,
+                bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+                n=data.n,
             )
             for scale in ("difference", self.scale)
         )

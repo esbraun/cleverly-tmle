@@ -432,8 +432,14 @@ variance is $\operatorname{var}(D_a)/n$ with the $n-1$ denominator. `covariance(
 [covariance rules](inference.md#covariance-rules). The stacked natural-course mean keeps the
 `"second_moment"` rule. The two rules agree to first order.
 
-`Inference(simultaneous=True)` is the default. The band draws multipliers on the matrix of centered
-curves. The default multipliers are Mammen's, and `multiplier_kind="rademacher"` or `"normal"` also
+A band is built by default: `Inference(simultaneous=None)` asks for one wherever the fit defines
+one. A repeated fit with `repeats` above 1 defines none and reports pointwise intervals. The
+exceptions are an effect-modification projection (`median_bands`) and a learned rule's stratified
+value band. An explicit `simultaneous=True` on a repeated fit refuses. It refuses before any
+learner when the fit's targets already show several estimates, and otherwise where the band would
+be built.
+
+The band draws multipliers on the matrix of centered curves. The default multipliers are Mammen's, and `multiplier_kind="rademacher"` or `"normal"` also
 fits. The band takes the max-t quantile of those draws, scaled by the pointwise standard errors,
 and by default builds the limits of a probability on its logit scale
 ([the band scale](inference.md#the-band-scale)). `band_reference="t"` reads each estimate's
@@ -694,6 +700,9 @@ bound. A fitted $\pi_n$ that reaches the upper bound on a row not declared certa
 `result.extra["two_phase"]` records the cohort and phase-two counts, the sampling route, the
 bounds and the share at the lower bound, the tilt's steps and scores, the basis, the
 out-of-fold $R^2$ of each $G_{n,j}$, and the first pass's estimates.
+Under `keep_learners=True` the fit keeps every learner of both passes, the sampling model and
+each $G_{n,j}$ in its one draw on the cohort folds; the first pass's nuisances carry scope
+`"first-pass"` ([fitted learners on the result](nuisance-learners.md#fitted-learners-on-the-result)).
 
 **Case-control sampling.** Design I draws $n_1$ cases and $n_0$ controls in counts fixed by
 design, from a population whose prevalence $q_0 = P(Y = 1)$ is known (`CaseControl(prevalence=)`).
@@ -730,7 +739,11 @@ and `atc` of a discrete treatment, and the modified treatment policies of a cont
 simultaneous bands rebuilt from the reported curves. A declared treatment mechanism is admitted
 under `mechanism_law="target"`, and a two-phase design admits user `weights=`, whose pass weights
 are $w/\pi$. The support key records `weighting="two_phase"` or `"case_control"`, and a two-phase
-key records whether $\pi$ was declared or fitted. It records no learner.
+key records whether $\pi$ was declared or fitted and whether its user weights vary over the
+phase-two rows. No two-phase cell passed `weights=`, so a fit with non-constant user weights
+matches no row and reads experimental; constant weights rescale to the unweighted fit. Such a
+fit is not the fit of rows duplicated by their weights: the sampling model, the phase-one
+regression and the tilt are fitted unweighted. It records no learner.
 
 **Support.** The support rows
 `T-two-phase-tmle` cover an in-sample fit of a binary outcome for the arm means and their
@@ -792,7 +805,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `fluctuation="logistic"` or `"linear"` | the submodel the outcome regression is fluctuated along | no. Both solve the same score |
 | `algorithm="iterative"` or `"one_step"` | Newton iteration, or the universal least-favorable submodel of van der Laan and Gruber (2016) | no. The two are pinned to agree by an exact identity |
 | `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation |
-| `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics |
+| `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
@@ -2414,7 +2427,7 @@ the record describes it.
 | any other known regime beside the rule, such as a `Stochastic` regime, on rows under either report with the same settings | supported (rows `T58.stochastic.<report>`, and `T58.combined.<report>` beside a natural course too), measured by the [comparators study](method-evidence/learned-rule-contrast-comparators.md). The key adds the qualifier `known_stochastic_regimes` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | `NaturalCourse()` beside the rule, on rows under either report with the same settings | supported (rows `T58.natural_course.<report>`), measured by the same study. The key adds the qualifier `natural_course` (see "Stochastic regimes and the natural course beside a learned rule" under [Learned rules](#learned-rules)) |
 | the in-sample fit, fold targeting, known weights, `id=`, `strata=`, a rule learner, `repeats` above 1, supplied treatment probabilities | admitted, experimental. The key carries the qualifier `known_regimes` beside an axis or qualifier that no `T44` or `T58` row declares |
-| `simultaneous=True`, the default | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
+| `simultaneous` unset (the default) or `True` | no band over a known value or a contrast, [X11](../roadmap.md#x11-learned-policy-follow-ups) (c2). The fit skips the band and `summary()` says why, as for a Student $t$ reference, and `simultaneous_bands()` called on those estimates raises `CapabilityError` (`inference_gap`). The stratified band of the learned-rule value alone still runs when only `ey_learned_rule` is requested |
 | `policies=`, `incremental=` or `msm=` | refused, X11 (c2), row 2 of the table below |
 | `repeats` above 1 with `id=`, and `strata=` with `id=` | refused, rows 8 and 7 |
 | the omitted-variable bound | the bound of each value runs, the learned-rule value with its limits and each known value as a regime bound. The bound of a contrast runs, with its limits, and representer $(g^\star - K)/g$ |
@@ -2996,7 +3009,12 @@ Each moving piece must be strictly monotone, and its declared inverse must inver
 declared derivative of the inverse must equal $1 / d'(a)$ from a central difference of the map.
 `policy_kind="known"` declares that the map does not
 depend on the observed-data law, and a fit accepts no other value. A policy that fails these
-checks is refused before any nuisance fit.
+checks is refused before any nuisance fit. `ModifiedTreatmentPolicyEffect` contrasts each
+policy with a reference policy, so it needs at least two policies, and two policies may not share
+a name, since each estimate is labelled by its policy's name. Both are refused
+(`invalid_declaration` and `DataError`) when the request is built
+(`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
+`RegimeContrast`.
 
 A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
 target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
@@ -3015,7 +3033,9 @@ are evaluated under fold $v$'s returned policy.
 
 On a categorical treatment the ratio is the discrete formula
 $g^d(b \mid w) = \sum_a 1\{d(a, w) = b\}\, g(a \mid w)$, and a map must return a level of the
-treatment. `RiskRatioTilt` reports on its own axis, `ey_rr_tilt` and `ate_rr_tilt`, and needs the
+treatment. A map that returns a value outside the treatment's levels, such as a `Shift` on a
+binary treatment, is refused in the shared preflight before any nuisance fit, so `planned_fits`
+refuses it too. `RiskRatioTilt` reports on its own axis, `ey_rr_tilt` and `ate_rr_tilt`, and needs the
 levels 0 and 1. A randomized policy reports one mean. That mean and its influence curve are the
 mixtures of the branch means and curves, with the known probabilities as weights.
 

@@ -292,10 +292,13 @@ gives each subgroup's average as a coefficient. A subgroup of a continuous modif
 derived column.
 
 An EP fit reads `supported` only in a composition a
-registered study measured (`EP_MEASURED` in `cleverly/estimators/ep.py`): a declared schedule
-with `model=None` on either scale (`ep-cate`, `ep-crr`), or a fixed size with `model=` declared
-on the difference scale (`ep-cate`'s `ep_fixed_obs_4k` cells), each with one outcome regression
-per arm, two arms, an estimated mechanism and no weights, clusters or missing outcomes. The
+registered study measured (`EP_MEASURED` and `EP_MEASURED_OUTCOME` in
+`cleverly/estimators/ep.py`): a declared schedule with `model=None` on a continuous outcome on the
+difference scale (`ep-cate`) or a binary outcome on the log-ratio scale (`ep-crr`), or a fixed
+size with `model=` declared on a binary outcome on the difference scale (`ep-cate`'s
+`ep_fixed_obs_4k` cells), each with one outcome regression per arm, two arms, an estimated
+mechanism and no weights, clusters or missing outcomes. The other outcome type reads
+`experimental` in each of the three, as the projection's support rows read the outcome type. The
 label carries no interval. A size chosen by cross-validation (the default) or a declared
 `final_learner` lies outside EPL's theorems and stays `experimental` after any study, and
 [F42](../roadmap.md#f42-ep-learner-theory) keeps both claims. So
@@ -305,6 +308,11 @@ treatment probabilities. Weights, clusters and missing outcomes are implemented 
 law, the cluster as the unit with grouped folds, the $\Delta/(g\Pi)$ weight) without a study
 and read `experimental`. `diagnostics.score_equations()` reports each debiasing feature's weighted mean
 score before and after the regression.
+
+A fixed `g_bounds` narrower than `(0.01, 0.99)` and than `"auto"` at the fit's effective sample
+size reads `experimental` too: the pseudo-outcomes divide by the truncated propensity, and a bound
+inside its range leaves a first-order remainder that no study measured. The same rule labels
+`assess_score`, whose scores read the ATE fit's truncated propensity.
 
 ## External scores
 

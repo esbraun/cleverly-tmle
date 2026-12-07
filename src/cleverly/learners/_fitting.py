@@ -485,6 +485,20 @@ def _warn_ungrouped(message: str) -> None:
     _warn(message, UngroupedResamplingWarning, stacklevel=3)
 
 
+def owned(x: Any) -> Any:
+    """``x``, or a copy of it when it is a read-only array, for a learner to read.
+
+    A learner may write to its input (centring or scaling ``X`` in place), and a design
+    shared inside a fit (:meth:`~cleverly.longitudinal.data.LongitudinalData.covariate_history`)
+    is read-only, so a learner gets a copy of a read-only array that lasts the call.  The copy
+    keeps the array's memory order (``order="K"``), on which a learner's last bits can depend.
+    A writable array passes through unchanged.
+    """
+    if isinstance(x, np.ndarray) and not x.flags.writeable:
+        return np.array(x, copy=True, order="K")
+    return x
+
+
 def fit_learner(
     estimator: Learner,
     x: FloatArray,
@@ -551,7 +565,7 @@ def fit_learner(
             )
 
     with thread_limit(), inside_learner():
-        model.fit(x, y, **params)
+        model.fit(owned(x), y, **params)
     file_fit(model)
     # A wrapper can hold a Super Learner the walk cannot see (an attribute set outside its
     # constructor) and hide the groups from it: the fitted ensemble records that.
@@ -578,7 +592,7 @@ def predict_mean(estimator: Learner, x: FloatArray, task: Task) -> FloatArray:
     instead of raising, which keeps a cross-fit from failing outright on rare
     outcomes.
     """
-    matrix = np.asarray(x, dtype=float)
+    matrix = owned(np.asarray(x, dtype=float))
     if task == "regression":
         with thread_limit():
             return np.asarray(estimator.predict(matrix), dtype=float).reshape(-1)
@@ -649,7 +663,7 @@ def predict_probabilities(
         positive = predict_mean(estimator, x, "classification")
         return np.column_stack([1.0 - positive, positive])
 
-    matrix = np.asarray(x, dtype=float)
+    matrix = owned(np.asarray(x, dtype=float))
     if not hasattr(estimator, "predict_proba"):
         raise TypeError(
             f"{type(estimator).__name__} has no predict_proba, so it cannot model a "

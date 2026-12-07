@@ -59,8 +59,8 @@ def _positivity(result: Any) -> list[_warnings.FitWarning]:
 def _check_recorded(result: Any) -> None:
     """The constant covariate's warning is on the result and printed as a note."""
     (record,) = [item for item in result.fit_warnings if "constant" in item.message]
-    assert record.category == "UserWarning"
-    assert record.message in result.summary().note("fit_warning_other").text
+    assert record.category == "DataWarning"
+    assert record.message in result.summary().note("fit_warning_data").text
 
 
 def _constant_covariate_fit() -> Any:
@@ -71,6 +71,21 @@ def test_a_warned_fit_records_the_warning_and_prints_it() -> None:
     with pytest.warns(UserWarning, match="constant"):
         result = _constant_covariate_fit()
     _check_recorded(result)
+
+
+def test_a_warning_of_an_unmapped_class_prints_under_the_other_note() -> None:
+    """A plain ``UserWarning`` falls back to ``fit_warning_other`` (a literal check: no
+    fixture raises one since the dropped-covariate warning became a ``DataWarning``)."""
+    import dataclasses
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = _constant_covariate_fit()
+    plain = _warnings.FitWarning("UserWarning", "a plain warning from a learner")
+    result = dataclasses.replace(result, fit_warnings=(plain,))
+    summary = result.summary()
+    assert "a plain warning from a learner" in summary.note("fit_warning_other").text
+    assert "fit_warning_data" not in summary.note_codes
 
 
 def test_a_restated_warning_prints_once_as_its_note() -> None:

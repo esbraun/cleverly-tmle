@@ -33,13 +33,14 @@ import inspect
 import pickle
 import re
 from dataclasses import replace
+from functools import cache
 from typing import Any
 
 import numpy as np
 import pytest
 from sklearn.linear_model import LinearRegression
 
-from cleverly import CausalStudy, NaturalCourseMean, PointTreatment
+from cleverly import ATE, CausalStudy, NaturalCourseMean, PointTreatment
 from cleverly._inference_status import STATUS_RECORDS
 from cleverly._summary._estimates import without_roadmap
 from cleverly._summary.vocabulary import NOTE_TEXTS
@@ -53,7 +54,7 @@ from cleverly.datasets import (
     make_shift_dose,
 )
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, RefusalReason
 from cleverly.interventions import Incremental, Shift
 from cleverly.msm import MSM
 from cleverly.sensitivity.omitted_variable import (
@@ -1241,3 +1242,41 @@ class TestReplaceKeepsTheStoredLimits:
     ) -> None:
         with pytest.raises(CapabilityError):
             getattr(replace(bounds[kind]), accessor)
+
+
+# ------------------------------------------------------------------ argument checks (X175-F4)
+
+
+@cache
+def _guide_fit() -> Any:
+    frame, _ = make_linear_ate(300, seed=1)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4"))
+    return CausalStudy(frame, design=design).estimate(ATE(), **linear_in_sample())
+
+
+def test_a_benchmark_that_names_a_covariate_twice_is_refused_by_name() -> None:
+    result = _guide_fit()
+    with pytest.raises(DataError, match=r"names \['W1'\] more than once"):
+        benchmark(result, covariates=("W1", "W2", "W1"))
+    with pytest.raises(DataError, match="more than once"):
+        result.sensitivity.benchmark(covariates=["W1", "W1"])
+
+
+@pytest.mark.parametrize("name", ["cf_y", "cf_d", "rho"])
+@pytest.mark.parametrize("flag", [True, np.bool_(False)])
+def test_a_boolean_strength_is_refused(name: str, flag: Any) -> None:
+    strengths: dict[str, Any] = {"cf_y": 0.03, "cf_d": 0.03, "rho": 1.0, name: flag}
+    with pytest.raises(ValueError, match=f"{name} must be a number; got the boolean"):
+        omitted_variable_bounds(_guide_fit(), "ate", **strengths)
+
+
+@pytest.mark.parametrize("grid_size", [0, 1, True, 2.0])
+def test_a_contour_needs_at_least_two_points_per_axis(grid_size: Any) -> None:
+    with pytest.raises(ValueError, match="grid_size must be"):
+        contour_data(_guide_fit(), "ate", grid_size=grid_size)
+
+
+def test_a_two_point_contour_spans_zero_to_the_bound() -> None:
+    frame = contour_data(_guide_fit(), "ate", grid_size=2, grid_bounds=(0.1, 0.2)).to_frame()
+    assert sorted(set(frame["cf_d"])) == [0.0, 0.1]
+    assert sorted(set(frame["cf_y"])) == [0.0, 0.2]

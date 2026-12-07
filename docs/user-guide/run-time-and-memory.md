@@ -117,6 +117,38 @@ The limit applies in your Python process. Jobs that `n_jobs` starts as separate 
 thread per model, so raising the limit helps mainly when `n_jobs` is 1 and one heavy learner does
 most of the work.
 
+Each job holds its own copy of the rows it trains on, which with the default folds is most of the
+data, plus whatever the learner needs while it fits. So memory grows with `n_jobs`: four jobs hold
+four training copies and four learners at once. By default the jobs run as separate Python
+processes, which also receive a shared copy of the data the jobs read.
+
+A learner that starts its own threads, such as CatBoost (`thread_count`), LightGBM or XGBoost
+(`n_jobs`), gains little from `n_jobs`. In a 2026 measurement on 4 cores with 100,000 rows, 100
+covariates and CatBoost at 500 iterations, four CatBoost threads with `n_jobs=1` took 191 s and
+held 0.6 GB above the data; one CatBoost thread with `n_jobs=4` took 184 s and held 3.0 GB.
+Give such a learner the cores through its own thread setting and leave `n_jobs` at 1.
+
+When you do want several jobs and your learners run their heavy work outside Python's global
+lock, as these gradient-boosting libraries do, you can run the jobs as threads of your own
+process. Each still holds its training copy, but no process or covariate copy is added, and the
+estimates are the same:
+
+```python
+import joblib
+from sklearn.linear_model import LogisticRegression
+
+with joblib.parallel_config(backend="threading"):
+    result = effect.estimate(
+        outcome_learner=LogisticRegression(max_iter=1000),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        n_jobs=4,
+    )
+```
+
+Learners written in Python hold that lock, so on threads they run one at a time. The default
+learner library is one of them: with 4 jobs on 4 cores, 5,000 rows and 20 covariates, it took
+about three times as long on threads as in processes. Keep the default processes for it.
+
 ## Set a memory limit
 
 Three kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
