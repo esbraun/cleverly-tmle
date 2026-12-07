@@ -52,23 +52,54 @@ __all__ = [
 _DIGEST_BYTES = 8
 
 
+#: The most bytes :func:`fingerprint_array` copies at once from an array that is not
+#: C-contiguous: it digests such an array in blocks of rows of about this size.
+_DIGEST_BLOCK_BYTES = 8 * 1024 * 1024
+
+
 def fingerprint_array(*arrays: Any) -> str:
     """A stable digest of one or more arrays' contents.
 
     Stable across processes and platforms of the same endianness, which is what
     makes it usable as an equality check between runs.  Shape is folded in so that
     the same values in a different layout do not collide.
+
+    Each array contributes its shape, its dtype and its values' bytes in C order, which is
+    what ``np.ascontiguousarray(array).tobytes()`` gives.  The bytes are read without a
+    copy of the array: a C-contiguous array is read in place, and any other layout (the
+    covariates of :class:`~cleverly.data.CausalData` are Fortran-ordered) in blocks of
+    rows of at most about ``_DIGEST_BLOCK_BYTES``, whose bytes concatenate to the same C-order
+    stream.  The digest is therefore the one a whole-array copy gives.
     """
     hasher = hashlib.blake2b(digest_size=_DIGEST_BYTES)
     for array in arrays:
         if array is None:
             hasher.update(b"<none>")
             continue
-        values = np.ascontiguousarray(array)
+        values = np.asarray(array)
+        if values.ndim == 0 or values.dtype.kind not in "biufcmM":
+            # A 0-d array digests as shape ``(1,)``, which ``ascontiguousarray`` gives it.
+            values = np.ascontiguousarray(values)
+            hasher.update(str(values.shape).encode())
+            hasher.update(str(values.dtype).encode())
+            hasher.update(values.tobytes())
+            continue
         hasher.update(str(values.shape).encode())
         hasher.update(str(values.dtype).encode())
-        hasher.update(values.tobytes())
+        _update_c_order(hasher, values)
     return hasher.hexdigest()
+
+
+def _update_c_order(hasher: Any, values: np.ndarray) -> None:
+    """Feed a numeric array's C-order bytes to ``hasher``, one block of rows at a time."""
+    if values.flags.c_contiguous:
+        hasher.update(values.reshape(-1).view(np.uint8))
+        return
+    row_bytes = max(1, values[:1].nbytes)
+    step = max(1, _DIGEST_BLOCK_BYTES // row_bytes)
+    for start in range(0, values.shape[0], step):
+        # Each block is dropped before the next is copied, so one block is held at a time.
+        hasher.update(np.ascontiguousarray(values[start : start + step]).reshape(-1).view(np.uint8))
 
 
 def fold_fingerprint(draws: Iterable[Any]) -> str:
@@ -103,6 +134,8 @@ def data_fingerprint(data: CausalData) -> str:
     The one place the data digest is defined, so that
     :attr:`Provenance.data_fingerprint` and the source a :class:`~cleverly.SplitPlan`
     binds itself to are the same number rather than two computations of it.
+    Every array is digested by its C-order bytes (:func:`fingerprint_array`), read without
+    a copy of the covariates.
 
     Parameters
     ----------

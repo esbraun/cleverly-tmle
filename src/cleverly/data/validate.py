@@ -637,6 +637,7 @@ def check_covariates(
     names: Sequence[str],
     *,
     drop_constant: bool = True,
+    owned: bool = False,
 ) -> tuple[FloatArray, list[str], list[str], dict[str, str]]:
     """Validate the covariate matrix, dropping degenerate columns.
 
@@ -647,6 +648,12 @@ def check_covariates(
     values are an error, since silently imputing them would change the estimand.
     A duplicate carries its twin's information, so a selection that names it has to read
     the twin; a constant column carries none and has no twin.
+
+    The retained matrix is Fortran-ordered. It is a new array unless ``owned`` is true,
+    which says that ``w`` was built for this call and nobody else holds it: then, when it
+    is already a Fortran-ordered float array and no column is dropped, it is returned
+    itself rather than copied (X136 B1). A caller's own array is always copied, so writing
+    to it later does not change the data.
     """
     matrix = np.asarray(w, dtype=float)
     if matrix.ndim == 1:
@@ -665,9 +672,14 @@ def check_covariates(
             roadmap="X63",
         )
 
-    non_finite = ~np.isfinite(matrix)
+    # One reduction per column serves both checks: a column holding a NaN or an infinity
+    # has a non-finite minimum or maximum, and a constant column has equal ones. No
+    # n x p mask is built (X136 B1).
+    lowest = matrix.min(axis=0)
+    highest = matrix.max(axis=0)
+    non_finite = ~(np.isfinite(lowest) & np.isfinite(highest))
     if non_finite.any():
-        bad = [names[j] for j in np.unique(np.where(non_finite)[1])]
+        bad = [names[j] for j in np.flatnonzero(non_finite).tolist()]
         raise DataError(
             f"covariates {bad} contain missing or non-finite values. Impute them first, or add "
             "an explicit missingness-indicator column, so the adjustment set stays well defined."
@@ -686,7 +698,7 @@ def check_covariates(
     if drop_constant:
         # One reduction over the whole matrix: a per-column ``np.ptp`` walks a row-major
         # matrix with a stride of a whole row, once per column (X147-F12).
-        constant = matrix.min(axis=0) == matrix.max(axis=0)
+        constant = lowest == highest
         for j in np.flatnonzero(constant).tolist():
             if names[j] == RANDOMIZED_INTERCEPT:
                 continue
@@ -722,6 +734,8 @@ def check_covariates(
     retained = [name for name, flag in zip(names, keep, strict=True) if flag]
     if not retained:
         raise DataError("all covariates were constant or duplicated; nothing left to adjust for")
+    if owned and keep.all() and matrix.flags.f_contiguous:
+        return matrix, retained, dropped, twin_of
     return matrix[:, keep], retained, dropped, twin_of
 
 
