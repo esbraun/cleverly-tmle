@@ -169,6 +169,8 @@ def test_the_methods_table_names_the_setting_a_continuous_outcome_needs() -> Non
         assert records[name].available
         assert records[name].only == needed
     assert f"only with {needed}" in str(effect.available_methods().summary())
+    # The question's own summary lists names only, so its note names the setting.
+    assert f"only with {needed}" in " ".join(str(effect.summary()).split())
 
 
 def test_a_binary_outcome_needs_no_setting() -> None:

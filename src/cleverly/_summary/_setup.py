@@ -890,6 +890,21 @@ def question_summary(effect: IdentifiedEffect, detail: Detail) -> Summary:
                 ),
             )
         )
+    # The short table lists names only, so a method whose default settings refuse this
+    # question says here which setting it needs (X150-F7).
+    needs: dict[str, list[str]] = {}
+    for record in fitting:
+        if record.only is not None:
+            needs.setdefault(record.only, []).append(record.name)
+    for setting, names in needs.items():
+        notes.append(
+            note(
+                "methods_need",
+                texts["methods_need"].format(
+                    methods=listed(names), fit="fits" if len(names) == 1 else "fit", setting=setting
+                ),
+            )
+        )
     tables.append(methods_table(fitting or records, fits=not fitting))
     return Summary.build(
         title=vocabulary.QUESTION_TITLE.format(name=effect.estimand.name),

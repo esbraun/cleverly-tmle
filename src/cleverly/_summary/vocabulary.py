@@ -2666,6 +2666,7 @@ T5_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "unbound_effect": "warning",
         "no_method": "warning",
         "other_methods": "note",
+        "methods_need": "note",
         "failed_replications": "warning",
         "measures_diagnostic": "warning",
         "mixed_statuses": "note",
@@ -2680,6 +2681,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The methods table lists the methods that fit. {count} other {methods} "
             "cannot estimate this question; the full summary says why."
         ),
+        "methods_need": "{methods} {fit} this question only with {setting}.",
         "further_conditions": (
             "The full summary states {count} further {conditions} the answer rests on."
         ),
