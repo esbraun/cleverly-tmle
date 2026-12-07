@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -32,6 +32,50 @@ def positive(
 ) -> sd.PositiveRow:
     red = RedRow(RedKey(slug, kind, key), role, "its own rule", measured)
     return sd.PositiveRow(red, owner, legs)
+
+
+def _cited_calibration_cells(
+    licenses: Callable[[frozenset[str]], bool],
+) -> list[tuple[str, str, str, tuple[str, ...]]]:
+    """``(row, study, key, kinds_of)`` of each positive Wald calibration cell a row cites.
+
+    A ``boot_`` cell calibrates a bootstrap interval, not a Wald one, and is left out.
+
+    Only the rows whose kinds ``licenses`` accepts are read. A citation names a cell, or a stem
+    of one that ends at a ``_`` or ``/`` boundary, so ``clusters_20`` does not cite
+    ``clusters_200``.
+    """
+    import csv
+
+    from tests.studies.evidence.registry import registered
+
+    records = {record.slug: record for record in registered()}
+    out = []
+    for row in registered_rows():
+        if not licenses(row.kinds):
+            continue
+        for slug in row.evidence:
+            path = records[slug].artifacts / "properties.csv"
+            if not path.exists():
+                continue
+            with path.open(newline="") as handle:
+                keys = [
+                    f"{line['property']}/{line['cell']}"
+                    for line in csv.DictReader(handle)
+                    if line["role"] == "positive"
+                    and line["property"] in sd._WALD_CALIBRATION_FAMILIES
+                    and not line["cell"].startswith("boot_")
+                ]
+            for key in keys:
+                names = (key, key.partition("/")[2])
+                if any(
+                    name == c or (name.startswith(c) and name[len(c)] in "_/")
+                    for name in names
+                    for c in row.cells
+                    if len(name) >= len(c)
+                ):
+                    out.append((row.id, slug, key, sd.kinds_of(positive(slug, "property", key))))
+    return out
 
 
 ROWS = [
@@ -96,41 +140,17 @@ class TestKinds:
     def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
         # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
         # calibration cell it cites read as ``wald_t``, so a red cell there demotes that kind.
-        import csv
+        cited = _cited_calibration_cells(lambda kinds: "wald_t" in kinds and "wald" not in kinds)
+        assert cited, "no cited calibration cell was checked"
+        wrong = [entry for entry in cited if entry[3] != ("wald_t",)]
+        assert not wrong, wrong
 
-        from tests.studies.evidence.registry import registered
-
-        records = {record.slug: record for record in registered()}
-        wrong, checked = [], 0
-        for row in registered_rows():
-            if "wald_t" not in row.kinds or "wald" in row.kinds:
-                continue
-            for slug in row.evidence:
-                path = records[slug].artifacts / "properties.csv"
-                if not path.exists():
-                    continue
-                with path.open(newline="") as handle:
-                    cells = [
-                        f"{line['property']}/{line['cell']}"
-                        for line in csv.DictReader(handle)
-                        if line["role"] == "positive"
-                        and line["property"] in sd._WALD_CALIBRATION_FAMILIES
-                    ]
-                for key in cells:
-                    # A citation names a cell, or a stem of one that ends at a ``_`` boundary,
-                    # so ``clusters_20`` does not cite ``clusters_200``.
-                    names = (key, key.partition("/")[2])
-                    if not any(
-                        name == c or name.startswith(f"{c.rstrip('_')}_")
-                        for name in names
-                        for c in row.cells
-                    ):
-                        continue
-                    checked += 1
-                    kinds = sd.kinds_of(positive(slug, "property", key))
-                    if kinds != ("wald_t",):
-                        wrong.append((row.id, slug, key, kinds))
-        assert checked, "no cited calibration cell was checked"
+    def test_no_normal_only_row_cites_a_t_reference_cell(self) -> None:
+        # The reverse: a row that licenses ``wald`` and not ``wald_t`` never cites a cell that
+        # reads ``wald_t``, so a red cell there cannot pass over the kind the row licenses.
+        cited = _cited_calibration_cells(lambda kinds: "wald" in kinds and "wald_t" not in kinds)
+        assert cited, "no cited calibration cell was checked"
+        wrong = [entry for entry in cited if entry[3] != ("wald",)]
         assert not wrong, wrong
 
     def test_a_paired_row_is_a_wald_row(self) -> None:

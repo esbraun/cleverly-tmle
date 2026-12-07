@@ -2399,7 +2399,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             engine=per_arm,
             missing=("outcome",),
             kinds=_POINT,
-            cells=["missing_outcome", "natural_course_insample"],
+            cells=["missing_outcome", "robustness_contract/ey_obs__natural_course_insample"],
         ),
         point_row(
             "C06.missing_outcome_stacked",
@@ -2409,7 +2409,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             missing=("outcome",),
             splitting=("stacked",),
             kinds=_POINT,
-            cells=["missing_outcome_crossfit"],
+            cells=["robustness_contract/ate__missing_outcome_crossfit"],
         ),
         point_row(
             "C06.strata_missing_stacked",
@@ -2420,7 +2420,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             splitting=("stacked",),
             qualifiers=["strata"],
             kinds=_POINT,
-            cells=["strata_missing"],
+            cells=["robustness_contract/ate__strata_missing"],
         ),
         point_row(
             "C06.weighted_strata_missing_stacked",
@@ -2432,7 +2432,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             splitting=("stacked",),
             qualifiers=["strata"],
             kinds=_POINT,
-            cells=["weighted_strata_missing"],
+            cells=["robustness_contract/ate__weighted_strata_missing"],
         ),
         point_row(
             "C06.three_arm_missing",

@@ -3,9 +3,9 @@
 ``SupportRow.cells`` is the provenance of a row: the study cells that license it. Nothing else
 reads the citations, so a renamed or mistyped cell would go stale silently (X182-F2). A citation
 resolves when it is a scenario or an estimand of an evidence study, a ``cell`` or a
-``property/cell`` of the study's committed ``properties.csv``, a prefix of one of those (a stem
-such as ``interval_calibration`` or ``interval_calibration/logit``), or the configuration of a
-cell named ``<estimand>__<configuration>``. A citation of the form ``<slug>:<cell>`` is read in
+``property/cell`` of the study's committed ``properties.csv``, or a stem of one of those that
+ends at a ``_`` or ``/`` boundary, such as ``interval_calibration`` or
+``interval_calibration/logit``. A citation of the form ``<slug>:<cell>`` is read in
 that study alone.
 """
 
@@ -40,8 +40,11 @@ def _names(slug: str) -> frozenset[str]:
 
 
 def _resolves(citation: str, names: frozenset[str]) -> bool:
+    # A stem ends at a ``_`` or ``/`` boundary, so ``a`` or ``ey`` names nothing.
     return citation in names or any(
-        name.startswith(citation) or name.endswith(f"__{citation}") for name in names
+        name.startswith(citation) and name[len(citation)] in "_/"
+        for name in names
+        if len(name) > len(citation)
     )
 
 
@@ -75,8 +78,15 @@ def test_a_prefixed_citation_names_a_study_of_the_row() -> None:
 
 def test_a_misnamed_citation_fails_to_resolve() -> None:
     # Mutation control: the rule rejects the stale T32 citation of X182-F2, a real scenario of
-    # another study, and a real cell read in the wrong study through a prefix.
+    # another study, a real cell read in the wrong study through a prefix, a stem that stops
+    # inside a name, and a harness role suffix.
     row = next(row for row in registered_rows() if row.id == "T32")
     assert _unresolved(row) == []
-    for wrong in ("known_g__cvtmle", "three_arm_guard_none", "fold-evaluated-cvtmle:ate__known_g"):
+    for wrong in (
+        "known_g__cvtmle",
+        "three_arm_guard_none",
+        "fold-evaluated-cvtmle:ate__known_g",
+        "a",
+        "noise_control",
+    ):
         assert _unresolved(replace(row, cells=(wrong,))) == [wrong]
