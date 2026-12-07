@@ -105,6 +105,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from sklearn.base import BaseEstimator, RegressorMixin
 
 from .._continuous_survival_family import refuse_continuous_survival
 from .._inference_status import ESTIMAND_FLOOR_STATUSES, status_record, supplies_inference
@@ -630,12 +631,204 @@ def _collaborative_refusal(result: Any) -> Refusal | None:
 QuantileFactory = Callable[[float], Any]
 
 
+class _LinearQuantile(RegressorMixin, BaseEstimator):
+    """Unpenalized linear quantile regression, solved through the dual linear programme.
+
+    The fit is the exact minimizer of the weighted check loss
+    ``sum_i w_i rho_tau(y_i - b_0 - x_i' b)``, the estimator of
+    :class:`sklearn.linear_model.QuantileRegressor` with ``alpha=0``.  That class hands the
+    primal programme to HiGHS: ``m`` equality rows and ``2m + 2(p + 1)`` columns, whose
+    simplex basis is ``m x m``.  This one solves the linear-programming dual of that
+    programme: maximize ``y'd`` subject to ``Z'd = 0`` and
+    ``-(1 - tau) w_i <= d_i <= tau w_i``, with ``Z = [1, X]`` over the rows of positive
+    weight: ``p + 1`` equality rows and ``m`` bounded columns.  HiGHS's interior point
+    method with crossover ends at an optimal basis, and the coefficients are the dual
+    values of the equality rows, which are the primal vertex solution.  Where the primal
+    optimum is unique, which holds almost surely for a continuous outcome, this is the same
+    fit as the primal solve; where it is not, both are optimal vertices with the same check
+    loss.
+
+    The dual route is taken only on a design whose column-normalized singular-value ratio
+    is at least :data:`_DUAL_CONDITION`, and its solution is kept only when it passes
+    :func:`_dual_certified`.  Otherwise the primal programme is solved by
+    :class:`~sklearn.linear_model.QuantileRegressor`, the baseline solve, with its own
+    warnings.
+
+    Parameters
+    ----------
+    quantile : float
+        The quantile level ``tau`` in ``(0, 1)``.
+    """
+
+    def __init__(self, quantile: float = 0.5) -> None:
+        self.quantile = quantile
+
+    def fit(
+        self, X: Any, y: Any, sample_weight: Any = None
+    ) -> _LinearQuantile:  # numpydoc ignore=PR01,RT01
+        """Fit the linear quantile by the dual programme, or the primal one when it fails."""
+        x = np.asarray(X, dtype=float)
+        target = np.asarray(y, dtype=float).ravel()
+        weight = (
+            np.ones(target.size)
+            if sample_weight is None
+            else np.asarray(sample_weight, dtype=float).ravel()
+        )
+        carried = weight > 0.0
+        if not np.any(carried):
+            raise ValueError("the linear quantile regression needs a row of positive weight")
+        if not np.all(carried):
+            x, target, weight = x[carried], target[carried], weight[carried]
+        # The minimizer does not depend on the weights' scale; on the largest weight's scale
+        # the solver's absolute tolerances read the bounds on ``d`` at their own size.
+        weight = weight / np.max(weight)
+        tau = float(self.quantile)
+        design = np.column_stack((np.ones(target.size), x))
+        self.solver_ = "none"
+        normalized, gram = _normalized_gram(design)
+        if _well_conditioned(gram):
+            self._fit_dual(design, target, weight, tau, normalized, gram)
+        if self.solver_ != "dual":
+            self._fit_primal(x, target, weight, tau)
+        self.n_features_in_ = x.shape[1]
+        return self
+
+    def _fit_dual(
+        self,
+        design: FloatArray,
+        target: FloatArray,
+        weight: FloatArray,
+        tau: float,
+        normalized: FloatArray,
+        gram: FloatArray,
+    ) -> None:
+        """Solve the dual programme and keep its coefficients when they are certified."""
+        from scipy.optimize import linprog
+
+        solved = linprog(
+            -target,
+            A_eq=design.T,
+            b_eq=np.zeros(design.shape[1]),
+            bounds=np.column_stack((-(1.0 - tau) * weight, tau * weight)),
+            method="highs-ipm",
+        )
+        marginals = getattr(getattr(solved, "eqlin", None), "marginals", None)
+        if solved.status == 0 and marginals is not None:
+            coefficients = -np.asarray(marginals, dtype=float)
+            if _dual_certified(
+                normalized, gram, design, target, weight, tau, solved.x, coefficients
+            ):
+                self.intercept_ = float(coefficients[0])
+                self.coef_ = coefficients[1:]
+                self.solver_ = "dual"
+
+    def _fit_primal(
+        self, x: FloatArray, target: FloatArray, weight: FloatArray, tau: float
+    ) -> None:
+        """The baseline primal solve, scikit-learn's, with its own warnings."""
+        from sklearn.linear_model import QuantileRegressor
+
+        primal = QuantileRegressor(quantile=tau, alpha=0.0, solver="highs").fit(
+            x, target, sample_weight=weight
+        )
+        self.intercept_ = float(primal.intercept_)
+        self.coef_ = np.asarray(primal.coef_, dtype=float)
+        self.solver_ = "primal"
+
+    def predict(self, X: Any) -> FloatArray:  # numpydoc ignore=PR01,RT01
+        """The fitted conditional quantile of each row."""
+        return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
+
+
+#: The smallest ratio of the extreme singular values of the column-normalized design
+#: ``[1, X]`` at which the dual programme is solved.  Below it a nearly collinear pair of
+#: columns lets the dual's equality rows, met to the solver's tolerance, move the dual values
+#: the coefficients are read from (a pair differing by 1e-8 noise gave predictions 0.02 from
+#: the primal fit's, with a higher check loss); the primal programme is solved instead.
+_DUAL_CONDITION = 1e-6
+
+
+def _normalized_gram(design: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """The column-normalized design ``[1, X]`` and its ``(p + 1)``-square Gram matrix.
+
+    A column of zeros keeps a zero column, which :func:`_well_conditioned` rejects.
+    """
+    norms = np.linalg.norm(design, axis=0)
+    normalized = design / np.where(norms > 0.0, norms, 1.0)
+    return normalized, normalized.T @ normalized
+
+
+def _well_conditioned(gram: FloatArray) -> bool:
+    """Whether the column-normalized design's singular-value ratio is at least the floor.
+
+    The ratio is read from the eigenvalues of the normalized Gram matrix, which square it:
+    a ratio of 1e-6 is an eigenvalue ratio of 1e-12, well inside double precision.  An
+    exactly collinear design, or a column of zeros, reads as ill-conditioned.
+    """
+    eigenvalues = np.linalg.eigvalsh(gram)
+    largest = float(eigenvalues[-1])
+    return bool(largest > 0.0 and eigenvalues[0] >= (_DUAL_CONDITION**2) * largest)
+
+
+#: The certificate's tolerances, relative to the largest row weight (one after the fit
+#: rescales the weights) or to the check loss.  A feasible dual point satisfies ``Z'd = 0``
+#: and its bounds; at a feasible point the gap between the check loss at the read
+#: coefficients and the dual objective bounds their excess loss over the optimum.  Dual
+#: solves that agree with the primal fit leave projections of at most 5e-10 and gaps of at
+#: most 1.1e-11 (plan reviews 2 and 3 of X143); the suboptimal solves of a nearly collinear
+#: design leave projections of 1.8e-2 to 4.1e-2.
+_DUAL_CERTIFICATE = 1e-8
+_DUAL_GAP = 1e-9
+
+
+def _dual_certified(
+    normalized: FloatArray,
+    gram: FloatArray,
+    design: FloatArray,
+    target: FloatArray,
+    weight: FloatArray,
+    tau: float,
+    dual: FloatArray,
+    coefficients: FloatArray,
+) -> bool:
+    """Whether a dual point is feasible and the coefficients read from it are optimal.
+
+    Three checks, each against the largest weight's scale: the projection of ``d`` on the
+    column space of the column-normalized design (zero for ``Z'd = 0``; unlike the raw
+    residual it does not grow with the rows) has no entry above :data:`_DUAL_CERTIFICATE`;
+    ``d`` lies within its bounds ``-(1 - tau) w <= d <= tau w`` to the same tolerance; and
+    the check loss at the coefficients exceeds the dual objective ``y'd`` by at most
+    :data:`_DUAL_GAP` of the loss (or of the outcome's weighted spread, when the loss is near
+    zero).  With ``d`` feasible to those tolerances, weak duality makes ``y'd`` a lower bound
+    on the optimal loss up to them, so the last check certifies the coefficients to the
+    certificate's tolerances.  The projection
+    is computed through the Gram matrix, which the conditioning floor has already checked.
+    """
+    scale = float(np.max(weight))
+    projected = normalized @ np.linalg.solve(gram, normalized.T @ dual)
+    size = float(np.max(np.abs(projected)))
+    if not np.isfinite(size) or size > _DUAL_CERTIFICATE * scale:
+        return False
+    slack = _DUAL_CERTIFICATE * scale
+    if np.any(dual < -(1.0 - tau) * weight - slack) or np.any(dual > tau * weight + slack):
+        return False
+    u = target - design @ coefficients
+    loss = float(np.sum(weight * np.maximum(tau * u, (tau - 1.0) * u)))
+    objective = float(target @ dual)
+    # The gap is read against the loss, or against the outcome's weighted spread when the
+    # loss is near zero (a constant outcome, or one exactly linear in the design), plus the
+    # rounding of ``y'd`` at the outcome's location.
+    spread = float(np.sum(weight * np.abs(target - np.average(target, weights=weight))))
+    rounding = 1e-12 * float(np.sum(weight * np.abs(target)))
+    tolerance = _DUAL_GAP * max(abs(loss), spread) + rounding
+    return bool(np.isfinite(loss) and loss - objective <= tolerance)
+
+
 def _default_quantile_candidates(tau: float, seed: int) -> dict[str, Any]:
     from sklearn.ensemble import HistGradientBoostingRegressor
-    from sklearn.linear_model import QuantileRegressor
 
     return {
-        "linear quantile": QuantileRegressor(quantile=tau, alpha=0.0, solver="highs"),
+        "linear quantile": _LinearQuantile(quantile=tau),
         "boosted quantile": HistGradientBoostingRegressor(
             loss="quantile",
             quantile=tau,

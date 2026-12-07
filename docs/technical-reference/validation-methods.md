@@ -2404,7 +2404,14 @@ point rule runs.
 Every binary calibration uses the unpenalized fit, numeric covariates included, so one report
 reads one fit. Complete or quasi-complete separation leaves no maximum-likelihood fit (Albert and
 Anderson 1984). The surface tests for it with the linear programme of Konis (2007), extended to
-$K$ classes. A separated fit reports a `nan` strength. A fit that stops at its iteration limit
+$K$ classes.
+
+The programme has one constraint per row and other class, so it is solved by
+constraint generation: a subset of constraints at a time, adding the ones the subset's solution
+violates, which ends at the whole programme's optimum and keeps memory to the subset. Each target
+is tested and fitted once for every benchmarked covariate.
+
+A separated fit reports a `nan` strength. A fit that stops at its iteration limit
 also reports `nan`, with its own method text. `summary()` counts both kinds of row. A block
 strength is unsigned and a numeric Gaussian strength is signed, and `summary()` says so.
 
@@ -3389,7 +3396,15 @@ For each predicted fold, the quantile trains on one half of the other folds, and
 regression trains on the other half. So no training pseudo-outcome reads a quantile fitted on
 its own row. The authors' code uses the same split (`DVDS.R`, `semiadaptive = FALSE`). The
 default quantile learner selects a linear quantile regression or a shallow boosted quantile
-regression by out-of-fold pinball loss. The default tail learner selects a linear regression or
+regression by out-of-fold pinball loss.
+
+The linear quantile regression is the exact unpenalized
+fit, solved through the linear-programming dual of the check-loss programme, which has one
+constraint per coefficient rather than one per row; on a nearly collinear design, or when the
+dual solution fails its feasibility and duality-gap checks, it solves the primal programme with
+scikit-learn's `QuantileRegressor` instead.
+
+The default tail learner selects a linear regression or
 a shallow booster by out-of-fold squared loss. `quantile_learner=` and `pseudo_outcome_learner=`
 replace them. A fit with fewer than three folds gets its own five-fold split for these regressions.
 
