@@ -1389,6 +1389,21 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own count {count}"
                 )
 
+        local = published.loc[published["property"] == "censored_pit_local"]
+        if not local.empty:
+            declared = study.runner()
+            for row in local.itertuples():
+                name, reading = str(row.cell).split("__", 1)
+                cell = declared.CELLS[name]
+                count = round(row.rejection_rate * row.replicates)
+                verdict = declared.reading_verdict(cell, reading, count, int(row.replicates))
+                if verdict["role"] == declared.READING:
+                    assert row.role == property_verdicts.DIAGNOSTIC_ROLE, row.cell
+                expected = verdict["verdict"] in {"pass", "reading"}
+                assert bool(row.passed) is expected, (
+                    f"{row.cell} publishes passed={row.passed} against its own count {count}"
+                )
+
         relative = published.loc[
             published["property"].isin({"refuter_size_relative", "refuter_mutation"})
         ]
@@ -2801,6 +2816,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # power or mutation row to its own Wilson lower limit (checked below against the
         # study's declared gates); the D-cell size, blind-spot and "either" rows are readings.
         "censored_pit",
+        # X131 Part B: the local test's size, power, mutation and M2 control rows answer to
+        # their own Wilson limits (checked below against the study's declared gates); the
+        # D-cell other runs, D5 to D7, L1 and "either" rows are readings.
+        "censored_pit_local",
         # X45's positive cells answer to the calibration rule at one simulated history per
         # unit; its removed-share rows carry the diagnostic role.
         "monte_carlo_accounting",

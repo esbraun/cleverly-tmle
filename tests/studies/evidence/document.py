@@ -676,9 +676,9 @@ def measured(row: Any) -> str:
         word = "rejections" if family == "refuter_size" else "detections"
         count = round(float(row.rejection_rate) * int(row.replicates))
         return f"{word} {count} of {int(row.replicates)}"
-    if family == "censored_pit":
-        # survival-calibration-continuous (X131): each verdict reads the Wilson interval of the
-        # cell's rejection count, so the row prints the count and its rate.
+    if family in {"censored_pit", "censored_pit_local"}:
+        # survival-calibration-continuous and -local (X131 Parts A and B): each verdict reads the
+        # Wilson interval of the cell's rejection count, so the row prints the count and its rate.
         count = round(float(row.rejection_rate) * int(row.replicates))
         return (
             f"rejections {count} of {int(row.replicates)}, rate {render(float(row.rejection_rate))}"

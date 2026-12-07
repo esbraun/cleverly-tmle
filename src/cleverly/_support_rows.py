@@ -8494,6 +8494,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "fit's survival and censoring curves. A verdict on a nuisance curve is no estimate, and "
         "VERDICT_EVIDENCE, not a support row, records what the study licenses."
     ),
+    "survival-calibration-local": (
+        "It measures the size and power of the local calibration test of a continuous-time "
+        "survival fit's survival and censoring curves. A verdict on a nuisance curve is no "
+        "estimate, and VERDICT_EVIDENCE, not a support row, records what the study licenses."
+    ),
     "refuter-sampled": (
         "It measures the size and power of refutation verdict rules on a sample of the units. A "
         "verdict is no estimate, and a sampled call reads the existing VERDICT_EVIDENCE rows at "

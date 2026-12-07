@@ -212,6 +212,7 @@ CURRENT: dict[str, str] = {
     "declared run at 07893b52)",
     "survival-calibration-continuous": "run under the shipped intervals (X131 Part A rerun at "
     "3e63b5b1)",
+    "survival-calibration-local": "run under the shipped intervals (X131 Part B rerun at ef741538)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
     "primary run at d8ec2236)",
     "mtp-tuning-extensions": "run under the shipped intervals (X75 S1 declared run at 7f21017)",
