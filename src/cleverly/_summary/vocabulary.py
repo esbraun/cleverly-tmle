@@ -1112,6 +1112,7 @@ STATISTIC_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bias": "std. bias",
         "se_ratio": "SE ratio",
         "coverage": "coverage",
+        "original estimate": "original estimate, ranked among the draws",
     }
 )
 
