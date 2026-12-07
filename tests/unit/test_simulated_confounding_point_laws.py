@@ -881,7 +881,7 @@ def test_a_single_class_raises_in_both_programmes() -> None:
     target = np.ones(200)
     with pytest.raises(ValueError):
         _dense_classes_separate(design, target)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least two classes"):
         surface_module._classes_separate(design, target)
 
 
@@ -950,6 +950,14 @@ def test_the_calibration_fits_each_binary_target_once(
         return original(*args)
 
     monkeypatch.setattr(surface_module, "_classes_separate", counted)
+    designs: list[Any] = []
+    original_model = surface_module._binary_model
+
+    def recorded_model(design: Any, *args: Any) -> Any:
+        designs.append(design)
+        return original_model(design, *args)
+
+    monkeypatch.setattr(surface_module, "_binary_model", recorded_model)
     surface = simulated_confounding(
         result,
         grid=ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,)),
@@ -957,6 +965,9 @@ def test_the_calibration_fits_each_binary_target_once(
         random_state=4,
     )
     assert calls["separate"] == 2
+    # Memory guard: on a fully recorded fit both targets read the one standardized design,
+    # with no masked copy.
+    assert len(designs) == 2 and designs[0] is designs[1]
     assert len(surface.calibrations) == 6
     design = StandardScaler().fit_transform(result.data.covariates)
     for row in surface.calibrations:

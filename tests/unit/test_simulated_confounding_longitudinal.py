@@ -644,15 +644,34 @@ def test_the_calibration_tests_each_node_once_for_every_covariate(
     fitted: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """X143: two covariates cost the same separation tests as one, and give the same rows."""
+    import importlib
+
     calls = _separation_calls(monkeypatch)
+    surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
+    designs: list[Any] = []
+    original_model = surface_module._binary_model
+
+    def recorded_model(design: Any, *args: Any) -> Any:
+        designs.append(design)
+        return original_model(design, *args)
+
+    monkeypatch.setattr(surface_module, "_binary_model", recorded_model)
     grid = ConfounderStrengthGrid(treatment=(0.0,), outcome=(0.0,))
     one = simulated_confounding(
         fitted, CONTRAST, grid=grid, benchmark_covariates=("W1",), random_state=1
     )
     single = calls["separate"]
     calls["separate"] = 0
+    first_run = list(designs)
+    designs.clear()
     two = simulated_confounding(
         fitted, CONTRAST, grid=grid, benchmark_covariates=("W1", "W2"), random_state=1
     )
     assert single == calls["separate"] >= 2
     assert two.calibrations[: len(one.calibrations)] == one.calibrations
+    # Memory guard: fully recorded nodes read the one standardized design, no masked copy.
+    # Each run standardizes its own design, so identity is checked within a run.
+    for run in (first_run, designs):
+        rows = max(design.shape[0] for design in run)
+        full = [design for design in run if design.shape[0] == rows]
+        assert len(full) >= 2 and all(design is full[0] for design in full)

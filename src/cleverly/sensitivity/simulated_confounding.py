@@ -1859,7 +1859,8 @@ def _calibration_target(
     """
     recorded = np.asarray(data.observed if role == "outcome" else data.treatment_recorded)
     every = bool(np.all(recorded))
-    if every:
+    if every or not binary:
+        # Only the binary calibration reads the design; a Gaussian row reads its columns.
         rows_design = design
     else:
         key = recorded.tobytes()
