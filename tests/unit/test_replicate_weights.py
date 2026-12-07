@@ -63,6 +63,7 @@ from cleverly.inference.replicate import (
     replicate_variance,
     uncentred_estimates,
 )
+from cleverly.inference.results import median_covariance
 from cleverly.learners.crossfit import psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
@@ -1413,10 +1414,15 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     for estimate in result.estimates.values():
         assert estimate.replicate is not None
         assert estimate.variance_source == "replicate"
-    # The joint readers refuse median-combined repeats outright rather than fall back to the
-    # cluster variance of the PSU groups.
-    with pytest.raises(CapabilityError, match="median-combined repeats"):
-        result.covariance(["ey1", "ey0"])
+    # The joint readers apply the matrix rule over the draws, each draw's matrix read from
+    # its own replicate records, never the cluster variance of the PSU groups (X148-F7).
+    draws = [repeat.estimates for repeat in result.repeats]
+    np.testing.assert_allclose(
+        result.covariance(["ey1", "ey0"]),
+        median_covariance(draws, ["ey1", "ey0"]),
+        rtol=1e-12,
+    )
+    assert result.covariance(["ey1"])[0, 0] == result["ey1"].variance
 
 
 def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> None:
@@ -1510,7 +1516,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
         cross_fit=True, n_folds=2, repeats=2, simultaneous=False, effect_modification=projection
     )
     result = _fit(estimator, data)
-    per_draw = [repeat.projection for repeat in result.repeats]
+    per_draw = [repeat.estimates for repeat in result.repeats]
     names = list(per_draw[0])
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")

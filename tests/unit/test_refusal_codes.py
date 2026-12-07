@@ -389,6 +389,19 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
         "direct call with a malformed pair reaches it"
         for path in ("src/cleverly/inference/influence.py", "src/cleverly/inference/results.py")
     },
+    **{
+        (path, "FOLD_PARTITION_REFUSAL"): "low-level guard on a fold-evaluated estimate and "
+        "cluster pair (X148-F7): every clustered fold-evaluated fit attaches its validation "
+        "partition to each estimate, and a median-combined fit reads its draws, which carry it, "
+        "so only a direct call with an estimate stripped of its partition reaches it"
+        for path in ("src/cleverly/inference/influence.py", "src/cleverly/inference/results.py")
+    },
+    (
+        "src/cleverly/inference/cluster.py",
+        "the fold-centred form is defined for independent rows only",
+    ): "FoldPartition argument: the fold-centred form is the adaptive TMLE's cv variance, "
+    "which has no cluster argument, so a partition carrying both is a malformed record built "
+    "by hand",
     (
         "src/cleverly/inference/influence.py",
         "defined for independent rows only",

@@ -143,6 +143,12 @@ library and its out-of-fold predictions. No memory check counts them, and
 `result.fitted_learners.pickled_size()` gives their size in bytes, before the compression
 `result.save()` applies.
 
+A point-treatment fit with `repeats=` above 1 keeps every split's estimates with one value per row
+each, so that `covariance()`, `contrast()` and `ratio()` can combine the splits. That is the
+number of splits times the number of estimates times the number of rows, in floats: 5 splits, 5
+estimates and 100,000 rows take 20 MB, in memory and in the saved file. The number of features
+does not enter.
+
 A result also keeps the answers of its checks, so a second call returns at once. Set
 `result.assessment_cache.max_bytes` to cap that memory, as
 [limit the memory of saved answers](results-assessment.md#limit-the-memory-of-saved-answers)

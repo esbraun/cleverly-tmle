@@ -243,6 +243,7 @@ from ..inference.replicate import POLICY_WEIGHTED_REFUSAL as REPLICATE_POLICY_WE
 from ..inference.results import (
     RatioKind,
     _named_draw,
+    as_reported,
     attach_bootstrap,
     check_transform_scale,
     estimand_floor_reasons,
@@ -2520,7 +2521,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         draws carry one record and the median can combine them.
         """
         return [
-            {name: _as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
+            {name: as_reported(repeat.estimates[name], self.estimates[name]) for name in self}
             for repeat in self.repeats
         ]
 
@@ -5543,18 +5544,6 @@ def _policy_estimates(
         # influence-curve spreads, joined with the normal interval at its policy-weighted SE.
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
     return _Reported(estimates=estimates, index=index, contributors=contributors)
-
-
-def _as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> ParameterEstimate:
-    """``draw`` under the status and support record of the median ``reported``."""
-    if draw.inference == reported.inference:
-        return draw
-    return replace(
-        draw,
-        inference=reported.inference,
-        reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
-        support=reported.support,
-    )
 
 
 def _rule_widened(fit: RegimenFit) -> bool:

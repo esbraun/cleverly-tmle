@@ -1162,11 +1162,8 @@ class RepeatFit:
         targeted outcome regression.
     psi : mapping of str to float, default={}
         This draw's own point estimates, per estimand -- the numbers the reported estimate
-        is the mean of.  The point estimates alone and not the whole
-        :class:`~cleverly.ParameterEstimate`: what they exist for is
-        :meth:`~cleverly.estimators.base.TMLEResult.repeat_spread`, and keeping ``R``
-        further copies of every influence curve to compute a standard deviation of ``R``
-        scalars would multiply the memory a fit holds for nothing.
+        is the median of (the mean over splits on a learned-rule fit).
+        :meth:`~cleverly.estimators.base.TMLEResult.repeat_spread` reads them.
     seed : int or None, default=None
         The concrete seed this draw ran under.  It seeded the folds, the learners and
         any C-TMLE selection folds.  Under ``random_state=None`` the engine drew it from
@@ -1177,12 +1174,19 @@ class RepeatFit:
         median.  The per-arm outcome-adaptive :class:`~cleverly.CTMLE` with the stacked
         curve also keeps the draw's curve and its shipped standard error.  Empty only on a
         draw built by hand.
-    projection : mapping of str to ParameterEstimate or None, default=None
-        On a conditional contrast's projection fit, this draw's own estimate of every
-        coefficient name, marginal and stratum, with its influence curve.  The repeated
-        fit's joint quantities read them: :meth:`~cleverly.estimators.base.TMLEResult.covariance`
-        by the matrix rule, the heterogeneity test, and the curve and band computed per draw
-        (P1 plan 2.3).  ``None`` on every other fit.
+    estimates : mapping of str to ParameterEstimate or None, default=None
+        This draw's own estimate of every name it reports, with its influence curve.  The
+        joint quantities of a fit that reports the median over draws read them, each
+        computed in every draw and then combined:
+        :meth:`~cleverly.estimators.base.TMLEResult.covariance` by the matrix rule of
+        Chernozhukov et al. (2018, equation 3.14),
+        :meth:`~cleverly.estimators.base.TMLEResult.contrast` and
+        :meth:`~cleverly.estimators.base.TMLEResult.ratio` by the median of the per-draw
+        values (equation 3.13), and on a conditional contrast's projection fit the
+        heterogeneity test and the curve and band (P1 plan 2.3).  They cost ``R k n``
+        floats in memory and in a saved result for ``k`` estimates of ``n`` rows over ``R``
+        draws, 20 MB at 5 draws, 5 estimates and 100,000 rows; the features do not enter.
+        ``None`` only on a draw built by hand.
     """
 
     nuisance: NuisanceEstimates
@@ -1190,7 +1194,7 @@ class RepeatFit:
     psi: Mapping[str, float] = field(default_factory=dict)
     seed: int | None = None
     inference: Mapping[str, DrawInference] = field(default_factory=dict)
-    projection: Mapping[str, ParameterEstimate] | None = None
+    estimates: Mapping[str, ParameterEstimate] | None = None
 
     @property
     def folds(self) -> Folds:

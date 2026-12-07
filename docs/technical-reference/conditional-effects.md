@@ -609,14 +609,16 @@ $\operatorname{median}_r \sigma_{j,r}$, the rule with $d_r = 0$, published besid
 | consumer | what it reads on a repeated fit |
 | --- | --- |
 | point, standard error, interval | the median and the scalar rule, per name |
-| `covariance(names)` | the matrix rule over projection names; other names keep the repeated point-fit refusal |
+| `covariance(names)` | the matrix rule, over projection names and every other reported name, as on any repeated point fit ([CV-TMLE](cv-tmle.md)) |
 | `heterogeneity_test()` | $\tilde\beta' \tilde\Sigma^{-1} \tilde\beta$ over the tested coefficients, with $\tilde\Sigma$ the matrix rule |
 | `effect_curve().predict(v, interval=True)` | the median over repeats of $\phi(v)'\beta_r$, with the median rule's variance |
 | the simultaneous band | the median over repeats of each repeat's critical value, around the median-rule curve and standard error (the construction of `median_bands`); the Rademacher band with 1,000 draws reads supported on row `T49.repeats`, where `projection-evidence` measured it at `repeats=3`, and experimental elsewhere |
 
-A repeat that withholds inference in one coefficient withholds it in the report: `covariance()`,
+A repeat that withholds inference in one coefficient withholds it in the report:
 `heterogeneity_test()`, the curve's standard error and its band refuse with that repeat's status,
-and the points stay available.
+and the points stay available. `covariance()` then returns the matrix rule over the repeats'
+plug-in matrices, a diagnostic that licenses no interval, as on a single-split fit and on a
+repeated longitudinal fit.
 
 ## Bootstrap
 

@@ -50,6 +50,7 @@ from .influence import (
     median_estimates,
     minimum_reference_df,
     spread_name,
+    supplies_inference,
     with_components,
     with_precedent_status,
 )
@@ -58,6 +59,7 @@ from .switched import SWITCHED_REFUSAL
 
 __all__ = [
     "RepeatSpread",
+    "as_reported",
     "attach_bootstrap",
     "check_transform_scale",
     "covariance_rule",
@@ -980,6 +982,23 @@ def _named_draw(error: Exception, draw: int, total: int) -> Exception:
         return type(error)(text)
     except TypeError:  # pragma: no cover - an exception type with a custom constructor
         return ValueError(text)
+
+
+def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> ParameterEstimate:
+    """``draw`` under the status and support record of the median ``reported``.
+
+    A derived estimate of a repeated fit reads every draw under the reported estimate's
+    status and support record, the precedent of the draws, so its draws carry one record
+    and :func:`median_derived` can combine them.
+    """
+    if draw.inference == reported.inference:
+        return draw
+    return replace(
+        draw,
+        inference=reported.inference,
+        reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
+        support=reported.support,
+    )
 
 
 def median_derived(

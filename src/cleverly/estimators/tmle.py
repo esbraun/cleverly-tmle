@@ -4342,7 +4342,7 @@ class TMLE:
                     psi={name: value.psi for name, value in estimates.items()},
                     seed=seed,
                     inference=draw_record,
-                    projection=None if self.effect_modification is None else dict(estimates),
+                    estimates=dict(estimates),
                 )
             )
             details.append(detail)
@@ -4560,7 +4560,7 @@ class TMLE:
             }
             bands = (
                 median_bands(
-                    [repeat.projection for repeat in repeats if repeat.projection is not None],
+                    [repeat.estimates for repeat in repeats if repeat.estimates is not None],
                     banded,
                     **band_options,
                 )
