@@ -87,7 +87,8 @@ def test_golden_digests_from_main() -> None:
     golden = {
         "7920cf8306ffb86a": np.asfortranarray(a),
         "6933b5857eababa5": a[::3, 1::2],
-        "a91058613d7d2a71": a.astype(">f8"),
+        "a91058613d7d2a71": np.asfortranarray(a.astype(">f8")),
+        "11896c02a69570bd": np.arange("2020-01-01", "2020-03-01", dtype="M8[D]")[::3],
         "8768e0602e20b46c": np.arange("2020-01-01", "2020-03-01", dtype="M8[D]").reshape(-1, 2),
         "d52c1fab1974ec44": np.asfortranarray(rng.normal(size=(3000, 500))),
         "640eca8d42392feb": np.float64(1.5),
@@ -136,12 +137,13 @@ def _frame(*, degenerate: bool) -> pd.DataFrame:
         frame["x2"] = -0.0
         frame["k"] = "z"
         frame["dup"] = frame["x1"]
+        frame["x4"] = np.where(np.arange(n) % 2 == 0, -0.0, 2 * frame["x3"])
     return frame
 
 
 def _covariate_columns(degenerate: bool) -> list[str]:
     base = ["x1", "x3", "b", "c"]
-    return [*base, "x2", "k", "dup"] if degenerate else base
+    return [*base, "x2", "k", "dup", "x4"] if degenerate else base
 
 
 def _build(degenerate: bool) -> CausalData:
@@ -159,20 +161,24 @@ def _build(degenerate: bool) -> CausalData:
 def test_the_covariates_are_mains(degenerate: bool) -> None:
     data = _build(degenerate)
     frame = _frame(degenerate=degenerate)
+    columns = ["x1", "x3", "x4"] if degenerate else ["x1", "x3"]
     expected = np.column_stack(
         [
-            frame["x1"],
-            frame["x3"],
+            *(frame[name] for name in columns),
             frame["b"].astype(float),
             (frame["c"] == "v").astype(float),
             (frame["c"] == "w").astype(float),
         ]
     )
-    assert list(data.covariate_names) == ["x1", "x3", "b", "c__v", "c__w"]
+    assert list(data.covariate_names) == [*columns, "b", "c__v", "c__w"]
     assert data.covariates.flags.f_contiguous
+    # Bytes, so the kept column's signed zeros count.
     assert data.covariates.tobytes() == expected.tobytes()
-    # Main's digest of these data, with and without the dropped columns.
-    assert data_fingerprint(data) == "c83110edc79a3aa1"
+    assert tuple(data.dropped_covariates) == (("x2", "k", "dup") if degenerate else ())
+    assert dict(data.duplicate_covariates) == ({"dup": "x1"} if degenerate else {})
+    assert [encoding.column for encoding in data.encodings] == ["b", "c"]
+    # Main's digests of these data.
+    assert data_fingerprint(data) == ("8e0d737bd75cbd3f" if degenerate else "c83110edc79a3aa1")
 
 
 @pytest.mark.parametrize("degenerate", [False, True])
@@ -203,13 +209,42 @@ def test_the_other_callers_keep_c_order() -> None:
     assert out_names == ["x1", "b", "c__v", "c__w", "k"]
 
 
+def test_only_from_frame_asks_for_fortran_order() -> None:
+    # Mediation's mediators and a two-phase design reach learners whole, and C against F
+    # order changes BLAS rounding, so they keep main's C order: only ``from_frame``, whose
+    # covariates have always been Fortran-ordered, passes ``order``.
+    import ast
+    from pathlib import Path
+
+    import cleverly
+
+    root = Path(cleverly.__file__).parent
+    calls = []
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef):
+                for call in ast.walk(node):
+                    if (
+                        isinstance(call, ast.Call)
+                        and getattr(call.func, "id", getattr(call.func, "attr", None))
+                        == "_encode_covariates"
+                    ):
+                        orders = [k for k in call.keywords if k.arg == "order"]
+                        calls.append((path.name, node.name, bool(orders)))
+    assert sorted({call for call in calls if call[2]}) == [("causal_data.py", "from_frame", True)]
+    assert len({call for call in calls if not call[2]}) >= 2
+
+
 def test_a_non_finite_covariate_is_refused_with_mains_message() -> None:
     matrix = np.random.default_rng(2).normal(size=(50, 4))
     matrix[3, 2] = np.nan
     matrix[7, 0] = -np.inf
+    # A column whose only bad value is +inf: only the column maximum sees it.
+    matrix[11, 3] = np.inf
     from cleverly.exceptions import DataError
 
-    with pytest.raises(DataError, match=r"covariates \['w0', 'w2'\] contain missing"):
+    with pytest.raises(DataError, match=r"covariates \['w0', 'w2', 'w3'\] contain missing"):
         check_covariates(matrix, ["w0", "w1", "w2", "w3"])
 
 

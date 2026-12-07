@@ -68,8 +68,9 @@ def fingerprint_array(*arrays: Any) -> str:
     what ``np.ascontiguousarray(array).tobytes()`` gives.  The bytes are read without a
     copy of the array: a C-contiguous array is read in place, and any other layout (the
     covariates of :class:`~cleverly.data.CausalData` are Fortran-ordered) in blocks of
-    rows of at most about ``_DIGEST_BLOCK_BYTES``, whose bytes concatenate to the same C-order
-    stream.  The digest is therefore the one a whole-array copy gives.
+    whole rows, as many as fit in ``_DIGEST_BLOCK_BYTES`` and at least one, whose bytes
+    concatenate to the same C-order stream.  The digest is therefore the one a whole-array
+    copy gives.
     """
     hasher = hashlib.blake2b(digest_size=_DIGEST_BYTES)
     for array in arrays:
