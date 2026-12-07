@@ -613,8 +613,8 @@ def small_sample_columns(
     rows = curve != 0.0
     carrying = int(rows.sum())
     # The terms the estimate's own df reads: centred under the centred rule, uncentred under
-    # the second-moment and fold-evaluated rules, centred within folds under the fold-centred
-    # form (X148-F7).
+    # the second-moment and fold-evaluated rules, centred once over all rows under the
+    # fold-centred form (X148-F7).
     terms = estimate._carrying_curve()
     count = (
         kish_count(curve, rows=rows, centered=estimate.covariance_rule == "centered")

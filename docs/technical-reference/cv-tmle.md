@@ -219,8 +219,8 @@ point-treatment fit with the median therefore keeps each draw's estimates and th
 forms `covariance()`, `contrast()`, `ratio()` and the working-model means of an MSM fit from the
 draws, by the rules below; each level's working-model mean is the median rule on its per-draw
 linear predictor. It refuses simultaneous bands, except on a `ConditionalContrast` fit and a
-learned-rule fit, because the multiplier construction would use the retained central-draw curve. That curve
-supports marginal diagnostics. The split-adjusted variance above supplies the pointwise interval.
+learned-rule fit, because the multiplier construction would use the retained central-draw curve.
+That curve supports marginal diagnostics. The split-adjusted variance above supplies the pointwise interval.
 On a `ConditionalContrast` fit the heterogeneity test, the effect curve and its band also combine
 the draws ([repeated splits](conditional-effects.md#repeated-splits)).
 

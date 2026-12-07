@@ -283,11 +283,13 @@ variance centers within each fold.
 `TestTheClusteredFoldEvaluatedCovariance` check the diagonal against the stored variance, and a
 difference of the arm means against the stored effect, with and without clusters.
 `tests/unit/test_inference.py::TestTheCovarianceRule` checks the rules, contrast inheritance, and
-the refusals. A simultaneous band over fold-evaluated estimates scales each one by its stored
-standard error and draws its multipliers over the curves centered at their overall mean (over
-cluster sums with `id=`). The fold means of those sums vanish only asymptotically, so on a
-clustered fit the band's joint correlation is the centered one, not the fold-wise matrix, as it
-was before the fold-evaluated rule. A learned-rule fit of several splits stores the mean of the split curves, so both
+the refusals.
+
+A simultaneous band over fold-evaluated estimates scales each one by its stored standard error and
+draws its multipliers over the curves centered at their overall mean (over cluster sums with
+`id=`). The fold means of those sums vanish only asymptotically, so on a clustered fit the band's
+joint correlation is the centered one, not the fold-wise matrix, as it was before the
+fold-evaluated rule. A learned-rule fit of several splits stores the mean of the split curves, so both
 read that curve under its split's rule, as on one split
 ([the mean over splits](point-treatment-tmle.md#learned-rules)).
 
