@@ -1783,8 +1783,8 @@ and 0.1 and above half the gain of `W2`, which moves $g$
 (`test_an_unrelated_covariate_reads_a_positive_uniform_gain`). Read a small uniform gain against
 that floor.
 
-A stratum value refuses a covariate of its strata, on the learned-rule value and on the value of
-the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
+A stratum value refuses a covariate of its strata, on every fit: an arm contrast such as `ate[S=1]`,
+the learned-rule value and the value of the optimal rule alike. Within the stratum that covariate is constant, so it cannot confound the
 stratum's value, and the short model would pool its regressions across the strata. The call and
 the row read the request's `estimand`, and the marginal value benchmarks the covariate.
 
@@ -1952,7 +1952,7 @@ before every refusal.
 | 3 | a `nu2_estimator` outside the three accepted values | `ValueError` |
 | 4 | a fit that the table above refuses | `CapabilityError` with that table's sentence |
 | 5 | an estimand that the bound does not cover, or that the fit did not report | `CapabilityError` from `resolve_parameter` |
-| 6 | every covariate of the fit, or on a learned-rule fit a covariate that a rule reads or, on a stratum value, a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
+| 6 | every covariate of the fit, on a learned-rule fit a covariate that a rule reads, or on a stratum value a covariate of the strata | `CapabilityError` from `benchmark_refusal`. The short model would adjust for nothing, and no estimator here fits without a covariate. A rule that reads a dropped covariate would leave the short model another target ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | 7 | `nu_regressor=` on an estimand other than the value of the optimal rule or its contrast | `ValueError` |
 
 Name an encoded categorical covariate by its column. The refit then drops the whole block of
