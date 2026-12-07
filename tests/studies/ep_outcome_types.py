@@ -273,7 +273,7 @@ RUN_LAWS: tuple[Law, ...] = tuple(law for law in LAWS if law.outcome == BINARY)
 #: the mean, not on the replicate count.  The T-learner on the same ensemble reads 0.03 and
 #: -0.13, and EP with the true regression (``c = 0``) -0.21, so EP is worse than the plug-in on
 #: these laws with this ensemble.  A paired probe on 8 draws moved EP from 0.57 to 0.43 when the
-#: ensemble's clip floor rose from 1e-3 to 1e-2 (the true scaled mean stays above 0.013): the
+#: ensemble's clip floor rose from 1e-3 to 1e-2 (the true scaled mean reaches 0.0035): the
 #: floor explains part of the excess, not all.  The simple (C) laws and both rescue pairs read
 #: green; the Hessian check saw no non-PD oracle in the pilot.
 NOT_RUN_READING = (
