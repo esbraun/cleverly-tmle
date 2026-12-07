@@ -1,0 +1,530 @@
+{
+  "schema_version": 2,
+  "study": "path calibration of longitudinal hazards",
+  "slug": "longitudinal-calibration",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-path-calibration",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/3",
+        "commit": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e",
+        "seconds": 13430.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "2/3",
+        "commit": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e",
+        "seconds": 11848.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "3/3",
+        "commit": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e",
+        "seconds": 9887.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      }
+    ]
+  },
+  "configuration": {
+    "replicates": 1000,
+    "n": 2000,
+    "seed": 2026120711,
+    "resampling_seed": 2026120712,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-path-calibration": 0.01
+    },
+    "scenarios": {
+      "LD": [
+        "risk_regimen[always @ t=6]"
+      ]
+    },
+    "folds": 10,
+    "learners": "LTMLE and SurvivalCTMLE: unpenalized main-terms logistic regression for every hazard, retention and treatment model (LinearRegression pseudo-outcomes); ContinuousLongitudinalTMLE: CoxHazard(\"main\") for every intensity",
+    "wrong_learners": "OmitL (the LD design without L) and CoxWithout (the CT window without L) on the one nuisance the cell names",
+    "regressor": "local_calibration's default_regressor, seeded as the shipped path seeds it",
+    "bins": 10,
+    "level": 0.05,
+    "ct_horizons": [
+      20.0
+    ],
+    "ct_fit": "the nuisance fits only (_Fit._cap_fits) and the clock pass (_Fit._clock_rows)",
+    "effects": {
+      "LD-h": 0.4,
+      "LD-c": -0.5,
+      "LDq-h": 0.6,
+      "LDq-c": -0.4,
+      "CT-d": 1.0,
+      "CT-c": 1.0,
+      "CT-v": 0.4,
+      "CTn-d": 0.7,
+      "CTn-c": 1.5,
+      "LC": 1.0
+    },
+    "cluster_size": 10,
+    "cells": {
+      "LF1": {
+        "law": "LD",
+        "fit": "ltmle",
+        "replicates": 3000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LF2": {
+        "law": "LD-h",
+        "fit": "ltmle",
+        "replicates": 1000,
+        "roles": {
+          "survival_step": "power"
+        },
+        "wrong": "survival",
+        "source": null,
+        "n": 2000
+      },
+      "LF3": {
+        "law": "LD-c",
+        "fit": "ltmle",
+        "replicates": 1000,
+        "roles": {
+          "censoring_step": "power"
+        },
+        "wrong": "censoring",
+        "source": null,
+        "n": 2000
+      },
+      "LF4h": {
+        "law": "LDq-h",
+        "fit": "ltmle",
+        "replicates": 1000,
+        "roles": {
+          "survival_global": "power"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LF4c": {
+        "law": "LDq-c",
+        "fit": "ltmle",
+        "replicates": 1000,
+        "roles": {
+          "censoring_global": "power"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LF5": {
+        "law": "LT",
+        "fit": "ltmle",
+        "replicates": 3000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LF6": {
+        "law": "LT1",
+        "fit": "ctmle",
+        "replicates": 3000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LF7": {
+        "law": "LDe",
+        "fit": "iterated",
+        "replicates": 3000,
+        "roles": {
+          "censoring_global": "size",
+          "censoring_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "LO1": {
+        "law": "LD",
+        "fit": "oracle",
+        "replicates": 6000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "CF1": {
+        "law": "CT",
+        "fit": "ct",
+        "replicates": 3000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size",
+          "visit_global": "size",
+          "visit_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "CF2": {
+        "law": "CT-d",
+        "fit": "ct",
+        "replicates": 1000,
+        "roles": {
+          "survival_step": "power"
+        },
+        "wrong": "survival",
+        "source": null,
+        "n": 2000
+      },
+      "CF3": {
+        "law": "CT-c",
+        "fit": "ct",
+        "replicates": 1000,
+        "roles": {
+          "censoring_step": "power"
+        },
+        "wrong": "censoring",
+        "source": null,
+        "n": 2000
+      },
+      "CF4": {
+        "law": "CT-v",
+        "fit": "ct",
+        "replicates": 1000,
+        "roles": {
+          "visit_step": "power"
+        },
+        "wrong": "visit",
+        "source": null,
+        "n": 2000
+      },
+      "CF5d": {
+        "law": "CTn-d",
+        "fit": "ct",
+        "replicates": 1000,
+        "roles": {
+          "survival_global": "power"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 4000
+      },
+      "CF5c": {
+        "law": "CTn-c",
+        "fit": "ct",
+        "replicates": 1000,
+        "roles": {
+          "censoring_global": "power"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 8000
+      },
+      "CO1": {
+        "law": "CT",
+        "fit": "oracle",
+        "replicates": 6000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size",
+          "visit_global": "size",
+          "visit_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "CO2": {
+        "law": "CT",
+        "fit": "ct_true",
+        "replicates": 6000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "censoring_global": "size",
+          "censoring_step": "size",
+          "visit_global": "size",
+          "visit_step": "size"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "M1": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 3000,
+        "roles": {
+          "m1_p": "power"
+        },
+        "wrong": null,
+        "source": "LF1",
+        "n": 2000
+      },
+      "M2": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 3000,
+        "roles": {
+          "m2_p": "power"
+        },
+        "wrong": null,
+        "source": "CF1",
+        "n": 2000
+      },
+      "M3L": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 3000,
+        "roles": {
+          "m3_survival_p": "power",
+          "m3_censoring_p": "power"
+        },
+        "wrong": null,
+        "source": "LF1",
+        "n": 2000
+      },
+      "M3C": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 3000,
+        "roles": {
+          "m3_survival_p": "power",
+          "m3_censoring_p": "power",
+          "m3_visit_p": "power"
+        },
+        "wrong": null,
+        "source": "CF1",
+        "n": 2000
+      },
+      "M4-LF2": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 1000,
+        "roles": {
+          "m4_baseline_p": "control",
+          "m4_permuted_p": "control"
+        },
+        "wrong": null,
+        "source": "LF2",
+        "n": 2000
+      },
+      "M4-LF3": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 1000,
+        "roles": {
+          "m4_baseline_p": "control",
+          "m4_permuted_p": "control"
+        },
+        "wrong": null,
+        "source": "LF3",
+        "n": 2000
+      },
+      "M4-CF2": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 1000,
+        "roles": {
+          "m4_baseline_p": "control",
+          "m4_permuted_p": "control"
+        },
+        "wrong": null,
+        "source": "CF2",
+        "n": 2000
+      },
+      "M4-CF3": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 1000,
+        "roles": {
+          "m4_baseline_p": "control",
+          "m4_permuted_p": "control"
+        },
+        "wrong": null,
+        "source": "CF3",
+        "n": 2000
+      },
+      "M4-CF4": {
+        "law": "",
+        "fit": "derived",
+        "replicates": 1000,
+        "roles": {
+          "m4_baseline_p": "control",
+          "m4_permuted_p": "control"
+        },
+        "wrong": null,
+        "source": "CF4",
+        "n": 2000
+      },
+      "LC": {
+        "law": "LC",
+        "fit": "oracle",
+        "replicates": 6000,
+        "roles": {
+          "survival_global": "size",
+          "survival_step": "size",
+          "survival_global_unit": "reading",
+          "survival_step_unit": "reading"
+        },
+        "wrong": null,
+        "source": null,
+        "n": 2000
+      },
+      "L1LD": {
+        "law": "LD",
+        "fit": "ltmle",
+        "replicates": 500,
+        "roles": {},
+        "wrong": null,
+        "source": null,
+        "n": 8000
+      },
+      "L1CT": {
+        "law": "CT",
+        "fit": "ct",
+        "replicates": 500,
+        "roles": {},
+        "wrong": null,
+        "source": null,
+        "n": 8000
+      }
+    },
+    "size_gate": "95% Wilson upper limit <= 0.075",
+    "power_gate": "95% Wilson lower limit >= 0.75",
+    "mutation_gate": "95% Wilson lower limit >= 0.9",
+    "control_gate": "95% Wilson upper limit <= 0.2",
+    "withheld": "a rejection in a size or control reading and on a correctly specified clock, none in a power or mutation reading",
+    "primary": "sanity row: 1000 LF1-type fits of law LD, risk_regimen[always @ t=6]",
+    "streams": {
+      "LF1": "x131c-LF1",
+      "LF2": "x131c-LF2",
+      "LF3": "x131c-LF3",
+      "LF4h": "x131c-LF4h",
+      "LF4c": "x131c-LF4c",
+      "LF5": "x131c-LF5",
+      "LF6": "x131c-LF6",
+      "LF7": "x131c-LF7",
+      "LO1": "x131c-LO1",
+      "CF1": "x131c-CF1",
+      "CF2": "x131c-CF2",
+      "CF3": "x131c-CF3",
+      "CF4": "x131c-CF4",
+      "CF5d": "x131c-CF5d",
+      "CF5c": "x131c-CF5c",
+      "CO1": "x131c-CO1",
+      "CO2": "x131c-CO2",
+      "LC": "x131c-LC",
+      "L1LD": "x131c-L1LD",
+      "L1CT": "x131c-L1CT"
+    },
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/longitudinal_calibration.py": "29d9dfb94dd63d589d9d26f64241d2664cd5fd743ddc63076b35dd27300c71d2",
+    "tests/studies/longitudinal_calibration_properties.py": "fd7a5a38fd8bf37436bd7032854244e5e31be1262942a0792ba2dfef020348d2",
+    "tests/studies/_longitudinal_calibration_laws.py": "25f091389d3937800a4efff20aa013302481b2fa0ca7a8afdf258cb07b5da1e1",
+    "tests/studies/continuous_time_longitudinal_law.py": "8c43fa06fb00d4fa8435d6ced96b1265f9eb952729c94c0e202ff0af09750bb4",
+    "tests/studies/survival_calibration_continuous.py": "3dde3a535af6cff329eddd16b52028e517db0011bc5c2a9b14cdf21c6b42a149",
+    "tests/studies/_survival_calibration_laws.py": "4d334f04b081c72ea022fd8017ac2c7379a4e146d0a1ecabed95aae907606b4a",
+    "tests/studies/evidence/properties.py": "00f607611544bd299570d65373bc557831548e57dc7841a141f4aabe3292245b",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "8f352b21ed2e9bf4bce26a8dd71c2a9f6db90e5e065d65007e2b674f3b42a559",
+    "summary.csv": "47968c8512105b1f9e5eb5ecf73751656c022bb3ba75224fa4fb511f1a28b167",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "37aba57496b31238ceb82fc40419b1ea8d878d21911d6c1b7d7d21eb16f8bfa6",
+    "property-replicates.parquet": "166d5d17b007e1426f01ab9f159d725c8135da1febe1714ebbf2288a76674af9",
+    "properties.csv": "73fd676c15befb1458c50151f6ccd3075ae47e8f9f6f7c8a206a0fc2a86d16bb",
+    "gates.csv": "146c7d6fde55c74e54b8e77499f6e12ce842ed4fca8c9d17095e9926ffe9d2a0"
+  }
+}
