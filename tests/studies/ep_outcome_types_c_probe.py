@@ -91,7 +91,10 @@ def _fit(law: study.Law, frame: pd.DataFrame, variant: str, replicate: int) -> A
 
     settings = study.learner_settings(law, "ensemble", replicate)
     size: Any = study.schedule
-    max_size = study.SIEVE_MAX
+    # The declared family stops at SIEVE_MAX, which the schedule passes at the 16,000 ladder
+    # rung; the probe widens the family to the schedule's size there (the declared run never
+    # reaches 16,000).
+    max_size = max(study.SIEVE_MAX, study.schedule(len(frame)))
     if variant in ("true_mu", "true_both"):
         settings["outcome_learner"] = study.OffsetRegressor(law.label, 0.0)
         settings["outcome_by_arm"] = False
@@ -107,7 +110,7 @@ def _fit(law: study.Law, frame: pd.DataFrame, variant: str, replicate: int) -> A
         def size(n: int, extra: int = extra) -> int:
             return study.schedule(n) + extra
 
-        max_size = study.SIEVE_MAX + 4
+        max_size += 4
     effect = CausalStudy(
         frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=law.columns)
     ).identify(ConditionalContrast(study.modifiers(law), scale=law.scale))
