@@ -89,8 +89,10 @@ _MEMORY_BUDGET: Final = 2**28
 #: How far a drawn score's row sum may depart from one.
 _SIMPLEX_TOLERANCE: Final = 1e-8
 
-#: Elements of one chunk of ``M`` in the redraw pass (8 MiB of float64 across every arm).
+#: Elements of one chunk of ``M`` in the redraw pass (8 MiB of float64 across every arm), and
+#: its most rows.
 _CHUNK_ELEMENTS: Final = 2**20
+_CHUNK_ROWS: Final = 8192
 
 #: Elements of one ``n x columns`` block of the influence curve.
 _BLOCK: Final = 2**22
@@ -299,8 +301,10 @@ def gemm_columns(lay: BalanceLayout) -> int:
 
 
 def _chunk_rows(n: int, width: int) -> int:
-    """Rows per chunk of ``M``: about 1 MiB of ``M`` at a time, chosen from ``(n, W)`` only."""
-    return max(1, min(n, max(256, _CHUNK_ELEMENTS // max(width, 1))))
+    """Rows per chunk of ``M``, chosen from ``(n, W)`` only: at most :data:`_CHUNK_ROWS`, so the
+    ``(b, c)`` indicator stays small beside the ``(b, n)`` treatments, and at most
+    :data:`_CHUNK_ELEMENTS` elements of ``M``."""
+    return max(1, min(n, _CHUNK_ROWS, max(256, _CHUNK_ELEMENTS // max(width, 1))))
 
 
 def _checked_clip(lay: BalanceLayout) -> None:
