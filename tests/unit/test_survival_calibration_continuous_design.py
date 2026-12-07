@@ -206,17 +206,30 @@ def test_the_law_draws_match_the_law() -> None:
     assert set(laws.draw("C", 1000, 1)["event"]) == {0, 1}
 
 
-def test_the_switch_knots_are_the_medians() -> None:
-    law = laws.Law("median")
-    assert laws._survival_mean(law, laws.event_median(), "event") == pytest.approx(0.5)
-    assert laws._survival_mean(law, laws.censoring_median(), "censoring") == pytest.approx(0.5)
+def test_the_switch_knots_split_the_window() -> None:
+    # Each knot halves its base law's occurrences before the base's t80 (events for NPH,
+    # censorings for CW), so the fits, which stop at the target time, see both sides of every
+    # switch; and every switch law's knot lies well inside its own window.
+    for competing in (False, True):
+        base = laws.Law("base", competing=competing)
+        full = laws.shares(base)
+        assert laws.shares(base, laws.event_knot(competing))["event"] == pytest.approx(
+            0.5 * full["event"]
+        )
+        assert laws.shares(base, laws.censoring_knot(competing))["censored"] == pytest.approx(
+            0.5 * full["censored"]
+        )
+    for name in ("NPH", "NPHc"):
+        assert laws.event_knot(laws.LAWS[name].competing) < 0.6 * study.TARGET_TIME[name]
+    for name in ("CW", "CWc"):
+        assert laws.censoring_knot(laws.LAWS[name].competing) < 0.6 * study.TARGET_TIME[name]
 
 
 def test_the_true_curves_are_the_laws_at_their_times() -> None:
     """The oracle's curves: each row's ``S`` and ``G`` at a time, against the cumulative
     hazards; a switch law's curve is continuous at its knot."""
     frame = laws.draw("CW", 50, 3)
-    knot = laws.censoring_median()
+    knot = laws.censoring_knot(False)
     _, below = laws.true_curves("CW", frame, np.full(50, knot - 1e-9))
     _, above = laws.true_curves("CW", frame, np.full(50, knot + 1e-9))
     np.testing.assert_allclose(below, above, rtol=1e-6)

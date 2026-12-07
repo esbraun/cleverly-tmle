@@ -12,8 +12,8 @@ wrong arms deliberately wrong ones.
 **Laws** (:mod:`tests.studies._survival_calibration_laws`). ``C`` is a Weibull-type law with
 linear log hazards for the event and the censoring; ``Cc`` adds a competing cause; ``Ch`` raises
 the censoring for an event share of about 0.20. ``NPH`` makes the event coefficient of ``L1``
-switch sign at the event time's median, ``CW`` the censoring coefficient of ``L2`` at the
-censoring time's median, and ``INT`` adds an omitted ``L1 L2`` interaction to the event; each
+switch sign at the window median of the events, ``CW`` the censoring coefficient of ``L2`` at
+the window median of the censorings (:mod:`tests.studies._survival_calibration_laws`), and ``INT`` adds an omitted ``L1 L2`` interaction to the event; each
 has a competing-cause twin. The switch sizes are set by the design test's noncentrality search
 (:data:`SWITCH_ARTIFACT`).
 
@@ -121,6 +121,7 @@ import pandas as pd
 from scipy import stats
 
 from cleverly.survival import ContinuousSurvivalTMLE, _pit
+from cleverly.survival import diagnostics as survival_diagnostics
 from cleverly.survival.cox import CoxHazard
 from tests.parallel import STUDY_JOBS
 from tests.studies import _survival_calibration_laws as laws
@@ -155,12 +156,12 @@ TARGET_TIME: Final[Mapping[str, float]] = {
     "Cc": 1.011657,
     "Ch": 0.761002,
     "C10": 0.475484,
-    "NPH": 1.193061,
+    "NPH": 1.168653,
     "INT": 1.294495,
-    "CW": 1.217784,
-    "NPHc": 0.989358,
+    "CW": 1.081536,
+    "NPHc": 0.902839,
     "INTc": 1.016770,
-    "CWc": 1.007582,
+    "CWc": 0.875467,
 }
 
 #: Each law's event share, the events of any cause at or before ``t80`` over ``n``, and its
@@ -172,24 +173,24 @@ EVENT_SHARE: Final[Mapping[str, float]] = {
     "Cc": 0.5323,
     "Ch": 0.2043,
     "C10": 0.1019,
-    "NPH": 0.4849,
+    "NPH": 0.4833,
     "INT": 0.4512,
-    "CW": 0.3840,
-    "NPHc": 0.5794,
+    "CW": 0.3559,
+    "NPHc": 0.5798,
     "INTc": 0.5431,
-    "CWc": 0.4847,
+    "CWc": 0.4349,
 }
 CENSORED_SHARE: Final[Mapping[str, float]] = {
     "C": 0.3572,
     "Cc": 0.2677,
     "Ch": 0.5957,
     "C10": 0.6981,
-    "NPH": 0.3151,
+    "NPH": 0.3167,
     "INT": 0.3488,
-    "CW": 0.4160,
-    "NPHc": 0.2206,
+    "CW": 0.4441,
+    "NPHc": 0.2202,
     "INTc": 0.2569,
-    "CWc": 0.3153,
+    "CWc": 0.3651,
 }
 
 
@@ -560,6 +561,7 @@ def read_fit(
     time_ = frame["time"].to_numpy(dtype=float)
     status = frame["event"].to_numpy(dtype=int)
     grid_end = float(result.record.grid_end)
+    last = survival_diagnostics._last(result)
     arrays = {run: fit_arrays(result, run) for run in RUNS}
     rows = []
     for m in ms:
@@ -572,6 +574,7 @@ def read_fit(
                 run,
                 BINS,
                 m,
+                last=last,
                 _mutation=cast("_pit.Mutation | None", mutation),
             )
             for run in RUNS
@@ -613,6 +616,7 @@ def read_oracle(
                 run,
                 BINS,
                 m,
+                last=TARGET_TIME[law],
             )
             for run in RUNS
         }
