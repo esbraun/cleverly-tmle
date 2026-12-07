@@ -1,0 +1,8 @@
+merging 2 shards through /root/.cache/cleverly/runs/survival-calibration-local/26dcbc589448
+run scratch: /root/.cache/cleverly/runs/survival-calibration-local/26dcbc589448
+regenerating local calibration of continuous-time survival curves: 1000 x n=2000
+cleverly-censored-pit-local/primary: reusing 1000 checkpointed replicates
+cleverly-censored-pit-local/properties: reusing 26000 checkpointed replicates
+wrote 7 artefacts and a manifest to /tmp/x131b-rerun/merged
+kept the host scratch /root/.cache/cleverly/runs/survival-calibration-local/26dcbc589448 for audit
+copied 9 files from /tmp/x131b-rerun/merged to /home/user/cleverly-tmle/tests/canonical/survival_calibration_local
