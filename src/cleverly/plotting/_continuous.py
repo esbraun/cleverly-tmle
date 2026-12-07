@@ -603,7 +603,8 @@ def _pit_notes(readings: Sequence[Any]) -> list[str]:
         "as the uniform line.",
         f"The curves are tested up to {first.last:g}, the last target time or restricted "
         f"horizon; a row followed past {first.grid_end:g}, the last observed time there, is "
-        "read as censored at it.",
+        "read as censored at it, and in the censoring run so is a censoring at "
+        f"{first.last:g}, which the censoring fit stops short of.",
         "The low bins are merged, from the lowest up, until each group holds enough observed "
         "occurrences for the test; shaded spans are merged groups, and the test compares each "
         "group's mass with its width.",

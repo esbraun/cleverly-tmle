@@ -41,7 +41,7 @@ from cleverly.estimators.ctmle import (
     _weighted_partial_correlation,
 )
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, MethodConfigurationError
 from cleverly.exposure_ranking import rank_exposures
 from cleverly.learners.crossfit import SplitPlan, make_folds, random_partition
 from cleverly.sensitivity.omitted_variable import fit_wide_bound_refusal, sensitivity_elements
@@ -1396,7 +1396,7 @@ class TestValidation:
 
     def test_the_target_estimand_must_be_reported(self, instrument_frame) -> None:
         estimator = CTMLE(**{**FAST_KWARGS, "estimands": ("ey1",), "selection_estimand": "ate"})
-        with pytest.raises(ValueError, match="not among the requested estimands"):
+        with pytest.raises(MethodConfigurationError, match="not among the requested estimands"):
             estimator.fit(instrument_frame, outcome="Y", treatment="A").single()
 
     def test_an_ordering_must_name_every_covariate(self, instrument_frame) -> None:

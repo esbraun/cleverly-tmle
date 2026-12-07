@@ -1115,3 +1115,104 @@ def test_the_support_reads_the_measured_configuration_and_times() -> None:
     assert all("n_folds" in estimate.support.reason for estimate in half.values())
     # 600 units clear the size floor of 500 the variance study measured: only n_folds binds.
     assert not any("600 units" in estimate.support.reason for estimate in half.values())
+
+
+# ---------------------------------------------------------------------- the fitting window
+
+
+def _window_draw(seed: int, *, cause_switch: bool = False, n: int = 4000) -> pd.DataFrame:
+    """Censoring proportional in L (coefficient 0.6), follow-up ended at day 30.
+
+    ``cause_switch`` gives the death hazard ratio 2 on L before day 15 and 1 after, so a cause
+    fit read past the window bends; otherwise death is proportional (0.3 on A and on L).
+    """
+    rng = np.random.default_rng(seed)
+    L = rng.normal(size=n)
+    A = (rng.random(n) < 0.5).astype(float)
+    if cause_switch:
+        rate = 0.03 * np.exp(np.log(2.0) * L)
+        early = rng.exponential(1 / rate)
+        death = np.where(early < 15.0, early, 15.0 + rng.exponential(1 / 0.03, n))
+    else:
+        death = rng.exponential(1 / (0.02 * np.exp(0.3 * A + 0.3 * L)), n)
+    censor = rng.exponential(1 / (0.02 * np.exp(0.6 * L)), n)
+    time = np.minimum.reduce([death, censor, np.full(n, 30.0)])
+    return pd.DataFrame({"time": time, "event": np.where(time == death, 1, 0), "A": A, "L": L})
+
+
+def _slope_on_l(model: Any) -> float:
+    return float(np.diff(model.linear_predictor(np.array([[0.0, 0.0], [0.0, 1.0]])))[0])
+
+
+def _window_fit(frame: pd.DataFrame, horizon: float) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return ContinuousSurvivalTMLE(
+            [horizon],
+            cross_fit=False,
+            random_state=0,
+            max_iter=0,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["L"])
+
+
+def _direct_slope(frame: pd.DataFrame, occurred: np.ndarray, until: float) -> float:
+    """A main-terms Cox fit on ``[A, L]`` with follow-up cut at ``until``, its slope on L."""
+    X = frame[["A", "L"]].to_numpy(dtype=float)
+    time = frame["time"].to_numpy(dtype=float)
+    event = occurred & (time <= until)
+    model = CoxHazard("main").fit(X, np.minimum(time, until), event.astype(float))
+    return _slope_on_l(model)
+
+
+@pytest.mark.parametrize("horizon", [15.0, 30.0])
+def test_the_censoring_fit_stops_short_of_the_last_target_time(horizon: float) -> None:
+    """Fix-21: an end of follow-up at day 30 enters no censoring fit, past or at the window.
+
+    The witnesses show the law's feature: fits that read the mass of censorings at day 30
+    (through all follow-up, or to day 30 with the mass kept) bend the coefficient to about 0.3.
+    """
+    frame = _window_draw(1)
+    time = frame["time"].to_numpy()
+    censored = frame["event"].to_numpy() == 0
+    assert np.mean(censored & (time == 30.0)) > 0.2
+    assert _direct_slope(frame, censored, np.inf) < 0.42
+    if horizon == 30.0:
+        assert _direct_slope(frame, censored, 30.0) < 0.42
+    fit = _window_fit(frame, horizon)
+    assert _slope_on_l(fit.record.censoring.model) == pytest.approx(0.6, abs=0.12)
+
+
+def test_the_cause_hazards_are_fitted_on_the_window() -> None:
+    """Fix-21: a cause hazard proportional on the window (log 2 on L) and not after it."""
+    frame = _window_draw(1, cause_switch=True)
+    died = frame["event"].to_numpy() == 1
+    # Witness: read through all follow-up, the fit bends below the window's coefficient.
+    assert _direct_slope(frame, died, np.inf) < np.log(2.0) - 0.12
+    fit = _window_fit(frame, 15.0)
+    assert _slope_on_l(fit.record.hazards[0].model) == pytest.approx(np.log(2.0), abs=0.12)
+
+
+def test_a_restricted_horizon_past_the_last_target_time_sets_the_window() -> None:
+    """Fix-21: the window runs to the last restricted horizon, 30, where follow-up ends.
+
+    The censoring fit reads the censorings between the target time 15 and 30, and still stops
+    short of the mass at 30.
+    """
+    frame = _window_draw(1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = ContinuousSurvivalTMLE(
+            [15.0],
+            restricted_horizons=[30.0],
+            cross_fit=False,
+            random_state=0,
+            max_iter=0,
+            hazard_library=[CoxHazard("main")],
+            censoring_library=[CoxHazard("main")],
+        ).fit(frame, time="time", event="event", treatment="A", baseline=["L"])
+    model = fit.record.censoring.model
+    cumulative = model.cumulative_hazard(np.zeros((1, 2)), np.array([15.0, 29.9]))
+    assert np.diff(cumulative.ravel())[0] > 0.0
+    assert _slope_on_l(model) == pytest.approx(0.6, abs=0.12)
