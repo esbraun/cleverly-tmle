@@ -167,6 +167,9 @@ def learners() -> dict[str, Any]:
         "treatment_learner": LogisticRegression(C=0.05, max_iter=2000),
         "missingness_learner": LogisticRegression(C=0.05, max_iter=2000),
         "intermediate_learner": LogisticRegression(C=0.05, max_iter=2000),
+        # The law's 18 weighted rows have a Kish size near 13, where g_bounds="auto" reaches
+        # one half and refuses (X150-F2), so both learner sets read the same explicit bound.
+        "g_bounds": (0.01, 0.99),
         "cross_fit": False,
         "simultaneous": False,
         "random_state": 0,

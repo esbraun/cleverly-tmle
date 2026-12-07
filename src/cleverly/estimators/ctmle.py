@@ -743,7 +743,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         _anything,
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
-    "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "learner_folds": (
+        _anything,
+        "any value CrossFitting accepts; the parametric learners have no inner folds",
+    ),
     "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "phase_one_learner": (
         _anything,

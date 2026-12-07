@@ -1266,11 +1266,11 @@ class TestIngestionRefusalsNameTheProblem:
     def test_an_outcome_outside_q_bounds_is_a_data_error(self) -> None:
         from cleverly.utils.bounds import OutcomeScaler
 
-        with pytest.raises(DataError, match="widen it"):
+        with pytest.raises(DataError, match="observed outcomes fall outside q_bounds"):
             OutcomeScaler.from_outcome(np.array([0.0, 2.0]), bounds=(0.0, 1.0))
 
     def test_an_effective_sample_below_three_names_the_weights(self) -> None:
         from cleverly.utils.bounds import resolve_g_bounds
 
-        with pytest.raises(DataError, match="weights column"):
+        with pytest.raises(DataError, match="effective sample size"):
             resolve_g_bounds("auto", 1.0)

@@ -279,11 +279,9 @@ def _methods_check(text: str, records: Any, *, fitting_only: bool) -> None:
     for row, record in zip(rows, shown, strict=True):
         assert len(row) == (3 if with_fits else 2), row
         if with_fits:
-            expected = (
-                f"only with {record.only}"
-                if record.available and record.only is not None
-                else ("yes" if record.available else "no")
-            )
+            expected = "yes" if record.available else "no"
+            if record.available and record.only is not None:
+                expected = vocabulary.METHOD_FITS_WITH_SETTING
             assert row[1] == expected, (row, record)
 
 
@@ -427,7 +425,13 @@ def read_methods(methods: Any, text: str) -> None:
     _check_accounted(
         text,
         (),
-        [fitting, len(records), *(float(value) for value in _NUMBER.findall(question))],
+        [
+            fitting,
+            len(records),
+            *(float(value) for value in _NUMBER.findall(question)),
+            # The numbered notes, one per method that fits only with a named setting.
+            *range(1, 1 + sum(bool(r.available and r.only is not None) for r in records)),
+        ],
     )
 
 

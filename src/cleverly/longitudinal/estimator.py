@@ -82,7 +82,7 @@ from typing import (
 import numpy as np
 from sklearn.base import clone
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -279,7 +279,7 @@ from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
-from ..learners._fitting import seed_unset, supports_sample_weight
+from ..learners._fitting import estimator_type, seed_unset, supports_sample_weight
 from ..learners._keeping import (
     DrawHandle,
     KeepingError,
@@ -320,7 +320,7 @@ from ..methods import (
     sdr_no_fluctuation_refusal,
 )
 from ..msm import MSM, refuse_msm_functions
-from ..provenance import Provenance, fingerprint_array, fold_fingerprint
+from ..provenance import Provenance, design_fingerprint, fingerprint_array, fold_fingerprint
 from ..provenance import build as provenance_build
 from ..targets.base import parameter_name
 from ..utils.bounds import (
@@ -449,6 +449,8 @@ from .sequential import (
     StitchedInitial,
     SuppliedFactors,
     _filled_matrix,
+    at_risk_positivity,
+    at_risk_threshold,
     boundary_loadings,
     constant_nodes,
     fit_mechanism,
@@ -720,6 +722,26 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
         "whose node models read the window."
     ),
 )
+
+
+def _only_classifies(learner: Any) -> bool:
+    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
+
+    Read with :func:`~cleverly.learners._fitting.estimator_type`, which also reads a learner
+    that implements the estimator protocol without subclassing scikit-learn's base class.  A
+    :class:`SuperLearner` declared ``task="classification"`` only classifies, and so does one
+    with no declared task whose every candidate is a classifier.
+    """
+    if isinstance(learner, SuperLearner):
+        if learner.task is not None:
+            return learner.task == "classification"
+        members = [
+            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
+        ]
+        return bool(members) and all(_only_classifies(member) for member in members)
+    return estimator_type(learner) == "classifier"
+
+
 GFORMULA_PSEUDO_REFUSAL = Refusal(
     RefusalReason.INVALID_DECLARATION,
     "the parametric g-formula fits no sequential pseudo-outcome regression, so pseudo_learner= "
@@ -2548,6 +2570,10 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, config=repr(self.config))
 
     # -------------------------------------------------------------- inference
 
@@ -6957,6 +6983,47 @@ class _SequentialEstimator:
         """
         return True
 
+    #: Whether a fit regresses a pseudo-outcome before the horizon at all.
+    _regresses_pseudo: ClassVar[bool] = True
+
+    def _refuse_classifier_pseudo(self, data: LongitudinalData) -> None:
+        """Refuse, before any learner, a classifier left to regress the pseudo-outcomes.
+
+        With ``pseudo_learner=None`` every node before the horizon regresses its pseudo-outcome
+        with ``outcome_learner``.  That target is a predicted probability, not a label, so a
+        classifier there (a scikit-learn classifier, or a :class:`SuperLearner` declared
+        ``task="classification"``) can only fail inside scikit-learn, naming neither argument.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Raises
+        ------
+        MethodConfigurationError
+            When the pseudo regression would fall back to a classifier ``outcome_learner``.
+        """
+        learner = self.outcome_learner
+        if (
+            not self._regresses_pseudo
+            or self.pseudo_learner is not None
+            or getattr(self, "joint_learner", None) is not None
+            or learner is None
+            or not _only_classifies(learner)
+            or not self._fits_pseudo_regression(data)
+            # A pseudo-outcome is regressed at every node before the last one reported.
+            or max(self._horizons(data)) < 2
+        ):
+            return
+        raise MethodConfigurationError(
+            f"outcome_learner {type(learner).__name__} is a classifier, and with "
+            "pseudo_learner=None it would also regress the pseudo-outcome of every node "
+            "before the last, a predicted probability in [0, 1] rather than a 0/1 label. "
+            "Pass a regressor as pseudo_learner=, such as LinearRegression() or "
+            "SuperLearner(task='regression'), or a regression learner as outcome_learner=."
+        )
+
     def _fits_pseudo_regression(self, data: LongitudinalData) -> bool:
         """Whether a fit of ``data`` regresses a pseudo-outcome before the horizon.
 
@@ -7384,6 +7451,10 @@ class _SequentialEstimator:
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
             self._warn_on_truncation([repeat.fits for repeat in repeats])
+        # Not a bound but the data: a g-computation estimate extrapolates for those units too.
+        self._warn_on_at_risk_positivity(
+            repeats, at_risk_threshold(bounds[0], prepared.effective_n), bool(prepared.eliminated)
+        )
 
         config = LongitudinalConfig(
             family=prepared.family,
@@ -7793,6 +7864,7 @@ class _SequentialEstimator:
             stopping=getattr(self, "stopping", "relative"),
             pseudo_learner=self.pseudo_learner is not None,
         )
+        self._refuse_classifier_pseudo(prepared)
         reference = self._reference(regimens)
         # The declared support and the declared atoms of each continuous dose, and the
         # undeclared-atom check, before any plan or learner (X40 parts (a) and (b)).
@@ -10119,6 +10191,71 @@ class _SequentialEstimator:
             stacklevel=3,
         )
 
+    @staticmethod
+    def _warn_on_at_risk_positivity(
+        draws: Sequence[LongitudinalRepeat], lower: float, eliminated: bool = False
+    ) -> None:
+        """Warn once for each plan node where many units at risk could not follow the plan.
+
+        :meth:`_warn_on_truncation` reads the followers, who took an arm they were likely to
+        take.  This reads every unit at risk at the node (:func:`at_risk_positivity`), as
+        the point family's positivity warning reads every unit: a node where more than 5% of
+        them have a probability of the plan's treatment, or of staying uncensored, below
+        ``lower`` (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`) is a node
+        where the data hold almost no followers like them.  On a
+        repeated fit the share is the largest over the draws.
+        """
+        found: dict[tuple[str, int, str], tuple[float, bool]] = {}
+        exceeded: dict[tuple[str, int, str], set[int]] = {}
+        for index, draw in enumerate(draws, start=1):
+            for fit in draw.fits.values():
+                records = at_risk_positivity(fit, draw.mechanism, lower)
+                for record in records or ():
+                    for part, share, known in (
+                        ("treatment", record.treatment, record.treatment_known),
+                        ("censoring", record.censoring, record.censoring_known),
+                    ):
+                        key = (fit.regimen.label, record.time, part)
+                        found[key] = (max(found.get(key, (0.0, known))[0], share), known)
+                        if share > _TRUNCATION_WARN_FRACTION:
+                            exceeded.setdefault(key, set()).add(index)
+        if not exceeded:
+            return
+        total = len(draws)
+        details = []
+        for label, time, part in sorted(exceeded):
+            share, known = found[(label, time, part)]
+            source = "a known" if known else "an estimated"
+            what = (
+                "the plan's treatment"
+                if part == "treatment"
+                else "staying uncensored and free of the eliminated events"
+                if eliminated
+                else "staying uncensored"
+            )
+            where = (
+                ""
+                if total == 1
+                else " in draw(s) "
+                + ", ".join(str(i) for i in sorted(exceeded[(label, time, part)]))
+                + f" of {total}"
+            )
+            details.append(
+                f"plan {label!r} at t={time}: {share:.1%} have {source} probability of "
+                f"{what} below {lower:.3g}{where}"
+            )
+        _warn(
+            "Of the units still following a plan at a node, many have almost no chance of "
+            "doing what the plan asks there: "
+            + "; ".join(details)
+            + ". The data hold almost no followers like them, so the estimate rests on the "
+            "outcome model's extrapolation for them, and its interval does not show that. "
+            "Inspect res.diagnostics.support().to_frame(), column "
+            "share_at_risk_below_bound, and consider a plan the data can support.",
+            PositivityWarning,
+            stacklevel=3,
+        )
+
     def _bands(
         self,
         estimates: Mapping[str, ParameterEstimate],
@@ -10400,6 +10537,8 @@ class _SequentialEstimator:
             # Every draw in fit order.  One ``int64`` draw digests as
             # ``fingerprint_array(folds.assignment)`` did.
             fold_fingerprint=fold_fingerprint(draw.assignment for draw in folds),
+            design_fingerprint=design_fingerprint(data),
+            learners=(self,),
             random_state=self.random_state,
             run_id=self.run_id,
         )
@@ -10709,7 +10848,10 @@ class LTMLE(_SequentialEstimator):
         Learner specification for the intermediate regressions, whose outcome is a
         ``[0, 1]``-valued prediction rather than the outcome itself.  It defaults to
         ``outcome_learner``'s library read as a regression.  A hazard fit uses it only on a
-        design with covariates measured after baseline, and refuses it otherwise.
+        design with covariates measured after baseline, and refuses it otherwise. A classifier
+        ``outcome_learner`` cannot stand in: a fit reported beyond its first node then needs an
+        explicit ``pseudo_learner``, and without one it raises
+        :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
         Learner specification for the treatment mechanism at each node, as for
         :class:`~cleverly.TMLE`.
@@ -11223,7 +11365,10 @@ class SDR(_SequentialEstimator):
     pseudo_learner : object or None
         The regression of every earlier node, on a real-valued target.  It defaults to
         ``outcome_learner``, and otherwise to a regression
-        :class:`~cleverly.learners.SuperLearner` with ``clip=None``.
+        :class:`~cleverly.learners.SuperLearner` with ``clip=None``. A classifier
+        ``outcome_learner`` cannot stand in: a fit reported beyond its first node then needs an
+        explicit ``pseudo_learner``, and without one it raises
+        :class:`~cleverly.exceptions.MethodConfigurationError` before any learner.
     treatment_learner : object or None
         The treatment mechanism at each node, as for :class:`LTMLE`.
     censoring_learner : object or None
@@ -12728,6 +12873,8 @@ class ParametricGFormula(_Baseline):
     """
 
     _estimator: ClassVar[str] = "parametric_gformula"
+    #: Forward simulation fits no sequential pseudo-outcome regression.
+    _regresses_pseudo: ClassVar[bool] = False
     _allow_set_dose: ClassVar[bool] = True
     _simulated_rules: ClassVar[bool] = True
     #: The simulation draws the natural dose from its fitted law and reads no ratio.

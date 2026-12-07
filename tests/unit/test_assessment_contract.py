@@ -344,6 +344,7 @@ def test_longitudinal_support_reports_one_row_per_node(longitudinal_result) -> N
         "max_weight",
         "effective_n",
         "share_truncated",
+        "share_at_risk_below_bound",
         "epsilon",
         "converged",
     ]

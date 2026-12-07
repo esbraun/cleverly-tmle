@@ -39,6 +39,7 @@ __all__ = [
     "has_nulls",
     "is_dataframe",
     "matrix_from_columns",
+    "refuse_non_numeric",
     "resolve_backend",
 ]
 
@@ -206,3 +207,36 @@ def matrix_from_columns(
         return np.empty((frame.shape[0], 0), dtype=float)
     columns = [column_array(frame, name, dtype=dtype).reshape(-1) for name in names]
     return np.column_stack(columns)
+
+
+def refuse_non_numeric(frame: nw.DataFrame[Any], names: Sequence[str], where: str) -> None:
+    """Refuse a covariate that is neither numeric nor boolean, naming it.
+
+    For a container that does not encode text or category columns.  Without this a text
+    column fails inside numpy, and a ``Categorical`` of numbers is read as its category
+    values: a label read as a magnitude.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The frame.
+    names : sequence of str
+        The covariate columns.
+    where : str
+        The container, for the message.
+
+    Raises
+    ------
+    DataError
+        For the first such column.
+    """
+    from ..exceptions import DataError
+
+    schema = frame.schema
+    for name in names:
+        dtype = schema[name]
+        if not dtype.is_numeric() and dtype != nw.Boolean:
+            raise DataError(
+                f"covariate {name!r} is {dtype}, and {where} reads numeric covariates only. "
+                "Encode it as 0/1 indicator columns, or as a number where its levels are ordered"
+            )

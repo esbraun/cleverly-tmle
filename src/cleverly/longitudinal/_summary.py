@@ -566,8 +566,10 @@ def _plans_table(result: LongitudinalResult) -> SummaryTable:
 
 def _covariates(result: LongitudinalResult) -> str | None:
     data = result.data
-    baseline = list(dict.fromkeys(data.baseline_names))
-    later = list(dict.fromkeys(name for names in data.time_varying_names for name in names))
+    # A text or category covariate is listed once, by the column the user named, rather
+    # than by each of its indicators (as the point summary does).
+    baseline = list(data.source_names(data.baseline_names))
+    later = list(data.source_names([name for names in data.time_varying_names for name in names]))
     listed = baseline + later
     if not listed:
         return None

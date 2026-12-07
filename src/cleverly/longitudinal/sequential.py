@@ -200,7 +200,7 @@ from ..learners.density import (
 )
 from ..learners.density_ratio import classifier_ratio
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import OutcomeScaler, bound
+from ..utils.bounds import OutcomeScaler, bound, resolve_g_bounds
 from ..utils.parallel import map_parallel
 from ..utils.phases import (
     PhaseProfile,
@@ -221,6 +221,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BOUND_EXCLUDES_DATA",
+    "AtRiskPositivity",
     "FitSimulation",
     "FoldRecursionCell",
     "Mechanism",
@@ -229,6 +230,8 @@ __all__ = [
     "RegimenFit",
     "SequentialStep",
     "StitchedInitial",
+    "at_risk_positivity",
+    "at_risk_threshold",
     "fit_mechanism",
     "fit_regimen",
     "known_product_refusal",
@@ -842,6 +845,148 @@ class ScoredNode(NamedTuple):
     trained_on: BoolArray
     #: ``(n,)`` the clever covariate, zero off ``trained_on``.
     clever: FloatArray
+
+
+class AtRiskPositivity(NamedTuple):
+    """How many units at risk at one node have a plan factor below the lower bound.
+
+    :func:`at_risk_positivity` returns one per checked node of an iterated-mean fit.
+    """
+
+    #: The one-based node.
+    time: int
+    #: The rows at risk at the node: observed, and following the plan through ``time - 1``.
+    n_at_risk: int
+    #: The share of those rows whose probability of the plan's treatment at the node is
+    #: below the lower bound.
+    treatment: float
+    #: The same share for the probability of staying uncensored (and, with an eliminated
+    #: competing event, of not having it) at the node; ``0.0`` without censoring.
+    censoring: float
+    #: Whether the node's treatment factor is a declared known mechanism.
+    treatment_known: bool
+    #: Whether the node's censoring factor is a declared known retention probability.
+    censoring_known: bool
+
+
+def _skips_positivity(fit: RegimenFit, time: int) -> bool:
+    """Whether node ``time`` of ``fit`` draws from a policy, a tilt or a shift.
+
+    Such a node's factor is a density ratio rather than the probability of one assigned
+    arm, so the probability of the plan's arm is not defined there.  A held node repeating
+    such a decision is skipped with it.
+    """
+    regimen = fit.regimen
+    if fit.policy and time <= len(fit.policy) and fit.policy[time - 1] is not None:
+        return True
+    plan = getattr(regimen, "plan", None)
+    # On a held design the plan declares the baseline decision only, and every later node
+    # repeats it, so a later node is read at the decision it repeats.
+    decision = min(time, len(plan)) if plan else time
+    if hasattr(regimen, "is_mtp") and regimen.is_mtp(decision):
+        return True
+    if hasattr(regimen, "is_tilt") and regimen.is_tilt(decision):
+        return True
+    return bool(fit.policy) and decision <= len(fit.policy) and fit.policy[decision - 1] is not None
+
+
+def at_risk_threshold(lower: float, n: float) -> float:
+    """The probability below which :func:`at_risk_positivity` counts a unit's plan factor.
+
+    The larger of the fit's lower ``g_bounds`` limit and ``5 / (sqrt(n) log n)``, the
+    automatic bound the point family's positivity warning reads
+    (:func:`~cleverly.utils.bounds.resolve_g_bounds`).  The longitudinal default limit is
+    the fixed 0.01 of R ``ltmle``, and a penalized logistic fit floors a separated arm's
+    probability just above it (about 0.012 for scikit-learn's default on a deterministic
+    node of 2000 units), so the fixed limit alone would miss the violation the point family
+    reports.  As in the point family, ``n`` is the Kish effective sample size, which equals
+    the number of units when the weights are constant.
+
+    Parameters
+    ----------
+    lower : float
+        The lower ``g_bounds`` limit.
+    n : float
+        The Kish effective sample size.
+
+    Returns
+    -------
+    float
+        The threshold.
+    """
+    automatic = resolve_g_bounds("auto", n)[0] if n >= 3 else 0.0
+    return float(max(lower, automatic))
+
+
+def at_risk_positivity(
+    fit: RegimenFit, mechanism: Mechanism, lower: float
+) -> tuple[AtRiskPositivity, ...] | None:
+    """The share of units at risk at each node whose plan factor is below a threshold.
+
+    A unit at risk at node :math:`t` is observed there and has followed the plan through
+    :math:`t - 1` (``step.at_risk``).  Its node factor is the probability of the plan's
+    treatment at :math:`t`, :math:`g_t(d_t \\mid H_t)`, times the probability of staying
+    uncensored after it.  A factor below ``lower`` (:func:`at_risk_threshold`) means the
+    data hold almost no followers like the unit.  The followers alone cannot
+    show that: a unit follows the plan by taking an arm it was likely to take, so the units
+    whose plan arm is nearly impossible are the ones that stop following, and only the rows
+    at risk see them.  The factors are read off the mechanism, never divided out of the
+    cumulative product, so an exact zero is counted rather than raising.
+
+    Returns ``None`` on a fit this check does not cover: a hazard fit, whose retained
+    mechanism is at the observed level, and a fit with no backward recursion, such as a
+    separable-effects cell.  A node that draws from a policy, a tilt or a shift is skipped,
+    and so is a node with no row at risk, a regimen the mechanism does not evaluate, and a
+    node whose plan-arm factor the mechanism does not hold (every value ``nan``, as on a
+    Riesz fit that learns the weight directly).
+
+    Parameters
+    ----------
+    fit : RegimenFit
+        One regimen's fit.
+    mechanism : Mechanism
+        The mechanism the fit divided by: out of fold on a cross-fitted fit.
+    lower : float
+        The threshold, :func:`at_risk_threshold` of the lower ``g_bounds`` limit.
+
+    Returns
+    -------
+    tuple of AtRiskPositivity or None
+        One record per checked node, in time order.
+    """
+    if fit.hazard_clever is not None or not fit.steps:
+        return None
+    label = fit.regimen.label
+    records = []
+    for step in fit.steps:
+        time = step.time
+        if _skips_positivity(fit, time):
+            continue
+        rows = np.asarray(step.at_risk, dtype=bool)
+        n_at_risk = int(rows.sum())
+        treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
+        if not n_at_risk or treatment is None:
+            continue
+        factor = np.asarray(treatment, dtype=float)[rows]
+        if np.all(np.isnan(factor)):
+            continue  # no factor at the plan's arm (a direct Riesz route): not covered
+        treatment_share = float(np.mean(factor < lower))
+        censoring_share = 0.0
+        if mechanism.censoring and time - 1 < len(mechanism.censoring):
+            retention = mechanism.censoring[time - 1].get(label)
+            if retention is not None:
+                censoring_share = float(np.mean(np.asarray(retention, dtype=float)[rows] < lower))
+        records.append(
+            AtRiskPositivity(
+                time=time,
+                n_at_risk=n_at_risk,
+                treatment=treatment_share,
+                censoring=censoring_share,
+                treatment_known=time in mechanism.known_treatment_nodes,
+                censoring_known=time in mechanism.known_censoring_nodes,
+            )
+        )
+    return tuple(records)
 
 
 @dataclass(frozen=True)
