@@ -292,8 +292,8 @@ a regimen fit on any other configuration reads experimental. The analytic weight
 exact twin of `LTMLE` and takes the shipped row.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
-`inner_folds=5`, the settings every registered direct arm ran: a theorem tuning with any of
-them changed from its default keys as `user`. A user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
+`inner_folds=5`, the settings every registered direct arm ran. A theorem tuning that changes
+any of them keys as `user`, and a user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
 covers either, so such a fit reads experimental.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
