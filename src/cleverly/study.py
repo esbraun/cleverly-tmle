@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Sized
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import (
@@ -3053,6 +3053,7 @@ class RegimeMean:
     definition: str = field(default="mean outcome under each declared regime", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(self.regimens, type(self).__name__, "regimens", minimum=1)
         object.__setattr__(self, "restricted_horizons", _restricted_times(self.restricted_horizons))
 
 
@@ -3129,6 +3130,9 @@ class RegimeContrast:
     definition: str = field(default="contrast of each regime against the reference", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.regimens, type(self).__name__, "regimens", minimum=2, mean="RegimeMean"
+        )
         object.__setattr__(self, "restricted_horizons", _restricted_times(self.restricted_horizons))
 
 
@@ -3631,7 +3635,9 @@ class ModifiedTreatmentPolicy:
     definition: str = field(default="mean outcome under each modified treatment policy", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(self.policies, type(self).__name__, "policies", minimum=1)
         _refuse_typed_tilts(self.policies, type(self).__name__)
+        _refuse_repeated_names(self.policies, type(self).__name__)
 
 
 @dataclass(frozen=True)
@@ -3653,7 +3659,75 @@ class ModifiedTreatmentPolicyEffect:
     definition: str = field(default="contrast of modified treatment policies", init=False)
 
     def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.policies,
+            type(self).__name__,
+            "policies",
+            minimum=2,
+            mean="ModifiedTreatmentPolicy",
+            natural="Shift(0.0, cap=None), the natural course",
+        )
         _refuse_typed_tilts(self.policies, type(self).__name__)
+        _refuse_repeated_names(self.policies, type(self).__name__)
+
+
+def _refuse_short_request(
+    items: Any,
+    holder: str,
+    field_name: str,
+    *,
+    minimum: int,
+    mean: str | None = None,
+    natural: str | None = None,
+) -> None:
+    """Refuse a request that names fewer items than it can estimate, before any data are read.
+
+    A mean needs one item. A contrast against a reference needs two: with one there is nothing
+    to compare, and the fit would run every nuisance model to return no estimate (X156-F1,
+    X157-F1). An argument that is not a sized collection, such as a longitudinal plan object,
+    is left to the fit's own checks.
+    """
+    if isinstance(items, (str, bytes)) or not isinstance(items, Sized):
+        return
+    try:
+        count = len(items)
+    except TypeError:  # a 0-d array is Sized but has no length; the fit's checks handle it
+        return
+    if count >= minimum:
+        return
+    if minimum == 1:
+        raise CapabilityError(
+            f"{holder}({field_name}=...) is empty, so there is no mean to estimate.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=f"Declare at least one item in {field_name}=.",
+        )
+    fixes = [f"add the comparison to {field_name}= (the first item is the reference by default)"]
+    if natural is not None:
+        fixes[0] = f"add the comparison to {field_name}=, such as {natural}"
+    if mean is not None:
+        fixes.append(f"request {mean} for the mean under each item alone")
+    raise CapabilityError(
+        f"{holder} compares each item of {field_name}= with a reference item, so it needs at "
+        f"least two; got {count}.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(lambda text: text[0].upper() + text[1:] + ".")("; or ".join(fixes)),
+    )
+
+
+def _refuse_repeated_names(policies: Sequence[Any], holder: str) -> None:
+    """Refuse two policies with one name: each estimate is labelled by its policy's name.
+
+    A default name reads only the shift or factor, so ``Shift(0.5, cap=None)`` and
+    ``Shift(0.5, cap=1.5)`` share ``+0.5`` (X156-F3).
+    """
+    names = [str(getattr(policy, "name", "")) for policy in policies]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise DataError(
+            f"{holder}: policy names must be distinct, and {repeated} is used more than once. "
+            "A default name reads only the shift or the factor, not the cap; pass name= to "
+            "each policy that shares one, such as Shift(0.5, cap=1.5, name='+0.5 capped')."
+        )
 
 
 def _refuse_typed_tilts(policies: Sequence[Any], holder: str) -> None:
@@ -3696,6 +3770,9 @@ class IncrementalMean:
     definition: str = field(
         default="mean under each incremental propensity intervention", init=False
     )
+
+    def __post_init__(self) -> None:
+        _refuse_short_request(self.interventions, type(self).__name__, "interventions", minimum=1)
 
 
 @dataclass(frozen=True)
@@ -3740,6 +3817,16 @@ class IncrementalEffect:
     horizons: Sequence[int] | None = None
     name: str = field(default="ate_ipsi", init=False)
     definition: str = field(default="contrast of incremental propensity interventions", init=False)
+
+    def __post_init__(self) -> None:
+        _refuse_short_request(
+            self.interventions,
+            type(self).__name__,
+            "interventions",
+            minimum=2,
+            mean="IncrementalMean",
+            natural="Incremental(1.0), the natural course",
+        )
 
 
 @dataclass(frozen=True)

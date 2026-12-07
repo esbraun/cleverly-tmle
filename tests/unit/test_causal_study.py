@@ -1115,11 +1115,14 @@ def test_a_string_contrast_on_a_controlled_direct_effect_is_refused_at_construct
 @pytest.mark.parametrize(
     ("estimand", "reason"),
     [
-        (RegimeMean(regimens=(), horizons=(1, 2)), "one time point"),
-        (RegimeContrast(regimens=(), horizons=(1,)), "one time point"),
+        (RegimeMean(regimens=(0, 1), horizons=(1, 2)), "one time point"),
+        (RegimeContrast(regimens=(0, 1), horizons=(1,)), "one time point"),
         (MSMProjection(MSM.linear(), horizons=(1,)), "one time point"),
         (IncrementalMean(interventions=[Incremental(2.0)], horizons=(1,)), "one time point"),
-        (IncrementalEffect(interventions=[Incremental(2.0)], horizons=(1,)), "one time point"),
+        (
+            IncrementalEffect(interventions=[Incremental(1.0), Incremental(2.0)], horizons=(1,)),
+            "one time point",
+        ),
         (MSMProjection(MSM.linear(), regimens={"always": 1}), "longitudinal regimen cells"),
     ],
 )
@@ -1176,7 +1179,7 @@ def test_a_continuous_dose_refuses_by_axis_and_admits_a_working_model() -> None:
     for refused, fragment, code in (
         (ATE(), "ATE is indexed by treatment arm", RefusalReason.DIFFERENT_ESTIMAND),
         (
-            RegimeMean(regimens=()),
+            RegimeMean(regimens=(0.5,)),
             "sets the continuous dose by a fixed value or a deterministic rule",
             RefusalReason.DIFFERENT_ESTIMAND,
         ),

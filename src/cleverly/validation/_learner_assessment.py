@@ -2826,13 +2826,12 @@ def learner_assessment(
             raise ValueError(f"{keyword} applies to the {check!r} check, which was not requested")
     aliases = list(result.estimates)
     if not aliases:
-        # Every check reads the learners through their effect on an estimate, so a fit that
-        # reports none (such as a one-policy contrast, which has no second policy to compare)
-        # has nothing for them to read.
+        # Every check reads the learners through their effect on an estimate, so a result
+        # that holds none has nothing for them to read. A one-policy contrast, which once
+        # returned such a result, is now refused when it is built.
         raise ValueError(
             "the fit reports no estimate, so the learner checks have no estimate to read; "
-            "request an estimand the fit reports, for example the policy means of "
-            "ModifiedTreatmentPolicy in place of a one-policy ModifiedTreatmentPolicyEffect"
+            "assess a fit that reports at least one estimate"
         )
     if history_basis is not None and not (history_basis == "full" or callable(history_basis)):
         raise ValueError(f"history_basis must be 'full', a callable or None; got {history_basis!r}")

@@ -326,6 +326,7 @@ from ..interventions.learned import (
 from ..interventions.policy import (
     JointPolicy,
     declares_fitted,
+    preflight_discrete_policies,
     preflight_point_policies,
     preflight_vector_policies,
     refuse_policy_declarations,
@@ -6425,6 +6426,10 @@ class TMLE:
                 )
             return
         _check_tilt_treatment(self.policies, data)
+        if not data.is_continuous_treatment and fixed:
+            # A map on a categorical treatment must return levels; checked before any learner
+            # rather than when the ratio is built (X156-F2).
+            preflight_discrete_policies(fixed, data)
         if data.is_continuous_treatment and self.policies:
             # The declared support, the declared atoms and the undeclared-atom check, all
             # before any learner (X40 parts (a) and (b)).
