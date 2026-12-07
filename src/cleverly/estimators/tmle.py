@@ -365,6 +365,7 @@ from ..msm import (
     MSMSet,
     quadrature_shift,
     refuse_continuous_msm_mechanisms,
+    refuse_continuous_msm_memory,
     refuse_msm_functions,
 )
 from ..provenance import data_fingerprint
@@ -5072,6 +5073,8 @@ class TMLE:
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
         check_stratified_targets(data, incremental=bool(self.incremental), msm=self.msm)
+        if self.msm is not None and self.msm.doses and data.is_continuous_treatment:
+            refuse_continuous_msm_memory(self.msm, data, self.density_bins)
         conditions: list[Refusal] = []
         estimands = self._resolve_natural_course_contract(data, conditions)
         self._resolve_arm_indexed_missing_contract(data, estimands, conditions)

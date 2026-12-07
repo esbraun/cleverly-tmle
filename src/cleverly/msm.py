@@ -153,6 +153,7 @@ __all__ = [
     "link_for",
     "msm_rule",
     "quadrature_shift",
+    "refuse_continuous_msm_memory",
     "refuse_msm_functions",
     "refuse_unsupported",
     "register_link",
@@ -775,6 +776,13 @@ class MSM:
         has the exact type that :meth:`linear` builds.  That design is known by
         construction, so :meth:`linear` leaves this field ``None``, and a design swapped
         into its model with :func:`dataclasses.replace` needs its own declaration.
+    nodes_per_piece : int
+        Gauss-Legendre nodes on each piece of a continuous projection's quadrature
+        (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
+        computation, not of the estimand: the fit also projects on a rule with twice the
+        nodes, warns and labels the coefficients experimental when the two differ by more
+        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
+        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory.
     """
 
     design: Callable[..., Any]
@@ -1068,9 +1076,10 @@ def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSM
     """The quadrature of a continuous-dose projection on ``data``.
 
     The breaks are the declared doses and the binned density's edges and bin centres, read
-    from the observed doses as the density reads them (:func:`~cleverly.learners.density.bin_edges`
-    with the fit's bin count), so the rule is known before any learner runs.  The fit checks
-    after the density fit that the density used these edges.
+    from the observed doses as the density reads them
+    (:func:`~cleverly.learners.density.bin_edges` with the fit's bin count), so the rule is
+    known before any learner runs.  The fit checks after the density fit that the density
+    used these edges.
 
     Parameters
     ----------
@@ -1079,7 +1088,8 @@ def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSM
     data : CausalData
         The study data, whose observed doses set the bin edges.
     density_bins : int or None
-        The fit's ``density_bins``; ``None`` is :func:`~cleverly.learners.density.default_density_bins`.
+        The fit's ``density_bins``; ``None`` is
+        :func:`~cleverly.learners.density.default_density_bins`.
 
     Returns
     -------
@@ -1516,6 +1526,76 @@ def quadrature_shift(
             ).beta
         )
     return np.vstack(coarse_out), np.vstack(fine_out)
+
+
+def continuous_msm_memory(n: int, n_arms: int, n_terms: int, n_strata: int) -> int:
+    """Predicted peak bytes a continuous MSM fit adds for its quadrature arms.
+
+    The fit holds, at each of the ``K`` arms of both rules, the design ``(n, K, p)``, the
+    weights, the counterfactual predictions and their targeted copies, the clever covariate
+    and, with ``S`` baseline strata, its block-stacked copy of ``S p`` columns.  Measured peak
+    growth on the X158-F2 memory probe (cross-fitted, five folds; ``p`` 2 and 6, ``S`` 1 and
+    3, n 4,000 and 8,000) was 0.88 to 0.94 of this prediction.
+
+    Parameters
+    ----------
+    n : int
+        Rows.
+    n_arms : int
+        Quadrature arms of both rules, ``K``.
+    n_terms : int
+        Working-model terms, ``p``.
+    n_strata : int
+        Baseline strata, ``S`` (1 without strata).
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    per_cell = 13 + 4 * n_terms + 2 * max(n_strata - 1, 0) * n_terms
+    return int(n * n_arms * 8 * per_cell)
+
+
+def refuse_continuous_msm_memory(msm: MSM, data: CausalData, density_bins: int | None) -> None:
+    """Refuse, before any learner, a continuous MSM whose quadrature arms would not fit in memory.
+
+    Parameters
+    ----------
+    msm : MSM
+        The declared working model, with ``doses``.
+    data : CausalData
+        The data of the fit.
+    density_bins : int or None
+        The fit's ``density_bins``.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When :func:`continuous_msm_memory` exceeds the memory available now.
+    """
+    from .utils.memory import available_memory
+
+    rule = msm_rule(msm, data, density_bins)
+    arms = int(rule.nodes.size + rule.fine_nodes.size)
+    strata = data.n_strata if data.has_strata else 1
+    predicted = continuous_msm_memory(data.n, arms, len(msm.terms), strata)
+    budget = available_memory()
+    if budget is None or predicted <= budget:
+        return
+    raise MethodConfigurationError(
+        f"the continuous MSM integrates over {arms:,} quadrature doses ({rule.nodes.size:,} "
+        f"and their doubled rule's {rule.fine_nodes.size:,}), and holding its arrays at "
+        f"{data.n:,} rows would need about {predicted / 1024.0**3:,.1f} GiB, above the "
+        f"{budget / 1024.0**3:,.1f} GiB available now. The prediction may exceed the true peak "
+        "by up to a factor of 1.15.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            "Lower nodes_per_piece on the MSM (two is the least), declare fewer density_bins "
+            "(each bin adds two quadrature pieces), or narrow the doses= range. A tiled "
+            "evaluation that removes this limit is planned (X158-F2 part B)."
+        ),
+    )
 
 
 # ------------------------------------------------------------------- the projection

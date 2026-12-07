@@ -463,9 +463,11 @@ def build_submodel(
             doses = np.asarray(nuisance.msm.dose_values)
             failed = doses[np.any(unsupported_grid, axis=0)]
             raise DataError(
-                f"continuous-MSM grid doses {failed.tolist()} have positive target weight "
-                "outside the estimated treatment support; restrict doses= or set the "
-                "known MSM weight to zero there"
+                f"the continuous MSM's weight is positive at {failed.size} quadrature dose(s) "
+                f"from {failed.min():.6g} to {failed.max():.6g} where the estimated treatment "
+                "density is zero; the projection integrates over its whole dose range, so the "
+                "density must be positive on all of it. Narrow doses= to the observed doses or "
+                "set the known MSM weight to zero there"
             )
         observed_covariate = np.divide(
             observed_numerator,
