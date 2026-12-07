@@ -335,7 +335,7 @@ def test_every_sample_seed_of_the_run_and_the_pilot_is_distinct() -> None:
     for law in switch.BROKEN_RUN:
         for pair in range(switch.PAIRS):
             seeds += list(switch.pair_seeds(law, pair))
-    assert len(seeds) == 24_500 + 82_000 + 20 * len(study.CELLS) + 8 * switch.PAIRS + 1_000
+    assert len(seeds) == 24_500 + 83_600 + 20 * len(study.CELLS) + 8 * switch.PAIRS + 1_000
     assert len(set(seeds)) == len(seeds)
 
 
@@ -373,7 +373,12 @@ def test_the_pilot_chunks_are_disjoint_and_cover_each_part() -> None:
     shards = [pilot.shard_chunks(pilot.PARTS["all"], (i, 3)) for i in range(1, 4)]
     assert sorted(c for s in shards for c in s) == sorted(every)
     keys = sum(stop - first for _, first, stop in every)
-    assert keys == sum(count for _, _, count in pilot.GROUPS.values()) == 82_000
+    switch_keys = sum(
+        stop - first for _, first, stop in pilot.shard_chunks(pilot.PARTS["switch"], None)
+    )
+    assert keys == 82_000 and switch_keys == 1_600
+    assert keys + switch_keys == sum(count for _, _, count in pilot.GROUPS.values())
+    assert not set(pilot.PARTS["all"]) & set(pilot.PARTS["switch"])
 
 
 def test_one_oracle_key_records_every_field() -> None:
