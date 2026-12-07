@@ -774,3 +774,51 @@ def test_every_penalty_through_newton_keeps_the_selection(monkeypatch: pytest.Mo
     monkeypatch.setattr(atmle, "_newton", lambda gram, linear, penalty, c: c)
     with pytest.raises(CapabilityError):
         atmle.select_working_model(x, m, r, 1, inner)
+
+
+def test_the_refinement_and_the_last_resort_are_load_bearing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gram, linear, penalty, start = _rank_deficient()
+    slack = atmle._slack(linear, penalty)
+    assert atmle._optimality(
+        gram, linear, penalty, atmle._newton(gram, linear, penalty, start)
+    ) <= (slack)
+    monkeypatch.setattr(atmle, "_refine", lambda *args: None)
+    monkeypatch.setattr(atmle, "_support_solution", lambda *args: None)
+    bare = atmle._newton(gram, linear, penalty, start)
+    assert atmle._optimality(gram, linear, penalty, bare) > slack
+
+
+def test_the_last_resort_stays_within_the_lasso_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A near-duplicate pair at a wide support sends ``_newton`` to its last resort, whose
+    null-direction search holds about two copies of the block (X141 plan review 7)."""
+    rng = np.random.default_rng(20261202)
+    n, q = 1200, 300
+    z = rng.normal(size=(n, q))
+    z[:, 1] = z[:, 0] + 1e-8 * rng.normal(size=n)
+    z = (z - z.mean(axis=0)) / z.std(axis=0)
+    y = z[:, 0] + z[:, 2:150] @ (0.1 * rng.normal(size=148)) + rng.normal(size=n)
+    gram, linear = z.T @ z / n, z.T @ y / n
+    penalty = 0.002 * float(np.max(np.abs(linear)))
+    solution = atmle._lasso(gram, linear, penalty, np.zeros(q))
+    kept = int(np.flatnonzero(solution[:2])[0])
+    start = solution.copy()
+    start[1 - kept], start[kept] = solution[kept], 0.0
+    calls: list[int] = []
+    original = atmle._support_solution
+
+    def spy(*args: Any) -> Any:
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(atmle, "_support_solution", spy)
+    tracemalloc.start()
+    try:
+        found = atmle._newton(gram, linear, penalty, start)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert calls
+    assert atmle._optimality(gram, linear, penalty, found) <= atmle._slack(linear, penalty)
+    assert peak <= 3 * 8 * q * q

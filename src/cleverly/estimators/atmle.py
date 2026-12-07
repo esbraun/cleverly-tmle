@@ -189,6 +189,11 @@ class Selection:
         The cross-validated risk at each penalty.
     kkt : float
         The Karush-Kuhn-Tucker residual of the solution at the chosen penalty.
+    inexact : int, default=0
+        The path solutions, over the inner folds and the final path, accepted inside the
+        selection's tolerance but outside the solver's slack (:func:`_slack`).
+    worst : float, default=0.0
+        The largest residual of those solutions, as a share of the tolerance.
     """
 
     penalty: float
@@ -197,6 +202,8 @@ class Selection:
     grid: FloatArray
     risk: FloatArray
     kkt: float
+    inexact: int = 0
+    worst: float = 0.0
 
 
 #: The bytes of one row block of a dictionary that the lasso streams.
@@ -295,6 +302,10 @@ class _RLoss:
         columns = _as_columns(basis)
         self.columns = columns
         self.lars_columns = int(lars_columns)
+        # Solutions accepted inside the tolerance but outside the slack, and the largest
+        # residual among them as a share of the tolerance.
+        self.inexact = 0
+        self.worst = 0.0
         self.multiplier = np.asarray(multiplier, dtype=float)
         self.response = np.asarray(response, dtype=float)
         self.k = k = int(n_unpenalized)
@@ -452,6 +463,9 @@ class _RLoss:
                     residual = _optimality(gram, linear, float(lam), standardized)
                     if not residual <= self.tolerance():
                         _not_optimal(float(lam), residual, self.tolerance())
+                    if residual > _slack(linear, float(lam)):
+                        self.inexact += 1
+                        self.worst = max(self.worst, residual / self.tolerance())
                     if (
                         not tried
                         and steps[0] > _STALLED_STEPS
@@ -661,7 +675,8 @@ def _refine(
     The proximal point iteration ``c_J += (G_JJ + I / sigma)^{-1} (b_J - lambda s - G_JJ c_J)``
     for the quadratic on the support ``J`` with signs ``s``. It contracts by
     ``1 / (1 + sigma mu)`` along each eigen-direction of ``G_JJ`` with eigenvalue
-    ``mu > 0`` and does not move along its null space, so a dependent support is harmless.
+    ``mu > 0``; along its null space the residual has no component in exact arithmetic, so a
+    dependent support moves there only by rounding.
     It removes the cancellation error of the outer step's soft threshold, whose argument
     carries ``sigma`` times the gradient. A sign change, or a point that misses the
     optimality conditions on any column, gives ``None``, so a wrong support costs one
@@ -735,9 +750,14 @@ def _newton(gram: FloatArray, linear: FloatArray, penalty: float, start: FloatAr
                 break
             delta, gdelta = -w, -gw
             if active.size:
-                z = scipy.linalg.cho_solve(
-                    _shifted_factor(gram, active, sigma), gw[active], check_finite=False
-                )
+                try:
+                    factor = _shifted_factor(gram, active, sigma)
+                except np.linalg.LinAlgError:
+                    # Rounding can make the shifted block indefinite only when 1 / sigma is
+                    # below its rounding; the outer step then ends here.
+                    break
+                z = scipy.linalg.cho_solve(factor, gw[active], check_finite=False)
+                del factor
                 delta[active] += z
                 gdelta = gdelta + gram[:, active] @ z
             slope = float(w @ gdelta)
@@ -958,7 +978,11 @@ def _support_solution(
     if key in searched:
         return None
     searched.add(key)
-    null = np.linalg.svd(sub)[2][-1]
+    # The null direction is the eigenvector of the smallest eigenvalue of the symmetric
+    # block; one eigenvector, not a full SVD, so the search holds about two copies of the
+    # block, and both are released before the recursion (X141 plan review 7).
+    null = scipy.linalg.eigh(sub, subset_by_index=[0, 0], check_finite=False)[1][:, 0]
+    del sub, rhs
     share = np.abs(null)
     for k in np.argsort(-share, kind="stable"):
         if share[k] <= _DEPENDENT_SHARE * share.max():
@@ -1175,6 +1199,7 @@ def select_working_model(
     multiplier = np.asarray(multiplier, dtype=float)
     response = np.asarray(response, dtype=float)
     loss = np.zeros(grid.size)
+    inexact, worst = 0, 0.0
     if grid.size > 1:
         for fold in np.unique(assignment):
             held = assignment == fold
@@ -1183,6 +1208,7 @@ def select_working_model(
             )
             # The fold paths compute no KKT residual: only the final solution's is read.
             path = sub.path(grid)
+            inexact, worst = inexact + sub.inexact, max(worst, sub.worst)
             del sub
             loss += _held_out_loss(columns.take(held), multiplier[held], response[held], path)
     risk = loss / total
@@ -1197,7 +1223,16 @@ def select_working_model(
         np.arange(problem.k, dtype=np.int64),
         np.flatnonzero(solution.coef[problem.k :] != 0.0).astype(np.int64) + problem.k,
     )
-    return Selection(solution.penalty, selected, solution.coef, grid, risk, solution.kkt)
+    return Selection(
+        solution.penalty,
+        selected,
+        solution.coef,
+        grid,
+        risk,
+        solution.kkt,
+        inexact + problem.inexact,
+        max(worst, problem.worst),
+    )
 
 
 @dataclass(frozen=True)
