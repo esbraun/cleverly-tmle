@@ -738,12 +738,12 @@ def _manifest_bounds(slug: str, records: dict[str, Any]) -> list[tuple[float, fl
     return pairs
 
 
-def test_each_studied_bound_is_the_widest_its_evidence_ran() -> None:
-    """An entry is the widest bound any study of the row ran, and narrower than the default.
+def test_each_studied_bound_is_the_narrowest_its_evidence_ran() -> None:
+    """An entry is the narrowest bound any study of the row ran, when narrower than the default.
 
-    A study that records no bound ran ``"auto"`` or the default and gives no entry. C11's
-    ``g_bounds_by_cell`` cell is measured against the clipped parameter, not the ATE, and the
-    manifests read here do not hold it.
+    A cell at that bound measured the row's interval there. A study that records no bound ran
+    ``"auto"`` or the default and adds nothing. C11's ``g_bounds_by_cell`` cell is measured
+    against the clipped parameter, not the ATE, and the manifests read here do not hold it.
     """
     records = {record.slug: record for record in registered()}
     expected: dict[str, tuple[float, float]] = {}
@@ -751,11 +751,12 @@ def test_each_studied_bound_is_the_widest_its_evidence_ran() -> None:
         if "known_mechanism" in row.key.qualifiers or row.key.kind != "point":
             continue
         ran = [_manifest_bounds(slug, records) for slug in row.evidence if slug in records]
-        if not ran or any(pairs is None for pairs in ran):
+        pairs = [pair for found in ran if found for pair in found]
+        if not pairs:
             continue
-        widest = min((pair for pairs in ran for pair in pairs if pairs), key=lambda p: p[0])
-        if widest[0] > 0.01 + 1e-12:
-            expected[row.id] = widest
+        narrowest = max(pairs, key=lambda pair: pair[0])
+        if narrowest[0] > 0.01 + 1e-12:
+            expected[row.id] = narrowest
     assert dict(STUDIED_G_BOUNDS) == expected
 
 
