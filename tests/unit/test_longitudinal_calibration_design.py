@@ -68,7 +68,14 @@ def test_the_cells_are_the_plans() -> None:
     assert {replicates[n] for n in size_cells} == {3000}
     assert {replicates[n] for n in ("L1LD", "L1CT")} == {500}
     assert all(r == 1000 for n, r in replicates.items() if n not in {*size_cells, "L1LD", "L1CT"})
-    assert {name for name, c in study.CELLS.items() if c.n != study.N} == {"L1LD", "L1CT"}
+    assert {name for name, c in study.CELLS.items() if c.n != study.N} == {
+        "L1LD",
+        "L1CT",
+        "CF5d",
+        "CF5c",
+    }
+    assert study.CELLS["L1LD"].n == study.CELLS["L1CT"].n == study.LARGE_N
+    assert study.CELLS["CF5d"].n == study.CELLS["CF5c"].n == study.DRIFT_N
     assert study.fits() == 6 * 3000 + 9 * 1000 + 2 * 500
 
 
