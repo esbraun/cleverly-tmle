@@ -69,6 +69,8 @@ __all__ = [
     "RECORD_ENVIRONMENT_VARIABLE",
     "REGIMEN_KINDS",
     "RIESZ_OPTION_VALUES",
+    "SCORE_ALTERNATIVE",
+    "SCORE_OPENING",
     "SOFT_QUALIFIERS",
     "STUDIED_NUISANCE_BOUND",
     "TRUNCATION_ALTERNATIVE",
@@ -105,6 +107,7 @@ __all__ = [
     "in_sample_learned_rule_learners",
     "is_nuisance_floor_condition",
     "is_policy_map_condition",
+    "is_score_condition",
     "is_truncation_condition",
     "learner_family",
     "longitudinal_bound_reason",
@@ -129,9 +132,11 @@ __all__ = [
     "resolved_policy_maps",
     "riesz_options",
     "riesz_policy_form",
+    "score_reason",
     "structural_key",
     "support_for",
     "truncation_reason",
+    "with_score_condition",
     "without_truncation",
 ]
 
@@ -3097,6 +3102,108 @@ def _with_truncation(classification: Classification, reason: str | None) -> Clas
             else TRUNCATION_LONGITUDINAL_ALTERNATIVE
         )
         kept = (*kept, Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=advice))
+    return replace(classification, conditions=kept)
+
+
+#: The opening of the text of the score condition, which identifies it (X150-F6).
+SCORE_OPENING: Final[str] = "Targeting did not solve the score equation for "
+
+#: The advice the score condition gives.
+SCORE_ALTERNATIVE: Final[str] = (
+    "Raise max_iter (and max_outer on DRTMLE), and read result.diagnostics.score_equations() "
+    "and the positivity diagnostics."
+)
+
+#: Score-check row kinds that are not an unsolved equation: a software-defect identity, and
+#: a diagnostic that cannot fail.
+_NOT_AN_EQUATION: Final[frozenset[str]] = frozenset({"identity", "diagnostic"})
+
+
+def score_reason(check: Any) -> str | None:
+    """The sentence of a score check that failed, if it failed.
+
+    A fit whose targeting left a score equation unsolved is not fully targeted: its estimate
+    and interval rest on an equation that does not hold (X150-F6). The rows of
+    ``score_check()`` that judge an equation decide it; an ``identity`` row is a software
+    defect and is left to the check itself.
+
+    Parameters
+    ----------
+    check : ScoreCheck
+        The fit's score check at the default tolerance.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every equation is solved.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from cleverly._support import score_reason
+    >>> row = SimpleNamespace(name="ate", kind="fluctuation", passed=False, score=4.0,
+    ...                       threshold=1.0)
+    >>> score_reason(SimpleNamespace(rows=(row,))).startswith("Targeting did not solve")
+    True
+    >>> score_reason(SimpleNamespace(rows=())) is None
+    True
+    """
+    failed = [row for row in check.rows if not row.passed and row.kind not in _NOT_AN_EQUATION]
+    if not failed:
+        return None
+    ratios = [
+        float(row.score) / float(row.threshold) if float(row.threshold) > 0 else float("inf")
+        for row in failed
+    ]
+    names = [str(row.name) for row in failed]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    largest = max(ratios)
+    size = "far" if not math.isfinite(largest) else f"{largest:.3g} times"
+    return (
+        f"{SCORE_OPENING}{shown}: the largest score is {size} its threshold. The estimate is "
+        f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
+    )
+
+
+def is_score_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the score condition of :func:`score_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the score condition.
+    """
+    return condition.condition.startswith(SCORE_OPENING)
+
+
+def with_score_condition(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its score condition replaced by one for ``reason``.
+
+    Parameters
+    ----------
+    classification : Classification
+        The fit's classification.
+    reason : str or None
+        The sentences of :func:`score_reason`, or ``None`` to remove the condition.
+
+    Returns
+    -------
+    Classification
+        The classification. A fit with no matched row gains no condition.
+    """
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_score_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=SCORE_ALTERNATIVE),
+        )
     return replace(classification, conditions=kept)
 
 
