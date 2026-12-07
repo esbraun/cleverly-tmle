@@ -59,6 +59,8 @@ __all__ = [
     "IN_SAMPLE_ADAPTIVE_REASON",
     "KEY_AXES",
     "LEARNER_FAMILY_MARKER",
+    "NUISANCE_FLOOR_ALTERNATIVE",
+    "NUISANCE_FLOOR_OPENING",
     "POLICY_BREAKPOINT_REASON",
     "POLICY_MAP_ALTERNATIVE",
     "POLICY_MAP_OPENING",
@@ -68,6 +70,7 @@ __all__ = [
     "REGIMEN_KINDS",
     "RIESZ_OPTION_VALUES",
     "SOFT_QUALIFIERS",
+    "STUDIED_NUISANCE_BOUND",
     "TRUNCATION_ALTERNATIVE",
     "TRUNCATION_LONGITUDINAL_ALTERNATIVE",
     "TRUNCATION_OPENING",
@@ -100,6 +103,7 @@ __all__ = [
     "density_learner_kind",
     "donsker",
     "in_sample_learned_rule_learners",
+    "is_nuisance_floor_condition",
     "is_policy_map_condition",
     "is_truncation_condition",
     "learner_family",
@@ -109,7 +113,9 @@ __all__ = [
     "longitudinal_truncation",
     "nuisance_class",
     "nuisance_family",
+    "nuisance_floor_reason",
     "point_key",
+    "point_nuisance_floor",
     "point_policy_maps",
     "point_truncation",
     "policy_map_kind",
@@ -3170,6 +3176,144 @@ def point_truncation(
     return _with_truncation(classification, reason)
 
 
+#: The opening of the text of the floor condition, which identifies it (X182-F7).
+NUISANCE_FLOOR_OPENING: Final[str] = "The estimated "
+
+#: The floor every registered study ran on the missingness and intermediate mechanisms.
+STUDIED_NUISANCE_BOUND: Final[float] = 0.01
+
+#: The advice the floor condition gives.
+NUISANCE_FLOOR_ALTERNATIVE: Final[str] = (
+    f"Keep nuisance_bound at {STUDIED_NUISANCE_BOUND} or below, and report the share bounded "
+    "with diagnostics.support()."
+)
+
+_FLOOR_TAIL: Final[str] = "is bounded below at nuisance_bound="
+
+
+def nuisance_floor_reason(floor: float, mechanisms: Sequence[str]) -> str | None:
+    """The sentence of a missingness or intermediate floor above the studied one, if any.
+
+    ``nuisance_bound`` floors the estimated probabilities the clever covariate divides by on a
+    fit with missing outcomes, missing treatments or an intermediate. A floor above the smallest
+    true probability leaves ``E[(pi - pi_b) / pi_b (Q_hat - Q)]``, first order and outside the
+    influence curve, as a narrow ``g_bounds`` does (X182-F7). Every registered study ran
+    :data:`STUDIED_NUISANCE_BOUND`.
+
+    Parameters
+    ----------
+    floor : float
+        The effective ``nuisance_bound``.
+    mechanisms : sequence of str
+        The floored mechanisms the fit divides by. Empty means the floor moves nothing.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when the floor is covered or reaches nothing.
+
+    Examples
+    --------
+    >>> from cleverly._support import nuisance_floor_reason
+    >>> nuisance_floor_reason(0.01, ["outcome missingness mechanism"]) is None
+    True
+    >>> nuisance_floor_reason(0.3, ["outcome missingness mechanism"]).startswith("The estimated")
+    True
+    """
+    if not mechanisms or floor <= STUDIED_NUISANCE_BOUND * (1.0 + _BOUND_TOLERANCE):
+        return None
+    named = " and ".join(mechanisms)
+    verb = "are" if len(mechanisms) > 1 else "is"
+    tail = _FLOOR_TAIL if verb == "is" else _FLOOR_TAIL.replace("is ", "are ", 1)
+    return (
+        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{floor:.4g}, above the floor "
+        f"{STUDIED_NUISANCE_BOUND} every study ran. A floor inside the range of the true "
+        "probability leaves a first-order remainder the interval does not include, and the "
+        f"estimate is no longer doubly robust. {NUISANCE_FLOOR_ALTERNATIVE}"
+    )
+
+
+def is_nuisance_floor_condition(condition: Refusal) -> bool:
+    """Whether ``condition`` is the floor condition of :func:`nuisance_floor_reason`.
+
+    Parameters
+    ----------
+    condition : Refusal
+        A group-A condition.
+
+    Returns
+    -------
+    bool
+        ``True`` for the floor condition.
+    """
+    text = condition.condition
+    return text.startswith(NUISANCE_FLOOR_OPENING) and " bounded below at nuisance_bound=" in text
+
+
+def _with_nuisance_floor(classification: Classification, reason: str | None) -> Classification:
+    """``classification`` with its floor condition replaced by one for ``reason``."""
+    from ._refusal import RefusalReason
+
+    kept = tuple(c for c in classification.conditions if not is_nuisance_floor_condition(c))
+    if reason is not None and classification.row is not None:
+        kept = (
+            *kept,
+            Refusal(RefusalReason.INFERENCE_GAP, reason, alternative=NUISANCE_FLOOR_ALTERNATIVE),
+        )
+    return replace(classification, conditions=kept)
+
+
+def point_nuisance_floor(
+    classification: Classification,
+    estimator: Any,
+    data: Any,
+    *,
+    nuisance_bound: float | None = None,
+) -> Classification:
+    """``classification`` with the floor condition of the missingness and intermediate bound.
+
+    It reads the data flags that decide ``TMLEConfig.bounded_mechanisms``, apart from the
+    treatment groups: the natural course, IPSI and a declared treatment mechanism divide by the
+    floored missingness mechanism too. A direct representer fits no missingness mechanism.
+
+    Parameters
+    ----------
+    classification : Classification
+        The point fit's classification.
+    estimator : TMLE
+        The estimator.
+    data : CausalData
+        The prepared data.
+    nuisance_bound : float or None, default None
+        The floor the fit targets, or ``None`` for the estimator's own.
+
+    Returns
+    -------
+    Classification
+        The classification, with any earlier floor condition replaced.
+    """
+    options = dict(classification.key.options)
+    direct = (
+        classification.key.engine == ("riesz_tmle",) and options.get("representer") != "analytic"
+    )
+    mechanisms = (
+        []
+        if direct
+        else [
+            name
+            for name, present in (
+                ("outcome missingness mechanism", data.has_missing_outcome),
+                ("treatment missingness mechanism", data.has_missing_treatment),
+                ("intermediate mechanism", data.has_intermediate),
+            )
+            if present
+        ]
+    )
+    floor = getattr(estimator, "nuisance_bound", STUDIED_NUISANCE_BOUND)
+    floor = float(floor if nuisance_bound is None else nuisance_bound)
+    return _with_nuisance_floor(classification, nuisance_floor_reason(floor, mechanisms))
+
+
 def _bounded_node(kind: str, ratio: str) -> bool:
     """Whether ``g_bounds`` reaches the treatment factor of a node of ``kind``.
 
@@ -3640,17 +3784,19 @@ def classify(
     *,
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification:
     """Classify a point-treatment fit before any learner runs.
 
     A fit whose estimate divides by an estimated probability truncated at a fixed bound
     narrower than every covered bound meets the truncation condition
     (:func:`point_truncation`). An incoming truncation condition is replaced, so a caller that
-    passes back a fit's saved conditions with another bound reads that bound. A policy whose
-    kind of map the row's studies never fitted meets the policy-map condition
-    (:func:`point_policy_maps`), which is replaced in the same way; a
-    :class:`~cleverly.interventions.FittedPolicy` reads as declared until the nuisances
-    resolve it (:func:`resolved_policy_maps`).
+    passes back a fit's saved conditions with another bound reads that bound. A floor on the
+    missingness and intermediate mechanisms above the studied one meets the floor condition
+    (:func:`point_nuisance_floor`) the same way. A policy whose kind of map the row's studies
+    never fitted meets the policy-map condition (:func:`point_policy_maps`), which is replaced
+    in the same way; a :class:`~cleverly.interventions.FittedPolicy` reads as declared until
+    the nuisances resolve it (:func:`resolved_policy_maps`).
 
     Parameters
     ----------
@@ -3666,6 +3812,9 @@ def classify(
         The mean-family pair the fit targets, or ``None`` for the estimator's own.
     g_bounds_conditional : tuple of float or None, default None
         The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -3682,6 +3831,9 @@ def classify(
     else:
         classification = classify_key(key, learners, conditions)
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
+    classification = point_nuisance_floor(
+        classification, estimator, data, nuisance_bound=nuisance_bound
+    )
     return point_policy_maps(classification, tuple(getattr(estimator, "policies", None) or ()))
 
 
@@ -4015,6 +4167,7 @@ def classify_point_fit(
     conditions: Sequence[Refusal] = (),
     g_bounds: tuple[float, float] | None = None,
     g_bounds_conditional: tuple[float, float] | None = None,
+    nuisance_bound: float | None = None,
 ) -> Classification | None:
     """Classify a point-treatment fit before any learner runs.
 
@@ -4038,6 +4191,9 @@ def classify_point_fit(
         The mean-family pair the fit targets, or ``None`` for the estimator's own.
     g_bounds_conditional : tuple of float or None, default None
         The ATT/ATC pair the fit targets, or ``None`` for the estimator's own.
+    nuisance_bound : float or None, default None
+        The missingness and intermediate floor the fit targets, or ``None`` for the
+        estimator's own.
 
     Returns
     -------
@@ -4052,6 +4208,7 @@ def classify_point_fit(
             conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
         )
     except Exception as error:
         directory = recording_directory()

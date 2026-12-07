@@ -219,12 +219,12 @@ class DirectRiesz:
         Parameters
         ----------
         kind : str
-            The dictionary's kind as :func:`dictionary_kind` reads it.
+            The dictionary kind, as :func:`dictionary_kind` gives it.
 
         Returns
         -------
         str
-            ``"declared_sieve"`` for a declared ``Sieve``, else ``kind``.
+            The kind the support key names.
         """
         if kind == "sieve" and self.dictionary is not None:
             return "declared_sieve"
