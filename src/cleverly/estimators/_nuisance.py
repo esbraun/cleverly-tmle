@@ -1200,7 +1200,7 @@ class RepeatFit:
 
 def cross_fit_predictions(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     folds: Folds,
@@ -1224,7 +1224,9 @@ def cross_fit_predictions(
     Parameters
     ----------
     design, target, weights:
-        Training data for the regression.
+        Training data for the regression.  ``design`` may be a
+        :class:`~cleverly.data.causal_data.RowDesign`, so each fold builds only its own
+        training rows.
     predict_designs:
         Named design matrices to predict on -- for the outcome regression these are
         the observed treatment and every counterfactual arm, so a single pass over the
@@ -1302,7 +1304,7 @@ _NODE_MATRIX = "\x00nodes"
 
 def cross_fit_companion(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     folds: Folds,
@@ -1687,7 +1689,7 @@ def tilt_missingness(nuisance: NuisanceEstimates, lower: float) -> FloatArray | 
 
 def fit_on_rows(
     learner: Learner,
-    design: FloatArray,
+    design: Design,
     target: FloatArray,
     weights: FloatArray,
     rows: IntArray,
@@ -1713,7 +1715,7 @@ def fit_on_rows(
     """
     return fit_learner(
         learner,
-        design[rows],
+        _design_rows(design, rows),
         as_target(target[rows], task),
         weights[rows],
         groups=None if groups is None else np.asarray(groups)[rows],
@@ -3096,6 +3098,8 @@ def fit_nuisances(
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
+        # Released before the outcome step, which would otherwise hold a second ``[A, W]``.
+        del missingness_design
         missingness = _mechanism_columns(missing_out, arms, policy_set)
         if missing_diagnostics:
             diagnostics["missingness"] = missing_diagnostics
@@ -3128,6 +3132,7 @@ def fit_nuisances(
                 clip=(0.0, 1.0),
                 n_jobs=n_jobs,
             )
+        del intermediate_design
         intermediate = _mechanism_columns(intermediate_out, arms, policy_set)
         if intermediate_diagnostics:
             diagnostics["intermediate"] = intermediate_diagnostics
@@ -3153,7 +3158,8 @@ def fit_nuisances(
         if data.has_intermediate and intermediate_value is None:
             raise ValueError("intermediate_value is required when the data carries an intermediate")
         include_z = data.has_intermediate
-        outcome_design = data.treatment_design(include_intermediate=include_z, missing_as=fill)
+        # Built by rows: no fit holds the whole observed design (X136).
+        outcome_design = data.observed_rows(include_intermediate=include_z, missing_as=fill)
         scaled = scaler.scale(data.outcome)
 
         # Every requested level of the intermediate in one pass over the folds. The
@@ -3973,7 +3979,7 @@ def fit_inner_designs(
             "reduced_crossfit='pooled'."
         )
     arms = nuisance.arms
-    outcome_design = data.treatment_design()
+    outcome_design = data.observed_rows()
     designs: dict[str, Design] = {"observed": outcome_design}
     for arm in arms:
         designs[f"arm{arm}"] = data.counterfactual_rows(arm)
