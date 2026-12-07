@@ -4161,16 +4161,27 @@ class BenchmarkResult:
         return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
 
+def _twin_sources(data: Any) -> dict[str, str]:
+    """Each column dropped as an exact copy, mapped to the covariate name of its retained twin.
+
+    A twin that is an indicator of an encoded covariate maps to that covariate, the name a
+    benchmark takes.
+    """
+    sources = data.indicator_sources
+    return {copy: sources.get(twin, twin) for copy, twin in data.duplicate_covariates}
+
+
 def _projection_modifiers(result: Any) -> frozenset[str]:
     """The modifier columns a conditional contrast's projection reads, as covariate names."""
     spec = getattr(result.repeats[0].nuisance.effect_modification, "spec", None)
     if spec is None:
         return frozenset()
     # A modifier dropped as a copy of another covariate is read through its twin.
-    twin_of = dict(getattr(result.data, "duplicate_covariates", ()))
-    columns = {twin_of.get(name, name) for name in spec.modifiers.columns}
+    twins = _twin_sources(result.data)
     sources = result.data.indicator_sources
-    return frozenset(sources.get(name, name) for name in columns)
+    return frozenset(
+        twins[name] if name in twins else sources.get(name, name) for name in spec.modifiers.columns
+    )
 
 
 def _benchmark_covariates(data: Any) -> tuple[str, ...]:
@@ -4234,7 +4245,7 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
             )
-    twin_of = dict(getattr(result.data, "duplicate_covariates", ()))
+    twin_of = dict(result.data.duplicate_covariates)
     for name in names:
         if name in twin_of:
             raise DataError(
@@ -4295,9 +4306,8 @@ def benchmark_refusal(
         except DataError:
             return None
         rule = getattr(result.estimator, "learned_rule", None)
-        twins = dict(getattr(result.data, "duplicate_covariates", ()))
         kept = [n for n in fitted if n in named]
-        read = () if rule is None else rule_inputs(rule, kept, twins)
+        read = () if rule is None else rule_inputs(rule, kept, _twin_sources(result.data))
         if read:
             return learned_rule_benchmark_refusal(read)
     if getattr(result.config, "parameter_axis", None) == "learned_rule":
@@ -4643,9 +4653,7 @@ def _learned_rule_refit(
             raise CapabilityError.from_refusal(_axis_benchmark_refusal("regime", names))
     level = result.intermediate_value
     if reports_optimal_rule(result):
-        replay = _short_optimal_estimator(
-            estimator, names, dict(getattr(result.data, "duplicate_covariates", ()))
-        )
+        replay = _short_optimal_estimator(estimator, names, _twin_sources(result.data))
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
     replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
     short = replay.refit(

@@ -2746,15 +2746,22 @@ def _ep_modifier_refusal(
     if rule is None or rule.loss != "ep" or isinstance(rule, FrozenLearnedRule):
         return None
     adjustment = adjustment_columns(data)
+    # A modifier named by a column dropped as an exact copy reads its retained twin.
+    twin_of = dict(data.duplicate_covariates)
+    sources = data.indicator_sources
     columns = tuple(rule.modifiers.columns)
-    outside = [column for column in columns if column not in adjustment]
+    read = tuple(
+        sources.get(twin_of[column], twin_of[column]) if column in twin_of else column
+        for column in columns
+    )
+    outside = [column for column, name in zip(columns, read, strict=True) if name not in adjustment]
     if outside:
         return replace(
             EP_RULE_MODIFIER_REFUSAL,
             condition=f"{outside} are not adjustment columns. {EP_RULE_MODIFIER_REFUSAL.condition}",
         )
-    if optimal and set(columns) != set(adjustment):
-        missing = [column for column in adjustment if column not in columns]
+    if optimal and set(read) != set(adjustment):
+        missing = [column for column in adjustment if column not in read]
         return replace(
             EP_OPTIMAL_MODIFIERS_REFUSAL,
             condition=(

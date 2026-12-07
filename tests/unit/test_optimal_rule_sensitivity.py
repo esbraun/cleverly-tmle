@@ -2419,7 +2419,7 @@ class TestTheReviewFixesOfTheUniformBenchmark:
             "benchmark", {"covariates": ["W2"], "estimand": OPTIMAL}
         )
         assert row.available
-        short = ov._short_optimal_estimator(result.estimator, ("W2",))
+        short = ov._short_optimal_estimator(result.estimator, ("W2",), {})
         assert short.learned_rule.sieve is None
         assert short.learned_rule.modifiers.columns == ("W1",)
         assert dict(short.learned_rule.modifiers.domains) == {"W1": (-1.0, 1.0)}

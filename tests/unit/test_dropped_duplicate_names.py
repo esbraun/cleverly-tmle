@@ -18,6 +18,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly as cv
 from cleverly.bases import Linear, Modifiers
+from cleverly.estimators import TMLE
 from cleverly.exceptions import DataError
 from cleverly.interventions import LearnedRule
 from cleverly.interventions.learned import rule_inputs
@@ -117,6 +118,38 @@ def test_a_collaborative_search_naming_the_copy_names_its_twin(
 ) -> None:
     with pytest.raises(ValueError, match=rf"{argument} names \['copy'\].*'copy' copies 'W1'"):
         study.estimate(cv.ATE(), method=method, cross_fit=False, **LEARNERS)
+
+
+def _rule_fit(modifier: str) -> Any:
+    rule = LearnedRule(loss="ep", modifiers=Modifiers([modifier], domains={modifier: (-4.0, 4.0)}))
+    engine = TMLE(
+        learned_rule=rule,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=2,
+        q_bounds=(-20.0, 20.0),
+        random_state=0,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = engine.fit(_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "copy"])
+    # A learned-rule fit reports one result per intermediate level; this one has a single level.
+    (result,) = fitted.results.values()
+    return result
+
+
+def test_a_learned_rule_on_the_copy_is_the_rule_on_its_twin() -> None:
+    twin = _rule_fit("W1")
+    copied = _rule_fit("copy")
+    psi = copied.to_frame()["psi"].to_numpy()
+    np.testing.assert_allclose(psi, twin.to_frame()["psi"].to_numpy(), rtol=1e-12)
+    # Nonzero witness: a rule on W2 reads other values and learns another rule.
+    assert not np.allclose(psi, _rule_fit("W2").to_frame()["psi"].to_numpy())
+    # The rule reads W1 through the copy, so a benchmark that drops W1 is refused.
+    refusal = benchmark_refusal(copied, ["W1"])
+    assert refusal is not None
+    assert "W1" in refusal.condition
+    assert benchmark_refusal(copied, ["W2"]) is None
 
 
 def test_a_rule_that_reads_the_copy_reads_its_twin() -> None:
