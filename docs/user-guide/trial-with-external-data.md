@@ -196,6 +196,7 @@ gives the conditions.
 | a quick check | `AdaptiveTMLEMethod(form="pooled")` selects the working models on all rows at once and runs faster than the default cross-validated form |
 | the external arms may differ from the trial by a different amount each | `AdaptiveTMLEMethod(force_arm=True)` always lets the two external arms differ by a free shift. It matches the R package `atmle`, and the external rows then add no information on the effect's level, so the interval is no narrower than the trial's own |
 | your own list of candidate terms | `working_basis=` takes a scikit-learn transformer that maps covariates to the candidate terms |
+| many covariates | the default candidate terms include a product of every pair of covariates, so their number grows with the square of the covariates, and the fit checks its memory before any model is trained. `working_basis=cleverly.WorkingBasis(interactions=False)` drops the products; [memory and run time](../technical-reference/adaptive-tmle.md#memory-and-run-time) gives the sizes |
 
 The [worked example](../examples/trial-with-external-data.ipynb) runs each of these options on
 simulated data under its "Go deeper" heading, beside the known answer.

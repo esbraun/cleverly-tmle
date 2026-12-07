@@ -350,6 +350,16 @@ The [contract page](adaptive-tmle.md) states the estimator.
 | a null in the trial-membership column; a frame with no trial row, no external row, or one trial arm; an arm whose outcomes are all missing | `DataError` | the effect would be extrapolated |
 | every sensitivity analysis, the refutation operations and the truncation curve | `CapabilityError`, `inference_gap` or `api_redirection` | the bounds assume a point-treatment fit. Each call names its reason |
 
+The memory guard is the one refusal that reads the data's size. Its first check runs before any
+learner, from the dictionary widths before the screens; its second runs after the learners, once
+the working models are chosen ([memory and run time](adaptive-tmle.md#memory-and-run-time)).
+`tests/unit/test_atmle_streamed.py` pins both, the first with learners that count their fits.
+
+| refused | class and code | where |
+| --- | --- | --- |
+| a selection whose predicted peak exceeds `max_memory_bytes=`, or the memory available when it is `None` | `MethodConfigurationError`, `invalid_declaration` | the message names the effect and bias widths and `cleverly.WorkingBasis(interactions=False)` with its widths and predicted memory, when the basis is the default or a `WorkingBasis` with products |
+| the working units at the selected widths, by the same budget | `MethodConfigurationError`, `invalid_declaration` | after the learners; the message names the selected widths and the additive basis |
+
 ### MediationTMLE refusals
 
 `MediatedTreatment` refuses its role columns when it is declared. `CausalStudy.identify` raises the
@@ -809,7 +819,7 @@ settings stand, such as the in-sample point-TMLE cluster jackknife and the polic
 | --- | --- | --- | --- |
 | `variance=` on a point-treatment fit | translation | `MethodConfigurationError`, `api_redirection` | a point fit reports the influence-curve variance and takes no variance choice |
 | `bootstrap_interval="bca"` on a point-treatment fit | translation | `MethodConfigurationError`, `api_redirection` | the point bootstrap reports the percentile interval only |
-| `max_memory_bytes=` on a point fit, a baseline, `SurvivalCTMLE` or `SurvivalDRTMLE`, on either route | method construction (baselines), translation, or engine construction | `MethodConfigurationError`, `invalid_declaration` | only `LTMLE`, `SDR`, `IPSI` and `ContinuousSurvivalTMLE` run a memory guard. `targeting_curve(max_memory_bytes=)` is a separate budget |
+| `max_memory_bytes=` on a point fit, a baseline, `SurvivalCTMLE` or `SurvivalDRTMLE`, on either route | method construction (baselines), translation, or engine construction | `MethodConfigurationError`, `invalid_declaration` | only `LTMLE`, `SDR`, `IPSI`, `ContinuousSurvivalTMLE` and the adaptive TMLE (`AdaptiveTMLEMethod`) run a memory guard. `targeting_curve(max_memory_bytes=)` is a separate budget |
 | `hazard_library=`, `censoring_library=` or `norm=` on a fit that is not `TimeToEvent(grid="continuous")` | translation | `MethodConfigurationError`, `invalid_declaration` | they configure the continuous-time one-step TMLE |
 | `variance="switched"` on a binned longitudinal fit; `variance="policy_weighted"` on a continuous-time fit | translation | `MethodConfigurationError`, `invalid_declaration` | each value belongs to the other estimator |
 | `variance="policy_weighted"` with cross-fitting on a study | translation | `MethodConfigurationError`, `api_redirection` | the variance needs fold-wise variance regressions, which no registered study measures. The alternative is `cross_fit=False` |
