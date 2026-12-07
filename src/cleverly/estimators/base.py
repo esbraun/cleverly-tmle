@@ -32,6 +32,7 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    resolved_policy_maps,
     without_truncation,
 )
 from .._typing import FloatArray, ParameterAxis
@@ -1855,6 +1856,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # As in the fit: a policy that reads no bounded probability has no truncation
             # condition, which the classification before the policies were built assumes.
             classification = without_truncation(classification)
+        classification = resolved_policy_maps(classification, self.estimator, (self.nuisance,))
         return band_support(
             classification,
             str(self.inference_status),

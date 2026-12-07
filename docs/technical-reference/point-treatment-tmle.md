@@ -3022,6 +3022,16 @@ a name, since each estimate is labelled by its policy's name. Both are refused
 (`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
 `RegimeContrast`.
 
+The studies of rows `T21`, `T-point-shift-learned-density`, the six `T-point-mtp-tuning` rows and
+the two `T-two-phase-tmle.shift` rows fitted additive shifts only. A shift's ratio has a Jacobian
+of one, so no cell of those rows measured the Jacobian term of a `Scale`, or the code that sends
+a dose to its piece in a `Piecewise` or a declared `ModifiedPolicy`. On those rows a fit with such
+a policy keeps its row and reads experimental, with a condition that names the policy and its
+kind of map, while a `Shift` with any cap and the natural course keep the label. A
+`FittedPolicy` reads as the maps it returned on each fold once the nuisances are fitted, so on
+`T-point-mtp-tuning.fitted` a fitting step that returns a `Scale` reads experimental. Row `T22`
+fitted a `Scale`, a `Piecewise` and a `ModifiedPolicy`, and covers each.
+
 A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
 target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
 [data-tuned caps and fitted policies](longitudinal-tmle.md#data-tuned-caps-and-fitted-policies).

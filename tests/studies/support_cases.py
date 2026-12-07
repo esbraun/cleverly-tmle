@@ -172,7 +172,9 @@ def capture(run: Callable[[], Any]) -> Observed:
     point = importlib.import_module("cleverly.estimators.tmle")
 
     def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
+        # The plans feed the policy-map condition, which the key does not read.
         settings.pop("source", None)
+        settings.pop("plans", None)
         raise _Reached(Observed(*longitudinal_key(estimator, data, **settings)))
 
     def at_structural(estimator: Any, data: Any, **settings: Any) -> None:
