@@ -1097,6 +1097,7 @@ is built, and any other cell raises `implementation_gap` naming
 | `DirectRiesz(target="cumulative")` (R-D2) | `implementation_gap`, R2 | use `target="stage"`, the default |
 | a direct representer beside a declared treatment, censoring or missingness learner (R-D3) | `invalid_declaration` | drop the mechanism learner, or use `AnalyticRepresenter()` |
 | a default direct dictionary above 4,096 columns in one stage (R-D4) | `implementation_gap`, R2 | declare a smaller history, pass `DirectRiesz(dictionary=...)`, which withholds the interval, or use `AnalyticRepresenter()` |
+| a declared direct dictionary above 4,096 columns in one stage (R-D4) | `implementation_gap`, R2 | pass a dictionary of at most 4,096 columns, or use `AnalyticRepresenter()` |
 | a longitudinal fit without cross-fitting (R-L1) | `implementation_gap`, R2 | keep cross-fitting on |
 | the full-refit bootstrap (R-O1), fold-evaluated or fold-targeted fits (R-O2), independent nuisance folds (R-O3) | `implementation_gap` or `inference_gap`, R2 | keep the default |
 | `submodel="weighted"` on a policy that loads a row in several score equations (R-O4) | `invalid_declaration` | use `submodel="covariate"` |

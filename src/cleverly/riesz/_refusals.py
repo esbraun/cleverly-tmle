@@ -277,15 +277,20 @@ R_D3: Final[Refusal] = mechanism_learner_refusal("direct")
 DICTIONARY_LIMIT: Final[int] = 4_096
 
 
-def dictionary_size_refusal(stage: str, columns: int) -> Refusal | None:
-    """R-D4: why the default dictionary of one stage is too large, or ``None``.
+def dictionary_size_refusal(stage: str, columns: int, *, default: bool = True) -> Refusal | None:
+    """R-D4: why the dictionary of one stage is too large, or ``None``.
+
+    The limit is the solver's, so it holds for a declared dictionary as for the default; each
+    gets its own text and alternative (X155-F2).
 
     Parameters
     ----------
     stage : str
         The stage name.
     columns : int
-        The number of columns of the stage's default dictionary at its training size.
+        The number of columns of the stage's dictionary at its training size.
+    default : bool, default True
+        Whether the dictionary is the default sieve, rather than one the user declared.
 
     Returns
     -------
@@ -295,6 +300,17 @@ def dictionary_size_refusal(stage: str, columns: int) -> Refusal | None:
     """
     if columns <= DICTIONARY_LIMIT:
         return None
+    if not default:
+        return Refusal(
+            RefusalReason.IMPLEMENTATION_GAP,
+            f"the declared dictionary for stage {stage} has {columns:,} columns at this training "
+            f"size, above the {DICTIONARY_LIMIT:,} the minimum-distance solver accepts.",
+            alternative=(
+                "Pass a dictionary of at most 4,096 columns to DirectRiesz(dictionary=...), "
+                "or use representer=AnalyticRepresenter()."
+            ),
+            roadmap="R2",
+        )
     return Refusal(
         RefusalReason.IMPLEMENTATION_GAP,
         f"the default dictionary for stage {stage} has {columns} columns at this training "

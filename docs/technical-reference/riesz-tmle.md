@@ -162,6 +162,9 @@ exceed 4,096 at any stage or node (R-D4):
 | 3,125 to 7,775 | 5 | 5 | 4 | 4 | 3 |
 | 7,776 to 16,806 | 6 | 4 | 4 | 3 | 3 |
 
+The limit is the solver's, so a declared dictionary above 4,096 columns at any stage or node is
+refused the same way, before any learner, with its own text.
+
 The studies reach two continuous columns with two levels, or one continuous column with four
 levels, so $p \le 51$ per stage. A fit within the limit but beyond that dimension ships with the
 same support condition, because the theory below does not depend on $d_c$ beyond the column bound.

@@ -254,7 +254,7 @@ def _stage_dictionaries(
     stage: StageName,
     label: str,
 ) -> tuple[StageDictionary, ...]:
-    """Each outer fold's dictionary on its training moment rows, refusing an oversized default."""
+    """Each outer fold's dictionary on its training moment rows, refusing an oversized one."""
     trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
     n_max = max(int(rows.sum()) for rows in trains)
     continuous = history_kinds(
@@ -270,8 +270,10 @@ def _stage_dictionaries(
             declared_continuous=continuous,
             n_max=n_max,
         )
-        refusal = dictionary_size_refusal(stage.text(label), fitted.n_columns)
-        if fitted.default and refusal is not None:
+        refusal = dictionary_size_refusal(
+            stage.text(label), fitted.n_columns, default=fitted.default
+        )
+        if refusal is not None:
             raise CapabilityError.from_refusal(refusal)
         dictionaries.append(fitted)
     return tuple(dictionaries)
@@ -400,7 +402,8 @@ def plan_regimen_dictionaries(
     Raises
     ------
     CapabilityError
-        R-D4, when a node's default dictionary exceeds the solver's column limit.
+        R-D4, when a node's dictionary, default or declared, exceeds the solver's column
+        limit.
     """
     masks = plan.masks(data)
     out = {}
