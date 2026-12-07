@@ -1143,7 +1143,11 @@ the whole contract: the counts, the row binding, what validation checks, and eve
 ## Targeting and bounds
 
 `g_bounds="auto"` chooses target-aware treatment-mechanism truncation. The bound changes the
-finite-sample estimating procedure and should be reported with support diagnostics. The logistic
+finite-sample estimating procedure and should be reported with support diagnostics. A fixed bound
+narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
+the fit experimental. Such a bound truncates the propensity inside the range of its true values,
+which leaves a first-order remainder that the interval does not include, so the estimate is no
+longer doubly robust. The support label names the bound. The logistic
 submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is

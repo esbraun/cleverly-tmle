@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.special import expit, logit
 
+from .._support import truncation_reason
 from .._typing import FloatArray, IntArray
 from .._warnings import attach
 from ..bases import Constant, Modifiers, Sieve, resolve
@@ -784,6 +785,7 @@ def ep_status(
     by_arm: bool,
     arms: int,
     known_mechanism: bool,
+    truncation: str | None = None,
 ) -> tuple[str, str]:
     """The support label of an EP curve and its reason (P1 plan 2.6).
 
@@ -813,6 +815,9 @@ def ep_status(
         The number of treatment arms.
     known_mechanism : bool
         Whether the design declares the treatment probabilities.
+    truncation : str or None, default None
+        The sentences of :func:`cleverly._support.truncation_reason` when the pseudo-outcomes
+        divide by a propensity truncated at a fixed bound narrower than the studies ran.
 
     Returns
     -------
@@ -864,6 +869,8 @@ def ep_status(
                 "ep-cate study measures a fixed size with a declared model, and the curve at a "
                 "declared schedule."
             )
+    if truncation is not None:
+        reasons.append(truncation)
     if reasons:
         return "experimental", " ".join(reasons)
     study = EP_MEASURED[(scale, mode, target)]
@@ -1923,6 +1930,13 @@ class EPEstimator:
             by_arm=bool(self.tmle_kwargs.get("outcome_by_arm", False)),
             arms=int(data.n_arms),
             known_mechanism=divides_by_declaration(data),
+            truncation=(
+                None
+                if divides_by_declaration(data)
+                else truncation_reason(
+                    [(tuple(fit.nuisance_fit.config.g_bounds), False)], float(data.effective_n)
+                )
+            ),
         )
         stem = (
             "conditional average treatment effect"

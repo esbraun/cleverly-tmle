@@ -149,6 +149,13 @@ the support check for attention. On a repeated fit the share is the largest over
 share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
 on a hazard fit and on a fit with no backward recursion, which the check does not cover.
 
+A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
+factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
+range of the true cumulative probability leaves a first-order remainder that the interval does not
+include. A bound at least as wide, such as a lower bound below `0.01`, keeps the label. `SequentialGComputation` and `ParametricGFormula`,
+whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
+known keep it at any bound.
+
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
 through their effect on the estimate: per-node calibration slopes, the history test of each
 binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
