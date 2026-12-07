@@ -1,0 +1,37 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e",
+ "index": 3,
+ "key": "a5fbf02fffcabdc2713202d4ea72ebd91e8af3860d7e94419b85281b56b4e9c1",
+ "keys": 17329,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+ },
+ "replicates": 1000,
+ "run_key": {
+  "declaration": "aca7dba6e82af8d8d842330e35435fb72915aa173f5bf881372fb011a79138ac",
+  "git": {
+   "clean": true,
+   "head": "b07f56f79b3c2cd0b7a972fe8d77809a35e09d0e"
+  },
+  "n": 2000,
+  "replicates": 1000,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "3/3",
+ "slug": "longitudinal-calibration",
+ "total": 3
+}
