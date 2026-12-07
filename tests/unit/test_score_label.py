@@ -122,6 +122,10 @@ class TestPassedBack:
             estimands=("ate", "ey1", "ey0"),
         )
         assert _counts(result) == {1}
+        for repeat in result.repeats:
+            assert repeat.estimates is not None
+            for estimate in repeat.estimates.values():
+                assert estimate.support.reason.count(SCORE_OPENING) == 1
         ratio = _derived_risk_ratio(result, "ate")
         assert ratio.support.reason.count(SCORE_OPENING) == 1
         lower = float(result.config.g_bounds[0])
