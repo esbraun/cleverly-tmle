@@ -662,6 +662,13 @@ def targeted_tilt_estimates(
                 value, ic = unscale(psi, curve, scaler, scale)
             if scale == "ratio":
                 log_psi, value = psi, float(np.exp(psi))
+            # A fold-evaluated report's pieces are fold-local estimates under the centred rule,
+            # as the fit's own pieces are; ``_average_over_folds`` stamps the average.
+            rule = (
+                "centered"
+                if reported.covariance_rule == "fold_evaluated"
+                else reported.covariance_rule
+            )
             estimate = make_estimate(
                 target.name,
                 value,
@@ -672,7 +679,7 @@ def targeted_tilt_estimates(
                 scale=scale,
                 alpha=alpha,
                 log_psi=log_psi,
-                covariance_rule=reported.covariance_rule,
+                covariance_rule=rule,
                 inference=reported.inference,
                 reference_df=reported.reference_df,
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
@@ -693,7 +700,7 @@ def targeted_tilt_estimates(
                     replicates=replicates,
                     scale="level",
                     alpha=alpha,
-                    covariance_rule=reported.covariance_rule,
+                    covariance_rule=rule,
                     inference=reported.inference,
                     reference_df=reported.reference_df,
                     rule_widened=False,

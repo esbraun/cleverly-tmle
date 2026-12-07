@@ -83,8 +83,11 @@ from ..fluctuation.submodel import Submodel
 from ..msm import link_for, solve_projection
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
+    FOLD_PARTITION_REFUSAL,
+    FoldPartition,
     cluster_reference_df,
     fold_evaluated_reference_df,
+    fold_evaluated_variance,
     influence_variance,
     stacked_second_moment_variance,
 )
@@ -173,7 +176,11 @@ OutcomeFamily = Literal["binomial", "gaussian"]
 #: (:mod:`cleverly.inference.policy`), and reports the larger of the two.  ``"switched"``
 #: reports the curve's centred variance raised to its predictable variation where the curve is
 #: sparse (:mod:`cleverly.inference.switched`); its joint covariance is the fit's, not the curves'.
-CovarianceRule = Literal["centered", "second_moment", "policy_weighted", "switched"]
+#: ``"fold_evaluated"`` is the cross-validated variance of a fold-evaluated estimate and the
+#: matrix it is the diagonal of (:func:`~cleverly.inference.cluster.fold_evaluated_covariance`).
+CovarianceRule = Literal[
+    "centered", "second_moment", "policy_weighted", "switched", "fold_evaluated"
+]
 
 #: What kind of bounded functional a target is: a mean of the outcome, or a difference of two
 #: such means.  :func:`parameter_bounds` turns it into the range on a binary outcome.
@@ -1105,10 +1112,14 @@ class ParameterEstimate:
         Present for ratios only: the estimate on the log scale.
     bootstrap : BootstrapSummary or None
         Bootstrap summary, when ``n_bootstrap > 0`` was requested.
-    covariance_rule : {"centered", "second_moment", "policy_weighted", "switched"}
-        How joint covariance and delta-method contrasts are computed from the influence
-        curve. ``"centered"`` uses the sample covariance at the observation or cluster
-        unit, which can differ from :attr:`variance` on a fold-evaluated or repeated fit.
+    covariance_rule : str
+        One of :data:`CovarianceRule`: how joint covariance and delta-method contrasts are
+        computed from the influence curve. ``"centered"`` uses the sample covariance at the
+        observation or cluster unit. ``"fold_evaluated"`` is the rule of a fold-evaluated
+        (cross-validated) estimate: :attr:`variance` is the cross-validated variance and the
+        covariance is the matrix it is the diagonal of
+        (:func:`~cleverly.inference.cluster.fold_evaluated_covariance`), reading
+        :attr:`partition` where the fit is clustered or the curve is fold-centred.
         ``"second_moment"`` uses the raw second moment that the stacked cross-fitted
         natural-course mean reports as its variance. ``"policy_weighted"`` is the rule of a
         longitudinal fit with ``variance="policy_weighted"``: the variance is the larger of
@@ -1240,13 +1251,19 @@ class ParameterEstimate:
         stored difference does. A continuous-time survival risk and difference declare it only
         while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
         ship.
+    partition : FoldPartition or None
+        The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
+        under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
+        estimates.
 
     Attributes
     ----------
     variance_source : str
     small_sample_df : float or None
         The :func:`satterthwaite_df` of :attr:`influence_curve` over the rows where it is not
-        0, centred there under the ``"centered"`` covariance rule. Computed when the estimate
+        0, centred there under the ``"centered"`` covariance rule, uncentred under the
+        ``"second_moment"`` and ``"fold_evaluated"`` rules, and centred within each fold under
+        the fold-centred form. Computed when the estimate
         is built, so :func:`dataclasses.replace` recomputes it. ``None`` for a clustered
         estimate, whose reference is :attr:`reference_df`, and when :attr:`variance` is not
         positive and finite.
@@ -1352,6 +1369,7 @@ class ParameterEstimate:
     estimand_floor: int | None = None
     floor_reason: str | None = None
     curve_t_reference: bool = False
+    partition: FoldPartition | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -1382,36 +1400,48 @@ class ParameterEstimate:
         object.__setattr__(self, "small_sample_df", self._small_sample_df())
         object.__setattr__(self, "acceleration", self._acceleration())
 
-    def _carrying_curve(self) -> FloatArray | None:
-        """The curve the small-sample quantities read, or ``None`` when they do not apply.
+    def _carrying_curve(self) -> tuple[FloatArray, BoolArray, bool] | None:
+        """The terms the small-sample quantities read, or ``None`` when they do not apply.
 
         ``None`` on a clustered estimate and when :attr:`variance` is not positive and finite.
-        The quantities read the rows where the curve is not 0, centred there under the
-        ``"centered"`` covariance rule.
+        Otherwise the curve, the rows where it is not 0, and whether to centre it there:
+        under the ``"centered"`` covariance rule. The ``"second_moment"`` and
+        ``"fold_evaluated"`` rules read it uncentred, and the fold-centred form of
+        :attr:`partition` reads it centred within each fold, as its variance does.
         """
         if self.n_clusters < self.n:
             return None
         if not (np.isfinite(self.variance) and self.variance > 0.0):
             return None
-        return np.asarray(self.influence_curve, dtype=float).reshape(-1)
+        curve = np.asarray(self.influence_curve, dtype=float).reshape(-1)
+        rows = curve != 0.0
+        if self.covariance_rule == "second_moment":
+            return curve, rows, False
+        if self.covariance_rule == "fold_evaluated":
+            partition = self.partition
+            if partition is not None and partition.form == "fold_centered":
+                centred = curve.copy()
+                for index in partition.folds:
+                    centred[index] -= curve[index].mean()
+                return centred, rows, False
+            return curve, rows, False
+        return curve, rows, True
 
     def _small_sample_df(self) -> float | None:
         """:attr:`small_sample_df`, from the curve's non-zero rows; no status is read or set."""
-        curve = self._carrying_curve()
-        if curve is None:
+        terms = self._carrying_curve()
+        if terms is None:
             return None
-        return satterthwaite_df(
-            curve, rows=curve != 0.0, centered=self.covariance_rule != "second_moment"
-        )
+        curve, rows, centered = terms
+        return satterthwaite_df(curve, rows=rows, centered=centered)
 
     def _acceleration(self) -> float | None:
         """:attr:`acceleration`, over the rows :attr:`small_sample_df` reads."""
-        curve = self._carrying_curve()
-        if curve is None:
+        terms = self._carrying_curve()
+        if terms is None:
             return None
-        return curve_acceleration(
-            curve, rows=curve != 0.0, centered=self.covariance_rule != "second_moment"
-        )
+        curve, rows, centered = terms
+        return curve_acceleration(curve, rows=rows, centered=centered)
 
     @property
     def effective_df(self) -> float | None:
@@ -2870,6 +2900,7 @@ def make_estimate(
     jackknife_failed: Sequence[int] = (),
     replicates: ReplicateWeights | None = None,
     refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
+    partition: FoldPartition | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -2901,7 +2932,7 @@ def make_estimate(
     log_psi : float or None, default=None
         The estimate on the log scale, for a ratio only.
     covariance_rule : str, default="centered"
-        One of the four rules below. ``"centered"`` stores
+        One of the five rules below. ``"centered"`` stores
         :func:`~cleverly.inference.influence_variance`.
         ``"second_moment"`` stores
         :func:`~cleverly.inference.cluster.stacked_second_moment_variance` and refuses a
@@ -2910,7 +2941,9 @@ def make_estimate(
         :mod:`cleverly.inference.policy`, and needs both arguments. ``"switched"`` stores the
         centred variance, raised to ``predictable_variance`` when the curve is sparse
         (:class:`~cleverly.inference.switched.SwitchedVariance`); it needs that argument and
-        refuses a cluster.
+        refuses a cluster. ``"fold_evaluated"`` stores
+        :func:`~cleverly.inference.cluster.fold_evaluated_variance` under ``partition``, and
+        refuses a cluster without one.
     inference : str, default="influence_curve"
         Whether the package supplies inference for the estimate. One of
         :data:`InferenceStatus`, which the
@@ -2977,6 +3010,9 @@ def make_estimate(
         :class:`~cleverly.inference.replicate.RefitCovariance`, the estimate's gradient over its
         estimates, and the replicates whose refit failed for an input. The stored variance is
         then ``covariance.quadratic(gradient)``.
+    partition : FoldPartition or None, default=None
+        The validation partition of a ``"fold_evaluated"`` estimate, needed on a clustered fit
+        and under the fold-centred form, and carried on the estimate. Only that rule takes it.
 
     Returns
     -------
@@ -3070,12 +3106,20 @@ def make_estimate(
         if cluster is not None:
             raise ValueError(_SECOND_MOMENT_CLUSTER_REFUSAL)
         variance = stacked_second_moment_variance(ic)
+    elif covariance_rule == "fold_evaluated":
+        if cluster is not None and (partition is None or partition.cluster is None):
+            raise ValueError(FOLD_PARTITION_REFUSAL)
+        variance = fold_evaluated_variance(ic, partition)
     elif covariance_rule == "centered":
         variance = influence_variance(ic, cluster)
     else:
         raise ValueError(
-            "covariance_rule must be 'centered', 'second_moment', 'policy_weighted' or "
-            f"'switched'; got "
+            "covariance_rule must be 'centered', 'second_moment', 'policy_weighted', "
+            f"'switched' or 'fold_evaluated'; got {covariance_rule!r}"
+        )
+    if partition is not None and covariance_rule != "fold_evaluated":
+        raise ValueError(
+            f"a validation partition needs covariance_rule='fold_evaluated'; got "
             f"{covariance_rule!r}"
         )
     if jackknife_record is not None and not jackknife_record.failed_refits:
@@ -3142,6 +3186,7 @@ def make_estimate(
         range_interval=range_interval,
         curve_t_reference=curve_t_reference,
         switched=switched,
+        partition=partition,
     )
 
 

@@ -1940,6 +1940,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             rule_widened=False,
             support=stored.support,
             covariance_rule=stored.covariance_rule,
+            partition=stored.partition,
             curve_t_reference=stored.curve_t_reference,
             predictable_variance=None if record is None else record.predictable_variance,
         )
