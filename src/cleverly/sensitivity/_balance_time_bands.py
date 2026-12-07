@@ -38,13 +38,14 @@ from ._balance_bands import (
     BALANCE_TAG,
     BalanceLayout,
     Contrast,
+    NullForm,
     Reference,
     _drawn_treatments,
     band,
     band_rank,
     batch_size,
     critical_value,
-    gemm_columns,
+    gemm_width,
     is_finding,
     layout,
     normal_p,
@@ -164,14 +165,64 @@ def minimum_expected(family: int) -> float:
 
 @dataclass
 class _Layer:
-    """One stratum's layout over the covariates that share a finite mask."""
+    """One stratum's covariates that share a finite mask, without their matrix.
 
-    lay: BalanceLayout
+    The matrix is the large part of a layout, so a layer keeps the rows and columns it reads
+    and :meth:`layout` gathers them at the point of use.
+    """
+
     local: np.ndarray  # bool over the stratum's rows
     treatment: IntArray  # observed group codes on the layout's rows
     cluster: IntArray | None
     keys: list[int | None]  # table index of each layout row, or None
     eligible: np.ndarray  # bool per layout row: in the family
+    chosen: IntArray  # the layout's rows, as rows of the data
+    positions: list[int]  # the layout's columns, as positions in the exposure's covariates
+    score: FloatArray  # (rows, K) the stratum law on the layout's rows
+    clipped: FloatArray  # (rows, K) the bounded weight denominators on those rows
+    base: FloatArray  # (rows,) data weights on those rows
+    contrasts: tuple[Contrast, ...]
+    covariates: Sequence[tuple[str, int, FloatArray]]  # the exposure's covariate columns
+
+    @property
+    def n(self) -> int:
+        return int(self.chosen.shape[0])
+
+    @property
+    def columns(self) -> int:
+        return len(self.positions)
+
+    @property
+    def rows(self) -> int:
+        return len(self.contrasts) * self.columns
+
+    @property
+    def arms(self) -> int:
+        return int(self.score.shape[1])
+
+    def layout(self, matrix: FloatArray | None = None) -> BalanceLayout:
+        """The layer's :class:`BalanceLayout`, gathered from ``matrix`` or from its columns.
+
+        ``matrix`` is the exposure's ``(n, C)`` matrix
+        (:func:`~cleverly.sensitivity.balance_time.exposure_matrix`). Either way the layout's
+        matrix is the C-ordered array of the layer's columns on its rows, centred in place: the
+        same numbers today's column stack gave.
+        """
+        if matrix is None:
+            columns = [np.asarray(self.covariates[p][2], dtype=float) for p in self.positions]
+            gathered = np.column_stack([column[self.chosen] for column in columns])
+        else:
+            gathered = np.take(matrix, self.chosen, axis=0)
+            if len(self.positions) != matrix.shape[1]:
+                gathered = np.ascontiguousarray(gathered[:, self.positions])
+        return layout(
+            score=self.score,
+            clipped=self.clipped,
+            base=self.base,
+            matrix=gathered,
+            contrasts=self.contrasts,
+            owned=True,
+        )
 
 
 @dataclass
@@ -189,6 +240,7 @@ class _Source:
     diagnostic: str
     exposure: str
     strata: list[_Stratum]
+    origin: _Exposure | None = None  # the comparison, for its covariate matrix
 
 
 @dataclass(frozen=True)
@@ -259,42 +311,52 @@ def _sources(
         ): position
         for position, row in enumerate(rows)
     }
+    from .balance_time import exposure_matrix
+
     sources: list[_Source] = []
     every: list[tuple[_Layer, int]] = []
     candidates = 0
     for number, exposure in enumerate(exposures):
         if exposure.law is None or exposure.denominators is None or number in omitted:
             continue
-        read = exposure.rows & (exposure.group >= 0)
+        read = np.flatnonzero(exposure.rows & (exposure.group >= 0))
+        read = read[np.argsort(exposure.strata[read], kind="stable")]
         others = sorted(code for code in exposure.labels if code != exposure.reference)
         contrasts = tuple(
             Contrast(code, (exposure.reference,), None, (code, exposure.reference))
             for code in others
         )
         strata: list[_Stratum] = []
-        for stratum in np.unique(exposure.strata[read]):
-            inside = np.flatnonzero(read & (exposure.strata == stratum))
+        matrix = exposure_matrix(exposure) if read.size else None
+        complete = None if matrix is None else np.isfinite(matrix).all(axis=0)
+        cuts = np.flatnonzero(np.diff(exposure.strata[read])) + 1
+        for inside in np.split(read, cuts) if read.size else []:
+            assert matrix is not None and complete is not None
+            stratum = int(exposure.strata[inside[0]])
             law = np.asarray(exposure.law[inside], dtype=float)
-            history = exposure.history_labels.get(int(stratum), "")
+            history = exposure.history_labels.get(stratum, "")
             groups: dict[bytes, list[int]] = {}
-            for position, (_, _, values) in enumerate(exposure.covariates):
-                finite = np.isfinite(values[inside])
-                if finite.sum() < 2:
-                    continue
-                groups.setdefault(finite.tobytes(), []).append(position)
+            every_row = np.ones(inside.size, dtype=bool).tobytes()
+            for position in range(len(exposure.covariates)):
+                if complete[position]:
+                    if inside.size < 2:
+                        continue
+                    key = every_row
+                else:
+                    finite = np.isfinite(matrix[inside, position])
+                    if finite.sum() < 2:
+                        continue
+                    key = finite.tobytes()
+                groups.setdefault(key, []).append(position)
             layers: list[_Layer] = []
             for mask_bytes, positions in groups.items():
                 local = np.frombuffer(mask_bytes, dtype=bool).copy()
                 chosen = inside[local]
-                matrix = np.column_stack([exposure.covariates[p][2][chosen] for p in positions])
-                constant = np.ptp(matrix, axis=0) == 0.0
-                lay = layout(
-                    score=law[local],
-                    clipped=np.asarray(exposure.denominators[chosen], dtype=float),
-                    base=base[chosen],
-                    matrix=matrix,
-                    contrasts=contrasts,
-                )
+                gathered = np.take(matrix, chosen, axis=0)
+                if len(positions) != matrix.shape[1]:
+                    gathered = gathered[:, positions]
+                constant = np.ptp(gathered, axis=0) == 0.0
+                del gathered
                 keys: list[int | None] = []
                 eligible: list[bool] = []
                 for contrast in contrasts:
@@ -316,27 +378,34 @@ def _sources(
                         # count is known; a constant covariate never joins.
                         eligible.append(not bool(constant[column]))
                 layer = _Layer(
-                    lay=lay,
                     local=local,
                     treatment=np.asarray(exposure.group[chosen], dtype=np.int64),
                     cluster=None if cluster is None else cluster[chosen],
                     keys=keys,
                     eligible=np.asarray(eligible, dtype=bool),
+                    chosen=chosen,
+                    positions=positions,
+                    score=law[local],
+                    clipped=np.asarray(exposure.denominators[chosen], dtype=float),
+                    base=np.asarray(base[chosen], dtype=float),
+                    contrasts=contrasts,
+                    covariates=exposure.covariates,
                 )
                 layers.append(layer)
                 count = int(layer.eligible.sum())
                 every.append((layer, count))
                 candidates += count
             strata.append(_Stratum(law=law, layers=layers))
-        sources.append(_Source(exposure.diagnostic, exposure.exposure, strata))
+        del matrix
+        sources.append(_Source(exposure.diagnostic, exposure.exposure, strata, exposure))
     return sources, every, candidates
 
 
-def _expected_counts(lay: BalanceLayout, stratum_law: FloatArray) -> FloatArray:
+def _expected_counts(layer: _Layer, stratum_law: FloatArray) -> FloatArray:
     """Per layout row, the smaller expected group count of its contrast in the stratum."""
-    columns = lay.matrix.shape[1]
-    out = np.empty(lay.rows)
-    for position, contrast in enumerate(lay.contrasts):
+    columns = layer.columns
+    out = np.empty(layer.rows)
+    for position, contrast in enumerate(layer.contrasts):
         expected = min(
             float(stratum_law[:, contrast.group].sum()),
             float(stratum_law[:, contrast.rest[0]].sum()),
@@ -397,7 +466,7 @@ def time_bands(
                 layer_law[id(layer)] = stratum.law[layer.local]
     for layer, _ in every:
         assert e_min is not None
-        expected = _expected_counts(layer.lay, layer_law[id(layer)])
+        expected = _expected_counts(layer, layer_law[id(layer)])
         large = expected >= e_min
         small += int((layer.eligible & ~large).sum())
         layer.eligible = layer.eligible & large
@@ -430,9 +499,9 @@ def time_bands(
             "This is a clustered fit, and independent redraws would understate the variance; "
             f"{NORMAL_UNCALIBRATED}."
         )
-        out = _normal(every, observed, family, "normal_clustered")
+        out = _normal(sources, observed, family, "normal_clustered")
         return _finish(out, family, e_min, notes, "normal_clustered")
-    per_draw = sum(_WORK_PER_DRAW * layer.lay.n * max(layer.lay.rows, 1) for layer, _ in every)
+    per_draw = sum(_WORK_PER_DRAW * layer.n * max(layer.rows, 1) for layer, _ in every)
     chosen = draws
     if chosen is None:
         wanted = max(_MIN_DEFAULT_DRAWS, _DRAWS_PER_ROW * family)
@@ -448,7 +517,7 @@ def time_bands(
             f"This call is above the work cap for redraws, and {NORMAL_UNCALIBRATED}; pass "
             f"draws= to force redraws (about {_seconds_text(seconds)})."
         )
-        out = _normal(every, observed, family, "normal_large")
+        out = _normal(sources, observed, family, "normal_large")
         return _finish(out, family, e_min, notes, "normal_large")
     seed = int(seed_of())
     out = _redraws(sources, observed, family, chosen, seed)
@@ -475,41 +544,79 @@ def _empty_columns() -> _Columns:
     return {"se": {}, "low": {}, "high": {}, "p": {}, "finding": {}}
 
 
+def _source_matrix(source: _Source) -> FloatArray | None:
+    from .balance_time import exposure_matrix
+
+    return None if source.origin is None else exposure_matrix(source.origin)
+
+
 def _normal(
-    every: list[tuple[_Layer, int]],
+    sources: list[_Source],
     observed: dict[int, FloatArray],
     family: int,
     reference: Reference,
 ) -> _Columns:
     out = _empty_columns()
     z = critical_value(family)
-    for layer, _ in every:
-        if not layer.eligible.any():
+    for source in sources:
+        banded = [
+            layer for stratum in source.strata for layer in stratum.layers if layer.eligible.any()
+        ]
+        if not banded:
             continue
-        cluster = None if layer.cluster is None else np.asarray(layer.cluster, dtype=float)
-        form = null_form(layer.lay, layer.treatment, cluster)
-        values = observed[id(layer)]
-        p = normal_p(values, form.centre, form.se)
-        for position, key in enumerate(layer.keys):
-            if key is None:
-                continue
-            se = float(form.se[position])
-            out["se"][key] = se
-            if not layer.eligible[position] or not (math.isfinite(se) and se > 0):
-                continue
-            centre = float(form.centre[position])
-            out["low"][key] = centre - z * se
-            out["high"][key] = centre + z * se
-            value = float(p[position])
-            out["p"][key] = value
-            out["finding"][key] = bool(
-                math.isfinite(float(values[position])) and value < BALANCE_ALPHA / family
-            )
+        # One exposure's matrix is alive while its layouts are gathered; the largest layout is
+        # gathered last and the matrix freed before its null form, so the two largest arrays
+        # of the call are never held together with that layout's moment temporaries.
+        sizes = [layer.n * layer.columns for layer in banded]
+        largest = sizes.index(max(sizes))
+        matrix = _source_matrix(source)
+        order = [position for position in range(len(banded)) if position != largest] + [largest]
+        for position in order:
+            layer = banded[position]
+            lay = layer.layout(matrix)
+            if position == largest:
+                del matrix
+                matrix = None
+            cluster = None if layer.cluster is None else np.asarray(layer.cluster, dtype=float)
+            form = null_form(lay, layer.treatment, cluster)
+            del lay
+            _normal_columns(out, layer, form, observed[id(layer)], z, family)
     del reference
     return out
 
 
-def stratum_null_draws(stratum: _Stratum, draws: int, rng: np.random.Generator) -> list[FloatArray]:
+def _normal_columns(
+    out: _Columns,
+    layer: _Layer,
+    form: NullForm,
+    values: FloatArray,
+    z: float,
+    family: int,
+) -> None:
+    p = normal_p(values, form.centre, form.se)
+    for position, key in enumerate(layer.keys):
+        if key is None:
+            continue
+        se = float(form.se[position])
+        out["se"][key] = se
+        if not layer.eligible[position] or not (math.isfinite(se) and se > 0):
+            continue
+        centre = float(form.centre[position])
+        out["low"][key] = centre - z * se
+        out["high"][key] = centre + z * se
+        value = float(p[position])
+        out["p"][key] = value
+        out["finding"][key] = bool(
+            math.isfinite(float(values[position])) and value < BALANCE_ALPHA / family
+        )
+
+
+def stratum_null_draws(
+    stratum: _Stratum,
+    draws: int,
+    rng: np.random.Generator,
+    layouts: Sequence[BalanceLayout] | None = None,
+) -> list[FloatArray]:
     """The weighted SMDs of every layer of one stratum under ``draws`` redraws of the labels.
 
     One label vector per draw is drawn over the stratum's rows from the law, so every layer of
@@ -523,27 +630,35 @@ def stratum_null_draws(stratum: _Stratum, draws: int, rng: np.random.Generator) 
         ``B``.
     rng : numpy.random.Generator
         The exposure's stream.
+    layouts : sequence of BalanceLayout or None
+        The layers' layouts, in order, when the caller has gathered them; built from the
+        layers' columns otherwise.
 
     Returns
     -------
     list of FloatArray
         ``(B, rows)`` per layer.
     """
+    if layouts is None:
+        layouts = [layer.layout() for layer in stratum.layers]
     cumulative = np.cumsum(stratum.law, axis=1)
-    outputs = [np.empty((draws, layer.lay.rows)) for layer in stratum.layers]
+    outputs = [np.empty((draws, layer.rows)) for layer in stratum.layers]
     # One batch serves every layer, and the layers run one at a time, so the batch is sized by
     # the largest layer's chunk, with each layer's copy of its labels held beside the stratum's.
     size = batch_size(
         stratum.law.shape[0],
         stratum.law.shape[1],
-        [(layer.lay.n, gemm_columns(layer.lay)) for layer in stratum.layers],
-        extra=max(layer.lay.n for layer in stratum.layers),
+        [
+            (layer.n, gemm_width(layer.arms, layer.columns, layer.contrasts))
+            for layer in stratum.layers
+        ],
+        extra=max(layer.n for layer in stratum.layers),
     )
     for start in range(0, draws, size):
         stop = min(draws, start + size)
         labels = _drawn_treatments(cumulative, stop - start, rng)
-        for out, layer in zip(outputs, stratum.layers, strict=True):
-            out[start:stop] = smd(layer.lay, labels[:, layer.local])
+        for out, layer, lay in zip(outputs, stratum.layers, layouts, strict=True):
+            out[start:stop] = smd(lay, labels[:, layer.local])
         del labels
     return outputs
 
@@ -559,10 +674,14 @@ def _redraws(
     rank = band_rank(draws, family)
     for source in sources:
         rng = exposure_stream(seed, source.diagnostic, source.exposure)
+        matrix = _source_matrix(source)
         for stratum in source.strata:
             if not any(layer.eligible.any() for layer in stratum.layers):
                 continue
-            drawn_all = stratum_null_draws(stratum, draws, rng)
+            # The stratum's layouts are gathered once, before its batches, and dropped after.
+            layouts = [layer.layout(matrix) for layer in stratum.layers]
+            drawn_all = stratum_null_draws(stratum, draws, rng, layouts)
+            del layouts
             for layer, drawn in zip(stratum.layers, drawn_all, strict=True):
                 values = observed[id(layer)]
                 high, low = tail_counts(values, drawn)

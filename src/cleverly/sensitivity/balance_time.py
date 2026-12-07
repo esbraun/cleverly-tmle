@@ -677,32 +677,163 @@ def _moments(values: FloatArray, weights: FloatArray) -> tuple[float, float]:
     return _weighted_moments(values, weights)
 
 
-def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow], DroppedStrata]:
-    """Every row of one exposure, and the strata it had to drop."""
+#: Rows per block when an exposure's covariate columns are copied into one matrix: a block of
+#: every column stays in cache while each column's slice is written into it.
+_FILL_ROWS = 4096
+
+#: The most elements of one gathered group block in :func:`_cells`.
+_GATHER_ELEMENTS = 2**22
+
+
+def exposure_matrix(exposure: _Exposure) -> FloatArray:
+    """The exposure's covariate columns as one C-ordered ``(n, C)`` float matrix.
+
+    Parameters
+    ----------
+    exposure : _Exposure
+        The comparison.
+
+    Returns
+    -------
+    FloatArray
+        Column ``j`` holds ``exposure.covariates[j]``'s values, unchanged.
+    """
+    columns = [np.asarray(column, dtype=float) for _, _, column in exposure.covariates]
+    n = int(exposure.rows.shape[0])
+    out = np.empty((n, len(columns)))
+    for start in range(0, n, _FILL_ROWS):
+        block = out[start : start + _FILL_ROWS]
+        for position, column in enumerate(columns):
+            block[:, position] = column[start : start + _FILL_ROWS]
+    return out
+
+
+def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """:func:`~.balance._weighted_moments` of every column of an F-ordered block, bit for bit.
+
+    Each column of an F-ordered array is contiguous, so numpy's ``axis=0`` sum adds it in the
+    same pairwise order as the one-column sum, and every product is the same elementwise
+    product. The arrays summed are allocated F-ordered so that holds.
+    """
+    if not values.flags.f_contiguous:
+        raise ValueError("the block moments need an F-ordered block")
+    total = float(weights.sum())
+    product = np.empty(values.shape, order="F")
+    np.multiply(weights[:, None], values, out=product)
+    mean = np.sum(product, axis=0) / total
+    spread = total - float(np.sum(weights**2)) / total
+    if spread <= 0.0:
+        return mean, np.full(values.shape[1], np.nan)
+    np.subtract(values, mean, out=product)
+    np.square(product, out=product)
+    np.multiply(weights[:, None], product, out=product)
+    return mean, np.sum(product, axis=0) / spread
+
+
+_Moments2 = tuple[tuple[float, float], tuple[float, float]]
+
+
+def _group_moments(
+    matrix: FloatArray,
+    complete: BoolArray,
+    index: IntArray,
+    base: FloatArray,
+    weighted: FloatArray,
+) -> list[_Moments2 | None]:
+    """Per covariate, the plain and weighted moments over its finite rows among ``index``.
+
+    ``None`` where the covariate has no finite row there. The values are those of
+    :func:`_moments` on the covariate's finite rows, in row order.
+    """
+    columns = matrix.shape[1]
+    out: list[_Moments2 | None] = [None] * columns
+    plain_weights = base[index]
+    weights = weighted[index]
+    step = max(1, _GATHER_ELEMENTS // max(index.size, 1))
+    for start in range(0, columns, step):
+        stop = min(columns, start + step)
+        block = np.asfortranarray(matrix[index, start:stop])
+        finite = complete[start:stop].copy()
+        if not finite.all():
+            finite |= np.isfinite(block).all(axis=0)
+        raw_mean, raw_variance = _block_moments(block, plain_weights)
+        weighted_mean, weighted_variance = _block_moments(block, weights)
+        for offset in range(stop - start):
+            if finite[offset]:
+                out[start + offset] = (
+                    (float(raw_mean[offset]), float(raw_variance[offset])),
+                    (float(weighted_mean[offset]), float(weighted_variance[offset])),
+                )
+                continue
+            column = block[:, offset]
+            kept = np.isfinite(column)
+            if kept.any():
+                out[start + offset] = (
+                    _moments(column[kept], plain_weights[kept]),
+                    _moments(column[kept], weights[kept]),
+                )
+        del block
+    return out
+
+
+def _cells(
+    exposure: _Exposure, base: FloatArray, matrix: FloatArray | None = None
+) -> tuple[list[TimeBalanceRow], DroppedStrata]:
+    """Every row of one exposure, and the strata it had to drop.
+
+    Each stratum's rows are found once, from a stable sort of the read rows by stratum, and
+    each group's moments are reduced for a block of covariates at a time
+    (:func:`_group_moments`). Every value is the one a per-covariate pass over full-length
+    masks gives, in the same order.
+    """
     rows: list[TimeBalanceRow] = []
-    read = exposure.rows & (exposure.group >= 0)
-    strata = exposure.strata
+    read = np.flatnonzero(exposure.rows & (exposure.group >= 0))
+    read = read[np.argsort(exposure.strata[read], kind="stable")]
     dropped_strata = 0
     dropped_units = 0
+    if read.size == 0:
+        return rows, DroppedStrata(exposure.diagnostic, exposure.exposure, 0, 0)
+    if matrix is None:
+        matrix = exposure_matrix(exposure)
+    complete = np.isfinite(matrix).all(axis=0)
+    weighted_base = base * exposure.weight
+    stabilized_base = base * exposure.stabilized
     others = sorted(code for code in exposure.labels if code != exposure.reference)
-    for stratum in np.unique(strata[read]):
-        inside = read & (strata == stratum)
-        reference = inside & (exposure.group == exposure.reference)
+    cuts = np.flatnonzero(np.diff(exposure.strata[read])) + 1
+    for run in np.split(read, cuts):
+        stratum = int(exposure.strata[run[0]])
+        codes = exposure.group[run]
+        reference = run[codes == exposure.reference]
         compared = False
         for code in others:
-            group = inside & (exposure.group == code)
-            if not group.any() or not reference.any():
+            group = run[codes == code]
+            if group.size == 0 or reference.size == 0:
                 continue
             compared = True
-            for name, node, column in exposure.covariates:
-                finite = np.isfinite(column)
-                first, rest = group & finite, reference & finite
-                if not first.any() or not rest.any():
+            first = _group_moments(matrix, complete, group, base, weighted_base)
+            rest = _group_moments(matrix, complete, reference, base, weighted_base)
+            both = run[(codes == code) | (codes == exposure.reference)]
+            totals: dict[bytes, tuple[int, float, float]] = {}
+            for position, (name, node, _) in enumerate(exposure.covariates):
+                one, other = first[position], rest[position]
+                if one is None or other is None:
                     continue
-                raw = [_moments(column[m], base[m]) for m in (first, rest)]
-                weighted = [
-                    _moments(column[m], base[m] * exposure.weight[m]) for m in (first, rest)
-                ]
+                if complete[position]:
+                    kept = both
+                    key = b""
+                else:
+                    finite = np.isfinite(matrix[both, position])
+                    kept = both[finite]
+                    key = finite.tobytes()
+                if key not in totals:
+                    totals[key] = (
+                        int(kept.size),
+                        float(base[kept].sum()),
+                        float(stabilized_base[kept].sum()),
+                    )
+                units, person_time, person_time_weighted = totals[key]
+                raw = [one[0], other[0]]
+                weighted = [one[1], other[1]]
                 variances = [raw[0][1], raw[1][1]]
                 value = (
                     float(np.mean(variances))
@@ -710,7 +841,6 @@ def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow],
                     else float("nan")
                 )
                 spread = float(np.sqrt(value)) if np.isfinite(value) and value > 0 else float("nan")
-                both = first | rest
                 difference = raw[0][0] - raw[1][0]
                 difference_weighted = weighted[0][0] - weighted[1][0]
                 rows.append(
@@ -724,10 +854,10 @@ def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow],
                         distance=abs(exposure.exposure_node - node)
                         if exposure.fixed_distance is None
                         else exposure.fixed_distance,
-                        history=exposure.history_labels.get(int(stratum), ""),
+                        history=exposure.history_labels.get(stratum, ""),
                         contrast=exposure.contrast_words[code],
                         levels=f"{exposure.labels[code]} vs {exposure.labels[exposure.reference]}",
-                        n_units=int(both.sum()),
+                        n_units=units,
                         mean_group=raw[0][0],
                         mean_rest=raw[1][0],
                         mean_group_weighted=weighted[0][0],
@@ -737,13 +867,13 @@ def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow],
                         difference_weighted=difference_weighted,
                         smd_unweighted=difference / spread,
                         smd_weighted=difference_weighted / spread,
-                        person_time_unweighted=float(base[both].sum()),
-                        person_time_weighted=float((base * exposure.stabilized)[both].sum()),
+                        person_time_unweighted=person_time,
+                        person_time_weighted=person_time_weighted,
                     )
                 )
         if not compared:
             dropped_strata += 1
-            dropped_units += int(inside.sum())
+            dropped_units += int(run.size)
     return rows, DroppedStrata(
         exposure.diagnostic, exposure.exposure, dropped_strata, dropped_units
     )
