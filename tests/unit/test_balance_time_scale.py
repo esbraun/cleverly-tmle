@@ -735,13 +735,14 @@ def test_an_f_ordered_partial_layout_is_seen(panel: dict[str, Any]) -> None:
     rows = _rows(frozen_bt, exposures, base)
     new, _, _ = tb._sources(exposures, rows, base, None, {})
     old, _, _ = frozen_tb._sources(exposures, rows, base, None, {})
-    pairs = [
-        (l_new, l_old, bt.exposure_matrix(source.origin))
-        for source, source_old in zip(new, old, strict=True)
-        for s_new, s_old in zip(source.strata, source_old.strata, strict=True)
-        for l_new, l_old in zip(s_new.layers, s_old.layers, strict=True)
-        if l_new.columns >= 2 and l_new.columns < len(l_new.covariates)
-    ]
+    pairs = []
+    for source, source_old in zip(new, old, strict=True):
+        assert source.origin is not None
+        matrix = bt.exposure_matrix(source.origin)
+        for s_new, s_old in zip(source.strata, source_old.strata, strict=True):
+            for l_new, l_old in zip(s_new.layers, s_old.layers, strict=True):
+                if 2 <= l_new.columns < len(l_new.covariates):
+                    pairs.append((l_new, l_old, matrix))
     assert pairs
     moved = 0
     for l_new, l_old, matrix in pairs:
