@@ -3146,14 +3146,17 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 
 #: The kinds of policy map each row's studies fitted, where the row covers fewer than every kind
 #: (:func:`cleverly._support.policy_map_kind`). A row not here is unrestricted. Each listed row's
-#: studies fitted additive shifts only, and the natural course as ``Shift(0)`` or an identity
-#: ``ModifiedPolicy``: shift-policies (T21), point-shift-learned-density, point-mtp-tuning (a
-#: ``Shift`` with a tuned cap, and on ``.fitted`` a ``FittedPolicy`` returning shifts),
-#: two-phase-tmle (``Shift(DELTA, cap=None)``), mtp-tuning and mtp-tuning-extensions (G41; a
-#: ``FittedPolicy`` returning shifts on ``.ltmle_cross_fitted_fitted``) and hazard-mtp (G61's
-#: continuous rows). A shift's density ratio carries a Jacobian of one, so no cell of these rows
-#: measured the Jacobian term a scale map adds, or the branch code of a piecewise or declared
-#: policy (X156-F8). ``tests/unit/test_policy_map_label.py`` checks the record against the rows.
+#: studies fitted additive shifts only: shift-policies (T21, capped and uncapped),
+#: point-shift-learned-density, point-mtp-tuning (a ``Shift`` with a tuned cap, and on ``.fitted``
+#: a ``FittedPolicy`` returning shifts), two-phase-tmle (an uncapped ``Shift(DELTA)``),
+#: mtp-tuning and mtp-tuning-extensions (G41: shifts with tuned caps, and a ``FittedPolicy``
+#: returning shifts on ``.ltmle_cross_fitted_fitted``), hazard-mtp (G61's continuous rows, beside
+#: an identity ``ModifiedPolicy``) and parametric-gformula (G29.g4: ``Shift(0.0)`` and
+#: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
+#: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
+#: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
+#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
+#: record against the rows.
 STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         **dict.fromkeys(
@@ -3178,6 +3181,7 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
                 "G61.density",
                 "G61.classifier",
                 "G61.cross_fitted",
+                "G29.g4",
             ),
             frozenset({"shift"}),
         ),
@@ -3191,15 +3195,15 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
 #: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
 _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
     frozenset({"shift"}): (
-        "Its studies fitted additive shifts only (Shift, with or without a cap, and the natural "
-        "course), so a fit with a Scale, Piecewise or declared ModifiedPolicy policy reads "
+        "Its studies fitted additive shifts only, so a Shift with any cap or the natural course "
+        "keeps the label, and a fit with a Scale, Piecewise or declared ModifiedPolicy reads "
         "experimental."
     ),
     frozenset({"shift", "fitted"}): (
-        "Its studies fitted additive shifts only (Shift, with or without a cap, the natural "
-        "course, and a FittedPolicy whose fitting step returned shifts), so a fit with a Scale, "
-        "Piecewise or declared ModifiedPolicy policy, or a FittedPolicy that returns one, reads "
-        "experimental."
+        "Its studies fitted additive shifts only, and a FittedPolicy whose fitting step returned "
+        "shifts, so a Shift with any cap, the natural course or such a fitted policy keeps the "
+        "label, and a fit with a Scale, Piecewise or declared ModifiedPolicy, or a FittedPolicy "
+        "that returns one, reads experimental."
     ),
 }
 

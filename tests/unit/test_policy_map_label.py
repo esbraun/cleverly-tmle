@@ -76,7 +76,6 @@ EXEMPT: dict[str, str] = {
     "G24.mtp.in_sample": "longitudinal-sdr and mtp-boundaries ran Scale and ModifiedPolicy maps",
     "G24.mtp.in_sample_atoms": "mtp-boundaries ran Scale(0.9) and ModifiedPolicy maps",
     "G24.mtp.cross_fitted": "longitudinal-sdr ran the longitudinal-mtp plans, Scale included",
-    "G29.g4": "the parametric g-formula divides by no density ratio",
     "G35.density": "mixed nodes, vector policies",
     "G35.classifier": "mixed nodes, vector policies",
     "G36.density": "mixed nodes, vector policies",
@@ -333,6 +332,10 @@ def test_a_point_fitted_policy_returning_a_scale_reads_experimental(
         conditions=result.config.support_conditions,
     )
     assert {e.support.label for e in retargeted.values()} == {"experimental"}
+    # A projection band classifies the fit again from its estimator and re-reads the fold maps.
+    band = SimpleNamespace(kind="mammen", n_replicates=10_000)
+    banded = result._projection_band_support(list(result.estimates), band, ())
+    assert banded is not None and POLICY_MAP_OPENING in banded.reason
 
 
 # ------------------------------------------------------------------ longitudinal witnesses
@@ -346,7 +349,7 @@ def _plan(regimen: object, folds: tuple[object, ...] = ()) -> Any:
     )
 
 
-@pytest.mark.parametrize("row", ["G41.ltmle", "G61.density"])
+@pytest.mark.parametrize("row", ["G41.ltmle", "G61.density", "G29.g4"])
 @pytest.mark.parametrize(("policy", "kind"), UNSTUDIED)
 def test_an_unstudied_map_on_a_longitudinal_shift_row_reads_experimental(
     row: str, policy: Any, kind: str
@@ -404,7 +407,12 @@ def _mtp_rows() -> Iterator[Any]:
         family = row.key.family
         if "P7" not in family and "mtp" not in family:
             continue
-        if dict(row.key.options).get("ratio") in ("density", "classifier"):
+        options = dict(row.key.options)
+        # The parametric g-formula reads no ratio, but it simulates each policy node through
+        # the branch code of its map, so its MTP rows count.
+        if options.get("ratio") in ("density", "classifier") or row.key.engine == (
+            "parametric_gformula",
+        ):
             yield row
 
 
@@ -417,7 +425,7 @@ def test_every_recorded_row_is_a_shift_mtp_row() -> None:
         assert "shift" in kinds and kinds <= KINDS, name
         fitted = bool(dict(row.key.options).get("fitted_policy"))
         assert ("fitted" in kinds) == fitted, name
-        assert any("fitted additive shifts only" in limit for limit in row.limits), name
+        assert _support_rows._POLICY_MAP_LIMITS[kinds] in row.limits, name
 
 
 def test_every_mtp_ratio_row_is_recorded_or_exempt() -> None:
@@ -434,3 +442,19 @@ def test_every_mtp_ratio_row_is_recorded_or_exempt() -> None:
 def test_each_restricted_rows_own_case_reads_no_condition(row: str) -> None:
     """The record does not over-reach: the studies' own policies read no condition."""
     _unrestricted(_classified(_case(row)), row)
+
+
+def test_a_gformula_scale_fit_reads_experimental(monkeypatch: pytest.MonkeyPatch) -> None:
+    """End to end on G29.g4: the g-formula simulates a scale map through its branch code."""
+    study = importlib.import_module("tests.studies.canonical_parametric_gformula")
+    shifted = study.regimens
+
+    def scaled(law: str, **settings: Any) -> dict[str, Any]:
+        plans = dict(shifted(law, **settings))
+        if "shift_half" in plans:
+            plans["shift_half"] = Scale(1.2, cap=None, name="shift_half")
+        return plans
+
+    _unrestricted(_case("G29.g4"), "G29.g4")
+    monkeypatch.setattr(study, "regimens", scaled)
+    _restricted(_case("G29.g4"), "G29.g4", "scale")

@@ -1658,7 +1658,9 @@ intervals, and the simultaneous band on the six-level and density fits. Another 
 such as `targeting="iterative"`, observation weights, clusters or `node_bounds=`, matches no row
 and is labelled `experimental`. The Gaussian-dose rows `G61.density`, `G61.classifier` and
 `G61.cross_fitted` fit a shift beside the natural course only, so a fit there with a `Scale`,
-`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental.
+`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental. The same holds
+for the parametric g-formula row `G29.g4`, whose study simulated shifts only
+([parametric g-formula](parametric-gformula.md)).
 
 ### Covariates after baseline on the hazard path
 
