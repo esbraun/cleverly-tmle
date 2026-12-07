@@ -55,6 +55,7 @@ from ..estimators._nuisance import tilt_missingness
 from ..exceptions import DataWarning
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
+    CovarianceRule,
     ParameterEstimate,
     Scale,
     make_estimate,
@@ -664,7 +665,7 @@ def targeted_tilt_estimates(
                 log_psi, value = psi, float(np.exp(psi))
             # A fold-evaluated report's pieces are fold-local estimates under the centred rule,
             # as the fit's own pieces are; ``_average_over_folds`` stamps the average.
-            rule = (
+            rule: CovarianceRule = (
                 "centered"
                 if reported.covariance_rule == "fold_evaluated"
                 else reported.covariance_rule
