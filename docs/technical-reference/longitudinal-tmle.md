@@ -3795,11 +3795,15 @@ policy regimen takes the larger of this and the `path_peak` prediction of the pa
 whole call is
 
 $$
-\text{predicted} = 1.35 \left( r \cdot \text{draw} + \max(\text{workers}, \text{bootstrap}) + \text{band} \right),
+\text{predicted} = 1.35 \left( \max(r \cdot \text{draw},\ (r - 1)\,\text{draw} + \text{pooled}) + \max(\text{workers}, \text{bootstrap}) + \text{band} \right),
 $$
 
-with $r$ the `repeats` draws, all kept by the result. With $j$ the worker count `n_jobs` resolves
-to (`joblib.effective_n_jobs`) and $b$ = `n_bootstrap`,
+with $r$ the `repeats` draws, all kept by the result, and pooled the largest pooled phase of a
+`hazard_pooling="pooled"` fit ([pooled hazards](#pooled-hazards-in-the-guard)), 0 for a
+node-wise fit. In the workers and bootstrap terms below a pooled fit's draw is
+$\max(\text{draw}, \text{pooled})$, because a worker or a replicate rebuilds the stacks.
+With $j$ the worker count `n_jobs` resolves to (`joblib.effective_n_jobs`) and $b$ =
+`n_bootstrap`,
 
 $$
 \begin{aligned}
@@ -3909,6 +3913,60 @@ The worker share and the parent multiple, measured in a fresh process per case o
 Between measured fold counts $w$ and $m$ are linear, and below the first they are flat. Above 20
 folds `sdr` and `ipsi` follow their last segment's slope, never below the largest measured value.
 The $w$ and $m$ form, and the two process constants, were chosen after the worker runs were seen.
+
+### Pooled hazards in the guard
+
+With `hazard_pooling="pooled"` a fit stacks its node designs into one regression per factor, and
+the stacks, not the recursion, set its peak. Each pooled phase stacks $k$ designs of $n T_p$ rows
+and $p + 1$ columns (the grid time is the extra column) over the $T_p$ nodes it pools:
+
+| phase | $k$ | $T_p$ |
+| --- | --- | --- |
+| censoring, iterated mean and `SDR` | plans + 1 | the nodes whose retention is not declared known |
+| censoring, hazard fit | plans + treatment levels + 1 | as above |
+| competing factor under `eliminate=` | as the censoring phase | $T$ |
+| cause hazards, hazard fit | treatment levels + 1 | $T$ |
+
+The phases run one after another and free their stacks before the recursion, so the guard counts
+the largest phase, and a draw peaks at the larger of the phase and the node-wise draw:
+
+$$
+\text{pooled} = c_0 + 8 n \max_{\text{phases}} T_p \left( (p + 1)(k + 1)\, c_{\text{stack}} + (k + 6)\, c_{\text{rows}} \right).
+$$
+
+At its peak a phase holds $k + 1$ stacks: the last build keeps its node blocks beside the stacked
+copy, and the fit holds the stacks and one fold's training rows. The $k + 6$ row vectors are the
+target, the mask, the tiled weights, folds and units, and the predictions. The constants solve
+the same linear program as the families' (covering every pooled phase's `tracemalloc` peak, the
+node-wise constants held fixed), over 49 fitted cells of `ltmle`, `sdr` and `hazard_one_node` on
+`make_point_survival` with censoring, extra baseline columns and calibration learners, at one
+worker:
+
+| quantity | value |
+| --- | --- |
+| $c_0$, bytes | 0 |
+| $c_{\text{stack}}$ | 1.07 |
+| $c_{\text{rows}}$ | 7.79 |
+| families | `hazard_one_node`, `ltmle`, `sdr` |
+| units | 5,000 to 100,000 |
+| nodes | 4 to 20 |
+| design columns $p$ | 5 to 101 |
+| folds | 1 to 10 |
+| plans | 2 to 3 |
+| causes | 1 to 2 |
+
+Every fitted cell reads 1.35 to 2.95 times its traced peak with the margin, and the six
+held-out cells (separable arms, eliminated causes, 50,000 units at 12 nodes and 51 columns) read
+1.45 to 2.09 (`pooled/fit.out`). Before this term a pooled fit read 0.17 to 1.50 of its peak; at
+100,000 units, 20 nodes and 101 columns the pooled hazard fit traced 10.0 GB against a 3.2 GB
+prediction (audit finding X168-F6). A pooled fit is inside the calibrated range only on one worker,
+in a fitted family and within the pooled bounds above, besides its family's own range; outside,
+the preview and the refusal name it. A pooled fit of one regimen is outside these bounds, so its
+prediction reads as an extrapolation. `IPSI` reaches pooling only on a design with one decision,
+which it refuses, and hazard fits over several decisions refuse pooling, so neither is calibrated.
+`tests/unit/test_longitudinal_memory_guard_pooled.py` counts the stacks each kind of pooled fit
+builds against the guard's phases, and holds a traced fit that the node-wise prediction misses and
+the pooled term covers.
 
 ### The density route
 
