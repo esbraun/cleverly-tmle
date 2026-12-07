@@ -657,7 +657,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_logit",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_logit",
+            "double_robustness/continuous_logit",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True},
@@ -668,7 +668,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.dose_identity",
             "canonical-stratified-incremental-msm",
-            "stratified_l2_identity",
+            "double_robustness/continuous_identity",
             _ST + "stratified_incremental_msm_properties.py:364",
             _msm(cross_fit=False, density_bins=5),
             {"strata": True, "dose": True, "y": "continuous"},

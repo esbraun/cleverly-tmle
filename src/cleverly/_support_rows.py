@@ -69,6 +69,12 @@ BOUNDED: Final[tuple[str, ...]] = ("gaussian", "bounded")
 _WALD: Final[frozenset[Kind]] = frozenset({"point", "wald"})
 _WALD_T: Final[frozenset[Kind]] = frozenset({"point", "wald_t"})
 _POINT: Final[frozenset[Kind]] = frozenset({"point"})
+#: Why no row licenses a continuous-dose MSM interval (X158-F1): its registered cells measure
+#: bias only, and the measured slope intervals under-cover.
+DOSE_MSM_INTERVAL_LIMIT: Final[str] = (
+    "No study licenses the continuous-dose MSM interval: the registered dose cells measure bias "
+    "only, and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
+)
 
 
 def default_options(engine: str) -> dict[str, Any]:
@@ -529,7 +535,23 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=["The logit slope at the smallest stratum is red."],
         ),
         "treatment",
-        {"logit_binary": ("binary",), "dose_logit": ("continuous",)},
+        {"logit_binary": ("binary",)},
+    )
+    # X158-F1: the continuous-dose cells of this study are robustness cells that measure bias
+    # only, and their slope intervals covered 0.83 to 0.86 (SE ratio 0.69 to 0.75), so these
+    # rows license the point estimate and no interval. Roadmap: X158-F2 (cleverly-beta-plans fix
+    # table), whose calibration family is the only route back to a licensed interval.
+    rows.append(
+        point_row(
+            "T16.dose_logit",
+            ["canonical-stratified-incremental-msm"],
+            families=("P10",),
+            treatment=("continuous",),
+            qualifiers=["strata"],
+            kinds=_POINT,
+            cells=["double_robustness/continuous_logit"],
+            limits=[DOSE_MSM_INTERVAL_LIMIT],
+        )
     )
     rows.append(
         point_row(
@@ -539,7 +561,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
             outcome=CONTINUOUS,
             treatment=("continuous",),
             qualifiers=["strata"],
-            cells=["stratified_l2_identity"],
+            kinds=_POINT,
+            cells=["double_robustness/continuous_identity"],
+            limits=[DOSE_MSM_INTERVAL_LIMIT],
         )
     )
     rows.append(
@@ -2729,11 +2753,6 @@ def _c_rows() -> tuple[SupportRow, ...]:
 SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
     ("T16.logit_binary", "wald"): (
         "Row T16.logit_binary is red for the logit slope at the smallest stratum: coverage "
-        # Roadmap: X8.
-        "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
-    ),
-    ("T16.dose_logit", "wald"): (
-        "Row T16.dose_logit is red for the logit slope at the smallest stratum: coverage "
         # Roadmap: X8.
         "0.9289 to 0.9560 and SE ratio 0.7818 to 0.9387."
     ),
