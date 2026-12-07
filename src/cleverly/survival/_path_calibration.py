@@ -29,7 +29,13 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from ._pit import path_intervals
 
-__all__ = ["CLOCKS", "Clock", "continuous_longitudinal_clocks", "longitudinal_clocks"]
+__all__ = [
+    "CLOCKS",
+    "Clock",
+    "array_clocks",
+    "continuous_longitudinal_clocks",
+    "longitudinal_clocks",
+]
 
 #: The clocks each family reports, in order. A clock the fit does not model is present and
 #: withheld with its reason.
@@ -242,11 +248,83 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
         ``"survival"`` and ``"censoring"``, each a :class:`Clock` or the reason it is withheld.
     """
     data = result.data
+    nodes = int(data.n_times)
+    notes: tuple[str, ...] = (FIRST_DRAW_TEXT,) if int(result.n_repeats) > 1 else ()
+    hazards: FloatArray | str
+    if data.event is None:
+        hazards = NOT_TIME_TO_EVENT_TEXT
+    elif result.initial_hazards is None:
+        hazards = NO_HAZARD_TEXT
+    else:
+        hazards = _observed_hazards(result)
+    mechanism = result.mechanism
+    observed = list(getattr(mechanism, "censoring_observed", ()) or ())
+    declared = set(getattr(mechanism, "known_censoring_nodes", ()) or ())
+    constant = set(getattr(mechanism, "no_censoring_nodes", ()) or ())
+    modelled = np.array(
+        [
+            bool(observed) and time not in declared and time not in constant
+            for time in range(1, nodes + 1)
+        ],
+        dtype=bool,
+    )
+    retention: FloatArray | None = None
+    if data.censoring_names and observed:
+        retention = np.column_stack(
+            [np.asarray(c, dtype=float).reshape(int(data.n)) for c in observed]
+        )
+    censoring_notes = notes
+    if type(getattr(result, "estimator", None)).__name__ == "SurvivalCTMLE":
+        censoring_notes = (*notes, COLLABORATIVE_CENSORING_TEXT)
+    return array_clocks(
+        data,
+        hazards,
+        retention,
+        modelled,
+        notes=notes,
+        censoring_notes=censoring_notes,
+    )
+
+
+def array_clocks(
+    data: Any,
+    hazards: FloatArray | str,
+    retention: FloatArray | None,
+    modelled: np.ndarray,
+    *,
+    notes: tuple[str, ...] = (),
+    censoring_notes: tuple[str, ...] = (),
+) -> dict[str, Clock | str]:
+    """The two clocks of ``longitudinal`` data from given hazard and retention arrays.
+
+    :func:`longitudinal_clocks` passes a fit's out-of-fold arrays; a study passes the true
+    ones, so the oracle readings run the same at-risk rules and history.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The data.
+    hazards : ndarray or str
+        ``(n, T)`` the all-cause hazard at each unit's observed path, or why the survival
+        clock is withheld.
+    retention : ndarray or None
+        ``(n, T)`` the retention at each unit's observed history, ``None`` with no model.
+    modelled : ndarray
+        ``(T,)`` bool, the nodes whose retention is modelled.
+    notes : tuple of str
+        The survival clock's notes.
+    censoring_notes : tuple of str
+        The censoring clock's notes.
+
+    Returns
+    -------
+    dict
+        ``"survival"`` and ``"censoring"``, each a :class:`Clock` or the reason it is withheld.
+    """
     n, nodes = int(data.n), int(data.n_times)
     group = np.asarray(data.cluster, dtype=int) if data.cluster is not None else np.arange(n)
     weight = np.asarray(data.weights, dtype=float).reshape(n)
     history, names, measured = _history(data)
-    notes: tuple[str, ...] = (FIRST_DRAW_TEXT,) if int(result.n_repeats) > 1 else ()
     uncensored = np.asarray(data.uncensored, dtype=bool)
     event = (
         np.zeros((n, nodes), dtype=bool)
@@ -259,25 +337,19 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
     free[:, 1:] = ~event
     clocks: dict[str, Clock | str] = {}
 
-    # The survival clock: at risk at t when uncensored through t and event-free before t.
-    if data.event is None:
-        clocks["survival"] = NOT_TIME_TO_EVENT_TEXT
-    elif result.initial_hazards is None:
-        clocks["survival"] = NO_HAZARD_TEXT
-    else:
-        at_risk = passed[:, 1:] & free[:, :-1]
-        fires = at_risk & event
-        hazards = _observed_hazards(result)
+    def clock(
+        name: str, lam: FloatArray, at_risk: np.ndarray, fires: np.ndarray, own: tuple[str, ...]
+    ) -> Clock:
         last = _last_at_risk(at_risk)
         fired = np.zeros(n, dtype=bool)
         rows = np.flatnonzero(last >= 0)
         fired[rows] = fires[rows, last[rows]]
         residual, rows_history, step_group, step_weight = _steps(
-            at_risk, hazards, fires, history, group, weight
+            at_risk, lam, fires, history, group, weight
         )
-        before, through, _ = path_intervals(hazards, at_risk, last, fired)
-        clocks["survival"] = Clock(
-            name="survival",
+        before, through, _ = path_intervals(lam, at_risk, last, fired)
+        return Clock(
+            name=name,
             before=before,
             through=through,
             fired=fired,
@@ -290,60 +362,31 @@ def longitudinal_clocks(result: Any) -> dict[str, Clock | str]:
             step_group=step_group,
             step_weight=step_weight,
             last_step=float(nodes),
-            notes=notes,
+            notes=own,
+        )
+
+    # The survival clock: at risk at t when uncensored through t and event-free before t.
+    if isinstance(hazards, str):
+        clocks["survival"] = hazards
+    else:
+        at_risk = passed[:, 1:] & free[:, :-1]
+        clocks["survival"] = clock(
+            "survival", np.asarray(hazards, dtype=float), at_risk, at_risk & event, notes
         )
 
     # The censoring clock: at risk at a modelled node t when uncensored before t and
     # event-free before t; it fires when the unit is censored at t.
-    mechanism = result.mechanism
-    observed = list(getattr(mechanism, "censoring_observed", ()) or ())
-    declared = set(getattr(mechanism, "known_censoring_nodes", ()) or ())
-    constant = set(getattr(mechanism, "no_censoring_nodes", ()) or ())
-    modelled = np.array(
-        [
-            bool(observed) and time not in declared and time not in constant
-            for time in range(1, nodes + 1)
-        ],
-        dtype=bool,
-    )
-    if not data.censoring_names or not observed:
+    if retention is None:
         clocks["censoring"] = NO_CENSORING_MODEL_TEXT
     elif not (~uncensored).any():
         clocks["censoring"] = NO_CENSORED_TEXT
-    elif not modelled.any():
+    elif not np.any(modelled):
         clocks["censoring"] = NO_CENSORING_MODEL_TEXT
     else:
-        retention = np.column_stack([np.asarray(c, dtype=float).reshape(n) for c in observed])
-        hazards = np.clip(1.0 - retention, 0.0, 1.0)
-        entering = passed[:, :-1] & free[:, :-1]
-        at_risk = entering & modelled[None, :]
-        fires = at_risk & ~uncensored
-        last = _last_at_risk(at_risk)
-        fired = np.zeros(n, dtype=bool)
-        rows = np.flatnonzero(last >= 0)
-        fired[rows] = fires[rows, last[rows]]
-        residual, rows_history, step_group, step_weight = _steps(
-            at_risk, hazards, fires, history, group, weight
-        )
-        censoring_notes = notes
-        if type(getattr(result, "estimator", None)).__name__ == "SurvivalCTMLE":
-            censoring_notes = (*notes, COLLABORATIVE_CENSORING_TEXT)
-        before, through, _ = path_intervals(hazards, at_risk, last, fired)
-        clocks["censoring"] = Clock(
-            name="censoring",
-            before=before,
-            through=through,
-            fired=fired,
-            group=group,
-            weight=weight,
-            residual=residual,
-            history=rows_history,
-            history_names=names,
-            history_step=measured,
-            step_group=step_group,
-            step_weight=step_weight,
-            last_step=float(nodes),
-            notes=censoring_notes,
+        lam = np.clip(1.0 - np.asarray(retention, dtype=float), 0.0, 1.0)
+        at_risk = passed[:, :-1] & free[:, :-1] & np.asarray(modelled, dtype=bool)[None, :]
+        clocks["censoring"] = clock(
+            "censoring", lam, at_risk, at_risk & ~uncensored, censoring_notes
         )
     return clocks
 

@@ -36,6 +36,7 @@ from cleverly.survival._path_calibration import (
 )
 from cleverly.survival.diagnostics import (
     IN_SAMPLE_TEXT,
+    LONGITUDINAL_IN_SAMPLE_TEXT,
     CensoredPIT,
     LocalCalibration,
     censored_pit,
@@ -355,7 +356,7 @@ def test_clusters_and_weights_enter_both_readings(hazard_fit: Any) -> None:
 def test_an_in_sample_fit_withholds_both_readings(frame: pd.DataFrame) -> None:
     fit = _ltmle(frame, n_folds=1)
     for reading in (*censored_pit(fit).values(), *local_calibration(fit).values()):
-        assert reading.p_value is None and reading.reason == IN_SAMPLE_TEXT
+        assert reading.p_value is None and reading.reason == LONGITUDINAL_IN_SAMPLE_TEXT
 
 
 def test_an_iterated_mean_fit_withholds_the_survival_clock(frame: pd.DataFrame) -> None:
@@ -602,3 +603,40 @@ def test_the_plot_draws_each_familys_readings(hazard_fit: Any, ct_frame: pd.Data
     fig = plotting.calibration(local_calibration(hazard_fit))
     assert any(p.get_gid() == "cleverly-local-step" for ax in fig.axes for p in ax.patches)
     plt.close(fig)
+
+
+def test_a_treatment_at_several_nodes_reads_the_stored_observed_hazards(
+    frame: pd.DataFrame,
+) -> None:
+    # A treatment column per node stores the hazards at each unit's own path in
+    # ``initial_hazards.observed``; the survival clock reads that array.
+    # A unit's later treatments are missing once it has left, as its later L are.
+    held = {"A1": frame["A"]}
+    held.update({f"A{k}": frame["A"].where(frame[f"L{k}"].notna()) for k in range(2, K + 1)})
+    nodes = frame.assign(**held).drop(columns="A")
+    columns = {**COLUMNS, "treatment": [f"A{k}" for k in range(1, K + 1)]}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = LTMLE(
+            {"never": 0, "always": 1},
+            survival_model="hazard",
+            targeting="one_step",
+            outcome_learner=LogisticRegression(max_iter=500),
+            treatment_learner=LogisticRegression(max_iter=500),
+            censoring_learner=LogisticRegression(max_iter=500),
+            pseudo_learner=LinearRegression(),
+            n_folds=3,
+            random_state=0,
+        ).fit(nodes, **columns)
+    initial = fit.initial_hazards
+    assert initial.observed is not None
+    clock = longitudinal_clocks(fit)["survival"]
+    hazards = np.clip(np.asarray(initial.observed).sum(axis=2), 0, 1)
+    at_risk_first = np.asarray(fit.data.uncensored[:, 0], dtype=bool)
+    np.testing.assert_allclose(
+        clock.residual[: int(at_risk_first.sum())],
+        fit.data.event[at_risk_first, 0] - hazards[at_risk_first, 0],
+    )
+    halved = dataclasses.replace(initial, observed=np.asarray(initial.observed) * 0.5)
+    moved = censored_pit(_replace_first(fit, initial_hazards=halved))["survival"]
+    assert moved.masses != censored_pit(fit)["survival"].masses

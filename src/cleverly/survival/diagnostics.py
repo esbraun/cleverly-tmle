@@ -206,6 +206,11 @@ IN_SAMPLE_TEXT: Final[str] = (
     "null of the test does not hold and the histogram reads optimistic. Refit with "
     "cross_fit=True for the test."
 )
+#: Why an in-sample ``longitudinal`` fit's readings are withheld: its folds are ``n_folds``.
+LONGITUDINAL_IN_SAMPLE_TEXT: Final[str] = (
+    "The hazards of an in-sample fit were fitted on the units the check reads, so the held-out "
+    "null of the test does not hold. Refit with n_folds > 1 for the test."
+)
 #: Why a reading at another bin count prints no verdict.
 OTHER_BINS_TEXT: Final[str] = f"the verdict is calibrated at {_pit.DEFAULT_BINS} bins"
 #: Why a result built by hand gives no reading.
@@ -1331,6 +1336,15 @@ def _path_clocks(result: Any) -> dict[str, Any]:
     return longitudinal_clocks(result)
 
 
+def _path_in_sample_text(result: Any) -> str:
+    """Why an in-sample fit of a longitudinal family is withheld, with that family's remedy."""
+    from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY
+
+    if getattr(result, "assessment_family", None) == CONTINUOUS_LONGITUDINAL_FAMILY:
+        return IN_SAMPLE_TEXT
+    return LONGITUDINAL_IN_SAMPLE_TEXT
+
+
 def _path_in_sample(result: Any) -> bool:
     """Whether the fit's nuisances were fitted on the rows the readings read."""
     record = getattr(result, "record", None)
@@ -1386,7 +1400,7 @@ def _path_pit(result: Any, curve: str, clock: Any, bins: int) -> CensoredPIT:
     )
     if in_sample:
         statistic = df = p_value = None
-        reason = IN_SAMPLE_TEXT
+        reason = _path_in_sample_text(result)
     elif p_value is not None:
         reason = OTHER_BINS_TEXT if bins != _pit.DEFAULT_BINS else PATH_UNSTUDIED_TEXT
     if clock.notes:
@@ -1472,7 +1486,7 @@ def _path_local(
     if isinstance(clock, str):
         return withheld
     if in_sample:
-        return replace(withheld, reason=IN_SAMPLE_TEXT)
+        return replace(withheld, reason=_path_in_sample_text(result))
     split_seed, model_seed = sequence.spawn(2)
     template = seed_unset(template, int(model_seed.generate_state(1)[0]))
     reading = _pit.step_test(
