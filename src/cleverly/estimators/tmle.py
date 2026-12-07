@@ -359,7 +359,14 @@ from ..learners.crossfit import (
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
 from ..learners.super_learner import SuperLearner, resolve_learner
-from ..msm import MSM, MSMSet, refuse_continuous_msm_mechanisms, refuse_msm_functions
+from ..msm import (
+    MSM,
+    QUADRATURE_SHIFT_LIMIT,
+    MSMSet,
+    quadrature_shift,
+    refuse_continuous_msm_mechanisms,
+    refuse_msm_functions,
+)
 from ..provenance import data_fingerprint
 from ..provenance import record as provenance_record
 from ..targets import (
@@ -4347,6 +4354,7 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
+        estimates = self._msm_quadrature_check(data, repeats[0], estimates)
         if data.replicates is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
                 data,
@@ -4487,6 +4495,75 @@ class TMLE:
             )
         record_fit(classification, result, source="TMLE._fit_single")
         return result
+
+    def _msm_quadrature_check(
+        self,
+        data: CausalData,
+        draw: RepeatFit,
+        estimates: dict[str, ParameterEstimate],
+    ) -> dict[str, ParameterEstimate]:
+        """Compare a continuous MSM's coefficients on its rule and on the doubled rule.
+
+        The doubled rule's nodes are arms of the fit with no weight in the projection, so
+        they carry the targeted predictions of the same fluctuation
+        (:meth:`cleverly.msm.MSMSet.evaluate`).  The largest coefficient change over its
+        standard error, on the first draw, is the fit's ``quadrature_shift``.  Above
+        :data:`~cleverly.msm.QUADRATURE_SHIFT_LIMIT` the fit warns and every coefficient
+        reads ``experimental``: the influence curve does not cover quadrature error.
+        """
+        msm = draw.nuisance.msm
+        fluctuation = draw.fluctuations.get("msm")
+        if msm is None or msm.fine_weights is None or fluctuation is None:
+            return estimates
+        targeted = fluctuation.targeted
+        predictions = draw.nuisance.scaler.unscale_levels(
+            np.column_stack([targeted.arms[arm] for arm in msm.arms])
+        )
+        row_sets: list[tuple[str, IntArray]] = [("", np.arange(data.n, dtype=np.int64))]
+        if data.has_strata:
+            assert data.strata is not None
+            for code in range(data.n_strata):
+                row_sets.append(
+                    (
+                        f"[{data.stratum_label(code)}]",
+                        np.flatnonzero(data.strata == code).astype(np.int64),
+                    )
+                )
+        coarse, fine = quadrature_shift(
+            msm, predictions, data.weights, [rows for _, rows in row_sets]
+        )
+        shift = 0.0
+        for position, (suffix, _) in enumerate(row_sets):
+            for j, term in enumerate(msm.terms):
+                estimate = estimates.get(f"msm[{term}]{suffix}")
+                if estimate is None or not estimate.std_error > 0.0:
+                    continue
+                change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
+                shift = max(shift, float(change))
+        if shift <= QUADRATURE_SHIFT_LIMIT:
+            return estimates
+        note = (
+            f"doubling the continuous MSM's quadrature nodes moves a coefficient by {shift:.3f} "
+            "standard errors, and the influence curve does not cover quadrature error; raise "
+            "nodes_per_piece"
+        )
+        _warn(note, DataWarning, stacklevel=4)
+        reason = f"{note[0].upper()}{note[1:]}, so the interval is experimental."
+        return {
+            name: (
+                replace(
+                    estimate,
+                    support=replace(
+                        estimate.support,
+                        label="experimental",
+                        reason=f"{reason} {estimate.support.reason}",
+                    ),
+                )
+                if name.startswith("msm[")
+                else estimate
+            )
+            for name, estimate in estimates.items()
+        }
 
     def _with_simultaneous(
         self,
@@ -6883,7 +6960,9 @@ class TMLE:
 
     def _msm(self, data: CausalData) -> MSMSet | None:
         """The declared working model evaluated on ``data``, or ``None`` if none was."""
-        return None if self.msm is None else MSMSet.evaluate(self.msm, data)
+        if self.msm is None:
+            return None
+        return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
 
     def _regimes(
         self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None
@@ -8727,8 +8806,9 @@ class TMLE:
             policy_rows=None if policies is None else policies.component_rows,
             policy_terms=None if policies is None else policies.curve_terms,
             incremental=incremental,
-            msm_design=None if msm is None else msm.design,
-            msm_weights=None if msm is None else msm.weights,
+            msm_design=None if msm is None else msm.coarse_design,
+            msm_weights=None if msm is None else msm.coarse_weights,
+            msm_arms=None if msm is None else msm.coarse_arms,
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(

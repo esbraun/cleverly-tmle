@@ -37,6 +37,7 @@ from ..dose_response import (
     DoseResponse,
     QuadratureRule,
     _fluctuate,
+    density_breaks,
     influence_curve,
     pair_name,
     solve_fluctuation,
@@ -1559,7 +1560,7 @@ class DoseResponseTMLE:
         edges = bin_edges(data.treatment, n_bins, name=data.treatment_name)
         # The density is log-linear between a bin edge and a bin centre, so both break the
         # rule and every piece integrates a smooth integrand.
-        breaks = np.concatenate([edges, 0.5 * (edges[:-1] + edges[1:])])
+        breaks = density_breaks(edges)
         rule = self.curve.quadrature(breaks)
         fine = self.curve.quadrature(breaks, refine=2)
         self._preflight_memory(data, rule.n_nodes + fine.n_nodes, max(rule.n_nodes, fine.n_nodes))

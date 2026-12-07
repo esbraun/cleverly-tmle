@@ -4298,6 +4298,8 @@ def msm_coefficients(
     scaler: OutcomeScaler,
     observed: BoolArray | None = None,
     link: str = "identity",
+    *,
+    arms: Sequence[float] | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -4362,6 +4364,10 @@ def msm_coefficients(
         The working model's declared link, by name.  A *string* rather than a
         :class:`~cleverly.msm.Link`, for the same reason the arrays are passed plainly:
         this layer is written against what a saved result carries.
+    arms:
+        The targeted arms ``design`` is keyed by, in order, when it covers only some of
+        them: a continuous dose's coarse rule (:attr:`~cleverly.msm.MSMSet.coarse_arms`).
+        ``None`` means every targeted arm.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -4372,7 +4378,7 @@ def msm_coefficients(
     phi = np.asarray(design, dtype=float)
     h = np.asarray(model_weights, dtype=float)
     w = np.asarray(weights, dtype=float).reshape(-1)
-    levels = targeted.levels
+    levels = targeted.levels if arms is None else tuple(float(arm) for arm in arms)
     if phi.ndim != 3 or phi.shape[1] != len(levels):
         raise ValueError(
             f"the working model's design must have shape (n, {len(levels)}, p) for arms "

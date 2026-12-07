@@ -52,6 +52,8 @@ __all__ = [
     "KernelName",
     "PairTarget",
     "QuadratureRule",
+    "composite_rule",
+    "density_breaks",
     "equivalent_kernel",
     "influence_curve",
     "kernel",
@@ -164,6 +166,67 @@ def equivalent_kernel(
     inside = (x >= lower) & (x <= upper)
     value = (row[0] + row[1] * z) * kernel(name, z) / h
     return np.asarray(np.where(inside, value, 0.0), dtype=float)
+
+
+def density_breaks(edges: FloatArray) -> FloatArray:
+    """The break points a binned density needs in a quadrature rule: its edges and bin centres.
+
+    The package's binned density is log-linear between a bin edge and a bin centre
+    (:mod:`cleverly.nuisance.density`), so a rule with a break at each of them integrates a
+    smooth function of the density on every piece.
+
+    Parameters
+    ----------
+    edges : ndarray
+        The density's increasing bin edges.
+
+    Returns
+    -------
+    ndarray
+        The edges followed by the bin centres, unsorted.
+    """
+    edges = np.asarray(edges, dtype=float)
+    return np.concatenate([edges, 0.5 * (edges[:-1] + edges[1:])])
+
+
+def composite_rule(
+    lower: float,
+    upper: float,
+    breaks: Sequence[float] | FloatArray,
+    nodes_per_piece: int,
+) -> tuple[FloatArray, FloatArray]:
+    """A composite Gauss-Legendre rule on ``[lower, upper]`` with a piece between every break.
+
+    Parameters
+    ----------
+    lower : float
+        The interval's lower end, always a break.
+    upper : float
+        The interval's upper end, always a break.
+    breaks : sequence of float
+        Further break points; those outside the open interval are ignored and duplicates
+        merge.
+    nodes_per_piece : int
+        Gauss-Legendre nodes on each piece.
+
+    Returns
+    -------
+    nodes : ndarray
+        ``(K,)`` increasing nodes, every one inside a piece.
+    mass : ndarray
+        ``(K,)`` quadrature masses: ``sum(mass * f(nodes))`` approximates the integral of
+        ``f`` over ``[lower, upper]``.
+    """
+    extra = np.asarray(list(breaks), dtype=float)
+    extra = extra[(extra > lower) & (extra < upper)]
+    points = np.unique(np.concatenate([[float(lower), float(upper)], extra]))
+    x, wq = np.polynomial.legendre.leggauss(int(nodes_per_piece))
+    nodes: list[FloatArray] = []
+    masses: list[FloatArray] = []
+    for left, right in itertools.pairwise(points):
+        nodes.append(0.5 * (right - left) * x + 0.5 * (right + left))
+        masses.append(0.5 * (right - left) * wq)
+    return np.concatenate(nodes), np.concatenate(masses)
 
 
 def pair_name(h: float, a0: float) -> str:
@@ -374,16 +437,12 @@ class DoseResponse:
         """
         lower, upper = self.support
         extra = np.asarray(list(extra_breaks), dtype=float)
-        extra = extra[(extra > lower) & (extra < upper)]
-        points = np.unique(np.concatenate([self.breaks(), extra]))
-        x, wq = np.polynomial.legendre.leggauss(int(self.nodes_per_piece) * int(refine))
-        nodes: list[FloatArray] = []
-        masses: list[FloatArray] = []
-        for left, right in itertools.pairwise(points):
-            nodes.append(0.5 * (right - left) * x + 0.5 * (right + left))
-            masses.append(0.5 * (right - left) * wq)
-        node = np.concatenate(nodes)
-        mass = np.concatenate(masses)
+        node, mass = composite_rule(
+            lower,
+            upper,
+            np.concatenate([self.breaks(), extra]),
+            int(self.nodes_per_piece) * int(refine),
+        )
         weights = np.vstack([mass * self.weight(h, a0, node) for h, a0 in self.pairs])
         return QuadratureRule(node, weights)
 
