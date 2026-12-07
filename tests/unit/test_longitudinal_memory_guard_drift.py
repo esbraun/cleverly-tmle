@@ -226,7 +226,11 @@ def test_the_drift_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_i
     """At 36 nodes and 500 units the drift loop, not the nuisances, sets the peak.
 
     The margined prediction covers the traced peak (1.19 times at calibration); without the
-    drift term the nuisances' draw alone reads 0.92 of it, so dropping the term fails.
+    drift term the nuisances' draw alone reads 0.92 of it, so dropping the term fails. The 8% gap
+    is enough because the peak is set inside the drift loop by this package's own arrays (packed
+    r and l, the covariate scratch, the kept fits), not by a learner's temporaries, so a library
+    update does not move it; longer horizons, which would widen the gap, leave a regimen without
+    followers in this sample.
     """
     peak, prediction = _traced(monkeypatch)
     assert prediction.drift > prediction.draw  # premise: the drift phase sets the draw part
