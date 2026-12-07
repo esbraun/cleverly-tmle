@@ -443,6 +443,7 @@ SMOKE_STREAM: Final[str] = "x131c-smoke"
 PRIMARY_SCENARIO: Final[str] = "LD"
 PRIMARY_ESTIMAND: Final[str] = f"risk_regimen[always @ t={laws.K}]"
 PRIMARY_REPLICATES: Final[int] = 1_000
+PRIMARY_N: Final[int] = N
 SCENARIOS: Final[Mapping[str, tuple[str, ...]]] = {PRIMARY_SCENARIO: (PRIMARY_ESTIMAND,)}
 SUBJECT: Final[str] = "cleverly-path-calibration"
 GATES_ARTIFACT: Final[str] = "gates.csv"
