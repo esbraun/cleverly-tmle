@@ -789,7 +789,7 @@ def read_balance(
 def _large_call(result: Any, seed: int) -> Any:
     """``covariate_balance`` with the two declared functions, through the shipped path with the
     work cap patched so that the call falls back to the large-call normal reference."""
-    with mock.patch.object(_balance_bands, "_WORK_CAP", 1):
+    with mock.patch.object(_balance_bands, "_POINT_WORK_CAP", 1):
         table = covariate_balance(result, functions=dict(laws.TWO_FUNCTIONS), random_state=seed)
     if table.reference != "normal_large":
         raise RuntimeError(f"the large call used {table.reference!r}, not 'normal_large'")

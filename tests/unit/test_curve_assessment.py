@@ -16,6 +16,7 @@ from cleverly._curve_assessment import STABILITY_WARNING, CurveDiagnostics
 from cleverly.assessment import CURVE_OPERATIONS, CURVE_REFUTE_REFUSAL
 from cleverly.bases import Linear, Modifiers
 from cleverly.exceptions import CapabilityError
+from tests.unit._cache_answers import from_cache, same_answer
 
 MODIFIERS = Modifiers(["W1", "W2"])
 
@@ -463,7 +464,10 @@ def test_assess_composes_the_three_surfaces(fitted: Any) -> None:
     assert ran["calibration"].report.n_folds == 2
     assert all(item.status is AssessmentStatus.UNAVAILABLE for item in report.sensitivity.items)
     # A direct call reads the answer the battery filed.
-    assert fitted.diagnostics.calibration(n_folds=2, random_state=0) is ran["calibration"].report
+    assert same_answer(
+        from_cache(fitted, lambda: fitted.diagnostics.calibration(n_folds=2, random_state=0)),
+        ran["calibration"].report,
+    )
     skipped = {item.name: item for item in fitted.assess().diagnostics.items}
     assert all(skipped[name].status is AssessmentStatus.DEFERRED for name in CURVE_OPERATIONS)
 

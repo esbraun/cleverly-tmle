@@ -636,7 +636,30 @@ def replay_followup(
     )
 
 
-def calibration_strength(model: PooledModel, column: int) -> tuple[float, str]:
+def event_model_separates(model: PooledModel) -> bool:
+    """Whether a linear rule separates the event model's target on its fitted rows.
+
+    Parameters
+    ----------
+    model : PooledModel
+        The replay's event model.
+
+    Returns
+    -------
+    bool
+        ``True`` when the pooled design separates the target; ``False`` also when the
+        model kept no design.
+    """
+    from .simulated_confounding import _classes_separate
+
+    if model.model is None or model.design is None or model.target is None:
+        return False
+    return _classes_separate(model.design, model.target)
+
+
+def calibration_strength(
+    model: PooledModel, column: int, *, separated: bool | None = None
+) -> tuple[float, str]:
     """The fitted coefficient of one standardized baseline column, or ``nan`` and why.
 
     Parameters
@@ -645,21 +668,22 @@ def calibration_strength(model: PooledModel, column: int) -> tuple[float, str]:
         The replay's event model.
     column : int
         The covariate's position in the baseline block.
+    separated : bool or None
+        The model's :func:`event_model_separates` verdict when the caller already holds
+        it, so several covariates share one test; ``None`` runs the test.
 
     Returns
     -------
     tuple of (float, str)
         The coefficient on the event log-odds scale and the method text.
     """
-    from .simulated_confounding import (
-        NONCONVERGENCE_METHOD,
-        SEPARATION_METHOD,
-        _classes_separate,
-    )
+    from .simulated_confounding import NONCONVERGENCE_METHOD, SEPARATION_METHOD
 
     if model.model is None or model.design is None or model.target is None:
         return float("nan"), SEPARATION_METHOD
-    if _classes_separate(model.design, model.target):
+    if separated is None:
+        separated = event_model_separates(model)
+    if separated:
         return float("nan"), SEPARATION_METHOD
     if not model.converged:
         return float("nan"), NONCONVERGENCE_METHOD

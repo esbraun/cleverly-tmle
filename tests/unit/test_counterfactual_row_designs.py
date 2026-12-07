@@ -24,7 +24,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CapabilityError, DataError
-from cleverly.data import CausalData
+from cleverly.data import CausalData, causal_data
 from cleverly.data.causal_data import RowDesign
 from cleverly.dose_response import DoseResponse
 from cleverly.estimators import DRTMLE, TMLE, AdaptiveIPTW, DoseResponseTMLE, _nuisance
@@ -127,6 +127,79 @@ def test_rows_are_the_full_designs_rows(case: tuple[str, CausalData, Any, float 
     assert _layout(whole) == _layout(full)
 
 
+def _observed_cases() -> Iterator[tuple[str, CausalData, dict[str, Any]]]:
+    binary = _frame()
+    yield (
+        "binary",
+        CausalData.from_frame(binary, outcome="Y", treatment="A", covariates=_covariates(binary)),
+        {},
+    )
+    three = _frame(arms=3)
+    yield (
+        "three arms",
+        CausalData.from_frame(three, outcome="Y", treatment="A", covariates=_covariates(three)),
+        {},
+    )
+    unrecorded = _frame(arms=3)
+    unrecorded["DeltaA"] = (np.arange(len(unrecorded)) % 5 != 0).astype(float)
+    unrecorded.loc[unrecorded["DeltaA"] == 0.0, "A"] = np.nan
+    data = CausalData.from_frame(
+        unrecorded,
+        outcome="Y",
+        treatment="A",
+        covariates=_covariates(unrecorded),
+        treatment_delta="DeltaA",
+    )
+    yield "unrecorded treatment, filled", data, {"missing_as": 2.0}
+    yield "unrecorded treatment, left NaN", data, {}
+    cde = _frame()
+    # Half ones, and unlike every other column, so a dropped or misplaced column shows.
+    cde["Z"] = np.random.default_rng(6).binomial(1, 0.5, len(cde)).astype(float)
+    data_z = CausalData.from_frame(
+        cde, outcome="Y", treatment="A", covariates=_covariates(cde), intermediate="Z"
+    )
+    yield "intermediate", data_z, {"include_intermediate": True}
+    yield "intermediate present, not asked", data_z, {}
+
+
+@pytest.mark.parametrize("case", list(_observed_cases()), ids=lambda case: case[0])
+def test_observed_rows_are_the_observed_designs_rows(
+    case: tuple[str, CausalData, dict[str, Any]],
+) -> None:
+    _, data, options = case
+    full = data.treatment_design(**options)
+    lazy = data.observed_rows(**options)
+    assert isinstance(lazy, RowDesign)
+    assert lazy.covariates is data.covariates
+    assert lazy.shape == full.shape
+    rng = np.random.default_rng(2)
+    for index in (
+        np.arange(data.n),
+        rng.permutation(data.n)[: data.n // 3],
+        np.array([7]),
+        np.array([], dtype=np.intp),
+    ):
+        built = lazy.rows(index)
+        assert built.dtype == full.dtype
+        assert _layout(built) == _layout(full[index])
+        assert built.tobytes() == full[index].tobytes()
+    assert lazy.rows(None).tobytes() == full.tobytes()
+    assert _layout(lazy.rows(None)) == _layout(full)
+    back = pickle.loads(pickle.dumps(lazy))
+    assert back.rows(None).tobytes() == full.tobytes()
+
+
+def test_observed_rows_refuse_as_the_observed_design() -> None:
+    frame = _frame()
+    data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+    with pytest.raises(DataError, match="no intermediate"):
+        data.observed_rows(include_intermediate=True)
+    with pytest.raises(DataError):
+        data.treatment_design(missing_as=5.0)
+    with pytest.raises(DataError):
+        data.observed_rows(missing_as=5.0)
+
+
 @pytest.mark.parametrize("case", list(_row_cases()), ids=lambda case: case[0])
 def test_a_pickled_row_design_builds_the_same_rows(
     case: tuple[str, CausalData, Any, float | None],
@@ -224,7 +297,15 @@ def _materialized(monkeypatch: pytest.MonkeyPatch) -> None:
     def full(self: CausalData, value: Any, *, intermediate_value: float | None = None) -> Any:
         return self.counterfactual_design(value, intermediate_value=intermediate_value)
 
+    def observed(
+        self: CausalData, *, include_intermediate: bool = False, missing_as: float | None = None
+    ) -> Any:
+        return self.treatment_design(
+            include_intermediate=include_intermediate, missing_as=missing_as
+        )
+
     monkeypatch.setattr(CausalData, "counterfactual_rows", full)
+    monkeypatch.setattr(CausalData, "observed_rows", observed)
 
 
 def _arrays(value: Any, path: str = "") -> Iterator[tuple[str, bytes]]:
@@ -525,6 +606,22 @@ def test_a_wrong_row_builder_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
     assert any(mutated[key] != reference[key] for key in reference)
 
 
+def test_a_dropped_intermediate_column_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: an observed design that loses ``Z`` must move the fit."""
+    reference = _fingerprint(_intermediate_fit())
+    rows = RowDesign.rows
+
+    def without_z(self: RowDesign, index: Any = None) -> Any:
+        built = rows(self, index)
+        if isinstance(self.level, np.ndarray):
+            built[:, -1] = 0.0
+        return built
+
+    monkeypatch.setattr(RowDesign, "rows", without_z)
+    mutated = _fingerprint(_intermediate_fit())
+    assert any(mutated[key] != reference[key] for key in reference)
+
+
 # --- what it saves ------------------------------------------------------------------------
 
 
@@ -566,26 +663,28 @@ def test_the_counterfactual_designs_are_not_held_whole(monkeypatch: pytest.Monke
     assert full - lazy >= 0.6 * design_bytes
 
 
-def test_only_the_observed_design_reaches_the_cross_fit_whole(
+def test_no_design_reaches_the_outcome_cross_fit_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every counterfactual key of the outcome regression is a ``RowDesign``."""
+    """The outcome regression's training design and every predicted key are ``RowDesign``.
+
+    The observed design is built by rows too (X136): a fold builds its own training rows, and
+    a worker process is sent the covariates once.
+    """
     seen: list[dict[str, Any]] = []
     original = _nuisance.cross_fit_companion
 
     def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(dict(kwargs["predict_designs"]))
+        seen.append({"training": args[1], **kwargs["predict_designs"]})
         return original(*args, **kwargs)
 
     monkeypatch.setattr(_nuisance, "cross_fit_companion", spy)
     _binary_fit()
-    outcome = [designs for designs in seen if "observed" in designs and len(designs) > 1]
+    outcome = [designs for designs in seen if "observed" in designs and len(designs) > 2]
     assert outcome, "the outcome regression was not seen"
     for designs in outcome:
-        assert isinstance(designs["observed"], np.ndarray)
-        assert all(
-            isinstance(design, RowDesign) for key, design in designs.items() if key != "observed"
-        )
+        assert designs["training"] is designs["observed"]
+        assert all(isinstance(design, RowDesign) for design in designs.values())
 
 
 #: Fits whose counterfactual designs reach more than the outcome regression, and the least
@@ -631,3 +730,199 @@ def test_a_process_pool_fit_takes_the_row_route(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(CausalData, "counterfactual_rows", counting)
     _parallel_fit()
     assert made
+
+
+def test_the_observed_design_is_not_held_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    """X136: the outcome fit holds no ``(n, 1 + p)`` observed design beside its fold's rows.
+
+    Only the observed design is materialized here, so the difference reads that change alone.
+    Mutation control: on the full route the bound fails, since the whole observed design is
+    held through the outcome fit.
+    """
+    n, p = 20_000, 50
+    design_bytes = n * (1 + p) * 8
+
+    def full_observed(
+        self: CausalData, *, include_intermediate: bool = False, missing_as: float | None = None
+    ) -> Any:
+        return self.treatment_design(
+            include_intermediate=include_intermediate, missing_as=missing_as
+        )
+
+    lazy = _peak(_memory_fit)
+    with monkeypatch.context() as patch:
+        patch.setattr(CausalData, "observed_rows", full_observed)
+        full = _peak(_memory_fit)
+    assert full - lazy >= 0.5 * design_bytes
+
+
+def test_the_outcome_learner_is_fitted_from_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each outcome fold fit receives the ``RowDesign``, and only its training rows are built."""
+    designs: list[Any] = []
+    widths: list[tuple[int, int]] = []
+    original = _nuisance.fit_on_rows
+    rows = RowDesign.rows
+
+    def spy(learner: Any, design: Any, *args: Any, **kwargs: Any) -> Any:
+        designs.append(design)
+        return original(learner, design, *args, **kwargs)
+
+    def counting(self: RowDesign, index: Any = None) -> Any:
+        built = rows(self, index)
+        widths.append(built.shape)
+        return built
+
+    monkeypatch.setattr(_nuisance, "fit_on_rows", spy)
+    monkeypatch.setattr(RowDesign, "rows", counting)
+    _binary_fit()
+    n = len(_frame())
+    outcome = [design for design in designs if isinstance(design, RowDesign)]
+    # Three folds of the outcome regression; the treatment mechanism reads W itself.
+    assert len(outcome) == 3
+    assert all(design.shape == (n, 4) for design in outcome)
+    assert not any(isinstance(design, np.ndarray) and design.shape == (n, 4) for design in designs)
+    # No call built every row: training and held-out rows only.
+    assert widths and all(shape[0] < n for shape in widths)
+
+
+def _backend_fits() -> Iterator[tuple[str, Callable[[int], Any]]]:
+    def binary(n_jobs: int) -> Any:
+        frame = _frame()
+        return TMLE(
+            outcome_learner=LOGIT,
+            treatment_learner=LOGIT,
+            n_folds=3,
+            random_state=4,
+            estimands=("ate", "att"),
+            n_jobs=n_jobs,
+        ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+
+    def intermediate(n_jobs: int) -> Any:
+        frame = _frame()
+        rng = np.random.default_rng(8)
+        frame["Z"] = rng.binomial(1, expit(-0.2 + 0.6 * frame["A"] + 0.3 * frame["W0"]))
+        frame["Z"] = frame["Z"].astype(float)
+        return TMLE(
+            outcome_learner=LOGIT,
+            treatment_learner=LOGIT,
+            intermediate_learner=LOGIT,
+            n_folds=3,
+            random_state=4,
+            estimands=("ate",),
+            n_jobs=n_jobs,
+        ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame), intermediate="Z")
+
+    def foldwise(n_jobs: int) -> Any:
+        frame = _frame()
+        return DRTMLE(
+            outcome_learner=LOGIT,
+            treatment_learner=LOGIT,
+            reduced_outcome_learner=LinearRegression(),
+            reduced_treatment_learner=LOGIT,
+            reduced_mechanism_residual_learner=LinearRegression(),
+            reduced_crossfit="foldwise",
+            n_folds=3,
+            random_state=4,
+            estimands=("ate", "ey1", "ey0"),
+            n_jobs=n_jobs,
+        ).fit(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+
+    yield "binary", binary
+    yield "intermediate", intermediate
+    yield "foldwise DR-TMLE", foldwise
+
+
+@pytest.mark.parametrize("case", list(_backend_fits()), ids=lambda case: case[0])
+def test_row_built_fits_agree_across_backends(case: tuple[str, Callable[[int], Any]]) -> None:
+    """The same bytes serially, in a process pool and on threads (X136)."""
+    import joblib
+
+    _, fit = case
+    serial = _fingerprint(fit(1))
+    processes = _fingerprint(fit(2))
+    with joblib.parallel_config(backend="threading"):
+        threads = _fingerprint(fit(2))
+    assert len(serial) > 4
+    assert processes == serial
+    assert threads == serial
+
+
+@pytest.mark.parametrize("chunk_rows", [1, 7, 64])
+def test_rows_are_gathered_in_chunks_without_a_seam(
+    chunk_rows: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``RowDesign.rows`` copies the covariates in row chunks; no chunk boundary moves a byte."""
+    cases = [(data, value, level) for _, data, value, level in _row_cases()]
+    for data, value, level in cases:
+        p = data.covariates.shape[1]
+        monkeypatch.setattr(causal_data, "_GATHER_BYTES", chunk_rows * p * 8)
+        full = data.counterfactual_design(value, intermediate_value=level)
+        lazy = data.counterfactual_rows(value, intermediate_value=level)
+        rng = np.random.default_rng(4)
+        for index in (rng.permutation(data.n)[:200], np.arange(data.n), np.array([3, 3, 1])):
+            built = lazy.rows(index)
+            assert built.tobytes() == full[index].tobytes()
+            assert _layout(built) == _layout(full[index])
+    for _, data, options in _observed_cases():
+        monkeypatch.setattr(causal_data, "_GATHER_BYTES", chunk_rows * data.covariates.shape[1] * 8)
+        full = data.treatment_design(**options)
+        index = np.random.default_rng(5).permutation(data.n)[:301]
+        assert data.observed_rows(**options).rows(index).tobytes() == full[index].tobytes()
+
+
+def test_a_boolean_index_selects_its_rows() -> None:
+    frame = _frame()
+    data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+    mask = np.zeros(data.n, dtype=bool)
+    mask[[2, 9]] = True
+    full = data.treatment_design()
+    assert data.observed_rows().rows(mask).tobytes() == full[mask].tobytes()
+    with pytest.raises(IndexError, match="boolean row index"):
+        data.observed_rows().rows(mask[:-1])
+
+
+def test_gathering_rows_holds_no_second_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The gather peaks near its result, not at twice it as ``np.hstack`` of blocks would.
+
+    Mutation control: ``np.hstack([treatment[index], covariates[index]])`` holds the gathered
+    covariates and the stacked result at once and fails the bound.
+    """
+    frame = _frame(20_000, p=50, seed=3)
+    data = CausalData.from_frame(frame, outcome="Y", treatment="A", covariates=_covariates(frame))
+    design = data.observed_rows()
+    monkeypatch.setattr(causal_data, "_GATHER_BYTES", 64 << 10)
+    index = np.arange(0, data.n, 2)
+    result_bytes = index.size * design.shape[1] * 8
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        built = design.rows(index)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+    assert built.nbytes == result_bytes
+    assert peak < 1.5 * result_bytes
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        np.hstack([design.treatment[index], design.covariates[index]])
+        stacked = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        tracemalloc.stop()
+    assert stacked >= 1.5 * result_bytes
+
+
+def test_a_vector_treatment_gets_its_whole_observed_design() -> None:
+    frame = _frame()
+    frame["D"] = np.random.default_rng(12).uniform(0.0, 2.0, len(frame))
+    data = CausalData.from_frame(
+        frame,
+        outcome="Y",
+        treatment=["A", "D"],
+        covariates=_covariates(frame),
+        continuous_treatment=["D"],
+    )
+    assert data.treatment_kind == "vector"
+    built = data.observed_rows()
+    assert isinstance(built, np.ndarray)
+    assert built.tobytes() == data.treatment_design().tobytes()

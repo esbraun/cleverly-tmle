@@ -1060,17 +1060,21 @@ def test_the_large_call_fallback_and_its_centre(kind: str, monkeypatch: pytest.M
         "three_arm_att": _three_arm_att_fit,
         "weighted": _weighted_clipped_fit,
     }[kind]()
+    prices: list[int] = []
+    price_of = bb.draw_price
+    monkeypatch.setattr(bb, "draw_price", lambda lay: prices.append(price_of(lay)) or prices[-1])
     reference = covariate_balance(result)
-    rows, n = len(reference.rows), reference.n
+    price = prices[-1]
+    n = reference.n
     family = reference.family_size
     wanted = max(2000, 800 * family)
     # Reduced: the cap allows 300 m draws, which is at least 200 m.
-    monkeypatch.setattr(bb, "_WORK_CAP", 6 * n * rows * 300 * family)
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", price * 300 * family)
     reduced = covariate_balance(result)
     assert reduced.reference == "randomization" and reduced.draws == 300 * family < wanted
     assert f"steps of {1 / (reduced.draws + 1):.2g}" in str(reduced.summary())
     # Fallback: the cap allows fewer than 200 m draws.
-    monkeypatch.setattr(bb, "_WORK_CAP", 6 * n * rows * (200 * family - 1))
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", price * (200 * family - 1))
     with recording_marks() as marks:
         large = covariate_balance(result, random_state=None)
     assert "entropy" not in marks
@@ -1132,7 +1136,7 @@ def test_the_clustered_centre_is_the_plug_in(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_draws_override_and_draws_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _binary_fit()
-    monkeypatch.setattr(bb, "_WORK_CAP", 1)
+    monkeypatch.setattr(bb, "_POINT_WORK_CAP", 1)
     assert covariate_balance(result).reference == "normal_large"
     assert covariate_balance(result, draws=200).reference == "randomization"
     table = covariate_balance(result, draws=0)

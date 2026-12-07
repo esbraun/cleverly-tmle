@@ -23,7 +23,7 @@ from cleverly import ATC, ATT, CausalStudy, OddsRatio, PointTreatment, RiskRatio
 from cleverly.assessment import AssessmentStatus
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import TMLE
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.sensitivity import marginal, marginal_sensitivity_bounds
 from tests.conftest import linear_in_sample
 
@@ -181,8 +181,9 @@ def test_a_fit_reporting_no_parameter_the_bounds_take_defers(kind: str) -> None:
     row = fit.sensitivity._capability_for_arguments("marginal_bounds", {})
     assert row.status is AssessmentStatus.DEFERRED
     assert "estimand" in row.requires_arguments
-    with pytest.raises(ValueError, match="pass estimand="):
+    with pytest.raises(CapabilityError, match="pass estimand=") as error:
         marginal_sensitivity_bounds(fit, 1.0)
+    assert error.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert marginal_sensitivity_bounds(fit, 1.0, estimand="ate").estimand == "ate"
 
 

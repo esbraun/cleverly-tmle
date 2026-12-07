@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from dataclasses import fields as dataclass_fields
+from numbers import Real
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, runtime_checkable
 
@@ -40,6 +41,7 @@ from .inference.multiplier import (
     BandReference,
     BandScale,
     MultiplierKind,
+    check_band_draws,
 )
 from .inference.replicate import (
     BOOTSTRAP_REFUSAL,
@@ -61,6 +63,7 @@ from .riesz.representers import (
     ProvidedRepresenter,
     Representer,
 )
+from .utils.bounds import resolve_g_bounds
 from .utils.memory import check_max_memory_bytes
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -344,9 +347,10 @@ class MethodAvailability:
         condition and the alternative. :attr:`reason` is its text, and a selection of the
         method raises the same record.
     only : str or None, default=None
-        When ``available`` is true but the method's default configuration refuses, the one
-        configuration that fits, such as ``"strategy='derivative'"``. ``None`` when the
-        default fits.
+        When ``available`` is true but the method's default configuration refuses, the
+        setting it needs, such as ``"strategy='derivative'"``, or
+        ``"q_bounds=(lower, upper) or cross_fit=False"`` for a cross-fitted fit of an outcome
+        that is not binary. ``None`` when the default fits.
     """
 
     name: str
@@ -383,6 +387,9 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         One record per method.
     question : str or None, default=None
         The question in plain words, which the summary prints. Equality ignores it.
+    backend : str or None, default=None
+        The dataframe backend of the study the records came from, which :meth:`to_frame`
+        returns by default. Equality ignores it.
 
     See Also
     --------
@@ -400,16 +407,22 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
     """
 
     question: str | None
+    backend: str | None
 
     def __new__(
-        cls, records: Iterable[MethodAvailability] = (), *, question: str | None = None
+        cls,
+        records: Iterable[MethodAvailability] = (),
+        *,
+        question: str | None = None,
+        backend: str | None = None,
     ) -> MethodAvailabilities:
         made = super().__new__(cls, records)
         made.question = question
+        made.backend = backend
         return made
 
     def __getnewargs_ex__(self) -> tuple[tuple[Any, ...], dict[str, Any]]:
-        return (tuple(self),), {"question": self.question}
+        return (tuple(self),), {"question": self.question, "backend": self.backend}
 
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the methods.
@@ -434,8 +447,8 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
         Parameters
         ----------
         backend : {"pandas", "polars", "pyarrow"} or None, default=None
-            Dataframe backend to return. ``None`` uses pandas when installed, then the
-            first available backend.
+            Dataframe backend to return. ``None`` uses the backend of the study the records
+            came from, else pandas when installed, then the first available backend.
 
         Returns
         -------
@@ -457,7 +470,7 @@ class MethodAvailabilities(tuple[MethodAvailability, ...]):
                 ],
                 "reason": [record.reason for record in self],
             },
-            backend=backend,
+            backend=backend if backend is not None else self.backend,
         )
 
     def __repr__(self) -> str:
@@ -743,6 +756,59 @@ class CrossFitting:
             )
 
 
+#: The sample size a construction-time ``g_bounds`` check resolves ``"auto"`` at: any size
+#: of at least three, since only the form of the value is checked there.
+_CHECK_N = 100.0
+
+
+def _check_targeting_bounds(targeting: Targeting) -> None:
+    """Refuse a malformed ``g_bounds``, ``q_bounds`` or ``submodel_alpha`` at construction.
+
+    The checks are the ones every engine shares, so a value that fails here would fail in
+    the fit, some only after the learners (X150-F1). The ranges an engine narrows further
+    (a point propensity bound below one half) stay with that engine.
+    """
+    alpha = targeting.submodel_alpha
+    if isinstance(alpha, bool) or not (isinstance(alpha, Real) and 0.5 < alpha < 1.0):
+        raise MethodConfigurationError(
+            f"submodel_alpha must lie in (0.5, 1); got {alpha!r}. It bounds predicted "
+            "probabilities into [1 - submodel_alpha, submodel_alpha].",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+    spec = targeting.g_bounds
+    if isinstance(spec, Real) and not isinstance(spec, bool):
+        if not 0.0 < spec < 1.0:
+            resolve_g_bounds(spec, _CHECK_N)
+    else:
+        pair = None if isinstance(spec, str) else _finite_pair(spec)
+        # A pair with upper bound one is a cumulative longitudinal bound, which the point
+        # rule refuses and the longitudinal engines read; every other form must pass the
+        # point rule, whose message names the form the value fails.
+        if pair is None or not 0.0 < pair[0] < pair[1] == 1.0:
+            resolve_g_bounds(spec, _CHECK_N)
+    if targeting.q_bounds is not None:
+        pair = _finite_pair(targeting.q_bounds)
+        if pair is None or not pair[0] < pair[1]:
+            raise MethodConfigurationError(
+                "q_bounds must be None or a pair (lower, upper) of finite numbers with "
+                f"lower < upper; got {targeting.q_bounds!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+
+
+def _finite_pair(spec: object) -> tuple[float, float] | None:
+    """``spec`` as two finite floats, or ``None`` when it is not such a pair."""
+    if isinstance(spec, str):
+        return None
+    try:
+        values = [float(value) for value in spec]  # type: ignore[attr-defined]
+    except (TypeError, ValueError):
+        return None
+    if len(values) != 2 or not bool(np.all(np.isfinite(values))):
+        return None
+    return values[0], values[1]
+
+
 @dataclass(frozen=True)
 class Targeting:
     """Configure fluctuation, nuisance bounds, and solver behavior.
@@ -910,6 +976,7 @@ class Targeting:
         check_stopping_rule(self.stopping, self.fluctuation)
         check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.algorithm)
         check_ratio_trim(self.ratio_trim)
+        _check_targeting_bounds(self)
 
 
 @dataclass(frozen=True)
@@ -930,7 +997,11 @@ class Inference:
         :class:`DRTMLEMethod` on an event outcome over time (the
         :class:`~cleverly.longitudinal.SurvivalCTMLE` and
         :class:`~cleverly.longitudinal.SurvivalDRTMLE` routes), and a band wherever the
-        engine can build one elsewhere.
+        engine can build one elsewhere.  A repeated point or Riesz fit (``repeats`` above
+        1) builds one only for an effect-modification projection or a learned rule's
+        stratified value; ``True`` refuses the other repeated fits that report several
+        estimates, before any learner where the targets show the count, even when the band
+        would have been skipped for another reason (a Student t reference, say).
     n_multiplier : int, default=10_000
         Multiplier draws for simultaneous bands, on every engine.
     multiplier_kind : {"rademacher", "mammen", "normal"}, default="mammen"
@@ -1017,6 +1088,19 @@ class Inference:
     replicate_variance: ReplicateRoute = "linearized"
 
     def __post_init__(self) -> None:
+        if isinstance(self.alpha, bool) or not (
+            isinstance(self.alpha, Real) and 0.0 < self.alpha < 1.0
+        ):
+            raise MethodConfigurationError(
+                f"alpha (the interval significance level) must lie in (0, 1); got {self.alpha!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        try:
+            check_band_draws(self.n_multiplier, self.alpha, draws="n_multiplier")
+        except ValueError as error:
+            raise MethodConfigurationError(
+                str(error), reason=RefusalReason.INVALID_DECLARATION
+            ) from None
         if self.bootstrap_interval not in ("percentile", "bca"):
             raise MethodConfigurationError(
                 "bootstrap_interval must be 'percentile' or 'bca'; got "
@@ -1912,6 +1996,11 @@ class TMLEMethod:
                 "replicate_variance": inference.replicate_variance,
             }
         )
+        if inference.simultaneous is None and cross.repeats > 1:
+            # A repeated point fit defines a band only for a projection, which the engine
+            # alone can tell, so an unset value reaches it as "a band where one is defined"
+            # rather than as a request it would refuse (X150-F3).
+            common["simultaneous"] = None
         return common
 
 
@@ -3760,8 +3849,9 @@ class RieszTargeting:
         same score equation and is the shipped LTMLE update.
     kind : {"logistic", "linear"}, default="logistic"
         The fluctuation's link on the outcome's bounded scale.
-    alpha : float, default=0.9995
-        The bound that keeps the logistic submodel's predictions inside ``[1 - alpha, alpha]``.
+    submodel_alpha : float, default=0.9995
+        The bound that keeps the logistic submodel's predictions inside
+        ``[1 - submodel_alpha, submodel_alpha]``, named as on :class:`Targeting`.
     max_iter : int, default=20
         The most Newton steps of each stage group's solve.
     tol : float, default=1e-10
@@ -3785,7 +3875,7 @@ class RieszTargeting:
 
     submodel: Literal["covariate", "weighted"] = "covariate"
     kind: Literal["logistic", "linear"] = "logistic"
-    alpha: float = 0.9995
+    submodel_alpha: float = 0.9995
     max_iter: int = 20
     tol: float = 1e-10
     q_bounds: tuple[float, float] | None = None
@@ -3799,9 +3889,9 @@ class RieszTargeting:
             raise MethodConfigurationError(
                 f"fluctuation kind must be 'logistic' or 'linear'; got {self.kind!r}"
             )
-        if not 0.5 < float(self.alpha) < 1.0:
+        if not 0.5 < float(self.submodel_alpha) < 1.0:
             raise MethodConfigurationError(
-                f"submodel alpha must lie inside (0.5, 1); got {self.alpha!r}"
+                f"submodel_alpha must lie inside (0.5, 1); got {self.submodel_alpha!r}"
             )
         if (
             isinstance(self.max_iter, bool)
@@ -3821,7 +3911,7 @@ RIESZ_TARGETING_SHORTCUTS: Mapping[str, str] = MappingProxyType(
     {
         "submodel": "submodel",
         "fluctuation": "kind",
-        "submodel_alpha": "alpha",
+        "submodel_alpha": "submodel_alpha",
         "max_iter": "max_iter",
         "tol": "tol",
         "q_bounds": "q_bounds",
@@ -4076,7 +4166,7 @@ class RieszTMLEMethod:
             "representer": self.representer,
             "submodel": self.targeting.submodel,
             "fluctuation": self.targeting.kind,
-            "alpha": self.targeting.alpha,
+            "alpha": self.targeting.submodel_alpha,
             "max_iter": self.targeting.max_iter,
             "tol": self.targeting.tol,
             "q_bounds": self.targeting.q_bounds,
@@ -4100,6 +4190,10 @@ class RieszTMLEMethod:
             "run_id": runtime.run_id,
             "n_jobs": runtime.n_jobs,
         }
+        if inference.simultaneous is None and cross.repeats > 1:
+            # The same reading as the point route: an unset value on a repeated fit asks
+            # for a band only where the engine defines one (X150-F3).
+            kwargs["simultaneous"] = None
         if runtime.keep_learners:
             # Forwarded so the engine refuses it with its own record (``RieszTMLE``).
             kwargs["keep_learners"] = True

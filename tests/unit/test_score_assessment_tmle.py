@@ -1148,7 +1148,7 @@ def test_t20_a_composition_on_another_configuration_stays_experimental(
     assert single.label == "supported"
 
 
-def _three_arm_effect(*, cross_fit: bool = True, arms: int = 3) -> Any:
+def _three_arm_effect(*, cross_fit: bool = True, arms: int = 3, g_bounds: Any = "auto") -> Any:
     """A binary outcome under a treatment of ``arms`` levels, the pair (arms - 1, 0)."""
     rng = np.random.default_rng(11)
     n = 900
@@ -1173,8 +1173,19 @@ def _three_arm_effect(*, cross_fit: bool = True, arms: int = 3) -> Any:
             outcome_learner=LogisticRegression(),
             treatment_learner=LogisticRegression(),
             cross_fit=cross_fit,
+            g_bounds=g_bounds,
             random_state=0,
         )
+
+
+def test_a_narrow_bound_makes_the_assessment_experimental() -> None:
+    """The scores divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
+    assert _three_arm_effect(arms=2).status == "supported"
+    narrow = _three_arm_effect(arms=2, g_bounds=0.3)
+    assert narrow.status == "experimental"
+    assert "g_bounds" in narrow.status_reason
+    for _, _, estimate in narrow.rows():
+        assert estimate.support.label == "experimental"
 
 
 @pytest.mark.parametrize(
