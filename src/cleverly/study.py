@@ -7091,7 +7091,7 @@ class CausalStudy:
         estimand: PointEstimand,
         method: str | EstimationMethod | None = None,
         **overrides: Any,
-    ) -> TMLEResult | LongitudinalResult | AdaptiveTMLEResult: ...
+    ) -> TMLEResult | LongitudinalResult | AdaptiveTMLEResult | ContinuousSurvivalResult: ...
 
     def estimate(
         self,
@@ -7105,6 +7105,7 @@ class CausalStudy:
         | AdaptiveTMLEResult
         | DoseResponseResult
         | MediationResult
+        | ContinuousSurvivalResult
     ):
         """Identify and estimate one causal quantity.
 
@@ -7120,10 +7121,17 @@ class CausalStudy:
 
         Returns
         -------
-        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult or DoseResponseResult
+        TMLEResult, LongitudinalResult, EffectCurveResult, AdaptiveTMLEResult, \
+DoseResponseResult, MediationResult or ContinuousSurvivalResult
             Fitted result for the declared design; an EP fit returns its curve, a trial
-            pooled with external data returns an adaptive TMLE result, and a
-            :class:`DoseResponseCurve` returns the fitted curve.
+            pooled with external data returns an adaptive TMLE result, a
+            :class:`DoseResponseCurve` returns the fitted curve, a mediation estimand
+            returns a :class:`~cleverly.estimators.MediationResult`, and a
+            :class:`TimeToEvent` design in continuous time returns a
+            :class:`~cleverly.survival.ContinuousSurvivalResult`. Point, longitudinal,
+            mediation and adaptive results satisfy :class:`CausalResult`; the dose-response,
+            EP curve and continuous-survival results do not, and
+            :doc:`/api/results-assessment` lists the surface each one has.
         """
         return self.identify(estimand).estimate(method=method, **overrides)
 

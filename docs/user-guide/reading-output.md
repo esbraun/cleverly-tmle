@@ -265,7 +265,7 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | the marker `[experimental]` after the estimate |
+| `repr(estimate)` | the word `experimental` after the interval, as in `ParameterEstimate(ate=1.51, 95% CI [1.23, 1.78], experimental, n=200)` |
 | `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A row with limits adds `support_limits` |
