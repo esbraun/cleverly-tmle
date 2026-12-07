@@ -89,7 +89,6 @@ from __future__ import annotations
 
 import copy
 import enum
-import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -101,6 +100,7 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
+from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
@@ -6456,11 +6456,12 @@ def refute(
         negative_control_learner=negative_control_learner,
     )
     if negative_control_learner is not None and not _reads_control_learner(result, request):
-        warnings.warn(
+        _package_warn(
             "negative_control_learner is ignored: it regresses only a continuous negative "
             "control on a fit whose outcome learner only classifies, and this request has none",
             UserWarning,
             stacklevel=2,
+            record=False,
         )
     # The package convention for a stochastic operation on a fitted object: an explicit seed
     # wins, ``None`` inherits the fit's own.  ``is None`` rather than truthiness, because
