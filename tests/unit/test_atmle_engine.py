@@ -830,7 +830,7 @@ def test_force_arm_always_selects_the_arm_column_and_removes_the_efficiency_gain
     assert all("A" in model.bias_columns for model in forced.working_models)
     assert forced.std_error > 0.9 * bound > 1.2 * penalized.std_error
     original = atmle._select
-    monkeypatch.setattr(atmle, "_select", lambda *args: original(*args[:-1], False))
+    monkeypatch.setattr(atmle, "_select", lambda *args, **kw: original(*args[:-1], False, **kw))
     ignored = _fit(common, force_arm=True)
     assert any("A" not in model.bias_columns for model in ignored.working_models)
 

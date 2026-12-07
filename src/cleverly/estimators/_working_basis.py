@@ -396,6 +396,7 @@ class WorkingDictionary:
         controls_only: bool,
         covariate_names: Sequence[str] | None = None,
         random_state: int | None = None,
+        fitted: Any = None,
     ) -> WorkingDictionary:
         """Fit a clone of ``basis`` on the selection rows and keep the supported columns.
 
@@ -420,15 +421,19 @@ class WorkingDictionary:
             The fit's seed, which every ``random_state`` of ``basis`` that is ``None`` takes,
             so a stochastic basis (random features) fits the same way on every run.
             ``None`` leaves ``basis`` as it is.
+        fitted : Any
+            ``basis`` already fitted on these rows by the selection's memory check, which is
+            then used as it is; ``None`` fits it here.
 
         Returns
         -------
         WorkingDictionary
             The fitted dictionaries.
         """
-        fitted = clone(WorkingBasis() if basis is None else seed_unset(basis, random_state)).fit(
-            covariates
-        )
+        if fitted is None:
+            fitted = clone(
+                WorkingBasis() if basis is None else seed_unset(basis, random_state)
+            ).fit(covariates)
         covariates = np.asarray(covariates, dtype=float)
         treatment = np.asarray(treatment, dtype=float)
         n = treatment.size

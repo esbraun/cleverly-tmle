@@ -1077,6 +1077,7 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         random_state=seed,
         outcome_family=family,
         keep_learners=kwargs.get("keep_learners", False),
+        max_memory_bytes=kwargs.get("max_memory_bytes"),
     )
     alpha = method.inference.alpha
     n = data.n

@@ -63,6 +63,7 @@ from ..learners._keeping import check_keep_learners, draw, held_out, keeping, ke
 from ..learners._threads import thread_limit
 from ..learners.crossfit import Folds, make_folds, random_partition
 from ..learners.kept import FittedLearners
+from ..utils.memory import check_max_memory_bytes
 from ._working_basis import WorkingDictionary
 
 __all__ = [
@@ -449,7 +450,11 @@ class _RLoss:
                         residual = _optimality(gram, linear, float(lam), standardized)
                         if not residual <= self.tolerance():
                             _not_optimal(float(lam), residual, self.tolerance())
-                    if not tried and steps[0] > _STALLED_STEPS:
+                    if (
+                        not tried
+                        and steps[0] > _STALLED_STEPS
+                        and self.usable.size <= _LARS_COLUMNS
+                    ):
                         # Warm starts down the grid stopped being close: the LARS path gives
                         # a start at every later penalty (audit finding X154-F2).
                         tried = True
@@ -504,6 +509,11 @@ _LARS_STEPS_PER_COLUMN = 2
 #: The active-set steps of feature-sign search from the previous penalty's solution above
 #: which the path computes its LARS starts.
 _STALLED_STEPS = 8
+
+#: The widest penalized problem the path computes LARS starts for. LARS holds about six
+#: copies of the Gram and a path array; a fixed width, not the memory free at run time, keeps
+#: a fit's solver path the same on every machine (X141).
+_LARS_COLUMNS = 5_800
 
 #: The bytes of the segment points feature-sign search evaluates at once.
 _SEGMENT_BYTES = 64 * 1024**2
@@ -2385,6 +2395,7 @@ def fit_adaptive_tmle(
     outcome_family: Literal["gaussian", "binomial"] = "gaussian",
     covariate_names: Sequence[str] | None = None,
     keep_learners: bool = False,
+    max_memory_bytes: int | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit adaptive TMLE of a trial's effect with external data pooled in.
 
@@ -2446,6 +2457,10 @@ def fit_adaptive_tmle(
         Keep each fold's fitted nuisance learner on the fit, as ``fit.fitted_learners``
         (:class:`~cleverly.learners.kept.FittedLearners`).  Keeping changes no reported
         number.
+    max_memory_bytes : int or None, default=None
+        The memory budget, in bytes above the arrays already held, of the working-model
+        selection, checked before any learner runs, and of the working units, checked at
+        their selected widths. ``None`` reads the memory available at each check.
 
     Returns
     -------
@@ -2456,6 +2471,8 @@ def fit_adaptive_tmle(
     ------
     MethodConfigurationError
         When ``form="cv"`` has fewer than three outer folds.
+        When the working-model selection or the working units are predicted to need
+        more memory than the budget.
     CapabilityError
         When a refit's selected columns are collinear on the rows it reads.
     """
@@ -2490,6 +2507,7 @@ def fit_adaptive_tmle(
         random_state=random_state,
         outcome_family=outcome_family,
         keep_learners=keep_learners,
+        max_memory_bytes=check_max_memory_bytes(max_memory_bytes),
     )
 
 
@@ -2519,6 +2537,7 @@ def _fit_kept(
     random_state: int,
     outcome_family: Literal["gaussian", "binomial"],
     working_models: Sequence[WorkingModel] | None = None,
+    max_memory_bytes: int | None = None,
 ) -> AdaptiveTMLEFit:
     """Fit :func:`fit_adaptive_tmle` on inputs :func:`check_adaptive_inputs` already checked.
 
@@ -2548,6 +2567,14 @@ def _fit_kept(
         )
     assignment = split.assignment
     every = np.arange(n, dtype=np.int64)
+    budget: SelectionBudget | None = None
+    if working_models is None:
+        # The selection rows are fixed by the outer split, so the dictionaries' widths and
+        # the selection's memory are known before any learner runs (X141, X154-F1).
+        budget = selection_budget(w, split, form, basis, random_state, controls_only)
+        check_selection_budget(
+            budget, w, split, form, basis, random_state, controls_only, max_memory_bytes
+        )
     out_of_fold: list[tuple[IntArray, Nuisances]] = []
     raw_pibar = np.full(n, np.nan)
     raw_g = np.full(n, np.nan)
@@ -2613,7 +2640,8 @@ def _fit_kept(
         raise ValueError(
             f"{len(working_models)} frozen working models for {len(selections)} selections"
         )
-    for index, (fold, rows, values, evaluation) in enumerate(selections):
+    chosen: list[tuple[WorkingDictionary, Selection, Selection, IntArray]] = []
+    for index, (_, rows, values, _) in enumerate(selections):
         if working_models is not None:
             frozen = working_models[index]
             dictionary, effect, bias = frozen.dictionary, frozen.effect, frozen.bias
@@ -2627,9 +2655,33 @@ def _fit_kept(
                 inner_folds,
                 int(seeds[index]),
             ).assignment
+            fitted = None if budget is None else budget.bases[index]
             dictionary, effect, bias = _select(
-                data, rows, values, inner, controls_only, basis, random_state, force_arm
+                data, rows, values, inner, controls_only, basis, random_state, force_arm, fitted=fitted
             )
+        chosen.append((dictionary, effect, bias, inner))
+    # The working units are built at the selected widths, over every unit the form holds;
+    # they are checked before any is built.
+    from ..utils.memory import check_memory_budget
+
+    shapes = []
+    for (fold, rows, _, evaluation), (_, effect, bias, _) in zip(selections, chosen, strict=True):
+        shapes.append((int(evaluation.size), int(effect.selected.size), int(bias.selected.size)))
+        if fold is not None:
+            shapes.append((int(rows.size), int(effect.selected.size), int(bias.selected.size)))
+    check_memory_budget(
+        _units_bytes(shapes),
+        max_memory_bytes=max_memory_bytes,
+        what=(
+            "Building adaptive TMLE's working units at the selected widths (up to "
+            f"{max(e for _, e, _ in shapes)} effect and {max(b for _, _, b in shapes)} bias "
+            "columns)"
+        ),
+        factor=_BUDGET_FACTOR,
+    )
+    for (fold, rows, values, evaluation), (dictionary, effect, bias, inner) in zip(
+        selections, chosen, strict=True
+    ):
         units.append(
             _unit(
                 data,
@@ -2668,6 +2720,166 @@ def _fit_kept(
         source_raw=raw_source,
         missingness_raw=raw_missingness,
     )
+
+
+#: How far the memory predictions of the working-model selection may exceed the true peak.
+_BUDGET_FACTOR = 1.5
+
+
+def _dictionary_bytes(q_e: int, q_b: int) -> int:
+    """The dictionary phase: per-arm R factors on two row sets, the bias factor and its QR."""
+    return 8 * (4 * q_e * q_e + 4 * q_b * q_b) + _BLOCK_BYTES
+
+
+def _lasso_bytes(q: int) -> int:
+    """The lasso phase of a ``q``-column problem: its Gram, the partialling-out temporary,
+    and LARS's buffers and path where the path computes LARS starts."""
+    lars = 6 * q * q + q * (_LARS_STEPS_PER_COLUMN * q + 100) if q <= _LARS_COLUMNS else 0
+    return 8 * (2 * q * q + lars) + _SEGMENT_BYTES + _BLOCK_BYTES
+
+
+@dataclass(frozen=True)
+class SelectionBudget:
+    """The predicted memory of the working-model selection, before any learner runs.
+
+    Parameters
+    ----------
+    rows : tuple of ndarray of int
+        The selection rows of each selection.
+    bases : tuple
+        The working basis fitted on each selection's rows, which the selection then uses.
+    widths : tuple of tuple of int
+        ``(effect, bias)`` dictionary widths of each selection, before the support and
+        collinearity screens, so upper bounds on the selected dictionaries.
+    peak_bytes : int
+        The predicted peak in bytes above the arrays already held, the largest over the
+        selections of the dictionary and the lasso phases.
+    """
+
+    rows: tuple[IntArray, ...]
+    bases: tuple[Any, ...]
+    widths: tuple[tuple[int, int], ...]
+    peak_bytes: int
+
+
+def _selection_rows(split: Folds, form: Form) -> list[IntArray]:
+    if form == "cv":
+        return [np.flatnonzero(split.assignment != v) for v in range(split.n_folds)]
+    return [np.arange(split.assignment.size, dtype=np.int64)]
+
+
+def _fitted_basis(basis: Any, covariates: FloatArray, random_state: int) -> Any:
+    from sklearn.base import clone
+
+    from ..learners._fitting import seed_unset
+    from ._working_basis import WorkingBasis
+
+    chosen = WorkingBasis() if basis is None else seed_unset(basis, random_state)
+    return clone(chosen).fit(covariates)
+
+
+def selection_budget(
+    covariates: FloatArray,
+    split: Folds,
+    form: Form,
+    basis: Any,
+    random_state: int,
+    controls_only: bool,
+) -> SelectionBudget:
+    """Fit the working basis on each selection's rows and predict the selection's memory.
+
+    The rows of each selection are fixed by the outer split, so this runs before any
+    learner. The widths are those of ``[1, basis(W)]`` and of the bias dictionary
+    ``[1, A, phi_-0, A phi_-0]`` (``phi`` itself with controls-only external data), before
+    the screens drop columns.
+
+    Parameters
+    ----------
+    covariates : ndarray of float
+        ``W`` on every row.
+    split : Folds
+        The outer split.
+    form : {"cv", "pooled"}
+        The form of the fit.
+    basis : Any
+        The declared working basis, or ``None`` for :class:`WorkingBasis`.
+    random_state : int
+        The fit's seed.
+    controls_only : bool
+        Whether the external data hold controls only.
+
+    Returns
+    -------
+    SelectionBudget
+        The fitted bases, widths and predicted peak.
+    """
+    from ._working_basis import _with_constant
+
+    rows = _selection_rows(split, form)
+    bases, widths = [], []
+    peak = 0
+    for selection in rows:
+        w = covariates[selection]
+        fitted = _fitted_basis(basis, w, random_state)
+        q_e = int(_with_constant(fitted, w[:1]).shape[1])
+        q_b = q_e if controls_only else 2 * q_e
+        bases.append(fitted)
+        widths.append((q_e, q_b))
+        peak = max(peak, _dictionary_bytes(q_e, q_b), _lasso_bytes(q_b), _lasso_bytes(q_e))
+    return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
+
+
+def _size(count: int) -> str:
+    return f"{count / 1024.0**3:,.1f} GiB" if count >= 1024**3 else f"{count / 1024.0**2:,.0f} MiB"
+
+
+def check_selection_budget(
+    budget: SelectionBudget,
+    covariates: FloatArray,
+    split: Folds,
+    form: Form,
+    basis: Any,
+    random_state: int,
+    controls_only: bool,
+    max_memory_bytes: int | None,
+) -> None:
+    """Refuse a working-model selection predicted not to fit, before any learner runs.
+
+    Raises
+    ------
+    MethodConfigurationError
+        When the prediction exceeds ``max_memory_bytes``, or the memory available now.
+    """
+    from ..utils.memory import check_memory_budget
+    from ._working_basis import WorkingBasis
+
+    q_e, q_b = max(budget.widths, key=lambda pair: pair[1])
+    alternative = "Pass a working_basis= transformer with fewer columns."
+    if basis is None or (isinstance(basis, WorkingBasis) and basis.interactions):
+        additive = WorkingBasis(n_knots=5 if basis is None else basis.n_knots, interactions=False)
+        cheaper = selection_budget(covariates, split, form, additive, random_state, controls_only)
+        alternative = (
+            "Pass working_basis=WorkingBasis(interactions=False), which has "
+            f"{max(width for _, width in cheaper.widths):,} bias columns and needs about "
+            f"{_size(cheaper.peak_bytes)}, or a transformer with fewer columns."
+        )
+    check_memory_budget(
+        budget.peak_bytes,
+        max_memory_bytes=max_memory_bytes,
+        what=(
+            f"Selecting adaptive TMLE's working models on {q_e:,} effect and {q_b:,} bias "
+            "dictionary columns (the default WorkingBasis adds a product for every pair of "
+            "covariates, so its width grows with the square of their number)"
+        ),
+        factor=_BUDGET_FACTOR,
+        alternative=alternative,
+    )
+
+
+def _units_bytes(units: Sequence[tuple[int, int, int]]) -> int:
+    """The working units' arrays: ``phi`` at the effect width, ``psi``, ``psi0`` and
+    ``psi1`` at the bias width, over each unit's rows."""
+    return int(sum(8 * rows * (effect + 3 * bias) for rows, effect, bias in units))
 
 
 def stratified_partition(
@@ -2731,8 +2943,12 @@ def _select(
     basis: Any,
     random_state: int,
     force_arm: bool,
+    fitted: Any = None,
 ) -> tuple[WorkingDictionary, Selection, Selection]:
-    """Fit the dictionary and select both working models on the selection rows."""
+    """Fit the dictionary and select both working models on the selection rows.
+
+    ``fitted`` is the working basis already fitted on these rows, or ``None`` to fit it.
+    """
     a, s = data.a[rows], data.s[rows]
     bias_rows = np.flatnonzero(a == 0.0) if controls_only else np.arange(rows.size)
     dictionary = WorkingDictionary.fit(
@@ -2744,6 +2960,7 @@ def _select(
         controls_only=controls_only,
         covariate_names=data.names,
         random_state=random_state,
+        fitted=fitted,
     )
     observed = None if data.observed is None else data.observed[rows]
     response_a, response_s = pseudo_responses(data.y[rows], observed, values)

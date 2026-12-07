@@ -235,7 +235,12 @@ def check_max_memory_bytes(value: Any, *, name: str = "max_memory_bytes") -> int
 
 
 def check_memory_budget(
-    predicted: int, *, max_memory_bytes: int | None, what: str, factor: float
+    predicted: int,
+    *,
+    max_memory_bytes: int | None,
+    what: str,
+    factor: float,
+    alternative: str | None = None,
 ) -> int | None:
     """Refuse an allocation predicted to exceed the memory budget, before it is made.
 
@@ -254,6 +259,8 @@ def check_memory_budget(
         The stage, as the refusal names it.
     factor : float
         How far the prediction may exceed the true peak, which the refusal states.
+    alternative : str or None, default=None
+        A cheaper declaration the refusal names before the budget, or ``None``.
 
     Returns
     -------
@@ -283,5 +290,9 @@ def check_memory_budget(
         f"a factor of {factor:g}, and the available memory is read once, before the stage "
         "starts, so a request that would just fit can be refused.",
         reason=RefusalReason.INVALID_DECLARATION,
-        alternative="Pass max_memory_bytes= (in bytes) to set the budget yourself.",
+        alternative=(
+            "Pass max_memory_bytes= (in bytes) to set the budget yourself."
+            if alternative is None
+            else f"{alternative} Or pass max_memory_bytes= (in bytes) to set the budget yourself."
+        ),
     )

@@ -2600,6 +2600,7 @@ ATMLE_FIELDS: frozenset[tuple[str, str]] = frozenset(
         ("runtime", "random_state"),
         ("runtime", "run_id"),
         ("runtime", "keep_learners"),
+        ("runtime", "max_memory_bytes"),
     }
 )
 
@@ -2840,6 +2841,7 @@ class AdaptiveTMLEMethod(TMLEMethod):
             "inner_folds": cross.learner_folds,
             "random_state": self.runtime.random_state,
             "keep_learners": self.runtime.keep_learners,
+            "max_memory_bytes": self.runtime.max_memory_bytes,
         }
 
 

@@ -148,6 +148,11 @@ class PlannedFits:
         tuned values.  Empty for most calls.
     notes : tuple of str
         Plain sentences about what the counts include and leave out.
+    peak_bytes : int or None
+        The predicted peak of the method's memory-guarded stage, in bytes above the arrays
+        already held, where the method guards one before any learner runs; ``None``
+        elsewhere. Adaptive TMLE reports its working-model selection here, and checks the
+        working units at their selected widths again after the learners.
 
     Attributes
     ----------
@@ -191,6 +196,7 @@ class PlannedFits:
     folds: FoldState = "realized"
     unpreviewed: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    peak_bytes: int | None = None
 
     @property
     def total_fits(self) -> int:
