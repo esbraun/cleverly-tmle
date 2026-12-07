@@ -6,7 +6,8 @@ freedom. For one switch size, a *pair* is a limit fit, main-terms Cox hazards of
 and of the censoring on :data:`LIMIT_N` rows, read on :data:`TEST_N` fresh rows: the censored
 PIT of the run the law breaks (the survival run for ``NPH``, the censoring run for ``CW``),
 through :func:`~cleverly.survival._pit.pit_reading` with the limit curves cut at the law's
-``t80``. The Wald statistic on the test rows, scaled by ``N / TEST_N``, is the noncentrality
+``t80``. The limit fits read the window the engine's fits read: follow-up past ``t80`` ends
+there with no event, and the censoring fit stops short of it. The Wald statistic on the test rows, scaled by ``N / TEST_N``, is the noncentrality
 ``lambda = n d' Sigma^+ d`` at ``n = N``. A size reads the median ``lambda`` of
 :data:`PAIRS` pairs, each on its own pinned seed (one pair spreads about +-4 at ``lambda`` near
 20). The search starts at the stated size and raises it by :data:`STEP` until the median reaches
@@ -117,8 +118,12 @@ def pair_lambda(law: str, size: float, pair: int) -> dict[str, Any]:
     status = limit["event"].to_numpy(dtype=int)
     grid = np.unique(time[time <= cut])
     causes = (1, 2) if spec.competing else (1,)
-    fits = {f"cause{j}": _fit(X, time, (status == j).astype(float)) for j in causes}
-    fits["censoring"] = _fit(X, time, (status == 0).astype(float))
+    # The engine's window: follow-up past the cut ends there with no event, and a censoring at
+    # the cut is no event of the censoring fit.
+    stop = np.minimum(time, cut)
+    inside = time <= cut
+    fits = {f"cause{j}": _fit(X, stop, ((status == j) & inside).astype(float)) for j in causes}
+    fits["censoring"] = _fit(X, stop, ((status == 0) & (time < cut)).astype(float))
     test = laws.draw(spec, TEST_N, test_seed)
     Xt = test.loc[:, list(COLUMNS)].to_numpy(dtype=float)
     tt = test["time"].to_numpy(dtype=float)
@@ -139,7 +144,7 @@ def pair_lambda(law: str, size: float, pair: int) -> dict[str, Any]:
     }
     for run in study.RUNS:
         curve = curves[run]
-        reading = _pit.pit_reading(curve, curve, tt, st, cut, run, study.BINS)
+        reading = _pit.pit_reading(curve, curve, tt, st, cut, run, study.BINS, last=cut)
         statistic = float("nan") if reading.statistic is None else reading.statistic
         out[run] = {
             "lambda": statistic * study.N / TEST_N,

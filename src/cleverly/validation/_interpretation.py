@@ -1655,10 +1655,10 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
         "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, 10 "
         "bins, events of any cause at or before the grid's end in 17% to 57% of the rows. The "
-        "study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 to "
+        "study measured a false-alarm rate of 0.009 to 0.016 on the fitted curves and 0.048 to "
         "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
-        "88% to 94% of fits. It rejected an event model that omits an interaction between "
-        "covariates in only 1% to 3% of fits: this global test does not see that error.",
+        "93% to 94% of fits. It rejected an event model that omits an interaction between "
+        "covariates in only 2% to 5% of fits: this global test rarely sees that error.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D6"),
@@ -1666,9 +1666,9 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
         "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
         "models, 10 bins, censorings at or before the grid's end in 24% to 64% of the rows. The "
-        "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
+        "study measured a false-alarm rate of 0.012 to 0.015 on the fitted curves and 0.056 to "
         "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
-        "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
+        "over time in 88% of fits. An omitted interaction between covariates can leave "
         "the curve close to the law given fewer covariates, which this global test passes.",
     ),
 }
