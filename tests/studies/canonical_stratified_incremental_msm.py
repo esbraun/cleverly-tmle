@@ -118,6 +118,30 @@ CONTINUOUS_LABELS: tuple[str, ...] = tuple(
     for scope in ("marginal", *(f"v{stratum}" for stratum in law.STRATA))
     for key in CONTINUOUS_TERMS.values()
 )
+#: X158-F2: the dose calibration family's sizes, each with its replication budget.  The
+#: n = 8,000 cells gate; the n = 2,000 cells and their controls are diagnostic readings.
+DOSE_CALIBRATION_REPLICATES: dict[int, int] = {2_000: 2_000, 8_000: 3_600}
+DOSE_DIAGNOSTIC_N = 2_000
+DOSE_LINKS = ("identity", "logit")
+DOSE_SCOPES = ("marginal", *(f"v{stratum}" for stratum in law.STRATA))
+#: ``dose_<link>_n<n>_<scope>_<term>``: each dose-curve coefficient of the calibration fits,
+#: whose hazard contains the law's binned density.
+DOSE_CALIBRATION_LABELS: tuple[str, ...] = tuple(
+    f"dose_{link}_n{n}_{scope}_{key}"
+    for n in DOSE_CALIBRATION_REPLICATES
+    for link in DOSE_LINKS
+    for scope in DOSE_SCOPES
+    for key in CONTINUOUS_TERMS.values()
+)
+#: ``dose_<link>_<scope>_<term>``: each coefficient of the wrong-outcome robustness fits, whose
+#: outcome regression omits ``V`` and ``A V`` and whose hazard is correct.
+DOSE_WRONG_LABELS: tuple[str, ...] = tuple(
+    f"dose_{link}_{scope}_{key}"
+    for link in DOSE_LINKS
+    for scope in DOSE_SCOPES
+    for key in CONTINUOUS_TERMS.values()
+)
+DOSE_WRONG_ARMS = ("treatment_correct", "untargeted")
 #: The necessity families read the two outer strata, as the strata study does.
 NECESSITY_STRATA = (0, 2)
 NECESSITY_LABELS: tuple[str, ...] = tuple(f"v{stratum}_ey_x2" for stratum in NECESSITY_STRATA)
@@ -161,7 +185,7 @@ def msm_label_name(label: str) -> str:
     """The package's name of the coefficient an MSM or continuous label reads."""
     parts = label.split("_")
     scope, key = parts[-2], parts[-1]
-    keys = CONTINUOUS_TERMS if label.startswith("continuous") else TERM_KEYS
+    keys = CONTINUOUS_TERMS if label.startswith(("continuous", "dose")) else TERM_KEYS
     term = next(name for name, short in keys.items() if short == key)
     suffix = "" if scope == "marginal" else f"[V={int(scope[1:])}]"
     return f"msm[{term}]{suffix}"
@@ -170,7 +194,12 @@ def msm_label_name(label: str) -> str:
 PROPERTY_CELLS: dict[str, tuple[str, ...]] = {
     "interval_calibration": tuple(
         f"{label}__{kind}"
-        for label in (*IPSI_LABELS, *MSM_LABELS, *NATURAL_COURSE_LABELS)
+        for label in (
+            *IPSI_LABELS,
+            *MSM_LABELS,
+            *NATURAL_COURSE_LABELS,
+            *DOSE_CALIBRATION_LABELS,
+        )
         for kind in CALIBRATION_KINDS
     ),
     "simultaneous_coverage": tuple(
@@ -189,6 +218,7 @@ PROPERTY_CELLS: dict[str, tuple[str, ...]] = {
         ),
         *(f"{label}__both_wrong" for label in BOTH_WRONG_LABELS),
         *(f"{label}__outcome_correct" for label in CONTINUOUS_LABELS),
+        *(f"{label}__{arm}" for label in DOSE_WRONG_LABELS for arm in DOSE_WRONG_ARMS),
     ),
     "targeting_necessity": tuple(
         f"{label}__{arm}" for label in TARGETING_LABELS for arm in TARGETING_ARMS
