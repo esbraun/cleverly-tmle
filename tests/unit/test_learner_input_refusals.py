@@ -130,3 +130,26 @@ def test_screen_by_outcome_refuses_a_non_finite_treatment_or_outcome(target: str
     (a if target == "treatment" else y)[0] = np.inf
     with pytest.raises(DataError, match=target):
         screen_by_outcome(x, a, y)
+
+
+@pytest.mark.parametrize("categorical", [["region"], [3]], ids=["by-name", "by-index"])
+def test_catboost_categorical_features_are_refused(categorical: list[object]) -> None:
+    catboost = pytest.importorskip("catboost")
+    learner = catboost.CatBoostClassifier(iterations=5, verbose=0, cat_features=categorical)
+    with pytest.raises(MethodConfigurationError, match="cat_features"):
+        ModelSpec(treatment_learner=learner)
+
+
+def test_catboost_without_categorical_features_is_accepted() -> None:
+    catboost = pytest.importorskip("catboost")
+    ModelSpec(treatment_learner=catboost.CatBoostClassifier(iterations=5, verbose=0))
+    ModelSpec(treatment_learner=catboost.CatBoostClassifier(iterations=5, cat_features=[]))
+
+
+def test_a_cat_features_toggle_outside_catboost_is_accepted() -> None:
+    class Toggle(LogisticRegression):
+        def __init__(self, cat_features: bool = False) -> None:
+            super().__init__()
+            self.cat_features = cat_features
+
+    ModelSpec(treatment_learner=Toggle())

@@ -380,7 +380,8 @@ Your model receives a plain numeric array, not your data frame. Numeric covariat
 then each text or category column as 0/1 indicator columns, one per level except the first in
 sorted order, and `study.data.covariate_names` lists the columns in that order. So a pipeline
 step that picks columns, such as `ColumnTransformer`, picks them by position; one that picks them
-by name is refused when you build the configuration
+by name is refused when you build the configuration. For the same reason, leave CatBoost's
+`cat_features` unset: your categories arrive already as 0/1 columns
 ([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
@@ -998,8 +999,10 @@ lists every key and fold label, and the fits that refuse the option.
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance
   fit that predicts it. Default 10.
-- `learner_folds` defines internal model-selection folds for learners such as a Super Learner.
-  Default 5.
+- `learner_folds` sets the folds of the model selection inside each training set: the default
+  Super Learner's scoring of its candidates, and the penalty or model choice of the adaptive,
+  collaborative and survival fits. Default 5, and at least 2. A `SuperLearner` you pass yourself
+  keeps its own `n_folds` (default 10).
 - `repeats` repeats the outer split and reports the median of the draws; a learned-rule value
   reports their mean ([variations](../technical-reference/cv-tmle.md)). Default 1. The value must
   be at least 1, and a value above 1 requires `enabled=True`. A repeated point-treatment fit
