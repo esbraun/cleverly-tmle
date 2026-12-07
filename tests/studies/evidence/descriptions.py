@@ -1476,6 +1476,66 @@ ARMS.update(
     }
 )
 
+#: ``ep-outcome-types`` (X159): the EP curve of the CATE on a binary outcome (group (A)) and the
+#: EP coefficients of a declared model on a continuous outcome (group (B)).  Mirrored from
+#: ``tests.studies.ep_outcome_types``, which this module cannot import.  Its law labels carry
+#: the outcome type, so they do not collide with ``ep-cate``'s or ``ep-crr``'s.
+_EP_OT_D3 = "W ~ U(-1, 1)^3, a binary outcome with logit mu(a, w) = -0.3 + 0.3 (sum w + sum sin 4w)"
+_EP_OT_LAWS = {
+    "binary_d3_simple_moderate": (
+        f"{_EP_OT_D3} + a tau(w), tau = 1.2 (0.5 + 0.8 sum w), moderate overlap, "
+        "logit pi = sum W / 3"
+    ),
+    "binary_d3_simple_limited": (
+        f"{_EP_OT_D3} + a tau(w), tau = 1.2 (0.5 + 0.8 sum w), limited overlap, logit pi = sum W"
+    ),
+    "binary_d3_complex_moderate": (
+        f"{_EP_OT_D3} + a tau(w), tau = 1.2 (0.5 + 0.8 (sum w + sum sin 4w)), moderate overlap"
+    ),
+    "binary_d3_complex_limited": (
+        f"{_EP_OT_D3} + a tau(w), tau = 1.2 (0.5 + 0.8 (sum w + sum sin 4w)), limited overlap"
+    ),
+    "binary_d20_simple": (
+        "ep-cate's d20_simple covariates and propensity with a binary outcome, "
+        "logit mu(a, w) = -0.3 + 0.3 sum w / sqrt(20) + 4 a (tau(w) - 1), tau that law's CATE"
+    ),
+    "binary_d20_complex": (
+        "ep-cate's d20_complex covariates and propensity with a binary outcome, "
+        "logit mu(a, w) = -0.3 + 0.3 sum w / sqrt(20) + 4 a (tau(w) - 1), tau that law's CATE"
+    ),
+}
+_EP_OT_SIZES = {law: (1, 2, 4) if "_d3_" in law else (1, 4) for law in _EP_OT_LAWS}
+_EP_OT_TERMS = {
+    "ep": "EP at the declared schedule k(n) = 3, 4, 5 at n = 1,000, 2,000, 4,000, ensemble learners",
+    "t_learner": "the T-learner (no debiasing) on the same sieve and ensemble learners",
+    "dr_learner": "the DR-learner on the same sieve and ensemble learners",
+    "ep_offset": (
+        "EP with the true outcome regression whose treated-arm logit is off by "
+        "2 {(sum W)^2 - 1}, outside the additive sieve"
+    ),
+    "t_offset": "the T-learner on that offset outcome learner",
+}
+_EP_OT_FIXED = (
+    "conditional-projection's observational law with a continuous outcome (its conditional means "
+    "plus standard normal noise truncated at +-4) at n = 4,000, identity-link spline learners"
+)
+_EP_OT_FIXED_ARMS = {
+    f"continuous_fixed_4k_{term}": f"{_EP_OT_FIXED}: the {words} of the EP fit with "
+    "model=Linear(['W1', 'W3'])"
+    for term, words in _EP_FIXED_TERMS.items()
+}
+ARMS.update(
+    {
+        **_EP_OT_LAWS,
+        **{
+            f"{law}_{size}k": f"{words}, n = {size},000"
+            for law, words in _EP_OT_LAWS.items()
+            for size in _EP_OT_SIZES[law]
+        },
+        **_EP_OT_FIXED_ARMS,
+    }
+)
+
 #: The labels of ``eliminated-competing-events`` (X91 part A).  Mirrored from
 #: ``tests.studies.eliminated_competing_events_properties``, which this module cannot import.
 ARMS.update(
@@ -9635,6 +9695,115 @@ CELLS.update(
     }
 )
 
+
+#: ``ep-outcome-types`` (X159): its primary rows and property cells; its laws are in ARMS above.
+_EP_OT_SLUG = "ep-outcome-types"
+IMPLEMENTATIONS["cleverly-ep-outcome-types"] = (
+    "`cleverly` projection TMLE of the CATE on (1, W1, W3) on a continuous outcome, the primary "
+    "phase of the ep-outcome-types study: the EP curve has no interval for the primary rows to "
+    "read"
+)
+STUDY_SCENARIOS[(_EP_OT_SLUG, "continuous_obs_4k")] = (
+    "conditional-projection's observational law with a continuous outcome (its conditional means "
+    "plus standard normal noise truncated at +-4), identity-link spline learners, n = 4,000, on "
+    "this study's own seed"
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_EP_OT_SLUG, f"cate_projection[{term}]"): (
+            f"the {words} of the least-squares projection of the CATE on (1, W1, W3)"
+        )
+        for term, words in (("(intercept)", "intercept"), ("W1", "W1 slope"), ("W3", "W3 slope"))
+    }
+)
+for _law, _words in _EP_OT_LAWS.items():
+    STUDY_ARMS[(_EP_OT_SLUG, _law)] = _words
+
+
+def _ep_outcome_types_cells() -> dict[tuple[str, str, str, str], tuple[str, str]]:
+    cells: dict[tuple[str, str, str, str], tuple[str, str]] = {}
+    family = "oracle_comparison"
+    for law, sizes in _EP_OT_SIZES.items():
+        rescue = law == "binary_d3_complex_limited"
+        for size in sizes:
+            arm = f"{law}_{size}k"
+            gated = size == 4
+            for base, words in _EP_OT_TERMS.items():
+                if base.endswith("offset") and not (rescue and size in (1, 4)):
+                    continue
+                if not gated or base in ("t_learner", "dr_learner"):
+                    required = _EP_REPORTED
+                elif base == "t_offset":
+                    required = f"{_ep_bound('lower', 'log 1.5')}: the control must fail"
+                else:
+                    required = _ep_bound("upper", "log 1.5")
+                cells[(_EP_OT_SLUG, family, arm, base)] = (_ep_ratio(words), required)
+        for estimator in ("ep", "ep_offset") if rescue else ("ep",):
+            cells[(_EP_OT_SLUG, family, law, f"{estimator}_growth")] = (
+                f"the change in the mean log ISE ratio of {_EP_OT_TERMS[estimator]} from "
+                "n = 1,000 to n = 4,000, from an independent-samples interval",
+                _EP_REPORTED if estimator == "ep_offset" else _ep_bound("upper", "log 1.25"),
+            )
+    nuisance = {
+        "mu_l2": "the L2 error of the outcome regression",
+        "pi_l2": "the L2 error of the propensity",
+        "product": "the product of the two L2 errors",
+    }
+    for law, sizes in _EP_OT_SIZES.items():
+        for size in sizes:
+            learners = {"ensemble": "the ensemble"}
+            if law == "binary_d3_complex_limited" and size in (1, 4):
+                learners["offset"] = "the offset outcome learner"
+            for learner, learner_words in learners.items():
+                for name, words in nuisance.items():
+                    cells[
+                        (_EP_OT_SLUG, "nuisance_error", f"{law}_{size}k", f"{learner}_{name}")
+                    ] = (
+                        f"{words}, {learner_words}",
+                        _EP_REPORTED,
+                    )
+    for term, words in _EP_FIXED_TERMS.items():
+        cells[(_EP_OT_SLUG, "diagnostic", f"continuous_fixed_4k_{term}", "ep_minus_tmle")] = (
+            f"the paired difference of the EP and projection-TMLE {words}s on the same draw",
+            _EP_REPORTED,
+        )
+    return cells
+
+
+STUDY_ARM_CELLS.update(_ep_outcome_types_cells())
+CELLS.update(
+    {
+        **{
+            ("bias", f"continuous_fixed_4k_{term}"): (
+                _EP_OT_FIXED_ARMS[f"continuous_fixed_4k_{term}"],
+                "standardized-bias interval inside +-0.25",
+            )
+            for term in _EP_FIXED_TERMS
+        },
+        **{
+            ("bias", f"continuous_fixed_4k_rescue_{term}"): (
+                f"{_EP_OT_FIXED}: the {words} of the EP fit with model=Linear(['W1', 'W3']) "
+                "on a wrong outcome learner, the truth plus an error that moves only the "
+                "plug-in projection's W3 slope",
+                "standardized-bias interval inside +-0.25",
+            )
+            for term, words in _EP_FIXED_TERMS.items()
+        },
+        ("bias", "continuous_fixed_4k_plug_in_W3"): (
+            f"{_EP_OT_FIXED}: the W3 slope of the plug-in projection of that wrong outcome "
+            "learner's CATE on (1, W1, W3), with no debiasing",
+            "standardized-bias interval outside +-0.25: the control must fail",
+        ),
+        **{
+            ("diagnostic", f"continuous_fixed_4k_plug_in_{term}"): (
+                f"{_EP_OT_FIXED}: the {words} of the plug-in projection of that wrong outcome "
+                "learner's CATE, which its error does not move",
+                _EP_REPORTED,
+            )
+            for term, words in (("intercept", "intercept"), ("W1", "W1 slope"))
+        },
+    }
+)
 
 #: ``eliminated-competing-events`` (X91 part A): the risk of relapse had death been prevented,
 #: Young et al. (2020) g-formula (23).  The scenario, estimand and cell names are those of

@@ -8543,6 +8543,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "row. cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
         "licenses."
     ),
+    "ep-outcome-types": (
+        "It measures the EP curve on a binary outcome and the EP coefficients of a declared "
+        "model on a continuous outcome, which carry no interval and are no fit of a point row. "
+        "cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
+        "licenses."
+    ),
     "ep-assessment": (
         "It measures the held-out readings of an EP curve. A reading is no estimate and carries "
         "no status."

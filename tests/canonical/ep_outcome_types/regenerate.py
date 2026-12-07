@@ -12,7 +12,7 @@ Red-cell reading (declared before any run; X159 plan rev 4, section 5).  The stu
 per group: (A) binary outcome on the difference scale, (B) continuous outcome at a fixed size
 with ``model=``.  (C), the nonnegative continuous outcome on the log ratio, is declared and not
 run: its pilot predicts it red (``tests.studies.ep_outcome_types.NOT_RUN_READING``).  A group adds its outcome
-type to the key's set in ``EP_MEASURED_OUTCOME`` only if every gated row of the group, its
+type to the key's outcome types in ``cleverly.estimators.ep.EP_MEASURED`` only if every gated row of the group, its
 controls included, is green.
 
 * Reading (a). A growth row red while its 1k mean log ratio is below 0 and the 4k row of the

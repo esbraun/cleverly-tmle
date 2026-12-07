@@ -825,6 +825,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.ep_assessment import STUDY as EP_ASSESSMENT
     from tests.studies.ep_cate import STUDY as EP_CATE
     from tests.studies.ep_crr import STUDY as EP_CRR
+    from tests.studies.ep_outcome_types import STUDY as EP_OUTCOME_TYPES
     from tests.studies.evalue_limit_coverage import STUDY as EVALUE_LIMIT_COVERAGE
     from tests.studies.few_cluster_adaptive_learners import STUDY as FEW_CLUSTER_ADAPTIVE_LEARNERS
     from tests.studies.few_cluster_arm_means import STUDY as FEW_CLUSTER_ARM_MEANS
@@ -994,6 +995,7 @@ def registered() -> tuple[StudyRecord, ...]:
         PROJECTION_METHODS,
         EP_CATE,
         EP_CRR,
+        EP_OUTCOME_TYPES,
         EP_ASSESSMENT,
         LEARNER_ASSESSMENT_POINT,
         LEARNER_ASSESSMENT_DOSE,
