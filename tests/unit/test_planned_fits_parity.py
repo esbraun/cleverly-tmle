@@ -402,7 +402,9 @@ _REFUSING = frozenset(
 #: Functions that build a ``Refusal`` only as a group-A condition of the support label, which
 #: never stops a fit, so a preview has nothing of theirs to run (X182-F5).
 #: :func:`test_the_condition_builders_never_refuse` pins each one.
-_CONDITION_BUILDERS = frozenset({"_with_truncation"})
+_CONDITION_BUILDERS = frozenset(
+    {"_with_truncation", "_with_nuisance_floor", "with_score_condition"}
+)
 
 
 def _refuses(code: types.CodeType) -> bool:
