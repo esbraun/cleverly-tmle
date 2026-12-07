@@ -834,6 +834,7 @@ $-0.0123$ and $-0.0108$, and row `T49.ctmle_oat` labels them `supported`.
 | `Sieve(basis)` with its size chosen by cross-validation | no reviewed result covers inference after the selection | `invalid_declaration` |
 | `scale="log_ratio"` with `q_bounds` not starting at 0 | a ratio of means is not invariant to a shift | `invalid_declaration` |
 | a modifier outside the adjustment set | the contrast given $V$ is identified only when $V \subseteq W$ | `invalid_declaration` |
+| a modifier the fit dropped from the adjustment set as constant, or as an exact duplicate | a constant modifier carries no variation; a duplicate's twin is the column to declare, and the refusal names it | `invalid_declaration` |
 | a continuous or vector treatment | a conditional contrast compares two arms, and a dose has none; the effect of two fixed doses is not pathwise differentiable in a nonparametric model | `invalid_declaration` |
 | a bare `ConditionalContrast` on a design with an intermediate | the projection of the total effect would ignore the intermediate the design declares; wrap the contrast in `ControlledDirectEffect(intermediate=z, contrast=...)` | `invalid_declaration` |
 | `strata=` with an intermediate | the stratified projection's clever covariate with the intermediate mechanism has no exact-law test and no study cell | `implementation_gap`, roadmap X63 |
