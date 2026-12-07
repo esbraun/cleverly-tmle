@@ -361,7 +361,7 @@ def ratio_library(
     return out
 
 
-class DefaultLibrary(list):  # type: ignore[type-arg]
+class DefaultLibrary(list[Any]):
     """A library built from the default one, which fits like the default library.
 
     A :class:`~cleverly.learners.SuperLearner` whose library is ``None`` or one of these fits
