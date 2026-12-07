@@ -1,0 +1,9 @@
+warning: the shards ran on different machines: 1/3: {'blas': ['openblas 0.3.31.dev SkylakeX', 'openblas 0.3.34.106.0 SkylakeX'], 'cpu': 'Intel(R) Xeon(R) Processor @ 2.30GHz'}; 2/3: {'blas': ['openblas 0.3.31.dev SkylakeX', 'openblas 0.3.34.106.0 SkylakeX'], 'cpu': 'Intel(R) Xeon(R) Processor @ 2.10GHz'}; 3/3: {'blas': ['openblas 0.3.31.dev SkylakeX', 'openblas 0.3.34.106.0 SkylakeX'], 'cpu': 'Intel(R) Xeon(R) Processor @ 2.30GHz'}
+merging 3 shards through /root/.cache/cleverly/runs/longitudinal-calibration/a5fbf02fffca
+run scratch: /root/.cache/cleverly/runs/longitudinal-calibration/a5fbf02fffca
+regenerating path calibration of longitudinal hazards: 1000 x n=2000
+cleverly-path-calibration/primary: reusing 1000 checkpointed replicates
+cleverly-path-calibration/properties: reusing 49000 checkpointed replicates
+wrote 7 artefacts and a manifest to /tmp/x131c-declared/merged
+kept the host scratch /root/.cache/cleverly/runs/longitudinal-calibration/a5fbf02fffca for audit
+copied 9 files from /tmp/x131c-declared/merged to /home/user/cleverly-tmle/tests/canonical/longitudinal_calibration
