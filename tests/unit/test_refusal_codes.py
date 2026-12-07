@@ -489,6 +489,11 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     "names report.passed as the reading to use",
     ("src/cleverly/validation/simulation.py", "so the fit has no level to select"): (_MALFORMED),
     (
+        "src/cleverly/sensitivity/missingness.py",
+        "the point-only tilt reads a fit of one draw",
+    ): "point-only tilt internal invariant (X176-F4): tipping_gamma calls the point-only path "
+    "only after checking the fit has one draw, so another count is a private-caller error",
+    (
         "src/cleverly/sensitivity/_balance_bands.py",
         "the bounded treatment probabilities the balance weights divide by must be finite",
     ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
