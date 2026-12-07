@@ -836,6 +836,7 @@ def key_record(
     *,
     group: str | None = None,
     effects: Mapping[str, float] | None = None,
+    drawn: Any = None,
 ) -> dict[str, Any]:
     """The record of one key of a drawing cell: draw, fit or read the truth, read every clock.
 
@@ -858,10 +859,44 @@ def key_record(
         "fit_seed": fit_seed(stream, group, index),
     }
     start = time.perf_counter()
-    drawn = draw(cell.law, cell.n, int(row["sample_seed"]), effects)
+    if drawn is None:
+        drawn = draw(cell.law, cell.n, int(row["sample_seed"]), effects)
     row.update(read_key(cell, drawn, int(row["fit_seed"])))
     row["seconds"] = time.perf_counter() - start
-    return row
+    return {name: row.get(name, math.nan) for name in RECORD_COLUMNS}
+
+
+def key_draw(cell_name: str, index: int, stream: str) -> Any:
+    """The sample of one declared key, drawn outside the fit (the property runner's draw)."""
+    cell = CELLS[cell_name]
+    return draw(cell.law, cell.n, sample_seed(stream, cell_name, index))
+
+
+#: The per-key record: the key, each clock's two p-values, its paths and the share fired, LC's
+#: unit-sum contrast, the derived cells' p-values, CT's visit cap and the key's seconds.
+RECORD_COLUMNS: Final[tuple[str, ...]] = (
+    "group",
+    "cell",
+    "law",
+    "replicate",
+    "stream",
+    "n",
+    "sample_seed",
+    "fit_seed",
+    "seconds",
+    "cap",
+    *(
+        f"{clock}_{field}{suffix}"
+        for suffix in ("", "_unit")
+        for clock in CLOCKS
+        for field in ("global", "step", "paths", "fired")
+    ),
+    "m1_p",
+    "m2_p",
+    *(f"m3_{clock}_p" for clock in CLOCKS),
+    "m4_baseline_p",
+    "m4_permuted_p",
+)
 
 
 # ---- the primary phase --------------------------------------------------------------------------
@@ -1086,6 +1121,7 @@ __all__ = [
     "EFFECTS",
     "FAMILY",
     "PROPERTY_CELLS",
+    "RECORD_COLUMNS",
     "STREAMS",
     "STUDY",
     "Cell",
@@ -1099,6 +1135,7 @@ __all__ = [
     "family_pass_probability",
     "fit_ltmle",
     "gate_verdicts",
+    "key_draw",
     "key_record",
     "law_of",
     "ld_oracle_clocks",
