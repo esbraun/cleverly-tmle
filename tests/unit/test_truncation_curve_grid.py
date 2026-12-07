@@ -63,7 +63,7 @@ def test_an_asymmetric_pair_is_one_row_equal_to_a_fit_at_that_pair(fitted) -> No
 def test_a_repeated_entry_is_evaluated_once(fitted) -> None:
     _, result = fitted
     curve = truncation_curve(result, bounds=[0.05, 0.02, 0.05, (0.05, 0.95), (0.02, 0.98)])
-    pairs = list(zip(curve["bound"].astype(float), curve["upper_bound"].astype(float)))
+    pairs = list(zip(curve["bound"].astype(float), curve["upper_bound"].astype(float), strict=True))
     assert pairs == sorted(set(pairs))
     assert len(pairs) == 2
 
