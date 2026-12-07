@@ -711,8 +711,13 @@ def exposure_matrix(exposure: _Exposure) -> FloatArray:
         stop = position + 1
         if owner is not None:
             while stop < len(columns):
-                next_owner, _, index = _column_of(columns[stop])
-                if next_owner is not owner or index != first + stop - position:
+                next_owner, next_view, index = _column_of(columns[stop])
+                # The same owner, read the same way round: a square owner matches both ways.
+                if (
+                    next_owner is not owner
+                    or next_view.strides != view.strides
+                    or index != first + stop - position
+                ):
                     break
                 stop += 1
             runs.append((position, stop, view[:, first : first + stop - position]))
@@ -753,8 +758,13 @@ class ExposureColumns:
             stop = position + 1
             if owner is not None:
                 while stop < len(columns):
-                    next_owner, _, index = _column_of(columns[stop])
-                    if next_owner is not owner or index != first + stop - position:
+                    next_owner, next_view, index = _column_of(columns[stop])
+                    # The same owner, read the same way round: a square owner matches both ways.
+                    if (
+                        next_owner is not owner
+                        or next_view.strides != view.strides
+                        or index != first + stop - position
+                    ):
                         break
                     stop += 1
                 run = view[:, first : first + stop - position].T
@@ -855,22 +865,46 @@ def _block_moments(values: FloatArray, weights: FloatArray) -> tuple[FloatArray,
 _Moments2 = tuple[tuple[float, float], tuple[float, float]]
 
 
+@dataclass(frozen=True)
+class _Pending:
+    """A column's finite values and weights on a group, reduced only once its pair is read.
+
+    Today's per-column pass computes a column's moments only when both groups have a finite
+    row, so a column that would divide by a zero weight total on one side never gets there.
+    """
+
+    values: FloatArray
+    plain: FloatArray
+    weighted: FloatArray
+
+    def moments(self) -> _Moments2:
+        return _moments(self.values, self.plain), _moments(self.values, self.weighted)
+
+
+def _resolved(entry: _Moments2 | _Pending) -> _Moments2:
+    return entry.moments() if isinstance(entry, _Pending) else entry
+
+
 def _group_moments(
     columns: ExposureColumns,
     complete: BoolArray,
     index: IntArray,
     base: FloatArray,
     weighted: FloatArray,
-) -> list[_Moments2 | None]:
+) -> list[_Moments2 | _Pending | None]:
     """Per covariate, the plain and weighted moments over its finite rows among ``index``.
 
     ``None`` where the covariate has no finite row there. The values are those of
-    :func:`_moments` on the covariate's finite rows, in row order.
+    :func:`_moments` on the covariate's finite rows, in row order. A column with a missing
+    value, and every column when a weight total is zero, is left :class:`_Pending`.
     """
     count = columns.count
-    out: list[_Moments2 | None] = [None] * count
+    out: list[_Moments2 | _Pending | None] = [None] * count
     plain_weights = base[index]
     weights = weighted[index]
+    # A zero weight total would divide by zero in the block reduction; today's pass meets
+    # that division only on a column whose pair it reads, so those columns wait.
+    blockwise = float(plain_weights.sum()) != 0.0 and float(weights.sum()) != 0.0
     step = max(1, _GATHER_ELEMENTS // max(index.size, 1))
     for start in range(0, count, step):
         stop = min(count, start + step)
@@ -878,11 +912,14 @@ def _group_moments(
         finite = complete[start:stop].copy()
         if not finite.all():
             finite |= np.isfinite(block).all(axis=0)
-        # A column with an infinity is reduced here too and its result discarded below, so
-        # the invalid operations it meets (inf - inf) are not the caller's to hear about.
-        with np.errstate(invalid="ignore", over="ignore"):
-            raw_mean, raw_variance = _block_moments(block, plain_weights)
-            weighted_mean, weighted_variance = _block_moments(block, weights)
+        if not blockwise:
+            finite[:] = False
+        elif finite.any():
+            # A column with an infinity is reduced here too and its result discarded below,
+            # so the invalid operations it meets (inf - inf) are not the caller's to hear of.
+            with np.errstate(invalid="ignore"):
+                raw_mean, raw_variance = _block_moments(block, plain_weights)
+                weighted_mean, weighted_variance = _block_moments(block, weights)
         for offset in range(stop - start):
             if finite[offset]:
                 out[start + offset] = (
@@ -893,9 +930,8 @@ def _group_moments(
             column = block[:, offset]
             kept = np.isfinite(column)
             if kept.any():
-                out[start + offset] = (
-                    _moments(column[kept], plain_weights[kept]),
-                    _moments(column[kept], weights[kept]),
+                out[start + offset] = _Pending(
+                    column[kept].copy(), plain_weights[kept], weights[kept]
                 )
         del block
     return out
@@ -948,9 +984,10 @@ def _cells(exposure: _Exposure, base: FloatArray) -> tuple[list[TimeBalanceRow],
             both = run[(codes == code) | (codes == exposure.reference)]
             totals: dict[bytes, tuple[int, float, float]] = {}
             for position, (name, node, _) in enumerate(exposure.covariates):
-                one, other = first[position], rest[position]
-                if one is None or other is None:
+                pending_one, pending_other = first[position], rest[position]
+                if pending_one is None or pending_other is None:
                     continue
+                one, other = _resolved(pending_one), _resolved(pending_other)
                 if complete[position]:
                     kept = both
                     key = b""

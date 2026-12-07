@@ -191,11 +191,18 @@ def _witnessed(
         columns = [rows_owner[j] for j in range(count)]
     else:
         columns = [owner[:, j] if order != "own" else owner[:, j].copy() for j in range(count)]
+    law = exposure.law
+    if law is not None:  # a zero score on some reference rows: the null form's guarded branch
+        law = law.copy()
+        zero = np.flatnonzero(group == exposure.reference)[:25]
+        law[zero] = 0.0
+        law[zero, exposure.reference] = 1.0
     return replace(
         exposure,
         covariates=[
             (name, node, column) for (name, node), column in zip(names, columns, strict=True)
         ],
+        law=law,
     )
 
 
@@ -341,8 +348,9 @@ def test_the_layers_are_the_frozen_layers(witness: dict[str, Any], small_chunks:
                     for name in ("local", "treatment", "cluster", "keys", "eligible"):
                         assert _same(getattr(l_new, name), getattr(l_old, name)), name
                     expected = _layouts_bits(l_old.lay)
-                    assert _layouts_bits(l_new.layout()) == expected
-                    assert _layouts_bits(l_new.layout(matrix)) == expected
+                    for lay in (l_new.layout(), l_new.layout(matrix)):
+                        assert lay.matrix.flags.c_contiguous
+                        assert _layouts_bits(lay) == expected
 
 
 @pytest.mark.parametrize("clustered", [False, True])
@@ -705,6 +713,18 @@ def test_runs_of_a_matrix_are_copied_as_one_view(
     assert bt._column_of(matrix[1:, 0])[0] is None
     owner, view, index = bt._column_of(matrix[:, ::2][:, 1])
     assert owner is matrix and index == 2 and np.shares_memory(view, matrix)
+    # A square owner read one column down and the next row across is two runs, not one.
+    square = np.arange(36.0).reshape(6, 6).copy()
+    mixed = replace(
+        panel["exposures"][0],
+        rows=np.ones(6, dtype=bool),
+        covariates=[("a", 0, square[:, 0]), ("b", 0, square[1, :])],
+    )
+    expected = np.column_stack([square[:, 0], square[1, :]])
+    assert _same(bt.exposure_matrix(mixed), expected)
+    assert _same(
+        np.ascontiguousarray(bt.ExposureColumns(mixed).fortran(np.arange(6), [0, 1])), expected
+    )
     owner, view, index = bt._column_of(matrix.T.copy()[4])
     assert owner is not None and index == 4 and _same(view[:, index], matrix[:, 4])
 
@@ -728,27 +748,102 @@ def test_a_gather_holds_the_columns(panel: dict[str, Any], order: str) -> None:
             assert _same(np.ascontiguousarray(gathered), stacked[rows][:, positions])
 
 
-def test_an_f_ordered_partial_layout_is_seen(panel: dict[str, Any]) -> None:
-    """A partial-pattern layout left F-ordered moves the centring's last bits, and is caught."""
+def test_an_f_ordered_partial_layout_is_seen(
+    panel: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partial-pattern layout gathered without the C copy fails the layers' order guard.
+
+    The centring and every GEMV read the layout's memory order, so the oracle asserts that
+    every layout is C-ordered; this control is the production gather without the copy.
+    """
     exposures = _witness_exposures(panel, "T")
     base = panel["base"]
     rows = _rows(frozen_bt, exposures, base)
-    new, _, _ = tb._sources(exposures, rows, base, None, {})
-    old, _, _ = frozen_tb._sources(exposures, rows, base, None, {})
-    pairs = []
-    for source, source_old in zip(new, old, strict=True):
+
+    def without_the_copy(self: Any, matrix: np.ndarray) -> Any:
+        gathered = np.take(matrix, self.chosen, axis=0)
+        if len(self.positions) != matrix.shape[1]:
+            gathered = gathered[:, self.positions]  # the C copy left out
+        return bb.layout(self.score, self.clipped, self.base, gathered, self.contrasts, owned=True)
+
+    monkeypatch.setattr(tb._Layer, "layout", without_the_copy)
+    sources, _, _ = tb._sources(exposures, rows, base, None, {})
+    orders = []
+    for source in sources:
         assert source.origin is not None
         matrix = bt.exposure_matrix(source.origin)
-        for s_new, s_old in zip(source.strata, source_old.strata, strict=True):
-            for l_new, l_old in zip(s_new.layers, s_old.layers, strict=True):
-                if 2 <= l_new.columns < len(l_new.covariates):
-                    pairs.append((l_new, l_old, matrix))
-    assert pairs
-    moved = 0
-    for l_new, l_old, matrix in pairs:
-        assert _layouts_bits(l_new.layout(matrix)) == _layouts_bits(l_old.lay)
-        f_ordered = np.take(matrix, l_new.chosen, axis=0)[:, l_new.positions]
-        assert f_ordered.flags.f_contiguous
-        lay = bb.layout(l_new.score, l_new.clipped, l_new.base, f_ordered, l_new.contrasts)
-        moved += _layouts_bits(lay) != _layouts_bits(l_old.lay)
-    assert moved > 0
+        for layer in _layers([source]):
+            if 2 <= layer.columns < len(layer.covariates):
+                orders.append(layer.layout(matrix).matrix.flags.c_contiguous)
+    assert orders and not all(orders)
+
+
+def test_zero_data_weights_read_as_before(panel: dict[str, Any]) -> None:
+    """A column finite only on zero-weight rows of one group and on no reference row.
+
+    The pair has no finite reference row, so the column's moments are never needed; the
+    per-column pass never divided by the zero weight total, and the blocks must not either.
+    """
+    base = panel["base"].copy()
+    exposure = max(panel["exposures"], key=lambda e: len(e.covariates))
+    read = np.flatnonzero(exposure.rows & (exposure.group >= 0))
+    stratum = np.unique(exposure.strata[read])[0]
+    inside = read[exposure.strata[read] == stratum]
+    group = inside[exposure.group[inside] != exposure.reference]
+    column = np.full(base.size, np.nan)
+    column[group[:3]] = 1.0 + np.arange(3)
+    base[group[:3]] = 0.0
+    changed = replace(
+        exposure, covariates=[*exposure.covariates, ("Z", exposure.covariates[0][1], column)]
+    )
+    new_rows, _ = bt._cells(changed, base)
+    assert new_rows and _rows_bits(new_rows) == _rows_bits(frozen_bt._cells(changed, base)[0])
+    # A group whose data weights are all zero: both copies raise on the first pair they read.
+    zero = base.copy()
+    zero[group] = 0.0
+    for module in (frozen_bt, bt):
+        with warnings.catch_warnings(), pytest.raises(ZeroDivisionError):
+            warnings.simplefilter("ignore", RuntimeWarning)
+            module._cells(exposure, zero)
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+@pytest.mark.parametrize("width", [1, 3, 40])
+def test_point_style_null_forms_are_the_frozen_ones(
+    monkeypatch: pytest.MonkeyPatch, clustered: bool, width: int
+) -> None:
+    """The point report's contrasts through the shared null form: a multi-arm rest, a spread of
+    three arms, a treated and a control focal arm, zero scores, and either memory order."""
+    monkeypatch.setattr(bb, "_NULL_CHUNK", 200)
+    rng = np.random.default_rng(3)
+    for n, k, zero_score, order in [(257, 3, False, "C"), (700, 3, True, "F"), (700, 2, True, "C")]:
+        for module in (bb, frozen_bb):
+            monkeypatch.setattr(module, "_BLOCK", width * n)
+        raw = rng.dirichlet(np.ones(k), size=n)
+        if zero_score:
+            raw[: n // 5, k - 1] = 0.0
+            raw[: n // 5] /= raw[: n // 5].sum(axis=1, keepdims=True)
+        clipped = np.clip(raw, 0.02, 1.0)
+        base = rng.uniform(0.3, 2.0, n)
+        x = rng.lognormal(sigma=1.5, size=(n, 40))
+        if order == "F":
+            x = np.asfortranarray(x)
+        treatment = (rng.random(n)[:, None] > np.cumsum(raw, axis=1)).sum(axis=1)
+        every = tuple(range(k))
+        contrasts = (
+            bb.Contrast(1, (0,), None, (1, 0)),
+            bb.Contrast(0, every[1:], None, every),
+            bb.Contrast(1, (0,), 1, (1,)),
+            bb.Contrast(1, (0,), 0, (0,)),
+        )
+        cluster = (np.arange(n) // 4).astype(float) if clustered else None
+        new = bb.null_form(
+            bb.layout(raw, clipped, base, x, contrasts), treatment.astype(np.int64), cluster
+        )
+        frozen_contrasts = tuple(frozen_bb.Contrast(*astuple(c)) for c in contrasts)
+        old = frozen_bb.null_form(
+            frozen_bb.layout(raw, clipped, base, x, frozen_contrasts),
+            treatment.astype(np.int64),
+            cluster,
+        )
+        assert _same(astuple(new), astuple(old))
