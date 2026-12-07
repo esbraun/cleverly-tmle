@@ -70,6 +70,69 @@ class TestKinds:
         row = positive("few-cluster-cross-fitted-ltmle", "property", "interval_calibration/j20")
         assert sd.kinds_of(row) == ("wald_t",)
 
+    @pytest.mark.parametrize(
+        ("slug", "key", "expected"),
+        [
+            ("replicate-weight-tmle", "replicate_variance/A31__refit_brr", ("wald_t",)),
+            ("replicate-weight-ltmle", "replicate_variance/L31__linearized_jkn", ("wald_t",)),
+            ("learned-rule-compositions", "interval_calibration/clustered__declared", ("wald_t",)),
+            (
+                "learned-rule-compositions",
+                "interval_calibration/clustered_few__declared",
+                ("wald_t",),
+            ),
+            ("learned-rule-compositions", "interval_calibration/weighted__declared", ("wald",)),
+            ("longitudinal-sdr", "clustered_calibration/clusters_20__known_ratio", ("wald_t",)),
+            ("longitudinal-sdr", "clustered_calibration/clusters_200__known_ratio", ("wald",)),
+        ],
+    )
+    def test_a_t_reference_cell_reads_as_wald_t(
+        self, slug: str, key: str, expected: tuple[str, ...]
+    ) -> None:
+        # The cells of the rows that license ``wald_t`` read it; a normal-reference cell of the
+        # same study stays ``wald``.
+        assert sd.kinds_of(positive(slug, "property", key)) == expected
+
+    def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
+        # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
+        # calibration cell it cites read as ``wald_t``, so a red cell there demotes that kind.
+        import csv
+
+        from tests.studies.evidence.registry import registered
+
+        records = {record.slug: record for record in registered()}
+        wrong, checked = [], 0
+        for row in registered_rows():
+            if "wald_t" not in row.kinds or "wald" in row.kinds:
+                continue
+            for slug in row.evidence:
+                path = records[slug].artifacts / "properties.csv"
+                if not path.exists():
+                    continue
+                with path.open(newline="") as handle:
+                    cells = [
+                        f"{line['property']}/{line['cell']}"
+                        for line in csv.DictReader(handle)
+                        if line["role"] == "positive"
+                        and line["property"] in sd._WALD_CALIBRATION_FAMILIES
+                    ]
+                for key in cells:
+                    # A citation names a cell, or a stem of one that ends at a ``_`` boundary,
+                    # so ``clusters_20`` does not cite ``clusters_200``.
+                    names = (key, key.partition("/")[2])
+                    if not any(
+                        name == c or name.startswith(f"{c.rstrip('_')}_")
+                        for name in names
+                        for c in row.cells
+                    ):
+                        continue
+                    checked += 1
+                    kinds = sd.kinds_of(positive(slug, "property", key))
+                    if kinds != ("wald_t",):
+                        wrong.append((row.id, slug, key, kinds))
+        assert checked, "no cited calibration cell was checked"
+        assert not wrong, wrong
+
     def test_a_paired_row_is_a_wald_row(self) -> None:
         assert sd.kinds_of(positive("study-a", "paired", "s/ate", role="paired")) == ("wald",)
 
