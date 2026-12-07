@@ -19,7 +19,7 @@ from sklearn.pipeline import Pipeline
 
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import MethodConfigurationError
+from ..exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from ..utils.random import note_learner_fit
 from ._keeping import file_fit, inside_learner
 from ._threads import thread_limit
@@ -85,6 +85,52 @@ def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
         if declared in ("classifier", "regressor"):
             return declared
         return "classifier" if hasattr(learner, "predict_proba") else "regressor"
+
+
+def refuse_classifier_outcome(learner: Any, family: str, *, slot: str = "outcome_learner") -> None:
+    """Refuse a classifier as the outcome regression of an outcome family that is not binomial.
+
+    An outcome of another family is regressed, and the regression reads the learner's
+    ``predict``.  A classifier fitted on such an outcome learns one class per distinct value,
+    so ``predict`` returns a class label rather than a conditional mean, and the fit would read
+    a step function as its outcome regression without a word (X156-F6).  scikit-learn's
+    classifiers fail on a target with non-integer values, but not on a few-valued integer
+    target or a binary outcome declared ``"gaussian"``, and a learner that takes float labels
+    (CatBoost's classifier) fits one class per value whatever the values.  A learner that
+    declares neither type (cleverly's ``SuperLearner`` with ``task=None`` and ``GLM``) serves
+    either task and passes.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner passed for the slot; ``None`` (the default library) passes.
+    family : str
+        The outcome family of the prepared data.
+    slot : str, default="outcome_learner"
+        The argument the learner was passed as, named in the refusal.
+
+    Raises
+    ------
+    CapabilityError
+        With reason ``invalid_declaration``, when ``learner`` is a classifier.
+    """
+    if learner is None or family == "binomial":
+        return
+    if getattr(learner, "task", None) != "classification" and (
+        estimator_type(learner) != "classifier"
+    ):
+        return
+    raise CapabilityError(
+        f"{slot}={type(learner).__name__} is a classifier, but the outcome family is "
+        f"{family!r}, so its regression needs a conditional mean. A classifier's predict() "
+        "returns a class label, one per distinct outcome value.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            f"Pass a regressor as {slot}=, such as LinearRegression() or CatBoostRegressor(). "
+            "For a 0/1 outcome declared gaussian, declare it binomial instead (family= on "
+            "the estimator, outcome_family= on a design)."
+        ),
+    )
 
 
 def clone_learner(estimator: Learner) -> Learner:
