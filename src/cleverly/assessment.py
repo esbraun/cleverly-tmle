@@ -6325,12 +6325,12 @@ def _support_warning(report: Any) -> str | None:
                 default=float("nan"),
             ),
         )
-        unsupported = [
+        uncovered = [
             draw
             for draw, share in enumerate(at_risk, start=1)
             if np.isfinite(share) and share > 0.05
         ]
-        if not breached and not unsupported:
+        if not breached and not uncovered:
             return None
 
         def where(draws: list[int]) -> str:
@@ -6339,18 +6339,21 @@ def _support_warning(report: Any) -> str | None:
             return " in " + ", ".join(format_draw(draw, report.n_repeats) for draw in draws)
 
         reasons = []
-        if unsupported:
-            rows = [row for row in report.rows if row.share_at_risk_below_bound is not None]
-            worst = max(rows, key=lambda row: row.share_at_risk_below_bound, default=None)
+        if uncovered:
+            graded = [
+                (float(row.share_at_risk_below_bound), row)
+                for row in report.rows
+                if row.share_at_risk_below_bound is not None
+            ]
+            top = max(graded, key=lambda pair: pair[0], default=None)
             named = (
                 ""
-                if worst is None or not worst.share_at_risk_below_bound > 0.05
-                else f" (most: plan {worst.regimen!r} at t={worst.time}, "
-                f"{worst.share_at_risk_below_bound:.0%})"
+                if top is None or not top[0] > 0.05
+                else f" (most: plan {top[1].regimen!r} at t={top[1].time}, {top[0]:.0%})"
             )
             reasons.append(
                 "more than 5% of the units at risk at one or more nodes have almost no chance "
-                f"of following the plan there{where(unsupported)}{named}"
+                f"of following the plan there{where(uncovered)}{named}"
             )
         if breached:
             reasons.append(
