@@ -196,3 +196,47 @@ def test_a_replicate_that_raised_does_not_match_even_with_matching_calls() -> No
     calls = [{"kind": "selection", "match": True}]
     assert hook.line_matches(None, calls)
     assert not hook.line_matches("DataError('x')", calls)
+
+
+def test_a_torn_line_does_not_swallow_the_next_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A crash left a torn line in this pid's file; the next record written there survives.
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path))
+    import os
+
+    (tmp_path / f"{os.getpid()}.jsonl").write_text(_line([0], True, 1)[:30])
+    hook.begin([1])
+
+    class Record:
+        slug = "s"
+
+    hook._write(Record(), None)
+    summary = hook.summarize(tmp_path, expected=1)
+    assert summary["replicates"] == 1 and summary["complete"]
+    assert summary["broken_lines"] == [f"{os.getpid()}.jsonl"]
+
+
+def test_a_record_file_held_by_a_reader_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(hook.ENVIRONMENT, str(tmp_path))
+    monkeypatch.setattr(hook, "WRITE_WAIT", 0.0)
+    shipped = Path.open
+    failures = {"left": 3}
+
+    def held(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.suffix == ".jsonl" and failures["left"]:
+            failures["left"] -= 1
+            raise PermissionError("held by a reader")
+        return shipped(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", held)
+    hook.begin([2])
+
+    class Record:
+        slug = "s"
+
+    hook._write(Record(), None)
+    monkeypatch.setattr(Path, "open", shipped)
+    assert hook.summarize(tmp_path, expected=1)["complete"]

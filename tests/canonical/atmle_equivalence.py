@@ -71,6 +71,9 @@ _COUNTS: dict[str, int] = dict.fromkeys(COUNTED, 0)
 _SHIPPED: dict[str, Any] = {}
 #: The mismatching calls whose inputs one process saves: enough to diagnose, bounded on disk.
 DUMPS = 20
+#: Attempts and seconds between them for a record line whose file is held by a reader.
+WRITE_ATTEMPTS = 10
+WRITE_WAIT = 0.5
 _DUMPED = {"count": 0}
 
 
@@ -407,10 +410,23 @@ def _write(record: Any, error: str | None) -> None:
         "match": line_matches(error, _CURRENT["calls"]),
     }
     path = Path(directory) / f"{os.getpid()}.jsonl"
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(line) + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+    # The leading newline ends a line a crash left torn, so the torn text cannot swallow this
+    # record. A reader holding the file (a share-mode clash on Windows) is waited out; a
+    # record that still cannot be written is reported and leaves the summary incomplete,
+    # rather than failing the replicate.
+    text = "\n" + json.dumps(line) + "\n"
+    for attempt in range(WRITE_ATTEMPTS):
+        try:
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            return
+        except OSError as failure:
+            if attempt + 1 == WRITE_ATTEMPTS:
+                print(f"X141 C1: record of {line['key']} not written: {failure!r}", file=sys.stderr)
+                return
+            time.sleep(WRITE_WAIT)
 
 
 def _reference_seconds(directory: Path) -> float:
