@@ -206,17 +206,30 @@ def test_the_law_draws_match_the_law() -> None:
     assert set(laws.draw("C", 1000, 1)["event"]) == {0, 1}
 
 
-def test_the_switch_knots_are_the_medians() -> None:
-    law = laws.Law("median")
-    assert laws._survival_mean(law, laws.event_median(), "event") == pytest.approx(0.5)
-    assert laws._survival_mean(law, laws.censoring_median(), "censoring") == pytest.approx(0.5)
+def test_the_switch_knots_split_the_window() -> None:
+    # Each knot halves its base law's occurrences before the base's t80 (events for NPH,
+    # censorings for CW), so the fits, which stop at the target time, see both sides of every
+    # switch; and every switch law's knot lies well inside its own window.
+    for competing in (False, True):
+        base = laws.Law("base", competing=competing)
+        full = laws.shares(base)
+        assert laws.shares(base, laws.event_knot(competing))["event"] == pytest.approx(
+            0.5 * full["event"]
+        )
+        assert laws.shares(base, laws.censoring_knot(competing))["censored"] == pytest.approx(
+            0.5 * full["censored"]
+        )
+    for name in ("NPH", "NPHc"):
+        assert laws.event_knot(laws.LAWS[name].competing) < 0.6 * study.TARGET_TIME[name]
+    for name in ("CW", "CWc"):
+        assert laws.censoring_knot(laws.LAWS[name].competing) < 0.6 * study.TARGET_TIME[name]
 
 
 def test_the_true_curves_are_the_laws_at_their_times() -> None:
     """The oracle's curves: each row's ``S`` and ``G`` at a time, against the cumulative
     hazards; a switch law's curve is continuous at its knot."""
     frame = laws.draw("CW", 50, 3)
-    knot = laws.censoring_median()
+    knot = laws.censoring_knot(False)
     _, below = laws.true_curves("CW", frame, np.full(50, knot - 1e-9))
     _, above = laws.true_curves("CW", frame, np.full(50, knot + 1e-9))
     np.testing.assert_allclose(below, above, rtol=1e-6)
@@ -483,17 +496,25 @@ def test_the_declared_decisions_are_p0s() -> None:
     assert p == pytest.approx(float(stats.chi2.sf(statistic, df)), rel=1e-12)
 
 
-def test_p0_confirms_the_switch_strengths_and_the_budget() -> None:
-    """P0's 200 confirmation fits read the broken run's rejection rate of ``NPH`` and ``CW`` at
-    or above the family-wise assumption of 0.85, and the per-fit seconds the budget uses."""
+def test_p0_confirms_the_switch_sizes_on_the_windowed_fits() -> None:
+    """The ``switch`` part's 400 fits of each switch law, at the declared size, read the broken
+    run's rejection rate at ``m`` = 10 at or above the switch rule's floor of 0.85."""
+    assert pilot.SWITCH_SUMMARY.exists()
+    summary = json.loads(pilot.SWITCH_SUMMARY.read_text(encoding="utf-8"))
+    m = str(study.MERGE_EVENTS)
+    for law, run in switch.BROKEN_RUN.items():
+        group = summary["groups"][f"win-{law}"]
+        assert group["keys"] == 400 and group["law"] == law
+        assert group["switch"] == pytest.approx(laws.SWITCH[law]), law
+        rate = group["m"][m][run]["rate"]
+        assert rate >= pilot.SWITCH_FLOOR, law
+        assert study.power_pass_probability(study.POWER_REPLICATES, rate) > 0.99, law
+
+
+def test_p0_confirms_the_budget() -> None:
+    """P0's per-fit seconds keep the declared run's budget under 20 CPU-hours."""
     summary = _summary()
     assert summary is not None
-    m = str(study.MERGE_EVENTS)
-    nph = summary["groups"]["fit-NPH"]["m"][m]["survival"]["rate"]
-    cw = summary["groups"]["fit-CW"]["m"][m]["censoring"]["rate"]
-    assert summary["groups"]["fit-NPH"]["keys"] == summary["groups"]["fit-CW"]["keys"] == 200
-    assert nph >= 0.85 and cw >= 0.85
-    assert study.power_pass_probability(study.POWER_REPLICATES, min(nph, cw)) > 0.99
     seconds = {
         law: summary["groups"][f"fit-{law}"]["seconds_mean"]
         for law in ("C", "Cc", "Ch", "NPH", "CW")

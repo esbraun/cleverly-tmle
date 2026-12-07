@@ -12,8 +12,8 @@ wrong arms deliberately wrong ones.
 **Laws** (:mod:`tests.studies._survival_calibration_laws`). ``C`` is a Weibull-type law with
 linear log hazards for the event and the censoring; ``Cc`` adds a competing cause; ``Ch`` raises
 the censoring for an event share of about 0.20. ``NPH`` makes the event coefficient of ``L1``
-switch sign at the event time's median, ``CW`` the censoring coefficient of ``L2`` at the
-censoring time's median, and ``INT`` adds an omitted ``L1 L2`` interaction to the event; each
+switch sign at the window median of the events, ``CW`` the censoring coefficient of ``L2`` at
+the window median of the censorings (:mod:`tests.studies._survival_calibration_laws`), and ``INT`` adds an omitted ``L1 L2`` interaction to the event; each
 has a competing-cause twin. The switch sizes are set by the design test's noncentrality search
 (:data:`SWITCH_ARTIFACT`).
 
@@ -103,6 +103,24 @@ run's. D4's ``failed_replicates``, ``properties.csv``, the failure files and the
 expected to move. A difference elsewhere is a defect suspect in the fix, diagnosed before
 anything registers. This is the only rerun: what D4 reads at this commit stands, even if it
 exceeds the failure bound again.
+
+**Second rerun declaration** (2026-12-07, Fix-21). The engine fitted every nuisance hazard on all
+follow-up, past the last target time; Fix-21 fits them on the window up to it (the censoring
+fit strictly short of it) and adds ``last`` to the censored PIT. That is a library defect fix,
+not a response to any verdict: every registered verdict above passed. The window leaves the old
+switch knots (the medians of ``C``'s event and censoring times, 1.005 and 1.156) at or past the
+switch laws' target times, where the fits no longer see them, so D1, D3, D4 and D6 would measure
+a switch the fit cannot detect. The design therefore moves, once, before any run at the fixed
+commit: each knot now halves its proportional base law's occurrences before ``t80``
+(:mod:`tests.studies._survival_calibration_laws`), the noncentrality search reruns on windowed
+limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2), and P0's ``switch`` part confirms each size on
+400 windowed fits under the pilot's switch rule (a law below 0.85 steps up by 0.1), all before
+the declared run. The switch laws' target times and shares follow from the new laws. Cells,
+counts, gates, seeds and streams do not move. The oracle cells O1 to O3 read no fit and their
+laws did not change, so their per-key records must reproduce the registered run's exactly (a
+difference is a defect suspect, diagnosed before anything registers); F1 to F3, D1 to D6, M1 and
+the primary read windowed fits and are expected to move. The run is declared in full at the
+fixed commit and what it reads stands.
 """
 
 from __future__ import annotations
@@ -121,6 +139,7 @@ import pandas as pd
 from scipy import stats
 
 from cleverly.survival import ContinuousSurvivalTMLE, _pit
+from cleverly.survival import diagnostics as survival_diagnostics
 from cleverly.survival.cox import CoxHazard
 from tests.parallel import STUDY_JOBS
 from tests.studies import _survival_calibration_laws as laws
@@ -155,12 +174,12 @@ TARGET_TIME: Final[Mapping[str, float]] = {
     "Cc": 1.011657,
     "Ch": 0.761002,
     "C10": 0.475484,
-    "NPH": 1.193061,
+    "NPH": 1.168653,
     "INT": 1.294495,
-    "CW": 1.217784,
-    "NPHc": 0.989358,
+    "CW": 1.081536,
+    "NPHc": 0.902839,
     "INTc": 1.016770,
-    "CWc": 1.007582,
+    "CWc": 0.875467,
 }
 
 #: Each law's event share, the events of any cause at or before ``t80`` over ``n``, and its
@@ -172,24 +191,24 @@ EVENT_SHARE: Final[Mapping[str, float]] = {
     "Cc": 0.5323,
     "Ch": 0.2043,
     "C10": 0.1019,
-    "NPH": 0.4849,
+    "NPH": 0.4833,
     "INT": 0.4512,
-    "CW": 0.3840,
-    "NPHc": 0.5794,
+    "CW": 0.3559,
+    "NPHc": 0.5798,
     "INTc": 0.5431,
-    "CWc": 0.4847,
+    "CWc": 0.4349,
 }
 CENSORED_SHARE: Final[Mapping[str, float]] = {
     "C": 0.3572,
     "Cc": 0.2677,
     "Ch": 0.5957,
     "C10": 0.6981,
-    "NPH": 0.3151,
+    "NPH": 0.3167,
     "INT": 0.3488,
-    "CW": 0.4160,
-    "NPHc": 0.2206,
+    "CW": 0.4441,
+    "NPHc": 0.2202,
     "INTc": 0.2569,
-    "CWc": 0.3153,
+    "CWc": 0.3651,
 }
 
 
@@ -560,6 +579,7 @@ def read_fit(
     time_ = frame["time"].to_numpy(dtype=float)
     status = frame["event"].to_numpy(dtype=int)
     grid_end = float(result.record.grid_end)
+    last = survival_diagnostics._last(result)
     arrays = {run: fit_arrays(result, run) for run in RUNS}
     rows = []
     for m in ms:
@@ -572,6 +592,7 @@ def read_fit(
                 run,
                 BINS,
                 m,
+                last=last,
                 _mutation=cast("_pit.Mutation | None", mutation),
             )
             for run in RUNS
@@ -613,6 +634,7 @@ def read_oracle(
                 run,
                 BINS,
                 m,
+                last=TARGET_TIME[law],
             )
             for run in RUNS
         }
