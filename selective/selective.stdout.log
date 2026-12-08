@@ -1,2 +1,79 @@
 run scratch: C:\Users\erics\AppData\Local\cleverly\runs\adaptive-tmle-selective\5cb6468f1255
 regenerating Adaptive TMLE under selective enrollment: 2400 x n=3200
+Traceback (most recent call last):
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\shutil.py", line 625, in _rmtree_unsafe
+    os.unlink(fullname)
+    ~~~~~~~~~^^^^^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\erics\\AppData\\Local\\cleverly\\runs\\adaptive-tmle-selective\\5cb6468f1255\\.columns-lu5ksiac\\11.arrow'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\erics\x148-queue\tests\canonical\adaptive_tmle_selective\regenerate.py", line 18, in <module>
+    run(
+    ~~~^
+        adaptive_tmle_selective,
+        ^^^^^^^^^^^^^^^^^^^^^^^^
+        adaptive_tmle_selective_properties,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        here=Path(__file__).resolve().parent,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x148-queue\tests\canonical\declared_run.py", line 231, in run
+    declared(study, properties, here=here, arguments=[*rest, *forwarded], reference=reference)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x148-queue\tests\canonical\declared_run.py", line 200, in declared
+    publish_run(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<11 lines>...
+        warnings=warnings,
+        ^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x148-queue\tests\canonical\declared_run.py", line 123, in publish_run
+    regenerate(study, properties, here=here, reference=reference)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x148-queue\tests\canonical\regenerate.py", line 2434, in main
+    _regenerate(
+    ~~~~~~~~~~~^
+        study,
+        ^^^^^^
+    ...<6 lines>...
+        base_record=base,
+        ^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x148-queue\tests\canonical\regenerate.py", line 2642, in _regenerate
+    property_summary, property_failure_names = _property_artifacts(
+                                               ~~~~~~~~~~~~~~~~~~~^
+        properties, arguments, here, paths, record
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\erics\x148-queue\tests\canonical\regenerate.py", line 2222, in _property_artifacts
+    write_spooled_rows(spooled, paths["property-replicates.parquet"])
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\x148-queue\tests\studies\evidence\manifest.py", line 244, in write_spooled_rows
+    with tempfile.TemporaryDirectory(prefix=".columns-", dir=spooled.parent) as scratch:
+         ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\tempfile.py", line 952, in __exit__
+    self.cleanup()
+    ~~~~~~~~~~~~^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\tempfile.py", line 956, in cleanup
+    self._rmtree(self.name, ignore_errors=self._ignore_cleanup_errors)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\tempfile.py", line 936, in _rmtree
+    _shutil.rmtree(name, onexc=onexc)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\shutil.py", line 790, in rmtree
+    return _rmtree_unsafe(path, onexc)
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\shutil.py", line 629, in _rmtree_unsafe
+    onexc(os.unlink, fullname, err)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\erics\AppData\Roaming\uv\python\cpython-3.13-windows-x86_64-none\Lib\tempfile.py", line 911, in onexc
+    _os.unlink(path)
+    ~~~~~~~~~~^^^^^^
+PermissionError: [WinError 32] The process cannot access the file because it is being used by another process: 'C:\\Users\\erics\\AppData\\Local\\cleverly\\runs\\adaptive-tmle-selective\\5cb6468f1255\\.columns-lu5ksiac\\11.arrow'
