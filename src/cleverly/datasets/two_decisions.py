@@ -50,7 +50,9 @@ The trapezoid rule on 1,001 points of ``readiness`` handles the first axis, and 
 ``self_care_14`` given the first decision a Gauss-Legendre rule on the probability scale, split
 at the rule's cutoff so that no node straddles the rule's jump.  The values are accurate to about
 ``1e-5``: the study's design test compares the grid with 16,001 points, and 200 nodes in place of
-24 move the best pair's value by under ``1e-5``.
+24 move the best pair's value by under ``1e-5``.  The navigation cutoffs are roots of a gap
+integrated by adaptive quadrature over ``self_care_14``, split at the second rule's cutoff, so
+they hold to the root-finder's precision rather than the grid's.
 """
 
 from __future__ import annotations
@@ -62,6 +64,7 @@ from types import MappingProxyType
 from typing import Any
 
 import numpy as np
+from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.stats import norm
 
@@ -108,6 +111,8 @@ _MASS = np.full(_GRID.size, _GRID[1] - _GRID[0])
 _MASS[[0, -1]] /= 2.0
 _MASS *= 0.25
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(24)
+# The standard-normal range the cutoffs' adaptive quadrature covers; the mass beyond is 2e-33.
+_TAIL = 12.0
 
 
 def _g1(readiness: Any, alone: Any) -> FloatArray:
@@ -247,20 +252,33 @@ def _best_pair() -> _Pair:
 def _navigation_gap(readiness: float, alone: float, telemonitoring: str) -> float:
     """How much navigation raises the chance of staying home at one ``readiness``, when
     telemonitoring then follows the best second rule (``"best"``) or is given to nobody
-    (``"none"``)."""
-    grid = np.array([readiness])
+    (``"none"``).
+
+    Integrated by adaptive quadrature over ``self_care_14``, split at the second rule's cutoff,
+    rather than by the 24-node rule of :func:`_conditional_value`: that rule is accurate to about
+    ``4e-5`` here, and the root of the gap inherits that error, where the cutoff is meant to the
+    precision of the root-finder.
+    """
     values = []
     for a1 in (0.0, 1.0):
+        mean = float(_l2_mean(a1, readiness, alone))
+
+        def stay(z: float, a2: float, a1: float = a1, mean: float = mean) -> float:
+            return float(_home(a1, a2, mean + z, readiness, alone)) * float(norm.pdf(z))
+
         if telemonitoring == "best":
-            slope, offset = _Y_SECOND[1], _Y_SECOND[0] + _Y_SECOND[2] * a1
+            # Telemonitoring starts where its effect on the logit, offset + slope * score, is
+            # positive; the slope is positive, so above the cutoff.
+            cut = -(_Y_SECOND[0] + _Y_SECOND[2] * a1) / _Y_SECOND[1] - mean
+            pieces = ((-_TAIL, cut, 0.0), (cut, _TAIL, 1.0))
         else:
-            slope, offset = 0.0, -0.5
-        pair = _Pair(
-            first={alone: np.array([a1])},
-            slope={alone: dict.fromkeys((0.0, 1.0), slope)},
-            offset={alone: dict.fromkeys((0.0, 1.0), np.array([offset]))},
+            pieces = ((-_TAIL, _TAIL, 0.0),)
+        values.append(
+            sum(
+                quad(stay, low, high, args=(a2,), epsabs=1e-13, epsrel=1e-13, limit=200)[0]
+                for low, high, a2 in pieces
+            )
         )
-        values.append(float(_conditional_value(pair, alone, grid)[0]))
     return values[1] - values[0]
 
 

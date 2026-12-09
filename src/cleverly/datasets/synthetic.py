@@ -24,7 +24,10 @@ Every generator returns ``(frame, truth)`` where ``frame`` is a pandas or polars
 dataframe (``backend=``) and ``truth`` maps estimand names to their population
 values.  ``truth["sample_*"]`` additionally reports the realised-sample estimands,
 which is the right reference when checking a single fit rather than averaging over
-replications.
+replications.  They are conditional means over the realised covariates: ``sample_ate``
+averages :math:`\\bar Q(1, W) - \\bar Q(0, W)` over the sample's ``W``, and ``sample_att``
+and ``sample_atc`` weight that difference by :math:`g(W)` and :math:`1 - g(W)`, as in the
+formula above, rather than averaging over the rows that happened to be treated.
 """
 
 from __future__ import annotations
@@ -82,7 +85,8 @@ class DGP:
     Attributes
     ----------
     name:
-        Identifier, used in reports and as part of the truth cache key.
+        Identifier, used in reports.  The truth cache is keyed by the whole process
+        object, not by this name, so two processes that share a name keep separate truths.
     n_latent:
         Number of independent standard-normal latent variables.  The first
         ``len(covariate_names)`` of them are observed covariates; any extras are
@@ -112,7 +116,8 @@ class DGP:
     cluster_size:
         When set, observations are grouped into clusters of this size and the last
         latent variable is shared within a cluster -- producing genuine
-        within-cluster dependence rather than merely a grouping label.
+        within-cluster dependence rather than merely a grouping label.  When ``n`` is
+        not a multiple of the size, the last cluster is the remainder and is shorter.
     """
 
     name: str
@@ -151,7 +156,7 @@ class DGP:
     def truth(self, intermediate_value: float | None = None) -> dict[str, float]:
         """Population estimands, by quasi-Monte Carlo integration.
 
-        Cached per ``(name, intermediate_value)``, so repeated calls inside a
+        Cached per ``(process, intermediate_value)``, so repeated calls inside a
         simulation study cost nothing after the first.
         """
         return dict(_cached_truth(self, intermediate_value))
@@ -498,10 +503,13 @@ def _sobol_normal(dimension: int, count: int, seed: int = _SCRAMBLE_SEED) -> Flo
     randomisations of the same rule.  See :meth:`DGP.quadrature` on why that difference
     matters more than it looks.
     """
+    return np.asarray(stats.norm.ppf(_sobol_uniform(dimension, count, seed)), dtype=float)
+
+
+def _sobol_uniform(dimension: int, count: int, seed: int = _SCRAMBLE_SEED) -> FloatArray:
+    """The scrambled Sobol points behind :func:`_sobol_normal`, kept inside ``(0, 1)``."""
     engine = stats.qmc.Sobol(d=dimension, scramble=True, seed=seed)
-    uniform = engine.random(count)
-    clipped = np.clip(uniform, 1e-12, 1.0 - 1e-12)
-    return np.asarray(stats.norm.ppf(clipped), dtype=float)
+    return np.clip(engine.random(count), 1e-12, 1.0 - 1e-12)
 
 
 # ---------------------------------------------------------------- generators
@@ -825,7 +833,7 @@ def heterogeneous_dgp(slope: float = 1.5) -> DGP:
               \;>\; \frac{E[\tau(W)(1 - g(W))]}{E[1 - g(W)]} = \mathrm{ATC},
 
     the inequalities being strict exactly because :math:`\operatorname{Cov}(\tau, g) > 0`.
-    At the default slope the three sit near ``1.68``, ``1.00`` and ``0.32``: far enough
+    At the default slope the three sit near ``1.69``, ``1.00`` and ``0.31``: far enough
     apart that the ordering survives sampling error at moderate ``n``, which is what makes
     it assertable rather than merely true.
 
@@ -1020,12 +1028,12 @@ def missing_outcome_dgp(strength: float = 1.0) -> DGP:
     ``Qbar``.  So the two move together here.
 
     At ``strength = 1`` the outcome mean is linear and a GLM is correctly specified for
-    it, and roughly three quarters of the outcomes are observed -- a process on which a
+    it, and about 79% of the outcomes are observed -- a process on which a
     complete-case analysis is consistent, and modelling the mechanism is a matter of
     efficiency rather than bias.  Above 1 the outcome mean picks up curvature and an
     ``A``-by-``W1`` interaction that no main-effects model can reach, while the mechanism
     sharpens on the same covariate: at ``strength = 2`` the first percentile of
-    ``P(Delta = 1 | A, W)`` is about 0.13.  Because the complete cases then carry a
+    ``P(Delta = 1 | A, W)`` is about 0.15.  Because the complete cases then carry a
     shifted ``W1`` distribution, the linear approximation fitted to them is the wrong one
     to extrapolate over the full marginal -- which is what makes a complete-case analysis
     biased rather than merely inefficient.  ``strength = 1`` reproduces the original
@@ -1407,7 +1415,8 @@ def make_clustered(
     seed : int, Generator, or None
         Seed or NumPy random generator.
     cluster_size : int
-        Number of rows per cluster.
+        Number of rows per cluster.  When ``n`` is not a multiple of it, the last cluster
+        holds the remainder and is shorter.
     backend : {"pandas", "polars", "pyarrow"} or None, default=None
         Dataframe backend. ``None`` uses pandas when installed, then the first available backend.
     family : {"gaussian", "binomial"}
@@ -1917,17 +1926,11 @@ class ShiftDGP:
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
             raise ValueError(f"policies must have distinct names; repeated: {repeated}")
-        draws = _sobol_normal(self.n_latent + 1, _TRUTH_POINTS)
-        latent, noise = draws[:, : self.n_latent], draws[:, self.n_latent]
-        dose = np.asarray(self.dose_mean(latent), dtype=float) + self.dose_scale * noise
+        uniform = _sobol_uniform(self.n_latent + 1, _TRUTH_POINTS)
+        latent = np.asarray(stats.norm.ppf(uniform[:, : self.n_latent]), dtype=float)
+        center = np.asarray(self.dose_mean(latent), dtype=float)
         means = {
-            name: float(
-                np.mean(
-                    np.asarray(
-                        self.outcome_mean(latent, self.shifted(dose, delta, cap)), dtype=float
-                    )
-                )
-            )
+            name: self._policy_mean(latent, center, uniform[:, self.n_latent], delta, cap)
             for delta, cap, name in policies
         }
         base = policies[0][2]
@@ -1936,6 +1939,34 @@ class ShiftDGP:
             if name != base:
                 truth[f"ate_policy[{name} vs {base}]"] = value - means[base]
         return truth
+
+    def _policy_mean(
+        self,
+        latent: FloatArray,
+        center: FloatArray,
+        uniform: FloatArray,
+        delta: float,
+        cap: float | None,
+    ) -> float:
+        """``E[Qbar(d(A, W), W)]`` for one policy, ``uniform`` supplying ``A``'s noise.
+
+        Uncapped, the integrand is smooth and the noise is the uniform's normal quantile.
+        Capped, the integrand jumps where ``A + delta`` reaches the cap, and a quasi-Monte
+        Carlo rule across a jump is accurate only to about ``1e-4``.  So the noise axis is
+        split there, at ``c(W) = (cap - delta - mu(W)) / sigma``: the uniform is mapped onto
+        each side, ``[0, Phi(c)]`` where the unit moves and ``[Phi(c), 1]`` where it stays,
+        and each side is weighted by its probability.  Both pieces are smooth, which keeps
+        the capped truths at the ``1e-5`` of the uncapped ones.
+        """
+        if cap is None:
+            dose = center + self.dose_scale * stats.norm.ppf(uniform) + float(delta)
+            return float(np.mean(np.asarray(self.outcome_mean(latent, dose), dtype=float)))
+        moves = stats.norm.cdf((float(cap) - float(delta) - center) / self.dose_scale)
+        low = stats.norm.ppf(np.clip(moves * uniform, 1e-300, 1.0 - 1e-16))
+        high = stats.norm.ppf(np.clip(moves + (1.0 - moves) * uniform, 1e-300, 1.0 - 1e-16))
+        moved = np.asarray(self.outcome_mean(latent, center + self.dose_scale * low + delta))
+        stayed = np.asarray(self.outcome_mean(latent, center + self.dose_scale * high))
+        return float(np.mean(moves * moved + (1.0 - moves) * stayed))
 
     def sample(
         self,
