@@ -269,6 +269,7 @@ curve with a treatment that changes over time has studies at two and four nodes,
 treatment given once and held has studies up to five.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 covers a plan learned from the data, `LearnedRegimen`, at three decisions.
+
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
 at each node and needs more customers. `markov_order=` limits each model to the most recent nodes,
 as [Weight trimming, shorter histories, and node bounds](longitudinal-estimators.md#weight-trimming-shorter-histories-and-node-bounds)
