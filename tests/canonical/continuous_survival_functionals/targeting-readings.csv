@@ -1,2 +1,2 @@
-scenario,fits,mean_steps,max_steps,converged_share,mean_bounded_share,mean_last_time_floor_share,mean_frozen_share,mean_off_grid_share,mean_seconds
-functionals_cf_1k,14800,3.760675675675676,54.0,0.9995945945945945,5.1169996099279704e-05,0.00341097972972973,0.0036539864864864866,0.458837025882211,5.3762424197102
+scenario,fits,mean_steps,max_steps,converged_share,mean_bounded_share,mean_last_time_floor_share,mean_jump_bound_share,mean_jump_bound_at_risk_share,mean_frozen_share,mean_off_grid_share,mean_seconds
+functionals_cf_1k,14800,3.7438513513513514,41.0,0.9993243243243243,5.13089987188272e-05,0.003434662162162162,3.3783783783783786e-08,0.0,0.003705810810810811,0.4588872803270239,3.3487808720525
