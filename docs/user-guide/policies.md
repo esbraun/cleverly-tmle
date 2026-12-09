@@ -261,6 +261,13 @@ is labelled `experimental`, and the label's reason gives both numbers.
 [Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
 lists the rows and their measured ranges.
 
+An incremental fit uses the fitted treatment probabilities as they are, without truncation, so it
+never warns that treatment probabilities were truncated. It warns instead when the fitted
+treatment model puts nearly all its probability on one level for more than 5% of rows. At such a
+row a tilt barely changes the probabilities, so the estimate there is close to the outcome with no
+intervention. That is right when the covariates truly decide treatment, and an artefact when the treatment model is overfit.
+`result.diagnostics.support()` reports the share of those rows for each tilt as `degenerate_share`.
+
 ```python
 from cleverly import IncrementalEffect
 from cleverly.interventions import Incremental

@@ -1,5 +1,11 @@
 # Continuous-time survival switched variance
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the fix that owns the regeneration.
+
 This study validates the default standard error of `ContinuousSurvivalTMLE`, the switched
 variance, and decides whether it stays the default. The switched variance is the influence-curve
 variance, raised to the predictable variation of the curve's martingale part when the curve is

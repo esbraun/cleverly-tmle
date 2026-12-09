@@ -18,6 +18,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly._reruns_pending import pending_limits
 from cleverly.validation import _learner_families as families
 from cleverly.validation._learner_assessment import learner_assessment
 
@@ -899,6 +900,9 @@ def test_t9_continuous_survival_ladder_gives_no_verdict(
     assert check.flagged is None
     assert families.CS_LADDER_LINE in check.reading
     assert "0.080 to 0.095" in check.reading
+    # While the refutation study's rerun is pending, the reading says so after the line it quotes.
+    for limit in pending_limits(("refuter-calibration-continuous-survival",)):
+        assert check.reading.index(limit) > check.reading.index(families.CS_LADDER_LINE)
 
 
 # ------------------------------------------------------------ continuous longitudinal (1.2.8)

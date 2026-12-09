@@ -85,6 +85,16 @@ with one and with three kinds of event. The
 share in the table counts every observed event of any kind together, and leaves out people who
 left follow-up.
 
+**Rerun pending.** The [first](../technical-reference/method-evidence/continuous-time-survival.md),
+[second](../technical-reference/method-evidence/continuous-survival-variance.md) and
+[third](../technical-reference/method-evidence/continuous-survival-causes.md) studies, and the
+[refutation](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md) and
+[restricted-mean](../technical-reference/method-evidence/continuous-survival-functionals.md) studies
+below, ran before a fix to how the models of each event's rate and of leaving follow-up use the
+data: they are now fitted only up to the last time point you ask about. Each is being rerun on the
+fixed models ([list of
+reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
 | the fit, with the default settings | an estimate reads `supported` when |
 | --- | --- |
 | two kinds of event, `cross_fit=True` | n is at least 500, 40% to 85% of the events have happened by its time, and its interval does not lean on a few people (its `variance_rel_sd` is at most 0.246) |
@@ -96,7 +106,10 @@ Any other setting you change from its default, such as `n_folds=` or
 `variance="influence_curve"`, makes the estimate `experimental`, and so does a fit with four or
 more kinds of event. The label does not check how well your models fit. The studies used the
 default models, so if you pass your own, check that they predict the event, censoring and
-treatment well on your data: the interval is valid only when they do.
+treatment well on your data: the interval is valid only when they do. The event and censoring
+models are fitted on follow-up up to the last time in `horizons=` (or the cut-off, if later), and
+a common end of follow-up at that time does not count as censoring, so follow-up after it does
+not change the estimates.
 
 With `cross_fit=False` the label reads one thing about your models: an event or censoring model
 more flexible than a regression with fixed terms (a Cox model, Nelson-Aalen in a few groups, a

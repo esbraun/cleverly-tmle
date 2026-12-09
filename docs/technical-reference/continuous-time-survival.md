@@ -45,6 +45,13 @@ a main-terms logistic model and L1 logistic models by cross-validated log loss. 
 event code. A user treatment learner needs cross-fitting: in sample the interval assumes a
 finite-dimensional model.
 
+Every hazard is fitted on the window the targets read, up to the last target time or restricted
+horizon $\tau$. A row followed past $\tau$ enters each fit as at risk to $\tau$ with no event there,
+and a censoring at exactly $\tau$ is not counted as one, because the clever covariate reads only
+$S_c(u^- \mid a, L)$ for $u \le \tau$. Follow-up past $\tau$ would otherwise weigh on the fit
+inside the window, and a common end of follow-up after $\tau$ enters the censoring fit as a mass
+of censorings that pulls a Cox coefficient toward zero
+(`tests/unit/test_continuous_survival.py::test_the_censoring_fit_stops_short_of_the_last_target_time`).
 An event and a censoring at one time are ordered event first, so the censoring hazard leaves the
 event out of its risk set. The weight $1 / \{\pi(a \mid L)\, S_c(u^- \mid a, L)\}$ is bounded by
 raising its denominator to `g_bounds`, by default $5 / (\sqrt n \log n)$. Two checks read the
@@ -248,13 +255,22 @@ Two departures from `concrete` 1.0.5 are deliberate. Each arm's hazard is tilted
 as the source's submodel tilts the hazard function; `concrete` tilts only the units whose received
 arm is the target's arm, which a mutation test shows is not doubly robust, and which the
 [`concrete` comparator phase](method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
-confirms against `concrete` itself. And a step that would
+confirms against `concrete` itself (**Rerun pending:** that phase's `cleverly` rows ran before the
+window fit of [Initial fits](#initial-fits)). And a step that would
 take some unit's survival at the grid's end below $10^{-8}$, or below the initial fit's smallest
 survival there when that is lower, holds that (unit, arm) pair
 still for that step and tries the step again; the pair moves on the next step. The record's
 `frozen_share` counts the pairs ever held.
 
 ## Inference
+
+**Rerun pending.** The coverage, standard-error ratios and floors this section quotes come from runs
+of the [variance](method-evidence/continuous-survival-variance.md),
+[early-interval](method-evidence/continuous-survival-early-interval.md),
+[bootstrap](method-evidence/continuous-survival-bootstrap.md) and
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies that
+predate the window fit of [Initial fits](#initial-fits). Each regeneration is tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
 on the logit scale and mapped back, as for every unclustered bounded mean ([small-sample
@@ -554,7 +570,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | --- | --- | --- |
 | `diagnostics.support()` | runs, `completed`; `warning` when the floor raised more than 1% of the followed cells | the quantiles of $\hat\pi(1 \mid L)$ overall and by arm, its tail shares, the Kish ratio of $1 / \hat\pi(A \mid L)$ in each arm, the quantiles of $\hat S_c(t_k^- \mid A, L)$ at each target time, `bounded_share` (which grades the row on the point support report's 1% and 5% truncation tiers), `last_time_floor_share` and `frozen_share` |
 | `diagnostics.score_equations()` | runs, `passed` or `failed` | each target's $\lvert P_n D^* \rvert / \hat\sigma$ against the walk's cutoff, the steps and halvings; an explicit `tolerance` is refused, because the cutoff is the fit's own stopping rule |
-| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.020 to 0.026 of correctly specified fitted curves |
+| `diagnostics.nuisance_models()` | runs, `completed`; `warning` when a licensed censored PIT verdict rejects either curve | each cause hazard's, the censoring hazard's and the treatment model's candidates, cross-validated losses and choice (a cross-fitted fit records the first fold's); the [censored PIT](#calibration-of-the-fitted-curves) of the survival and censoring curves (`calibration`) and the time-t risk table (`risk_calibration`). A reading prints a verdict only inside the [registered study's](method-evidence/survival-calibration-continuous.md) scope; elsewhere the row reads `completed` with both p-values. Either of the two readings rejects in about 10% to 12% of draws on the true curves (the study's O cells) and in 0.023 to 0.031 of correctly specified fitted curves |
 | `diagnostics.influence()` | runs, a direct call | the Kish count, skewness and kurtosis of each estimate's influence curve (`cleverly.inference.sparse`) |
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
@@ -592,6 +608,11 @@ and cause by the target time, and a target time holding 43% to 79% of the observ
 study's size rule tolerates more than the 17-of-200 rule does (no more than 68 rejections in 600
 trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
+
+**Rerun pending.** The [refutation](method-evidence/refuter-calibration-continuous-survival.md) and
+[families](method-evidence/learner-assessment-families.md) studies this section quotes ran before the
+window fit of [Initial fits](#initial-fits), so their numbers describe the earlier fit until each
+regeneration lands ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
@@ -647,8 +668,11 @@ $\tau_i = \min(\tilde T_i, u_M)$), `retention_at_time` and `retention_through_ti
 $\hat S_c$), `risk_at_targets` (each cause's risk at each target time) and `grid_end` ($u_M$).
 The curves stop at $u_M$, the last observed time at or before the last target time or restricted
 horizon. A row with $\tilde T > u_M$ is read as censored at $u_M$ in both runs, so the reading
-tests the curves on $[0, \text{last}]$; it equals the reading with a deterministic cut at the last
-target time, because no observed time lies after $u_M$ there. The report gives `last`, `grid_end`
+tests the survival curve on $[0, \text{last}]$; it equals the reading with a deterministic cut at
+the last target time, because no observed time lies after $u_M$ there. The censoring fit stops
+short of the last time, so the censoring run reads every row with $\tilde T \ge \text{last}$, a
+censoring at the last time included, at $[0, \hat S_c(\text{last}^-)]$, and tests the censoring
+curve on $[0, \text{last})$. The report gives `last`, `grid_end`
 ($u_M$), the censored share of each run (`censored_share`) and the observed occurrences per bin
 (`events_per_bin`).
 
@@ -678,12 +702,12 @@ to 0.6375 for the censoring run. A covered reading prints `passed=False` on a re
 `passed=True` otherwise, with the row's sentence in `scope_sentence`; every other reading prints
 its p-value with `passed=None`, and `reason` names how the fit differs.
 
-On correctly specified fitted curves the study measured a rejection rate of 0.007 to 0.015 in each
+On correctly specified fitted curves the study measured a rejection rate of 0.009 to 0.016 in each
 run, and 0.048 to 0.064 on the true curves, which estimate the test's own size; the gate holds
 each cell's Wilson upper limit at 0.075. It detected a covariate effect that changes sign over time
-in 0.884 to 0.970 of fits. It rejected an event model that omits an interaction between covariates
-in 0.010 to 0.032 of fits. That rate is below the nominal 5% and far below the power. At 0.032 it
-is still about twice a correctly specified fit's rate.
+in 0.879 to 0.943 of fits. It rejected an event model that omits an interaction between covariates
+in 0.020 to 0.046 of fits. That rate is at about the nominal 5% and far below the power. At
+0.046 it is still about three times the 0.016 of a correctly specified fit of the same law.
 
 A rejection is the only verdict read; a non-rejection never certifies a curve. What
 the reading cannot show is printed with every reading:
@@ -970,6 +994,18 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 `CapabilityError`; a mixed hazard library does so at fit, when its selection runs.
 
 ## Evidence
+
+**Rerun pending.** Every study this section names ran before the window fit of
+[Initial fits](#initial-fits): the [main](method-evidence/continuous-time-survival.md),
+[variance](method-evidence/continuous-survival-variance.md),
+[causes](method-evidence/continuous-survival-causes.md),
+[functionals](method-evidence/continuous-survival-functionals.md),
+[bootstrap](method-evidence/continuous-survival-bootstrap.md) and
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies.
+Their numbers describe the
+earlier fit until each regeneration lands
+([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+The labels below still follow those studies.
 
 The registered study [continuous-time survival TMLE](method-evidence/continuous-time-survival.md)
 gates the default cross-fitted fit at n = 1,000 on one law with two causes, at the median and the

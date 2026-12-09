@@ -3401,6 +3401,11 @@ $$
 At $K=2$ the middle term is Kennedy's $\delta\{Q(1,W)-Q(0,W)\}(A-g)/D_\delta^2$. The clever
 covariate $\delta_A/D_\delta$ lies in $[\min\delta/\max\delta,\ \max\delta/\min\delta]$, so it never
 divides by $g$. `IncrementalSupport.guaranteed` reports this interval.
+The fit reads the untruncated mechanism, so it applies no truncation and issues no truncation
+warning. Where $\hat g_b(W)=1$ for one level, $q_\delta=\hat g$ for every $\delta$ and the
+tilted mean is the natural course at that row. `IncrementalSupport.degenerate_share` reports the
+share of rows with $\max_b\hat g_b(W)\ge 1-10^{-6}$, and an estimated mechanism raises a
+`PositivityWarning` above 5%.
 
 **The remainder is exact.** Let $\hat m$ and $\hat D$ be the tilted mean and normaliser at the
 fitted nuisances, and $m_0$ and $D_0$ the values at the truth. Then

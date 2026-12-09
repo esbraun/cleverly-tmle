@@ -420,6 +420,17 @@ def tilt_support_summary(row: IncrementalSupport, detail: Detail) -> Summary:
         kind="other",
     )
     notes: list[Note] = []
+    from .incremental import DEGENERATE_WARN_SHARE
+
+    if row.degenerate_share > DEGENERATE_WARN_SHARE:
+        notes.append(
+            note(
+                "degenerate_mechanism",
+                vocabulary.NOTE_TEXTS["degenerate_mechanism"].format(
+                    share=f"{row.degenerate_share:.1%}"
+                ),
+            )
+        )
     if row.score_load is not None:
         notes.append(note("score_load_rows", vocabulary.NOTE_TEXTS["score_load_rows"]))
     sections: list[SummarySection] = []
