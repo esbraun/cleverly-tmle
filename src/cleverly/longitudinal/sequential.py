@@ -120,7 +120,7 @@ it is supposed to apply.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -850,7 +850,8 @@ class ScoredNode(NamedTuple):
 class AtRiskPositivity(NamedTuple):
     """How many units at risk at one node have a plan factor below the lower bound.
 
-    :func:`at_risk_positivity` returns one per checked node of an iterated-mean fit.
+    :func:`at_risk_positivity` returns one per checked node of a fit, and on a separable
+    run one per checked node of each treatment level the target reads.
     """
 
     #: The one-based node.
@@ -867,6 +868,9 @@ class AtRiskPositivity(NamedTuple):
     treatment_known: bool
     #: Whether the node's censoring factor is a declared known retention probability.
     censoring_known: bool
+    #: On a separable run, the treatment level code whose static arm the record reads;
+    #: ``None`` on every other fit.
+    level: int | None = None
 
 
 def _skips_positivity(fit: RegimenFit, time: int) -> bool:
@@ -919,53 +923,180 @@ def at_risk_threshold(lower: float, n: float) -> float:
 
 
 def at_risk_positivity(
-    fit: RegimenFit, mechanism: Mechanism, lower: float
+    fit: RegimenFit,
+    mechanism: Mechanism,
+    lower: float,
+    data: LongitudinalData,
+    *,
+    memo: dict[Any, RegimenMasks] | None = None,
 ) -> tuple[AtRiskPositivity, ...] | None:
     """The share of units at risk at each node whose plan factor is below a threshold.
 
-    A unit at risk at node :math:`t` is observed there and has followed the plan through
-    :math:`t - 1` (``step.at_risk``).  Its node factor is the probability of the plan's
-    treatment at :math:`t`, :math:`g_t(d_t \\mid H_t)`, times the probability of staying
-    uncensored after it.  A factor below ``lower`` (:func:`at_risk_threshold`) means the
-    data hold almost no followers like the unit.  The followers alone cannot
-    show that: a unit follows the plan by taking an arm it was likely to take, so the units
-    whose plan arm is nearly impossible are the ones that stop following, and only the rows
-    at risk see them.  The factors are read off the mechanism, never divided out of the
-    cumulative product, so an exact zero is counted rather than raising.
+    A unit at risk at node :math:`t` is observed there, has followed the plan through
+    :math:`t - 1` and, on a survival outcome, is event-free through :math:`t - 1`.  Its node
+    factor is the probability of the plan's treatment at :math:`t`,
+    :math:`g_t(d_t \\mid H_t)`, times the probability of staying uncensored after it.  A
+    factor below ``lower`` (:func:`at_risk_threshold`) means the data hold almost no
+    followers like the unit.  The followers alone cannot show that: a unit follows the plan
+    by taking an arm it was likely to take, so the units whose plan arm is nearly impossible
+    are the ones that stop following, and only the rows at risk see them.  The factors are
+    read off the mechanism, never divided out of the cumulative product, so an exact zero is
+    counted rather than raising.
 
-    Returns ``None`` on a fit this check does not cover: a hazard fit, whose retained
-    mechanism is at the observed level, and a fit with no backward recursion, such as a
-    separable-effects cell.  A node that draws from a policy, a tilt or a shift is skipped,
-    and so is a node with no row at risk, a regimen the mechanism does not evaluate, and a
-    node whose plan-arm factor the mechanism does not hold (every value ``nan``, as on a
-    Riesz fit that learns the weight directly).
+    An iterated-mean fit reads each step's ``step.at_risk``.  A hazard fit's scored rows
+    (:attr:`RegimenFit.scored_nodes`) are the followers, uncensored through the node, so it
+    reads the panel's rows instead, ``data.at_risk(fit.assignment, t)`` for
+    :math:`t = 1, \\ldots,` ``fit.horizon``, the population ``step.at_risk`` holds.  On a plan
+    with a policy node a row follows through a policy node when the policy can draw its
+    observed arm, as :meth:`~cleverly.longitudinal.regimen.Plan.masks` says.  Every fit of a
+    separable run (:attr:`RegimenFit.at_risk_levels`) holds the observed arm as its
+    assignment, so it reads each level's static arm instead: the rows at risk under that
+    arm, and the factors of that level's internal label.  The separable condition is the
+    positivity of each level among the units at risk under its static arm (Stensrud et al.
+    2022), so a mixed target's records are its two levels' records.
+
+    Returns ``None`` on a fit with neither a backward recursion nor a hazard fit, such as a
+    parametric g-formula cell.  A node that draws from a policy, a tilt or a shift is
+    skipped, and so is a node with no row at risk, a regimen the mechanism does not
+    evaluate, and a node whose plan-arm factor the mechanism does not hold (every value
+    ``nan``, as on a Riesz fit that learns the weight directly).
 
     Parameters
     ----------
     fit : RegimenFit
         One regimen's fit.
     mechanism : Mechanism
-        The mechanism the fit divided by: out of fold on a cross-fitted fit.
+        The mechanism the fit divided by: out of fold on a cross-fitted fit.  A
+        collaborative survival fit passes its full-set candidate instead.
     lower : float
         The threshold, :func:`at_risk_threshold` of the lower ``g_bounds`` limit.
+    data : LongitudinalData
+        The prepared panel the fit ran on, which a hazard fit reads its rows from.
+    memo : dict, optional
+        The prefix masks of the plans read so far, shared by the fits of one pass so that
+        the records of one plan at several causes and horizons scan the panel once.
 
     Returns
     -------
     tuple of AtRiskPositivity or None
-        One record per checked node, in time order.
+        One record per checked node, in time order, and on a separable run by level
+        within a node.
     """
-    if fit.hazard_clever is not None or not fit.steps:
-        return None
-    label = fit.regimen.label
+    if fit.hazard_clever is None:
+        if not fit.steps:
+            return None
+        steps = {step.time: step for step in fit.steps}
+        return tuple(
+            _node_records(
+                fit,
+                mechanism,
+                lower,
+                fit.regimen.label,
+                tuple(steps),
+                lambda time: np.asarray(steps[time].at_risk, dtype=bool),
+            )
+        )
+    memo = {} if memo is None else memo
+    times = tuple(range(1, fit.horizon + 1))
+    if fit.at_risk_levels is None:
+        return tuple(
+            _node_records(
+                fit,
+                mechanism,
+                lower,
+                fit.regimen.label,
+                times,
+                lambda time: _hazard_rows(fit, data, time, None, memo),
+            )
+        )
+    from .hazard import level_label
+
+    records = [
+        record
+        for level in fit.at_risk_levels
+        for record in _node_records(
+            fit,
+            mechanism,
+            lower,
+            level_label(level),
+            times,
+            partial(_hazard_rows, fit, data, level=level, memo=memo),
+            level=level,
+        )
+    ]
+    return tuple(sorted(records, key=lambda record: (record.time, record.level)))
+
+
+def _hazard_rows(
+    fit: RegimenFit,
+    data: LongitudinalData,
+    time: int,
+    level: int | None = None,
+    memo: dict[Any, RegimenMasks] | None = None,
+) -> BoolArray:
+    """The rows at risk at node ``time`` of a hazard fit, for :func:`at_risk_positivity`.
+
+    Uncensored, consistent with the plan and event-free through ``time - 1``: the rows
+    :meth:`~cleverly.longitudinal.data.LongitudinalData.at_risk` returns.  ``level=None``
+    reads the fit's own plan, ``fit.assignment``, with a policy node's support read off
+    ``fit.cumulative_numerator``; a level code reads that level's static arm, as every fit
+    of a separable run does.  The prefix masks of a plan are scanned once and kept in
+    ``memo``, so the records of one plan at several causes and horizons share them.
+    """
+    numerator = None if level is not None else fit.cumulative_numerator
+    assignment = (
+        np.full(data.n_times, float(level))
+        if level is not None
+        else np.asarray(fit.assignment, dtype=float)
+    )
+    key = (
+        id(data),
+        ("level", level) if level is not None else assignment.tobytes(),
+        None if numerator is None else id(numerator),
+    )
+    masks = None if memo is None else memo.get(key)
+    if masks is None:
+        masks = data.regimen_masks(assignment)
+        if numerator is not None:
+            # A row follows a policy node when the policy can draw its observed arm, as
+            # ``Plan.masks`` reads it: the running numerator stays positive.
+            followed = np.array(masks.followed, copy=True)
+            followed[:, 1:] &= np.asarray(numerator, dtype=float) > 0.0
+            masks = replace(masks, followed=followed)
+        if memo is not None:
+            memo[key] = masks
+    index = time - 1
+    return np.asarray(
+        masks.uncensored[:, index] & masks.followed[:, index] & masks.event_free[:, index],
+        dtype=bool,
+    )
+
+
+def _node_records(
+    fit: RegimenFit,
+    mechanism: Mechanism,
+    lower: float,
+    label: str,
+    times: Sequence[int],
+    rows_at: Callable[[int], BoolArray],
+    *,
+    level: int | None = None,
+) -> list[AtRiskPositivity]:
+    """The records of :func:`at_risk_positivity` at ``times``, reading factors at ``label``.
+
+    ``rows_at(t)`` returns the rows at risk at node ``t``.  Both the iterated-mean and the
+    hazard branches count through here, so they share the skip rules and the ``nan`` guard.
+    """
     records = []
-    for step in fit.steps:
-        time = step.time
+    for time in times:
         if _skips_positivity(fit, time):
             continue
-        rows = np.asarray(step.at_risk, dtype=bool)
-        n_at_risk = int(rows.sum())
         treatment = mechanism.treatment[time - 1].get(label) if mechanism.treatment else None
-        if not n_at_risk or treatment is None:
+        if treatment is None:
+            continue
+        rows = rows_at(time)
+        n_at_risk = int(rows.sum())
+        if not n_at_risk:
             continue
         factor = np.asarray(treatment, dtype=float)[rows]
         if np.all(np.isnan(factor)):
@@ -984,9 +1115,10 @@ def at_risk_positivity(
                 censoring=censoring_share,
                 treatment_known=time in mechanism.known_treatment_nodes,
                 censoring_known=time in mechanism.known_censoring_nodes,
+                level=level,
             )
         )
-    return tuple(records)
+    return records
 
 
 @dataclass(frozen=True)
@@ -1120,6 +1252,11 @@ class RegimenFit:
     #: its rows, for the boundary-node supplement (:func:`boundary_cells`).  Empty on an
     #: iterated-mean fit.
     hazard_boundary: tuple[BoundaryCell, ...] = ()
+    #: On every fit of a separable run, the treatment level codes its target reads:
+    #: ``(a,)`` for a static arm and ``(a_D, a_Y)`` for a mixed target.  Such a fit holds
+    #: the observed arm as :attr:`assignment`, so :func:`at_risk_positivity` reads the rows
+    #: at risk under each level's static arm instead.  ``None`` on every other fit.
+    at_risk_levels: tuple[int, ...] | None = None
     #: On an :class:`~cleverly.longitudinal.IPSI` fit, the ``(n, T)`` mechanism term of the
     #: influence function at each node (Kennedy 2019, Appendix Lemmas 3 and 4): zero at a
     #: node that is not a tilt or whose treatment mechanism is declared.  The uncentered

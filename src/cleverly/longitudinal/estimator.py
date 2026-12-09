@@ -2116,6 +2116,11 @@ class LongitudinalRepeat:
     fitted_learners : FittedLearners or None
         The draw's fitted fold learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), and ``None`` when nothing was kept.
+    at_risk_mechanism : Mechanism or None
+        On a collaborative survival fit, the full-set candidate mechanism, which the at-risk
+        positivity check reads in place of the selected :attr:`mechanism`
+        (:func:`~cleverly.longitudinal.collaborative.full_set_mechanism`).  ``None`` on
+        every other fit, whose check reads :attr:`mechanism`.
     """
 
     folds: Folds
@@ -2131,6 +2136,7 @@ class LongitudinalRepeat:
     learned_regimen: LearnedRegimenRecord | None = None
     joint: JointFit | None = None
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    at_risk_mechanism: Mechanism | None = None
 
 
 @contextmanager
@@ -2183,6 +2189,9 @@ class _HazardBlock(NamedTuple):
     parametric: bool
     #: One projection per cause of a working-model fit, empty without one.
     msm_fits: tuple[MSMRegimenFit, ...] = ()
+    #: The mechanism the at-risk positivity check reads in place of :attr:`mechanism`: a
+    #: collaborative fit's full-set candidate, ``None`` on every other fit.
+    at_risk_mechanism: Mechanism | None = None
 
 
 def _tuned_regimen(regimen: Any) -> bool:
@@ -7499,7 +7508,10 @@ class _SequentialEstimator:
             self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
         self._warn_on_at_risk_positivity(
-            repeats, at_risk_threshold(bounds[0], prepared.effective_n), bool(prepared.eliminated)
+            repeats,
+            at_risk_threshold(bounds[0], prepared.effective_n),
+            prepared,
+            bool(prepared.eliminated),
         )
 
         config = LongitudinalConfig(
@@ -9275,6 +9287,7 @@ class _SequentialEstimator:
         joint: JointFit | None = None
         msm_fits: tuple[MSMRegimenFit, ...]
         fold_mechanisms: tuple[FoldMechanism, ...] = ()
+        at_risk_mechanism: Mechanism | None = None
         if hazard and rules is None:
             # The mechanism fit, the initial hazards and the targeting of a hazard fit, as one
             # block that a collaborative survival fit replaces (X91 part (b)).
@@ -9301,6 +9314,7 @@ class _SequentialEstimator:
             mechanism, fits, initial = block.mechanism, block.fits, block.initial
             replay_recipe, plans, parametric = block.replay_recipe, block.plans, block.parametric
             msm_fits = block.msm_fits
+            at_risk_mechanism = block.at_risk_mechanism
         else:
             supplied: dict[str, Any] = {}
             if self.joint_learner is not None:
@@ -9501,6 +9515,7 @@ class _SequentialEstimator:
             initial_hazards=initial,
             learned_regimen=learned_record,
             joint=None if joint is None else replace(joint, supplied=None),
+            at_risk_mechanism=at_risk_mechanism,
         )
         return _DrawOutcome(
             draw,
@@ -10279,7 +10294,10 @@ class _SequentialEstimator:
 
     @staticmethod
     def _warn_on_at_risk_positivity(
-        draws: Sequence[LongitudinalRepeat], lower: float, eliminated: bool = False
+        draws: Sequence[LongitudinalRepeat],
+        lower: float,
+        data: LongitudinalData,
+        eliminated: bool = False,
     ) -> None:
         """Warn once for each plan node where many units at risk could not follow the plan.
 
@@ -10289,19 +10307,25 @@ class _SequentialEstimator:
         them have a probability of the plan's treatment, or of staying uncensored, below
         ``lower`` (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`) is a node
         where the data hold almost no followers like them.  On a
-        repeated fit the share is the largest over the draws.
+        repeated fit the share is the largest over the draws.  A hazard fit reads its rows
+        from ``data``, a separable run names the level whose static arm a record reads, and
+        a collaborative survival fit reads its draw's full-set candidate
+        (:attr:`LongitudinalRepeat.at_risk_mechanism`).
         """
-        found: dict[tuple[str, int, str], tuple[float, bool]] = {}
-        exceeded: dict[tuple[str, int, str], set[int]] = {}
+        found: dict[tuple[str, int, int, str], tuple[float, bool]] = {}
+        exceeded: dict[tuple[str, int, int, str], set[int]] = {}
+        memo: dict[Any, Any] = {}
         for index, draw in enumerate(draws, start=1):
+            mechanism = draw.at_risk_mechanism or draw.mechanism
             for fit in draw.fits.values():
-                records = at_risk_positivity(fit, draw.mechanism, lower)
+                records = at_risk_positivity(fit, mechanism, lower, data, memo=memo)
                 for record in records or ():
                     for part, share, known in (
                         ("treatment", record.treatment, record.treatment_known),
                         ("censoring", record.censoring, record.censoring_known),
                     ):
-                        key = (fit.regimen.label, record.time, part)
+                        level = -1 if record.level is None else record.level
+                        key = (fit.regimen.label, record.time, level, part)
                         found[key] = (max(found.get(key, (0.0, known))[0], share), known)
                         if share > _TRUNCATION_WARN_FRACTION:
                             exceeded.setdefault(key, set()).add(index)
@@ -10309,8 +10333,8 @@ class _SequentialEstimator:
             return
         total = len(draws)
         details = []
-        for label, time, part in sorted(exceeded):
-            share, known = found[(label, time, part)]
+        for label, time, level, part in sorted(exceeded):
+            share, known = found[(label, time, level, part)]
             source = "a known" if known else "an estimated"
             what = (
                 "the plan's treatment"
@@ -10323,11 +10347,19 @@ class _SequentialEstimator:
                 ""
                 if total == 1
                 else " in draw(s) "
-                + ", ".join(str(i) for i in sorted(exceeded[(label, time, part)]))
+                + ", ".join(str(i) for i in sorted(exceeded[(label, time, level, part)]))
                 + f" of {total}"
             )
+            value = data.treatment_levels[0][level] if level >= 0 else None
+            arm = (
+                ""
+                if value is None
+                else f" under its arm A={value:g}"
+                if isinstance(value, (int, float))
+                else f" under its arm A={value}"
+            )
             details.append(
-                f"plan {label!r} at t={time}: {share:.1%} have {source} probability of "
+                f"plan {label!r} at t={time}{arm}: {share:.1%} have {source} probability of "
                 f"{what} below {lower:.3g}{where}"
             )
         _warn(
