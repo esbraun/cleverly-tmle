@@ -5697,7 +5697,9 @@ multiplicity-adjusted test. A row is available when every candidate's row is, de
 none refuses and some defers, and otherwise carries the first refusing candidate's refusal, named
 after it. A combined report reads each candidate's report with its own interpreter and takes the
 first status of failed, warning, passed and completed that any candidate reached, naming each
-candidate that needs attention. A composed call rebuilds one candidate's fit at a time: it visits
+candidate that needs attention.
+
+A composed call rebuilds one candidate's fit at a time: it visits
 each candidate once to ask every gate the request meets, then once to run every operation, so a
 refusal from a gate is raised before any operation runs, and the first refusal in declared order
 is the one raised. `assess()` with an arguments block visits each candidate once more to check
@@ -5705,7 +5707,9 @@ it. A `diagnostics` or `sensitivity` call files its `CandidateReports` in the ru
 cache under the request, as a point fit files its report, so the same request again rebuilds no
 candidate. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed
 call, checks that a repeated call rebuilds nothing, and checks that its rows equal those of
-running each operation over every candidate in turn. `diagnostics.influence()` redirects to
+running each operation over every candidate in turn.
+
+`diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
 (`tests/unit/test_rank_exposures.py`).
