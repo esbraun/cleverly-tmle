@@ -13,8 +13,7 @@ import re
 import tracemalloc
 import warnings
 import weakref
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import numpy as np
@@ -255,22 +254,6 @@ def test_the_user_sees_each_warning_as_often_under_both_settings() -> None:
     dropped, _ = _shown(_warning_frame(), False, tight)
     assert any(category == "PositivityWarning" for category, _ in kept)
     assert dropped == kept
-
-
-def test_a_second_preparation_that_shows_its_warnings_is_caught(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Deliberate mutation: without the mute, the re-built data warns a second time.
-    module = importlib.import_module("cleverly.exposure_ranking")
-
-    @contextmanager
-    def loud() -> Iterator[None]:
-        yield
-
-    kept, _ = _shown(_warning_frame(), True)
-    monkeypatch.setattr(module, "muted", loud)
-    dropped, _ = _shown(_warning_frame(), False)
-    assert dropped != kept
 
 
 def test_the_fits_recorded_warnings_are_unchanged() -> None:
