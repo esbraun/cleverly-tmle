@@ -1146,6 +1146,9 @@ class BlipProjection:
                 else None
             )
             pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
+            import os
+            if os.environ.get("P3_DROP"):
+                object.__setattr__(fit, "data", None)
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
@@ -1811,6 +1814,8 @@ class BlipProjection:
             )
             plan = _at_node(node, partial(inner._planned_fits, sub, nominal=nominal))
             builder.absorb(plan, partial(_stage_a_scope, node.time))
+            # One node's sub-panel at a time: the next node's is built after this one is freed.
+            del inner, sub, plan
             if node.time in prefixed:
                 learner = resolve_learner(
                     self.pseudo_learner,

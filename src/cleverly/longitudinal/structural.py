@@ -459,7 +459,9 @@ def _fit_nuisances(
     sink = _Nuisances(q=[], m={}, own=[np.empty((data.n, 0)) for _ in nodes], n_constant=0)
     y = np.asarray(data.outcome, dtype=float)
     codings = {node.time: _coding(data, node.time) for node in nodes}
+    design = None
     for t in range(1, len(nodes) + 1):
+        del design
         with kept_as(nuisance="outcome", node=t):
             sink.q.append(
                 _regress(

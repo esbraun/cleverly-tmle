@@ -210,7 +210,7 @@ from ..utils.phases import (
     profiling,
 )
 from ._fit_cache import cached
-from .data import LongitudinalData, RegimenMasks
+from .data import HistoryRows, LongitudinalData, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
 from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
@@ -2273,20 +2273,17 @@ def _retention_factor(
             "0 to what {count} at-risk unit(s) did",
         )
     designs = {
-        plan.label: data.history_design(time, treatment=plan.values, include_current=True)
-        for plan in plans
+        plan.label: HistoryRows(data, time, plan.values, include_current=True) for plan in plans
     }
     observed_key = _internal_prediction_key(tuple(designs), key)
-    prediction_designs = {
-        **designs,
-        observed_key: data.history_design(time, include_current=True),
-    }
+    observed_design = data.history_design(time, include_current=True)
+    prediction_designs = {**designs, observed_key: observed_design}
     constant_folds: list[int] = []
     models: list[Any] | None = [] if keep_models else None
     with phase("mechanism_fit"):
         predictions, diagnostics = cross_fit_predictions(
             learner,
-            data.history_design(time, include_current=True),
+            observed_design,
             stayed,
             weights,
             folds,
@@ -2776,9 +2773,10 @@ def _categorical_node(
     sample size of those weights on ``fit_at`` goes into ``tilt_effective_n`` under the node's
     column.
     """
-    designs = {plan.label: data.history_design(time, treatment=plan.values) for plan in plans}
+    designs = {plan.label: HistoryRows(data, time, plan.values) for plan in plans}
     observed_key = _internal_prediction_key(tuple(designs), "observed_treatment")
-    prediction_designs = {**designs, observed_key: data.history_design(time)}
+    observed_design = data.history_design(time)
+    prediction_designs = {**designs, observed_key: observed_design}
     weights = data.weights
     if declared is not None:
         weights = _tilt_weights(
@@ -2796,7 +2794,7 @@ def _categorical_node(
         classes = tuple(float(code) for code in range(len(data.treatment_levels[time - 1])))
         probabilities, diagnostics = cross_fit_predictions(
             treatment_learner,
-            data.history_design(time),
+            observed_design,
             arm,
             weights,
             folds,

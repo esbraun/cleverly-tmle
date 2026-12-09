@@ -271,6 +271,9 @@ _FROM_NODE_KEPT: tuple[str, ...] = (
     "validation_warnings",
 )
 
+#: Rows per chunk when :meth:`LongitudinalData.history_rows` copies a covariate block.
+_HISTORY_CHUNK = 8192
+
 
 @dataclass(frozen=True)
 class Repeated:
@@ -3457,6 +3460,13 @@ class LongitudinalData:
     def _covariate_history(self, time: int) -> FloatArray:
         """:meth:`covariate_history` built in one array, filled in place."""
         present = [block for block in (self.baseline, *self.time_varying[:time]) if block.shape[1]]
+        if len(present) == 1 and _is_filled(present[0]):
+            # A lone block with nothing to fill is the history itself, as stacking would copy
+            # it: a node sub-panel's H_t baseline (:meth:`from_node`) is read this way rather
+            # than held twice.  The view is read-only, as a shared history is.
+            view = present[0].view()
+            view.flags.writeable = False
+            return view
         # One copy: the stacked matrix is filled in place, in the memory order hstack gives it.
         return np.nan_to_num(np.hstack(present), copy=False, nan=0.0, posinf=0.0, neginf=0.0)
 
@@ -3777,6 +3787,13 @@ class LongitudinalData:
         non-empty arm range keeps (:meth:`window_arm_start`).
         """
         columns = [self.window_covariates(time)]
+        columns.extend(self._arm_blocks(time, include_current=include_current, treatment=treatment))
+        return np.hstack(columns)
+
+    def _arm_blocks(
+        self, time: int, *, include_current: bool, treatment: Any = None
+    ) -> Iterator[FloatArray]:
+        """The treatment blocks of :meth:`history_design`, in its column order."""
         last = time if include_current else time - 1
         plan = None if treatment is None else assignment_matrix(treatment, self.n, self.n_times)
         # Under a Markov order k the window holds A_{t-k-1}, ..., A_{t-1}: the arms that
@@ -3792,7 +3809,7 @@ class LongitudinalData:
                 # Every plan holds a joint policy at a mixed node, whose plan column is the
                 # observed treatment, so the block is the observed components: each dose as
                 # itself and each categorical component as its own indicators.
-                columns.append(self.component_design(t))
+                yield self.component_design(t)
                 continue
             if plan is None:
                 codes = np.nan_to_num(self.treatment[:, t - 1], nan=0.0)
@@ -3801,10 +3818,54 @@ class LongitudinalData:
             if self.is_continuous_node(t):
                 # A dose enters as itself, one column, as a point treatment's dose does, and
                 # beside it the indicator of each declared atom.
-                columns.append(self.dose_block(t, codes))
+                yield self.dose_block(t, codes)
                 continue
-            columns.append(arm_indicators(codes, len(self.treatment_levels[t - 1])))
-        return np.hstack(columns)
+            yield arm_indicators(codes, len(self.treatment_levels[t - 1]))
+
+    def history_rows(
+        self,
+        time: int,
+        index: IntArray | None = None,
+        *,
+        include_current: bool = False,
+        treatment: Any = None,
+    ) -> FloatArray:
+        """``history_design(time, ...)[index]``, filled block by block into one array.
+
+        Bit for bit the same matrix as indexing :meth:`history_design`, without the ``n``-row
+        covariate history and design that indexing would hold first.  ``None`` means every
+        row.  :class:`HistoryRows` hands a design built this way to a cross-fit, one fold's
+        rows at a time.
+        """
+        if not 1 <= time <= self.n_times:
+            raise DataError(f"time {time} is outside 1..{self.n_times}")
+        start = 1 if self.markov_order is None else self.window_start(time)
+        size = self.n if index is None else index.size
+        out = np.empty(
+            (size, self.history_width(time, include_current=include_current)), dtype=float
+        )
+        column = 0
+        # Each covariate block is copied in row chunks and filled in place, so no ``n``-row
+        # copy of a block is held beside ``out``.
+        positions = np.arange(self.n) if index is None else index
+        for block in (self.baseline, *self.time_varying[start - 1 : time]):
+            width = block.shape[1]
+            if not width:
+                continue
+            for first in range(0, size, _HISTORY_CHUNK):
+                view = out[first : first + _HISTORY_CHUNK, column : column + width]
+                view[...] = block[positions[first : first + _HISTORY_CHUNK]]
+                np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+            column += width
+        for block in self._arm_blocks(time, include_current=include_current, treatment=treatment):
+            out[:, column : column + block.shape[1]] = block if index is None else block[index]
+            column += block.shape[1]
+        return out
+
+    def _full_history_rows(self, time: int, rows: BoolArray) -> FloatArray:
+        """``full_history_design(time)[rows]``, built by :meth:`history_rows`."""
+        full = self if self.markov_order is None else replace(self, markov_order=None)
+        return full.history_rows(time, np.flatnonzero(rows))
 
     def history_width(self, time: int, *, include_current: bool = False) -> int:
         """The column count of :meth:`history_design`, from the block sizes alone.
@@ -3968,8 +4029,17 @@ class LongitudinalData:
                 "no decision"
             )
         rows = self.uncensored_through(time - 1) & self.event_free_through(time - 1)
-        sub = self.subset(rows)
         start = time - 1
+        # H_t is filled straight from this panel's rows, and the covariate blocks it absorbs
+        # are not copied into the sub-panel first: each would be a full n-row copy.
+        baseline = self._full_history_rows(time, rows)
+        sub = replace(
+            self,
+            time_varying=(
+                *(block[:, :0] for block in self.time_varying[:time]),
+                *self.time_varying[time:],
+            ),
+        ).subset(rows)
 
         def per_node(values: tuple[Any, ...]) -> tuple[Any, ...]:
             return values[start:] if values else values
@@ -3987,8 +4057,8 @@ class LongitudinalData:
         )
         panel = replace(
             sub,
-            baseline=sub.full_history_design(time),
-            baseline_names=sub.full_history_names(time),
+            baseline=baseline,
+            baseline_names=self.full_history_names(time),
             time_varying=(np.zeros((sub.n, 0)), *sub.time_varying[time:]),
             time_varying_names=((), *sub.time_varying_names[time:]),
             treatment=sub.treatment[:, start:],
@@ -4945,3 +5015,43 @@ def _replicate_frame_columns(frame: Any, design: ReplicateDesign | None) -> dict
         )
         for name in names
     }
+
+
+@dataclass(frozen=True, eq=False)
+class HistoryRows:
+    """:meth:`LongitudinalData.history_design` as a row source: built for the rows asked for.
+
+    A cross-fit predicts at it one fold's test rows at a time (``estimators._nuisance``'s
+    ``RowSource``), so a counterfactual history design is never held at full size.
+    """
+
+    data: LongitudinalData
+    time: int
+    treatment: Any = None
+    include_current: bool = False
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the design this stands for."""
+        width = self.data.history_width(self.time, include_current=self.include_current)
+        return (self.data.n, width)
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The design at ``index``, or the whole design for ``None``."""
+        return self.data.history_rows(
+            self.time, index, include_current=self.include_current, treatment=self.treatment
+        )
+
+
+def _is_filled(block: np.ndarray) -> bool:
+    """Whether ``block`` is a C-ordered float matrix with every entry finite.
+
+    Such a block is bit for bit what :meth:`LongitudinalData.covariate_history` stacks and
+    fills from it alone.  Checked in row chunks, so no ``n``-row mask is held.
+    """
+    if block.dtype != np.float64 or not block.flags.c_contiguous:
+        return False
+    return all(
+        bool(np.isfinite(block[first : first + _HISTORY_CHUNK]).all())
+        for first in range(0, block.shape[0], _HISTORY_CHUNK)
+    )
