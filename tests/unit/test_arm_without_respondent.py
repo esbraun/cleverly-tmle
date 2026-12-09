@@ -41,7 +41,13 @@ def _frame(respondents_in_arm_0: int = 0) -> pd.DataFrame:
     return frame
 
 
-def _fit(frame: pd.DataFrame, estimands: tuple[str, ...], cross_fit: bool, **learners: Any) -> Any:
+def _fit(
+    frame: pd.DataFrame,
+    estimands: tuple[str, ...],
+    cross_fit: bool,
+    fit_kwargs: dict[str, Any] | None = None,
+    **learners: Any,
+) -> Any:
     roles = learners or {
         "outcome_learner": LogisticRegression(),
         "treatment_learner": LogisticRegression(),
@@ -49,7 +55,13 @@ def _fit(frame: pd.DataFrame, estimands: tuple[str, ...], cross_fit: bool, **lea
     }
     return (
         TMLE(**roles, cross_fit=cross_fit, estimands=estimands, simultaneous=False, random_state=0)
-        .fit(frame, outcome="Y", treatment="A", covariates=COVARIATES, delta="Delta")
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            delta="Delta",
+            **{"covariates": COVARIATES, **(fit_kwargs or {})},
+        )
         .single()
     )
 
@@ -65,7 +77,7 @@ def test_an_arm_without_a_respondent_refuses_before_any_learner(
         _fit(_frame(), estimands, cross_fit, **learners)
     message = str(caught.value)
     assert "the fit reads E(Y | A = 0, W) among respondents" in message
-    assert "none observed" in message
+    assert "none with an observed outcome" in message
     # The fold preflights would name an in-sample fit, which this sample cannot use.
     assert "cross_fit=False" not in message
     assert NeverFit.calls == 0
@@ -90,3 +102,51 @@ def test_mutation_without_the_refusal_the_witness_runs(monkeypatch: pytest.Monke
     monkeypatch.setattr(TMLE, "_refuse_arm_without_respondent", lambda self, data, estimands: None)
     result = _fit(_frame(), ("ate",), cross_fit=False)
     assert np.isfinite(result["ate"].psi)
+
+
+def _stratified_frame() -> pd.DataFrame:
+    """Arm 0 keeps its respondents in stratum 1 and loses them in stratum 0."""
+    frame, _ = make_missing_outcome_binary(n=400, seed=4)
+    frame["S"] = (np.arange(len(frame)) % 2).astype(float)
+    hidden = (frame["A"] == 0) & (frame["S"] == 0)
+    frame.loc[hidden, "Delta"] = 0
+    frame.loc[hidden, "Y"] = np.nan
+    return frame
+
+
+@pytest.mark.parametrize("estimands", [("ate",), ("ey_obs",)])
+def test_a_stratum_whose_arm_has_no_respondent_refuses(estimands: tuple[str, ...]) -> None:
+    """The stratum estimate reads arm 0 inside stratum 0, where no outcome is observed."""
+    learners = never_fit_learners()
+    del learners["intermediate_learner"]
+    with pytest.raises(DataError) as caught:
+        _fit(
+            _stratified_frame(),
+            estimands,
+            False,
+            {"strata": ["S"], "covariates": (*COVARIATES, "S")},
+            **learners,
+        )
+    message = str(caught.value)
+    assert "baseline stratum" in message
+    assert "none with an observed outcome" in message
+    assert NeverFit.calls == 0
+
+
+def test_an_arm_whose_rows_all_have_zero_weight_is_not_read() -> None:
+    """With zero weight on every arm-0 row, the weighted population has no arm 0 to read."""
+    frame = _frame()
+    frame["w"] = np.where(frame["A"] == 0, 0.0, 1.0)
+    result = _fit(frame, ("ey_obs",), False, {"weights": "w"})
+    assert np.isfinite(result["ey_obs"].psi)
+
+
+def test_zero_weight_respondents_do_not_identify_an_arm() -> None:
+    """Respondents at weight zero carry no information about the weighted arm."""
+    frame, _ = make_missing_outcome_binary(n=400, seed=4)
+    frame["w"] = np.where((frame["A"] == 0) & (frame["Delta"] == 1), 0.0, 1.0)
+    learners = never_fit_learners()
+    del learners["intermediate_learner"]
+    with pytest.raises(DataError, match="none with an observed outcome"):
+        _fit(frame, ("ate",), False, {"weights": "w"}, **learners)
+    assert NeverFit.calls == 0

@@ -817,7 +817,7 @@ def test_one_respondent_in_the_sample_names_no_in_sample_remedy() -> None:
     with pytest.raises(DataError) as caught:
         _preflight_fit(_preflight_frame("sample-respondent"))
     message = str(caught.value)
-    assert "none observed" in message
+    assert "none with an observed outcome" in message
     assert "cross_fit=False" not in message
     assert NeverFit.calls == 0
 

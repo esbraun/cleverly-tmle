@@ -147,13 +147,13 @@ $\|\hat\pi-\pi_0\|_{P_0}\|\hat m^\star-m_0\|_{P_0}=o_P(n^{-1/2})$.
 The efficiency claim also requires the bounded response fit to converge to $\pi_0$. Clipping cannot
 supply that condition below the true response probability on a set with positive probability.
 
-**An arm with no respondent.** Response positivity fails in the sample when an arm holds rows but
-no positive-weight row in it has an observed outcome. Then $m(a,W)$ is not identified at that arm,
-and $\pi(a,W)$ is zero there. Every missing-outcome fit that reads the arm refuses with a
-`DataError` before any learner, in sample and cross-fitted: the natural-course mean, PAR and PAF
-read every arm a row takes, and an arm-indexed target reads the arms it reports. A target that
-does not read the arm, such as `ey1` alone with no respondent at arm 0, still fits. One respondent
-in the arm is enough for this check; the cross-fitted fit asks for more in its preflight below.
+**An arm with no respondent.** Response positivity fails in the sample when an arm holds
+positive-weight rows but none of them has an observed outcome. Then $m(a,W)$ is not identified at
+that arm, and $\pi(a,W)$ is zero there. Every missing-outcome fit that reads the arm refuses with
+a `DataError` before any learner, in sample and cross-fitted: the natural-course mean, PAR and PAF
+read every arm a row takes, and an arm-indexed target reads the arms it reports. Inside a
+baseline stratum the fit reads every arm, so the same check runs in each stratum. A target that
+does not read the arm, such as `ey1` alone with no respondent at arm 0, still fits.
 
 #### Stacked CV-TMLE for this target
 
@@ -488,7 +488,7 @@ In that column, "in sample" is `CrossFitting(enabled=False)`. The engine form is
 
 | scope | minimum content | remedy the message names |
 | --- | --- | --- |
-| sample | two respondents, two nonrespondents, and two respondents in each arm | fit in sample. An arm with no respondent meets [the identification refusal](#missing-outcomes-and-controlled-direct-effects) first, which names no in-sample remedy |
+| sample | two respondents, two nonrespondents, and two respondents in each arm | fit in sample. An arm the target reads with no respondent meets [the identification refusal](#missing-outcomes-and-controlled-direct-effects) first, which names no in-sample remedy |
 | sample, binary outcome | two respondents with each outcome | fit in sample. With no respondent at one outcome, no remedy: an in-sample fit sees the same single class |
 | sample, each role whose learner is a package `SuperLearner` with a classification task | three rows in each class of the role target | replace that learner. With exactly two rows in the class, the message also names fit in sample |
 | each training complement | one respondent, one nonrespondent, one row in each arm, and one respondent in each arm | fit in sample, or collect more observations at the rare level |

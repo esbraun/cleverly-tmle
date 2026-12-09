@@ -412,7 +412,7 @@ def test_a_sample_with_one_respondent_names_no_in_sample_remedy() -> None:
     """
     frame = _response_frame("response", np.array([0]))
 
-    with pytest.raises(DataError, match="none observed") as caught:
+    with pytest.raises(DataError, match="none with an observed outcome") as caught:
         _fit(frame, n_folds=PREFLIGHT_FOLDS, **never_fit_learners())
     assert IN_SAMPLE_REMEDY not in str(caught.value)
     assert NeverFit.calls == 0

@@ -6933,13 +6933,18 @@ class TMLE:
 
         With missing outcomes every route reads ``E(Y | A = a, W, Delta = 1)`` or
         ``1 / P(Delta = 1 | A = a, W)`` at each arm ``a`` it reports (the natural-course
-        mean reads every arm a row takes). An arm with no positive-weight respondent
-        leaves both unidentified: the outcome regression extrapolates to it from the other
-        arms and the response probability there is zero, which ``nuisance_bound`` would
-        only clip. The cross-fitted preflights refuse such a sample for their own reason
-        (a training complement without the arm); this check states the identification
-        failure for every draw, the in-sample fit included, before any learner, as the
-        controlled direct effect does for an empty ``(arm, Z = z)`` cell.
+        mean reads every arm a row takes). An arm that holds positive-weight rows but no
+        positive-weight respondent leaves both unidentified: the outcome regression
+        extrapolates to it from the other arms and the response probability there is zero,
+        which ``nuisance_bound`` would only clip. The cross-fitted preflights refuse such a
+        sample for their own reason (a training complement without the arm); this check
+        states the identification failure for every draw, the in-sample fit included,
+        before any learner and before those preflights, whose remedy (fit in sample) this
+        sample does not have. The whole sample reads the arms of
+        :meth:`_intermediate_arms_read`; inside a baseline stratum the stratum targeting
+        reads every arm, as :func:`~cleverly.estimators._strata.absent_intermediate_cell`
+        states for the controlled direct effect. An arm with no positive-weight row in a
+        scope is not read there (a stratum without an arm meets ``absent_arm_error``).
 
         Parameters
         ----------
@@ -6951,7 +6956,8 @@ class TMLE:
         Raises
         ------
         DataError
-            If an arm the fit reads holds rows but no positive-weight respondent.
+            If an arm the fit reads holds positive-weight rows but no positive-weight
+            respondent, in the sample or in a baseline stratum.
         """
         if (
             not data.has_missing_outcome
@@ -6962,24 +6968,38 @@ class TMLE:
             # The intermediate's cell refusal (`_refuse_absent_cells`) already counts
             # respondents in each (arm, Z = z) cell; a treatment without arms has none.
             return
-        weights = np.asarray(data.weights, dtype=float)
-        respondents = np.asarray(data.observed, dtype=bool) & (weights > 0.0)
+        rows = np.asarray(data.weights, dtype=float) > 0.0
         if data.has_missing_treatment:
-            respondents &= np.asarray(data.treatment_recorded, dtype=bool)
+            rows &= np.asarray(data.treatment_recorded, dtype=bool)
+        respondents = rows & np.asarray(data.observed, dtype=bool)
         treatment = np.asarray(data.treatment, dtype=float)
-        for arm in self._intermediate_arms_read(data, estimands):
-            in_arm = treatment == float(arm)
-            if not np.any(respondents & in_arm):
+        scopes: list[tuple[BoolArray, Sequence[float], int | None]] = [
+            (np.ones(data.n, dtype=bool), self._intermediate_arms_read(data, estimands), None)
+        ]
+        if data.has_strata:
+            assert data.strata is not None
+            scopes += [
+                (np.asarray(data.strata == code, dtype=bool), tuple(data.arm_codes), code)
+                for code in range(data.n_strata)
+            ]
+        for scope, arms, code in scopes:
+            for arm in arms:
+                in_arm = scope & rows & (treatment == float(arm))
+                if not np.any(in_arm) or np.any(in_arm & respondents):
+                    continue
                 label = data.arm_label(arm)
+                where = (
+                    "the sample" if code is None else f"baseline stratum {data.stratum_label(code)}"
+                )
                 raise DataError(
                     f"the fit reads E({data.outcome_name} | {data.treatment_name} = {label}, W) "
-                    f"among respondents, and no positive-weight row with "
-                    f"{data.treatment_name} = {label} has an observed outcome "
-                    f"({int(np.count_nonzero(in_arm))} row(s) in that arm, none observed). "
-                    "The outcome regression would extrapolate to that arm from the others "
-                    "and the response probability there is zero, so no estimate of this "
-                    "target is identified from the sample. Collect outcomes in that arm, "
-                    "or request a target that does not read it."
+                    f"among respondents, and {where} holds "
+                    f"{int(np.count_nonzero(in_arm))} positive-weight row(s) with "
+                    f"{data.treatment_name} = {label}, none with an observed outcome. The "
+                    "outcome regression would extrapolate to that arm from the others and the "
+                    "response probability there is zero, so no estimate of this target is "
+                    "identified from the sample. Collect outcomes in that arm, or request a "
+                    "target that does not read it."
                 )
 
     def _refuse_constant_binary_outcome(self, data: CausalData, estimands: Sequence[str]) -> None:
