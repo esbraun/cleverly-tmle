@@ -15,12 +15,20 @@ the first refusing candidate's status and record, named after that candidate.  A
 from __future__ import annotations
 
 import re
+import traceback
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
-from ._assessment_cache import _RETAIN_PACKED, _pack_cached, _result_backend
+from ._assessment_cache import (
+    _RETAIN_PACKED,
+    NoExactKey,
+    _cache_key,
+    _cached,
+    _pack_cached,
+    _result_backend,
+)
 from .assessment import (
     _FAMILY_METHODS,
     _NO_ARGUMENTS,
@@ -36,6 +44,7 @@ from .assessment import (
     DiagnosticsFacade,
     SensitivityFacade,
     TruncationCurve,
+    _cache_arguments,
     _capability,
     _CapabilityFacade,
     _combined_candidate_item,
@@ -150,7 +159,11 @@ def _release(fit: Any) -> None:
 
 
 def _detached(error: BaseException) -> BaseException:
-    """``error``, and every error it chains to, without the frames that held a fit."""
+    """``error``, and every error it chains to, without the frames that held a fit.
+
+    Each traceback is kept as text in the error's notes, so the frame where a candidate's
+    call failed is still shown.
+    """
     pending: list[BaseException | None] = [error]
     seen: set[int] = set()
     while pending:
@@ -158,6 +171,11 @@ def _detached(error: BaseException) -> BaseException:
         if current is None or id(current) in seen:
             continue
         seen.add(id(current))
+        if current.__traceback__ is not None:
+            frames = "".join(traceback.format_tb(current.__traceback__)).rstrip()
+            current.add_note(
+                f"Traceback of the candidate's call (most recent call last):\n{frames}"
+            )
         current.__traceback__ = None
         pending += [current.__cause__, current.__context__]
     return error
@@ -351,15 +369,30 @@ class _CandidateFacade(_CapabilityFacade):
         return None
 
     def _require_call(
-        self, operation: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]
+        self,
+        operation: str,
+        args: tuple[Any, ...],
+        kwargs: Mapping[str, Any],
+        *,
+        rows: dict[str, AssessmentCapability] | None = None,
     ) -> None:
+        """Refuse the call some candidate's own call refuses, visiting each candidate once.
+
+        ``rows``, when given, receives each candidate's row for the request, asked in the
+        same visit.
+        """
         self._lookup(self._gated_map, operation)
         if not self._records:
             raise _keep_fits_error()
+
+        def ask(name: str, facade: Any) -> _Refused | None:
+            refused = self._refusal(operation, name, facade, args, kwargs)
+            if refused is None and rows is not None:
+                rows[name] = facade._capability_for_arguments(operation, kwargs)
+            return refused
+
         for name in self._result.kept_fits:
-            refused = self._visit(
-                name, lambda name, facade: self._refusal(operation, name, facade, args, kwargs)
-            )
+            refused = self._visit(name, ask)
             if refused is not None:
                 raise refused[0] from refused[1]
 
@@ -397,22 +430,49 @@ class _CandidateFacade(_CapabilityFacade):
 
         Every candidate's refusal is asked first, so no candidate refits before another
         refuses.  A candidate whose call still refuses makes the whole call refuse, named
-        after it, so no partial report is returned.
+        after it, so no partial report is returned.  The composed reports are filed in the
+        run's assessment cache under the request, as a point fit files its own, so the same
+        request again rebuilds no candidate.  The budget may drop them only when the composed
+        row summarizes or retargets deterministically from saved artifacts.
         """
         args, kwargs = _single_pass(args, kwargs)
-        self._require_call(operation, args, kwargs)
-        reports = {}
+        name = f"{self._attribute}.{operation}"
+        keyed = _cache_arguments(operation, dict(kwargs))
+        try:
+            filed = bool(self._records) and (
+                _cache_key(name, args, keyed) in self._result.assessment_cache
+            )
+        except NoExactKey:
+            filed = False
+        evictable = False
+        if not filed:
+            rows: dict[str, AssessmentCapability] = {}
+            self._require_call(operation, args, kwargs, rows=rows)
+            row = compose_rows(operation, rows)
+            evictable = (
+                row.execution in ("summarize", "retarget")
+                and row.deterministic_from_saved
+                and not kwargs.get("assume_consistent_mechanism")
+            )
 
-        def run(name: str, facade: Any) -> None:
-            try:
-                reports[name] = getattr(facade, operation)(
-                    *args, **_candidate_checkpoint(operation, name, kwargs, record=True)
-                )
-            except CapabilityError as error:
-                raise self._candidate_error(operation, name, facade, error) from error
+        def compute() -> CandidateReports:
+            reports = {}
 
-        self._each(run)
-        return CandidateReports(operation, reports, self._result.backend)
+            def run(name: str, facade: Any) -> None:
+                try:
+                    reports[name] = getattr(facade, operation)(
+                        *args, **_candidate_checkpoint(operation, name, kwargs, record=True)
+                    )
+                except CapabilityError as error:
+                    raise self._candidate_error(operation, name, facade, error) from error
+
+            self._each(run)
+            return CandidateReports(operation, reports, self._result.backend)
+
+        composed: CandidateReports = _cached(
+            self._result, name, args, keyed, compute, evictable=evictable
+        )
+        return composed
 
     def _compose_report(
         self,

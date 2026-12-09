@@ -514,7 +514,8 @@ def test_without_kept_fits_nothing_outlives_its_turn() -> None:
     tracked = _tracked(keep_fits=False)
     assert tracked["alive_at_fit"] == [0, 0, 0]
     assert tracked["after"] == [0]
-    assert tracked["prepared"] == [3]
+    # Each candidate's data is prepared to check it and again to fit it: nothing is held.
+    assert tracked["prepared"] == [6]
 
 
 def test_with_kept_fits_no_design_outlives_its_use() -> None:
@@ -579,13 +580,19 @@ def _memory_frame() -> pd.DataFrame:
     return frame
 
 
-def _measured(frame: pd.DataFrame, m: int, *, keep_fits: bool = True) -> tuple[int, int]:
+def _measured(
+    frame: pd.DataFrame, m: int, *, keep_fits: bool = True, alone: bool = False
+) -> tuple[int, int]:
     """The bytes a ranking of ``m`` candidates retains, and its peak, net of its curves.
 
     Each candidate's design holds every other candidate and ``W``, so it has ``m`` columns,
-    and the store holds ``m + 1``.
+    and the store holds ``m + 1``. ``alone`` ranks ``X1`` only, with the other ``m - 1``
+    candidates as covariates: one fit of the same width.
     """
-    run = {"candidates": tuple(f"X{index}" for index in range(1, m + 1))}
+    names = tuple(f"X{index}" for index in range(1, m + 1))
+    run: dict[str, Any] = {"candidates": names}
+    if alone:
+        run = {"candidates": names[:1], "covariates": ("W", *names[1:])}
     gc.collect()
     tracemalloc.start()
     try:
@@ -611,8 +618,26 @@ def memory() -> dict[str, Any]:
     frame = _memory_frame()
     _measured(frame, 8)  # imports and first-call allocations
     (r8, p8), (r32, p32) = _measured(frame, 8), _measured(frame, 32)
-    without, _ = _measured(frame, 32, keep_fits=False)
-    return {"frame": frame, "R": (r8, r32), "P": (p8, p32), "without": without}
+    without, without_peak = _measured(frame, 32, keep_fits=False)
+    _, alone = _measured(frame, 32, keep_fits=False, alone=True)
+    return {
+        "frame": frame,
+        "R": (r8, r32),
+        "P": (p8, p32),
+        "without": without,
+        "without_peak": without_peak,
+        "alone": alone,
+    }
+
+
+def _peak_bound(alone: int) -> int:
+    """The peak of a run without kept fits at m = 32: one fit of that width, and three
+    vectors of n per candidate for the estimates the run collects.
+
+    Holding the checks' data for the fits would add the store's 33 columns and two vectors
+    per candidate (about 3.9 MB here); the bound leaves about 1 MB above the run's own peak.
+    """
+    return alone + 32 * 3 * 8 * _MEMORY_ROWS
 
 
 def test_kept_fits_grow_at_most_linearly_in_the_candidates(memory: dict[str, Any]) -> None:
@@ -626,10 +651,35 @@ def test_kept_fits_grow_at_most_linearly_in_the_candidates(memory: dict[str, Any
     assert r32 <= _bound(memory["without"])
 
 
+def test_without_kept_fits_the_peak_is_one_fit_at_a_time(memory: dict[str, Any]) -> None:
+    """A run that keeps no fit holds nothing of its checks while it fits: its peak is one
+    candidate's fit and the estimates collected so far."""
+    assert memory["without_peak"] <= _peak_bound(memory["alone"])
+
+
+def test_holding_the_checks_data_without_kept_fits_is_caught(memory: dict[str, Any]) -> None:
+    """The control of the peak bound: the checks' data held until the fits end."""
+    held: list[Any] = []
+    original = ranking_module._checked_candidates
+
+    def holding(*args: Any, **kwargs: Any) -> Iterator[Any]:
+        for checked in original(*args, **kwargs):
+            held.append(checked.data)
+            yield checked
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ranking_module, "_checked_candidates", holding)
+        try:
+            _, peak = _measured(memory["frame"], 32, keep_fits=False)
+        finally:
+            held.clear()
+    assert peak > _peak_bound(memory["alone"])
+
+
 def test_keeping_each_fits_design_is_caught(memory: dict[str, Any]) -> None:
     """Test 3, first control: with the strip undone, every kept fit holds its own design."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ranking_module, "_without_design", lambda fit, store, candidate: fit)
+        patch.setattr(ranking_module, "_without_design", lambda fit, *_, **__: fit)
         (r8, _), (r32, _) = _measured(memory["frame"], 8), _measured(memory["frame"], 32)
     assert r32 / r8 > 5
     assert r32 > _bound(memory["without"])
@@ -876,7 +926,9 @@ def test_the_walk_reaches_the_companion_and_sees_it_kept() -> None:
     assert any(".nuisance.companion.data" in here for here in reached)
     assert any(".reduction.evaluation.data" in here for here in reached)
 
-    def strip_the_fit_only(fit: TMLEResult, store: _CovariateStore, candidate: str) -> TMLEResult:
+    def strip_the_fit_only(
+        fit: TMLEResult, store: _CovariateStore, candidate: str, **_: Any
+    ) -> TMLEResult:
         def strip(data: CausalData, slot: int) -> CausalData:
             if slot or np.shape(data.covariates) == (0, 0):
                 return data
@@ -1013,9 +1065,8 @@ def test_a_column_that_differs_only_in_its_sign_bit_is_refused() -> None:
         patch.setattr(TMLE, "_prepare", prepare)
         with pytest.raises(RuntimeError, match="holds another column 'X3'"):
             _run(_frame(), keep_fits=True)
-        # Without kept fits the run keeps no design, but the store checks it all the same.
-        with pytest.raises(RuntimeError, match="holds another column 'X3'"):
-            _run(_frame(), keep_fits=False)
+        # Without kept fits nothing is rebuilt: each fit reads its own prepared data.
+        assert len(_run(_frame(), keep_fits=False)) == 3
 
 
 def test_reading_a_fit_rebuilds_it_and_nothing_else_does() -> None:
@@ -1094,7 +1145,7 @@ def test_a_ranking_pickles_and_copies_with_one_store() -> None:
         for name in result.fits:
             _same(copied.fits[name], result.fits[name], cache="skip")
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(ranking_module, "_without_design", lambda fit, store, candidate: fit)
+        patch.setattr(ranking_module, "_without_design", lambda fit, *_, **__: fit)
         unstripped = _run(frame, keep_fits=True, **extra)
     assert len(pickle.dumps(unstripped)) > bound
 
@@ -1223,6 +1274,38 @@ def test_each_composed_call_rebuilds_each_candidate_a_bounded_number_of_times(
 
 
 @pytest.mark.parametrize("fixture", list(REBUILT))
+def test_a_repeated_composed_call_is_answered_from_the_runs_cache(fixture: str) -> None:
+    """The same request again rebuilds no candidate and returns the same reports, as a point
+    fit's cache answers it; a new request still visits each candidate twice."""
+    frame, extra = REBUILT[fixture]()
+    m = len(extra.get("candidates", ("X1", "X2", "X3")))
+    requests: dict[str, Callable[[Any], Any]] = {
+        "omitted_confounding": lambda r: r.sensitivity.omitted_confounding(cf_y=0.05, cf_d=0.05),
+        "evalue": lambda r: r.sensitivity.evalue(),
+        "score_equations": lambda r: r.diagnostics.score_equations(),
+        "support": lambda r: r.diagnostics.support(),
+    }
+    with pytest.MonkeyPatch.context() as patch:
+        calls = _counting_designs(patch)
+        result = _run(frame, keep_fits=True, **extra)
+        assert result.diagnostics.capabilities and result.sensitivity.capabilities
+        for name, request in requests.items():
+            first: list[Any] = []
+            again: list[Any] = []
+            calls.clear()
+            first.append(request(result))
+            assert len(calls) <= 2 * m, name
+            calls.clear()
+            again.append(request(result))
+            assert len(calls) == 0, name
+            assert pickle.dumps(again[0]) == pickle.dumps(first[0]), name
+            # Each answer is the caller's own copy of the filed one.
+            assert again[0] is not first[0], name
+        other = lambda: result.sensitivity.omitted_confounding(cf_y=0.04, cf_d=0.05)  # noqa: E731
+        assert 0 < _rebuilds(calls, other) <= 2 * m
+
+
+@pytest.mark.parametrize("fixture", list(REBUILT))
 def test_the_candidate_major_report_is_the_operation_major_one(fixture: str) -> None:
     """Test 5: visiting candidate by candidate reports what operation by operation did, and
     the count sees the operation-major order (its deliberate-mutation control)."""
@@ -1235,8 +1318,9 @@ def test_the_candidate_major_report_is_the_operation_major_one(fixture: str) -> 
         _operation_major(patch)
         pinned = _run(frame, keep_fits=True, **extra)
         assert pinned.diagnostics.capabilities and pinned.sensitivity.capabilities
-        assert _rebuilds(calls, lambda: _rows_of(pinned.assess()) == expected) > 6 * m
-        assert _rows_of(pinned.assess()) == expected
+        rows: list[Any] = []
+        assert _rebuilds(calls, lambda: rows.extend(_rows_of(pinned.assess()))) > 6 * m
+        assert rows == expected
 
 
 def test_a_gate_refusal_comes_first_in_declared_order_and_before_any_run() -> None:
@@ -1276,4 +1360,9 @@ def test_a_gate_refusal_comes_first_in_declared_order_and_before_any_run() -> No
         assert "X3" in str(raised.value) and "X2" not in str(raised.value)
         assert ran == []
         messages.append(str(raised.value))
+        if not operation_major:
+            # The candidate's own error holds no frame, but keeps its traceback as text.
+            cause = raised.value.__cause__
+            assert cause is not None and cause.__traceback__ is None
+            assert any("in require_call" in note for note in getattr(cause, "__notes__", ()))
     assert messages[0] == messages[1]

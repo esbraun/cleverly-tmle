@@ -514,13 +514,25 @@ def _is_stripped(data: CausalData) -> bool:
     return np.shape(data.covariates) == (0, 0)
 
 
-def _without_design(fit: TMLEResult, store: _CovariateStore, candidate: str) -> TMLEResult:
-    """``fit`` holding no design, each one recorded in ``store`` under ``candidate``."""
+def _without_design(
+    fit: TMLEResult,
+    store: _CovariateStore,
+    candidate: str,
+    *,
+    recorded: np.ndarray | None = None,
+) -> TMLEResult:
+    """``fit`` holding no design, each one recorded in ``store`` under ``candidate``.
+
+    ``recorded`` is the design ``store`` rebuilt for this fit. When the fit's own data still
+    holds that very array, the store already has its columns and its layout, and the byte
+    check is not run a second time.
+    """
 
     def strip(data: CausalData, slot: int) -> CausalData:
         if _is_stripped(data):
             return data
-        store.add(_DESIGN if slot == 0 else _COMPANION, candidate, data, slot)
+        if slot != 0 or data.covariates is not recorded:
+            store.add(_DESIGN if slot == 0 else _COMPANION, candidate, data, slot)
         return replace(data, covariates=_NO_DESIGN)
 
     return _map_designs(fit, strip)
@@ -546,9 +558,10 @@ class _KeptFits(Mapping[str, TMLEResult]):
     equals the fit the run made, bit for bit. A read costs one design of ``n`` rows by the
     candidate's covariate count, allocated and filled; a DR-TMLE fit with ``evaluation=``
     also rebuilds its companion rows. The rebuilt fit is the caller's to keep or drop, and
-    writing to its design changes nothing stored. ``values()`` and ``items()`` rebuild one
+    writing to its design changes no stored column. ``values()`` and ``items()`` rebuild one
     fit at a time. Names, ``len``, ``in`` and ``==`` rebuild nothing. Every rebuilt fit of a
-    candidate shares one assessment cache, so an answer computed on one serves the next.
+    candidate shares one assessment cache, so an answer computed on one serves the next,
+    including an answer computed after the caller wrote to that fit's design.
 
     Parameters
     ----------
@@ -1440,8 +1453,9 @@ def rank_exposures(
         design when the fit is read. A read costs one ``n`` by ``p`` design and returns a
         new fit object; the diagnostics, the sensitivity analyses, ``validate()`` and
         ``assess()`` rebuild one candidate's fit at a time. ``False`` keeps the estimates,
-        the adjusted p-values and the summary, and releases each candidate's fit before the
-        next one starts. Either way each estimate keeps its length-n influence curve, which
+        the adjusted p-values and the summary, and releases each candidate's data and fit
+        before the next one starts; each candidate's data is then prepared a second time for
+        its fit. Either way each estimate keeps its length-n influence curve, which
         the adjustment reads, so memory grows by one curve per row.
     protocol : StudyProtocol or None
         Scientific study protocol for the whole ranking, recorded on the result and printed
@@ -1457,11 +1471,14 @@ def rank_exposures(
         largest effect.
     """
     _check_protocol(protocol)
-    # Every candidate's design is a choice of the same columns: the store keeps each column
-    # once, and each candidate keeps its data without the design.
+    # Every candidate's design is a choice of the same columns: with kept fits, the store
+    # keeps each column once, and each candidate keeps its data without the design. Without
+    # kept fits, nothing of the checks is held: each candidate's data is prepared again for
+    # its fit, so that no candidate's data outlives its own turn.
     store = _CovariateStore()
-    prepared: dict[str, tuple[tuple[str, ...], CausalData]] = {}
+    prepared: dict[str, tuple[tuple[str, ...], CausalData | None]] = {}
     engines: dict[str, TMLE] = {}
+    prepare: Callable[[str, tuple[str, ...]], CausalData] | None = None
     for checked in _checked_candidates(
         data,
         outcome=outcome,
@@ -1479,13 +1496,15 @@ def rank_exposures(
         multiplier_draws=multiplier_draws,
         multiplier_seed=multiplier_seed,
     ):
-        store.add(_DESIGN, checked.name, checked.data)
-        prepared[checked.name] = (
-            checked.adjustment_set,
-            replace(checked.data, covariates=_NO_DESIGN),
-        )
-        engines[checked.name] = checked.engine
-        del checked
+        stripped: CausalData | None = None
+        if keep_fits:
+            store.add(_DESIGN, checked.name, checked.data)
+            stripped = replace(checked.data, covariates=_NO_DESIGN)
+        prepared[checked.name] = (checked.adjustment_set, stripped)
+        engines[checked.name], prepare = checked.engine, checked.prepare
+        del checked, stripped
+    assert prepare is not None  # the candidates are non-empty
+    names = tuple(prepared)
     fits: dict[str, TMLEResult] = {}
     first_fit: Mapping[str, str] = {}
     outcome_name, n_rows, fitted_method = outcome, 0, ""
@@ -1493,10 +1512,19 @@ def rank_exposures(
     raw: list[tuple[str, str, tuple[str, ...], ParameterEstimate]] = []
     cluster: Any = None
     first_engine = next(iter(engines.values()))
-    for candidate in prepared:
-        adjustment_set, stripped = prepared[candidate]
-        # The stripped data still carries its validation warnings, which the fit records.
-        kept_data = replace(stripped, covariates=store.design(_DESIGN, candidate))
+    for candidate in names:
+        # Popped, so that a fitted candidate's data goes with its turn.
+        adjustment_set, stripped = prepared.pop(candidate)
+        design: np.ndarray | None = None
+        if stripped is None:
+            # The user saw this data's warnings when the checks built it; the fit still
+            # records them.
+            with muted():
+                kept_data = prepare(candidate, adjustment_set)
+        else:
+            # The stripped data still carries its validation warnings, which the fit records.
+            design = store.design(_DESIGN, candidate)
+            kept_data = replace(stripped, covariates=design)
         del stripped
         codes = kept_data.cluster
         if not raw:
@@ -1523,7 +1551,8 @@ def rank_exposures(
         if warned:
             cautions[candidate] = warned
         if keep_fits:
-            fits[candidate] = _without_design(result, store, candidate)
+            fits[candidate] = _without_design(result, store, candidate, recorded=design)
+        del design
         estimates = [
             estimate
             for name, estimate in result.estimates.items()
@@ -1582,7 +1611,7 @@ def rank_exposures(
         binary_outcome=all(estimate.outcome_family == "binomial" for estimate in estimates),
     )
     facts = ExposureRankingFacts(
-        candidates=tuple(prepared),
+        candidates=names,
         first_fit=first_fit,
         outcome=outcome_name,
         n=n_rows,
