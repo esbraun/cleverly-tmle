@@ -262,6 +262,11 @@ Most registered evidence for `LTMLE` and `SDR` covers two decision nodes. Three 
 five: [binary `LTMLE`](../technical-reference/method-evidence/long-horizon-longitudinal-tmle.md),
 [three-level `LTMLE`](../technical-reference/method-evidence/long-horizon-categorical-longitudinal-tmle.md) and
 [`SDR`](../technical-reference/method-evidence/long-horizon-sequentially-doubly-robust-estimation.md).
+Each gives the chances of treatment and of staying in the data (`treatment_probabilities=` and
+`censoring_probabilities=`) and measures an outcome at the end, so a fit at three or more
+decisions that fits those chances, or that reports a risk curve, reads experimental. A risk
+curve with a treatment that changes over time has studies at two and four nodes, and one with a
+treatment given once and held has studies up to five.
 A [three-node study](../technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
 covers a plan learned from the data, `LearnedRegimen`, at three decisions.
 Every $L_t$ block accumulates into the history design, so a long panel adds columns
