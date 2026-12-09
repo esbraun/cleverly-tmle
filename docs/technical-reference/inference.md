@@ -273,11 +273,33 @@ restored coverage on its own; that is a hint, not a guarantee for another law.
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
 
-Fits that the correction does not read are unchanged: a regime, policy, incremental, working-model
-or effect-modification estimand; the covariance between estimates; the repeated fold draws one
-by one; and every estimator other than `TMLE`. A `TMLE` method without an arm propensity, such as
-a Riesz representer, takes the `sparse_arm_plugin` label with the reason that the arm count is not
-available for this estimator, and keeps its variance.
+The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
+`AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
+weighted and two-phase fits, whose weights enter $h$. A missing-outcome fit divides $h$ by the
+bounded observation probability on the observed rows. A fit of repeated fold draws reads the
+smallest count over its draws. The other estimates of a report follow from the corrected ones:
+
+- A contrast, ratio or transform built after the fit (`result.contrast()`, `result.ratio()`, a
+  derived estimand) takes the factor and the degrees of freedom of the smallest counts among the
+  estimates it reads, and the sparser label.
+- `result.covariance()` scales the row and column of each estimate by the square root of its own
+  factor, so its diagonal is each reported variance. A linear combination of the matrix is not
+  then exactly the variance of the contrast, which reads the shared factor.
+- A simultaneous band standardizes each curve by its uncorrected standard error, so its critical
+  value is the uncorrected fit's, and each half-width takes the factor once.
+- A truncation sweep, and the risk-ratio sweep derived from it, applies the correction at the
+  counts of each bound it reads, so the sweep at the fit's own bound reproduces the estimate.
+- The omitted-variable and marginal sensitivity bounds read the uncorrected standard error and
+  the reported estimate's interval rule, the Student $t$ at its capped degrees of freedom.
+- The summary prints a capped degrees of freedom to one decimal.
+
+A `TMLE` method without an arm propensity, such as a Riesz representer, takes the
+`sparse_arm_plugin` label with the reason that the arm count is not available for this
+estimator, and keeps its variance. Fits that the correction does not read are unchanged: a
+regime, policy, incremental, working-model, effect-modification, learned-rule, intermediate or
+composite estimand; a custom registered target; the repeated fold draws one by one; and the
+cross-validated targeting detail. Under `sparse_arm_plugin` on one arm, `result.inference_status`
+keeps the fit's status, as for any parameter status.
 
 ## Covariance rules
 
@@ -435,12 +457,14 @@ picks one in two tiers. The first withheld status in table order wins. When none
 first shown status wins. A fit that loses its interval for one reason therefore never regains it for another.
 `tests/unit/test_inference_status_registry.py` pins the table order and the two tiers.
 
-A parameter status can sit beside the fit status on some estimates. Four statuses are parameter
-statuses. A longitudinal fit outside the reach of the boundary-node supplement stamps
+A parameter status can sit beside the fit status on some estimates.
+`cleverly._inference_status.PARAMETER_STATUSES` lists them. A longitudinal fit outside the reach of the boundary-node supplement stamps
 `"constant_node_plugin"` on a parameter whose recursion read a constant node regression, which is
 a fitted quantity. `CTMLE` stamps `"stack_failure_plugin"` on each
 estimate that reads a failed arm stack. The builder of a bounded mean stamps
 `"constant_arm_cell_plugin"` or `"out_of_range_plugin"` ([Small-sample scale](#small-sample-scale)).
+A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm support floor
+([Arm leverage correction](#arm-leverage-correction)).
 The other estimates keep the fit status, so read each
 estimate's `supplies_inference` before its `std_error`, `ci` or `pvalue`. The result's
 `inference_status` stays the fit status unless every estimate carries the parameter status.
