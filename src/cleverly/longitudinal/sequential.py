@@ -948,12 +948,17 @@ def at_risk_positivity(
     reads the panel's rows instead, ``data.at_risk(fit.assignment, t)`` for
     :math:`t = 1, \\ldots,` ``fit.horizon``, the population ``step.at_risk`` holds.  On a plan
     with a policy node a row follows through a policy node when the policy can draw its
-    observed arm, as :meth:`~cleverly.longitudinal.regimen.Plan.masks` says.  Every fit of a
+    observed arm, and through a modified treatment policy node when it has a treatment
+    there, as :meth:`~cleverly.longitudinal.regimen.Plan.masks` says; both hazard engines
+    file the plan's support as :attr:`RegimenFit.at_risk_support`.  Every fit of a
     separable run (:attr:`RegimenFit.at_risk_levels`) holds the observed arm as its
     assignment, so it reads each level's static arm instead: the rows at risk under that
-    arm, and the factors of that level's internal label.  The separable condition is the
-    positivity of each level among the units at risk under its static arm (Stensrud et al.
-    2022), so a mixed target's records are its two levels' records.
+    arm, and the factors of that level's internal label.  That is the treatment and
+    censoring part of the separable positivity condition (Stensrud et al. 2022): each
+    level's factors among the units at risk under its static arm, so a mixed target's
+    records are its two levels' records.  The cross-arm condition on the hazard of the
+    second cause, their positivity (7), is a refusal of
+    :func:`~cleverly.longitudinal.separable.target_separable`.
 
     Returns ``None`` on a fit with neither a backward recursion nor a hazard fit, such as a
     parametric g-formula cell.  A node that draws from a policy, a tilt or a shift is
@@ -1039,30 +1044,28 @@ def _hazard_rows(
     Uncensored, consistent with the plan and event-free through ``time - 1``: the rows
     :meth:`~cleverly.longitudinal.data.LongitudinalData.at_risk` returns.  ``level=None``
     reads the fit's own plan, ``fit.assignment``, with a policy node's support read off
-    ``fit.cumulative_numerator``; a level code reads that level's static arm, as every fit
-    of a separable run does.  The prefix masks of a plan are scanned once and kept in
-    ``memo``, so the records of one plan at several causes and horizons share them.
+    ``fit.at_risk_support``, the plan's own
+    :meth:`~cleverly.longitudinal.regimen.Plan.support`; a level code reads that level's
+    static arm, as every fit of a separable run does.  The prefix masks of a plan are
+    scanned once and kept in ``memo``, so the records of one plan at several causes and
+    horizons share them.
     """
-    numerator = None if level is not None else fit.cumulative_numerator
-    assignment = (
-        np.full(data.n_times, float(level))
-        if level is not None
-        else np.asarray(fit.assignment, dtype=float)
-    )
+    support = None if level is not None else fit.at_risk_support
+    # The fits of one pass are alive while the memo is, so the identity of a plan's arrays
+    # names the plan without copying them.
     key = (
         id(data),
-        ("level", level) if level is not None else assignment.tobytes(),
-        None if numerator is None else id(numerator),
+        ("level", level) if level is not None else id(fit.assignment),
+        None if support is None else id(support),
     )
     masks = None if memo is None else memo.get(key)
     if masks is None:
-        masks = data.regimen_masks(assignment)
-        if numerator is not None:
-            # A row follows a policy node when the policy can draw its observed arm, as
-            # ``Plan.masks`` reads it: the running numerator stays positive.
-            followed = np.array(masks.followed, copy=True)
-            followed[:, 1:] &= np.asarray(numerator, dtype=float) > 0.0
-            masks = replace(masks, followed=followed)
+        assignment = (
+            np.full(data.n_times, float(level))
+            if level is not None
+            else np.asarray(fit.assignment, dtype=float)
+        )
+        masks = data.regimen_masks(assignment, support=support)
         if memo is not None:
             memo[key] = masks
     index = time - 1
@@ -1257,6 +1260,11 @@ class RegimenFit:
     #: the observed arm as :attr:`assignment`, so :func:`at_risk_positivity` reads the rows
     #: at risk under each level's static arm instead.  ``None`` on every other fit.
     at_risk_levels: tuple[int, ...] | None = None
+    #: On a hazard fit of a plan with a policy node, the plan's ``(n, T)``
+    #: :meth:`~cleverly.longitudinal.regimen.Plan.support`: whether each row's observed arm
+    #: stays on the plan at each node.  :func:`at_risk_positivity` reads it to find the rows
+    #: that follow the plan through a policy node.  ``None`` on every other fit.
+    at_risk_support: BoolArray | None = None
     #: On an :class:`~cleverly.longitudinal.IPSI` fit, the ``(n, T)`` mechanism term of the
     #: influence function at each node (Kennedy 2019, Appendix Lemmas 3 and 4): zero at a
     #: node that is not a tilt or whose treatment mechanism is declared.  The uncentered

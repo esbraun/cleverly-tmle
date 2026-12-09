@@ -4459,6 +4459,9 @@ def _cell_fits(
             base = frozen(np.where(inputs.at_risk, weighted[r], 0.0))
         else:
             base = frozen(np.where(inputs.at_risk, q[r][:, None] * inverse, 0.0))
+        # A policy node keeps the rows whose observed arm the policy can draw, which the
+        # at-risk positivity check reads; the support is the plan's, not the numerator's.
+        support = plan.support(data) if plan.has_policy else None
         unbounded, bounded = (
             observed_cumulative
             if trimmed is None
@@ -4488,6 +4491,7 @@ def _cell_fits(
                     hazard_boundary=inputs.boundary_cells(r, t),
                     cumulative_numerator=numerator,
                     node_ratio=node_ratio,
+                    at_risk_support=support,
                 )
     return out
 

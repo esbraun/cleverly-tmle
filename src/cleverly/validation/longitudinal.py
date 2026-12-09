@@ -1073,7 +1073,8 @@ def _at_risk_mechanism(holder: Any) -> Any:
     (:attr:`~cleverly.longitudinal.LongitudinalRepeat.at_risk_mechanism`); every other fit
     reads the mechanism its diagnostics read.
     """
-    return getattr(holder, "at_risk_mechanism", None) or holder.mechanism
+    mechanism = getattr(holder, "at_risk_mechanism", None)
+    return holder.mechanism if mechanism is None else mechanism
 
 
 def _sdr_node_row(step: Any) -> SDRNodeRow | None:

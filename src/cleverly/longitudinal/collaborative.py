@@ -988,8 +988,8 @@ class _Mechanisms:
         unbounded, cumulative = [], []
         for level in range(self.n_levels):
             # The product first and the bound on each prefix, in the order of
-            # Mechanism._cumulative_with_unbounded, so the full-set candidate reproduces the
-            # hazard LTMLE fit at rtol=0.
+            # Mechanism._cumulative_with_unbounded, so hazard LTMLE's driver handed this
+            # candidate's factors forms the same cumulative at rtol=0 (check 1).
             running = np.ones(data.n)
             raw_columns, bounded_columns = [], []
             for k in range(data.n_times):
@@ -2464,9 +2464,12 @@ def full_set_mechanism(
     model's extrapolation, which is exactly what the check reports.  So every level reads the
     candidate with every covariate in :math:`\\hat g_1` and the treatment and every
     covariate in :math:`\\hat g_2`, built from the cached fits (out of fold on an outer
-    split).  With main-term logistic learners it is the hazard LTMLE mechanism at
-    ``rtol=0``.  Only :func:`~cleverly.longitudinal.sequential.at_risk_positivity` reads
-    it; every other diagnostic reads :func:`assemble_mechanism`.
+    split).  Those are the selection's own unpenalized main-term logistic fits, so the
+    mechanism equals a hazard LTMLE fit's only when that fit uses the same unpenalized
+    learners; a penalized learner, such as scikit-learn's default ``LogisticRegression``,
+    moves the factors, and the two checks can then disagree near the threshold.  Only
+    :func:`~cleverly.longitudinal.sequential.at_risk_positivity` reads it; every other
+    diagnostic reads :func:`assemble_mechanism`.
 
     Parameters
     ----------

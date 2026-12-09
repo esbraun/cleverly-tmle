@@ -61,6 +61,7 @@ fluctuation is pooled across the regimens where the point-treatment one is not.
 from __future__ import annotations
 
 import copy
+import numbers
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -989,6 +990,19 @@ MONTE_CARLO_WARN_SHARE = 0.10
 #: Match the point-treatment estimator's warning threshold.  The exact share remains
 #: available in ``diagnostics()`` below this value; the warning is only the interruption.
 _TRUNCATION_WARN_FRACTION = 0.05
+
+
+def _arm_phrase(value: object) -> str:
+    """`` under its arm A=<label>`` for a warning, a numeric label written as a number.
+
+    A NumPy integer is not an ``int``, so ``isinstance(value, int)`` alone would send it to
+    the text branch; the abstract number types take every integer and real alike.
+    """
+    if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+        return f" under its arm A={int(value)}"
+    if isinstance(value, numbers.Real):
+        return f" under its arm A={float(value):g}"
+    return f" under its arm A={value}"
 
 
 #: What each point-treatment keyword would need before this estimator could take it.
@@ -10316,7 +10330,7 @@ class _SequentialEstimator:
         exceeded: dict[tuple[str, int, int, str], set[int]] = {}
         memo: dict[Any, Any] = {}
         for index, draw in enumerate(draws, start=1):
-            mechanism = draw.at_risk_mechanism or draw.mechanism
+            mechanism = draw.mechanism if draw.at_risk_mechanism is None else draw.at_risk_mechanism
             for fit in draw.fits.values():
                 records = at_risk_positivity(fit, mechanism, lower, data, memo=memo)
                 for record in records or ():
@@ -10350,14 +10364,7 @@ class _SequentialEstimator:
                 + ", ".join(str(i) for i in sorted(exceeded[(label, time, level, part)]))
                 + f" of {total}"
             )
-            value = data.treatment_levels[0][level] if level >= 0 else None
-            arm = (
-                ""
-                if value is None
-                else f" under its arm A={value:g}"
-                if isinstance(value, (int, float))
-                else f" under its arm A={value}"
-            )
+            arm = _arm_phrase(data.treatment_levels[0][level]) if level >= 0 else ""
             details.append(
                 f"plan {label!r} at t={time}{arm}: {share:.1%} have {source} probability of "
                 f"{what} below {lower:.3g}{where}"

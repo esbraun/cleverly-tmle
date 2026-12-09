@@ -23,6 +23,7 @@ from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast, TimeToE
 from cleverly.assessment import AssessmentStatus
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival, make_point_survival
 from cleverly.exceptions import PositivityWarning
+from cleverly.interventions import ModifiedPolicy, Stochastic
 from cleverly.longitudinal import LTMLE, DynamicRegimen
 from cleverly.longitudinal.sequential import at_risk_positivity, at_risk_threshold
 from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod
@@ -535,8 +536,10 @@ def test_survival_ctmle_reads_the_full_set_mechanism(
 ) -> None:
     """C-TMLE selects an intercept-only g on p03, yet its estimate rests on the same rows.
 
-    The check reads the full-set candidate, which is the hazard LTMLE mechanism with these
-    learners; every other diagnostic keeps reading the selected mechanism.
+    The check reads the full-set candidate; every other diagnostic keeps reading the
+    selected mechanism.  Each arm is unseen on half of p03, so the full-set candidate and the
+    hazard LTMLE mechanism, penalized here, put the same units below the threshold.  The
+    candidate's own terms are checked in ``test_survival_ctmle.py``.
     """
     result, caught = _p03_fit(p03, method=CollaborativeTMLEMethod())
     assert len(caught) == 1
@@ -793,7 +796,7 @@ def test_a_static_arm_of_a_separable_run_reads_its_level_plan(
     assert 0.0 < second.censoring < 1.0
 
 
-def test_a_mixed_target_reads_both_levels(separable_fit: Any) -> None:
+def test_a_separable_mixed_target_reads_both_levels(separable_fit: Any) -> None:
     mixed = _separable_records(separable_fit, "sep")
     arms = _separable_records(separable_fit, "a0") + _separable_records(separable_fit, "a1")
     assert sorted(mixed, key=lambda r: (r.time, r.level)) == sorted(
@@ -962,8 +965,82 @@ def test_a_censoring_hole_at_a_later_node_is_counted(later: bool, n_folds: int) 
         if n_folds == 1:
             assert second.censoring == exact
         else:
-            # Out of fold, a few W3 = 1 units can sit just above the bound.
-            assert exact - 0.005 <= second.censoring <= exact
+            # Out of fold, a few W3 = 1 units can sit just above the bound: measured, 2 of
+            # the 695 W3 = 1 units at risk keep an out-of-fold retention of 0.01216 against
+            # a threshold of 0.0114, a gap of at most 0.0015.
+            assert exact - 0.003 <= second.censoring <= exact
         assert second.treatment == 0.0
     assert len(caught) == 1
     assert "probability of staying uncensored" in str(caught[0].message)
+
+
+def _certain_if_w3(history: pd.DataFrame) -> np.ndarray:
+    """``q(1 | W3 = 1) = 1`` and a fair coin otherwise: arm 0 is outside the policy's support
+    exactly where ``W3 = 1``."""
+    treat = np.where(np.asarray(history["W3"], dtype=float) == 1, 1.0, 0.5)
+    return np.column_stack([1.0 - treat, treat])
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["path", "backward"])
+def test_a_policy_node_keeps_the_rows_its_policy_can_draw(later: bool) -> None:
+    """A unit with ``A1 = 0`` and ``W3 = 1`` took an arm the node-1 policy never draws, so it
+    is not at risk at node 2.  Those are the units the node-2 censoring hole holds, so reading
+    them would raise the share from 0.35 to 0.51.  The path engine files no ratio numerator,
+    so the rows are read off the plan's support, on both engines."""
+    frame, spec = _panel(later=later, hole=True)
+    policy = Stochastic(_certain_if_w3, "q", density_kind="known")
+    regimen = DynamicRegimen("mix", (policy, 1, 1))
+    result, _ = _panel_fit(frame, spec, 1, {"mix": regimen, "always": 1})
+    w3 = frame["W3"].to_numpy() == 1
+    first = frame["A1"].to_numpy()
+    drawn = (first == 1) | ((first == 0) & ~w3)
+    rows = ((frame["C1"] == 1) & (frame["Y1"] == 0)).to_numpy() & drawn
+    second = _records(result, "mix")[2]
+    assert second.n_at_risk == int(rows.sum()) == 2000
+    assert second.censoring == float(np.mean(w3[rows]))
+    assert second.censoring < 0.4
+
+
+def test_a_modified_policy_node_keeps_every_row_with_a_treatment() -> None:
+    """A modified treatment policy reads the unit's own arm, so no row leaves the plan at its
+    node, and a row whose ratio numerator is zero stays at risk with a zero term
+    (:meth:`~cleverly.longitudinal.regimen.Plan.support`).  "Set the arm to 1" has a zero
+    numerator at every ``A = 0``, so reading the numerator would halve the rows.  The hazard
+    engine builds such a policy on a baseline treatment held over every node, and its rows
+    are the iterated-mean fit's ``step.at_risk``."""
+    frame, spec = _panel(later=False, hole=True)
+    frame = frame.drop(columns=["A2", "A3"])
+    spec = {**spec, "treatment": "A1"}
+    policy = ModifiedPolicy(
+        "up", apply=lambda a, h: np.ones_like(np.asarray(a, dtype=float)), policy_kind="known"
+    )
+    fits = {}
+    for model, extra in (
+        ("hazard", {}),
+        (
+            "iterated_mean",
+            {
+                "survival_model": "iterated_mean",
+                "targeting": "iterative",
+                "pseudo_learner": LinearRegression(),
+            },
+        ),
+    ):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = LTMLE(
+                {"up": policy},
+                n_folds=1,
+                random_state=0,
+                outcome_learner=LR,
+                **{**HAZARD, **extra},
+            ).fit(frame, **spec)
+        fits[model] = (result, result.fits["up @ t=3"])
+    (result, hazard), (_, iterated) = fits["hazard"], fits["iterated_mean"]
+    assert np.mean(np.asarray(hazard.cumulative_numerator)[:, 0] > 0.0) < 0.6
+    for step in iterated.steps:
+        rows = sequential._hazard_rows(hazard, result.data, step.time)
+        np.testing.assert_array_equal(rows, np.asarray(step.at_risk, dtype=bool))
+    assert int(sequential._hazard_rows(hazard, result.data, 2).sum()) == int(
+        ((frame["C1"] == 1) & (frame["Y1"] == 0)).sum()
+    )

@@ -588,10 +588,12 @@ $\hat g_1$ on every $W$ and $\hat g_2$ on $\{A\} \cup W$, built from the cached 
 $P(A = a \mid W) > 0$ is a condition for identifying $\psi_a(t)$ on the declared set, not a
 property of the mechanism the search selected. When $A$ is collinear with a covariate the outcome
 fit also reads, the search can select an intercept-only $\hat g_1$, and the estimate then rests
-on $\hat Q_2$ extrapolating to an arm the data never show. With main-term logistic learners the
-full-set candidate is the hazard `LTMLE` mechanism (check 1), so `SurvivalCTMLE` warns exactly
-when that fit warns. `share_truncated`, `max_weight` and every other diagnostic read the selected
-mechanism.
+on $\hat Q_2$ extrapolating to an arm the data never show. The full-set candidate is the
+search's own unpenalized main-term logistic fit, so it equals the hazard `LTMLE` mechanism only
+when that fit uses the same unpenalized learners. A penalized learner, such as scikit-learn's
+default `LogisticRegression`, moves the hazard `LTMLE` factors, and the two fits' warnings can
+then differ near the threshold. `share_truncated`, `max_weight` and every other diagnostic read
+the selected mechanism.
 
 **Contrasts.** Each arm has its own selection, so a contrast combines two selected curves by the
 delta method. `ate_regimen[...]` is the risk difference, and `ratio(..., view="survival")` is the
