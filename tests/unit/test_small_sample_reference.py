@@ -241,9 +241,7 @@ def test_the_structural_one_split_df_is_unchanged_by_the_refactor(
     differences = curve.mean(axis=0)[None, :]
     covariance = structural_module._split_covariance(differences, [curve], cluster)
     value = structural_module._satterthwaite_df(differences, [curve], cluster, covariance)
-    assert value == pytest.approx(
-        _one_split_before_the_refactor(curve, cluster), rel=EXACT
-    )
+    assert value == pytest.approx(_one_split_before_the_refactor(curve, cluster), rel=EXACT)
 
 
 # ----------------------------------------------------------------------------------- T13

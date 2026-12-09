@@ -332,7 +332,9 @@ def test_a_package_c_j_off_the_study_c_j_is_refused(monkeypatch: pytest.MonkeyPa
     result, truth, _ = _between("strata_n1000")
     original = multiplier.t_critical_values
 
-    def one_replaced(critical: float, curves: Any, cluster: Any = None, centring: Any = None) -> Any:
+    def one_replaced(
+        critical: float, curves: Any, cluster: Any = None, centring: Any = None
+    ) -> Any:
         nus, values = original(critical, curves, cluster, centring)
         values = np.array(values, dtype=float)
         values[0] = critical

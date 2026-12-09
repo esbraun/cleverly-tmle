@@ -503,8 +503,7 @@ def test_t3_mutation_centre_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(replicate_module, "_centre", lambda values, full, rw: values)
     rw = _resolve(_jk1(psu), "JK1")
     assert (
-        _relative(replicate_variance(curve, rw), _equal_share_variance(curve, psu))
-        > MUTATION_FLOOR
+        _relative(replicate_variance(curve, rw), _equal_share_variance(curve, psu)) > MUTATION_FLOOR
     )
 
 

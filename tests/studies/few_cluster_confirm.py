@@ -339,9 +339,7 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
             trigger = floor.trigger_of(estimate)
             shown = trigger == ""
             centring = treated if name == "att" else None
-            sandwich = cluster_sandwich_se(
-                np.asarray(estimate.influence_curve), cluster, centring
-            )
+            sandwich = cluster_sandwich_se(np.asarray(estimate.influence_curve), cluster, centring)
             oracle_se = cluster_sandwich_se(oracle[name], cluster, centring)
             reduced_df = df - CLUSTER_TERMS
             rows.append(

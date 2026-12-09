@@ -332,7 +332,9 @@ class TestTheFewClusterThreshold:
         threshold = _inference_status.FEW_CLUSTER_THRESHOLD
         reason = STATUS_RECORDS["few_cluster_plugin"].reason
         t_floor = _inference_status.MINIMUM_T_REFERENCE_CLUSTERS
-        assert f"rounds, as floor(K + 0.5), to {t_floor} up to one below its interval floor" in reason
+        assert (
+            f"rounds, as floor(K + 0.5), to {t_floor} up to one below its interval floor" in reason
+        )
         table = _inference_status.floor_table()
         assert f"The floors by fit are: {table}." in reason
         for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():

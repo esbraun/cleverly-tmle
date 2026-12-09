@@ -27,12 +27,12 @@ from cleverly._inference_status import (
     REPLICATE_REFIT_STATUS,
 )
 from cleverly.exceptions import CapabilityError, DataError, DataWarning, MethodConfigurationError
+from cleverly.inference.cluster import influence_variance
 from cleverly.inference.cluster_jackknife import (
     IPSI_JACKKNIFE_CONSTRUCTION,
     SDR_JACKKNIFE_CONSTRUCTION,
     jackknife_learner_refusal,
 )
-from cleverly.inference.cluster import influence_variance
 from cleverly.inference.replicate import (
     BOOTSTRAP_REFUSAL,
     CONCENTRATED_PSU_STATUS,
