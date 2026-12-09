@@ -3791,11 +3791,21 @@ class LongitudinalData:
         return self.history_rows(time, include_current=include_current, treatment=treatment)
 
     def _arm_blocks(
-        self, time: int, *, include_current: bool, treatment: Any = None
+        self,
+        time: int,
+        *,
+        include_current: bool,
+        treatment: Any = None,
+        index: IntArray | None = None,
     ) -> Iterator[FloatArray]:
-        """The treatment blocks of :meth:`history_design`, in its column order."""
+        """The treatment blocks of :meth:`history_design` at ``index``, in its column order.
+
+        Every encoder is row-wise, so a block encoded from the rows' own codes equals the
+        block of every row indexed afterwards.
+        """
         last = time if include_current else time - 1
         plan = None if treatment is None else assignment_matrix(treatment, self.n, self.n_times)
+        rows = slice(None) if index is None else index
         # Under a Markov order k the window holds A_{t-k-1}, ..., A_{t-1}: the arms that
         # precede the window's covariates L_{t-k}, ..., L_t.  On a held design every one of
         # them is the node-1 decision, so the range starts at node 1 (window_arm_start).
@@ -3809,12 +3819,14 @@ class LongitudinalData:
                 # Every plan holds a joint policy at a mixed node, whose plan column is the
                 # observed treatment, so the block is the observed components: each dose as
                 # itself and each categorical component as its own indicators.
-                yield self.component_design(t)
+                yield self.component_design(
+                    t, None if index is None else self.node_values(t)[index]
+                )
                 continue
             if plan is None:
-                codes = np.nan_to_num(self.treatment[:, t - 1], nan=0.0)
+                codes = np.nan_to_num(self.treatment[rows, t - 1], nan=0.0)
             else:
-                codes = np.nan_to_num(plan[:, t - 1], nan=0.0)
+                codes = np.nan_to_num(plan[rows, t - 1], nan=0.0)
             if self.is_continuous_node(t):
                 # A dose enters as itself, one column, as a point treatment's dose does, and
                 # beside it the indicator of each declared atom.
@@ -3844,12 +3856,12 @@ class LongitudinalData:
         out = np.empty(
             (size, self.history_width(time, include_current=include_current)), dtype=float
         )
-        column = self._fill_covariates(
-            out, (self.baseline, *self.time_varying[start - 1 : time]), index
+        arms = self._arm_blocks(
+            time, include_current=include_current, treatment=treatment, index=index
         )
-        for block in self._arm_blocks(time, include_current=include_current, treatment=treatment):
-            out[:, column : column + block.shape[1]] = block if index is None else block[index]
-            column += block.shape[1]
+        self._fill_rows(
+            out, (self.baseline, *self.time_varying[start - 1 : time]), tuple(arms), index
+        )
         return out
 
     def covariate_rows(self, time: int, index: IntArray | None = None) -> FloatArray:
@@ -3864,34 +3876,40 @@ class LongitudinalData:
         blocks = (self.baseline, *self.time_varying[:time])
         size = self.n if index is None else index.size
         out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
-        self._fill_covariates(out, blocks, index)
+        self._fill_rows(out, blocks, (), index)
         return out
 
     @staticmethod
-    def _fill_covariates(
-        out: FloatArray, blocks: Sequence[FloatArray], index: IntArray | None
-    ) -> int:
-        """Copy ``blocks[index]`` side by side into ``out``, filled; return the next column.
+    def _fill_rows(
+        out: FloatArray,
+        covariates: Sequence[FloatArray],
+        arms: Sequence[FloatArray],
+        index: IntArray | None,
+    ) -> None:
+        """Write ``covariates[index]`` filled, then ``arms`` (already at ``index``), into ``out``.
 
-        A chunk of rows is copied from every block and then filled in place, only when it
-        holds a non-finite entry, so no ``n``-row copy of a block is held beside ``out``.
+        A chunk of rows is gathered from every block and written side by side into ``out``'s
+        contiguous row slice in one call; the covariate columns are then filled in place, only
+        when they hold a non-finite entry.  No ``n``-row copy of a block is held beside
+        ``out``, and a width that disagrees with the blocks raises rather than leaving
+        unwritten columns.
         """
-        blocks = [block for block in blocks if block.shape[1]]
+        blocks = [block for block in covariates if block.shape[1]]
         width = sum(block.shape[1] for block in blocks)
+        total = width + sum(block.shape[1] for block in arms)
+        if total != out.shape[1]:
+            raise RuntimeError(f"history blocks hold {total} columns, the design {out.shape[1]}")
         for first in range(0, out.shape[0], _HISTORY_CHUNK):
-            rows = (
-                slice(first, first + _HISTORY_CHUNK)
-                if index is None
-                else index[first : first + _HISTORY_CHUNK]
-            )
-            view = out[first : first + _HISTORY_CHUNK, :width]
-            column = 0
-            for block in blocks:
-                view[:, column : column + block.shape[1]] = block[rows]
-                column += block.shape[1]
+            stop = min(first + _HISTORY_CHUNK, out.shape[0])
+            rows = slice(first, stop) if index is None else index[first:stop]
+            parts = [block[rows] for block in blocks]
+            parts += [block[first:stop] for block in arms if block.shape[1]]
+            if not parts:
+                continue
+            np.concatenate(parts, axis=1, out=out[first:stop])
+            view = out[first:stop, :width]
             if not np.isfinite(view).all():
                 np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-        return width
 
     def _full_history_rows(self, time: int, rows: BoolArray) -> FloatArray:
         """``full_history_design(time)[rows]``, built by :meth:`history_rows`."""

@@ -1322,11 +1322,25 @@ def cross_fit_predictions(
     return predictions, diagnostics
 
 
-#: Rows per stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``).
+#: Rows per block when :func:`cross_fit_companion` predicts a large design a block at a time.
 _PREDICT_ROWS = 16_384
+#: Rows per stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``).
 _STACKED_ROWS = 200_000
 #: The key a fold worker returns its node matrix under (``node_designs``).
 _NODE_MATRIX = "\x00nodes"
+
+
+def _row_blocks(n: int) -> list[slice]:
+    """Row blocks of at least :data:`_PREDICT_ROWS` rows covering ``range(n)`` in order.
+
+    The remainder joins the last full block rather than forming a short one: a BLAS
+    product takes another kernel on a few rows, so a short block can differ from the same
+    rows predicted inside a larger call in the last bit.
+    """
+    starts = list(range(0, n - _PREDICT_ROWS + 1, _PREDICT_ROWS)) or [0]
+    return [
+        slice(start, starts[k + 1] if k + 1 < len(starts) else n) for k, start in enumerate(starts)
+    ]
 
 
 def cross_fit_companion(
@@ -1456,29 +1470,26 @@ def cross_fit_companion(
         if (
             isinstance(matrix, np.ndarray)
             and not matrix.flags.writeable
-            and matrix.shape[0] > _PREDICT_ROWS
+            and matrix.shape[0] >= 2 * _PREDICT_ROWS
         ):
             # A shared read-only design is copied for the learner (``owned``); a block of rows
             # at a time keeps that copy small rather than the design's size.
             return np.concatenate(
-                [
-                    predict(model, matrix[first : first + _PREDICT_ROWS])
-                    for first in range(0, matrix.shape[0], _PREDICT_ROWS)
-                ]
+                [predict(model, matrix[block]) for block in _row_blocks(matrix.shape[0])]
             )
         if classes is None:
             return _clip(predict_mean(model, matrix, task), clip)
         return _clip(predict_probabilities(model, matrix, classes), clip)
 
     def predict_rows(model: Learner, matrix: Design, rows: IntArray | None) -> FloatArray:
-        if isinstance(matrix, np.ndarray) or rows is not None or n <= _PREDICT_ROWS:
+        if isinstance(matrix, np.ndarray) or rows is not None or n < 2 * _PREDICT_ROWS:
             return predict(model, _design_rows(matrix, rows))
         # A row source asked for every row (a single fold) is built a block of rows at a
         # time, so the full design is never held.
         return np.concatenate(
             [
-                predict(model, matrix.rows(np.arange(first, min(first + _PREDICT_ROWS, n))))
-                for first in range(0, n, _PREDICT_ROWS)
+                predict(model, matrix.rows(np.arange(block.start, block.stop)))
+                for block in _row_blocks(n)
             ]
         )
 
