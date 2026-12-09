@@ -320,7 +320,9 @@ class TestTheStatusesKeepTheirIntervals:
 
     def test_few_clusters_show_a_t_interval_under_the_label(self) -> None:
         few = fit(_simulated(clusters=8), id="id", simultaneous=False)
-        assert_shows_interval(few, "few_cluster_plugin", 6)
+        # The 8 clusters are drawn at random sizes, so the Kish count is about 7.86 and the
+        # reference about t(5.86), not t(6).
+        assert_shows_interval(few, "few_cluster_plugin", 6, df_tolerance=0.2)
 
     def test_two_clusters_withhold_the_interval(self) -> None:
         two = fit(_simulated(clusters=2), id="id", simultaneous=False)

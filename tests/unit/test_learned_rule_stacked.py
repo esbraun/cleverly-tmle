@@ -521,14 +521,21 @@ class TestThePersistenceAndTheCompositions:
         )
 
     def test_the_clustered_variance_is_the_cluster_total_rule(self) -> None:
-        """``J / (J - 1)`` times the sum of squared centred cluster totals, over ``n^2``."""
+        """The delete-one-cluster variance of the cluster totals on their row shares,
+        ``(J - 1) / J sum_j ((T_j - s_j T) / (1 - s_j))^2 / n^2``."""
         fit = _unequal(False)
         curve = fit.estimates[NAME].influence_curve
-        totals = pd.Series(curve).groupby(_clustered()["c"].to_numpy()).sum().to_numpy()
+        grouped = pd.Series(curve).groupby(_clustered()["c"].to_numpy())
+        totals, shares = grouped.sum().to_numpy(), grouped.size().to_numpy() / len(curve)
         clusters, n = totals.size, fit.data.n
         assert clusters == 60
-        by_hand = clusters / (clusters - 1) * float(np.sum((totals - totals.mean()) ** 2)) / n**2
+        deleted = (totals - shares * totals.sum()) / (1.0 - shares)
+        by_hand = (clusters - 1) / clusters * float(np.sum(deleted**2)) / n**2
         assert fit.estimates[NAME].variance == pytest.approx(by_hand, rel=1e-12)
+        # The de-meaned rule of the same totals differs at these unequal sizes, so the check
+        # reads the share-weighted terms.
+        de_meaned = clusters / (clusters - 1) * float(np.sum((totals - totals.mean()) ** 2)) / n**2
+        assert abs(de_meaned / by_hand - 1.0) > 1e-3
         # The row rule of the same curve differs, so the check reads the cluster rule.
         assert abs(influence_variance(curve) / by_hand - 1.0) > 0.05
 
