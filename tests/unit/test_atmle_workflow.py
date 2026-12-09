@@ -126,6 +126,20 @@ def test_the_study_fit_reproduces_the_engine(form: str, population: str) -> None
     assert low < estimate.psi < high
 
 
+def test_the_fit_is_outside_the_arm_leverage_scope(result: AdaptiveTMLEResult) -> None:
+    """X151-F5 classifies AdaptiveTMLE as outside the arm leverage correction.
+
+    Every estimate already carries ``working_model_projection``, so none is ``supported``. The
+    correction's derivation, one logistic fluctuation per arm on the inverse-propensity weight,
+    does not describe the working-model projection. So the fit takes neither the factor nor
+    the label (``docs/roadmap.md`` F44 (e) owns the count it would need).
+    """
+    for name, estimate in result.items():
+        assert estimate.support.label != "supported", name
+        assert estimate.inference == "working_model_projection", name
+        assert estimate.leverage is None, name
+
+
 def test_plot_draws_the_forest_of_the_trial_effect(result: AdaptiveTMLEResult) -> None:
     """``plot()`` is the forest plot that ``TMLEResult.plot`` draws, with the trial effect's row."""
     import matplotlib

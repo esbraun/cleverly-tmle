@@ -1702,6 +1702,30 @@ def jk1_refit() -> tuple[Any, CausalData]:
     return _fit(estimator, data), data
 
 
+def test_t11_the_linearized_route_takes_the_leverage_factor_and_the_refit_route_the_cap(
+    jk1_refit: tuple[Any, CausalData],
+) -> None:
+    """X151-F5, plan 6b.8 test 13: a linearized replicate variance is corrected (the multiplier
+    and the df cap); its refit twin keeps its variance and takes the cap only."""
+    frame, design = _brr_frame()
+    result = _fit(_tmle(), _data(frame, replicates=design))
+    rw = result.data.replicates
+    for name in ("ey1", "ey0", "ate"):
+        estimate = result[name]
+        record = estimate.leverage
+        assert record is not None and record.scales_variance, name
+        assert estimate.variance_source == "replicate", name
+        linearized = float(replicate_covariance(estimate.influence_curve[:, None], rw)[0, 0])
+        assert estimate.std_error**2 == pytest.approx(linearized * record.multiplier, rel=1e-10)
+        # The mutation: the uncorrected replicate variance is another number.
+        assert _relative(estimate.std_error**2, linearized) > MUTATION_FLOOR, name
+        assert estimate.effective_df == pytest.approx(min(16.0, record.df), rel=1e-12), name
+    refit, _ = jk1_refit
+    record = refit["ate"].leverage
+    assert record is not None and not record.scales_variance
+    assert refit["ate"].effective_df <= record.df
+
+
 def test_t18_jk1_refits_are_the_deletion_refits(jk1_refit: tuple[Any, CausalData]) -> None:
     result, data = jk1_refit
     from cleverly.learners import GLM

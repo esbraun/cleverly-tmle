@@ -31,7 +31,7 @@ from cleverly._inference_status import (
     STATUS_RECORDS,
 )
 from cleverly.data import CausalData
-from cleverly.estimators import TMLE, _arm_leverage
+from cleverly.estimators import CTMLE, DRTMLE, TMLE, _arm_leverage
 from cleverly.estimators._arm_leverage import (
     NO_ARM_COUNT_REASON,
     arm_counts,
@@ -39,6 +39,7 @@ from cleverly.estimators._arm_leverage import (
     with_arm_leverage,
 )
 from cleverly.estimators._nuisance import Propensity
+from cleverly.estimators.iptw import AdaptiveIPTW
 from cleverly.inference import make_estimate
 from cleverly.inference.influence import (
     LeverageCorrection,
@@ -83,6 +84,33 @@ def test_arm_variance_share_is_the_squared_weight_kish_count() -> None:
     assert arm_variance_share(7.0 * h) == pytest.approx(arm_variance_share(h), rel=1e-14)
     assert math.isinf(arm_variance_share(np.zeros(3)))
     assert math.isinf(arm_variance_share(np.array([])))
+
+
+def test_the_count_is_exact_on_the_sparse_arm_vectors() -> None:
+    """28 treated rows at g = 0.02 and 540 at g = 0.9, the ATT weight, a weighted and a
+    clustered twin, each against the closed form and the reading a wrong weight gives."""
+    sparse, dense = np.full(28, 1.0 / 0.02), np.full(540, 1.0 / 0.9)
+    treated = np.concatenate([sparse, dense])
+    s2, s4 = 28 * 50.0**2 + 540 / 0.9**2, 28 * 50.0**4 + 540 / 0.9**4
+    assert arm_variance_share(treated) == pytest.approx(s2**2 / s4, rel=1e-14)
+    assert 28.0 < arm_variance_share(treated) < 29.0
+    # The ATT reads the control rows at g / (1 - g): 500 rows at g = 0.3 and 20 at g = 0.9.
+    g = np.concatenate([np.full(500, 0.3), np.full(20, 0.9)])
+    a2, a4 = 500 * (3.0 / 7.0) ** 2 + 20 * 81.0, 500 * (3.0 / 7.0) ** 4 + 20 * 81.0**2
+    att = arm_variance_share(g / (1.0 - g))
+    assert att == pytest.approx(a2**2 / a4, rel=1e-12)
+    assert not math.isclose(att, arm_variance_share(1.0 / (1.0 - g)), rel_tol=1e-6)
+    # A weight of 2 on the sparse rows multiplies their h.
+    weighted = arm_variance_share(np.concatenate([2.0 * sparse, dense]))
+    w2, w4 = 28 * 100.0**2 + 540 / 0.9**2, 28 * 100.0**4 + 540 / 0.9**4
+    assert weighted == pytest.approx(w2**2 / w4, rel=1e-14)
+    assert weighted < arm_variance_share(treated)
+    # Two sparse rows share a cluster; every other row is its own.
+    cluster = np.arange(treated.size)
+    cluster[1] = cluster[0]
+    clustered = arm_variance_share(treated, cluster)
+    assert clustered == pytest.approx(s2**2 / (s4 + 2 * 50.0**4), rel=1e-14)
+    assert clustered < arm_variance_share(treated)
 
 
 def test_the_constants_are_the_provisional_selection() -> None:
@@ -361,6 +389,50 @@ def test_a_stratified_fit_reads_each_stratums_rows() -> None:
         assert not math.isclose(counts[name][1], counts["ey1"][1], rel_tol=1e-6)
 
 
+def test_an_asymmetric_contrast_takes_the_smaller_arms_count() -> None:
+    """vs1 = 18 and vs0 = 400 exactly (equal weights): the ATE, RR and OR read 18."""
+    n1, n0 = 18, 400
+    frame = pd.DataFrame(
+        {
+            "x": np.linspace(0.0, 1.0, n1 + n0),
+            "a": np.r_[np.ones(n1, dtype=int), np.zeros(n0, dtype=int)],
+            "y": np.arange(n1 + n0) % 2,
+        }
+    )
+    data = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"])
+    counts = arm_counts(_stub(np.full(n1 + n0, 0.3)), data, CONFIG, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    assert counts["ey1"] == pytest.approx((18.0, 18.0), rel=1e-12)
+    assert counts["ey0"] == pytest.approx((400.0, 400.0), rel=1e-12)
+    declared = 1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / 18.0
+    for name in ("ate", "rr", "or"):
+        record = LeverageCorrection(*counts[name], ARM_LEVERAGE_ALLOWANCE)
+        assert record.multiplier == pytest.approx(declared, rel=1e-12), name
+        assert record.df == pytest.approx(17.0, rel=1e-12), name
+    share = 0.5
+    wrong = {
+        "control count": 1.0 + 3.0 / 400.0,
+        "share-weighted count": 1.0 + 3.0 * (share / 18.0 + (1.0 - share) / 400.0),
+    }
+    for reading, value in wrong.items():
+        assert not math.isclose(declared, value, rel_tol=1e-6), reading
+
+
+def test_a_large_count_reduces_to_the_uncorrected_interval() -> None:
+    """At a count above 10^4 the correction is within 2e-4; at about 20 it moves by over 4%."""
+    estimate = _difference()
+    se = math.sqrt(estimate.variance)
+    half = (estimate.ci[1] - estimate.ci[0]) / 2.0
+    large = apply_leverage(estimate, LeverageCorrection(2.0e4, 2.0e4, ARM_LEVERAGE_ALLOWANCE))
+    assert math.sqrt(large.variance) / se == pytest.approx(1.0, abs=2e-4)
+    large_half = (large.ci[1] - large.ci[0]) / 2.0
+    gap = stats.t.ppf(0.975, 2.0e4 - 1.0) / stats.norm.ppf(0.975) - 1.0
+    assert large_half / half - 1.0 <= 2e-4 + gap
+    small = apply_leverage(estimate, LeverageCorrection(20.0, 20.0, ARM_LEVERAGE_ALLOWANCE))
+    assert math.sqrt(small.variance) / se > 1.04
+    assert (small.ci[1] - small.ci[0]) / 2.0 / half > 1.04
+
+
 # ---------------------------------------------------------------------------- fits
 
 
@@ -488,6 +560,121 @@ def test_a_sweep_at_the_fit_bound_reports_the_corrected_estimate(
     assert not math.isclose(limit, result.sensitivity.evalue("rr").limit, rel_tol=1e-6)
 
 
+# ---------------------------------------------------------------- the selection's emulation
+
+
+def _emulate(estimate: ParameterEstimate, multiplier: float, cap: float) -> tuple[float, float]:
+    """The corrected interval as the selection formed it: ``d4.emulate`` of the plans repository.
+
+    A port of ``emulate`` in ``rows/X151/fixes/F5/d4/d4.py`` (with its helpers ``_with_df``,
+    ``_t_df`` and ``_mover_t``), which builds the interval from the uncorrected estimate through
+    the shipped ``interval_reference`` rather than through ``apply_leverage``. The closed-form
+    table EMULATED pins that this port and ``d4.emulate`` agree; the fit tests below compare the
+    library against it on estimates a fit produced.
+    """
+    from cleverly.inference.influence import implied_correlation, interval_reference, mover_ci
+
+    def with_df(e: ParameterEstimate, df: float) -> ParameterEstimate:
+        object.__setattr__(e, "small_sample_df", float(df))
+        return e
+
+    def t_df(e: ParameterEstimate) -> float:
+        if e.curve_t_reference and e.small_sample_df is not None:
+            return min(float(e.small_sample_df), cap)
+        return cap
+
+    if estimate.n_clusters < estimate.n:
+        reference = cap if estimate.reference_df is None else min(estimate.reference_df, cap)
+        shown = interval_reference(
+            replace(estimate, variance=estimate.variance * multiplier, reference_df=reference)
+        )
+        return float(shown.lower), float(shown.upper)
+    if estimate.interval_scale == "mover":
+        assert estimate.components is not None
+        first, second = (
+            with_df(replace(c, variance=c.variance * multiplier, curve_t_reference=True), t_df(c))
+            for c in estimate.components
+        )
+        difference = replace(
+            estimate, variance=estimate.variance * multiplier, components=(first, second)
+        )
+        rho = implied_correlation(
+            difference._default_variance(),
+            first._default_variance(),
+            second._default_variance(),
+        )
+        lower, upper = mover_ci(
+            float(first.psi),
+            (float(first.ci[0]), float(first.ci[1])),
+            float(second.psi),
+            (float(second.ci[0]), float(second.ci[1])),
+            correlation=rho,
+        )
+        return float(lower), float(upper)
+    scaled = replace(estimate, variance=estimate.variance * multiplier, curve_t_reference=True)
+    shown = interval_reference(with_df(scaled, t_df(estimate)))
+    return float(shown.lower), float(shown.upper)
+
+
+def test_the_emulation_port_is_the_selections() -> None:
+    cases = _equivalence_cases()
+    for case, rows in EMULATED.items():
+        for (factor, label, allowance), (lower, upper, _) in zip(
+            EQUIVALENCE_COUNTS, rows, strict=True
+        ):
+            multiplier = 1.0 + (2.0 + allowance) / max(factor, 1.01)
+            assert _emulate(cases[case], multiplier, max(label - 1.0, 1.0)) == pytest.approx(
+                (lower, upper), rel=1e-9, abs=1e-12
+            ), case
+
+
+def _assert_fit_reproduces_the_emulation(result: Any, seen: dict[str, Any]) -> None:
+    compared = 0
+    for name, after in result.estimates.items():
+        record = after.leverage
+        if record is None:
+            continue
+        before = seen["estimates"][name]
+        multiplier = 1.0 + (2.0 + record.allowance) / max(record.factor_count, 1.01)
+        emulated = _emulate(before, multiplier, max(record.label_count - 1.0, 1.0))
+        assert after.interval_scale == before.interval_scale, name
+        assert after.ci == pytest.approx(emulated, rel=1e-9, abs=1e-12), name
+        # The uncorrected interval and the multiplier-only interval both differ: the variance
+        # factor and the df cap each move the reproduced interval.
+        assert not np.allclose(after.ci, before.ci, rtol=1e-6), name
+        compared += 1
+    assert compared >= 3
+
+
+def test_a_weighted_fit_reproduces_the_selection_emulation(
+    weighted_fit: tuple[Any, dict[str, Any]],
+) -> None:
+    result, seen = weighted_fit
+    assert {result.estimates[n].interval_scale for n in BINARY_NAMES} >= {"mover"}
+    _assert_fit_reproduces_the_emulation(result, seen)
+
+
+def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
+    seen: dict[str, Any] = {}
+    original = TMLE_MODULE.with_arm_leverage
+
+    def recording(estimates: Any, counts: Any, **options: Any) -> Any:
+        seen.update(estimates=dict(estimates))
+        return original(estimates, counts, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
+        result = (
+            _estimator()
+            .fit(
+                _known_frame(seed=7), outcome="y", treatment="a", covariates=["x"], id="g", **KNOWN
+            )
+            .single()
+        )
+    assert all(e.n_clusters < e.n for e in result.estimates.values())
+    _assert_fit_reproduces_the_emulation(result, seen)
+
+
 def _floor_between(counts: Any) -> float:
     one, zero = counts[0]["ey1"][1], counts[0]["ey0"][1]
     assert not math.isclose(one, zero, rel_tol=1e-3)
@@ -584,6 +771,81 @@ def test_a_three_arm_fit_takes_the_smaller_arm_count() -> None:
     assert contrast is not None
     assert contrast.label_count == pytest.approx(min(arm_count[2], arm_count[0]), rel=1e-10)
     assert not math.isclose(arm_count[2], arm_count[0], rel_tol=1e-6)
+
+
+def _scope_fit(kind: str) -> Any:
+    """One fit of each estimator class the plan names, on its own accepted configuration."""
+    three = {"estimands": ("ey1", "ey0", "ate")}
+    point = {"outcome": "y", "treatment": "a", "covariates": ["x"]}
+    frame = _known_frame()
+    if kind == "two_phase":
+        from sklearn.linear_model import LinearRegression
+
+        from tests.unit import _two_phase_support as law
+
+        logistic = LogisticRegression(max_iter=1000)
+        estimator = TMLE(
+            outcome_learner=logistic,
+            treatment_learner=logistic,
+            sampling_learner=logistic,
+            phase_one_learner=LinearRegression(),
+            cross_fit=False,
+            random_state=0,
+        )
+        return estimator.fit(
+            law.cohort(3000, 3),
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            phase_two="C",
+            phase_one=["W1", "Y"],
+        ).single()
+    if kind == "one_step":
+        return (
+            TMLE(**{**FAST_KWARGS, **three, "targeting": "one_step"}).fit(frame, **point).single()
+        )
+    if kind == "drtmle":
+        return DRTMLE(**{**FAST_KWARGS, **three}).fit(frame, **point).single()
+    if kind == "ctmle":
+        # One full candidate: the admitted configuration, which shows an interval.
+        options = {"strategy": "discrete", "candidates": (("x",),)}
+        return CTMLE(**{**FAST_KWARGS, **three, **options}).fit(frame, **point).single()
+    assert kind == "adaptive_iptw"
+    # A fitted mechanism withholds the adaptive interval (estimated_mechanism_plugin); a known
+    # one shows it.
+    return AdaptiveIPTW(**{**FAST_KWARGS, **three}).fit(frame, **point, **KNOWN).single()
+
+
+@pytest.mark.parametrize("kind", ["one_step", "drtmle", "ctmle", "adaptive_iptw", "two_phase"])
+def test_each_estimator_of_the_scope_takes_the_correction_and_the_label(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Section 4 item 4 of the plan: every estimator with an inverse-propensity arm curve.
+
+    The floors are patched above every count, so each fit's ATE must read the label; the
+    two-phase fit reads the phase-two weight in its count, against the reading without it.
+    """
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e9)
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 1e9)
+    result = _scope_fit(kind)
+    estimate = result.estimates["ate"]
+    assert estimate.leverage is not None
+    assert estimate.leverage.scales_variance
+    assert estimate.supplies_inference
+    assert estimate.inference == SPARSE_ARM_STATUS
+    assert estimate.support.label == "experimental"
+    if kind == "two_phase":
+        weights = np.asarray(result.data.weights, dtype=float)
+        a = np.asarray(result.data.treatment, dtype=float)
+        nuisance = result.repeats[0].nuisance
+        g = np.asarray(nuisance.bounded_propensity(result.config.g_bounds), dtype=float)
+        column = nuisance.propensity.column_for(1.0)
+        one = (a == 1.0) & (weights > 0)
+        record = result.estimates["ey1"].leverage
+        assert record is not None
+        assert record.label_count == pytest.approx(_vs(weights[one] / g[one, column]), rel=1e-10)
+        unweighted = _vs(1.0 / g[one, column])
+        assert not math.isclose(record.label_count, unweighted, rel_tol=1e-6)
 
 
 def test_a_jackknife_fit_keeps_its_variance_and_takes_the_cap() -> None:

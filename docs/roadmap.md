@@ -2821,7 +2821,7 @@ The correction is derived to first order in $1/c$, the summed squared leverage o
 fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above
 a count of 20 to 0.946-0.953, and the band of counts from 15 to 20 still read 0.89-0.935 in some
 laws. In-sample fits overfit the sparse arm, which the leverage does not capture, and the
-correction recovered about a third of their gap. This item has four parts.
+correction recovered about a third of their gap. This item has five parts.
 
 - (a) A refit bootstrap on sparse arms. In the pilot the bootstrap interval covered 0.90 to 0.94
   there, short of the 0.95 bar. A bootstrap that refits the nuisances, or a grouped out-of-fold
@@ -2838,6 +2838,16 @@ correction recovered about a third of their gap. This item has four parts.
   the clustered ATT only where the treatment is assigned by cluster, where it already covered. A
   registered clustered ATT study, with the treatment varying within clusters, would decide
   whether its interval leaves the experimental label.
+- (e) The estimands without a count. A `TMLE` fit over regimes, shifts, incremental or
+  stochastic policies, a marginal structural model, an effect modifier, a learned rule, an
+  intermediate level or a missing treatment, and a custom target, also divides by a propensity
+  that can sit on a few rows. The correction and the label read neither: the count is defined
+  for the arm means of one treatment mechanism, and the pilot measured only those. `AdaptiveTMLE`
+  is outside the correction too. Its estimates are already experimental
+  (`working_model_projection`), and its working-model projection is not the per-arm
+  fluctuation the correction is derived for. Each needs the count of the weight its curve reads
+  and a measurement at small counts.
 
 Acceptance: a registered study that measures coverage below the floor for the construction of
-part (a) or (b), and, for part (d), a registered clustered ATT study.
+part (a) or (b); for part (d), a registered clustered ATT study; and, for part (e), a derived
+count and a registered study for each estimand it extends to.
