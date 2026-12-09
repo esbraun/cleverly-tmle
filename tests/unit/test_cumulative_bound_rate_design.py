@@ -10,6 +10,7 @@ breaks under a deliberately perturbed bound.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from statistics import NormalDist
 
 import numpy as np
@@ -70,12 +71,20 @@ def test_the_pass_lines_are_the_plans() -> None:
     assert study.C1_SHOWN_BAND == (0.55, 0.90)
     assert study.ETA == {"coverage": 0.005, "se_ratio": 0.01, "bias": 0.02}
     assert (study.FLOOR_COVERAGE, study.FLOOR_SE_RATIO, study.FLOOR_WITHHELD) == (0.925, 0.9, 0.9)
-    assert study.SHOWN_COVERAGE == 0.925
+    assert (study.SHOWN_CELL, study.SHOWN_COMPARATOR) == ("c4", "ref")
+    base = dict.fromkeys(study.ETA, 2.0)
+    declared = {"c1": base, "c2": base, "c4": {**base, "coverage": 3.0}}
+    assert declared == study.RELATIVE_MULTIPLIER
+    assert study.multiplier("c5", "coverage") == 2.0
     assert study.CLIP_BINS == (0.0, 0.01, 0.025, 0.05)
     assert (pilot.PILOT_REPLICATES, pilot.C4_REPLICATES, pilot.C7_REPLICATES) == (400, 400, 200)
     assert pilot.FEASIBILITY_REPLICATES == 50
     assert (pilot.STOP_DIFFERENCE, pilot.STOP_REFERENCE) == (-0.03, 0.97)
-    assert pilot.STOP_C4_SHOWN == 0.935 and pilot.C7_WITHHELD_BAND == (0.85, 0.95)
+    assert pilot.C7_WITHHELD_BAND == (0.85, 0.95)
+    assert pilot.MULTIPLIER_STAGES == {
+        "pilot": ("c1_is", "ref", ("c1", "c2")),
+        "pilot_c4": ("c4_is", "old", ("c4",)),
+    }
 
 
 def test_the_calibration_reads_the_shipped_thresholds() -> None:
@@ -403,12 +412,24 @@ def _stage_rows(
 def test_the_c4_and_c7_stages_stop_on_their_declared_lines() -> None:
     # Evenly spaced normal quantiles: coverage at the calibrated SE is exactly 0.95.
     estimate = np.array([NormalDist().inv_cdf((i + 0.5) / 400) for i in range(400)])
-    calibrated = _stage_rows("c4_is", "ltmle", "ate5", "auto", estimate, np.full(400, 1.0))
-    _, decision = pilot.readings("pilot_c4", calibrated)
-    assert not decision["stopped"]
-    narrow = _stage_rows("c4_is", "ltmle", "ate5", "auto", estimate, np.full(400, 0.85))
-    _, decision = pilot.readings("pilot_c4", narrow)
-    assert decision["stopped"] and not decision["proceed"]
+
+    def c4(auto: float, ref: float) -> dict:
+        rows = pd.concat(
+            [
+                _stage_rows("c4_is", "ltmle", "ate5", arm, estimate, np.full(400, scale))
+                for arm, scale in (("auto", auto), ("old", 1.0), ("ref", ref))
+            ],
+            ignore_index=True,
+        )
+        return pilot.readings("pilot_c4", rows)[1]
+
+    assert not c4(1.0, 1.0)["stopped"]
+    # The reference's own finite-sample deficit is not the bound's: no stop.
+    assert not c4(0.85, 0.85)["stopped"]
+    # auto's shown intervals narrower than the reference's on the same draws: a stop.
+    decision = c4(0.85, 1.0)
+    fired = {stop["rule"] for stop in decision["stops"] if stop["fired"]}
+    assert fired == {"c4_shown_vs_ref"} and not decision["proceed"]
     assert pilot.withheld_band(0.84) == "stop"
     assert pilot.withheld_band(0.90) == "warn"
     assert pilot.withheld_band(0.97) == "clear"
@@ -436,3 +457,102 @@ def test_the_multiplier_rule_widens_a_metric_past_half_its_eta() -> None:
     assert pilot.multiplier_rule(narrow) == dict.fromkeys(eta, 2.0)
     wide = {**narrow, "bias": eta["bias"] * 0.6}
     assert pilot.multiplier_rule(wide) == {"coverage": 2.0, "se_ratio": 2.0, "bias": 3.0}
+
+
+def test_the_bias_mcse_pair_reads_the_signed_bias_across_a_sign_flip() -> None:
+    """Both arms biased by 0.01 SD on the same draws, on opposite sides: the paired difference is
+    a constant shift, so the MCSE_pair is near zero.  The differenced linearizations of
+    :math:`|b|` (the deliberate mutation) add the two arms' noise and read about 2 / sqrt(R)."""
+    rng = np.random.default_rng(13)
+    r = 2000
+    e = rng.normal(0.0, 1.0, r)
+    e = (e - e.mean()) / e.std(ddof=1)
+    above, below = study.abs_bias(e + 0.01, 0.0), study.abs_bias(e - 0.01, 0.0)
+    assert above.sign == 1.0 and below.sign == -1.0
+    _, mcse = study.relative("bias", below, above)
+    assert mcse < 1e-3
+    mutated = np.std(below.influence - above.influence, ddof=1) / math.sqrt(r)
+    assert mutated > 1.5 / math.sqrt(r)
+    # Same sign: the signed and the absolute linearizations agree.
+    same = study.abs_bias(e + 0.03, 0.0)
+    _, signed = study.relative("bias", same, above)
+    plain = np.std(same.influence - above.influence, ddof=1) / math.sqrt(r)
+    assert signed == pytest.approx(plain)
+
+
+def _shown_rows(auto: float, ref: float, shown: int, r: int = 3000) -> pd.DataFrame:
+    estimate = np.array([NormalDist().inv_cdf((i + 0.5) / r) for i in range(r)])
+    rng = np.random.default_rng(17)
+    estimate = rng.permutation(estimate)
+    frames = []
+    for arm, scale in (("auto", auto), ("ref", ref)):
+        frame = _arm_rows("c4_is", "ltmle", "never5", arm, estimate, np.full(r, scale))
+        frame["record_shown"] = (np.arange(r) < shown).astype(int) if arm == "auto" else 1
+        frames.append(frame)
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_the_shown_gate_reads_auto_against_ref_on_the_draws_auto_shows() -> None:
+    group = study.GROUPS["c4_is"]
+
+    def gate(rows: pd.DataFrame) -> dict:
+        return study.shown_gate(rows, group, "ltmle", "never5", True)[0]
+
+    assert gate(_shown_rows(1.0, 1.0, 600))["verdict"] == "pass"
+    # A deficit the reference shares is a reading, not the bound's failure.
+    assert gate(_shown_rows(0.85, 0.85, 600))["verdict"] == "pass"
+    red = gate(_shown_rows(0.85, 1.0, 600))
+    assert red["verdict"] == "red" and red["replicates"] == 600 and red["value"] < -0.02
+    empty = gate(_shown_rows(0.85, 1.0, 0))
+    assert empty["verdict"] == "pass" and empty["replicates"] == 0
+    assert study.SHOWN in set(study.gate_table(_shown_rows(1.0, 1.0, 600))["kind"])
+    where = {"group": "c4_is", "estimator": "ltmle", "estimand": "never5"}
+    read = study._shown_readings(_shown_rows(1.0, 0.85, 600), group, "ltmle", "never5", where)
+    by = {(x["reading"], x["stratum"]): x for x in read}
+    assert by[("shown_coverage", None)]["fits"] == 600
+    assert by[("shown_coverage", None)]["low"] < 0.95 < by[("shown_coverage", None)]["high"]
+    status = "comparator_coverage_by_auto_status"
+    assert by[(status, "shown")]["fits"] + by[(status, "withheld")]["fits"] == 3000
+
+
+def test_a_reread_verifies_the_saved_rows_and_refits_on_a_difference(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    estimate = np.linspace(-1.0, 1.0, 6)
+    saved = _stage_rows("c4_is", "ltmle", "never5", "auto", estimate, np.ones(6))
+    fresh = saved.iloc[:2].copy()
+    fresh["record_seconds"] = 9.0  # the wall clock is not compared
+    assert pilot.rows_agree(saved, fresh) == []
+    moved = fresh.copy()
+    moved.loc[0, "estimate"] *= 1 + 1e-6
+    assert pilot.rows_agree(saved, moved) == ["estimate"]
+    gone = fresh.copy()
+    gone.loc[0, "replicate"] = 99
+    assert pilot.rows_agree(saved, gone) == ["rows"]
+
+    saved.to_csv(tmp_path / "pilot_c4-rows.csv.gz", index=False)
+    (tmp_path / "pilot_c4-run.json").write_text('{"head": "abc123"}')
+    calls: list[tuple] = []
+
+    def fake(
+        stage: str,
+        output: Path,
+        *,
+        n_jobs: int,
+        smoke: int | None = None,
+        chosen: list | None = None,
+        checkpoint: Path | bool | None = True,
+    ) -> pd.DataFrame:
+        calls.append((output, None if chosen is None else len(chosen), checkpoint))
+        return refit.copy() if chosen is None else verify.copy()
+
+    monkeypatch.setattr(pilot, "fit", fake)
+    verify, refit = fresh, saved
+    rows, how = pilot._rows("pilot_c4", tmp_path, n_jobs=1, smoke=None, head="def4567890")
+    assert how["rows"] == "reread" and how["fitted_head"] == "abc123"
+    assert calls == [(tmp_path, pilot.VERIFY_KEYS, None)] and len(rows) == len(saved)
+    calls.clear()
+    verify = moved
+    rows, how = pilot._rows("pilot_c4", tmp_path, n_jobs=1, smoke=None, head="def4567890")
+    assert how["rows"] == "refitted" and how["verify_differs"] == ["estimate"]
+    assert calls[1] == (tmp_path / "refit-def45678", None, True)

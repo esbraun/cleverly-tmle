@@ -64,8 +64,12 @@ by every fit of a key, so the 5-fold arms split the same folds.
   :data:`FLOOR_SE_RATIO`, or the status withholds the interval on at least :data:`FLOOR_WITHHELD`
   of the fits.  Under ``law5_nv`` T1 withholds almost every ``auto`` and ``old`` fit, so the floor
   reads the status, not the rate; the plug-in readings of every arm there are published;
-* shown-fit coverage (C4; ``auto``; each estimator and estimand): the coverage of the fits that
-  show an interval at least :data:`SHOWN_COVERAGE`;
+* shown-fit coverage (C4; ``auto``; each estimator and estimand): on the draws where ``auto``
+  shows an interval, ``auto``'s coverage minus :data:`SHOWN_COMPARATOR`'s on the same draws, against
+  the relative coverage line of C4.  It reads whether the bound degrades the intervals it lets
+  through; the absolute shown coverage is a reading, since the unbounded reference itself covers
+  about 0.90 in sample at 8,000 (pilot) and an absolute line there gates a finite-sample deficit no
+  bound causes;
 * identity (every group with ``old``; each estimator): every (regimen, horizon) level, and every
   contrast at a horizon whose two regimens qualify, whose fitted cumulative probabilities on the
   scored rows are all at least 0.01 gives ``auto`` and ``old`` the same estimate and plug-in SE,
@@ -77,19 +81,36 @@ by every fit of a key, so the 5-fold arms split the same folds.
 :math:`\mathrm{MCSE}_\mathrm{pair}` is the standard deviation, over the paired replicates, of the
 difference of the two arms' per-replicate linearizations of the metric, over :math:`\sqrt{R}`: the
 discordance for coverage, and the delta-method terms of a ratio of a mean to a standard deviation
-for the SE ratio and the standardized bias.  Every other reading (the 5-fold groups, C2's
-coverage and SE ratio against ``ref``, C4's absolute and ``ref`` readings, C5, the other arms of
-C6 and C7) is published with its MCSE and gates nothing.  Coverage and the SE ratio read the
+for the SE ratio and the standardized bias.  The bias's MCSE_pair reads the arms' signed
+linearizations (:func:`relative`), since the delta method of :math:`|b|` is singular at zero.
+``m`` is declared per cell (:data:`RELATIVE_MULTIPLIER`) by the pilot's rule: 3 where the pilot's
+MCSE_pair, scaled to the main R, exceeds :math:`\eta / 2`, else 2.  Every other reading (the
+5-fold groups, C2's coverage and SE ratio against ``ref``, C4's absolute and ``ref`` readings
+other than the shown-fit gate, C5, the other arms of C6 and C7) is published with its MCSE and
+gates nothing.  Coverage and the SE ratio read the
 interval and SE each fit computes (the plug-in ones under the withheld status, which equal the
 shown ones otherwise); the floor and the shown-fit coverage read only the fits that show an
 interval.
+
+**Joint pass probability** of a correct method (plan section 4, recomputed after the pilot):
+about 0.96-0.98.  C1 and C2 give the plan's 0.96-0.98 (their multipliers and the C1 bias
+MCSE_pair are unchanged).  C4, from ``pilot_c4`` scaled to 3,000 and SDR taken as LTMLE: at the
+pilot's point estimates (``auto`` ahead of ``old`` by 0.010-0.023 in coverage and 0.044-0.054 in
+the SE ratio, behind by 0.0075-0.0078 SD in the bias) the twelve relative checks fail with
+probability below 1e-6; at a zero true difference on every metric they still pass jointly with
+probability 0.9946.  The shown-fit gate fails only on ten or more one-way discordant intervals
+among the 50-80 shown fits and adds nothing.  The risk is the C4 bias against ``old``: at the
+one-sided 95% lower bound of the pilot's difference (-0.018 SD) each bias check fails with
+probability 0.16-0.23, strongly correlated across the four.
 
 **Readings** (:func:`reading_table`, published as :data:`READINGS_ARTIFACT`): the clipped share
 and the smallest fitted cumulative probability at both bounds, the 99th percentile of
 :math:`|\hat\psi - \psi_0| / \mathrm{sd}`, the largest weight, the RMSE ratio ``auto`` over
 ``old`` with a paired-bootstrap 95% interval, and the status calibration of every group and arm:
 coverage by clipped-share bin (:data:`CLIP_BINS`) and by the IC-Kish flag, and the
-:math:`\tau_\mathrm{clip}` reading.  C1 ``auto``'s shown share is read against
+:math:`\tau_\mathrm{clip}` reading; on every group with ``ref``, ``auto``'s shown coverage
+with a Clopper-Pearson interval and ``ref``'s coverage on the draws ``auto`` shows and withholds.
+C1 ``auto``'s shown share is read against
 :data:`C1_SHOWN_BAND`: T2 fires on the IC-Kish flag at 32,000, where plug-in coverage is nominal,
 so a withheld share there is a conservatism the docs state.
 
@@ -141,10 +162,18 @@ COVERAGE_LINE: Final[float] = 0.935
 SE_RATIO_BAND: Final[tuple[float, float]] = (0.955, 1.07)
 #: The relative tolerance ``eta`` of each metric.
 ETA: Final[Mapping[str, float]] = {"coverage": 0.005, "se_ratio": 0.01, "bias": 0.02}
-#: The MCSE multiplier of each relative metric: 2, or 3 where the pilot's MCSE_pair, scaled to
-#: the declared run's replicates, exceeds ``eta / 2`` (the declared rule;
-#: :func:`tests.studies.cumulative_bound_rate_pilot.multiplier_rule`).
-RELATIVE_MULTIPLIER: Final[Mapping[str, float]] = {"coverage": 2.0, "se_ratio": 2.0, "bias": 2.0}
+#: The MCSE multiplier of each relative metric, by cell: 2, or 3 where the pilot's MCSE_pair,
+#: scaled to the declared run's replicates, exceeds ``eta / 2`` (the declared rule;
+#: :func:`tests.studies.cumulative_bound_rate_pilot.multiplier_rule`).  ``pilot`` reads C1's
+#: (C2, ``law5`` against ``ref`` at four times the size, takes C1's), and ``pilot_c4`` reads C4's:
+#: its coverage MCSE_pair against ``old``, scaled to 3,000, was 0.00327, above 0.0025.  A cell
+#: with no entry reads :data:`BASE_MULTIPLIERS`; it gates nothing relative.
+BASE_MULTIPLIERS: Final[Mapping[str, float]] = {"coverage": 2.0, "se_ratio": 2.0, "bias": 2.0}
+RELATIVE_MULTIPLIER: Final[Mapping[str, Mapping[str, float]]] = {
+    "c1": BASE_MULTIPLIERS,
+    "c2": BASE_MULTIPLIERS,
+    "c4": {"coverage": 3.0, "se_ratio": 2.0, "bias": 2.0},
+}
 #: The relative lines each gated (cell, comparator) reads.  C1 gates every metric against
 #: ``ref``; C2 gates only the bias against ``ref`` (its coverage and SE ratio are gated
 #: absolutely); C4 gates every metric against ``old``.
@@ -169,7 +198,9 @@ C1_SHOWN_BAND: Final[tuple[float, float]] = (0.55, 0.90)
 FLOOR_COVERAGE: Final[float] = 0.925
 FLOOR_SE_RATIO: Final[float] = 0.90
 FLOOR_WITHHELD: Final[float] = 0.90
-SHOWN_COVERAGE: Final[float] = 0.925
+#: The shown-fit gate's cell, and the arm its paired comparison reads on the same draws.
+SHOWN_CELL: Final[str] = "c4"
+SHOWN_COMPARATOR: Final[str] = "ref"
 #: The status's declared thresholds, read by the calibration: the clipped share of T1 and the
 #: shipped IC-Kish threshold (``variance_rel_sd``) of T2.
 TAU_CLIP: Final[float] = 0.05
@@ -379,13 +410,13 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
         "coverage": COVERAGE_LINE,
         "se_ratio": list(SE_RATIO_BAND),
         "eta": dict(ETA),
-        "multiplier": dict(RELATIVE_MULTIPLIER),
+        "multiplier": {cell: dict(m) for cell, m in RELATIVE_MULTIPLIER.items()},
         "relative": {f"{c}:{a}": list(m) for (c, a), m in RELATIVE_GATED.items()},
         "controls": {f"{c}:{a}": v for (c, a), v in CONTROLS.items()},
         "identity_min_fits": IDENTITY_MIN_FITS,
         "c1_shown_band": list(C1_SHOWN_BAND),
         "floor": [FLOOR_COVERAGE, FLOOR_SE_RATIO, FLOOR_WITHHELD],
-        "shown_coverage": SHOWN_COVERAGE,
+        "shown_coverage": f"{SHOWN_CELL}: auto's shown fits against {SHOWN_COMPARATOR}, paired",
     },
     "streams": dict(STREAMS),
 }
@@ -728,10 +759,15 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 
 @dataclass(frozen=True)
 class Metric:
-    """A metric over replicates and its per-replicate linearization (mean zero)."""
+    """A metric over replicates and its per-replicate linearization (mean zero).
+
+    ``sign`` is the sign of the signed quantity an absolute metric takes the size of (the
+    standardized bias), so ``sign * influence`` is the signed quantity's linearization.
+    """
 
     value: float
     influence: np.ndarray
+    sign: float = 1.0
 
     @property
     def mcse(self) -> float:
@@ -763,12 +799,17 @@ def se_ratio(psi: np.ndarray, se: np.ndarray) -> Metric:
 
 
 def abs_bias(psi: np.ndarray, truth: float) -> Metric:
-    """The absolute standardized bias :math:`|\\bar\\psi - \\psi_0| / \\mathrm{sd}`."""
+    """The absolute standardized bias :math:`|\\bar\\psi - \\psi_0| / \\mathrm{sd}`.
+
+    Its MCSE is about :math:`1 / \\sqrt{R}` for any arm: the standardized mean moves by one
+    Monte Carlo SD over :math:`\\sqrt{R}`.
+    """
     psi = np.asarray(psi, dtype=float)
     mu, var, dvar = _moments(psi)
     sd = math.sqrt(var)
     b = (mu - truth) / sd
-    return Metric(abs(b), math.copysign(1.0, b) * ((psi - mu) / sd - b * dvar))
+    sign = math.copysign(1.0, b)
+    return Metric(abs(b), sign * ((psi - mu) / sd - b * dvar), sign)
 
 
 def metrics(frame: pd.DataFrame) -> dict[str, Metric]:
@@ -782,17 +823,30 @@ def metrics(frame: pd.DataFrame) -> dict[str, Metric]:
 
 
 def relative(name: str, subject: Metric, comparator: Metric) -> tuple[float, float]:
-    """``(delta, mcse_pair)``: ``delta`` favours the subject when positive."""
+    """``(delta, mcse_pair)``: ``delta`` favours the subject when positive.
+
+    The bias's MCSE_pair reads the two arms' signed linearizations.  The difference of two sizes,
+    :math:`|b_1| - |b_2|`, moves no more than :math:`b_1 - b_2` does when both biases sit near
+    zero, and the delta method of :math:`|b|` is singular there: differencing each arm's
+    linearization of :math:`|b|` adds the two when their signs differ, and the pilot at C4
+    (``auto`` -0.008 SD, ``old`` +0.0003 SD) read an MCSE_pair of 0.0998 where the signed one is
+    0.0065.  When the signs agree the two are the same.
+    """
     sign = -1.0 if name == "bias" else 1.0
     delta = sign * (subject.value - comparator.value)
-    diff = subject.influence - comparator.influence
+    diff = subject.sign * subject.influence - comparator.sign * comparator.influence
     mcse = float(np.std(diff, ddof=1) / math.sqrt(len(diff))) if len(diff) > 1 else math.nan
     return delta, mcse
 
 
-def relative_margin(name: str, mcse_pair: float) -> float:
-    """The relative line's tolerance: ``max(m * MCSE_pair, eta)``."""
-    return max(RELATIVE_MULTIPLIER[name] * mcse_pair, ETA[name])
+def multiplier(cell: str, name: str) -> float:
+    """The MCSE multiplier ``m`` of metric ``name`` at ``cell``."""
+    return RELATIVE_MULTIPLIER.get(cell, BASE_MULTIPLIERS)[name]
+
+
+def relative_margin(name: str, mcse_pair: float, cell: str) -> float:
+    """The relative line's tolerance at ``cell``: ``max(m * MCSE_pair, eta)``."""
+    return max(multiplier(cell, name) * mcse_pair, ETA[name])
 
 
 def lower_bound(k: int, r: int, level: float = 0.95) -> float:
@@ -962,7 +1016,8 @@ def _relative_gates(
     for name in ETA:
         gated_metric = gated and name in RELATIVE_GATED.get((group.cell, comparator), ())
         delta, mcse = relative(name, mine[name], theirs[name])
-        margin = relative_margin(name, mcse)
+        margin = relative_margin(name, mcse, group.cell)
+        m = multiplier(group.cell, name)
         out.append(
             _gate(
                 gate=f"{cell_name(group.name, estimator, tag, SUBJECT_ARM)}:vs_{comparator}:{name}",
@@ -976,7 +1031,7 @@ def _relative_gates(
                 replicates=len(subject),
                 value=delta,
                 mcse=mcse,
-                line=f">= -{margin:.6g} (max({RELATIVE_MULTIPLIER[name]:g} MCSE_pair, {ETA[name]}))",
+                line=f">= -{margin:.6g} (max({m:g} MCSE_pair, {ETA[name]}))",
                 verdict=_verdict(gated_metric, delta >= -margin, trend=group.folds == "cf"),
                 cells=";".join(
                     cell_name(group.name, estimator, tag, arm) for arm in (SUBJECT_ARM, comparator)
@@ -1037,32 +1092,61 @@ def _floor_gate(
     ]
 
 
-def _shown_gate(
-    rows: pd.DataFrame, group: Group, estimator: str, tag: str, arm: str, gated: bool
+def shown_gate(
+    rows: pd.DataFrame, group: Group, estimator: str, tag: str, gated: bool
 ) -> list[dict[str, Any]]:
-    frame = _arm_frame(rows, group.name, estimator, tag, arm)
-    if frame.empty:
+    """``auto``'s shown intervals against :data:`SHOWN_COMPARATOR`'s on the same draws.
+
+    The keys where ``auto`` shows an interval, paired with the comparator's fits of those keys:
+    :math:`\\Delta` is ``auto``'s coverage minus the comparator's, against the relative coverage
+    line of the cell.  It reads whether the bound degrades the intervals it lets through.  An
+    absolute line on the shown fits would gate the estimator's finite-sample coverage, which the
+    unbounded reference shares (0.90 in sample at 8,000 in the pilot) and no bound causes; that
+    coverage, and the comparator's coverage on the shown and the withheld draws (whether the
+    status selects the under-covering fits), are readings (:func:`reading_table`).  No shown fit:
+    nothing is let through, the gate holds and says so.
+    """
+    subject, other = paired(
+        _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
+        _arm_frame(rows, group.name, estimator, tag, SHOWN_COMPARATOR),
+    )
+    if subject.empty:
         return []
-    shown = _shown(frame)
-    cov = float(shown["covered"].mean()) if len(shown) else math.nan
-    cell = cell_name(group.name, estimator, tag, arm)
-    # No fit that shows an interval: nothing under-covers, the gate holds and says so.
-    ok = (not len(shown)) or cov >= SHOWN_COVERAGE
+    keep = (subject["record_shown"].astype(int) == 1).to_numpy()
+    s = int(keep.sum())
+    if s:
+        delta, mcse = relative(
+            "coverage",
+            coverage(subject.loc[keep, "covered"].to_numpy()),
+            coverage(other.loc[keep, "covered"].to_numpy()),
+        )
+    else:
+        delta, mcse = math.nan, math.nan
+    margin = relative_margin("coverage", mcse if s > 1 else 0.0, group.cell)
+    m = multiplier(group.cell, "coverage")
+    ok = s == 0 or delta >= -margin
     return [
         _gate(
-            gate=f"{cell}:shown_coverage",
+            gate=f"{cell_name(group.name, estimator, tag, SUBJECT_ARM)}:shown_coverage",
             kind=SHOWN,
             group=group.name,
             estimator=estimator,
             estimand=tag,
-            arm=arm,
+            arm=SUBJECT_ARM,
+            comparator=SHOWN_COMPARATOR,
             metric="coverage",
-            replicates=len(shown),
-            value=cov,
-            mcse=math.sqrt(cov * (1 - cov) / len(shown)) if len(shown) else math.nan,
-            line=f">= {SHOWN_COVERAGE} among the {len(shown)} of {len(frame)} fits shown",
+            replicates=s,
+            value=delta,
+            mcse=mcse,
+            line=(
+                f">= -{margin:.6g} (max({m:g} MCSE_pair, {ETA['coverage']})) over the {s} of "
+                f"{len(subject)} paired fits auto shows"
+            ),
             verdict=_verdict(gated, ok, trend=group.folds == "cf"),
-            cells=cell,
+            cells=";".join(
+                cell_name(group.name, estimator, tag, arm)
+                for arm in (SUBJECT_ARM, SHOWN_COMPARATOR)
+            ),
         )
     ]
 
@@ -1161,8 +1245,8 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
                         gated = insample and arm == SUBJECT_ARM
                         out += _floor_gate(rows, group, estimator, tag, arm, gated)
                 if group.cell in ("c4", "c5", "c6", "c7"):
-                    gated = insample and group.cell == "c4"
-                    out += _shown_gate(rows, group, estimator, tag, SUBJECT_ARM, gated)
+                    gated = insample and group.cell == SHOWN_CELL
+                    out += shown_gate(rows, group, estimator, tag, gated)
             if "old" in spec.arms:
                 out += _identity_gate(rows, group, estimator)
             out += _trigger_gate(rows, group, estimator, _trigger_gated(group))
@@ -1188,6 +1272,8 @@ def gated_cells() -> dict[str, tuple[str, ...]]:
                 subject = cell_name(group.name, estimator, tag, SUBJECT_ARM)
                 if insample and group.cell in ("c1", "c2", "c4", "c6", "c7"):
                     add(subject)
+                if insample and group.cell == SHOWN_CELL:
+                    add(subject, cell_name(group.name, estimator, tag, SHOWN_COMPARATOR))
                 for cell, comparator in RELATIVE_GATED:
                     if insample and group.cell == cell:
                         add(subject, cell_name(group.name, estimator, tag, comparator))
@@ -1349,6 +1435,8 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                                 **arm_at,
                             )
                         )
+                if SHOWN_COMPARATOR in group.spec.arms:
+                    out += _shown_readings(rows, group, estimator, tag, where)
                 if "old" in group.spec.arms:
                     subject, other = paired(
                         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
@@ -1369,6 +1457,53 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                             )
                         )
     return pd.DataFrame(out)
+
+
+def _shown_readings(
+    rows: pd.DataFrame, group: Group, estimator: str, tag: str, where: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """``auto``'s shown coverage, and the comparator's coverage by ``auto``'s status.
+
+    ``shown_coverage`` is the coverage of ``auto``'s shown intervals with a two-sided 95%
+    Clopper-Pearson interval.  ``comparator_coverage_by_auto_status`` reads
+    :data:`SHOWN_COMPARATOR`'s coverage on the draws ``auto`` shows and on those it withholds: a
+    status that selects the under-covering fits shows a lower comparator coverage among the
+    withheld.
+    """
+    subject, other = paired(
+        _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
+        _arm_frame(rows, group.name, estimator, tag, SHOWN_COMPARATOR),
+    )
+    if subject.empty:
+        return []
+    keep = (subject["record_shown"].astype(int) == 1).to_numpy()
+    k, s = int(subject.loc[keep, "covered"].sum()), int(keep.sum())
+    low = lower_bound(k, s, 0.975) if s else math.nan
+    high = 1.0 - lower_bound(s - k, s, 0.975) if s else math.nan
+    out = [
+        _reading(
+            reading="shown_coverage",
+            arm=SUBJECT_ARM,
+            fits=s,
+            value=k / s if s else math.nan,
+            low=low,
+            high=high,
+            **where,
+        )
+    ]
+    for label, mask in (("shown", keep), ("withheld", ~keep)):
+        chosen = other.loc[mask, "covered"]
+        out.append(
+            _reading(
+                reading="comparator_coverage_by_auto_status",
+                arm=SHOWN_COMPARATOR,
+                stratum=label,
+                fits=len(chosen),
+                value=float(chosen.mean()) if len(chosen) else math.nan,
+                **where,
+            )
+        )
+    return out
 
 
 def _calibration(frame: pd.DataFrame, at: Mapping[str, Any]) -> list[dict[str, Any]]:

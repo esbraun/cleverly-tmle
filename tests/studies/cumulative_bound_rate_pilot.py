@@ -9,8 +9,7 @@ replicate range and the estimators each key of it fits, with every arm of the gr
   against ``ref``, the absolute bias, and ``auto``'s shown share against
   :data:`~tests.studies.cumulative_bound_rate.C1_SHOWN_BAND`.
 * ``pilot_c4``: :data:`C4_REPLICATES` keys of C4 (``law5`` at 8,000), LTMLE in sample.  It reads
-  the shown-fit coverage stop and the multiplier rule of C4's gated comparator (``auto`` against
-  ``old``).
+  the shown-fit stop and the multiplier rule of C4's gated comparator (``auto`` against ``old``).
 * ``pilot_c7``: :data:`C7_REPLICATES` keys of C7 (``law5_nv`` at 32,000) in sample, the first
   :data:`FEASIBILITY_REPLICATES` with LTMLE and SDR and the rest with LTMLE, then
   :data:`FEASIBILITY_REPLICATES` keys each of C7 5-fold, C6 in sample and C6 5-fold with both
@@ -25,26 +24,37 @@ replicate range and the estimators each key of it fits, with every arm of the gr
 2. ``pilot``: the ``ref`` arm's own SE ratio has a one-sided 95% upper bound,
    :math:`q + 1.645\,\mathrm{MCSE}`, below :data:`STOP_REFERENCE`: the law under-covers even
    without truncation;
-3. ``pilot_c4``: ``auto``'s LTMLE contrast covers, among the fits that show an interval, less
-   than :data:`STOP_C4_SHOWN` (point estimate): the C4 shown-fit gate would sit on its line;
+3. ``pilot_c4``: on the draws where ``auto``'s LTMLE shows an interval, ``auto``'s coverage minus
+   :data:`~tests.studies.cumulative_bound_rate.SHOWN_COMPARATOR`'s on the same draws (point
+   estimate) is below the C4 shown-fit line, with the pilot's MCSE_pair scaled to the declared
+   run's replicates: the gate would be red at the pilot's reading;
 4. ``pilot_c7``: ``auto``'s LTMLE withheld share at C7 is below the band
    :data:`C7_WITHHELD_BAND` on either estimand: the floor would rest on the interval branch,
    and the study is rewritten.  Inside the band it warns, above it it is clear;
 5. every stage: a key failed (``failed_keys`` above zero): a lost fit turns a gated cell red.
 
-**Multiplier rule** (``pilot`` for C1, ``pilot_c4`` for C4): a relative metric whose
-:math:`\mathrm{MCSE}_\mathrm{pair}`, the larger over the two estimands, scaled to the declared
-run's replicates (:math:`\times\sqrt{R_\mathrm{pilot} / R_\mathrm{main}}`), exceeds half its
-``eta`` (:data:`~tests.studies.cumulative_bound_rate.ETA`) takes the multiplier 3 instead of 2.
-The declared run reads :data:`~tests.studies.cumulative_bound_rate.RELATIVE_MULTIPLIER`; when the
-rule's multipliers differ from it, ``proceed`` is false and the row commits the rule's values
-before the declared run starts.  The runner changes nothing.
+**Multiplier rule** (:data:`MULTIPLIER_STAGES`: ``pilot`` for C1 and C2, ``pilot_c4`` for C4): a
+relative metric whose :math:`\mathrm{MCSE}_\mathrm{pair}`, the larger over the two estimands,
+scaled to the declared run's replicates (:math:`\times\sqrt{R_\mathrm{pilot} / R_\mathrm{main}}`),
+exceeds half its ``eta`` (:data:`~tests.studies.cumulative_bound_rate.ETA`) takes the multiplier 3
+instead of 2.  The declared run reads each cell's
+:data:`~tests.studies.cumulative_bound_rate.RELATIVE_MULTIPLIER`; when the rule's multipliers
+differ from those of a cell the stage governs, ``proceed`` is false and the row commits the rule's
+values before the declared run starts.  The runner changes nothing.
 
 ``python -m tests.studies.cumulative_bound_rate_pilot --stage pilot --output DIR [--jobs J]``
 fits a stage into ``DIR``, checkpointing every key under ``DIR/checkpoints`` and resuming from
 it when run again into the same ``DIR``.  It writes ``<stage>-rows.csv.gz``,
 ``<stage>-readings.csv`` and ``<stage>-run.json`` (the stops, the multipliers, the head and
-whether the tree was clean, and ``proceed``).  ``--smoke R`` fits at most ``R`` keys of each part
+whether the tree was clean, ``rows``, ``fitted_head`` and ``proceed``).
+
+When ``DIR`` already holds ``<stage>-rows.csv.gz`` (outside a smoke), the stage reads those rows
+instead of fitting, so a revised decision rule rereads the pilot without refitting it.  It first
+refits the first :data:`VERIFY_KEYS` keys without the checkpoint and compares their rows with the
+saved ones (:func:`rows_agree`): on agreement ``rows`` is ``reread`` and ``fitted_head`` the
+commit that fitted them; otherwise it refits the whole stage into ``DIR/refit-<head>`` with a
+fresh checkpoint and reads those rows (``rows`` is ``refitted``).  A fresh fit records ``rows``
+``fitted`` and its own head.  ``--smoke R`` fits at most ``R`` keys of each part
 on the smoke stream at the smoke size instead, for a check of the machinery; its readings decide
 nothing.
 """
@@ -62,6 +72,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
+import numpy as np
 import pandas as pd
 
 from tests.parallel import STUDY_JOBS
@@ -98,20 +109,25 @@ STAGES: Final[Mapping[str, tuple[Part, ...]]] = {
         Part("c6_cf", 0, FEASIBILITY_REPLICATES, BOTH),
     ),
 }
-#: The group and comparator whose multipliers each stage reads.
-MULTIPLIER_STAGES: Final[Mapping[str, tuple[str, str]]] = {
-    "pilot": ("c1_is", "ref"),
-    "pilot_c4": ("c4_is", "old"),
+#: The group and comparator whose multipliers each stage reads, and the cells it governs: C2
+#: (``law5`` against ``ref`` at four times C1's size) takes C1's.
+MULTIPLIER_STAGES: Final[Mapping[str, tuple[str, str, tuple[str, ...]]]] = {
+    "pilot": ("c1_is", "ref", ("c1", "c2")),
+    "pilot_c4": ("c4_is", "old", ("c4",)),
 }
 STOP_Z: Final[float] = 1.645
 STOP_DIFFERENCE: Final[float] = -0.03
 STOP_REFERENCE: Final[float] = 0.97
-STOP_C4_SHOWN: Final[float] = 0.935
 #: ``auto``'s LTMLE withheld share at C7: below the band the study stops, inside it warns.
 C7_WITHHELD_BAND: Final[tuple[float, float]] = (0.85, 0.95)
 #: The multiplier a metric takes when its scaled MCSE_pair exceeds ``eta / 2``.
 WIDE_MULTIPLIER: Final[float] = 3.0
 BASE_MULTIPLIER: Final[float] = 2.0
+#: The keys a reread refits to check the saved rows, and the tolerance of the check.  The wall
+#: clock is not compared.
+VERIFY_KEYS: Final[int] = 2
+VERIFY_RTOL: Final[float] = 1e-9
+UNVERIFIED: Final[frozenset[str]] = frozenset({"record_seconds"})
 
 #: ``(group, index, requested, stream, estimators)``.
 Key = tuple[str, int, int, str, tuple[str, ...]]
@@ -170,9 +186,22 @@ def _cells_of(key: Key) -> list[str]:
     return [f"{study.FAMILY}/{cell}" for cell in _key_cells(key[0], key[4])]
 
 
-def fit(stage: str, output: Path, *, n_jobs: int, smoke: int | None = None) -> pd.DataFrame:
-    """Fit ``stage`` into ``output``, resuming from ``output/checkpoints``."""
-    chosen = keys(stage, smoke)
+def fit(
+    stage: str,
+    output: Path,
+    *,
+    n_jobs: int,
+    smoke: int | None = None,
+    chosen: Sequence[Key] | None = None,
+    checkpoint: Path | bool | None = True,
+) -> pd.DataFrame:
+    """Fit ``stage`` (or its keys ``chosen``) into ``output``.
+
+    ``checkpoint`` true resumes from ``output/checkpoints``; a path resumes from that path, and
+    ``None`` fits every key afresh.
+    """
+    chosen = keys(stage, smoke) if chosen is None else chosen
+    where = output / "checkpoints" if checkpoint is True else checkpoint or None
     with recording(study.STUDY.implementation, witness=properties.PROPERTY_WITNESS) as recorded:
         outcomes = fit_properties(
             chosen,
@@ -183,7 +212,7 @@ def fit(stage: str, output: Path, *, n_jobs: int, smoke: int | None = None) -> p
             replicate_of=lambda key: int(key[1]),
             n_jobs=n_jobs,
             label=f"pilot/{stage}",
-            checkpoint=output / "checkpoints",
+            checkpoint=where,
         )
     failures = recorded.failures
     if failures is not None and len(failures):
@@ -255,22 +284,25 @@ def readings(stage: str, rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, An
         stops += _pilot_stops(rows)
         decision |= _pilot_readings(rows)
     elif stage == "pilot_c4":
-        stops += _c4_stops(rows)
+        stops += c4_stops(rows)
     else:
         stop, read = _c7_band(rows)
         stops += stop
         decision["c7_withheld"] = read
     matches = True
     if stage in MULTIPLIER_STAGES:
-        group, comparator = MULTIPLIER_STAGES[stage]
+        group, comparator, governed = MULTIPLIER_STAGES[stage]
         mcse_pair = scaled_mcse_pair(rows, group, comparator)
         multipliers = multiplier_rule(mcse_pair)
-        matches = all(multipliers[name] == study.RELATIVE_MULTIPLIER[name] for name in study.ETA)
+        declared = {
+            cell: {name: study.multiplier(cell, name) for name in study.ETA} for cell in governed
+        }
+        matches = all(found == multipliers for found in declared.values())
         decision |= {
             "comparator": comparator,
             "mcse_pair_scaled": mcse_pair,
             "multipliers": multipliers,
-            "declared_multipliers": dict(study.RELATIVE_MULTIPLIER),
+            "declared_multipliers": declared,
             "multipliers_match": matches,
         }
     stopped = any(stop["fired"] for stop in stops)
@@ -350,7 +382,7 @@ def _pilot_readings(rows: pd.DataFrame) -> dict[str, Any]:
                 "estimand": tag,
                 "delta": delta,
                 "mcse_pair": mcse,
-                "main_margin": study.relative_margin("bias", scaled),
+                "main_margin": study.relative_margin("bias", scaled, "c1"),
                 "abs_bias_auto": mine["bias"].value,
                 "abs_bias_ref": theirs["bias"].value,
                 "abs_bias_mcse": mine["bias"].mcse,
@@ -362,19 +394,35 @@ def _pilot_readings(rows: pd.DataFrame) -> dict[str, Any]:
     return {"bias_vs_ref": bias, "c1_shown": shown}
 
 
-def _c4_stops(rows: pd.DataFrame) -> list[dict[str, Any]]:
-    cov, count = _shown_coverage(_arm(rows, "c4_is", "ate5", "auto"))
-    return [
-        {
-            "rule": "c4_shown_coverage",
-            "estimand": "ate5",
-            "value": cov,
-            "mcse": math.sqrt(cov * (1 - cov) / count) if count else math.nan,
-            "shown": count,
-            "line": STOP_C4_SHOWN,
-            "fired": bool(count and cov < STOP_C4_SHOWN),
-        }
-    ]
+def c4_stops(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """Rule 3: the C4 shown-fit gate's LTMLE reading, each estimand, against its declared line.
+
+    The pilot's MCSE_pair is scaled to the declared run's replicates, so the line is the one the
+    gate draws at the declared run; the stop fires when the pilot's point estimate is below it.
+    """
+    group = study.GROUPS["c4_is"]
+    stops = []
+    for tag in study.ESTIMANDS:
+        found = study.shown_gate(rows, group, "ltmle", tag, gated=True)
+        if not found:
+            continue
+        gate = found[0]
+        shown, delta, mcse = int(gate["replicates"]), gate["value"], gate["mcse"]
+        r = len(_arm(rows, group.name, tag, study.SUBJECT_ARM))
+        scaled = mcse * math.sqrt(r / group.replicates) if shown > 1 else 0.0
+        line = -study.relative_margin("coverage", scaled, group.cell)
+        stops.append(
+            {
+                "rule": "c4_shown_vs_" + study.SHOWN_COMPARATOR,
+                "estimand": tag,
+                "value": delta,
+                "mcse": mcse,
+                "shown": shown,
+                "line": line,
+                "fired": bool(shown and delta < line),
+            }
+        )
+    return stops
 
 
 def withheld_band(share: float) -> str:
@@ -432,13 +480,76 @@ def failed_keys(chosen: Sequence[Key], rows: pd.DataFrame) -> list[str]:
     return [f"{key[0]}:{key[1]}" for key in chosen if (key[0], key[1]) not in fitted]
 
 
+def rows_agree(saved: pd.DataFrame, fresh: pd.DataFrame) -> list[str]:
+    """The columns where ``fresh`` rows differ from the ``saved`` rows of the same cells and
+    replicates (empty when they agree): text exactly, numbers to :data:`VERIFY_RTOL`, a missing
+    row or cell as ``rows``."""
+    if fresh.empty:
+        return ["rows"]
+    index = ["cell", "replicate"]
+    mine = fresh.set_index(index).sort_index()
+    theirs = saved.set_index(index).sort_index()
+    if not mine.index.isin(theirs.index).all():
+        return ["rows"]
+    theirs = theirs.loc[mine.index]
+    differ = []
+    for column in mine.columns:
+        if column in UNVERIFIED:
+            continue
+        if column not in theirs.columns:
+            differ.append(column)
+            continue
+        a, b = mine[column], theirs[column]
+        if pd.api.types.is_numeric_dtype(a) and pd.api.types.is_numeric_dtype(b):
+            x, y = a.to_numpy(dtype=float), b.to_numpy(dtype=float)
+            same = np.isclose(x, y, rtol=VERIFY_RTOL, atol=0.0, equal_nan=True)
+        else:
+            same = (a.fillna("").astype(str) == b.fillna("").astype(str)).to_numpy()
+        if not same.all():
+            differ.append(column)
+    return differ
+
+
+def _previous_head(output: Path, stage: str) -> str | None:
+    saved = output / f"{stage}-run.json"
+    if not saved.exists():
+        return None
+    found = json.loads(saved.read_text())
+    return found.get("fitted_head") or found.get("head")
+
+
+def _rows(
+    stage: str, output: Path, *, n_jobs: int, smoke: int | None, head: str
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """The stage's rows: reread and verified, refitted, or fitted, and how they were got."""
+    saved = output / f"{stage}-rows.csv.gz"
+    if smoke is None and saved.exists():
+        rows = pd.read_csv(saved)
+        chosen = keys(stage)[:VERIFY_KEYS]
+        fresh = fit(stage, output, n_jobs=n_jobs, chosen=chosen, checkpoint=None)
+        differ = rows_agree(rows, fresh)
+        verified = {"verify_keys": len(chosen), "verify_differs": differ}
+        if not differ:
+            fitted = _previous_head(output, stage) or "unknown"
+            return rows, {"rows": "reread", "fitted_head": fitted, **verified}
+        where = output / f"refit-{head[:8]}"
+        where.mkdir(parents=True, exist_ok=True)
+        rows = fit(stage, where, n_jobs=n_jobs)
+        rows.to_csv(where / f"{stage}-rows.csv.gz", index=False)
+        return rows, {"rows": "refitted", "fitted_head": head, **verified}
+    rows = fit(stage, output, n_jobs=n_jobs, smoke=smoke)
+    rows.to_csv(saved, index=False)
+    return rows, {"rows": "fitted", "fitted_head": head}
+
+
 def run(stage: str, output: Path, *, n_jobs: int = STUDY_JOBS, smoke: int | None = None) -> dict:
-    """Fit and read ``stage`` into ``output``; the decision, as ``<stage>-run.json`` holds it."""
+    """Fit (or reread) and read ``stage`` into ``output``; the decision, as ``<stage>-run.json``
+    holds it."""
     output.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
-    rows = fit(stage, output, n_jobs=n_jobs, smoke=smoke)
+    commit = _commit()
+    rows, provenance = _rows(stage, output, n_jobs=n_jobs, smoke=smoke, head=commit["head"])
     seconds = time.perf_counter() - started
-    rows.to_csv(output / f"{stage}-rows.csv.gz", index=False)
     table, decision = readings(stage, rows)
     table.to_csv(output / f"{stage}-readings.csv", index=False)
     chosen = keys(stage, smoke)
@@ -451,7 +562,8 @@ def run(stage: str, output: Path, *, n_jobs: int = STUDY_JOBS, smoke: int | None
         "failed": failed,
         "jobs": n_jobs,
         "seconds": round(seconds, 1),
-        **_commit(),
+        **commit,
+        **provenance,
     }
     decision["proceed"] = bool(decision["proceed"] and not failed)
     (output / f"{stage}-run.json").write_text(json.dumps(decision, indent=2, default=float) + "\n")
