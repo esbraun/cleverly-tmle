@@ -1439,12 +1439,20 @@ def _mapped(
     n: int,
     cluster: Any,
 ) -> dict[str, ParameterEstimate]:
-    """Every estimate rebuilt at its mapped curve, its arms rebuilt and re-attached."""
-    from ..inference.influence import with_components
+    """Every estimate rebuilt at its mapped curve, its arms rebuilt and re-attached.
+
+    An estimate under the arm leverage correction keeps it, at the counts of the second pass.
+    """
+    from ..inference.influence import with_components, with_leverage
 
     out: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
-        rebuilt = _rebuilt(estimate, map_curve(estimate.influence_curve), n, cluster)
+        # The arm leverage correction reads the weights of the second pass, which carry the
+        # phase-two weight, so the rebuilt estimate takes it again (X151-F5).
+        rebuilt = with_leverage(
+            _rebuilt(estimate, map_curve(estimate.influence_curve), n, cluster),
+            estimate.leverage,
+        )
         if estimate.components is not None:
             minuend, subtrahend = (
                 _rebuilt(arm, map_curve(arm.influence_curve), n, cluster)

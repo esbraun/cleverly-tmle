@@ -398,6 +398,7 @@ from ..utils.bounds import (
 )
 from ..utils.frames import as_frame, is_dataframe
 from ..utils.parallel import map_parallel
+from ._arm_leverage import arm_counts, with_arm_leverage
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -4653,6 +4654,9 @@ class TMLE:
             _warn(centring, UserWarning, stacklevel=3)
         # Before the band and the bootstrap, which read the classification (X150-F6).
         result, classification = score_verdict_support(result, classification)
+        # After the support verdict, which restamps every support, and before the band, whose
+        # members read the corrected variances (X151-F5).
+        result = self._with_leverage(result, nuisances, classification, intermediate_value)
 
         result = self._with_simultaneous(result, result.repeats, classification)
 
@@ -4690,6 +4694,51 @@ class TMLE:
             )
         record_fit(classification, result, source="TMLE._fit_single")
         return result
+
+    def _with_leverage(
+        self,
+        result: TMLEResult,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> TMLEResult:
+        """``result`` with the arm leverage correction and the sparse-arm label (X151-F5).
+
+        Each built-in arm estimand (an arm mean, a difference, ratio or odds ratio of arm means,
+        an ATT, an ATC, a population attributable risk or fraction) takes the correction at the
+        smallest count over its arms and the draws (:mod:`cleverly.estimators._arm_leverage`). A
+        fit over regimes, shifts, tilts, a working model, an effect modifier, a learned rule,
+        an intermediate level or a missing treatment is left unchanged: its estimands are not
+        arm means of one treatment mechanism, and no count is defined for them yet.
+        """
+        data = result.data
+        first = nuisances[0]
+        if (
+            data.treatment_kind != "discrete"
+            or self.learned_rule is not None
+            or intermediate_value is not None
+            or any(
+                part is not None
+                for part in (
+                    first.regimes,
+                    first.policies,
+                    first.incremental,
+                    first.msm,
+                    first.effect_modification,
+                    first.treatment_observation,
+                )
+            )
+        ):
+            return result
+        reference = self._reference_arm(data)
+        counts = [arm_counts(nuisance, data, result.config, reference) for nuisance in nuisances]
+        estimates = with_arm_leverage(
+            result.estimates,
+            counts,
+            cross_fit=result.config.cross_fit,
+            classification=classification,
+        )
+        return replace(result, estimates=estimates)
 
     def _with_simultaneous(
         self,

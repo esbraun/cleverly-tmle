@@ -187,10 +187,11 @@ ARM_LEVERAGE_ALLOWANCE: Final[float] = 1.0
 #: ``sparse-arm-support`` declaration pins it.
 ARM_SUPPORT_FLOOR: Final[float] = 15.0
 
-#: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows they
-#: divide by and overfit a sparse arm, which the leverage does not capture. At allowance 1 the in-sample
-#: development reading (``probes/out/r52_insample.txt``) reaches a worst cell of 0.935 at a count
-#: of 60 and 0.945 at 120, so 60 is the smallest rung that meets the per-cell bar of 0.935.
+#: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows
+#: they divide by and overfit a sparse arm, which the leverage does not capture. At allowance 1
+#: the in-sample development reading (``probes/out/r52_insample.txt``) reaches a worst cell of
+#: 0.935 at a count of 60 and 0.945 at 120, so 60 is the smallest rung that meets the per-cell
+#: bar of 0.935.
 #: TODO(X151-F5): provisional. The D4 selection sets it, or ``inf`` when its in-sample group
 #: selects no rung.
 ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 60.0
@@ -2094,6 +2095,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         "concentrated_psu_plugin",
         "constant_arm_cell_plugin",
         "out_of_range_plugin",
+        SPARSE_ARM_STATUS,
     }
 )
 

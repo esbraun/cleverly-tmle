@@ -1402,8 +1402,9 @@ class LeverageCorrection:
     An arm whose inverse-propensity weight sits on few rows has a plug-in influence-curve
     variance that is biased low, by about ``1 / count``, the summed squared leverage of the
     fluctuation. The correction multiplies the variance by :attr:`multiplier`, the HC3 factor
-    ``1 + 2 / count`` widened by an allowance, and reads a Student t at :attr:`df`. The counts are :func:`arm_variance_share` of the arm's
-    weight; an estimand that reads several arms takes the smallest.
+    ``1 + 2 / count`` widened by an allowance, and reads a Student t at :attr:`df`. The counts
+    are :func:`arm_variance_share` of the arm's weight; an estimand that reads several arms
+    takes the smallest.
 
     Parameters
     ----------
