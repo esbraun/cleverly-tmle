@@ -172,9 +172,10 @@ def _holds_default(value: Any) -> bool:
 def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
     """The shortest wall time the priced fits can take on the fit's thread settings, in hours.
 
-    Gradient boosting uses every core.  At ``threads_per_fit=None`` the random forest and the
-    lasso fit on one thread each, so they spread only over the fits ``n_jobs`` runs at once;
-    with ``threads_per_fit`` set, every member spreads over ``cores``.
+    At ``threads_per_fit=None`` gradient boosting uses its OpenMP threads (every core unless
+    ``OMP_NUM_THREADS`` or a ``threadpoolctl`` limit caps them) in each of the fits ``n_jobs``
+    runs at once, and the random forest and the lasso fit on one thread each, so they spread
+    only over those fits; with ``threads_per_fit`` set, every member spreads over ``cores``.
 
     Parameters
     ----------
@@ -198,11 +199,25 @@ def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
     except Exception:
         jobs = 1
     jobs = cores if jobs < 0 else max(1, min(cores, jobs))
+    boosting = min(cores, _openmp_threads(cores) * jobs) if single else cores
     total = 0.0
     for member, hours in record.member_core_hours:
-        spread = jobs if single and member != "hist_gradient_boosting" else cores
+        spread = boosting if member == "hist_gradient_boosting" else jobs if single else cores
         total += hours / spread
     return total
+
+
+def _openmp_threads(cores: int) -> int:
+    """The OpenMP threads gradient boosting may use in this process (``OMP_NUM_THREADS`` or a
+    ``threadpoolctl`` limit caps them), or ``cores`` when no OpenMP runtime is loaded."""
+    from threadpoolctl import threadpool_info
+
+    counts = [
+        int(pool["num_threads"])
+        for pool in threadpool_info()
+        if pool.get("user_api") == "openmp" and pool.get("num_threads")
+    ]
+    return max(1, min(counts)) if counts else cores
 
 
 def may_use_default(estimator: Any) -> bool:

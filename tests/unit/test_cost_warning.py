@@ -13,6 +13,7 @@ from __future__ import annotations
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -394,6 +395,35 @@ def test_the_cores_follow_the_thread_settings(monkeypatch: pytest.MonkeyPatch) -
     assert _cost_check.fit_cores(Engine(2, None)) == 2
     assert _cost_check.fit_cores(Engine(2, 3)) == 6
     assert _cost_check.fit_cores(Engine(4, -1)) == 8
+
+
+def test_the_best_wall_follows_the_openmp_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Boosting spreads over its OpenMP threads per fit, the others over the fits at once."""
+
+    class Engine:
+        threads_per_fit = None
+        n_jobs = 2
+
+    record: Any = SimpleNamespace(
+        member_core_hours=(("hist_gradient_boosting", 8.0), ("random_forest", 4.0))
+    )
+    best = _cost_check.best_wall_hours
+    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: cores)
+    assert best(record, Engine(), 8) == pytest.approx(8.0 / 8 + 4.0 / 2)
+    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: 1)
+    assert best(record, Engine(), 8) == pytest.approx(8.0 / 2 + 4.0 / 2)
+    Engine.threads_per_fit = 2  # type: ignore[assignment]
+    assert best(record, Engine(), 8) == pytest.approx(12.0 / 8)
+
+
+def test_the_openmp_limit_is_read_from_the_runtime() -> None:
+    import sklearn.ensemble  # noqa: F401  (loads the OpenMP runtime)
+    from threadpoolctl import threadpool_info, threadpool_limits
+
+    if not any(pool.get("user_api") == "openmp" for pool in threadpool_info()):
+        pytest.skip("no OpenMP runtime loaded")
+    with threadpool_limits(limits=1, user_api="openmp"):
+        assert _cost_check._openmp_threads(8) == 1
 
 
 # ----------------------------------------------------------------- nested fits warn once
