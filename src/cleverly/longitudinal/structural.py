@@ -1066,8 +1066,10 @@ class StructuralNestedMean:
     positivity_margin : float, default=0.01
         The distance from 0 or 1 that the diagnostic share of extreme class probabilities
         counts, and the floor of the identification ratio below which the fit warns that a
-        coefficient is weakly identified.  It truncates nothing.  A feature whose rows never
-        take some level of its node is refused before any learner.
+        coefficient is weakly identified.  It truncates nothing, and it refuses nothing.  A
+        feature whose rows never take some level of its node is refused before any learner, and
+        so is a discrete node whose weakest cell contrast holds less information than
+        :data:`CELL_INFORMATION_FLOOR`, which no setting lowers.
     min_eigenvalue : float, default=1e-8
         The floor of the smallest standardized eigenvalue of each diagonal Jacobian block.
         A smaller block raises.
