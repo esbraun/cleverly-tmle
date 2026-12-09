@@ -6842,8 +6842,9 @@ def _refute_fit(
     bootstrap_measurement_error = request.bootstrap_measurement_error
     measurement_error_rule = request.measurement_error_rule
     requested = request.tests
+    estimator = _bandless(result)
     # Every refit through ``estimator`` below keeps the rows in place (X161-F5).
-    estimator = _in_place_replay(_bandless(result))
+    estimator = _in_place_replay(estimator)
     processes = {name: request.process(name) for name in _GENERATED_TESTS}
     # The table admitted each generated test, so this refuses nothing. It reads the contrast
     # direction and builds a longitudinal plasmode's law and truth, once per call.
