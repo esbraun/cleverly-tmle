@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 
 from cleverly.survival import CoxHazard
+from tests.canonical.continuous_survival_concrete import run_phase
 from tests.canonical.reruns_pending import is_pending
 from tests.documents import pipe_table
 from tests.studies import continuous_survival_concrete as phase
@@ -483,3 +484,90 @@ def test_the_first_parity_draw_refits_to_its_committed_rows() -> None:
         pytest.fail("the refit does not pair with every committed row")
     for column in ("estimate", "std_error", "initial_estimate", "initial_concrete_form"):
         np.testing.assert_allclose(joined[column], joined[f"{column}_refit"], rtol=1e-6)
+
+
+# ------------------------------------------------------- the resume key and the carried reference
+
+
+def test_the_resume_key_changes_when_the_code_changes(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A scratch written by another commit, or another dirty tree, is refused."""
+    monkeypatch.setattr(run_phase, "git_state", lambda: {"head": "a" * 40, "clean": True})
+    before = run_phase.configuration(2)
+    run_phase.claim(tmp_path, 2)
+    run_phase.claim(tmp_path, 2)  # the same code resumes
+    dirty = {"head": "a" * 40, "clean": False, "dirty": "d" * 64}
+    for state in ({"head": "b" * 40, "clean": True}, dirty):
+        monkeypatch.setattr(run_phase, "git_state", lambda state=state: state)
+        after = run_phase.configuration(2)
+        assert {key for key in before if before[key] != after[key]} == {"code"}
+        with pytest.raises(SystemExit, match="another configuration \\(code\\)"):
+            run_phase.claim(tmp_path, 2)
+
+
+def test_a_carried_run_and_a_reference_run_keep_separate_scratches(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(run_phase, "git_state", lambda: {"head": "a" * 40, "clean": True})
+    run_phase.claim(tmp_path, 2)
+    with pytest.raises(SystemExit, match="carried_reference"):
+        run_phase.claim(tmp_path, 2, "0" * 64)
+
+
+def _committed_sha() -> str:
+    return hashlib.sha256(MANIFEST.read_bytes()).hexdigest()
+
+
+@committed
+def test_a_carry_against_another_manifest_refuses_before_drawing(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    wrong = ("0" if _committed_sha()[0] != "0" else "1") * 64
+    with pytest.raises(SystemExit, match="not the one named"):
+        run_phase.carry_reference(wrong, phase.REPLICATES)
+    output = tmp_path / "scratch"
+    with pytest.raises(SystemExit, match="not the one named"):
+        run_phase.main(["--output", str(output), "--carry-reference", wrong])
+    assert not output.exists()
+
+
+@committed
+def test_a_carry_refuses_an_artifact_that_does_not_match_its_manifest(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    for path in phase.ARTIFACTS.iterdir():
+        if path.is_file() and path.suffix not in (".py", ".R"):
+            (tmp_path / path.name).write_bytes(path.read_bytes())
+    (tmp_path / "failures.csv").write_bytes((tmp_path / "failures.csv").read_bytes() + b"\n")
+    with pytest.raises(SystemExit, match=r"failures\.csv does not match"):
+        run_phase.carry_reference(_committed_sha(), phase.REPLICATES, tmp_path)
+
+
+@committed
+def test_a_carried_run_publishes_the_committed_concrete_side(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """The carried rows and failures are the committed ones, and the manifest says it carried."""
+    sha = _committed_sha()
+    rows, failures, block = run_phase.carry_reference(sha, phase.REPLICATES)
+    committed_rows = read_rows(phase.ARTIFACTS / "replicates.parquet")
+    held = committed_rows[committed_rows["implementation"] == phase.REFERENCE]
+    pd.testing.assert_frame_equal(rows, held.reset_index(drop=True))
+    committed_failures = pd.read_csv(phase.ARTIFACTS / "failures.csv")
+    pd.testing.assert_frame_equal(
+        failures, committed_failures[committed_failures["implementation"] == phase.REFERENCE]
+    )
+    committed_block = _manifest()["generated_with"]["reference"]
+    assert block == {**committed_block, "carried_from": sha}
+
+    # A run whose cleverly rows came out as committed publishes the committed rows again.
+    subject = committed_rows[committed_rows["implementation"] != phase.REFERENCE]
+    combined = pd.concat([subject, rows], ignore_index=True).sort_values(
+        ["scenario", "replicate", "implementation", "estimand"], kind="stable"
+    )
+    artifacts = run_phase.publish(tmp_path, combined.reset_index(drop=True), failures, block)
+    published = read_rows(artifacts / "replicates.parquet")
+    pd.testing.assert_frame_equal(published, committed_rows)
+    assert (artifacts / "failures.csv").read_bytes() == (
+        phase.ARTIFACTS / "failures.csv"
+    ).read_bytes()
+    manifest = json.loads((artifacts / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["generated_with"]["reference"] == block
+    assert manifest["generated_with"]["reference"]["carried_from"] == sha
+
+    # A smoke run carries the prefix it fits.
+    prefix, prefix_failures, _ = run_phase.carry_reference(sha, 100)
+    assert prefix["replicate"].max() < 100
+    pd.testing.assert_frame_equal(prefix, rows[rows["replicate"] < 100].reset_index(drop=True))
+    assert all(int(value) < 100 for value in prefix_failures["replicates"])
