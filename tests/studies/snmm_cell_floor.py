@@ -125,15 +125,22 @@ Design:
   ========  =====  =====  ==========  ==========  ==========  ================
 
   At R = 2,800 the final pass is 0.903 at 0.93, 0.261 at 0.925 and 0.009 at 0.92.  The top-up is
-  a second look: it keeps the false pass at a true 0.92 at or under 0.009, but lifts it at
-  0.925 from about 0.08 (first read) to about 0.30.
+  a second look, read at 99% both times with no alpha spent.  The error that matters is at the
+  band's edges: a cell of true coverage 0.92 (or 0.98) passes with chance 0.009, against 0.005
+  for a single look, and one of 0.915 with 0.0001 either way.  Inside the band a pass is
+  correct, and the top-up's rise in the pass chance there (0.08 to 0.30 at 0.925) is the power
+  it exists to buy.  A top-up that stops at its draw cap short of :data:`TOPUP_KEPT` reads
+  unresolved, not fail: the cap is a cost failure, not evidence, so the plan returns to review.
 * **Boundary** (:func:`boundary_holds`).  Each ``[K/2, K)`` cell is screened at
   :data:`BOUNDARY_KEPT` kept fits.  A screened cell reads below nominal when the upper end of its
   exact 99% coverage interval is below 0.95.  Only the lowest such arm of each generating unit
   is confirmed (:func:`confirm_order`), on the fresh stream :data:`BOUNDARY_CONFIRM_SEED` at
   :data:`BOUNDARY_CONFIRM_KEPT` kept fits, disjoint from the screen, as the guide requires
   before an under-coverage reading is narrated; units go one at a time, lowest screened
-  coverage first, until one confirms.  A confirmation is read at the Bonferroni level
+  coverage first, until one confirms.  At K = 10 the boundary band ``[5, 10)`` is a family band,
+  so the screen reads the family ``[5, 10)`` cells at R kept fits, credited reps included, not
+  an own screen at :data:`BOUNDARY_KEPT`; K = 10 returns the plan to review anyway.  A
+  confirmation is read at the Bonferroni level
   :data:`BOUNDARY_CONFIRM_LEVEL` (``1 - 0.01/12``, over the 12 units of six laws and two
   records), so the chance that any confirmation of a calibrated boundary reads below nominal is
   at most 0.01 (about 0.0004 per unit at a true 0.95).  At 3,000 kept fits a cell of true
@@ -142,31 +149,58 @@ Design:
   (:func:`refusal_bounds`).  If the boundary does not hold, the plan returns to review.
 * **Sizing** (:func:`sizing`).  The pilot reads :data:`PILOT_KEPT` kept fits of every
   ``[K', 2K')`` cell at K = 5.  The family is every cell the rule reads jointly
-  (:func:`family_cells`, 240 at K = 5).  The per-cell pass probability is the coverage half's
-  (:func:`cell_pass_probability`).  The pooled predictive rule pools each ``(arm, law)``'s pilot
-  coverage over its eight cells (two records times four bands, :func:`law_arm_pool`), averages
-  each cell's pass over the binomial noise of that pooled coverage (:func:`predictive_pass`),
-  and sizes the family at the smallest multiple of 400 kept fits whose product of per-cell
-  predictive passes is at least 0.95 (:func:`predictive_family_pass`).  A calibrated pilot sizes
-  at about 4,000; a pilot whose every arm holds one cell at 0.93 among 47 at 0.9525 does not size
-  at 2,800 or below (the design test checks it).  When the pilot is precise and no size up to
-  :data:`REPLICATE_CAP` reaches 0.95, the departure is confirmed: ``rule`` is ``review`` and the
-  plan returns to review.  When some ``(arm, law)``'s pooled predictive SD of coverage is at
-  least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated pooled group at 3,200
-  kept fits has about 0.004, so the fallback does not fire on calibration), the guide's fallback
-  applies: every cell is sized at target (coverage 0.95, family product at least 0.95; 2,800)
-  and every cell whose plug-in pass at that size is below 0.90 has its pilot extended to
-  :data:`PILOT_EXTENSION` kept fits, pooled with its pilot fits and drawn only for the named
-  arms of the named units.  ``sizing.json`` records the predictive family pass at the size and
-  the at-target family pass.
+  (:func:`family_cells`, 240 at K = 5).  The per-cell chance sized is the final pass of the
+  two-look rule, top-up included (:func:`cell_outcome_probabilities`, cached on a coverage grid
+  of :data:`OUTCOME_GRID`, :func:`gridded_outcomes`).  The pooled predictive rule pools each
+  ``(arm, law)``'s pilot coverage over its eight cells (two records times four bands,
+  :func:`law_arm_pool`), averages the joint final pass of the group's cells over the binomial
+  noise of that pooled coverage (:func:`predictive_pass`), multiplies over groups
+  (:func:`predictive_family_pass`), and sizes the family at the smallest multiple of 400 kept
+  fits, from the at-target size (2,800) up, whose family final pass is at least 0.95.  The
+  at-target floor keeps the top-up an exception.  At 400 kept fits per pilot cell:
+
+  =====================================  ======  ===========================
+  pilot                                  R       expected topped-up cells
+  =====================================  ======  ===========================
+  every cell at 0.95                     2,800   0.5
+  r04's arms at 0.945, the rest at 0.95  2,800   1.4
+  r04's arms at 0.94                     4,400   1.8
+  r04's arms at 0.935                    review  family pass 0.77 at the cap
+  =====================================  ======  ===========================
+
+  ``rule`` is ``review``, and the plan returns to review, when the pilot is precise and either
+  some ``(arm, law)``'s pooled exact 99% interval lies wholly outside [0.92, 0.98]
+  (:func:`departed_groups`, a confirmed departure) or no size up to :data:`REPLICATE_CAP`
+  reaches a family final pass of 0.95 (the pilot cannot exclude a coverage at which the family
+  fails: a group pooled at 0.935 on 3,200 fits has a predictive SD of 0.0044, which leaves
+  weight near 0.925, where the final pass is low even at the cap; at 1,000 kept fits per pilot
+  cell the same pilot sizes at 9,200).  When some ``(arm, law)``'s pooled predictive SD of
+  coverage is at least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated pooled
+  group at 3,200 kept fits has about 0.004, so the fallback does not fire on calibration), the
+  guide's fallback applies: every cell is sized at target (coverage 0.95, family product of
+  first-read passes at least 0.95; 2,800) and every cell whose plug-in pass at that size is
+  below 0.90 has its pilot extended to :data:`PILOT_EXTENSION` kept fits, pooled with its pilot
+  fits and drawn only for the named arms of the named units.  ``sizing.json`` records the
+  predictive family pass at the size, the at-target family pass, the departed groups, the
+  expected count of cells unresolved at the first read and their expected top-up CPU-h (an
+  upper bound: only decisive cells are topped up), and the per-cell plug-in final passes
+  (:func:`plugin_final_passes`).
+* **Pooling's blind spot.** The rule assumes a group's cells share its pooled coverage, so it
+  cannot see one weak cell among calibrated ones: one cell at 0.93 among seven at 0.9525 pools
+  to 0.9497, and a pilot with one such cell per arm sizes at 2,800, where the true family final
+  pass is about 0.60 (0.73 at 4,000).  The per-cell plug-in final passes in ``sizing.json``
+  show it (their product is 0.60 for that pilot; the design test checks it), but they gate
+  nothing: a pilot cell's coverage on 400 fits has an SD of about 0.011, so their product is
+  pessimistic.  Such a cell meets the top-up and, if still unresolved, returns the plan to
+  review rather than passing.
 * **Sizing caveats.** The designed false-pass chance of a first read (:func:`false_pass`) is per
-  cell and is stated at a true coverage of 0.92: about 0.005 at every R from 1,200.  It rises
-  above 0.92, and the top-up raises it further (see the rule's table).  A unit no tuning value
-  reaches with admitted mass :data:`TUNE_MIN_MASS` draws nothing and its cells are short, and
-  the pilot refuses fewer than 240 cells.  The draw cap (:func:`draw_cap`) reads the tuned mass,
-  which is biased upward because the tuner maximizes it, discounted by :data:`FOLD_LOSS` for the
-  training-fold refusals near the floor at ``n_folds = 2``; the realized mass per unit is
-  written to ``units.csv``.
+  cell and is stated at a true coverage of 0.92: about 0.005 at every R from 1,200, and 0.009
+  for the final read with its top-up (``sizing.json`` records both).  The same holds at 0.98.
+  A unit no tuning value reaches with admitted mass :data:`TUNE_MIN_MASS` draws nothing and its
+  cells are short, and the pilot refuses fewer than 240 cells.  The draw cap (:func:`draw_cap`)
+  reads the tuned mass, which is biased upward because the tuner maximizes it, discounted by
+  :data:`FOLD_LOSS` for the training-fold refusals near the floor at ``n_folds = 2``; the
+  realized mass per unit is written to ``units.csv``.
 * **Thick-cell gate** (:func:`thick_readings`, :func:`thick_bias_limit`).  The design test fits
   ``glm_k1`` and ``spline_k2`` on :data:`THICK_DRAWS` draws of each law at n = 200,000 and
   reads the mean of ``z = (psi - truth) / std_err`` times ``sqrt(2000 / n)``: a bias that does
@@ -177,20 +211,23 @@ Design:
 Budget, from the smoke run's seconds per fit (:data:`SMOKE_SECONDS`) and the tuning's yields
 (:func:`cpu_hours`; every one of the 84 units tuned): tuning about 0.3 CPU-h, the pilot about 7
 CPU-h (about 28 more if the fallback extends every cell), the primary about 50 CPU-h at
-R = 2,800, 71 at 4,000 and 114 at 6,400, plus about 4 for the ``[2.5, 5)`` screen it always
-reads and 3 to 4 for any other boundary band screened.  A top-up costs 0.14 to 2.3 CPU-h per
-unresolved cell at 8,000 kept fits (median 0.4; a unit's arms share their draws, so several arms
-of one unit cost less than their sum).  A confirmed unit costs 0.06 to 1.1 CPU-h at 3,000 kept
+R = 2,800 (a calibrated pilot's size), 78 at 4,400, 114 at 6,400 and 164 at 9,200, plus about 4
+for the ``[2.5, 5)`` screen it always reads and 3 to 4 for any other boundary band screened.  A
+top-up costs 0.14 to 2.3 CPU-h per unresolved cell at 8,000 kept fits (median 0.4; a unit's arms
+share their draws, so several arms of one unit cost less than their sum); a calibrated pilot
+expects 0.5 topped-up cells and about 0.3 CPU-h of top-up, and one with r04's arms at 0.94
+about 1.8 cells and 1.2 CPU-h.  A confirmed unit costs 0.06 to 1.1 CPU-h at 3,000 kept
 fits of its one arm.
 
 Seed streams (:data:`STREAMS`) are distinct: tuning, pilot, extension, primary, top-up,
-confirmation, bootstrap and the design testnever share a draw.  The driver is
+confirmation, bootstrap and the design test never share a draw.  The driver is
 :mod:`tests.studies.snmm_cell_floor_run`; the design test is
 ``tests/unit/test_snmm_cell_floor_design.py``.
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import warnings
 import zlib
@@ -206,6 +243,7 @@ from scipy.stats import binom, norm, t
 from cleverly.exceptions import DataError
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, structural
+from cleverly.utils.quantiles import beta_quantile
 from tests.studies import known_sample_weights_pilot as calibration
 from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import se_ratio_interval
@@ -376,6 +414,7 @@ def all_bands() -> tuple[Band, ...]:
     return tuple(sorted(bands))
 
 
+@functools.cache
 def band_named(name: str) -> Band:
     """The band whose :attr:`Band.name` is ``name``."""
     for band in all_bands():
@@ -988,6 +1027,35 @@ def decisive_unresolved(cells: pd.DataFrame, statuses: Mapping[str, str]) -> pd.
     return cells.loc[family & above & (cells["status"] == UNRESOLVED)]
 
 
+@functools.cache
+def _outcomes(kept: int) -> np.ndarray:
+    """The :func:`cell_status` of every covered count at ``kept`` kept fits (not short, no
+    failures): ``0`` pass, ``1`` fail, ``2`` unresolved."""
+    hits = np.arange(kept + 1)
+    tail = (1.0 - LEVEL) / 2.0
+    low = np.where(hits > 0, beta_quantile(tail, hits, np.maximum(kept - hits + 1, 1)), 0.0)
+    high = np.where(
+        hits < kept, beta_quantile(1.0 - tail, hits + 1, np.maximum(kept - hits, 1)), 1.0
+    )
+    c_low, c_high = MARGINS.calibration_coverage
+    share = hits / kept
+    out = np.full(kept + 1, 2)
+    out[(c_low <= low) & (high <= c_high)] = 0
+    out[(share < c_low) | (share > c_high)] = 1
+    return out
+
+
+@functools.cache
+def _runs(kept: int, code: int) -> tuple[tuple[int, int], ...]:
+    """The runs ``(first, last)`` of covered counts whose outcome at ``kept`` is ``code``."""
+    mask = np.concatenate([[False], _outcomes(kept) == code, [False]]).astype(int)
+    edges = np.flatnonzero(np.diff(mask))
+    return tuple((int(a), int(b) - 1) for a, b in zip(edges[::2], edges[1::2], strict=True))
+
+
+_CODES: Final[tuple[str, ...]] = (PASS, FAIL, UNRESOLVED)
+
+
 def cell_outcome_probabilities(replicates: int, topup: int, coverage: float) -> dict[str, float]:
     """The exact chances of a cell's final outcome at a true ``coverage``.
 
@@ -996,27 +1064,36 @@ def cell_outcome_probabilities(replicates: int, topup: int, coverage: float) -> 
     first reading's ``pass``, ``fail`` and ``unresolved`` chances, and the final ``pass_final``,
     ``fail_final`` and ``unresolved_final`` (the last returns the plan to review).
     """
-
-    def statuses(kept: int) -> np.ndarray:
-        hits = np.arange(kept + 1)
-        out = np.empty(kept + 1, dtype=object)
-        for h in hits:
-            interval = clopper_pearson(int(h), kept, confidence_level=LEVEL)
-            reading = {"kept": kept, "coverage": h / kept, "coverage_low": interval.low,
-                       "coverage_high": interval.high}  # fmt: skip
-            out[h] = cell_status(reading, kept)
-        return out
-
-    first, second = statuses(replicates), statuses(replicates + topup)
+    first = _outcomes(replicates)
     p_first = binom.pmf(np.arange(replicates + 1), replicates, coverage)
-    shares = {s: float(p_first[first == s].sum()) for s in (PASS, FAIL, UNRESOLVED)}
-    pooled = np.convolve(
-        np.where(first == UNRESOLVED, p_first, 0.0),
-        binom.pmf(np.arange(topup + 1), topup, coverage),
-    )
-    final = {s: float(pooled[second == s].sum()) for s in (PASS, FAIL, UNRESOLVED)}
+    shares = {s: float(p_first[first == code].sum()) for code, s in enumerate(_CODES)}
+    hits = np.flatnonzero(first == 2)
+    weights = p_first[hits]
+    final = {}
+    for code, s in enumerate(_CODES):
+        total = 0.0
+        for low, high in _runs(replicates + topup, code):
+            inside = binom.cdf(high - hits, topup, coverage) - binom.cdf(low - 1 - hits, topup,
+                                                                          coverage)  # fmt: skip
+            total += float(np.sum(weights * inside))
+        final[s] = total
     return {**shares, "pass_final": shares[PASS] + final[PASS],
             "fail_final": shares[FAIL] + final[FAIL], "unresolved_final": final[UNRESOLVED]}  # fmt: skip
+
+
+#: The coverage grid on which the sizing caches :func:`cell_outcome_probabilities`.
+OUTCOME_GRID: Final[float] = 0.0005
+
+
+@functools.lru_cache(maxsize=65_536)
+def _gridded_outcomes(replicates: int, topup: int, step: int) -> dict[str, float]:
+    return cell_outcome_probabilities(replicates, topup, step * OUTCOME_GRID)
+
+
+def gridded_outcomes(replicates: int, coverage: float) -> dict[str, float]:
+    """:func:`cell_outcome_probabilities` at a top-up of :data:`TOPUP_KEPT`, with ``coverage``
+    rounded to the nearest multiple of :data:`OUTCOME_GRID` (cached)."""
+    return _gridded_outcomes(replicates, TOPUP_KEPT, round(coverage / OUTCOME_GRID))
 
 
 def below_nominal(reading: Mapping[str, Any]) -> bool:
@@ -1131,17 +1208,29 @@ def cell_pass_probability(replicates: int, coverage: float) -> float:
     return calibration.coverage_half_pass(MARGINS, replicates, coverage)
 
 
-def predictive_pass(replicates: int, coverage: float, kept: int) -> float:
-    """:func:`cell_pass_probability` averaged over the binomial noise of a pilot coverage."""
+def predictive_pass(
+    replicates: int,
+    coverage: float,
+    kept: int,
+    outcome: str = "pass_final",
+    *,
+    power: int = 1,
+) -> float:
+    """A cell's chance of ``outcome`` (:func:`cell_outcome_probabilities`, with the top-up of
+    :data:`TOPUP_KEPT`; by default the final pass) at ``replicates`` kept fits, raised to
+    ``power`` (the joint chance of that many cells at one true coverage) and averaged over the
+    binomial noise of a pilot coverage read on ``kept`` fits (:func:`gridded_outcomes`)."""
     sd = math.sqrt(max(coverage * (1.0 - coverage), 1e-6) / kept)
     values = np.clip(coverage + sd * _NODES, 0.0, 1.0)
-    return float(np.sum(_WEIGHTS * [cell_pass_probability(replicates, v) for v in values]))
+    chances = np.array([gridded_outcomes(replicates, float(v))[outcome] for v in values])
+    return float(np.sum(_WEIGHTS * chances**power))
 
 
 def law_arm_pool(cells: pd.DataFrame) -> pd.DataFrame:
     """Each ``(arm, law)``'s pilot coverage pooled over its cells (two records times four bands).
 
-    Returns the pooled kept fits, cells, coverage and the predictive SD of the coverage.
+    Returns the pooled kept fits, covered fits, cells, coverage, the predictive SD of the
+    coverage and the exact 99% interval of the pooled coverage.
     """
     keys = [cells["arm"], cells["law"]]
     covered = (cells["coverage"] * cells["kept"]).groupby(keys).sum()
@@ -1149,35 +1238,65 @@ def law_arm_pool(cells: pd.DataFrame) -> pd.DataFrame:
         {"kept": cells.groupby(["arm", "law"])["kept"].sum(),
          "cells": cells.groupby(["arm", "law"]).size()}
     )  # fmt: skip
+    pooled["covered"] = covered.round().astype(int)
     pooled["coverage"] = covered / pooled["kept"]
     pooled["predictive_sd"] = np.sqrt(
         pooled["coverage"] * (1 - pooled["coverage"]) / pooled["kept"]
     )
+    bounds = [
+        clopper_pearson(int(c), int(k), confidence_level=LEVEL)
+        for c, k in zip(pooled["covered"], pooled["kept"], strict=True)
+    ]
+    pooled["coverage_low"] = [bound.low for bound in bounds]
+    pooled["coverage_high"] = [bound.high for bound in bounds]
     return pooled
 
 
+def departed_groups(cells: pd.DataFrame) -> list[tuple[str, str]]:
+    """The ``(arm, law)`` groups whose pooled exact 99% coverage interval lies wholly outside
+    [0.92, 0.98]: a confirmed departure."""
+    c_low, c_high = MARGINS.calibration_coverage
+    pooled = law_arm_pool(cells)
+    outside = (pooled["coverage_high"] < c_low) | (pooled["coverage_low"] > c_high)
+    return [(str(arm), str(law)) for arm, law in pooled.index[outside]]
+
+
 def predictive_family_pass(cells: pd.DataFrame, replicates: int) -> float:
-    """The product over cells of each cell's predictive pass, at its ``(arm, law)``'s pooled
-    coverage and kept fits (:func:`law_arm_pool`)."""
+    """The predictive family final pass: over each ``(arm, law)`` group, the expectation of its
+    cells' joint final pass under the binomial noise of its pooled coverage
+    (:func:`law_arm_pool`), multiplied over groups.
+
+    The cells of a group share one pooled coverage, so a group of ``m`` cells contributes
+    ``E[p^m]``, not ``(E p)^m``; groups are independent.  The rule assumes a group's cells sit at
+    its pooled coverage, so it cannot see a weak cell that pooling averages away
+    (:func:`plugin_final_passes` reports it).
+    """
     log = 0.0
     for _, group in law_arm_pool(cells).iterrows():
-        p = predictive_pass(replicates, float(group["coverage"]), int(group["kept"]))
+        p = predictive_pass(
+            replicates, float(group["coverage"]), int(group["kept"]), power=int(group["cells"])
+        )
         if p <= 0.0:
             return 0.0
-        log += int(group["cells"]) * math.log(p)
+        log += math.log(p)
     return math.exp(log)
 
 
 def pooled_replicates(cells: pd.DataFrame) -> int | None:
-    """The pooled predictive rule: the smallest multiple of 400 with family pass >= 0.95."""
-    for replicates in range(REPLICATE_FLOOR, REPLICATE_CAP + 1, REPLICATE_STEP):
+    """The pooled predictive rule: the smallest multiple of 400, from the at-target size
+    (:func:`at_target_replicates`) up to :data:`REPLICATE_CAP`, with family final pass >= 0.95."""
+    start = at_target_replicates(len(family_cells(CANDIDATES[0]))) or REPLICATE_CAP
+    for replicates in range(start, REPLICATE_CAP + 1, REPLICATE_STEP):
         if predictive_family_pass(cells, replicates) >= FAMILY_PASS:
             return replicates
     return None
 
 
 def at_target_replicates(cells: int) -> int | None:
-    """The fallback size: coverage 0.95, family product of ``cells`` >= 0.95."""
+    """The at-target size: coverage 0.95, family product of ``cells`` first-read passes >= 0.95.
+
+    It sizes the fallback and floors the pooled rule, so that a top-up stays an exception.
+    """
     per_cell = FAMILY_PASS ** (1.0 / cells)
     for replicates in range(REPLICATE_FLOOR, REPLICATE_CAP + 1, REPLICATE_STEP):
         if cell_pass_probability(replicates, NOMINAL) >= per_cell:
@@ -1213,15 +1332,43 @@ def fallback_replicates(cells: pd.DataFrame) -> tuple[int | None, list[int]]:
     return replicates, extend
 
 
-def sizing(cells: pd.DataFrame) -> dict[str, Any]:
+def topup_cpu_hours(law: str, n: int, arm: str, band: str, tuning: pd.DataFrame) -> float:
+    """CPU hours of one cell's top-up: :data:`TOPUP_KEPT` own kept fits of its one arm, at its
+    unit's tuned yield (:func:`cpu_hours`); ``nan`` for an untuned unit."""
+    row = tuning.loc[(tuning["law"] == law) & (tuning["n"] == n) & (tuning["band"] == band)]
+    if not len(row) or not bool(row["ok"].iloc[0]):
+        return math.nan
+    unit = (law, n, band, float(row["mass"].iloc[0]), float(row["lower_share"].iloc[0]))
+    return cpu_hours({band: TOPUP_KEPT}, [unit], [arm])
+
+
+def plugin_final_passes(cells: pd.DataFrame, replicates: int) -> pd.DataFrame:
+    """Each cell's plug-in final pass at ``replicates``: :func:`gridded_outcomes` at its own
+    pilot coverage, lowest first.  A report: a pilot cell's coverage is noisy, so the product
+    of these is pessimistic, and it gates nothing."""
+    out = cells[["law", "n", "arm", "band", "kept", "coverage"]].copy()
+    out["pass_final"] = [gridded_outcomes(replicates, float(c))["pass_final"]
+                         for c in out["coverage"]]  # fmt: skip
+    return out.sort_values(["pass_final", "law", "n", "arm", "band"], kind="stable")
+
+
+def sizing(cells: pd.DataFrame, tuning: pd.DataFrame | None = None) -> dict[str, Any]:
     """The mechanical sizing of the primary from the pilot's cell readings.
 
     ``rule`` is ``pooled`` (the pooled predictive rule sized it), ``fallback`` (some pooled
     ``(arm, law)`` is too imprecise: at-target size, and the named cells' pilots are extended),
-    or ``review`` (the pilot is precise and no R up to :data:`REPLICATE_CAP` reaches the family
-    pass: a confirmed departure, which returns the plan to review; ``replicates`` is ``None``).
-    ``family_pass`` is the predictive family pass at the size (at the cap under ``review``),
-    and ``at_target_family_pass`` the family pass at the at-target size with every cell at 0.95.
+    or ``review``: the pilot is precise and either some ``(arm, law)``'s pooled 99% interval lies
+    wholly outside [0.92, 0.98] (:func:`departed_groups`) or no R up to :data:`REPLICATE_CAP`
+    reaches the family final pass.  ``review`` is a confirmed departure: ``replicates`` is
+    ``None`` and the plan returns to review.
+
+    ``family_pass`` is the predictive family final pass at the size (at the cap when there is
+    none), and ``at_target_family_pass`` the first-read family pass at the at-target size with
+    every cell at 0.95.  ``expected_topped_cells`` is the expected count of cells unresolved at
+    the first read (an upper bound on those topped up, since only decisive cells are), and
+    ``expected_topup_cpu_hours`` their expected top-up cost from ``tuning`` (``None`` without
+    it).  ``plugin_family_pass`` and ``plugin_weakest`` report the per-cell plug-in final passes
+    (:func:`plugin_final_passes`), which see a weak cell that pooling averages away.
     """
     family = len(family_cells(CANDIDATES[0]))
     target = at_target_replicates(family)
@@ -1230,16 +1377,37 @@ def sizing(cells: pd.DataFrame) -> dict[str, Any]:
     if cells.empty:
         return {"rule": "none", "replicates": None, "extend": [], "family_pass": 0.0,
                 **at_target}  # fmt: skip
-    pooled = law_arm_pool(cells).reset_index().to_dict("records")
+    pooled = law_arm_pool(cells)
+    departed: list[tuple[str, str]] = []
     if fallback_applies(cells):
         replicates, extend = fallback_replicates(cells)
         rule = "fallback"
     else:
-        replicates, extend = pooled_replicates(cells), []
+        departed = departed_groups(cells)
+        replicates, extend = (None if departed else pooled_replicates(cells)), []
         rule = "pooled" if replicates is not None else "review"
-    family_pass = predictive_family_pass(cells, replicates or REPLICATE_CAP)
+    size = replicates or REPLICATE_CAP
+    family_pass = predictive_family_pass(cells, size)
+    unresolved = {
+        key: predictive_pass(size, float(g["coverage"]), int(g["kept"]), "unresolved")
+        for key, g in pooled.iterrows()
+    }
+    chances = [unresolved[(arm, law)] for arm, law in zip(cells["arm"], cells["law"], strict=True)]
+    topup_hours = None
+    if tuning is not None:
+        costs = [topup_cpu_hours(law, int(n), arm, band, tuning)
+                 for law, n, arm, band in zip(cells["law"], cells["n"], cells["arm"],
+                                              cells["band"], strict=True)]  # fmt: skip
+        topup_hours = float(np.nansum(np.multiply(chances, costs)))
+    plugin = plugin_final_passes(cells, size)
     return {"rule": rule, "replicates": replicates, "extend": extend,
-            "family_pass": family_pass, **at_target, "groups": pooled}  # fmt: skip
+            "family_pass": family_pass, **at_target,
+            "departed": [list(group) for group in departed],
+            "expected_topped_cells": float(np.sum(chances)),
+            "expected_topup_cpu_hours": topup_hours,
+            "plugin_family_pass": float(np.prod(plugin["pass_final"])),
+            "plugin_weakest": plugin.head(10).to_dict("records"),
+            "groups": pooled.reset_index().to_dict("records")}  # fmt: skip
 
 
 def false_pass(replicates: int, coverage: float = FALSE_PASS_COVERAGE) -> float:

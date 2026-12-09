@@ -15,12 +15,13 @@ in-band mass and lower-half share of every (law, record, band).  ``pilot`` runs 
 applies the sizing rule.  When the fallback names cells, it draws their units again on the
 extension stream, fitting only the named arms, until each named cell holds
 :data:`~tests.studies.snmm_cell_floor.PILOT_EXTENSION` kept fits with its pilot fits pooled in,
-and sizes again.  It writes ``sizing.json``.  ``primary`` refuses a sizing with no R.  It runs
+and sizes again.  It writes ``sizing.json``, with the expected count of topped-up cells and
+their CPU-h at the tuned yields.  ``primary`` refuses a sizing with no R.  It runs
 the K = 5 family at the sized R with the ``[2.5, 5)`` boundary band, and reads each family band
 as pass, fail or unresolved.  The unresolved cells that can move K draw once more on the top-up
 stream into ``topup/``, each to :data:`~tests.studies.snmm_cell_floor.TOPUP_KEPT` kept fits, and
-are read again on their primary and top-up fits pooled.  A cell still unresolved stops the walk
-and returns the plan to review.  When the chosen floor's boundary band is not yet drawn, it
+are read again on their primary and top-up fits pooled.  A cell still unresolved, or short of
+its top-up at its draw cap, stops the walk and returns the plan to review.  When the chosen floor's boundary band is not yet drawn, it
 draws it at :data:`~tests.studies.snmm_cell_floor.BOUNDARY_KEPT` (boundary reps are credited
 nowhere, so the family's kept fits do not move).  It screens that band, then confirms the
 lowest screened-below arm of each unit on the confirmation stream at
@@ -44,6 +45,7 @@ their receiving band), ``cells.csv`` (one reading per cell, with its failure and
 and its outcome), ``units.csv`` (each generating unit's tuned and realized in-band mass and its
 draw cap), ``refusals.csv`` (counts by cell, status and exception type), ``failures.csv`` and
 ``failures.json`` (a report: the bound enters each family cell's outcome).  The primary adds
+``cells_first.csv`` (the first readings, written before any top-up or boundary redraw),
 ``topup/`` (the top-up draws and the pooled readings), ``cells_final.csv`` (the readings after
 the top-up), ``confirm/`` (one directory per confirmed unit, with the same outputs) and
 ``t_reference.csv``.
@@ -543,7 +545,7 @@ def pilot(args: argparse.Namespace) -> None:
     family = len(study.family_cells(study.CANDIDATES[0]))
     if not args.smoke and len(cells) < family:
         raise SystemExit(f"the pilot read {len(cells)} of {family} cells: untuned or empty cells")
-    plan = study.sizing(cells)
+    plan = study.sizing(cells, tuning)
     all_rows = rows
     if plan["extend"]:
         target = 2 * args.kept if args.kept else study.PILOT_EXTENSION
@@ -552,11 +554,13 @@ def pilot(args: argparse.Namespace) -> None:
         all_rows = pd.concat([rows, more], ignore_index=True)
         cells = _combine(cells, extended)
         cells.to_csv(directory / "cells_extended.csv", index=False, float_format="%.17g")
-        plan = {**study.sizing(cells), "extended": extend[_CELL].to_dict("records")}
+        plan = {**study.sizing(cells, tuning), "extended": extend[_CELL].to_dict("records")}
     failures(directory, all_rows, study.CANDIDATES[0])
     size = plan["replicates"] or study.REPLICATE_CAP
     plan.update({"family_cells": family, "read_cells": len(cells), "head": key["head"],
                  "cpu_hours": _cpu_hours(all_rows), "false_pass_at_0.92": study.false_pass(size),
+                 "final_false_pass_at_0.92": study.gridded_outcomes(
+                     size, study.FALSE_PASS_COVERAGE)["pass_final"],
                  "smoke": args.smoke})  # fmt: skip
     (directory / "sizing.json").write_text(json.dumps(plan, indent=2, default=_json))
     print(json.dumps(plan, indent=2, default=_json))
@@ -594,7 +598,8 @@ def top_up(
 
     The cells' units draw on the top-up stream into ``topup/``, each fitting only its unresolved
     arms, until each cell holds ``topup`` own kept fits (no crediting).  Returns the top-up reps
-    and the pooled readings at target ``R + topup``.
+    and the pooled readings at target ``R + topup``; a cell short of that target (its unit hit
+    its draw cap) reads unresolved, whatever its coverage.
     """
     bands = dict.fromkeys(sorted(unresolved["band"].unique()), topup)
     where = directory / "topup"
@@ -603,6 +608,10 @@ def top_up(
     pooled, pooled_rows = _pool(_named(unresolved), [kept, extra], [rows, more])
     target = int(unresolved["target"].max()) + topup
     cells = readings(pooled, dict.fromkeys(bands, target), pooled_rows)
+    if len(cells):
+        # A top-up stopped at its draw cap is a cost failure, not evidence: it stays unresolved.
+        cells["topup_short"] = cells["kept"] < target
+        cells.loc[cells["topup_short"], "status"] = study.UNRESOLVED
     _write_atomic(pooled, where / "kept_pooled.csv.gz")
     cells.to_csv(where / "cells.csv", index=False, float_format="%.17g")
     return more, cells
@@ -694,6 +703,7 @@ def primary(args: argparse.Namespace) -> None:
                       args.jobs)  # fmt: skip
     kept = study.kept_rows(rows, bands)
     cells = _write_outputs(directory, rows, bands, kept)
+    cells.to_csv(directory / "cells_first.csv", index=False, float_format="%.17g")
     first = _band_statuses(cells, expected)
     unresolved = study.decisive_unresolved(cells, first)
     topup_rows, topped = pd.DataFrame(), pd.DataFrame()

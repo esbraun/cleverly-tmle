@@ -9,11 +9,11 @@ The test checks, before any run:
     and a calibrated cell does neither by chance; the designed false-pass chance at 0.92 is
     under 0.01, and the three-outcome curve matches the declaration's table;
 (d) the sizing: the at-target size reaches the family pass, the rule pooled per (arm, law)
-    sizes a calibrated pilot, does not size a pilot with one weak cell per arm at 2,800 or
-    below, returns a precise departure to review, and falls back only when a pooled pilot is
-    too small;
+    sizes a calibrated pilot at the at-target floor on the final pass, records the plug-in
+    final pass that sees the weak cell pooling averages away, returns a precise departure to
+    review, and falls back only when a pooled pilot is too small;
 (e) the decision, top-up, boundary and failure rules, the tuning choice, the draw cap and the
-    kept-fit admission on built rows;
+    kept-fit admission on built rows, and the primary driven end to end on fabricated reps;
 (f) the hook exists, is on by default, and the shipped floor is a candidate;
 (g) every law fits once with the floor off and reports its target and its shipped interval;
 (h) at each law's thick cell, ``glm_k1`` and ``spline_k2`` read no bias that survives n, and the
@@ -23,8 +23,11 @@ The test checks, before any run:
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 import zlib
+from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -32,6 +35,8 @@ import pytest
 
 from cleverly.longitudinal import structural
 from tests.studies import snmm_cell_floor as study
+from tests.studies import snmm_cell_floor_run as run
+from tests.studies.evidence.inference import clopper_pearson
 
 
 def test_seed_streams_are_distinct() -> None:
@@ -119,30 +124,47 @@ def test_at_target_sizing() -> None:
 
 def test_sizing_pooled_per_arm_and_law() -> None:
     # A calibrated cell's pilot SD at PILOT_KEPT is under the fallback threshold, and an (arm,
-    # law) pooled over its eight cells is far under it: the pooled rule sizes the primary.
+    # law) pooled over its eight cells is far under it: the pooled rule sizes the primary, on the
+    # final pass with its top-up, at the at-target floor.
     assert math.sqrt(0.95 * 0.05 / study.PILOT_KEPT) < study.FALLBACK_SD
     plan = study.sizing(_pilot(study.PILOT_KEPT))
-    assert plan["rule"] == "pooled" and plan["replicates"] == 4_000
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_800
     assert plan["family_pass"] >= study.FAMILY_PASS
     assert plan["at_target_replicates"] == 2_800
     assert plan["at_target_family_pass"] == pytest.approx(0.990, abs=0.001)
-    assert plan["at_target_family_pass"] >= study.FAMILY_PASS
+    assert plan["expected_topped_cells"] < 1.0 and plan["expected_topup_cpu_hours"] is None
+    assert plan["departed"] == []
     groups = {(group["arm"], group["law"]) for group in plan["groups"]}
     assert groups == {(arm.name, law) for arm in study.ARMS for law in study.LAWS}
     assert all(group["cells"] == 8 for group in plan["groups"])
-    # One cell at 0.93 per arm, the other 47 at 0.9525: no size at 2,800 or below.
+    # The top-up carries arms in the band: r04's arms pooled at 0.94 size, not review.
+    weaker = _pilot(study.PILOT_KEPT)
+    weaker.loc[weaker["law"] == "r04", "coverage"] = 0.94
+    plan = study.sizing(weaker)
+    assert plan["rule"] == "pooled" and 2_800 < plan["replicates"] <= 6_000
+    # Pooling's blind spot: one cell at 0.93 per arm among 47 at 0.9525 pools to about 0.9497
+    # and sizes at the floor.  The recorded per-cell plug-in final passes see the weak cells.
     mixed = _pilot(study.PILOT_KEPT, 0.9525)
     first = mixed.groupby("arm").head(1).index
     mixed.loc[first, "coverage"] = 0.93
     plan = study.sizing(mixed)
-    assert plan["rule"] != "fallback"
-    assert plan["replicates"] is None or plan["replicates"] > 2_800
-    # A precise departure is a confirmed one: no R up to the cap, and the plan goes to review.
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_800
+    assert plan["plugin_family_pass"] == pytest.approx(0.60, abs=0.02)
+    weakest = plan["plugin_weakest"][: len(first)]
+    assert {row["coverage"] for row in weakest} == {0.93}
+    assert all(row["pass_final"] == pytest.approx(0.903, abs=0.002) for row in weakest)
+    # A precise departure: a pooled interval wholly below 0.92 goes to review whatever R does...
     departed = _pilot(study.PILOT_KEPT)
-    departed.loc[(departed["arm"] == "glm_k1") & (departed["law"] == "r04"), "coverage"] = 0.93
+    cell = (departed["arm"] == "glm_k1") & (departed["law"] == "r04")
+    departed.loc[cell, "coverage"] = 0.90
     plan = study.sizing(departed)
     assert plan["rule"] == "review" and plan["replicates"] is None
-    assert plan["extend"] == [] and plan["family_pass"] < study.FAMILY_PASS
+    assert plan["departed"] == [["glm_k1", "r04"]] and plan["extend"] == []
+    # ...and so does a precise pilot no R up to the cap carries to the family pass.
+    departed.loc[cell, "coverage"] = 0.915
+    plan = study.sizing(departed)
+    assert plan["departed"] == [] and plan["rule"] == "review" and plan["replicates"] is None
+    assert plan["family_pass"] < study.FAMILY_PASS
     # A pooled pilot small enough falls back, and its weak cells are extended.
     small = _pilot(study.PILOT_KEPT)
     small.loc[small["arm"] == "glm_k1", "kept"] = 3
@@ -153,6 +175,28 @@ def test_sizing_pooled_per_arm_and_law() -> None:
     assert plan["rule"] == "fallback" and plan["replicates"] == 2_800
     assert 0 in plan["extend"]
     assert math.isfinite(plan["family_pass"])
+
+
+def test_sizing_prices_the_top_up() -> None:
+    tuning = pd.DataFrame(
+        [{"law": law, "n": n, "band": band.name, "mass": 0.5, "lower_share": 0.6, "ok": 1}
+         for law in study.LAWS for n in study.RECORDS for band in study.family_bands(5)]
+    )  # fmt: skip
+    pilot = _pilot(study.PILOT_KEPT)
+    pilot.loc[pilot["law"] == "r04", "coverage"] = 0.945
+    plan = study.sizing(pilot, tuning)
+    cost = study.topup_cpu_hours("r04", 500, "glm_k2", "5-10", tuning)
+    assert cost == pytest.approx(
+        study.TOPUP_KEPT
+        / (0.5 * (1 - study.FOLD_LOSS))
+        * (study.SMOKE_KEFF_SECONDS + study.SMOKE_SECONDS[("glm_k2", 500)])
+        / 3_600
+    )
+    assert plan["expected_topped_cells"] > 0
+    assert 0 < plan["expected_topup_cpu_hours"] < plan["expected_topped_cells"] * 2.5
+    # The gridded outcomes are the exact ones at the grid point.
+    exact = study.cell_outcome_probabilities(2_800, study.TOPUP_KEPT, 0.9305)
+    assert study.gridded_outcomes(2_800, 0.93051) == pytest.approx(exact)
 
 
 def test_cell_status_has_three_outcomes() -> None:
@@ -366,6 +410,161 @@ def test_kept_rows_keep_boundary_reps_out_of_the_family() -> None:
     # Without crediting, a family rep outside its band is dropped too.
     rows = _rows(["5-10"] * 2, [0, 0], [6.0, 12.0])
     assert list(study.kept_rows(rows, {"5-10": 5, "10-20": 5}, credit=False)["draw"]) == [0]
+
+
+_Coverage = Callable[[str, str, int, str, str], float]
+
+
+def _light_reading(group: pd.DataFrame, band: study.Band, *, seed: int) -> dict[str, float]:
+    kept, covered = len(group), int(group["covered"].sum())
+    ci = clopper_pearson(covered, kept, confidence_level=study.LEVEL)
+    return {"kept": kept, "covered": covered, "coverage": covered / kept,
+            "coverage_low": ci.low, "coverage_high": ci.high}  # fmt: skip
+
+
+def _fabricated_draws(
+    cov: _Coverage, fail: _Coverage, topup_share: float
+) -> Callable[..., pd.DataFrame]:
+    """A ``draw_cells`` that writes exact hit counts at a lower-half ``k_eff``, with no fits."""
+
+    def draw(
+        directory: Path,
+        stream: str,
+        bands: dict[str, int],
+        tuning: pd.DataFrame,
+        arms_for: dict[tuple[str, int, str], list[str]],
+        jobs: int,
+        *,
+        credit: bool = True,
+    ) -> pd.DataFrame:
+        (directory / "chunks").mkdir(parents=True, exist_ok=True)
+        out = []
+        for (law, n, band), arms in arms_for.items():
+            target = bands[band]
+            made = int(target * topup_share) if stream == "topup" else target
+            for arm in arms:
+                hits = round(cov(stream, law, n, arm, band) * target)
+                fails = round(fail(stream, law, n, arm, band) * target)
+                for d in range(made + fails):
+                    ok, hit = d < made, d < hits
+                    out.append({
+                        "stream": stream, "law": law, "n": n, "gen_band": band, "c": 0.0,
+                        "chunk": d // study.CHUNK_DRAWS, "draw": d, "arm": arm, "truth": 0.7,
+                        "k_eff": study.band_named(band).low + 0.1, "estimate": 0.7,
+                        "std_error": 0.1, "ci_lower": 0.6 if hit else 0.8,
+                        "ci_upper": 0.8 if hit else 0.9, "effective_df": 10.0,
+                        "interval_scale": "skew_t" if ok else "",
+                        "status": "ok" if ok else "data_error", "error": "", "message": "",
+                        "seconds": 0.0,
+                    })  # fmt: skip
+        rows = pd.DataFrame(out)
+        if len(rows):
+            rows["covered"] = study.shipped_covered(rows).astype(int)
+            rows["wald_covered"] = study.wald_covered(rows).astype(int)
+        return rows
+
+    return draw
+
+
+def _base(stream: str, law: str, n: int, arm: str, band: str) -> float:
+    if stream == "primary":
+        return 0.85 if band == "2.5-5" else 0.95
+    return 0.88 if stream == "boundary_confirm" else 0.95
+
+
+def _no_failures(*_: object) -> float:
+    return 0.0
+
+
+def _drive_primary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cov: _Coverage,
+    fail: _Coverage = _no_failures,
+    topup_share: float = 1.0,
+) -> tuple[dict, pd.DataFrame]:
+    monkeypatch.setattr(run, "draw_cells", _fabricated_draws(cov, fail, topup_share))
+    monkeypatch.setattr(study, "cell_reading", _light_reading)
+    monkeypatch.setattr(study, "TOPUP_KEPT", 2_000)
+    tmp_path.mkdir(parents=True)
+    tuning = tmp_path / "tuning.csv"
+    tuning.write_text("law,n,band,c,mass,lower_share,ok\n")
+    out = tmp_path / "primary"
+    run.main(["primary", "--smoke", "--replicates", "1200", "--laws", "r04", "--records", "500",
+              "--tuning", str(tuning), "--output", str(out), "--jobs", "1"])  # fmt: skip
+    assert (out / "cells_first.csv").exists()
+    return json.loads((out / "decision.json").read_text()), pd.read_csv(out / "cells_final.csv")
+
+
+def _cell(final: pd.DataFrame, band: str, arm: str) -> dict:
+    (record,) = final.loc[(final["band"] == band) & (final["arm"] == arm)].to_dict("records")
+    return record
+
+
+def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # An unresolved band-5 cell resolves on its top-up: K = 5, and the boundary confirms.
+    def resolves(s: str, law: str, n: int, a: str, b: str) -> float:
+        if s == "primary" and b == "5-10" and a == "glm_k2":
+            return 0.925
+        return _base(s, law, n, a, b)
+
+    decision, final = _drive_primary(tmp_path / "a", monkeypatch, resolves)
+    assert decision["floor"] == 5
+    assert decision["return_to_review"] == []
+    assert [(r["band"], r["arm"], r["status"]) for r in decision["topped_up_final"]] == [
+        ("5-10", "glm_k2", study.PASS)
+    ]
+    assert decision["boundary_holds"] is True
+    assert _cell(final, "5-10", "glm_k2")["kept"] == 3_200
+
+    # The same cell on a top-up stopped at its draw cap stays unresolved: the plan reviews.
+    decision, _ = _drive_primary(tmp_path / "a_cap", monkeypatch, resolves, topup_share=0.5)
+    assert decision["floor"] is None
+    assert decision["unresolved_band"] == "5-10"
+    assert decision["return_to_review"]
+
+    # Band 5 fails, band 6 stays unresolved after its top-up: review, and the band-5 cell that
+    # cannot change the decision is not topped up.
+    def stays_open(s: str, law: str, n: int, a: str, b: str) -> float:
+        if s == "primary" and (b, a) == ("5-10", "glm_k2"):
+            return 0.90
+        if s == "primary" and a == "glm_k10" and b in ("6-12", "5-10"):
+            return 0.925
+        return 0.921 if s == "topup" else _base(s, law, n, a, b)
+
+    decision, _ = _drive_primary(tmp_path / "b", monkeypatch, stays_open)
+    assert decision["floor"] is None
+    assert decision["unresolved_band"] == "6-12"
+    assert decision["return_to_review"]
+    assert {r["band"] for r in decision["topped_up_first"]} == {"6-12"}
+
+    # Band 5 fails, a band-8 cell resolves on its top-up: K = 6, its boundary drawn and confirmed.
+    def six(s: str, law: str, n: int, a: str, b: str) -> float:
+        if s == "primary" and (b, a) == ("5-10", "glm_k2"):
+            return 0.90
+        if s == "primary" and (b, a) == ("8-16", "spline_k2"):
+            return 0.925
+        if s == "primary" and b == "3-6":
+            return 0.86
+        return _base(s, law, n, a, b)
+
+    decision, final = _drive_primary(tmp_path / "c", monkeypatch, six)
+    assert decision["floor"] == 6
+    record = _cell(final, "8-16", "spline_k2")
+    assert (record["kept"], record["status"]) == (3_200, study.PASS)
+    assert decision["boundary_holds"] is True
+    assert decision["confirmed"]
+
+    # A failure share in band 5 gates nothing once K = 6.
+    def fails_in_five(s: str, law: str, n: int, a: str, b: str) -> float:
+        return 0.02 if (s, b, a) == ("primary", "5-10", "glm_k1") else 0.0
+
+    def screen_six(s: str, law: str, n: int, a: str, b: str) -> float:
+        return 0.86 if (s, b) == ("primary", "3-6") else _base(s, law, n, a, b)
+
+    decision, _ = _drive_primary(tmp_path / "e", monkeypatch, screen_six, fails_in_five)
+    assert decision["floor"] == 6
+    assert decision["return_to_review"] == []
 
 
 def test_hook_and_floor() -> None:
