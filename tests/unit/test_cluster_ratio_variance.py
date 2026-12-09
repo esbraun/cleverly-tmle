@@ -184,6 +184,13 @@ FITS = {
 }
 
 
+def _uncorrected_variance(estimate: Any) -> float:
+    """The variance before the arm leverage factor (X151-F5), which these rules do not read."""
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+    return float(estimate.std_error) ** 2 / factor
+
+
 class TestTheFitCurveCarriesTheSizeTerm:
     @pytest.mark.parametrize("kind", ["in sample", "stacked"])
     def test_the_variance_is_the_ratio_variance_of_an_independent_curve(
@@ -202,7 +209,7 @@ class TestTheFitCurveCarriesTheSizeTerm:
         curve = (1.0 - a) / (1.0 - g) * (y - targeted.observed) + targeted.arms[0.0] - psi
         cluster = sixty_clusters["cluster"].to_numpy()
         assert result["ey0"].psi == pytest.approx(psi, rel=1e-12)
-        assert result["ey0"].std_error ** 2 == pytest.approx(
+        assert _uncorrected_variance(result["ey0"]) == pytest.approx(
             ratio_jackknife(curve, cluster), rel=1e-10
         )
 
@@ -217,8 +224,9 @@ class TestTheFitCurveCarriesTheSizeTerm:
         ]
         cluster = sixty_clusters["cluster"].to_numpy()
         curve = np.asarray(estimate.influence_curve)
-        assert estimate.std_error**2 == pytest.approx(ratio_jackknife(curve, cluster), rel=1e-10)
-        assert uncentered_rule(curve, cluster, estimate.psi) > 1.05 * estimate.std_error**2
+        variance = _uncorrected_variance(estimate)
+        assert variance == pytest.approx(ratio_jackknife(curve, cluster), rel=1e-10)
+        assert uncentered_rule(curve, cluster, estimate.psi) > 1.05 * variance
 
     def test_the_de_meaned_variance_fails(
         self, sixty_clusters: Any, monkeypatch: pytest.MonkeyPatch

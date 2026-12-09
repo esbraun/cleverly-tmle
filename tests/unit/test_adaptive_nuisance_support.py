@@ -54,6 +54,10 @@ from tests.studies import few_cluster_adaptive_learners as study
 from tests.studies import support_cases
 from tests.unit import _capability_sweep_support as sweep
 
+# The subject is the adaptive label; the small in-sample fits would also take the sparse-arm
+# label (X151-F5), which takes precedence and masks it.
+pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
+
 
 def _classify(estimator: TMLE, clusters: int | None, **flags: Any) -> Any:
     frame = support_cases.frame(400 if clusters is None else 20 * clusters, clusters=clusters)
