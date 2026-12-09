@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import functools
+import warnings
+from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
+from scipy.special import expit
 
 import cleverly
 from cleverly import AssessmentStatus, InterventionalMediation, ParameterKey
@@ -185,3 +189,48 @@ def test_an_incremental_block_ratio_reads_experimental() -> None:
     assert result["ey_med_ipsi[odds x2]"].support.label == "supported"
     ratio = result.ratio("ey_med_ipsi[odds x2]", "ey_med_ipsi[natural]")
     assert ratio.support.label == "experimental"
+
+
+def _positivity_frame(steep: float) -> Any:
+    rng = np.random.default_rng(7)
+    n = 2000
+    w1, w2 = rng.normal(size=n), rng.normal(size=n)
+    a = rng.binomial(1, expit(-1 + steep * w1))
+    z = rng.binomial(1, expit(-0.4 + a + 0.5 * w1))
+    m = 0.5 * a + 0.6 * z + 0.3 * w1 + rng.normal(size=n)
+    y = rng.binomial(1, expit(-0.8 + 0.5 * a + 0.4 * z + 0.5 * m + 0.3 * w2))
+    return pd.DataFrame({"W1": w1, "W2": w2, "A": a, "Z": z, "M": m, "Y": y})
+
+
+@pytest.mark.parametrize("estimand", ["interventional", "incremental"])
+def test_a_fit_under_near_positivity_warns_and_records_it(estimand: str) -> None:
+    """X162-F9: the point fit's PositivityWarning, with a no-warning control at good overlap."""
+    from cleverly import CausalStudy, IncrementalMediation, MediatedTreatment
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.interventions import Incremental
+
+    target = (
+        InterventionalMediation()
+        if estimand == "interventional"
+        else IncrementalMediation([Incremental(2.0)])
+    )
+    design = MediatedTreatment(
+        outcome="Y",
+        treatment="A",
+        mediators=("M",),
+        adjustment=("W1", "W2"),
+        intermediate_confounder="Z",
+    )
+
+    def fit(steep: float) -> Any:
+        return CausalStudy(_positivity_frame(steep), design=design).estimate(
+            target, **sweep._mediation_learners(), n_folds=3, random_state=0
+        )
+
+    with pytest.warns(PositivityWarning, match="below the truncation bound"):
+        result = fit(4.0)
+    assert any(w.category == "PositivityWarning" for w in result.fit_warnings)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", PositivityWarning)
+        quiet = fit(0.4)
+    assert not quiet.fit_warnings

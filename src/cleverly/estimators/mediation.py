@@ -61,8 +61,9 @@ from .._summary._learners import learner_name
 from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
+from .._warnings import warn as _warn
 from ..data.mediation_data import MediationData
-from ..exceptions import DataError, RefusalReason
+from ..exceptions import DataError, PositivityWarning, RefusalReason
 from ..inference import ParameterEstimate
 from ..inference.influence import make_estimate
 from ..inference.results import (
@@ -765,6 +766,57 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         )
 
 
+#: The share of units outside the bound above which a fit warns, as the point fit does.
+_TRUNCATION_WARN_FRACTION: Final[float] = 0.05
+
+
+def warn_positivity(
+    nuisance: MediationNuisance, bound: float, arms: Sequence[int], *, incremental: bool
+) -> None:
+    """Warn when more than 5% of units have a bounded ``g``, ``h`` or ``r`` (X162-F9).
+
+    The targeting step replaces every value below ``bound`` by the bound, so those units
+    contribute bounded rather than fitted ratios, as in the point fit's ``PositivityWarning``.
+    An incremental fit does not truncate ``g`` and reads only ``h`` and ``r``.
+
+    Parameters
+    ----------
+    nuisance : MediationNuisance
+        The fitted nuisances.
+    bound : float
+        The resolved lower bound.
+    arms : sequence of int
+        The arm codes the fit's clever covariates read.
+    incremental : bool
+        Whether the fit is incremental.
+    """
+    view = nuisance.oof
+    columns = list(arms)
+    parts = {"h": view.h[:, columns]}
+    if not incremental:
+        parts["g"] = view.g[:, columns]
+    if nuisance.models and nuisance.models[0].r is not None:
+        r = view.r[:, columns]
+        parts["r"] = np.minimum(r, 1.0 - r)
+    named = []
+    for name in ("g", "h", "r"):
+        if name not in parts:
+            continue
+        share = float(np.mean(np.any(parts[name] < bound, axis=1)))
+        if share > _TRUNCATION_WARN_FRACTION:
+            named.append(f"{share:.1%} for {name}")
+    if named:
+        _warn(
+            f"Units with a fitted probability below the truncation bound {bound:.4g} for at "
+            f"least one compared level: {', '.join(named)}. Those units still contribute, but "
+            "their clever covariates use the bound rather than the fitted values and are "
+            "sensitive to it. Inspect result.diagnostics.support() before trusting the "
+            "estimate.",
+            PositivityWarning,
+            stacklevel=3,
+        )
+
+
 class MediationTMLE:
     """Cross-fitted TMLE of the three static mediation blocks and their effects.
 
@@ -1055,6 +1107,7 @@ class MediationTMLE:
         folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
         bound = resolve_g_bounds(self.g_bounds, data.n)[0]
+        warn_positivity(nuisance, bound, sorted({treated, control}), incremental=False)
         targeting = target_static(
             data,
             y,
@@ -1084,6 +1137,9 @@ class MediationTMLE:
         folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
         pseudo = fit_incremental_pseudo(data, nuisance)
+        warn_positivity(
+            nuisance, resolve_g_bounds(self.g_bounds, data.n)[0], (0, 1), incremental=True
+        )
         targeting = target_incremental(
             data,
             y,
