@@ -235,6 +235,11 @@ def _from_json(payload: Mapping[str, Any]) -> Any:
 _PLURAL_PARTS = frozenset({"bands", "data", "draws", "seeds", "estimates", "library versions"})
 
 
+def _listed(parts: list[str]) -> str:
+    """The parts as prose: "bands", "bands and draws", "bands, draws and seeds"."""
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
 def _differ(parts: list[str]) -> str:
     """The verb that agrees with the parts that differ ("bands differ", "process differs")."""
     plural = len(parts) > 1 or parts[0] in _PLURAL_PARTS
@@ -243,7 +248,7 @@ def _differ(parts: list[str]) -> str:
 
 def _refuse(directory: Any, message: str, alternative: str) -> CapabilityError:
     return CapabilityError(
-        f"the checkpoint directory {str(directory)!r} {message}.",
+        f"the checkpoint directory {str(directory)!r} {message.rstrip('.')}.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=alternative,
     )
@@ -656,7 +661,7 @@ class CheckpointSession:
             )
             raise _refuse(
                 self.checkpoint.directory,
-                f"holds draws of another {name} request: its {', '.join(differing)} "
+                f"holds draws of another {name} request: its {_listed(differing)} "
                 f"{_differ(differing)}",
                 "Use a fresh directory for this request.",
             )

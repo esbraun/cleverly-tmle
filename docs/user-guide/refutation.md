@@ -213,8 +213,8 @@ these rows. With a Gaussian outcome and an outcome model that can fit the simula
 analysis still fails one of the three numbers by chance in roughly one run of fifteen, usually a
 bias just past its band edge. An outcome model that cannot fit the simulated mean can fail the bias
 in most runs, even though the estimate is right on average over new samples. A yes/no or bounded
-outcome that reads the standard-error ratio fails by chance somewhat more often, about one run in
-nine in our checks. Before you read a failure as a problem, run the test again with another
+outcome that reads the standard-error ratio can fail by chance more often; no study has measured
+that rate yet. Before you read a failure as a problem, run the test again with another
 `random_state` and see whether it repeats.
 
 `outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Only the

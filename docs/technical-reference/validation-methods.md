@@ -4067,16 +4067,19 @@ from the fit's own rows
 Every row is kept once with its covariates `W_i` and observed outcome. A propensity `e` is
 cross-fitted on the real treatment over 10 stratified folds and chosen by out-of-fold log loss from
 main terms, pairwise interactions, splines, gradient boosting and the fit's own propensity learner
-(`"yours"`); it is clipped to the fit's recorded `g` bounds. The default library leaves out its
-pairwise and spline members when their dense expansion of one training fold, times a peak factor
-(1.5 for the interactions, 2 for the splines), would pass the larger of four times the covariate
-design and 1 GiB (`skipped_members`); at 100,000 rows and 355 encoded columns both are left out,
-and every scope the registered study covers keeps the whole library. The result names each skipped
-member, and `planned_refits` counts and notes the same skip. A library you pass is never trimmed;
-a `PolynomialFeatures` or `SplineTransformer` step in it that passes the same bound gets a note in
-`planned_refits`. A reference AIPW, with gradient
+(`"yours"`); it is clipped to the fit's recorded `g` bounds. A reference AIPW, with gradient
 boosting per arm (`ReassignmentLaw(reference_learner=)`) cross-fitted over the same folds, gives the
 imputed effect.
+
+The default library leaves out its pairwise and spline members when the dense expansion of one
+training fold, times a peak factor (1.5 for the interactions, 2 for the splines), would pass the
+selection's memory budget, the larger of four covariate designs and 1 GiB (`skipped_members`).
+For the splines the 1 GiB term always decides, so they drop once rows times encoded columns passes
+about 10.6 million. At 100,000 rows and 355 encoded columns both members are left out, and every
+scope the registered study covers keeps the whole library (`tests/unit/test_reassignment.py`). The
+result and `planned_refits` name, count and note each skip. A library you pass is never trimmed;
+a `PolynomialFeatures` or `SplineTransformer` step in it that passes the same budget gets a note
+in `planned_refits`.
 
 A continuous outcome shifts by the reference effect `tau`; a binary one thins or flips by the
 reference ratio, so `m_{1i}` and `m_{0i}` are known for every row. Each draw takes `A~_i ~
@@ -5227,18 +5230,22 @@ its band. The bias interval is the normal approximation `1.96 sd / sqrt(R)`, whi
 draws as i.i.d. given the held design; it is close at 400 draws and loose at the small counts that
 print without a verdict. The coverage interval is the Clopper-Pearson interval.
 
-A budget below 400 draws still runs, and its readings print at `L1`. So do readings against bands
-other than `EquivalenceBands()`'s, at any count, because only the default bands were calibrated. A budget below 10 draws is refused, because an interval needs a spread.
-At 400 draws and no bias, the three readings pass together with probability 0.93. At 100 draws the
-probability is 0.003. The readings are conditional on the held design: the test keeps `A` and `W`
-and redraws only `Y`. The 0.93 holds for a Gaussian process when the outcome model fits the
-declared mean `m(a, W)`. An outcome model that misses the mean has a conditional bias of the order
-of the standard error within one held design, even where the estimator is consistent across data
-sets, so the bias reading can fail in most runs (123 of 200 in the X173 audit's probe of a linear
-learner on `BoundedAdjustmentOutcome()`). A non-Gaussian process that reads the standard-error
-ratio may also fail more often by chance: the probes measured 22 and 24 failures in 200 runs
-(0.110 binary `dummy_outcome`, 0.120 bounded `simulated_outcome`, correct outcome model), the
-excess on the ratio. A declared level study on those processes will set their registered rate. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+A budget below 400 draws still runs, and its readings print at `L1`. So do readings against
+bands other than `EquivalenceBands()`'s, at any count, because only the default bands were
+calibrated. A budget below 10 draws is refused, because an interval needs a spread. At 400 draws
+and no bias, the three readings pass together with probability 0.93; at 100 draws the probability
+is 0.003. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+
+The readings are conditional on the held design: the test keeps `A` and `W` and redraws only `Y`.
+The 0.93 holds for a Gaussian process when the outcome model fits the declared mean `m(a, W)`. An
+outcome model that misses the mean has a conditional bias of the order of the standard error
+within one held design, even where the estimator is consistent across data sets. Its bias reading
+can then fail in most runs.
+
+A non-Gaussian process that reads the standard-error ratio may also fail more often by chance than
+the Gaussian rate, even with a correct outcome model. No registered study has measured that rate
+yet for the yes-or-no `dummy_outcome` or the bounded `simulated_outcome`; a declared level study
+on those processes will set it.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm

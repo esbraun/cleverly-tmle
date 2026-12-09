@@ -70,7 +70,7 @@ GIVEN: Final = "propensity"
 _LOSS_CLIP: Final = 1e-6
 
 #: A default member whose dense expansion would pass this many bytes is skipped, unless four
-#: copies of the design are larger (X173-F5). The bound keeps the selection's peak inside the
+#: copies of the design are larger. The bound keeps the selection's peak inside the
 #: memory budget of eight designs.
 EXPANSION_FLOOR_BYTES: Final = 2**30
 
@@ -156,7 +156,7 @@ def _expansion_text(columns: int, kind: str, rows: int) -> str:
 
 
 def skipped_members(n: int, k: int, folds: int) -> dict[str, str]:
-    """The default expanding members too large to fit, each with its reason (X173-F5).
+    """The default expanding members past the selection's memory budget, each with its reason.
 
     Parameters
     ----------
@@ -173,7 +173,7 @@ def skipped_members(n: int, k: int, folds: int) -> dict[str, str]:
         ``{name: reason}`` for each of ``"pairwise"`` and ``"spline"`` whose dense expansion
         of one training fold, times its peak factor, passes ``max(4 x design bytes, 1 GiB)``.
     """
-    rows = n - -(-n // max(int(folds), 1))
+    rows = n - n // max(int(folds), 1)
     bound = max(_EXPANSION_DESIGN_MULTIPLE * n * k * 8, EXPANSION_FLOOR_BYTES)
     kinds = {"pairwise": "interaction", "spline": "spline"}
     skipped: dict[str, str] = {}
@@ -204,7 +204,7 @@ def _user_expansion_note(name: str, learner: Any, n: int, k: int, folds: int) ->
             width *= int(step.n_knots) + int(step.degree) - 1 - (0 if step.include_bias else 1)
     if width == k:
         return None
-    rows = n - -(-n // max(int(folds), 1))
+    rows = n - n // max(int(folds), 1)
     bound = max(_EXPANSION_DESIGN_MULTIPLE * n * k * 8, EXPANSION_FLOOR_BYTES)
     if rows * width * 8 <= bound:
         return None
@@ -230,7 +230,8 @@ def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
         standardized columns (``C = 100``), additive cubic splines with five knots into
         ``LogisticRegressionCV``, and gradient boosting with early stopping.
         :meth:`ReassignmentLaw.fit` drops the pairwise and spline members when their
-        expansion would not fit in memory (:func:`skipped_members`).
+        expansion would pass the selection's memory budget, the larger of four designs and
+        1 GiB (:func:`skipped_members`).
     """
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
@@ -282,7 +283,7 @@ class PropensitySelection:
         The share of rows whose generated propensity sits at the clip.
     skipped : tuple of tuple
         ``(name, reason)`` of each default member left out because its dense expansion would
-        not fit in memory; empty when every candidate ran.
+        pass the selection's memory budget; empty when every candidate ran.
     """
 
     names: tuple[str, ...]

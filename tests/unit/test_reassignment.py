@@ -1309,3 +1309,36 @@ class TestExpansionBound:
         note = law_module._user_expansion_note("cubic", law.library[1][1], 100_000, 355, 10)
         assert note is not None and "'cubic' expands 355 columns" in note
         assert law_module._user_expansion_note("main", law.library[0][1], 100_000, 355, 10) is None
+
+
+class TestExpansionBoundary:
+    """Witnesses on both sides of each member's threshold, so the peak factors are pinned."""
+
+    @staticmethod
+    def _rows_at(threshold_bytes_per_cell: float, k: int) -> int:
+        # With ten folds a member is skipped when 0.9 n x columns x 8 x peak > 2**30.
+        return int(2**30 / (0.9 * threshold_bytes_per_cell * k))
+
+    def test_spline_is_kept_below_and_skipped_above_its_threshold(self) -> None:
+        k = 50
+        per_cell = law_module._expanded_columns("spline", k) / k * 8 * 2.0
+        n = self._rows_at(per_cell, k)
+        assert "spline" not in law_module.skipped_members(n - 20, k, 10)
+        assert "spline" in law_module.skipped_members(n + 20, k, 10)
+
+    def test_pairwise_is_kept_below_and_skipped_above_its_threshold(self) -> None:
+        k = 20
+        per_cell = law_module._expanded_columns("pairwise", k) / k * 8 * 1.5
+        n = self._rows_at(per_cell, k)
+        assert "pairwise" not in law_module.skipped_members(n - 20, k, 10)
+        assert "pairwise" in law_module.skipped_members(n + 20, k, 10)
+
+    def test_four_designs_raise_the_budget_above_the_floor(self) -> None:
+        # Pairwise on 2 columns has 3 expanded columns: 0.9 n x 3 x 8 x 1.5 = 32.4 n bytes,
+        # against four designs of 64 n bytes, so the design term keeps it at any size.
+        assert law_module.skipped_members(50_000_000, 2, 10) == {"spline": _spline_reason(2)}
+
+
+def _spline_reason(k: int) -> str:
+    rows = 50_000_000 - 50_000_000 // 10
+    return f"skipped: {7 * k:,} spline columns for {rows:,} training rows"

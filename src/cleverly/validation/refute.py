@@ -230,9 +230,10 @@ _MINIMUM_BAND_DRAWS = 10
 
 #: Why readings against bands other than the default ones carry no verdict.
 _UNCALIBRATED_BANDS_SENTENCE = (
-    "These bands differ from the calibrated ones (bias 0.20, standard-error ratio 0.85 to "
-    "1.15, coverage 0.88 to 0.99), so the readings state no verdict."
-)
+    "These bands differ from the calibrated ones (bias {0.bias:.2f}, standard-error ratio "
+    "{0.se_ratio[0]:.2f} to {0.se_ratio[1]:.2f}, coverage {0.coverage[0]:.2f} to "
+    "{0.coverage[1]:.2f}), so the readings state no verdict."
+).format(EquivalenceBands())
 
 
 @dataclass(frozen=True)
