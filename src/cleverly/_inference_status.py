@@ -57,6 +57,7 @@ __all__ = [
     "NO_JACKKNIFE_BANDS",
     "NO_KNOWN_REGIME_BANDS",
     "NO_LOGIT_RANGE_BANDS",
+    "NO_REPEATED_BANDS",
     "NO_SIMULTANEOUS_BANDS",
     "NO_T_REFERENCE_BANDS",
     "OUT_OF_RANGE_STATUS",
@@ -880,6 +881,14 @@ NO_REPLICATE_T_BANDS: Final[str] = (
     "No simultaneous bands: the estimates of this fit read a replicate-weight design, whose "
     "variance takes a Student t reference on the design's degrees of freedom, and no source "
     "gives a band calibrated to a t reference, so the fit reports one-at-a-time intervals only."
+)
+
+#: The line a point result summary prints when a repeated fit (``repeats`` above 1) with the
+#: default ``simultaneous=None`` skips its band (X150-F3). An explicit ``True`` refuses instead.
+NO_REPEATED_BANDS: Final[str] = (
+    "No simultaneous bands: the estimates of this fit are medians over repeated sample "
+    "splits, and no multiplier band is defined for the median rule, so the fit reports "
+    "one-at-a-time intervals only."
 )
 
 #: The line a result summary prints when a fit with ``cluster_variance="jackknife"`` and 40 or

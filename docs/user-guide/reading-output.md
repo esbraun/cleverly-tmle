@@ -85,7 +85,11 @@ treatment plan over time.
 | Methods | the estimators that can fit this question, by the name you pass as `method=` |
 
 The methods table lists the methods that fit the question, and a note says how many others cannot;
-`summary(detail="full")` gives each reason. The tutorials use `tmle`, targeted maximum likelihood
+`summary(detail="full")` gives each reason. A method whose default settings refuse your data reads
+`yes, see note`, and a note names the setting it needs, such as
+`q_bounds=(lower, upper) or cross_fit=False` for a continuous outcome.
+
+The tutorials use `tmle`, targeted maximum likelihood
 estimation. It fits a model of the outcome and a model of who got the treatment, then corrects the
 outcome model's estimate with the treatment model. Its interval is valid when both models
 predict well, and its estimate stays unbiased in large samples if either model is right. Start
@@ -236,7 +240,8 @@ about the study, not as a condition on your fit.
 
 An `experimental` label means that the package computes the estimate but makes no coverage claim: no
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
-rows). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
+rows), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
+fails). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
 conditions.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
@@ -265,7 +270,7 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | the marker `[experimental]` after the estimate |
+| `repr(estimate)` | the word `experimental` after the interval, as in `ParameterEstimate(ate=1.51, 95% CI [1.23, 1.78], experimental, n=200)` |
 | `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A row with limits adds `support_limits` |

@@ -40,6 +40,12 @@ result = dose_study.estimate(
 )
 ```
 
+The effect compares each policy with a reference policy, the first unless `reference=` names
+another, so list at least two. `Shift(0.0, cap=None)` leaves every dose as observed, so it serves
+as the reference. Give each policy its own name: two shifts that differ only in their cap share a
+default name, so pass `name=` to one of them. A request with one policy or a repeated name is
+refused when you build it, before any model is fitted.
+
 A shifted dose above the cap holds the row at its own dose. The example cap of 4.0 lies inside
 the observed doses. The fit issues a `PositivityWarning` when a declared cap lies above the largest
 observed dose and the policy assigns a dose above that maximum.
@@ -248,6 +254,20 @@ A fit with three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`.
 
+The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
+by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
+two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
+is labelled `experimental`, and the label's reason gives both numbers.
+[Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
+lists the rows and their measured ranges.
+
+An incremental fit uses the fitted treatment probabilities as they are, without truncation, so it
+never warns that treatment probabilities were truncated. It warns instead when the fitted
+treatment model puts nearly all its probability on one level for more than 5% of rows. At such a
+row a tilt barely changes the probabilities, so the estimate there is close to the outcome with no
+intervention. That is right when the covariates truly decide treatment, and an artefact when the treatment model is overfit.
+`result.diagnostics.support()` reports the share of those rows for each tilt as `degenerate_share`.
+
 ```python
 from cleverly import IncrementalEffect
 from cleverly.interventions import Incremental
@@ -313,10 +333,11 @@ dose_fit = study.identify(DoseResponseCurve(curve)).estimate(
 table = dose_fit.to_frame()
 ```
 
-Each row of `table` is one dose and bandwidth. `lower` and `upper` are the interval for that row
-alone. `band_lower` and `band_upper` hold for every row together, so read the band when you compare
-bandwidths or pick one after seeing the results. A wider bandwidth usually gives a narrower interval
-and more smoothing, unless it reaches doses with few observations. The smoothing bias grows with
+Each row of `table` is one dose and bandwidth. `psi` is the estimate, and `ci_lower` and
+`ci_upper` are the interval for that row alone. `band_lower` and `band_upper` hold for every row
+together, so read the band when you compare bandwidths or pick one after seeing the results. A
+wider bandwidth usually gives a narrower interval and more smoothing, unless it reaches doses with
+few observations. The smoothing bias grows with
 the square of the bandwidth where the curve bends, so prefer the narrower bandwidth when its
 interval is usable. `dose_fit.summary()` prints the same rows, and its full form adds the
 conditions the answer rests on.

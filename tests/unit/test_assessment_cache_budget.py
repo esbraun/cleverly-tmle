@@ -317,7 +317,9 @@ def test_unseeded_refits_survive_every_eviction() -> None:
     cache.evict()
     cache.max_bytes = 1
     assert set(refute_keys) <= set(cache)
-    assert _quiet(lambda: result.diagnostics.refute(n_replicates=1)) is refutation
+    # A copy of the one filed answer (X178-F7), not a fresh draw.
+    again = _quiet(lambda: result.diagnostics.refute(n_replicates=1))
+    assert pickle.dumps(again) == pickle.dumps(refutation)
 
 
 def test_an_unseeded_simulated_confounding_refit_survives_every_eviction() -> None:
@@ -330,7 +332,9 @@ def test_an_unseeded_simulated_confounding_refit_survives_every_eviction() -> No
     cache.evict()
     cache.max_bytes = 1
     assert set(keys) <= set(cache)
-    assert _quiet(lambda: result.sensitivity.simulated_confounding(grid=grid)) is report
+    # A copy of the one filed answer (X178-F7), not a fresh draw.
+    again = _quiet(lambda: result.sensitivity.simulated_confounding(grid=grid))
+    assert pickle.dumps(again) == pickle.dumps(report)
 
 
 @contextmanager
@@ -923,6 +927,12 @@ _SAFE = {
     ("validation/_weight_calibration.py", "default_rng(sequence)"): (
         "the member's SeedSequence on the line above"
     ),
+    ("learners/torch/transformer.py", "SeedSequence(seed).spawn(count)"): (
+        "the fit's seed from _joint_seed, which notes fresh entropy when random_state is unset"
+    ),
+    ("learners/torch/transformer.py", 'default_rng(getattr(self, "_split_seed", seed))'): (
+        "member 0's seed, or the fit's seed from _joint_seed on the line above"
+    ),
     ("exposure_ranking.py", "default_rng(seed).standard_normal"): (
         "multiplier_seed, validated as an integer by _check_adjustment"
     ),
@@ -1245,7 +1255,9 @@ def test_a_budget_drops_a_primary_answer_and_its_alias() -> None:
 
 
 def test_an_alias_of_an_answer_the_budget_refused_is_dropped_too() -> None:
-    result = KINDS[_QUICK].build()
+    # A derived ratio that retargets without a refit, so its E-value is evictable. The
+    # DR-TMLE kind's E-value refits and is pinned (X178-F2).
+    result = KINDS["known_score"].build()
     result.assessment_cache.max_bytes = 1
     _quiet(lambda: result.sensitivity.evalue())
     assert not any(_operation(key) == "sensitivity.evalue" for key in result.assessment_cache)

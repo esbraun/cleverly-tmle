@@ -31,7 +31,7 @@ import numpy as np
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray
 from ..data.weighting import REPORTED_DRAW, effective_sample_size
-from ..longitudinal.sequential import constant_target
+from ..longitudinal.sequential import at_risk_positivity, at_risk_threshold, constant_target
 from ..utils.frames import emit_frame
 from ..utils.records import sentinel_equality
 from .nuisance import (
@@ -156,6 +156,12 @@ class LongitudinalStageRow:
     sdr: SDRNodeRow | None = None
     #: On an IPSI fit, the node's tilt diagnostics; ``None`` on every other fit.
     ipsi: IPSINodeRow | None = None
+    #: The share of the units at risk at the node whose probability of the plan's
+    #: treatment, or of staying uncensored, is below the threshold of
+    #: :func:`~cleverly.longitudinal.sequential.at_risk_threshold`, the larger of the
+    #: two.  ``None`` where the check does not apply: a policy, tilt or shift node, a hazard
+    #: fit and a fit with no backward recursion.
+    share_at_risk_below_bound: float | None = None
 
 
 @dataclass(frozen=True)
@@ -251,6 +257,18 @@ class LongitudinalDiagnostics:
     ``trained_on`` rows as the node's score.  Unlike ``max_weight``, it reveals when the
     configured cap replaced every contributing row.
 
+    ``share_at_risk_below_bound`` reads every unit at risk at the node, not only the
+    followers: the share whose probability of the plan's treatment there, or of staying
+    uncensored after it, is below the larger of the lower ``g_bounds`` limit and the point
+    family's automatic bound ``5 / (sqrt(n) log n)`` at the effective sample size n
+    (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`), the larger share of the two.
+    A follower took an arm it was likely to take, so ``share_truncated`` cannot see a node
+    where many units had almost no chance of following the plan; this column can, and a fit
+    warns when it passes 5%.  It counts units, unweighted, as the point family's positivity
+    check does.  It
+    is ``nan`` at a policy, tilt or shift node, on a hazard fit and on a fit with no
+    backward recursion.
+
     ``node_kind`` says what decided the node's arm: ``"label"``, ``"rule"``,
     ``"policy"``, ``"tilt"``, ``"mtp"``, or ``"held"``.  ``"held"`` marks a later node of a
     held design whose regimen declares a one-node rule, policy or modified treatment policy;
@@ -320,6 +338,9 @@ class LongitudinalDiagnostics:
     draw_max_share_truncated: tuple[float, ...] = ()
     #: Whether every targeting step of each draw converged, in draw order.
     draw_converged: tuple[bool, ...] = ()
+    #: The largest ``share_at_risk_below_bound`` over the nodes of each draw, in draw order.
+    #: ``nan`` for a draw with no node the check covers.
+    draw_max_share_at_risk_below_bound: tuple[float, ...] = ()
 
     def summary(self, detail: Detail = "short") -> Summary:
         """Return the printed summary of the check.
@@ -366,6 +387,12 @@ class LongitudinalDiagnostics:
             "max_weight": [row.max_weight for row in self.rows],
             "effective_n": [row.effective_n for row in self.rows],
             "share_truncated": [row.share_truncated for row in self.rows],
+            "share_at_risk_below_bound": [
+                float("nan")
+                if row.share_at_risk_below_bound is None
+                else row.share_at_risk_below_bound
+                for row in self.rows
+            ],
             **(
                 {"share_trimmed": [row.share_trimmed for row in self.rows]}
                 if any(row.share_trimmed is not None for row in self.rows)
@@ -620,6 +647,11 @@ class LongitudinalNuisanceDiagnostics:
     networks : tuple of NetworkDiagnostics
         On a ``joint_learner=`` fit, what each outer fold's network training did in draw
         ``reported_repeat``: its epochs, kept epoch and loss curves.  Empty otherwise.
+    stacks : dict
+        On a ``joint_initial="stack"`` fit, by ``(regimen label, horizon)``, how draw
+        ``reported_repeat`` chose each node's stacked initial
+        (:class:`~cleverly.longitudinal.joint.StackRecord`): the network's weight, each
+        candidate's held-out risk and constant folds.  Empty otherwise.
     weight_calibration : InverseWeightCalibration or None
         The inverse-weight calibration of every factor the fit divides by, per node and
         cumulative per regimen (:func:`~cleverly.validation.inverse_weight_calibration`),
@@ -642,6 +674,7 @@ class LongitudinalNuisanceDiagnostics:
     repeat_spread_omission: str | None = None
     representers: tuple[Any, ...] = ()
     networks: tuple[Any, ...] = ()
+    stacks: dict[tuple[str, int], Any] = field(default_factory=dict)
     weight_calibration: Any = field(default=None, compare=False)
     weight_calibration_omission: str | None = None
 
@@ -899,6 +932,7 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         if data.node_kind(time) != "mixed"
     )
     rows = []
+    lower = at_risk_threshold(float(result.config.g_bounds[0]), result.data.effective_n)
     # Read off the fit's own fields rather than the key it is filed under: on a curve fit
     # that key is the regimen *and* the horizon, and a ``regimen`` column carrying both would
     # be the one column here nobody could group by.
@@ -906,6 +940,10 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         # A hazard fit has no fluctuation per node: one score per target sums over the
         # nodes, so its node rows carry no fitted ``epsilon`` and the fit's own verdict.
         hazard = fit.hazard
+        positivity = {
+            record.time: max(record.treatment, record.censoring)
+            for record in at_risk_positivity(fit, result.mechanism, lower) or ()
+        }
         for step, node in zip(fit.steps or (None,) * fit.horizon, fit.scored_nodes, strict=True):
             weights = (fit.obs_weights * node.clever)[node.trained_on]
             assigned = fit.assignment[node.at_risk, node.time - 1]
@@ -962,9 +1000,13 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
                     sdr=None if step is None else _sdr_node_row(step),
                     ipsi=None if step is None else _ipsi_node_row(result, fit, step),
                     share_trimmed=_share_trimmed(fit, node),
+                    share_at_risk_below_bound=positivity.get(node.time),
                 )
             )
     draws = [repeat.fits for repeat in getattr(result, "repeats", ())] or [result.fits]
+    mechanisms = [repeat.mechanism for repeat in getattr(result, "repeats", ())] or [
+        result.mechanism
+    ]
     return LongitudinalDiagnostics(
         tuple(rows),
         epsilon_names,
@@ -974,6 +1016,10 @@ def _longitudinal_stagewise(result: Any) -> LongitudinalDiagnostics:
         result.data.backend,
         n_repeats=int(getattr(result, "n_repeats", 1)),
         draw_max_share_truncated=tuple(_max_share_truncated(fits) for fits in draws),
+        draw_max_share_at_risk_below_bound=tuple(
+            _max_share_at_risk(fits, mechanism, lower)
+            for fits, mechanism in zip(draws, mechanisms, strict=True)
+        ),
         draw_converged=tuple(
             all(
                 step.fluctuation is None or bool(step.fluctuation.converged)
@@ -997,6 +1043,16 @@ def _max_share_truncated(fits: Any) -> float:
         for step in fit.steps
         if (raw := fit.cumulative_unbounded[:, step.time - 1][step.trained_on]).size
         and (bounded := fit.cumulative[:, step.time - 1][step.trained_on]).size
+    ]
+    return max(shares) if shares else float("nan")
+
+
+def _max_share_at_risk(fits: Any, mechanism: Any, lower: float) -> float:
+    """The largest ``share_at_risk_below_bound`` over the fits of one draw, or ``nan``."""
+    shares = [
+        max(record.treatment, record.censoring)
+        for fit in fits.values()
+        for record in at_risk_positivity(fit, mechanism, lower) or ()
     ]
     return max(shares) if shares else float("nan")
 
@@ -1684,14 +1740,26 @@ def _longitudinal_nuisances(result: Any) -> LongitudinalNuisanceDiagnostics:
         repeat_spread_omission=spread_omission,
         representers=representer_rows(result),
         networks=_networks(result),
+        stacks=_stacks(result),
     )
+
+
+def _reported_joint(result: Any) -> Any:
+    """The reported draw's joint-path record, ``None`` off a joint fit."""
+    repeats = getattr(result, "repeats", ())
+    return getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
 
 
 def _networks(result: Any) -> tuple[Any, ...]:
     """The reported draw's per-fold network training records on a joint fit."""
-    repeats = getattr(result, "repeats", ())
-    joint = getattr(repeats[REPORTED_DRAW - 1], "joint", None) if repeats else None
+    joint = _reported_joint(result)
     return () if joint is None else tuple(joint.networks)
+
+
+def _stacks(result: Any) -> dict[tuple[str, int], Any]:
+    """The reported draw's stack records on a ``joint_initial="stack"`` fit."""
+    joint = _reported_joint(result)
+    return {} if joint is None else dict(joint.stacks)
 
 
 def _hazard_nuisances(

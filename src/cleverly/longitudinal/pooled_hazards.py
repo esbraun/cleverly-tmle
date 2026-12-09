@@ -23,7 +23,7 @@ from typing import Final, Literal
 
 import numpy as np
 
-from .._typing import BoolArray, FloatArray, Learner
+from .._typing import BoolArray, FloatArray, IntArray, Learner
 from ..estimators._nuisance import cross_fit_predictions
 from ..exceptions import CapabilityError, Refusal, RefusalReason
 from ..learners.crossfit import Folds
@@ -179,9 +179,79 @@ class PooledCensoring:
     constant_folds: tuple[int, ...]
 
 
+#: Rows per block of :meth:`StackedRows.rows`.
+_GATHER_ROWS: Final = 65_536
+
+
+class StackedRows:
+    """``(n * T, w + 1)`` node designs stacked node-major, built for the rows asked.
+
+    Every pooled node has the same design (:func:`refuse_pooled_designs`), so the stack is one
+    ``(n, w)`` node design repeated with the grid time as the last column.  Row
+    ``j * n + i`` is unit ``i`` at ``nodes[j]``.  :meth:`rows` returns, byte for byte and in
+    the same memory order, what indexing the materialised stack returns, so a cross-fitted
+    fit builds one fold's rows at a time instead of every plan holding a whole stack.
+
+    Parameters
+    ----------
+    design : FloatArray
+        ``(n, w)`` design of every pooled node.
+    times : FloatArray
+        ``(T,)`` grid time of each pooled node.
+    """
+
+    __slots__ = ("design", "times")
+
+    def __init__(self, design: FloatArray, times: FloatArray) -> None:
+        self.design = design
+        self.times = times
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n * T, w + 1)`` of the stack this stands for."""
+        n, width = self.design.shape
+        return (n * self.times.size, width + 1)
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The stack at ``index``, or the whole stack for ``None``.
+
+        Parameters
+        ----------
+        index : IntArray or None
+            Row positions in the stack, or a boolean mask over its rows.
+
+        Returns
+        -------
+        FloatArray
+            A new C-ordered ``(len(index), w + 1)`` matrix, as fancy indexing returns; for
+            ``None`` the stack in the memory order :func:`numpy.vstack` gives it.
+        """
+        n, width = self.design.shape
+        if index is None:
+            # One array filled block by block, in the order ``np.vstack`` of the node blocks
+            # gives (F when the node design is F-ordered), so the whole stack is held once.
+            fortran = self.design.flags.f_contiguous and not self.design.flags.c_contiguous
+            order: Literal["C", "F"] = "F" if fortran else "C"
+            whole = np.empty(self.shape, dtype=float, order=order)
+            for position, time in enumerate(self.times):
+                whole[position * n : (position + 1) * n, :width] = self.design
+                whole[position * n : (position + 1) * n, width] = time
+            return whole
+        index = np.asarray(index)
+        if index.dtype == bool:
+            index = np.flatnonzero(index)
+        out = np.empty((index.size, width + 1), dtype=float)
+        # In blocks, so that gathering the node design's rows holds one block's copy at a time.
+        for start in range(0, index.size, _GATHER_ROWS):
+            block = index[start : start + _GATHER_ROWS]
+            out[start : start + block.size, :width] = self.design[block % n]
+            out[start : start + block.size, width] = self.times[block // n]
+        return out
+
+
 def stacked_design(
     data: LongitudinalData, nodes: Sequence[int], plan: Plan | None = None
-) -> FloatArray:
+) -> StackedRows:
     """``(n * len(nodes), p + 1)`` node designs stacked by node, with the grid time last.
 
     Parameters
@@ -195,16 +265,23 @@ def stacked_design(
 
     Returns
     -------
-    FloatArray
+    StackedRows
         Node ``nodes[j]``'s rows occupy rows ``j * n`` to ``(j + 1) * n``.
     """
-    blocks = []
-    for time in nodes:
-        design = data.history_design(
-            time, treatment=None if plan is None else plan.values, include_current=True
-        )
-        blocks.append(np.column_stack([design, np.full(data.n, node_time(data, time))]))
-    return np.vstack(blocks)
+    treatment = None if plan is None else plan.values
+    design = data.history_design(nodes[0], treatment=treatment, include_current=True)
+    if len(nodes) > 1:
+        # One design stands for every node only where every node has the same design, which
+        # :func:`refuse_pooled_designs` makes sure of; the last node is checked against it.
+        last = data.history_design(nodes[-1], treatment=treatment, include_current=True)
+        if last.shape != design.shape or not np.array_equal(last, design):
+            raise RuntimeError(
+                f"the pooled nodes {nodes[0]} and {nodes[-1]} have different designs; "
+                "refuse_pooled_designs should have refused this panel"
+            )
+        del last
+    times = np.array([node_time(data, time) for time in nodes], dtype=float)
+    return StackedRows(design, times)
 
 
 def fit_pooled_censoring(

@@ -17,20 +17,20 @@ See ``docs/technical-reference/dose-response.md``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal, get_args
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import STATUS_RECORDS
 from .._planned_fits import PlanBuilder, PlannedFits
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
 from .._typing import FloatArray, IntArray
-from .._warnings import warn
+from .._warnings import FitWarning, records_fit, warn
 from ..data import CausalData
 from ..dose_response import (
     BOUND,
@@ -51,10 +51,13 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    check_band_draws,
     simultaneous_bands,
 )
+from ..learners._fitting import refuse_classifier_outcome
 from ..learners._keeping import check_keep_learners, keeps_learners
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.density import ConditionalDensity, bin_edges, default_density_bins
 from ..learners.kept import FittedLearners
 from ..provenance import record
@@ -405,7 +408,7 @@ class DoseNuisanceRecord:
 
 
 @dataclass(frozen=True)
-class DoseResponseResult:
+class DoseResponseResult(Mapping[str, ParameterEstimate]):
     """A fitted kernel-smoothed dose-response curve.
 
     Parameters
@@ -453,6 +456,8 @@ class DoseResponseResult:
     fitted_learners : FittedLearners or None
         Each fold's fitted nuisance learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), else ``None``.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     curve: DoseResponse
@@ -471,6 +476,7 @@ class DoseResponseResult:
     method: Any = field(default=None, compare=False)
     parameter_keys: dict[str, Any] = field(default_factory=dict, compare=False)
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
     #: another fit.
@@ -486,6 +492,16 @@ class DoseResponseResult:
 
     def __getitem__(self, name: str) -> ParameterEstimate:
         return self.estimates[name]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.estimates)
+
+    def __len__(self) -> int:
+        return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self, alpha=self.alpha, n_nodes=self.n_nodes)
 
     # ------------------------------------------------------------- assessment
 
@@ -613,46 +629,28 @@ class DoseResponseResult:
         Returns
         -------
         DataFrame
-            Columns ``bandwidth``, ``dose``, ``stratum`` (on a fit with strata),
-            ``estimate``, ``std_error``, ``lower``, ``upper``, ``band_lower``,
+            Columns ``bandwidth``, ``dose`` and ``stratum`` (on a fit with strata), then the
+            columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
+            (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
+            ``p_value``, the scale, interval-scale, inference-status and support reason
+            columns), then ``band_lower``,
             ``band_upper``, ``rows``, ``kish`` and ``low_support``.
         """
-        columns: dict[str, list[Any]] = {
-            key: []
-            for key in (
-                "bandwidth",
-                "dose",
-                "estimate",
-                "std_error",
-                "lower",
-                "upper",
-                "band_lower",
-                "band_upper",
-                "rows",
-                "kish",
-                "low_support",
-            )
-        }
         stratified = any(cell.stratum is not None for cell in self.pair_support)
+        rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
+        keys = list(dict.fromkeys(key for row in rows for key in row))
+        columns: dict[str, list[Any]] = {
+            "bandwidth": [support.bandwidth for support in self.pair_support],
+            "dose": [support.dose for support in self.pair_support],
+        }
         if stratified:
-            columns = {"bandwidth": [], "dose": [], "stratum": [], **columns}
-        for support in self.pair_support:
-            estimate = self.estimates[support.name]
-            lower, upper = estimate.ci
-            band_lower, band_upper = self.band.bands[support.name]
-            columns["bandwidth"].append(support.bandwidth)
-            columns["dose"].append(support.dose)
-            if stratified:
-                columns["stratum"].append(support.stratum)
-            columns["estimate"].append(estimate.psi)
-            columns["std_error"].append(estimate.std_error)
-            columns["lower"].append(lower)
-            columns["upper"].append(upper)
-            columns["band_lower"].append(band_lower)
-            columns["band_upper"].append(band_upper)
-            columns["rows"].append(support.rows)
-            columns["kish"].append(support.kish)
-            columns["low_support"].append(support.below_floor)
+            columns["stratum"] = [support.stratum for support in self.pair_support]
+        columns.update({key: [row.get(key) for row in rows] for key in keys})
+        columns["band_lower"] = [self.band.bands[s.name][0] for s in self.pair_support]
+        columns["band_upper"] = [self.band.bands[s.name][1] for s in self.pair_support]
+        columns["rows"] = [support.rows for support in self.pair_support]
+        columns["kish"] = [support.kish for support in self.pair_support]
+        columns["low_support"] = [support.below_floor for support in self.pair_support]
         return frame_from_dict(columns, backend=backend or self.backend)
 
     def summary(self, *, detail: Detail = "short") -> Summary:
@@ -1325,6 +1323,11 @@ class DoseResponseTMLE:
         Seed of the split, the learners and the band.
     n_jobs : int
         Parallel jobs for the nuisance fits.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     max_memory_bytes : int or None
         The memory the quadrature stage may use, in bytes.  With ``None`` the fit refuses
         only a request whose node predictions are predicted above
@@ -1358,6 +1361,7 @@ class DoseResponseTMLE:
         band_reference: BandReference = DEFAULT_BAND_REFERENCE,
         random_state: int | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         max_memory_bytes: int | None = None,
         run_id: str | None = None,
         keep_learners: bool = False,
@@ -1366,6 +1370,25 @@ class DoseResponseTMLE:
             raise DataError("curve must be a cleverly.dose_response.DoseResponse")
         if fluctuation not in ("logistic", "linear"):
             raise DataError('fluctuation must be "logistic" or "linear"')
+        # The band reads these at the end of the fit, so they are checked here, before any
+        # learner (X158-F3).
+        if multiplier_kind not in get_args(MultiplierKind):
+            raise DataError(
+                f"multiplier_kind must be one of {list(get_args(MultiplierKind))}; "
+                f"got {multiplier_kind!r}"
+            )
+        if isinstance(alpha, bool) or not (
+            isinstance(alpha, (int, float, np.floating)) and 0.0 < float(alpha) < 1.0
+        ):
+            raise DataError(f"alpha must lie in (0, 1); got {alpha!r}")
+        if (
+            isinstance(n_replicates, bool)
+            or not isinstance(n_replicates, (int, np.integer))
+            or n_replicates < 1
+        ):
+            raise DataError(f"n_replicates must be a positive integer; got {n_replicates!r}")
+        # Then the draw floor: enough draws for the band's quantile at this alpha.
+        check_band_draws(n_replicates, alpha)
         self.curve = curve
         self.outcome_learner = outcome_learner
         self.treatment_learner = treatment_learner
@@ -1381,6 +1404,7 @@ class DoseResponseTMLE:
         self.band_reference = band_reference
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.run_id = run_id
         self.keep_learners = check_keep_learners(keep_learners)
@@ -1401,6 +1425,8 @@ class DoseResponseTMLE:
         )
 
     @keeps_learners
+    @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -1501,6 +1527,7 @@ class DoseResponseTMLE:
         state: Literal["realized", "one draw"] = (
             "realized" if self.random_state is not None else "one draw"
         )
+        refuse_classifier_outcome(self.outcome_learner, prepared.family)
         outcome_task = "classification" if prepared.family == "binomial" else "regression"
         roles = plan_nuisances(
             prepared,
@@ -1580,6 +1607,7 @@ class DoseResponseTMLE:
         nodes = np.concatenate([rule.nodes, fine.nodes])
         folds = engine._folds(data, self.random_state)
         scaler = engine._scaler(data)
+        refuse_classifier_outcome(self.outcome_learner, data.family)
         outcome_task = "classification" if data.family == "binomial" else "regression"
         with keeping_draw(folds, self) as kept:
             nuisance = fit_nuisances(
@@ -1679,7 +1707,9 @@ class DoseResponseTMLE:
             fitted_learners=None if kept is None else kept.learners,
             warnings=tuple(notes),
             backend=data.backend,
-            provenance=record(data, folds, random_state=self.random_state, run_id=self.run_id),
+            provenance=record(
+                data, folds, random_state=self.random_state, run_id=self.run_id, learners=(self,)
+            ),
         )
 
     def _preflight_memory(self, data: CausalData, n_nodes: int, rule_nodes: int) -> None:

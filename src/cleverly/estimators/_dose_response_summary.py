@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from .._summary import Detail, Summary, SummarySection, count_text, note, vocabulary
 from .._summary._estimates import estimates_table, plain_support_reason
 from .._summary._setup import _protocol_section
+from ._point_summary import _warning_notes
 
 if TYPE_CHECKING:
     from .dose_response import DoseResponseResult
@@ -108,14 +109,20 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
     level = 1.0 - result.alpha
     table, notes = estimates_table(result.estimates, level=level)
     if len(result.estimates) > 1:
-        notes.append(
-            note(
-                "simultaneous_bands",
-                vocabulary.NOTE_TEXTS["simultaneous_bands"].format(
-                    count=count_text(len(result.estimates)), level=f"{level:.0%}"
-                ),
-            )
+        text = vocabulary.NOTE_TEXTS["simultaneous_bands"].format(
+            count=count_text(len(result.estimates)), level=f"{level:.0%}"
         )
+        support = result.band.support
+        if support.label != "supported":
+            # The short summary is what most readers see; an unlicensed band says so here and
+            # not only under full=True (X158-F4).
+            reason = support.reason.split(". ")[0].rstrip(".")
+            text += f" The band is {support.label}: {reason}."
+        notes.append(note("simultaneous_bands", text))
+    # The low-support note above restates the fit's Kish warning; every other recorded
+    # warning, such as a quadrature shift, prints as its note.
+    kept = [record for record in result.fit_warnings if "Kish effective size" not in record.message]
+    notes.extend(_warning_notes(kept))
     sections: list[SummarySection] = []
     if detail == "full":
         effect = result.identified_effect

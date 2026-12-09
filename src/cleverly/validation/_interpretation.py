@@ -36,6 +36,7 @@ import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import supplies_inference
+from .._reruns_pending import pending_limits
 from .._support import _in_sample_learners, donsker
 from .._trial_family import refuse_augmented_trial
 from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
@@ -196,8 +197,10 @@ class FitConfiguration:
         The targeting scheme of a point-treatment TMLE fit (``targeting_scheme=``), and
         ``None`` where the method has none.
     strength : float or None
-        The bias multiplier ``|rho| sqrt(cf_y cf_d / (1 - cf_d))`` of the omitted-variable
-        bound whose limits ask. ``None`` where the question is not about a bound.
+        The sensitivity parameter of the bound whose limits ask: the bias multiplier
+        ``|rho| sqrt(cf_y cf_d / (1 - cf_d))`` of an omitted-variable bound, the odds-ratio
+        bound ``Gamma`` of a marginal sensitivity model bound. ``None`` where the question is
+        not about a bound.
     in_sample_adaptive : bool
         Whether the fit is in sample and a learner it uses is outside the Donsker classes
         (:func:`cleverly._support.donsker`), read from the learners its support label reads.
@@ -210,8 +213,9 @@ class FitConfiguration:
         fingerprints kept a missing-outcome fit off a row whose cells recorded every outcome.
     observed_share : float or None
         On a censored PIT reading (:func:`censored_pit_configuration`), the run's observed
-        occurrences at or before the grid's end over ``n``: the events of any cause in the
-        survival run, the censorings in the censoring run. ``None`` on every other reading.
+        occurrences over ``n``: the events of any cause at or before the grid's end in the
+        survival run, the censorings before the fit's last time in the censoring run. ``None``
+        on every other reading.
     """
 
     method: str
@@ -647,9 +651,9 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     The reading has no estimand, so the configuration is the fit's own: its method, learners,
     cross-fitting, size, covariates and causes, with the estimand kind
     :data:`CENSORED_PIT_KIND`, the inference tag ``"censored_pit"`` and no variance rule. Its
-    burden axis is :attr:`FitConfiguration.observed_share`, the run's observed occurrences at
-    or before the grid's end over ``n``. The event count is left ``None``: the observed share
-    alone bounds the censoring burden.
+    burden axis is :attr:`FitConfiguration.observed_share`, the run's observed occurrences over
+    ``n``: events at or before the grid's end, or censorings before the fit's last time. The
+    event count is left ``None``: the observed share alone bounds the censoring burden.
 
     Parameters
     ----------
@@ -671,6 +675,14 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
     T = np.asarray(data.time, dtype=float)
     D = np.asarray(data.event, dtype=int)
     occurred = D > 0 if curve == "survival" else D == 0
+    # The rows the run observes as occurrences, as the reading counts them
+    # (``survival._pit._intervals``): an event at or before the grid's end; a censoring before
+    # the last time, which the censoring fit stops short of.
+    if curve == "survival":
+        observed_time = float(record.grid_end) >= T
+    else:
+        last = max((*result.horizons, *result.restricted_horizons))
+        observed_time = (float(record.grid_end) >= T) & (float(last) > T)
     return FitConfiguration(
         method="ContinuousSurvivalTMLE",
         estimand_kind=CENSORED_PIT_KIND,
@@ -691,7 +703,7 @@ def censored_pit_configuration(result: Any, curve: str) -> FitConfiguration:
         causes=len(result.causes),
         variance=None,
         coarsened=False,
-        observed_share=float(np.mean(occurred & (float(record.grid_end) >= T))),
+        observed_share=float(np.mean(occurred & observed_time)),
     )
 
 
@@ -770,8 +782,9 @@ class CalibrationScope:
     targeting_schemes : frozenset of str or None
         The covered targeting schemes (:attr:`FitConfiguration.targeting`).
     strength_max : float or None
-        The largest covered bias multiplier (:attr:`FitConfiguration.strength`). A fit that
-        records no strength lies outside a restricted bound.
+        The largest covered sensitivity strength (:attr:`FitConfiguration.strength`): a bias
+        multiplier or a ``Gamma``. A fit that records no strength lies outside a restricted
+        bound.
     observed_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.observed_share`, both
         ends included. A fit that records no observed share lies outside a restricted range.
@@ -1646,10 +1659,10 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: ten-fold "
         "cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring models, 10 "
         "bins, events of any cause at or before the grid's end in 17% to 57% of the rows. The "
-        "study measured a false-alarm rate of 0.007 to 0.015 on the fitted curves and 0.048 to "
+        "study measured a false-alarm rate of 0.009 to 0.016 on the fitted curves and 0.048 to "
         "0.063 on the true curves, and detected a covariate effect that changes sign over time in "
-        "88% to 94% of fits. It rejected an event model that omits an interaction between "
-        "covariates in only 1% to 3% of fits: this global test does not see that error.",
+        "93% to 94% of fits. It rejected an event model that omits an interaction between "
+        "covariates in only 2% to 5% of fits: this global test rarely sees that error.",
     ),
     "censoring": (
         ("F1", "F2", "F3", "D3", "D6"),
@@ -1657,9 +1670,9 @@ _CENSORED_PIT_READINGS: Final[dict[str, tuple[tuple[str, ...], tuple[float, floa
         "Calibrated at n = 2,000 on registered Weibull-type laws with one cause and two: "
         "ten-fold cross-fitted ContinuousSurvivalTMLE with main-terms Cox hazard and censoring "
         "models, 10 bins, censorings at or before the grid's end in 24% to 64% of the rows. The "
-        "study measured a false-alarm rate of 0.008 to 0.013 on the fitted curves and 0.056 to "
+        "study measured a false-alarm rate of 0.012 to 0.015 on the fitted curves and 0.056 to "
         "0.064 on the true curves, and detected a censoring covariate effect that changes sign "
-        "over time in 93% to 97% of fits. An omitted interaction between covariates can leave "
+        "over time in 88% of fits. An omitted interaction between covariates can leave "
         "the curve close to the law given fewer covariates, which this global test passes.",
     ),
 }
@@ -1898,6 +1911,16 @@ _SH_THEORY = (
     "further draws per cell whose SE ratio and coverage intervals lie inside the calibration "
     "bands."
 )
+
+#: The sensitivity parameter the ``marginal-bound-limit-coverage`` cells measured, the
+#: study's declared ``GAMMA`` (``tests/unit/test_marginal_bound_limit_registry.py`` checks the
+#: two agree). A row covers it and every smaller ``Gamma``: at ``Gamma = 1`` the limits are the
+#: fit's own interval of the AIPW estimate. Values in between rest on the pointwise theory (the
+#: bound's limits are valid at each fixed ``Gamma``) with those two anchors and were not
+#: measured; coverage need not be monotone in ``Gamma``. A larger ``Gamma`` moves the quantile
+#: level ``Gamma / (1 + Gamma)`` into the tail, where no cell measured the quantile and tail
+#: regressions, so it stays descriptive.
+_SH_GAMMA = 1.5
 
 #: The GLM fingerprint of ``marginal-bound-limit-coverage``.
 _SH_LOGISTIC = "LogisticRegression(C=1000000.0,max_iter=2000)"
@@ -2147,13 +2170,17 @@ def _sh_rows() -> tuple[VerdictEvidence, ...]:
                 n_min=8000,
                 covariates_per_row_max=0.0025,
                 min_event_count_min=events,
+                strength_max=_SH_GAMMA,
             ),
             sentence=(
                 f"The 95% limits of each end of the ATE bound covered at the nominal level on "
-                f"{law} at Gamma = 1.5 and n = 8,000: five-fold cross-fitted TMLE, correctly "
-                "specified GLM nuisances, the default quantile and tail learners. Another "
-                "learner is covered under the rate condition, which no cell measured; another "
-                "law is not covered."
+                f"{law} at Gamma = {_SH_GAMMA:g} and n = 8,000: five-fold cross-fitted TMLE, "
+                "correctly specified GLM nuisances, the default quantile and tail learners. "
+                f"The row covers Gamma up to {_SH_GAMMA:g}: at Gamma = 1 the limits are the "
+                "fit's own interval, and the values in between rest on the pointwise theory "
+                "with those two anchors, not on a measurement. A larger Gamma is not covered. "
+                "Another learner is covered under the rate condition, which no cell measured; "
+                "another law is not covered."
             ),
             study=(
                 "marginal-bound-limit-coverage",
@@ -2527,7 +2554,7 @@ def resolve(
                 return Resolution(
                     rung=row.rung,
                     licensed=True,
-                    sentence=row.sentence,
+                    sentence=" ".join((row.sentence, *pending_limits(row.study[:1]))),
                     evidence=row,
                     plain=PLAIN_LICENSED,
                 )
@@ -2801,9 +2828,9 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
     ):
         found.append(
-            "no single confounder strength"
+            "no single sensitivity strength"
             if fit.strength is None
-            else "a stronger confounder than studied"
+            else "a sensitivity strength above the studied one"
         )
     return found
 

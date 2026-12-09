@@ -309,10 +309,12 @@ FIXTURES: dict[str, tuple[int, dict[str, Any], float | None]] = {
         {"variance": "influence_curve"},
         0.0,
     ),
-    # Four weight rows of each cause: the predictable moment's covariates grow with J J Q.
+    # Four weight rows of each cause: the predictable moment's covariates grow with J J Q. A
+    # tighter cutoff keeps a trial after an acceptance on the window's fits (Fix-21), where
+    # the default one stops after one step.
     "two causes, two restricted means, factual, every block kept": (
         2,
-        {"restricted_horizons": (1.5, 2.0), "tilt": "factual"},
+        {"restricted_horizons": (1.5, 2.0), "tilt": "factual", "tol": 3e-4},
         1.0,
     ),
     "three causes, restricted mean, cross-fitted, no block kept": (
@@ -392,11 +394,16 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
 
     What the nuisance window allocates beyond the data the fit builds first is bounded by the
     nuisance term and the fitted models it keeps, and the term is within a quarter of it once the
-    Cox design dominates.
+    Cox design dominates and the window to the last target time holds most of follow-up (the
+    fits read only that window, Fix-21).
     """
     data = _data(N, causes, covariates=covariates)
     library = [CoxHazard(terms)]  # type: ignore[arg-type]
-    estimator = _estimator(hazard_library=library, censoring_library=library, **extra)
+    # The hazards are fitted on the window up to the last target time (Fix-21). Where the Cox
+    # design dominates, a last target of 4.0 keeps about 85% of follow-up in every fit, so the
+    # design's growth still reads against the term as it did on all follow-up.
+    horizons = (1.0, 4.0) if covariates >= 20 else (1.0, 2.0)
+    estimator = _estimator(horizons, hazard_library=library, censoring_library=library, **extra)
     measured = _measure(estimator, data, resident=0.0)
     shape = measured.shape
     assert measured.result.record.steps >= 1
@@ -437,16 +444,13 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         assert quadratic > 4 * grown
     else:
         # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
-        # within 2.25 times the growth, and with one covariate it misses the growth without them
-        # wherever the fitted models' allowance is smaller than those vectors.  With ten folds of
-        # three causes the baselines leave more slack than the vectors, and the growth varies by
-        # about 150 kB between identical runs (1.13 to 1.32 MB measured, on 3.12 and 3.13), so it
-        # can fall below the 1.15 MB the budget leaves without them.  That case's control is the
-        # baselines' one above.
+        # within 2.25 times the growth.  A control that the budget misses the growth without
+        # those vectors held on all follow-up by 4 to 11 kB (306,880 < 317,999 and
+        # 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow less (305,051 and
+        # 332,369), so the budget without the vectors covers the growth and no fixture here
+        # separates them.  The baselines' control above stays; narrow designs have no witness
+        # for the vectors term.
         assert term <= 2.25 * grown
-        vectors = 24 * 8 * shape["train_size"]
-        if covariates == 1 and fitted < vectors:
-            assert budget - vectors < grown
 
 
 @pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])

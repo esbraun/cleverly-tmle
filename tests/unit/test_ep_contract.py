@@ -768,6 +768,7 @@ MEASURED = {
     "by_arm": True,
     "arms": 2,
     "known_mechanism": False,
+    "measured_rule": True,
 }
 
 
@@ -778,10 +779,30 @@ class TestTheSupportLabel:
     def test_a_measured_configuration_is_supported(
         self, scale: str, mode: str, target: str
     ) -> None:
-        label, reason = ep.ep_status(scale=scale, mode=mode, target=target, **MEASURED)
+        outcome = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome=outcome, **MEASURED
+        )
         assert label == "supported"
         assert ep.EP_MEASURED[(scale, mode, target)] in reason
         assert "no interval" in reason
+
+    @pytest.mark.parametrize(("scale", "mode", "target"), sorted(ep.EP_MEASURED))
+    def test_the_other_outcome_type_is_experimental(
+        self, scale: str, mode: str, target: str
+    ) -> None:
+        """X159-F1: each study measured one outcome type; the other reads experimental."""
+        measured = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
+        other = "binary" if measured == "continuous" else "continuous"
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome=other, **MEASURED
+        )
+        assert label == "experimental"
+        assert f"on a {measured} outcome only, and this outcome is {other}" in reason
+
+    def test_every_measured_configuration_names_its_outcome_type(self) -> None:
+        assert set(ep.EP_MEASURED_OUTCOME) == set(ep.EP_MEASURED)
+        assert set(ep.EP_MEASURED_OUTCOME.values()) <= {"binary", "continuous"}
 
     @pytest.mark.parametrize(
         ("change", "words"),
@@ -799,7 +820,11 @@ class TestTheSupportLabel:
         self, change: dict[str, Any], words: str
     ) -> None:
         label, reason = ep.ep_status(
-            scale="difference", mode="schedule", target="curve", **(MEASURED | change)
+            scale="difference",
+            mode="schedule",
+            target="curve",
+            outcome="continuous",
+            **(MEASURED | change),
         )
         assert label == "experimental"
         assert words in reason
@@ -817,7 +842,9 @@ class TestTheSupportLabel:
     def test_an_unmeasured_configuration_is_experimental(
         self, scale: str, mode: str, target: str, words: str
     ) -> None:
-        label, reason = ep.ep_status(scale=scale, mode=mode, target=target, **MEASURED)
+        label, reason = ep.ep_status(
+            scale=scale, mode=mode, target=target, outcome="binary", **MEASURED
+        )
         assert label == "experimental"
         assert words in reason
 
@@ -835,11 +862,143 @@ class TestTheSupportLabel:
             "n_folds": 2,
             "random_state": 0,
         }
-        schedule = Sieve(Cosine(["W"], 3), size=lambda n: 2)
-        effect = law_study().identify(ConditionalContrast(MODIFIERS))
+        schedule = Sieve(Cosine(["W"], 6), size=ep.measured_schedule)
+        # The law's outcome is binary: ep-crr measured the log-ratio curve on one, and ep-cate
+        # measured the difference curve on a continuous outcome only (X159-F1).
+        # 999 rows: the measured schedule's 2 terms per component, which the law's three
+        # modifier values can carry (X159-F3: only that schedule reads supported).
+        rows = law.frame().iloc[:999]
+        ratio = law_study(rows).identify(ConditionalContrast(MODIFIERS, scale="log_ratio"))
+        difference = law_study(rows).identify(ConditionalContrast(MODIFIERS))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            by_arm = effect.estimate("ep", sieve=schedule, outcome_by_arm=True, **settings)
-            pooled = effect.estimate("ep", sieve=schedule, **settings)
+            by_arm = ratio.estimate("ep", sieve=schedule, outcome_by_arm=True, **settings)
+            pooled = ratio.estimate("ep", sieve=schedule, **settings)
+            binary_difference = difference.estimate(
+                "ep", sieve=schedule, outcome_by_arm=True, **settings
+            )
         assert by_arm.status == "supported"
         assert pooled.status == "experimental"
+        assert binary_difference.status == "experimental"
+        assert "on a continuous outcome only" in binary_difference.status_reason
+
+    def test_a_continuous_difference_curve_reads_supported_through_the_study_layer(self) -> None:
+        """The other half of the X159-F1 witness: ep-cate's own outcome type reads supported."""
+        rng = np.random.default_rng(3)
+        w = rng.uniform(0.0, 2.0, 600)
+        a = rng.binomial(1, 0.3 + 0.2 * w)
+        frame = pd.DataFrame({"W": w, "A": a, "Y": 0.5 * w + a * (1 + w) + rng.normal(size=600)})
+        effect = law_study(frame).identify(ConditionalContrast(MODIFIERS))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            curve = effect.estimate(
+                "ep",
+                sieve=Sieve(Cosine(["W"], 6), size=ep.measured_schedule),
+                outcome_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                outcome_by_arm=True,
+                q_bounds=(-6.0, 10.0),
+                n_folds=2,
+                random_state=0,
+            )
+        assert curve.status == "supported", curve.status_reason
+
+    def test_a_narrow_bound_makes_the_curve_experimental(self) -> None:
+        """The pseudo-outcomes divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
+        settings = {
+            "outcome_learner": LogisticRegression(),
+            "treatment_learner": LogisticRegression(),
+            "n_folds": 2,
+            "random_state": 0,
+            "outcome_by_arm": True,
+        }
+        schedule = Sieve(Cosine(["W"], 6), size=ep.measured_schedule)
+        effect = law_study(law.frame().iloc[:999]).identify(ConditionalContrast(MODIFIERS))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            narrow = effect.estimate("ep", sieve=schedule, g_bounds=0.3, **settings)
+        assert narrow.status == "experimental"
+        assert "truncated at g_bounds=(0.3, 0.7)" in narrow.status_reason
+
+
+class TestTheMeasuredSchedule:
+    """X159-F3: only the schedule ep-cate and ep-crr ran reads supported."""
+
+    def test_the_library_schedule_is_the_studies_schedule(self) -> None:
+        from tests.studies.ep_cate import schedule
+
+        for n in (200, 999, 1_000, 1_999, 2_000, 4_000, 7_999, 8_000, 100_000):
+            assert ep.measured_schedule(n) == schedule(n)
+        assert [ep.measured_schedule(n) for n in ep.EP_MEASURED_SCHEDULE_N] == [3, 4, 5]
+
+    @pytest.mark.parametrize(
+        ("size", "follows"),
+        [
+            (ep.measured_schedule, True),
+            (lambda n: ep.measured_schedule(n), True),
+            (((0, 2), (1_000, 3), (2_000, 4), (4_000, 5)), True),
+            (lambda n: 5, False),
+            (lambda n: 0, False),
+            (lambda n: 3, False),
+            (lambda n: ep.measured_schedule(n) + 1, False),
+            (((1_000, 3), (2_000, 4)), False),
+            # Right at the studies' sizes and wrong at the fit's own n.
+            (lambda n: ep.measured_schedule(n) if n in (1_000, 2_000, 4_000) else 2, False),
+            # A schedule that fails at a size the check reads is not the measured one.
+            (lambda n: {1_500: 3}[n], False),
+        ],
+    )
+    def test_a_schedule_follows_the_measured_one_only_at_every_size(
+        self, size: Any, follows: bool
+    ) -> None:
+        sieve = Sieve(Cosine(["W"], 6), size=size)
+        assert ep.follows_measured_schedule(sieve, 1_500) is follows
+
+    def test_another_schedule_reads_experimental_with_the_measured_one_named(self) -> None:
+        key = ("difference", "schedule", "curve")
+        base = dict(zip(("scale", "mode", "target"), key, strict=True))
+        base = {**base, **MEASURED, "outcome": ep.EP_MEASURED_OUTCOME[key]}
+        assert ep.ep_status(**base)[0] == "supported"
+        label, reason = ep.ep_status(**{**base, "measured_rule": False})
+        assert label == "experimental"
+        assert "3 + floor(log2(n / 1000))" in reason
+
+    @pytest.mark.parametrize("mode", ["schedule", "fixed"])
+    def test_a_supported_reason_names_what_the_key_leaves_out(self, mode: str) -> None:
+        """The key holds neither the sieve family nor n, so the claim says it rests on theory."""
+        key = next(k for k in ep.EP_MEASURED if k[1] == mode)
+        base = dict(zip(("scale", "mode", "target"), key, strict=True))
+        label, reason = ep.ep_status(**base, **MEASURED, outcome=ep.EP_MEASURED_OUTCOME[key])
+        assert label == "supported"
+        assert "the sieve family, the modifiers, the law and n are not in the key" in reason
+
+    def test_a_constant_schedule_reads_experimental_through_the_study_layer(self) -> None:
+        rng = np.random.default_rng(3)
+        w = rng.uniform(0.0, 2.0, 600)
+        a = rng.binomial(1, 0.3 + 0.2 * w)
+        frame = pd.DataFrame({"W": w, "A": a, "Y": 0.5 * w + a * (1 + w) + rng.normal(size=600)})
+        effect = law_study(frame).identify(ConditionalContrast(MODIFIERS))
+        settings = {
+            "outcome_learner": LinearRegression(),
+            "treatment_learner": LogisticRegression(),
+            "outcome_by_arm": True,
+            "q_bounds": (-6.0, 10.0),
+            "n_folds": 2,
+            "random_state": 0,
+        }
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # ep.measured_schedule(600) is 2: the same size, declared as a constant.
+            constant = effect.estimate(
+                "ep", sieve=Sieve(Cosine(["W"], 6), size=lambda n: 2), **settings
+            )
+            measured = effect.estimate(
+                "ep", sieve=Sieve(Cosine(["W"], 6), size=ep.measured_schedule), **settings
+            )
+        np.testing.assert_allclose(
+            constant.predict({"W": np.array([0.5, 1.5])}),
+            measured.predict({"W": np.array([0.5, 1.5])}),
+        )
+        assert measured.status == "supported", measured.status_reason
+        assert constant.status == "experimental"
+        assert "this declared schedule gives other sizes" in constant.status_reason

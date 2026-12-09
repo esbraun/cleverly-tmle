@@ -4,8 +4,12 @@ The committed tables must recompute from the committed draws, and the readings t
 learner's documentation states must hold on them: J's interval is conservative on every target
 (its 99% SE-ratio interval lies above 1, with coverage at or above nominal), K's is calibrated,
 and every mutation control moves the estimate it breaks.  K and the controls are what make J's
-excess a reading of the joint fit's variance and not of the harness: the same draws, folds and
-networks give a calibrated K, and a broken seam is visible on every target.
+excess a reading of the joint fit and not of the harness: the same draws, folds and networks give
+a calibrated K, and a broken seam is visible on every target.  The excess is a symptom of error in
+J's initial sequential means: with the mechanism estimated, the plug-in variance omits the
+projection that estimating it removes, and the same error leaves a second-order bias.  A variance
+correction alone would remove the first and keep the second, so the remedy is a better initial fit
+(plan D of roadmap X94: ``td_lambda``, ``n_networks`` and ``joint_initial="stack"``).
 """
 
 from __future__ import annotations

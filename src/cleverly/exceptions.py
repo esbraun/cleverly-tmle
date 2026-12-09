@@ -230,7 +230,9 @@ class PositivityWarning(UserWarning):
 
     Practical positivity violations inflate the influence curve and can make
     the influence-curve based confidence intervals anti-conservative. See
-    :mod:`cleverly.sensitivity.positivity` for diagnostics.
+    :mod:`cleverly.sensitivity.positivity` for diagnostics. A direct ``riesz_tmle`` fit,
+    which estimates no probability, warns with this class when its learned weights meet the
+    extreme-tails flag.
     """
 
 

@@ -48,7 +48,7 @@ from sklearn.base import BaseEstimator
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import DataError
+from ..exceptions import DataError, MethodConfigurationError
 from ..utils.parallel import map_parallel
 from ._fitting import (
     Task,
@@ -61,7 +61,7 @@ from ._fitting import (
 )
 from ._keeping import KeepingError
 from .crossfit import Folds, make_folds
-from .library import _resolve_library
+from .library import DefaultLibrary, _resolve_library
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -339,12 +339,28 @@ class SuperLearner(BaseEstimator):
         x = np.asarray(X, dtype=float)
         if x.ndim == 1:
             x = x.reshape(-1, 1)
-        target = np.asarray(y, dtype=float).reshape(-1)
+        try:
+            target = np.asarray(y, dtype=float).reshape(-1)
+        except (TypeError, ValueError):
+            raise DataError(
+                "SuperLearner needs a numeric target; got labels that are not numbers. "
+                "Encode the classes as numbers first, for example with "
+                "numpy.unique(y, return_inverse=True)."
+            ) from None
         n = x.shape[0]
         if target.shape[0] != n:
             raise ValueError(f"y has length {target.shape[0]}, expected {n}")
 
         resolved_task: Task = self.task or infer_task(target)
+        binary_labels: FloatArray | None = None
+        if resolved_task == "classification":
+            observed = np.unique(target)
+            if observed.size == 2 and not np.all(np.isin(observed, (0.0, 1.0))):
+                # The risks, the log-likelihood combination and predict_mean read a 0/1
+                # target. Two other labels are fitted as the indicator of the larger one,
+                # and classes_ keeps the labels, so predict_proba's columns follow them.
+                binary_labels = observed
+                target = (target == observed[1]).astype(float)
         weights = (
             np.ones(n, dtype=float)
             if sample_weight is None
@@ -381,15 +397,19 @@ class SuperLearner(BaseEstimator):
             seed = int(seed.integers(2**32))
         library = [(name, seed_unset(estimator, seed)) for name, estimator in library]
 
-        cv_predictions = self._cross_validate(
+        cv_predictions, errors = self._cross_validate(
             x, target, weights, library, folds, resolved_task, groups=groups
         )
 
         usable: BoolArray = np.asarray(~np.isnan(cv_predictions).any(axis=0), dtype=bool)
-        failed = tuple(name for name, ok in zip(names, usable, strict=True) if not ok)
+        dropped = [index for index, ok in enumerate(usable) if not ok]
+        failed = tuple(names[index] for index in dropped)
         if failed:
+            reasons = "; ".join(
+                f"{names[index]} ({errors.get(index, 'predicted NaN')})" for index in dropped
+            )
             _warn(
-                f"dropping learner(s) {list(failed)} from the ensemble: fitting raised",
+                f"dropping learner(s) {list(failed)} from the ensemble: {reasons}",
                 UserWarning,
                 stacklevel=2,
             )
@@ -409,6 +429,8 @@ class SuperLearner(BaseEstimator):
         coefficients = self._combine(kept_predictions, target, weights, risks, resolved_task)
 
         self.task_ = resolved_task
+        if binary_labels is not None:
+            self.binary_classes_ = binary_labels
         self.learner_names_ = tuple(kept_names)
         self.coef_ = coefficients
         self.cv_risk_ = risks
@@ -424,6 +446,7 @@ class SuperLearner(BaseEstimator):
                 groups=groups,
                 warn_unweighted=sample_weight is not None,
                 check_groups=False,
+                follow_threads=self._follows_threads(),
             )
             for name, estimator in library
             if name in set(kept_names)
@@ -449,6 +472,13 @@ class SuperLearner(BaseEstimator):
         """
         for name in [key for key in vars(self) if key.endswith("_") and not key.startswith("_")]:
             delattr(self, name)
+
+    def _follows_threads(self) -> bool:
+        """Whether the candidates are the default library's, which follow ``threads_per_fit``.
+
+        A library the user names keeps every candidate's own ``n_jobs``.
+        """
+        return self.library is None or isinstance(self.library, DefaultLibrary)
 
     def _fit_one_vs_rest(
         self,
@@ -516,21 +546,23 @@ class SuperLearner(BaseEstimator):
         folds: Folds,
         task: Task,
         groups: IntArray | None = None,
-    ) -> FloatArray:
-        """Out-of-fold predictions, one column per candidate.
+    ) -> tuple[FloatArray, dict[int, str]]:
+        """Out-of-fold predictions, one column per candidate, and why a candidate failed.
 
         A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
-        so its own inner folds can keep a cluster together.
+        so its own inner folds can keep a cluster together. A candidate that raises on a fold
+        gets a column of NaN and, by its index, the first error's type, first line and fold. A
+        ``MemoryError`` is raised, never read as a failed candidate.
         """
         jobs = [
-            (index, train, test, estimator)
+            (fold, index, train, test, estimator)
             for index, (_, estimator) in enumerate(library)
-            for train, test in folds
+            for fold, (train, test) in enumerate(folds)
         ]
 
         def run(
-            index: int, train: IntArray, test: IntArray, estimator: Learner
-        ) -> tuple[int, IntArray, FloatArray | None]:
+            fold: int, index: int, train: IntArray, test: IntArray, estimator: Learner
+        ) -> tuple[int, IntArray, FloatArray | str]:
             try:
                 model = fit_learner(
                     estimator,
@@ -540,20 +572,25 @@ class SuperLearner(BaseEstimator):
                     groups=None if groups is None else np.asarray(groups)[train],
                     warn_unweighted=False,
                     check_groups=False,
+                    follow_threads=self._follows_threads(),
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
-            except KeepingError:
-                raise  # a defect in cleverly, never a failed candidate
-            except Exception:
-                return index, test, None
+            except (KeepingError, MemoryError):
+                raise  # a defect in cleverly, or the machine's limit: never a failed candidate
+            except Exception as error:  # a candidate that cannot fit this fold is dropped
+                first = (str(error).strip().splitlines() or [""])[0][:200]
+                text = f"{type(error).__name__}: {first}" if first else type(error).__name__
+                return index, test, f"{text}, fold {fold}"
 
         predictions = np.full((x.shape[0], len(library)), np.nan)
+        errors: dict[int, str] = {}
         for index, test, values in map_parallel(run, jobs, n_jobs=self.n_jobs):
-            if values is None:
+            if isinstance(values, str):
                 predictions[:, index] = np.nan
+                errors.setdefault(index, values)
             else:
                 predictions[test, index] = values
-        return predictions
+        return predictions, errors
 
     def _combine(
         self,
@@ -657,6 +694,8 @@ class SuperLearner(BaseEstimator):
         self._check_fitted()
         if self.is_multiclass:
             return np.asarray(self.classes_by_fit_, dtype=float)
+        if hasattr(self, "binary_classes_"):
+            return np.asarray(self.binary_classes_, dtype=float)
         return np.array([0.0, 1.0])
 
     def _clip(self, values: FloatArray) -> FloatArray:
@@ -888,6 +927,12 @@ def resolve_learner(
     if spec is None:
         spec = fallback
     if spec is None:
+        if isinstance(n_folds, bool) or not isinstance(n_folds, (int, np.integer)) or n_folds < 2:
+            raise MethodConfigurationError(
+                "learner_folds sets the folds the default Super Learner scores its candidates "
+                f"on, which needs at least 2; got {n_folds!r}.",
+                alternative="Pass learner_folds of at least 2; the default is 5.",
+            )
         return SuperLearner(
             task=task,
             n_folds=n_folds,

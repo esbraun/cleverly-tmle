@@ -43,7 +43,7 @@ estimator = DoseResponseTMLE(
     random_state=0,
 )
 result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"])
-print(result.to_frame()[["bandwidth", "dose", "estimate", "band_lower", "band_upper"]])
+print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper"]])
 ```
 
 `cleverly.plotting.curve(result)` draws one series per bandwidth, with the band. The
@@ -292,6 +292,10 @@ band stays on the identity scale and a limit can leave [0, 1]. A pair below the 
 band over such a pair reads `experimental` too. The label does not read the learners, the sample
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
 one law family and sizes from 1,000 to 8,000, and each label's `limits` repeat that.
+
+When the band is not `supported`, the short summary's band note says so and gives the first
+sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or
+`n_replicates` the band cannot use when it is built, before any learner runs.
 
 ## Assessing the curve
 

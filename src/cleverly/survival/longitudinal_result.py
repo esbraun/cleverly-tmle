@@ -17,11 +17,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import numpy as np
 
-from .._assessment_cache import AssessmentCache
+from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_longitudinal_family import CONTINUOUS_LONGITUDINAL_FAMILY, replay_refusal
 from .._refusal import RefusalReason
+from .._reruns_pending import pending_limits
 from .._support import Support
 from .._typing import FloatArray
+from .._warnings import FitWarning
 from ..exceptions import CapabilityError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
@@ -137,21 +139,26 @@ LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "to 0.849 (reported, not gated).",
 )
 
-#: The support of a smooth function and a band: no study measures them.
-RATIO_SUPPORT: Final[Support] = Support(
-    "experimental", RATIO_REASON, ("X6",), limits=LONGITUDINAL_LIMITS
+#: :data:`LONGITUDINAL_LIMITS` with the pending rerun of the study they quote, as every label
+#: states them.
+STATED_LIMITS: Final[tuple[str, ...]] = (
+    *LONGITUDINAL_LIMITS,
+    *pending_limits((CONTINUOUS_LONGITUDINAL_STUDY,)),
 )
+
+#: The support of a smooth function and a band: no study measures them.
+RATIO_SUPPORT: Final[Support] = Support("experimental", RATIO_REASON, ("X6",), limits=STATED_LIMITS)
 CONTRAST_SUPPORT: Final[Support] = Support(
     "experimental",
     "No registered study measures a smooth function of continuous-time longitudinal estimates.",
     ("X6",),
-    limits=LONGITUDINAL_LIMITS,
+    limits=STATED_LIMITS,
 )
 BAND_SUPPORT: Final[Support] = Support(
     "experimental",
     "No registered study measures the simultaneous band of the continuous-time longitudinal TMLE.",
     ("X6",),
-    limits=LONGITUDINAL_LIMITS,
+    limits=STATED_LIMITS,
 )
 
 
@@ -341,12 +348,12 @@ def continuous_longitudinal_support(
     if visit_bounded:
         reasons.append(VISIT_BOUND_REASON)
     if reasons:
-        return Support("experimental", " ".join(reasons), ("X6",), limits=LONGITUDINAL_LIMITS)
+        return Support("experimental", " ".join(reasons), ("X6",), limits=STATED_LIMITS)
     return Support(
         "supported",
         f"The registered {study} study measures this configuration.",
         (study,),
-        limits=LONGITUDINAL_LIMITS,
+        limits=STATED_LIMITS,
     )
 
 
@@ -392,6 +399,8 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
         A copy of the estimator, with its seed resolved.
     data : ContinuousLongitudinalData or None
         The container the fit read.
+    fit_warnings : tuple of FitWarning
+        The package warnings the fit raised, in first-seen order.
     """
 
     estimates: dict[str, ParameterEstimate]
@@ -404,6 +413,7 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
     backend: str | None = None
     estimator: ContinuousLongitudinalTMLE | None = field(default=None, repr=False)
     data: ContinuousLongitudinalData | None = field(default=None, repr=False)
+    fit_warnings: tuple[FitWarning, ...] = field(default=(), compare=False)
 
     #: Assessment results keyed by operation and normalized arguments. ``init=False``, so a
     #: mapping handed to the constructor by ``dataclasses.replace`` cannot answer for
@@ -430,6 +440,10 @@ class ContinuousLongitudinalResult(_TargetedRisks, Mapping[str, ParameterEstimat
 
     def __len__(self) -> int:
         return len(self.estimates)
+
+    def _cache_token(self) -> dict[str, Any]:
+        """The content an assessment cache key reads when this result is an argument."""
+        return result_cache_token(self)
 
     @property
     def initial_estimates(self) -> dict[str, float]:

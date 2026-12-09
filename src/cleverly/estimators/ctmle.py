@@ -517,6 +517,33 @@ def declares_no_selection(
     return len(covariate_names) > 0 and sorted(candidates[0]) == sorted(covariate_names)
 
 
+def _refuse_dropped_copies(data: CausalData, argument: str, names: Sequence[str]) -> None:
+    """Refuse a candidate or an ordering name that ingestion dropped as a copy of another column.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    argument : str
+        The estimator argument that holds the names, for the message.
+    names : sequence of str
+        The names the argument holds.
+
+    Raises
+    ------
+    ValueError
+        If a name is a covariate dropped as an exact copy of a retained one.
+    """
+    twin_of = dict(data.duplicate_covariates)
+    copies = list(dict.fromkeys(name for name in names if name in twin_of))
+    if copies:
+        pairs = ", ".join(f"{name!r} copies {twin_of[name]!r}" for name in copies)
+        raise ValueError(
+            f"{argument} names {copies}, dropped at ingestion as exact copies ({pairs}); "
+            "name the retained column instead"
+        )
+
+
 def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[str]) -> None:
     """Refuse a candidate or an ordering name that lies outside the treatment-mechanism covariates.
 
@@ -743,7 +770,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
         _anything,
         "with cross_fit=True, a fold count inside the fold-count cap (checked on the data)",
     ),
-    "learner_folds": (_anything, "any value; the parametric learners have no inner folds"),
+    "learner_folds": (
+        _anything,
+        "any value CrossFitting accepts; the parametric learners have no inner folds",
+    ),
     "sampling_learner": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "phase_one_learner": (
         _anything,
@@ -842,6 +872,7 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     "random_state": (_anything, "any value"),
     "run_id": (_anything, "any value"),
     "n_jobs": (_anything, "any value"),
+    "threads_per_fit": (_anything, "any value"),
     "preorder": (lambda v: v is None, "preorder=None"),
     "ordering": (lambda v: v is None, "ordering=None"),
     "candidates": (lambda v: v is None, "candidates=None"),
@@ -1205,7 +1236,11 @@ PROJECTION_STRATEGY_REFUSAL = Refusal(
     "projection, as a point estimate. A selector path chooses its treatment model by the loss "
     "of the arm means, and the shared design's vector mechanism has no derivation for a "
     "weighted target.",
-    alternative="Use CTMLE(strategy='oat', oat_design='per_arm'), or method='tmle' with model=.",
+    alternative=(
+        "Use CollaborativeTMLEMethod(strategy='oat', oat_design='per_arm') in a study "
+        "(CTMLE(strategy='oat', oat_design='per_arm') on the engine), or method='tmle' with "
+        "model=."
+    ),
     roadmap="F5",
 )
 
@@ -4302,8 +4337,15 @@ default="greedy"
         CapabilityError
             For ``strategy="oat"`` beside a declared subset.
         ValueError
-            For a candidate or an ordering that names a covariate outside the subset.
+            For a candidate or an ordering that names a covariate outside the subset, or a
+            column dropped at ingestion as a copy of another.
         """
+        if self.candidates is not None:
+            _refuse_dropped_copies(
+                data, "candidates", [name for names in self.candidates for name in names]
+            )
+        if self.ordering is not None:
+            _refuse_dropped_copies(data, "ordering", self.ordering)
         if data.treatment_covariate_names is None:
             return
         if self.strategy == "oat":
@@ -4372,10 +4414,14 @@ default="greedy"
                 roadmap="F5",
             )
         if is_selector_strategy(self.strategy) and self.selection_estimand not in estimands:
-            raise ValueError(
+            raise MethodConfigurationError(
                 f"selection_estimand={self.selection_estimand!r} is not among the requested "
                 f"estimands {list(estimands)}; the selection has to be made for an estimand "
-                "you are actually reporting."
+                "you are actually reporting.",
+                alternative=(
+                    f"Set selection_estimand to one of {list(estimands)}, or leave it unset on "
+                    "a study fit, which selects for the identified estimand."
+                ),
             )
         supported = {"ate", "ey", "rr", "or"}
         if data.is_binary_treatment:

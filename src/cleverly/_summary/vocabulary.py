@@ -368,6 +368,9 @@ QUESTION_PHRASES: Final[Mapping[str, str]] = MappingProxyType(
 
 #: The Question fact when a table reports several rows; the key table says what each is.
 SEVERAL_ROWS_QUESTION: Final = "effect of {A} on {Y}; each row is defined below"
+SEVERAL_ROWS_PAIR_QUESTION: Final = (
+    "effect of {A} on {Y} ({t} compared with {r}); each row is defined below"
+)
 #: The Question fact of a controlled direct effect.
 DIRECT_EFFECT_QUESTION: Final = "effect of {A} on {Y} with {Z} held at {z} for every unit"
 #: The meaning of a projection coefficient of a controlled direct effect (P1 PR 2), which the
@@ -466,13 +469,27 @@ SUPPORT_AXES: Final[Mapping[str, str]] = MappingProxyType(
         "engine": "the estimation method",
         "family": "the estimands",
         "outcome": "the outcome type or its declared range",
-        "missing": "missing data",
+        "missing": "missing data or a declared intermediate variable",
         "treatment": "the treatment type",
         "weighting": "observation weights",
         "splitting": "how the sample is split for the models",
         "dependence": "clustering or the number of clusters",
         "qualifiers": "strata or a known treatment mechanism",
         "options": "estimator options",
+    }
+)
+
+#: Plain names of the missing-data structures a support reason says the nearest validated fit
+#: differs on, keyed by the names of ``cleverly._support.SupportKey.missing``. A declared
+#: intermediate shares the axis but is not missing data. A reason that names none reads
+#: ``SUPPORT_AXES["missing"]``.
+SUPPORT_MISSING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "outcome": "missing outcomes",
+        "treatment": "missing treatments",
+        "intermediate": "a declared intermediate variable",
+        "censoring": "censoring",
+        "eliminated": "an eliminated competing event",
     }
 )
 
@@ -743,6 +760,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "folds_reduced": (
             "The fit asked for {declared} folds and used {used}, because the rarest group "
             "or the cluster count allowed no more."
+        ),
+        "folds_reduced_strata": (
+            "The fit asked for {declared} folds and used {used}: replicates= declares "
+            "strata, so the folds deal whole PSUs within each stratum, and the smallest "
+            "stratum holds {used} PSUs with positive weight. The cross-fitted estimate is "
+            "this split's, so it can differ from the same fit without replicates=."
         ),
         "fit_warning": "During the fit cleverly warned: {messages}",
         "fit_warning_more": (
@@ -1089,6 +1112,7 @@ STATISTIC_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "bias": "std. bias",
         "se_ratio": "SE ratio",
         "coverage": "coverage",
+        "original estimate": "original estimate, ranked among the draws",
     }
 )
 
@@ -2257,6 +2281,11 @@ STAGE_READING: Final = (
     "Overlap is thinnest for {node}: {effective} effective rows of {rows} followed."
 )
 STAGE_READING_NONE: Final = "This fit reports no time point with weights."
+#: Added to the reading when the units at risk at a node mostly cannot follow the plan there.
+STAGE_AT_RISK: Final = (
+    "For {node}, {share} of the units still following the plan have almost no chance of doing "
+    "what it asks there."
+)
 #: The full-detail lines of an SDR or IPSI fit's overlap over time, one per row.
 SDR_LINE: Final = (
     "{node}: {outside} of the regression targets fall outside [{zero}, {one}] (from {low} to "
@@ -2670,6 +2699,7 @@ T5_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "unbound_effect": "warning",
         "no_method": "warning",
         "other_methods": "note",
+        "methods_need": "note",
         "failed_replications": "warning",
         "measures_diagnostic": "warning",
         "mixed_statuses": "note",
@@ -2684,6 +2714,7 @@ T5_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "The methods table lists the methods that fit. {count} other {methods} "
             "cannot estimate this question; the full summary says why."
         ),
+        "methods_need": "{methods} {fit} this question only with {setting}.",
         "further_conditions": (
             "The full summary states {count} further {conditions} the answer rests on."
         ),
@@ -2783,6 +2814,8 @@ ARMS_TITLE: Final = "Share of rows by treatment level"
 SHARE_COLUMN: Final = "share"
 HISTORY_TITLE: Final = "What each treatment time adjusts for"
 METHODS_TABLE_TITLE: Final = "Methods"
+#: The fits cell of a method that fits only with a setting; a note names the setting.
+METHOD_FITS_WITH_SETTING: Final = "yes, see note"
 STRATEGIES_TITLE: Final = "Treatment strategies"
 ELIGIBILITY_TITLE: Final = "Eligibility"
 WORKERS_TITLE: Final = "In parallel workers"
@@ -3753,6 +3786,7 @@ T2_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "score_load": "note",
         "score_load_rows": "note",
         "natural_course_no_weights": "note",
+        "degenerate_mechanism": "warning",
     }
 )
 NOTE_CODES = MappingProxyType({**NOTE_CODES, **T2_NOTE_CODES})
@@ -3772,6 +3806,12 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "their effective size read the estimated model before any limit. It counts the "
             "rows that effectively carry the estimating equation, of the rows the equation "
             "reads, so it is not the effective size of the ratios."
+        ),
+        "degenerate_mechanism": (
+            "The treatment mechanism puts all but 1e-6 of its probability on one level for "
+            "{share} of rows. At those rows a tilt barely moves the mechanism, so the estimate "
+            "there is close to the natural course. If the mechanism was estimated, check that "
+            "the treatment model is not overfit."
         ),
         "natural_course_no_weights": (
             "{name} has no row because it uses no treatment weights: its value is the mean of "
@@ -4343,6 +4383,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "no_inference_sensitivity": "warning",
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
+        "limits_descriptive_gamma": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4708,6 +4749,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive": (
             "No validation study licenses the {what} for this kind of fit, so read it as "
             "descriptive."
+        ),
+        "limits_descriptive_gamma": (
+            "No validation study licenses the {what} at gamma {gammas}: the study of this "
+            "kind of fit measured smaller gamma only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "
