@@ -204,10 +204,9 @@ roadmap item when one tracks the gap. A row marked `invalid_declaration` or
 | an E-value on a result that names only the column or only the level of an intermediate variable | `invalid_declaration` | [the E-value paths](validation-methods.md#e-value). The controlled direct effect that such a result would report is not defined. A fit made by `intermediate=` names both |
 | correction diagnostics after ordinary TMLE or collaborative TMLE | `invalid_declaration` | those methods do not use the DR-TMLE correction system. A DR-TMLE fit with an empty guard also subtracts no correction term |
 | a binomial ATT or ATC E-value conversion | `implementation_gap` | the analysis needs a conditional baseline risk and a supported conditional risk-ratio target. The library implements neither |
-| a fixed-baseline E-value on a reference-arm mean that its own standard error does not separate from zero | `invalid_declaration` | [the E-value paths](validation-methods.md#e-value). The conversion divides by that mean, so the ratio has no stable denominator |
-| a fixed-baseline E-value whose risk difference is at or below the negative of the reference-arm mean | `invalid_declaration` | [the E-value paths](validation-methods.md#e-value). The difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one |
+| a fixed-baseline E-value on a reference-arm mean that its own standard error does not separate from zero | the code of the exact risk-ratio refusal it falls back from: `implementation_gap` or `invalid_declaration` | [the E-value paths](validation-methods.md#e-value). The conversion divides by that mean, so the ratio has no stable denominator. The refusal adds this reason to the exact route's, whose alternative stays the remedy |
+| a fixed-baseline E-value whose risk difference is at or below the negative of the reference-arm mean | as the row above | [the E-value paths](validation-methods.md#e-value). The difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one |
 | a cached-nuisance risk ratio after CV evaluation | `implementation_gap` | the estimator refuses nonlinear ratio targets on this evaluation path. Post-fit retargeting keeps that boundary |
-| a controlled direct risk ratio from cached nuisances | `implementation_gap` | the fitted result can report a controlled direct risk ratio. The post-fit retarget path does not pass the fitted intermediate intervention level, so it cannot derive one from cached nuisances |
 
 ### Targeting and fitting option refusals
 

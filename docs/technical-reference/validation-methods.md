@@ -3255,6 +3255,8 @@ The conversion divides by that mean, so a mean at zero leaves the ratio without 
 The library also refuses a risk difference at or below the negative of that mean.
 Such a difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one.
 Both refusals report `unavailable` and name the two reported numbers.
+Each keeps the refusal code and alternative of the exact risk-ratio refusal it falls back from,
+`implementation_gap` or `invalid_declaration`, because the exact route stays the remedy.
 
 The conversion is affine, so the lower interval bound can leave the parameter space while the point ratio stays inside it.
 Only the lower bound can leave it. `wald_ci` gives `high >= psi`, and the refusals above force `baseline.psi > 0` and `baseline.psi + psi > 0`.
