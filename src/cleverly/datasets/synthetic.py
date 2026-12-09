@@ -1354,7 +1354,7 @@ def clustered_dgp(cluster_size: int = 10, *, family: str = "gaussian") -> DGP:
     annihilates the additive share of the shared latent, and only the arm-selected half
     reaches the influence curve.
     """
-    check_cluster_size(cluster_size)
+    check_cluster_size(cluster_size, optional=False)
     if family not in {"gaussian", "binomial"}:
         raise ValueError(f"family must be 'gaussian' or 'binomial'; got {family!r}")
 

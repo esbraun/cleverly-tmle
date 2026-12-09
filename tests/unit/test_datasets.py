@@ -468,7 +468,7 @@ class TestSampling:
         assert set(np.unique(frame["Y"].to_numpy())) <= {0.0, 1.0}
 
     def test_a_tiny_cluster_size_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="cluster_size must be at least 2"):
+        with pytest.raises(ValueError, match="cluster_size must be an integer >= 2"):
             clustered_dgp(cluster_size=1).sample(100, seed=0)
 
     def test_the_registry_lists_every_generator(self) -> None:

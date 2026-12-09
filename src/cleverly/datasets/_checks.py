@@ -25,12 +25,15 @@ def check_size(value: object, name: str = "n") -> int:
     return int(value)
 
 
-def check_cluster_size(value: object, name: str = "cluster_size") -> int | None:
-    """Return ``None`` or an integer of at least 2, else raise ``ValueError``."""
-    if value is None:
+def check_cluster_size(
+    value: object, name: str = "cluster_size", *, optional: bool = True
+) -> int | None:
+    """Return an integer of at least 2, or ``None`` when ``optional``; else raise ``ValueError``."""
+    if value is None and optional:
         return None
     if isinstance(value, bool) or not isinstance(value, Integral) or value < 2:
-        raise ValueError(f"{name} must be an integer >= 2 or None; got {value!r}")
+        allowed = "an integer >= 2 or None" if optional else "an integer >= 2"
+        raise ValueError(f"{name} must be {allowed}; got {value!r}")
     return int(value)
 
 
