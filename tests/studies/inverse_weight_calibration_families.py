@@ -359,6 +359,37 @@ class TermsLogistic(ClassifierMixin, BaseEstimator):
         return self.predict_proba(X)[:, 1]
 
 
+class VisitTerms(ClassifierMixin, BaseEstimator):
+    """The CL treatment model on law CT's own terms, unpenalized: ``(1, L, W1)`` at baseline and
+    ``(1, L, A(s_{k-1}), W2)`` at a visit, on the treatment design ``[W1, W2, L, A(s_{k-1}),
+    k, s_k]``. The engine's main-terms member on the baseline-interacted design also carries
+    ``W2`` at baseline and ``W1``, ``k``, ``s_k`` at the visits, whose noise spreads the
+    out-of-fold baseline scores past the law's (0.34 to 0.73 against 0.43 to 0.69 on a probe
+    fit), which the baseline members report (23 percent of them at 0.05 over 40 fits).
+    """
+
+    def _design(self, X: Any) -> np.ndarray:
+        x = np.asarray(X, dtype=float)
+        b = (x[:, 4] == 0).astype(float)
+        v = 1.0 - b
+        return np.column_stack([b, b * x[:, 2], b * x[:, 0], v * x[:, 2], v * x[:, 3], v * x[:, 1]])
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> VisitTerms:
+        from sklearn.linear_model import LogisticRegression
+
+        self.model_ = LogisticRegression(penalty=None, max_iter=5000).fit(
+            self._design(X), y, sample_weight=sample_weight
+        )
+        self.classes_ = np.asarray(self.model_.classes_)
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(self._design(X)))
+
+    def predict(self, X: Any) -> np.ndarray:
+        return self.predict_proba(X)[:, 1]
+
+
 def _mediation_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
     from cleverly.estimators.mediation import MediationTMLE
     from tests.studies import _learner_assessment_families_laws as families
@@ -454,17 +485,17 @@ def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
 
     estimator = study.engine(tuple(ct.REGIMES))
     if group.learner != "default":
-        # The correct parametric fits: main-terms logistic treatment on the default design's
-        # baseline interaction, main-terms Cox censoring. The study's default libraries are
+        # The correct parametric fits: the treatment on the law's own terms, main-terms Cox
+        # censoring. The study's default libraries are
         # read as R-CL.
-        estimator.treatment_learner = ct.ByBaseline(ct.main_logistic())
+        estimator.treatment_learner = VisitTerms()
         estimator.censoring_library = (CoxHazard("main"),)
     if group.learner == "treatment-drop":
         estimator.treatment_learner = ct.wrong_mechanism()["treatment_learner"]
     elif group.learner == "censoring-drop":
         estimator.censoring_library = (ct.CoxWithout("main", 0),)  # column 0 is A(s_k)
     elif group.learner == "treatment-sharp":
-        estimator.treatment_learner = Sharpened(ct.ByBaseline(ct.main_logistic()), SHARPEN)
+        estimator.treatment_learner = Sharpened(VisitTerms(), SHARPEN)
     elif group.learner.startswith("censoring-sharp"):
         factor = float(group.learner.removeprefix("censoring-sharp") or SHARPEN)
         estimator.censoring_library = (CoxScaled(factor),)
