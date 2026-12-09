@@ -44,9 +44,16 @@
     "bias": 2.0
   },
   "declared_multipliers": {
-    "coverage": 2.0,
-    "se_ratio": 2.0,
-    "bias": 2.0
+    "c1": {
+      "coverage": 2.0,
+      "se_ratio": 2.0,
+      "bias": 2.0
+    },
+    "c2": {
+      "coverage": 2.0,
+      "se_ratio": 2.0,
+      "bias": 2.0
+    }
   },
   "multipliers_match": true,
   "stops": [
@@ -95,7 +102,18 @@
   "failed_keys": 0,
   "failed": [],
   "jobs": 4,
-  "seconds": 401.0,
-  "head": "3c204177a6c1b78fe4140616bcd0f111270fbf24",
-  "clean": true
+  "seconds": 9.0,
+  "versions": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.2",
+    "cleverly": "0.2.10"
+  },
+  "head": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+  "clean": true,
+  "rows": "reread",
+  "fitted_head": "3c204177a6c1b78fe4140616bcd0f111270fbf24",
+  "verify_keys": 2,
+  "verify_differs": []
 }

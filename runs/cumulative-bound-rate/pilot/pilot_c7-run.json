@@ -1,0 +1,53 @@
+{
+  "stage": "pilot_c7",
+  "c7_withheld": [
+    {
+      "estimand": "never5",
+      "fits": 200,
+      "withheld": 1.0,
+      "band": "clear"
+    },
+    {
+      "estimand": "ate5",
+      "fits": 200,
+      "withheld": 1.0,
+      "band": "clear"
+    }
+  ],
+  "stops": [
+    {
+      "rule": "c7_withheld_share",
+      "estimand": "never5",
+      "value": 1.0,
+      "line": 0.85,
+      "fired": false
+    },
+    {
+      "rule": "c7_withheld_share",
+      "estimand": "ate5",
+      "value": 1.0,
+      "line": 0.85,
+      "fired": false
+    }
+  ],
+  "stopped": false,
+  "proceed": true,
+  "smoke": false,
+  "keys": 350,
+  "fitted_keys": 350,
+  "failed_keys": 0,
+  "failed": [],
+  "jobs": 4,
+  "seconds": 648.7,
+  "versions": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-learn": "1.9.1",
+    "pandas": "3.1.2",
+    "cleverly": "0.2.10"
+  },
+  "head": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06",
+  "clean": true,
+  "rows": "fitted",
+  "fitted_head": "634a64bbb6b2cd673f4fce825bca5ce5bea9fe06"
+}
