@@ -1,0 +1,17 @@
+=== continuous-survival-early-interval shard 2/4
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_survival_early_interval/regenerate.py --shard 2/4 --output /tmp/fix21-e2/out --jobs 4
+commit: 7f92b9e292e14fbe27235650daef9f5495dbd4c7; upstream 7f92b9e292e14fbe27235650daef9f5495dbd4c7
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-09T04:45:23+00:00
+finished: 2026-12-09T11:34:35+00:00
+wall seconds: 24552.1
+exit code: 0
+sha256 failures.csv: 3c6fc20de67c6ec6b344f839ac06a7d06611626f731fac14e2e405b3f6a50af1
+sha256 rows.csv.gz: 4744b4dd596f01892bba88dbc99ce46dba9acc2d9cd1dcd1b96c66da2472ec22
+sha256 shard.json: d07247e118599b4169caa52af56b98b4ccdee1574b0b8cd7dbc4a0f05ef6de4a
+

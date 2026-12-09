@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
  "index": 2,
@@ -34,8 +34,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 24552.2,
+   "started": "2026-12-09T04:45:23+00:00"
+  }
+ ],
+ "seconds": 24552.2,
  "shard": "2/4",
  "slug": "continuous-survival-early-interval",
  "total": 4
