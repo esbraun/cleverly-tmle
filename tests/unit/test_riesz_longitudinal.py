@@ -179,6 +179,10 @@ def test_the_weighted_analytic_fit_is_ltmle(case: str) -> None:
             # withhold the interval and keep the plug-in one as a diagnostic.
             assert estimate.plugin_std_error == other.plugin_std_error, name
             assert estimate.plugin_interval == other.plugin_interval, name
+            # The status withholds what it says: no standard error, not a relabelled one.
+            for withheld in (estimate, other):
+                with pytest.raises(CapabilityError, match="std_error is not defined"):
+                    _ = withheld.std_error
         else:
             assert estimate.std_error == other.std_error, name
             assert estimate.ci == other.ci, name

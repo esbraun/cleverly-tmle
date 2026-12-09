@@ -885,6 +885,9 @@ class BlipProjection:
     #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to, which a refit
     #: keeps instead of resolving at its own effective size.
     _frozen_g_bounds: tuple[float, float] | None = None
+    #: Whether :meth:`fit` keeps :attr:`_frozen_g_bounds`: set on the copy :meth:`refit`
+    #: runs, so ``result.estimator.fit(other_data)`` resolves ``"auto"`` again.
+    _keeps_frozen_g_bounds: bool = False
     #: Run the pre-node stage at every node after the first, censored before it or not.
     _prefix_always: bool = False
 
@@ -1389,6 +1392,7 @@ class BlipProjection:
         inner._frozen_seeds = (seed,)
         # The sub-panel is smaller than the panel: "auto" resolves at the panel's size.
         inner._frozen_g_bounds = self._cumulative_bounds(data)
+        inner._keeps_frozen_g_bounds = True
         inner._fold_first = True
         inner._record_support = False
         return inner, sub
@@ -1525,15 +1529,21 @@ class BlipProjection:
         template._frozen_folds = None
         template._frozen_seed = None
         template._frozen_g_bounds = g_bounds
+        template._keeps_frozen_g_bounds = False
         return template
 
     def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
         """The cumulative bound pair this projection fits ``data`` with.
 
         ``"auto"`` resolves at the Kish effective size of ``data``'s sampling weights, unless
-        a parent fit froze its pair; an explicit bound is validated as given.
+        a parent fit froze its pair on the copy :meth:`refit` runs; an explicit bound is
+        validated as given.
         """
-        if self._frozen_g_bounds is not None and isinstance(self.g_bounds, str):
+        if (
+            self._keeps_frozen_g_bounds
+            and self._frozen_g_bounds is not None
+            and isinstance(self.g_bounds, str)
+        ):
             return self._frozen_g_bounds
         return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
 
@@ -1608,6 +1618,7 @@ class BlipProjection:
         """The configured copy :meth:`refit` fits, after its argument checks."""
         settings = copy.copy(self)
         settings.simultaneous = False
+        settings._keeps_frozen_g_bounds = True
         if random_state is not None:
             settings.random_state = int(random_state)
         if g_bounds is not None:

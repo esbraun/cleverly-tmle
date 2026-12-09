@@ -27,9 +27,10 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._support import truncation_reason
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, PositivityWarning
 from cleverly.longitudinal import LTMLE, SDR
 from cleverly.longitudinal import estimator as longitudinal_estimator
+from cleverly.msm import MSM
 from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP, resolve_cumulative_g_bounds
 
 TRUNCATED = "truncated_cumulative_plugin"
@@ -254,6 +255,15 @@ def _check_full_n(bound: tuple[float, float], rows: int) -> None:
     assert bound == resolve_cumulative_g_bounds("auto", rows)
 
 
+def _resolve_at(size: Callable[[Any, Any], float]) -> Callable[[Any, Any], tuple[float, float]]:
+    """A mutant of ``_SequentialEstimator._cumulative_bounds`` that resolves at ``size``."""
+
+    def bounds(self: Any, data: Any) -> tuple[float, float]:
+        return longitudinal_estimator.resolve_cumulative_g_bounds(self.g_bounds, size(self, data))
+
+    return bounds
+
+
 class TestEffectiveSize:
     @pytest.fixture(scope="class")
     def weighted(self) -> Any:
@@ -262,20 +272,39 @@ class TestEffectiveSize:
     def test_a_weighted_fit_resolves_at_the_kish_size(self, weighted: Any) -> None:
         _check_kish(weighted.config.g_bounds, weighted.data.effective_n, weighted.n)
 
-    def test_the_kish_witness_catches_the_row_count(self, weighted: Any) -> None:
+    def test_the_kish_witness_catches_the_row_count(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The mutant: the library resolves ``"auto"`` at the row count."""
+        monkeypatch.setattr(
+            longitudinal_estimator._SequentialEstimator,
+            "_cumulative_bounds",
+            _resolve_at(lambda self, data: float(data.n)),
+        )
+        result = _fit(_weighted(20_000, 6), fit_kwargs={"weights": "w"})
         with pytest.raises(AssertionError):
-            _check_kish(
-                resolve_cumulative_g_bounds("auto", weighted.n),
-                weighted.data.effective_n,
-                weighted.n,
-            )
+            _check_kish(result.config.g_bounds, result.data.effective_n, result.n)
 
-    def test_a_cross_fitted_fit_resolves_at_the_full_size(self) -> None:
-        result = _fit(_law(20_000, share=0.5, treated=(0.4, 0.5), seed=7), n_folds=5)
+    @pytest.fixture(scope="class")
+    def crossfit_frame(self) -> pd.DataFrame:
+        return _law(20_000, share=0.5, treated=(0.4, 0.5), seed=7)
+
+    def test_a_cross_fitted_fit_resolves_at_the_full_size(
+        self, crossfit_frame: pd.DataFrame
+    ) -> None:
+        result = _fit(crossfit_frame, n_folds=5)
         _check_full_n(result.config.g_bounds, 20_000)
+
+    def test_the_full_size_witness_catches_a_fold_size(
+        self, crossfit_frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The mutant: the library resolves at the training size of one of the five folds."""
+        monkeypatch.setattr(
+            longitudinal_estimator._SequentialEstimator,
+            "_cumulative_bounds",
+            _resolve_at(lambda self, data: data.n * (self.n_folds - 1) / self.n_folds),
+        )
+        result = _fit(crossfit_frame, n_folds=5)
         with pytest.raises(AssertionError):
-            # The mutant: the training size of one of the five folds.
-            _check_full_n(resolve_cumulative_g_bounds("auto", 16_000), 20_000)
+            _check_full_n(result.config.g_bounds, 20_000)
 
 
 # ------------------------------------------------------------- the frozen pair
@@ -283,7 +312,7 @@ class TestEffectiveSize:
 
 def _ignore_the_frozen_pair(self: Any, data: Any) -> tuple[float, float]:
     """The mutant: every fit resolves ``"auto"`` again at its own effective size."""
-    return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
+    return longitudinal_estimator.resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
 
 
 class TestFrozenPair:
@@ -354,15 +383,74 @@ class TestFrozenPair:
         with pytest.raises(AssertionError):
             self._check_bootstrap(monkeypatch)
 
+    @staticmethod
+    def _check_curve(result: Any) -> None:
+        """The template holds the fitted pair, and a grid ``"auto"`` replays as the fit."""
+        assert result.estimator._frozen_g_bounds == result.config.g_bounds
+        assert result.estimator.g_bounds == "auto"
+        curve = result.diagnostics.truncation_curve(["auto", 0.05]).to_frame()
+        fitted = curve[curve["is_fitted_bound"]]
+        assert len(fitted) == len(result.estimates)
+        assert (fitted["delta_from_fitted"] == 0.0).all()
+
     def test_the_truncation_curve_replays_the_fitted_pair(
         self, frames: tuple[pd.DataFrame, pd.DataFrame]
     ) -> None:
         """The curve's preflight reproduces every estimate at the frozen pair before its grid."""
-        result = _fit(frames[0])
-        curve = result.diagnostics.truncation_curve([0.05])
-        assert len(curve) > 0
-        assert result.estimator._frozen_g_bounds == result.config.g_bounds
-        assert result.estimator.g_bounds == "auto"
+        self._check_curve(_fit(frames[0]))
+
+    def test_the_curve_witness_catches_a_template_without_the_pair(
+        self, frames: tuple[pd.DataFrame, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            longitudinal_estimator._SequentialEstimator,
+            "_frozen_template",
+            lambda self, bounds: self._refit_template(),
+        )
+        with pytest.raises(AssertionError):
+            self._check_curve(_fit(frames[0]))
+
+    def test_a_refit_curve_reads_auto_as_the_kept_pair(
+        self, frames: tuple[pd.DataFrame, pd.DataFrame]
+    ) -> None:
+        """On a refit at 5,000 units that kept the 8,000-unit pair, grid ``"auto"`` is that pair."""
+        parent = _fit(frames[0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            refit = parent.estimator.refit(_fit(frames[1], (0.5, 1.0)).data)
+        assert refit.config.g_bounds == parent.config.g_bounds
+        assert refit.data.effective_n == 5_000
+        self._check_curve(refit)
+
+    @staticmethod
+    def _check_fresh_fit(frames: tuple[pd.DataFrame, pd.DataFrame]) -> None:
+        parent = _fit(frames[0])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fresh = parent.estimator.fit(frames[1], **COLUMNS)
+            refit = parent.estimator.refit(fresh.data)
+        assert fresh.config.g_bounds == resolve_cumulative_g_bounds("auto", 5_000)
+        assert refit.config.g_bounds == parent.config.g_bounds
+
+    def test_a_fresh_fit_of_the_template_resolves_again(
+        self, frames: tuple[pd.DataFrame, pd.DataFrame]
+    ) -> None:
+        """``result.estimator.fit`` on new rows resolves there, and leaves the template's pair."""
+        self._check_fresh_fit(frames)
+
+    def test_the_fresh_fit_witness_catches_a_template_that_keeps_the_pair(
+        self, frames: tuple[pd.DataFrame, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def keeping(self: Any, bounds: tuple[float, float]) -> Any:
+            template = self._refit_template()
+            template._frozen_g_bounds, template._keeps_frozen_g_bounds = bounds, True
+            return template
+
+        monkeypatch.setattr(
+            longitudinal_estimator._SequentialEstimator, "_frozen_template", keeping
+        )
+        with pytest.raises(AssertionError):
+            self._check_fresh_fit(frames)
 
 
 # ------------------------------------------------------------------- the status
@@ -416,6 +504,66 @@ class TestClippedShare:
             _check_clip(_statuses(ten), _statuses(one))
 
 
+def _msm_truncation_warnings(frame: pd.DataFrame) -> list[str]:
+    """The truncation warnings of an ``LTMLE`` working-model fit at a bound that clips."""
+    estimator = LTMLE(
+        {"always": 1, "never": 0},
+        msm=MSM(
+            lambda label, horizon, base: np.column_stack(
+                [np.ones(len(base)), np.full(len(base), float(label == "always"))]
+            ),
+            terms=("(intercept)", "always"),
+            design_kind="known",
+        ),
+        n_folds=1,
+        random_state=0,
+        g_bounds=(0.25, 1.0),
+        outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
+        treatment_learner=LogisticRegression(C=1e6, max_iter=1000),
+        simultaneous=False,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = estimator.fit(frame, **COLUMNS)
+    assert TRUNCATED not in _statuses(result).values()
+    return [
+        str(item.message)
+        for item in caught
+        if issubclass(item.category, PositivityWarning)
+        and str(item.message).startswith("Cumulative mechanism truncation")
+    ]
+
+
+def _check_msm_warning(messages: list[str]) -> None:
+    assert len(messages) == 1
+    assert "never at t=1" in messages[0]
+    assert TRUNCATED not in messages[0]
+
+
+def _mode_ignoring_msm(self: Any) -> str:
+    """The mutant: the truncation mode before an MSM fit was taken out of the status."""
+    engine = getattr(self, "_support_engine", (self._estimator,))[0]
+    if engine not in longitudinal_estimator._TRUNCATION_ESTIMATORS:
+        return "off"
+    return "auto" if isinstance(self.g_bounds, str) else "fixed"
+
+
+class TestWorkingModel:
+    """A working-model fit takes no truncation status, so its warning announces none."""
+
+    def test_an_msm_fit_that_clips_warns_without_the_status(self) -> None:
+        _check_msm_warning(_msm_truncation_warnings(_clip_frame(TEN_PERCENT)))
+
+    def test_the_msm_witness_catches_a_mode_that_ignores_the_msm(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            longitudinal_estimator._SequentialEstimator, "_truncation_mode", _mode_ignoring_msm
+        )
+        with pytest.raises(AssertionError):
+            _check_msm_warning(_msm_truncation_warnings(_clip_frame(TEN_PERCENT)))
+
+
 def _outlier_frame() -> pd.DataFrame:
     """Every cumulative probability near one half, and three outcomes that carry the curve."""
     rng = np.random.default_rng(5)
@@ -451,12 +599,32 @@ class TestSparseAdmittedWeights:
             CONTRAST: TRUNCATED,
         }
 
+    def test_sdr_withholds_the_same_sparse_curve(self, sparse: pd.DataFrame) -> None:
+        result = _fit(sparse, method=SDR)
+        assert _statuses(result) == {
+            ALWAYS: TRUNCATED,
+            NEVER: "influence_curve",
+            CONTRAST: TRUNCATED,
+        }
+
     def test_an_explicit_bound_does_not_read_the_sparse_condition(
         self, sparse: pd.DataFrame
     ) -> None:
         """The same weights under an explicit bound that clips nothing keep the interval."""
-        result = _fit(sparse, (1e-8, 1.0))
-        assert set(_statuses(result).values()) == {"influence_curve"}
+        assert set(_statuses(_fit(sparse, (1e-8, 1.0))).values()) == {"influence_curve"}
+
+    def test_the_explicit_bound_witness_catches_fixed_read_as_auto(
+        self, sparse: pd.DataFrame, mutate: Callable[[str, Any], None]
+    ) -> None:
+        shipped = longitudinal_estimator._truncation_status
+
+        def as_auto(*args: Any, truncation: str, **kwargs: Any) -> Any:
+            mode = "auto" if truncation == "fixed" else truncation
+            return shipped(*args, truncation=mode, **kwargs)
+
+        mutate("_truncation_status", as_auto)
+        with pytest.raises(AssertionError):
+            assert set(_statuses(_fit(sparse, (1e-8, 1.0))).values()) == {"influence_curve"}
 
     def test_auto_keeps_a_curve_many_rows_carry(self) -> None:
         """Admitted 0.009 on about 270 rows: the curve's variance is not sparse."""

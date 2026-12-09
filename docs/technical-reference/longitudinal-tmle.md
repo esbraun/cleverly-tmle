@@ -119,12 +119,23 @@ up.
 
 `g_bounds` defaults to `"auto"`, which resolves once per fit to the lower-only pair
 $(\min(0.01,\, 5/(\sqrt{n}\log n)),\ 1)$, with $n$ the Kish effective sample size of the whole
-data, before any fold split. The rate is the point-treatment default of R `tmle` 2.1.1, which
-Gruber et al. (2022) study for marginal point-treatment effects; its use on a cumulative path
-probability is this package's extrapolation. The two terms cross at an effective size of 3,702.8,
-so up to 3,702 `"auto"` is exactly R `ltmle`'s `gbounds = c(0.01, 1)` on the cumulative
-probability, and above it no R comparator exists. The settings line prints the rule and the pair,
-for example `auto -> [0.008, 1]`, and every later use (`refit`, the bootstrap replicates, the
+data, before any fold split. The rate is the sample-size-based truncation rule of Gruber et al.
+(2022, *Am J Epidemiol* 191(9):1640-1651, section "A sample-size-based truncation strategy",
+p. 1642), the point-treatment default of R `tmle` 2.1.1. That paper's scope is a marginal
+point-treatment effect, and its $n$ is the plain sample size, or the number of observed outcomes
+when outcomes are missing. Resolving at the Kish effective size of the observation weights is this
+package's extension and is not in the paper. A censored panel resolves at the effective size of all
+its units, not at the count of observed outcomes the paper would use.
+
+Use on a cumulative path probability is an extrapolation with no published rule behind it. The
+paper states that longitudinal use needs the constant tuned separately, and it gives no theorem
+for TMLE, nor for a cumulative $g$. R `ltmle` keeps the fixed `gbounds = c(0.01, 1)` on the
+cumulative probability. The evidence for the longitudinal rule is pending the check study
+`cumulative-bound-rate`, which is not yet registered. The two terms cross at an effective size of
+3,702.8, so up to 3,702 `"auto"` is exactly R `ltmle`'s default, and above it no R comparator
+exists.
+
+The settings line prints the rule and the pair, for example `auto -> [0.008, 1]`, and every later use (`refit`, the bootstrap replicates, the
 truncation curve's fitted entry, derived contrasts) reads that resolved pair, never the rule.
 `result.config.g_bounds` holds the resolved pair and `result.config.g_bounds_spec` holds `"auto"`
 or the pair passed.
@@ -135,8 +146,9 @@ bound plus the error of the fitted mechanism falls below the smallest cumulative
 positive mass. A law with no such floor stays in the binding regime at any realistic $n$, and the
 weights the bound admits grow with $n$. The rule makes no interval doubly robust: under a wrong
 outcome regression the plug-in curve is valid only if the mechanism converges fast enough, which
-the rule does not ensure. Its constant 5 was set for single-time propensities, and whether it
-should depend on the number of nodes has no theory either way. A cumulative probability falling
+the rule does not ensure. The constant 5 was tuned by simulation for unstabilized IPW of a marginal
+point-treatment effect (Gruber et al. 2022, Web Appendix 3), and whether it should depend on the
+number of nodes has no theory either way. A cumulative probability falling
 below the bound does not by itself prove a node-level positivity failure, and clipping can replace
 every scored row and make the clever covariate constant.
 `res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.

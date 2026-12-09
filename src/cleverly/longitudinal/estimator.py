@@ -6273,6 +6273,10 @@ class _SequentialEstimator:
     #: replicate, a refit and a replay use it instead of resolving at their own effective
     #: size, so a resample with a different Kish size estimates the same parameter.
     _frozen_g_bounds: tuple[float, float] | None = None
+    #: Whether :meth:`fit` keeps :attr:`_frozen_g_bounds`.  Only the copies that
+    #: :meth:`refit`, a bootstrap replicate and a blip projection's inner fit run set it, so
+    #: ``result.estimator.fit(other_data)`` resolves ``"auto"`` at ``other_data``'s size.
+    _keeps_frozen_g_bounds: bool = False
     #: Whether a cross-fitted working-model fit keeps each fold's untargeted first-node
     #: values (:attr:`~cleverly.longitudinal.msm.MSMRegimenFit.fold_first`), which
     #: :class:`~cleverly.longitudinal.BlipProjection` regresses further back.
@@ -10170,15 +10174,23 @@ class _SequentialEstimator:
         """
         template = self._refit_template()
         template._frozen_g_bounds = bounds
+        template._keeps_frozen_g_bounds = False
         return template
 
     def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
         """The cumulative ``(lower, upper)`` bound this estimator fits ``data`` with.
 
         ``"auto"`` resolves at the Kish effective size of ``data``, unless a parent fit froze
-        its resolved pair (:attr:`_frozen_g_bounds`); an explicit bound is validated as given.
+        its resolved pair (:attr:`_frozen_g_bounds`) on a copy that keeps it
+        (:attr:`_keeps_frozen_g_bounds`); an explicit bound is validated as given.  The
+        template a result stores holds the pair without keeping it, so a fresh :meth:`fit` of
+        ``result.estimator`` resolves again while the template itself stays unchanged.
         """
-        if self._frozen_g_bounds is not None and isinstance(self.g_bounds, str):
+        if (
+            self._keeps_frozen_g_bounds
+            and self._frozen_g_bounds is not None
+            and isinstance(self.g_bounds, str)
+        ):
             return self._frozen_g_bounds
         return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
 
@@ -10189,9 +10201,11 @@ class _SequentialEstimator:
         numeric bound, and ``"off"`` for every other estimator.  ``SurvivalDRTMLE`` and
         ``SurvivalCTMLE`` keep ``_estimator = "tmle"`` for the hazard machinery but read
         their own support engine, so they take ``"off"``: no study measured the status there.
+        A fit with ``msm=`` takes ``"off"`` too, because its working-model coefficients are
+        composed without the status, so the truncation warning must not announce it.
         """
         engine = getattr(self, "_support_engine", (self._estimator,))[0]
-        if engine not in _TRUNCATION_ESTIMATORS:
+        if engine not in _TRUNCATION_ESTIMATORS or self.msm is not None:
             return "off"
         return "auto" if isinstance(self.g_bounds, str) else "fixed"
 
@@ -10272,6 +10286,8 @@ class _SequentialEstimator:
             estimator._frozen_folds = tuple(frozen_folds)
         if frozen_seeds is not None:
             estimator._frozen_seeds = tuple(frozen_seeds)  # type: ignore[arg-type]
+        # A refit of a result keeps the pair its parent resolved (:meth:`_frozen_template`).
+        estimator._keeps_frozen_g_bounds = True
         return estimator
 
     def _bootstrap_estimates(
@@ -10299,6 +10315,7 @@ class _SequentialEstimator:
         replicate = self._replicate_estimator()
         if g_bounds is not None:
             replicate._frozen_g_bounds = g_bounds
+            replicate._keeps_frozen_g_bounds = True
         refit = replicate.fit(data)
         # The curve's own standard error: a boundary-node supplement is not part of the
         # influence curve, and the frequency fast path reads the curve alone.
@@ -11243,9 +11260,13 @@ class LTMLE(_SequentialEstimator):
         (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`).  That is R ``ltmle``'s
         fixed ``gbounds = c(0.01, 1)`` up to 3,702 effective units, and a lower bound that
         shrinks with ``n`` above, so the bound stops binding where the data hold the weights.
-        The rate is Gruber et al. (2022)'s point-treatment rule carried to the cumulative
-        product; it depends on neither the follow-up depth nor the fitted probabilities, and
-        no doubly robust property is claimed where it binds.  A bootstrap replicate, a refit,
+        The rate is the point-treatment rule of Gruber et al. (2022, *Am J Epidemiol*
+        191(9):1640-1651, p. 1642), carried to the cumulative product as an extrapolation that
+        no published rule or theorem covers; it depends on neither the follow-up depth nor the
+        fitted probabilities, and no doubly robust property is claimed where it binds.  The
+        paper reads the plain sample size; resolving at the Kish size of the observation
+        weights is this package's extension, and a censored panel resolves at all its units
+        rather than at its observed outcomes.  A bootstrap replicate, a refit,
         a truncation-curve replay and a derived contrast keep the resolved pair.  A scalar
         ``b`` means ``(b, 1)``, and a pair is used as given.  A regimen whose bound clips more
         than 5% of a scored node's rows, or, under ``"auto"``, admits a cumulative probability
@@ -14398,7 +14419,9 @@ def longitudinal_truncation_curve(
         The fit to replay.
     bounds : sequence
         The cumulative bound grid. A scalar ``b`` means ``(b, 1)``, and a pair is kept
-        exactly. Repeated entries are replayed once and reported once.  On a fit that sweeps
+        exactly.  ``"auto"`` is the pair an ``"auto"`` fit ran at, including the parent's pair
+        that a refit kept, and on any other fit resolves at the fitted data's effective size.
+        Repeated entries are replayed once and reported once.  On a fit that sweeps
         ``ratio_trim=``, the quantiles.
     estimands : sequence of str or None
         Reported estimands to include. All of them are the default.
@@ -14463,11 +14486,19 @@ def longitudinal_truncation_curve(
     # bad scalar and an unknown string with a bare ``ValueError``, and a bare ``0.2`` written
     # for ``[0.2]`` raises ``TypeError`` from the iteration itself.  The ``try`` covers the
     # resolution alone, so a defect in the replay below still surfaces as the defect it is.
-    # ``"auto"`` resolves at the fitted data's effective size, which is the pair an "auto"
-    # fit froze.
+    # ``"auto"`` on an "auto" fit is the pair that fit ran at.  A refit or a bootstrap-derived
+    # result froze its parent's pair, which its own data's effective size need not resolve
+    # to, so the grid entry reads the fitted pair rather than resolving again.
     n = result.data.effective_n
+    fitted_auto = result.config.g_bounds if result.config.g_bounds_spec == "auto" else None
+
+    def resolve(bound: Any) -> tuple[float, float]:
+        if fitted_auto is not None and isinstance(bound, str) and bound == "auto":
+            return fitted_auto
+        return resolve_cumulative_g_bounds(bound, n)
+
     try:
-        grid = tuple(dict.fromkeys(resolve_cumulative_g_bounds(bound, n) for bound in bounds))
+        grid = tuple(dict.fromkeys(resolve(bound) for bound in bounds))
     except (TypeError, ValueError) as error:
         # The resolver's own sentence is reused, because it names the offending value and the
         # condition it failed.

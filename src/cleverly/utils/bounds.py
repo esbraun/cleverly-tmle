@@ -226,6 +226,11 @@ def resolve_cumulative_g_bounds(
     below the smallest cumulative probability. A law with no floor on that probability
     stays in the binding regime, and the rule gives no double-robustness guarantee.
 
+    The rate is the sample-size rule of Gruber et al. (2022, *Am J Epidemiol*
+    191(9):1640-1651, p. 1642) for a marginal point-treatment effect, at the plain sample
+    size. Its use on a cumulative probability and its reading of the Kish size are this
+    package's extensions, which no published rule or theorem covers.
+
     A scalar is lower-only shorthand: unlike a point-treatment propensity, the
     regimen-specific cumulative probability is already for the selected path and no
     complementary arm is constructed from it, so the upper value is one.
