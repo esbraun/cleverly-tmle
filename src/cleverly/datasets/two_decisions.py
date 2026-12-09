@@ -266,6 +266,7 @@ def _navigation_gap(readiness: float, alone: float, telemonitoring: str) -> floa
         def stay(z: float, a2: float, a1: float = a1, mean: float = mean) -> float:
             return float(_home(a1, a2, mean + z, readiness, alone)) * float(norm.pdf(z))
 
+        pieces: tuple[tuple[float, float, float], ...]
         if telemonitoring == "best":
             # Telemonitoring starts where its effect on the logit, offset + slope * score, is
             # positive; the slope is positive, so above the cutoff.

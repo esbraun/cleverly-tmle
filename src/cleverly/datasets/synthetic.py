@@ -378,6 +378,7 @@ class DGP:
         if self.cluster_size is None:
             return latent, None
         size = check_cluster_size(self.cluster_size, optional=False)
+        assert size is not None  # optional=False refuses None
         cluster = np.repeat(np.arange((n + size - 1) // size), size)[:n].astype(float)
         # The final latent variable is shared within a cluster, which is what creates
         # the within-cluster correlation the cluster-robust variance must absorb.
