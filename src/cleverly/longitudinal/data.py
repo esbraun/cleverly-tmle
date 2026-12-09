@@ -3895,20 +3895,23 @@ class LongitudinalData:
             A :class:`PlanRows` per label, or ``observed`` itself where the arm range holds no
             decision, so the regimen's design is the observed one.
         """
-        start = self.window_start(time)
-        window = self.baseline.shape[1] + sum(
-            block.shape[1] for block in self.time_varying[start - 1 : time]
-        )
-        width = observed.shape[1]
+        # The observed arm blocks set the width a plan may replace, read from the blocks
+        # themselves rather than from ``observed``'s width less the window's raw columns.
+        width = self.arm_blocks(time, include_current=include_current).shape[1]
+        if width > observed.shape[1]:
+            raise ValueError(
+                f"the observed design at node {time} has {observed.shape[1]} columns, "
+                f"fewer than its {width} arm columns"
+            )
         out: dict[str, FloatArray | PlanRows] = {}
         for label, values in assignments.items():
             arms = self.arm_blocks(time, treatment=values, include_current=include_current)
-            if arms.shape[1] != width - window:
+            if arms.shape[1] != width:
                 # A plan moves only the arm blocks; a regimen whose blocks differ in width
                 # from the observed ones would shift the window covariates.
                 raise ValueError(
                     f"regimen {label!r} has {arms.shape[1]} arm columns at node {time}, "
-                    f"not the observed {width - window}"
+                    f"not the observed {width}"
                 )
             out[label] = PlanRows(observed, arms) if arms.shape[1] else observed
         return out
