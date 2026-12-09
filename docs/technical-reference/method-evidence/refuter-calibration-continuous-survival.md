@@ -37,13 +37,14 @@ declaration had 200 size trials with at most 17 rejections, the rule of the
 0.90 before the declaration. The 200-trial pilot read 0.39 at that size. Before the run, the size
 cells were redeclared at 600 trials with no more than 68 rejections, the largest count whose 99%
 Clopper-Pearson upper endpoint (0.1506) stays under the ceiling of 17 of 200 (0.1517, midway
-between the endpoints at 17 and 18 of 200). That first run's 600 size trials served as the pilot
+between the endpoints at 17 and 18 of 200).
+
+That first run's 600 size trials served as the pilot
 of the Fix-21 rerun, which fits every hazard only up to the last target time. Its subset cells
 rejected more often than the 200-trial pilot's, and at 600 trials it read a predictive family pass
 of 0.72. The same rule reads 0.91 at 1,000 trials, so the rerun's size cells run 1,000 trials and
 pass at no more than 122 rejections, the largest count whose upper endpoint (0.1510) stays under
-the same ceiling. Trials 0 to 599 keep their seeds. The
-module docstring of `tests/studies/refuter_calibration_continuous_survival.py` states each law and
+the same ceiling. Trials 0 to 599 keep their seeds. The module docstring of `tests/studies/refuter_calibration_continuous_survival.py` states each law and
 defect, and `tests/unit/test_refuter_calibration_continuous_survival_design.py` reads the pilot.
 
 The redeclared size cell is looser than the 17-of-200 rule. A rule with true size 0.05 or 0.08
@@ -120,7 +121,9 @@ checks each scope against the committed run.
 All four primary truth rows are red. The `cause1 @ t=1.12` row reads a coverage of 0.950 whose
 99% lower limit, 0.896, falls just under the floor of 0.90. The `cause1 @ t=2.32` row cannot
 resolve its SE-ratio screen at 200 replications. The `cause2 @ t=1.12` row cannot resolve its
-coverage floor or bias margin. The `cause2 @ t=2.32` row reads a bias interval of 0.0013 to 0.0129,
+coverage floor or bias margin.
+
+The `cause2 @ t=2.32` row reads a bias interval of 0.0013 to 0.0129,
 which excludes 0 and crosses the margin of 0.0078. Every SE-ratio interval contains 1, and no rule row reads these
 rows. The [red-cell ledger](red-cells.md) names the owner.
 
