@@ -279,3 +279,44 @@ def test_each_count_is_a_multiple_of_400_or_1000_and_gated_groups_hold_1000() ->
         if any(cell.gated for cell in study.cells_of(name)):
             assert group.replicates >= study.GATED_MINIMUM, name
         assert group.replicates % study.SIZING_STEP == 0 or group.replicates == 1_000, name
+
+
+# ---- the committed run --------------------------------------------------------------------------
+
+
+def test_every_committed_property_truth_is_declared() -> None:
+    """Every committed row's truth is the nominal level 0.05 and every declared cell has rows.
+    ``test_method_evidence.py`` defers to this test, because a rate cell's truth is a level and
+    no draw of a law integrates to it."""
+    from tests.studies.evidence.manifest import read_row_columns
+
+    rows = read_row_columns(
+        study.STUDY.artifact("property-replicates.parquet"), ("property", "cell", "truth")
+    )
+    found = rows.groupby(["property", "cell"], observed=True)["truth"].agg(["min", "max"])
+    expected = {(cell.family, name) for name, cell in study.CELLS.items()}
+    assert {(str(p), str(c)) for p, c in found.index} == expected
+    for (_, cell), (low, high) in found.iterrows():
+        assert low == high == study.LEVEL, cell
+
+
+def test_the_committed_gates_are_recomputed_from_the_rows() -> None:
+    """``gates.csv`` is every cell's count and verdict, each gated cell passes, and each count
+    is the committed rows' own."""
+    from tests.studies.evidence.manifest import read_row_columns
+
+    gates = pd.read_csv(study.STUDY.artifact(study.GATES_ARTIFACT)).set_index("cell")
+    assert set(gates.index) == set(study.CELLS)
+    rows = read_row_columns(
+        study.STUDY.artifact("property-replicates.parquet"), ("cell", "rejected")
+    )
+    counts = rows.groupby("cell", observed=True)["rejected"].agg(["sum", "size"])
+    for name, cell in study.CELLS.items():
+        row = gates.loc[name]
+        k, r = int(row["rejections"]), int(row["replicates"])
+        assert r == cell.replicates == int(counts.loc[name, "size"]), name
+        assert k == int(counts.loc[name, "sum"]), name
+        if cell.gated:
+            assert row["verdict"] == "pass" and study.passes(cell, k, r), name
+        else:
+            assert row["verdict"] == "reading", name

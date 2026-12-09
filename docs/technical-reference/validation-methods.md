@@ -897,12 +897,12 @@ own labels, scores and policy weight (a deliberate mutation of each fails it).
 The registered
 [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
 of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.039 to
-0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
+0.056 of fits and each family gave a finding on 0.025 to 0.046, with heavy weights, a stochastic
 policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
-the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted
-interaction on every fit; the cumulative member found a lagged term they missed (0.905 against
-0.010) and a censoring learner that omits treatment (0.957). On an incremental fit the family's
-detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
+the shipped rule gave a finding on 0.004 to 0.011. The per-node members found an omitted
+interaction on every fit; the cumulative member found a lagged term they missed (0.885 against
+0.005) and a censoring learner that omits treatment (0.947). On an incremental fit the family's
+detection (0.880 at $n = 4000$) exceeds the tilt member's alone (0.399). SDR, the blip projection
 and the survival and Riesz fits are unit-tested only.
 
 **The remaining families.** Each family's members join its own calibration slopes in one
@@ -940,7 +940,18 @@ above the cap, on 12,500 heavy-weight survival data sets, the endpoint redraw's 
 0.0055 and 0.0092 at their level 0.01, with p-values correlated 0.999 with the exact redraw's;
 and on 600 regimes of 200 learned continuous-time longitudinal fits the endpoint redraw's critical
 value had size 0.00323 under the exact redraw's null at level 0.00318. The family-wise rates were
-0.020 (mediation) and 0.033 (survival). P0-C also chose a chi-square sandwich for a compatibility member on the gap $h/g - 1$, which held its size at the oracle nuisances (0.0151 at 0.0125); on correct cross-fitted GLMs it rejected 12 of 60 fits at 0.05, because with fitted $h$ and $g$ the gap's sum is the difference of two residual moments whose label noise the sandwich does not see, so the shipped member tests $h$'s residuals on $g$'s groups with the redraw (2 of 60 on the same fits). The families' declared study is pending.
+0.020 (mediation) and 0.033 (survival). P0-C also chose a chi-square sandwich for a compatibility member on the gap $h/g - 1$, which held its size at the oracle nuisances (0.0151 at 0.0125); on correct cross-fitted GLMs it rejected 12 of 60 fits at 0.05, because with fitted $h$ and $g$ the gap's sum is the difference of two residual moments whose label noise the sandwich does not see, so the shipped member tests $h$'s residuals on $g$'s groups with the redraw (2 of 60 on the same fits).
+
+The registered [families study](method-evidence/inverse-weight-calibration-families.md) gates the
+members of each family. At the true mechanisms every mediation and survival member rejected at
+0.05 in 0.043 to 0.058 of fits and each family gave a finding on 0.019 to 0.036. On fits whose
+learners are correct on the law's own terms the shipped rule gave a finding on 0.007 to 0.035,
+the continuous-time longitudinal family, which has no oracle, at 0.035 against a ceiling of 0.075.
+Overconfident treatment, mediator, censoring and missingness learners were found on 0.985 to all
+of the fits, and an $h$ that omits a confounder of $M$ and $A$ through the compatibility member on
+0.989. A learner that omits a covariate stays calibrated on its own score and can go unseen (no
+finding on 400 fits of a $g$ without $W_1$). The default and spline learners' rates, readings,
+were 0.045 to 0.085.
 
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
@@ -969,11 +980,11 @@ the propensity and approximate when the weights carry information about its erro
 
 The registered [inverse-weight calibration study](method-evidence/inverse-weight-calibration.md)
 gates the level and the detection rate. On oracle scores `propensity[1]` rejected at 0.05 in
-0.0499 of fits with independent rows, 0.0473 with clusters and 0.0525 with weights, and the shipped
-four-member rule gave a finding on 0.0165. On a correct main-terms logistic it gave a finding on
-0.0025 of fits, and with 18 covariates on 0.0120. On a misspecified logistic whose calibration
+0.0518 of fits with independent rows, 0.0462 with clusters and 0.0497 with weights, and the shipped
+four-member rule gave a finding on 0.0178. On a correct main-terms logistic it gave a finding on
+0.0015 of fits, and with 18 covariates on 0.0140. On a misspecified logistic whose calibration
 slope stays near 1, it detected the miscalibrated low-score weights on 0.9970 of fits, where the
-slope rule gave no finding. The default library's rate, information only, was 0.0033. No
+slope rule gave no finding. The default library gave no finding on its 300 fits, information only. No
 comparator exists, so the study rests on oracle laws and controls.
 
 | witness | what it checks |

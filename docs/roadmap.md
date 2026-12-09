@@ -1681,7 +1681,10 @@ and incremental, with the mediated-treatment, intermediate-confounder and compat
 augmented-trial, continuous-time survival and continuous-time longitudinal fits, the routing of an
 effect-modification curve to the fit it came from, the redirect of an exposure ranking to its kept
 fits, and normal null bands for the joint and censoring rows of a continuous-time survival fit's
-balance over time. Their registered study is pending. The two-phase, case-control and
+balance over time. The registered
+[families study](technical-reference/method-evidence/inverse-weight-calibration-families.md)
+passes its 47 gated cells, and the Part A and B studies were rerun on the code that cuts each
+member's groups within its cross-fitting folds. The two-phase, case-control and
 replicate-weight designs follow in a second change.
 
 ### X82. Refutation and sensitivity checks for every estimator

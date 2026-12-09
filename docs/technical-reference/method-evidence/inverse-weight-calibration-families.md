@@ -184,6 +184,31 @@ from the committed results and checked at the precision printed.
 | `properties[balance/B-CS]:rejection_rate` | 0.0471 | band size at the truth |
 | `properties[balance/B-F-CS]:rejection_rate` | 0.0010 | band size on a correct fit |
 | `properties[balance/B-D-CS]:rejection_rate` | 1 | band detection of a propensity without X3 |
+| `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
+| `margin:alpha` | 0.0500 | nominal size of the primary interval, and the family level of each reading |
+| `margin:nominal_coverage` | 0.9500 | nominal coverage the primary interval claims |
+| `margin:bootstrap_replicates` | 10000 | resamples behind the primary bootstrap intervals |
+| `margin:type_i_ceiling` | 0.1000 | type-I ceiling of the shared rules. No cell of this study reads it; the size cells declare 0.075 and 0.05 |
+| `margin:minimum_power` | 0.8000 | rejection lower bound a power cell must clear; the detection cells declare the same 0.80 as their own floor |
+| `margin:standardized_bias` | 0.2500 | bias equivalence margin, in empirical standard deviations |
+| `margin:coverage_floor` | 0.9000 | validity floor the coverage lower endpoint must clear |
+| `margin:over_coverage_ceiling` | 0.9900 | above this, coverage is conservative rather than invalid |
+| `margin:se_ratio_sanity_lower` | 0.8000 | SE-ratio screen, lower limit |
+| `margin:se_ratio_sanity_upper` | 1.2000 | SE-ratio screen, upper limit |
+| `margin:calibration_se_ratio_lower` | 0.9300 | calibration-cell SE-ratio band, lower limit. No cell of this study reads it |
+| `margin:calibration_se_ratio_upper` | 1.0700 | calibration-cell SE-ratio band, upper limit. No cell of this study reads it |
+| `margin:calibration_coverage_lower` | 0.9200 | calibration-cell coverage band, lower limit. No cell of this study reads it |
+| `margin:calibration_coverage_upper` | 0.9800 | calibration-cell coverage band, upper limit. No cell of this study reads it |
+| `margin:paired_difference` | 0.1500 | paired similarity margin, in pooled empirical standard deviations |
+| `margin:rmse_noninferiority` | 1.1000 | largest external-comparison RMSE ratio bound |
+| `margin:coverage_noninferiority` | -0.0250 | smallest external-comparison coverage difference bound |
+| `margin:calibration_noninferiority` | 0.0500 | largest external-comparison calibration excess bound |
+| `margin:root_n_slope` | -0.5000 | contraction rate root-n asymptotics predict |
+| `margin:root_n_slope_lower` | -0.6250 | accepted root-n slope band, lower limit |
+| `margin:root_n_slope_upper` | -0.3750 | accepted root-n slope band, upper limit |
+| `margin:excluded_slope` | -0.2500 | slower rate a root-n interval must exclude |
+| `margin:subject_failure_bound` | 0.0100 | share of `cleverly` fits a cell may lose |
+| `margin:subject_failures_allowed` | 10 | `cleverly` fits a cell may lose |
 
 ## Limitations
 
