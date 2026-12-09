@@ -151,9 +151,9 @@ supply that condition below the true response probability on a set with positive
 positive-weight rows but none of them has an observed outcome. Then $m(a,W)$ is not identified at
 that arm, and $\pi(a,W)$ is zero there. Every missing-outcome fit that reads the arm refuses with
 a `DataError` before any learner, in sample and cross-fitted: the natural-course mean, PAR and PAF
-read every arm a row takes, and an arm-indexed target reads the arms it reports. Inside a
-baseline stratum the fit reads every arm, so the same check runs in each stratum. A target that
-does not read the arm, such as `ey1` alone with no respondent at arm 0, still fits.
+read every arm a row takes, and an arm-indexed target reads the arms it reports. The same check
+runs in each baseline stratum, over the arms the target reads there. A target that does not read
+the arm, such as `ey1` alone with no respondent at arm 0, still fits, with or without strata.
 
 #### Stacked CV-TMLE for this target
 

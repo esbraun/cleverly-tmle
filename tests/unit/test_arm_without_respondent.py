@@ -150,3 +150,36 @@ def test_zero_weight_respondents_do_not_identify_an_arm() -> None:
     with pytest.raises(DataError, match="none with an observed outcome"):
         _fit(frame, ("ate",), False, {"weights": "w"}, **learners)
     assert NeverFit.calls == 0
+
+
+@pytest.mark.parametrize("target", ["ey1", "regime"])
+def test_a_stratified_target_that_does_not_read_the_empty_arm_fits(target: str) -> None:
+    """Inside each stratum ``ey1`` and an always-treat regime read arm 1 alone, as in the sample."""
+    from cleverly.interventions import Static
+
+    kwargs: dict[str, Any] = (
+        {"estimands": ("ey_regime",), "interventions": [Static(1, name="always")]}
+        if target == "regime"
+        else {"estimands": ("ey1",)}
+    )
+    result = (
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            missingness_learner=LogisticRegression(),
+            cross_fit=False,
+            simultaneous=False,
+            random_state=0,
+            **kwargs,
+        )
+        .fit(
+            _stratified_frame(),
+            outcome="Y",
+            treatment="A",
+            delta="Delta",
+            covariates=(*COVARIATES, "S"),
+            strata=["S"],
+        )
+        .single()
+    )
+    assert all(np.isfinite(estimate.psi) for estimate in result.estimates.values())

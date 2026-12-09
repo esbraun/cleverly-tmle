@@ -1232,8 +1232,8 @@ class TestTheRefusals:
         frame.loc[arm1, "Delta"] = 0.0
         frame.loc[arm1, "Y"] = np.nan
         message = _refusal(frame)
-        # The identification refusal (X152-F4) runs first for a whole-sample empty arm;
-        # the per-arm design message still covers an empty stratum or fold.
+        # The identification refusal (X152-F4) runs first for an arm with no respondent in
+        # the sample or a stratum; the per-arm design message still covers an empty fold.
         assert "the fit reads E(Y | A = 1, W) among respondents" in message
         assert "none with an observed outcome" in message
 

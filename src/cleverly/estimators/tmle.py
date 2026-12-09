@@ -6941,10 +6941,10 @@ class TMLE:
         states the identification failure for every draw, the in-sample fit included,
         before any learner and before those preflights, whose remedy (fit in sample) this
         sample does not have. The whole sample reads the arms of
-        :meth:`_intermediate_arms_read`; inside a baseline stratum the stratum targeting
-        reads every arm, as :func:`~cleverly.estimators._strata.absent_intermediate_cell`
-        states for the controlled direct effect. An arm with no positive-weight row in a
-        scope is not read there (a stratum without an arm meets ``absent_arm_error``).
+        :meth:`_intermediate_arms_read`, and so does each baseline stratum (``ey1`` reads arm
+        1 alone there too; a known regime reads the arms with positive density on that
+        stratum's rows). An arm with no positive-weight row in a scope is not read there (a
+        stratum without an arm meets ``absent_arm_error``).
 
         Parameters
         ----------
@@ -6973,15 +6973,32 @@ class TMLE:
             rows &= np.asarray(data.treatment_recorded, dtype=bool)
         respondents = rows & np.asarray(data.observed, dtype=bool)
         treatment = np.asarray(data.treatment, dtype=float)
+        arms_read = self._intermediate_arms_read(data, estimands)
         scopes: list[tuple[BoolArray, Sequence[float], int | None]] = [
-            (np.ones(data.n, dtype=bool), self._intermediate_arms_read(data, estimands), None)
+            (np.ones(data.n, dtype=bool), arms_read, None)
         ]
         if data.has_strata:
             assert data.strata is not None
-            scopes += [
-                (np.asarray(data.strata == code, dtype=bool), tuple(data.arm_codes), code)
-                for code in range(data.n_strata)
-            ]
+            stems = set(estimands)
+            density = (
+                np.asarray(RegimeSet.evaluate(self.interventions, data).values)
+                if stems and stems <= {"ey_regime", "ate_regime"} and self.interventions
+                else None
+            )
+            for code in range(data.n_strata):
+                in_stratum = np.asarray(data.strata == code, dtype=bool)
+                # A stratum reads the arms the whole fit reads; a known regime reads only the
+                # arms it gives positive density on that stratum's rows.
+                stratum_arms = (
+                    arms_read
+                    if density is None
+                    else tuple(
+                        float(arm)
+                        for index, arm in enumerate(data.arm_codes)
+                        if np.any(density[in_stratum, index, :] > 0.0)
+                    )
+                )
+                scopes.append((in_stratum, stratum_arms, code))
         for scope, arms, code in scopes:
             for arm in arms:
                 in_arm = scope & rows & (treatment == float(arm))
