@@ -143,10 +143,11 @@ A depth-driven cumulative below the bound does not raise it.
 A hazard fit scores only the followers at each node, so there the check reads the panel's rows at
 risk, `LongitudinalData.at_risk(plan, t)`, and the factors at the plan's label, which multiply to
 the cumulative the fit divides by. A separable run fits every regimen, its static arms included,
-on the observed arm, so it reads the rows of each treatment level the target uses from that
-level's static plan, and reports the larger share. A plan with two levels thus warns when either
+on the observed arm, so it reads the rows of each treatment level the target uses
+(`RegimenFit.at_risk_levels`) from that level's static plan, and reports the larger share. A plan with two levels thus warns when either
 arm is nearly impossible, as the identification of Stensrud et al. (2022) needs positivity at both.
-`SurvivalCTMLE` reads its full-set candidate for this check, as
+`SurvivalCTMLE` reads its full-set candidate for this check
+(`LongitudinalRepeat.at_risk_mechanism`), as
 [Time-to-event outcomes](collaborative-tmle.md#time-to-event-outcomes) states.
 `tests/unit/test_longitudinal_at_risk_positivity.py` pins each count by hand on declared and
 separated laws, with mutations that read the followers, every row or the observed arm.
