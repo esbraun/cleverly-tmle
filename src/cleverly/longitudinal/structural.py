@@ -2029,8 +2029,8 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
             levels = ", ".join(_level_text(data, node.time, code) for code in missing)
             raise _invalid(
                 f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
-                f"so where the blip feature {feature.name!r} is nonzero the contrast against "
-                "that level is not identified and the feature's coefficients are not "
+                f"so where the blip feature {feature.name!r} is nonzero the contrast against the "
+                "missing level(s) is not identified and the feature's coefficients are not "
                 "identified (positivity fails on the feature's rows).",
                 alternative="Drop the feature, merge treatment levels, or check positivity.",
             )
