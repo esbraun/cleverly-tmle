@@ -99,6 +99,7 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 from scipy import stats
+from sklearn.base import BaseEstimator, ClassifierMixin
 
 from cleverly.utils.quantiles import beta_quantile
 from tests.parallel import STUDY_JOBS
@@ -116,6 +117,8 @@ RULE_CEILING: Final[float] = 0.05
 DETECTION_FLOOR: Final[float] = 0.80
 SEED: Final[int] = 2026120901
 PROBE_STREAM: Final[str] = "x132c-probe"
+#: The logit scale of the overconfident learners (:class:`Sharpened`, :class:`CoxScaled`).
+SHARPEN: Final[float] = 2.0
 
 ORACLE: Final = "oracle"
 FIT: Final = "fit"
@@ -196,6 +199,22 @@ GROUPS: Final[Mapping[str, Group]] = {
     )
 }
 
+#: Probe-only groups: candidate detection learners the declaration chooses among.
+CANDIDATES: Final[Mapping[str, Group]] = {
+    group.name: group
+    for group in (
+        Group("P-S-h", MEDIATION, FIT, "S", 0, learner="h-sharp"),
+        Group("P-S-r", MEDIATION, FIT, "S", 0, learner="r-sharp"),
+        Group("P-S-g", MEDIATION, FIT, "S", 0, learner="g-sharp"),
+        Group("P-CS-c", SURVIVAL, FIT, "ties", 0, learner="censoring-sharp"),
+        Group("P-CS-b", SURVIVAL, BALANCE, "ties", 0, learner="propensity-sharp"),
+        Group("P-CL-a", LONGITUDINAL, FIT, "ct_day", 0, learner="treatment-sharp", n=1_000),
+        Group("P-CL-c", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp", n=1_000),
+        Group("P-AT-g", ATMLE, FIT, "a5", 0, learner="treatment-sharp"),
+        Group("P-AT-m", ATMLE, FIT, "a5", 0, learner="missingness-sharp"),
+    )
+}
+
 
 def slug(name: str) -> str:
     """A member's record-column stem: ``"mediated_intermediate[0, 1]"`` is
@@ -225,6 +244,80 @@ def fit_seed(stream: str, group: str, index: int) -> int:
 # ---- fits ---------------------------------------------------------------------------------------
 
 
+class Sharpened(ClassifierMixin, BaseEstimator):
+    """``base`` with its fitted logit scaled by ``factor``: an overconfident learner, the
+    miscalibration within groups of its own score that the members are built to find.
+
+    A misspecification that leaves a covariate out keeps a logistic fit calibrated on its own
+    score (its score equations hold on the kept columns), so the members do not see it; the
+    probes behind the declaration found no detection on law S with ``h`` or ``r`` reduced
+    (``rows/X132/probe-C/``, plans).
+
+    Parameters
+    ----------
+    base : estimator
+        A classifier with ``fit(X, y, sample_weight)`` and ``predict_proba``.
+    factor : float
+        The scale of the fitted logit.
+    """
+
+    def __init__(self, base: Any = None, factor: float = 2.0) -> None:
+        self.base = base
+        self.factor = factor
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Sharpened:
+        """Fit a clone of ``base``."""
+        from sklearn.base import clone
+
+        self.model_ = clone(self.base)
+        if sample_weight is None:
+            self.model_.fit(X, y)
+        else:
+            self.model_.fit(X, y, sample_weight=sample_weight)
+        self.classes_ = np.asarray(self.model_.classes_)
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        """The base's probabilities with the logit scaled."""
+        from scipy.special import expit, logit
+
+        p = np.clip(np.asarray(self.model_.predict_proba(X))[:, 1], 1e-12, 1 - 1e-12)
+        q = expit(self.factor * logit(p))
+        return np.column_stack([1.0 - q, q])
+
+    def predict(self, X: Any) -> np.ndarray:
+        """The sharpened probability of class 1 (the conditional mean)."""
+        return self.predict_proba(X)[:, 1]
+
+
+class CoxScaled(BaseEstimator):
+    """A main-terms Cox censoring model with its linear predictor scaled by ``factor`` about
+    its training mean: an overconfident hazard, the survival analogue of :class:`Sharpened`.
+
+    Parameters
+    ----------
+    factor : float
+        The scale of the centred linear predictor.
+    """
+
+    def __init__(self, factor: float = 2.0) -> None:
+        self.factor = factor
+
+    def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxScaled:
+        """Fit the main-terms Cox model and record its mean linear predictor."""
+        from cleverly.survival import CoxHazard
+
+        self.model_ = CoxHazard("main").fit(X, time, event, entry=entry)
+        self.centre_ = float(np.mean(self.model_.linear_predictor(X)))
+        return self
+
+    def cumulative_hazard(self, X: Any, times: Any) -> np.ndarray:
+        """The base model's cumulative hazard with the centred predictor scaled."""
+        lp = self.model_.linear_predictor(X) - self.centre_
+        shift = np.exp((self.factor - 1.0) * lp)
+        return np.asarray(self.model_.cumulative_hazard(X, times)) * shift[:, None]
+
+
 def _mediation_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
     from cleverly.estimators.mediation import MediationTMLE
     from tests.studies import _learner_assessment_families_laws as families
@@ -244,6 +337,10 @@ def _mediation_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
     if group.oracle:
         for role in ("g", "q", "h", "r"):
             options[static.ROLE_KEYWORDS[role]] = static.Oracle("S", role)
+    elif group.learner.endswith("-sharp"):
+        role = group.learner.removesuffix("-sharp")
+        keyword = static.ROLE_KEYWORDS[role]
+        options[keyword] = Sharpened(options[keyword], SHARPEN)
     elif group.learner == "h-drop":
         options["mediated_treatment_learner"] = static.Glm(drop=(0,))
     elif group.learner == "r-drop":
@@ -274,6 +371,10 @@ def survival_estimator(group: Group, seed: int) -> Any:
     treatment: Any = glm_logistic()
     if group.learner == "censoring-drop":
         censoring = CoxWithout("main", 0)  # the hazard design's column 0 is A
+    elif group.learner == "censoring-sharp":
+        censoring = CoxScaled(SHARPEN)
+    elif group.learner == "propensity-sharp":
+        treatment = Sharpened(glm_logistic(), SHARPEN)
     elif group.learner == "propensity-drop":
         treatment = OmitColumn(glm_logistic(), 2)  # the baseline's X3
     return ContinuousSurvivalTMLE(
@@ -311,6 +412,10 @@ def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         estimator.treatment_learner = ct.wrong_mechanism()["treatment_learner"]
     elif group.learner == "censoring-drop":
         estimator.censoring_library = (ct.CoxWithout("main", 0),)  # column 0 is A(s_k)
+    elif group.learner == "treatment-sharp":
+        estimator.treatment_learner = Sharpened(ct.ByBaseline(ct.main_logistic()), SHARPEN)
+    elif group.learner == "censoring-sharp":
+        estimator.censoring_library = (CoxScaled(SHARPEN),)
     estimator.random_state = int(seed)
     return study.fit_with(frame, estimator)
 
@@ -324,6 +429,10 @@ def _atmle_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         learners["treatment"] = al.SplineClassifier(n_w=law.d, products=False, use=(1, 2))
     elif group.learner == "missingness-drop":
         learners["missingness"] = al.InteractedLogistic(n_w=law.d, use=(1,))
+    elif group.learner == "treatment-sharp":
+        learners["treatment"] = Sharpened(learners["treatment"], SHARPEN)
+    elif group.learner == "missingness-sharp":
+        learners["missingness"] = Sharpened(learners["missingness"], SHARPEN)
     form = "pooled" if group.learner == "pooled-form" else "cv"
     return al.fit_trial(frame, law, form=form, seed=seed, learners=learners)
 
@@ -1052,7 +1161,7 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
 
 def _probe_key(args: tuple[str, int]) -> dict[str, Any]:
     name, index = args
-    return key_record(GROUPS[name], index, PROBE_STREAM)
+    return key_record({**GROUPS, **CANDIDATES}[name], index, PROBE_STREAM)
 
 
 def probe(group: str, count: int, jobs: int, first: int = 0) -> pd.DataFrame:
@@ -1086,7 +1195,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="inverse_weight_calibration_families")
     commands = parser.add_subparsers(dest="command", required=True)
     go = commands.add_parser("probe")
-    go.add_argument("--group", required=True, choices=sorted(GROUPS))
+    go.add_argument("--group", required=True, choices=sorted({**GROUPS, **CANDIDATES}))
     go.add_argument("--count", type=int, required=True)
     go.add_argument("--first", type=int, default=0)
     go.add_argument("--jobs", type=int, default=1)
