@@ -61,6 +61,7 @@ fluctuation is pooled across the regimens where the point-treatment one is not.
 from __future__ import annotations
 
 import copy
+import warnings
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -8898,9 +8899,11 @@ class _SequentialEstimator:
                     role, label = roles[key]
                     builder.add(
                         role,
-                        "frequency-weighted regression, per bootstrap replicate",
+                        "frequency-weighted regression, per bootstrap replicate and the "
+                        "identity check",
                         label,
-                        count.scaled(replicates),
+                        # The identity resample's replicate checks the fast path first.
+                        count.scaled(replicates + 1),
                         upper=(
                             "a frequency-weighted replicate's regression fits nothing when its "
                             "target is one value on the rows the resample holds"
@@ -9547,6 +9550,9 @@ class _SequentialEstimator:
             g_bounds=g_bounds,
             names=tuple(result.estimates),
         )
+        if fast is not None and not _replicates_the_fit(fast, result, prepared.n):
+            # A setting the count-weighted replicate does not reproduce: refit instead.
+            fast = None
         # Spawned from ``random_state`` inside the run, so the stream draws nothing the fit
         # used: its split and its multiplier band are unchanged.
         if fast is not None:
@@ -9650,6 +9656,11 @@ class _SequentialEstimator:
             and not hazard
             and not self.isotonic
             and self.node_bounds is None
+            # The trim threshold is a quantile of each replicate's own ratios, which the
+            # count-weighted replicate does not recompute (X164-F1).
+            and self.ratio_trim is None
+            # Another stopping rule reads a stop context of the replicate's own rows.
+            and self._targeting().get("stopping", "relative") == "relative"
             and model is None
             and folds.is_single
             and prepared.cluster is None
@@ -13423,6 +13434,46 @@ class _BoundReplay:
     fits: dict[str, RegimenFit]
     msm_fits: tuple[MSMRegimenFit, ...]
     contributors: dict[str, tuple[RegimenFit, ...]]
+
+
+def _replicates_the_fit(replicate: FrequencyReplicate, result: LongitudinalResult, n: int) -> bool:
+    """Whether the fast replicate of the identity resample returns the fit's own estimates.
+
+    The identity resample holds every row once, so the count-weighted replicate must return
+    every reported estimate of the fit.  A fit setting that the replicate does not reproduce
+    fails this check, and the bootstrap then refits each resample (X164-F1, X164-F3).  So
+    does a replicate that raises here, since the refit path drops and counts a failed
+    replicate.  ``planned_fits()`` prices the fast path; after a fallback the refits it runs
+    are not in that count.
+
+    Parameters
+    ----------
+    replicate : FrequencyReplicate
+        The fast replicate of the fit.
+    result : LongitudinalResult
+        The fit.
+    n : int
+        The number of rows of the prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` when every estimate agrees to rounding.
+    """
+    # The check is no draw of the fit: keep no learner, as for every bootstrap replicate.
+    with warnings.catch_warnings(), not_kept("bootstrap identity check"):
+        warnings.simplefilter("ignore")
+        try:
+            identity = replicate(np.arange(n))
+        except KeepingError:
+            raise  # a defect in cleverly, never a failed replicate
+        except Exception:  # A replicate that fails here takes the refit.
+            return False
+    for name, (value, _) in identity.items():
+        reported = result.estimates[name].psi
+        if not np.isclose(value, reported, rtol=1e-9, atol=1e-12):
+            return False
+    return True
 
 
 def _mechanism_declared(data: LongitudinalData) -> bool:
