@@ -3844,14 +3844,44 @@ class LongitudinalData:
         out = np.empty(
             (size, self.history_width(time, include_current=include_current)), dtype=float
         )
+        column = self._fill_covariates(
+            out, (self.baseline, *self.time_varying[start - 1 : time]), index
+        )
+        for block in self._arm_blocks(time, include_current=include_current, treatment=treatment):
+            out[:, column : column + block.shape[1]] = block if index is None else block[index]
+            column += block.shape[1]
+        return out
+
+    def covariate_rows(self, time: int, index: IntArray | None = None) -> FloatArray:
+        """``covariate_history(time)[index]``, filled block by block into one array.
+
+        Bit for bit the same matrix as indexing :meth:`covariate_history`, without the
+        ``n``-row history that indexing would hold first.  ``None`` means every row.
+        :class:`CovariateHistoryRows` hands an outcome design built this way to a cross-fit.
+        """
+        if not 1 <= time <= self.n_times:
+            raise DataError(f"time {time} is outside 1..{self.n_times}")
+        blocks = (self.baseline, *self.time_varying[:time])
+        size = self.n if index is None else index.size
+        out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
+        self._fill_covariates(out, blocks, index)
+        return out
+
+    @staticmethod
+    def _fill_covariates(
+        out: FloatArray, blocks: Sequence[FloatArray], index: IntArray | None
+    ) -> int:
+        """Copy ``blocks[index]`` side by side into ``out``, filled; return the next column.
+
+        Each block is copied in row chunks and filled in place, so no ``n``-row copy of a
+        block is held beside ``out``.
+        """
         column = 0
-        # Each covariate block is copied in row chunks and filled in place, so no ``n``-row
-        # copy of a block is held beside ``out``.
-        for block in (self.baseline, *self.time_varying[start - 1 : time]):
+        for block in blocks:
             width = block.shape[1]
             if not width:
                 continue
-            for first in range(0, size, _HISTORY_CHUNK):
+            for first in range(0, out.shape[0], _HISTORY_CHUNK):
                 view = out[first : first + _HISTORY_CHUNK, column : column + width]
                 if index is None:
                     view[...] = block[first : first + _HISTORY_CHUNK]
@@ -3859,10 +3889,7 @@ class LongitudinalData:
                     view[...] = block[index[first : first + _HISTORY_CHUNK]]
                 np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
             column += width
-        for block in self._arm_blocks(time, include_current=include_current, treatment=treatment):
-            out[:, column : column + block.shape[1]] = block if index is None else block[index]
-            column += block.shape[1]
-        return out
+        return column
 
     def _full_history_rows(self, time: int, rows: BoolArray) -> FloatArray:
         """``full_history_design(time)[rows]``, built by :meth:`history_rows`."""
@@ -5043,6 +5070,28 @@ class HistoryRows:
         return self.data.history_rows(
             self.time, index, include_current=self.include_current, treatment=self.treatment
         )
+
+
+@dataclass(frozen=True, eq=False)
+class CovariateHistoryRows:
+    """:meth:`LongitudinalData.covariate_history` as a row source: built for the rows asked for.
+
+    The outcome regression of a node without a policy block reads it (``sequential``'s
+    ``outcome_design``), so a fit never holds the ``n``-row history beside its training copy.
+    """
+
+    data: LongitudinalData
+    time: int
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the history this stands for."""
+        blocks = (self.data.baseline, *self.data.time_varying[: self.time])
+        return (self.data.n, sum(block.shape[1] for block in blocks))
+
+    def rows(self, index: IntArray | None = None) -> FloatArray:
+        """The history at ``index``, or the whole history for ``None``."""
+        return self.data.covariate_rows(self.time, index)
 
 
 def _is_filled(block: np.ndarray) -> bool:

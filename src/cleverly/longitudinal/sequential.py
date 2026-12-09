@@ -138,7 +138,7 @@ from ..data.known_mechanism import (
 )
 from ..data.validate import arm_indicators, component_dose_layout
 from ..data.weighting import effective_sample_size
-from ..estimators._nuisance import ConstantFit, cross_fit_predictions, fit_mixed_density
+from ..estimators._nuisance import ConstantFit, Design, cross_fit_predictions, fit_mixed_density
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -210,7 +210,7 @@ from ..utils.phases import (
     profiling,
 )
 from ._fit_cache import cached
-from .data import HistoryRows, LongitudinalData, RegimenMasks
+from .data import CovariateHistoryRows, HistoryRows, LongitudinalData, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
 from .ratio_trim import RatioTrim, bound_implied
 from .regimen import DynamicRegimen, Plan, Regimen, RegimenSpec
@@ -2276,7 +2276,7 @@ def _retention_factor(
         plan.label: HistoryRows(data, time, plan.values, include_current=True) for plan in plans
     }
     observed_key = _internal_prediction_key(tuple(designs), key)
-    observed_design = data.history_design(time, include_current=True)
+    observed_design = HistoryRows(data, time, include_current=True)
     prediction_designs = {**designs, observed_key: observed_design}
     constant_folds: list[int] = []
     models: list[Any] | None = [] if keep_models else None
@@ -2775,7 +2775,7 @@ def _categorical_node(
     """
     designs = {plan.label: HistoryRows(data, time, plan.values) for plan in plans}
     observed_key = _internal_prediction_key(tuple(designs), "observed_treatment")
-    observed_design = data.history_design(time)
+    observed_design = HistoryRows(data, time)
     prediction_designs = {**designs, observed_key: observed_design}
     weights = data.weights
     if declared is not None:
@@ -3832,8 +3832,14 @@ def _fit_node_regression(
     _check_policy_arm_support(data, plan, time, at_risk, fitted_on, outer_fold=outer_fold)
     with phase("pseudo_outcome"):
         next_outcome = _pseudo_outcome(data, carried, time, cause)
-    design = outcome_design(data, plan, time)
     policy_node = plan.is_policy_node(time)
+    # Without a policy block the design is the covariate history alone, built for the rows a
+    # cross-fit asks for rather than held at full size beside the learner's training copy.
+    design: Design = (
+        CovariateHistoryRows(data, time)
+        if data.markov_order is None and not plan.has_policy
+        else outcome_design(data, plan, time)
+    )
     if both_arms:
         # Before the node's own fit, so a refused request costs no regression.
         _check_arm_node(data, plan, time, horizon)

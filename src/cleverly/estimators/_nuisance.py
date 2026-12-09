@@ -1470,11 +1470,22 @@ def cross_fit_companion(
             return _clip(predict_mean(model, matrix, task), clip)
         return _clip(predict_probabilities(model, matrix, classes), clip)
 
+    def predict_rows(model: Learner, matrix: Design, rows: IntArray | None) -> FloatArray:
+        if isinstance(matrix, np.ndarray) or rows is not None or n <= _PREDICT_ROWS:
+            return predict(model, _design_rows(matrix, rows))
+        # A row source asked for every row (a single fold) is built a block of rows at a
+        # time, so the full design is never held.
+        return np.concatenate(
+            [
+                predict(model, matrix.rows(np.arange(first, min(first + _PREDICT_ROWS, n))))
+                for first in range(0, n, _PREDICT_ROWS)
+            ]
+        )
+
     def predict_all(model: Learner, rows: IntArray | None) -> dict[str, FloatArray]:
         if not stack_predictions:
             return {
-                name: predict(model, _design_rows(matrix, rows))
-                for name, matrix in predict_designs.items()
+                name: predict_rows(model, matrix, rows) for name, matrix in predict_designs.items()
             }
         # Many designs of one shape (a dose-response curve's quadrature doses): one call per
         # chunk of designs rather than one per design, since a learner's per-call cost then
