@@ -239,9 +239,16 @@ def agreement_table(record: StudyRecord, data: dict[str, pd.DataFrame]) -> list[
     return [lead, "", *_table(AGREEMENT_COLUMNS, rows)]
 
 
-#: X132's studies, ``inverse-weight-calibration`` (Part A) and its longitudinal study (Part B),
-#: and the families their gates read: each writes ``gates.csv`` in the same form.
-_IWC_SLUGS = frozenset({"inverse-weight-calibration", "inverse-weight-calibration-longitudinal"})
+#: X132's studies, ``inverse-weight-calibration`` (Part A), its longitudinal study (Part B) and
+#: its families study (Part C), and the families their gates read: each writes ``gates.csv`` in
+#: the same form.
+_IWC_SLUGS = frozenset(
+    {
+        "inverse-weight-calibration",
+        "inverse-weight-calibration-longitudinal",
+        "inverse-weight-calibration-families",
+    }
+)
 _IWC_FAMILIES = frozenset({"inverse_weight", "balance"})
 
 

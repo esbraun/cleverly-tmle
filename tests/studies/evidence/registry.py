@@ -839,6 +839,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.fold_evaluated_strata import STUDY as FOLD_EVALUATED_STRATA
     from tests.studies.fold_targeted_cvtmle import STUDY as FOLD_TARGETED_CVTMLE
     from tests.studies.inverse_weight_calibration import STUDY as INVERSE_WEIGHT_CALIBRATION
+    from tests.studies.inverse_weight_calibration_families import (
+        STUDY as INVERSE_WEIGHT_CALIBRATION_FAMILIES,
+    )
     from tests.studies.inverse_weight_calibration_longitudinal import (
         STUDY as INVERSE_WEIGHT_CALIBRATION_LONGITUDINAL,
     )
@@ -1129,6 +1132,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CALIBRATION_SLOPE_WARNING,
         INVERSE_WEIGHT_CALIBRATION,
         INVERSE_WEIGHT_CALIBRATION_LONGITUDINAL,
+        INVERSE_WEIGHT_CALIBRATION_FAMILIES,
         REFUTER_CALIBRATION_LONGITUDINAL,
         REFUTER_CALIBRATION_POINT,
         REFUTER_CALIBRATION_BAND,
