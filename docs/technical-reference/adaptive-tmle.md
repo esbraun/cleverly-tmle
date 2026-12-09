@@ -476,9 +476,13 @@ has a committed result, recorded in the [method-evidence page](method-evidence/a
 Study S6, `adaptive-tmle-selective`, has a committed result, recorded in the
 [study page](method-evidence/adaptive-tmle-selective.md). `s6_pooled` is inside every margin. `s6_cv`
 covers in 0.944 of replications, and its bias is 0.0291 (0.20 error SDs), from a finite-sample term
-of its targeting step with no defect. The study is accepted with that reading by a named exception,
+of its targeting step with no defect.
+
+The study is accepted with that reading by a named exception,
 `ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`. It was rerun once, for the
-interval's df (X148-F11), and the bias reading did not change. The label of every fit stays
+interval's df (X148-F11), and the bias reading did not change.
+
+The label of every fit stays
 experimental. No support row covers the method, and a row would not change the label: the
 `working_model_projection` status keeps an estimate experimental inside any row until F40 closes
 (see Inference status).
