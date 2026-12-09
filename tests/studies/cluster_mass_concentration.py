@@ -9,10 +9,12 @@ D2 is in ``cluster_mass_concentration_inputs.json`` (:data:`INPUTS`), which reco
 its lead readings and its mutation readings (plans repository, ``rows/X151/fixes/F1/d2/``).
 
 **Cells** (:data:`CELLS`): D2's 61 cells, laws and estimands unchanged, at the registered ``R``
-of plan 4a: 4,000 on the fixed-size calibration cells, 12,000 on ``re+_fewlarge``, 24,000 on
-``ltmle_re+_ltmle5`` (the ``Krho_ik - 1`` witness), the random-size ``R`` that gives about 4,000
-expected supported replicates from D2's share, 2,000 on ``ctk4_equal40`` and 1,000 on the
-withheld and relabelled cells.
+of plan 4a and study review 1: 4,000 on the fixed-size calibration cells, 12,000 on
+``re+_fewlarge``, 24,000 on ``ltmle_re+_ltmle5`` (the ``Krho_ik - 1`` witness), the random-size
+``R`` that gives about 4,000 expected supported replicates from D2's share, 8,000 on
+``iid_pois20_J100`` (sized on the point probability, below), 2,000 on ``ctk4_equal40`` and on
+``ltmle_iid_giant0.5`` (the "no condition" witness), and 1,000 on the other withheld and
+relabelled cells.
 
 **Label.** A replicate's label is the library's inference status: ``influence_curve`` is
 ``supported``, ``few_cluster_plugin`` and ``few_cluster_estimand_plugin`` (below the
@@ -30,11 +32,15 @@ replicate covers when it is supported and the library's interval holds the truth
   0.5 or more, read by G1 over its supported replicates with SE ratio :math:`1/\mathrm{sd}(z)`,
   :math:`z` the normal quantile of the studentised error under the replicate's own reference;
 - ``safety``: a D2 share in (0, 0.5): the supported coverage's 99% upper end is at least 0.935,
-  reported below two supported replicates;
+  reported below two supported replicates. The four arm means of ``iid_geom_J20`` and
+  ``iid_lnorm1_J20`` (D2 shares 0.015 and 0.029) are read as one pooled safety reading,
+  :data:`POOL` (plan 4a, (D-d); :func:`pool_reading`), on about 450 supported replicates;
 - ``label``: a D2 share of 0, read by G2 and G3 only.
 
-Every ATT reading is reported under X151-F4, and the non-ATT readings of ``iid_mix6`` and
-``iid_mix30`` under X151-F5 (:func:`owner`); neither gates. Errored replicates leave every
+Every ATT reading is reported under X151-F4, the non-ATT readings of ``iid_mix6`` and
+``iid_mix30`` under X151-F5, and the three readings of ``jk1_iid_lnorm1_J60`` under
+:data:`JK1_OWNER` (:func:`owner`); none gates. F1 adds only a status to the JK1 path (plan
+section 6), so that cell gates through its label, by G3's share. Errored replicates leave every
 denominator and are counted; a cell above :data:`ERROR_FLAG` errored is flagged for diagnosis.
 
 **G1** (:func:`g1`). With the SE ratio's 99% percentile bootstrap interval ``[lo, hi]``
@@ -44,7 +50,11 @@ passes when ``lo >= 0.93``, ``clo >= 0.92`` and it is calibrated (``hi <= 1.07``
 is red, which goes to diagnosis and never to a rerun. (D-c): a reading whose library variance is
 the pre-fix variance ``v0`` to :data:`SAME_TOL` in every replicate it reads, and which fails only
 because ``lo > 1.07`` with ``clo >= 0.92``, is today's reading, owned by X151-F3 (:data:`F3_CELLS`)
-or X151-F6 (every other cell); it neither fails nor passes.
+or X151-F6 (every other cell); it neither fails nor passes. The nine :data:`AT_RISK` readings,
+where D2 puts real mass beyond 1.07 on V3's variance, have a route declared before the run: a red
+only because ``lo > 1.07``, with ``clo >= 0.92``, is published as "conservative by up to X%"
+(``X`` from ``hi``) under :data:`AT_RISK_OWNER` and does not fail G1; their coverage and
+anti-conservative clauses gate in full.
 
 **Gates** (:func:`summarize` prints every one and the verdict):
 
@@ -53,12 +63,14 @@ or X151-F6 (every other cell); it neither fails nor passes.
   of replicates, and the library variance equals ``v0`` to :data:`SAME_TOL` in every replicate
   (boundary replicates counted and left out); their readings gate under G1.
 - **G1**: every gating ``all`` and ``supported`` reading passes G1, and every gating ``safety``
-  reading its coverage clause.
+  reading, the pool included, its coverage clause. A red pool goes to diagnosis under
+  :data:`POOL_OWNER`: the label of those replicates is F1's rule.
 - **G2** (:data:`G2_CELLS`): every non-ATT estimand is not supported in at least
   :data:`LABEL_SHARE` of replicates; :data:`G2_PSU` reads ``concentrated_psu_plugin`` in at least
   :data:`LABEL_SHARE`.
 - **G3** (:data:`G3_CELLS`): the ATE (the LTMLE contrast) is supported in at least
-  :data:`LABEL_SHARE`; :data:`G3_SHARE_CELLS` in at least D2's share less :data:`G3_SLACK`.
+  :data:`LABEL_SHARE`; :data:`G3_SHARE_CELLS` (with :data:`JK1_CELL`) in at least D2's share less
+  :data:`G3_SLACK`.
 - **G4** (:data:`~tests.studies.cluster_mass_concentration_rule.MUTATIONS`): each counted
   mutation fires at its witness (:func:`mutation_reading`). A witness is read over all replicates
   where D2's mutated share is at least 0.95 (a boundary replicate, where the library withholds its
@@ -66,23 +78,27 @@ or X151-F6 (every other cell); it neither fails nor passes.
   anti-conservative clauses only. :func:`power` recomputes each mutation's power from D2's
   reading at the witness's ``R``, and the declaration requires at least :data:`MIN_POWER`.
 
-**Family.** :func:`family` gives each gating reading's pass probability at its registered ``R``
-from D2's reading, by the same simulation as :func:`power`, and their product: about 0.16 over
-92 gating readings (``plan`` prints it). Four safety readings (``iid_geom_J20`` and
-``iid_lnorm1_J20`` EY1 and EY0) have no D2 coverage, on 30 and 57 supported replicates, and are
-left out of the product. Seven readings sit below 0.95, each from a D2 point near an edge of the
-band or the coverage floor, not from too few replicates: ``jk1_iid_lnorm1_J60`` EY1 (D2 coverage
-0.934) about 0.52, ``iid_pois20_J100`` EY1 0.79, ``iid_lnorm1_J30`` EY1 0.86, ``cv_fewlarge``
-ATE (SE ratio 1.083, not on today's variance, so (D-c) cannot read it) 0.89,
-``jk1_iid_lnorm1_J60`` ATE 0.90 and EY0 0.94, ``iid_pois20_J100`` ATE 0.94. Doubling every
-``R`` lifts the product only to about 0.23, because the readings whose true point sits outside
-the band fall as ``R`` rises, so plan section 8's raise of ``R`` in steps of 400 cannot reach
-0.95 and no ``R`` is raised. A red reading goes to diagnosis, as plan 4a declares.
+**Family.** Each gating reading has three pass probabilities (:func:`forecasts`, printed by
+``plan``), by the same simulation as :func:`power`: the posterior predictive at its ``R``, which
+draws the truth from D2's reading and then this run's noise; the probability with the truth at
+D2's point (:func:`_point_pass`, exact), which only this run's noise moves; and the predictive at
+:data:`LIMIT_SCALE` times ``R``, the part no ``R`` removes. ``R`` is sized on the point
+probability: every gating reading outside :data:`AT_RISK` reaches at least
+:data:`POINT_READING` at D2's point (``iid_pois20_J100`` EY1 needs 5,200 and runs at 8,000), and
+their product, the point family (:func:`point_family`), is 0.973 against the bar
+:data:`POINT_FAMILY`. The predictive family (:func:`family`), 0.39 over its 85 gating readings
+and the pool, is the declared expected-red forecast, not a gate: D2's own posterior width, at
+``R = 2,000``, is what no ``R`` here removes, and an :data:`AT_RISK` reading's pass probability
+falls as ``R`` rises, because a large run reads a true ratio above 1.07 as red. Its lowest terms:
+``iid_lnorm1_J30`` EY1 0.86, ``cv_fewlarge`` ATE 0.89 and the pool 0.88 (D2's 162 of 174 =
+0.931, below 0.935), then ``iid_pois20_J100`` EY1 0.93. A red reading goes to diagnosis, never to
+a rerun, as plan 4a declares.
 
-**Seeds.** Replicate ``r`` of cell ``c`` draws from
-``SeedSequence([crc32("cmc:" + c), r])`` (:func:`seed_sequence`), the LTMLE law's integer seed
-from that sequence, and the bootstrap of each reading from ``crc32("cmc-boot|<cell>|<est>")``;
-the power simulation from :data:`POWER_SEED`.
+**Seeds.** Replicate ``r`` of cell ``c`` spawns three children of
+``SeedSequence([crc32("cmc:" + c), r])`` (:func:`seed_sequence`, :func:`replicate_seeds`): the
+draw's generator, the LTMLE law's integer seed and the point fit's fold seed. The bootstrap of
+each reading draws from ``crc32("cmc-boot|<cell>|<est>")``, the power simulation from
+:data:`POWER_SEED`.
 
 **Checkpoints.** ``run`` writes each unit of :data:`UNIT` replicates atomically to
 ``<output>/<head12>/<cell>/<a>-<b>.npz``, keyed by the git HEAD it ran at, and skips units whose
@@ -91,8 +107,8 @@ file exists. The run guard refuses a dirty tree; ``--smoke`` permits it, with ``
 :class:`~cleverly.exceptions.DataError`, units from more than one HEAD and incomplete cells unless
 ``--allow-partial``.
 
-**Cost.** 236,800 replicates: 192,600 point fits at 0.141 CPU-seconds, 38,800 LTMLE fits at
-0.109 and 5,400 JK1 fits at 0.170 (:data:`COST`), about 9.0 core-hours, 2.24 a shard of four.
+**Cost.** 241,800 replicates: 196,600 point fits at 0.141 CPU-seconds, 39,800 LTMLE fits at
+0.109 and 5,400 JK1 fits at 0.170 (:data:`COST`), about 9.2 core-hours, 2.29 a shard of four.
 
 .. code-block:: bash
 
@@ -233,12 +249,51 @@ G3_CELLS: Final[tuple[str, ...]] = (
     "ltmle_re+_ltmle5",
     "iid_mix6",
 )
-G3_SHARE_CELLS: Final[tuple[str, ...]] = ("iid_pois20_J100", "iid_geom_J50", "re_geom_J50")
+G3_SHARE_CELLS: Final[tuple[str, ...]] = (
+    "iid_pois20_J100",
+    "iid_geom_J50",
+    "re_geom_J50",
+    "jk1_iid_lnorm1_J60",
+)
+#: The JK1 calibration cell: F1 adds only the ``concentrated_psu_plugin`` status to the JK1 path
+#: (plan section 6), so it gates on its label (G3 share) and its readings are reported under
+#: :data:`JK1_OWNER`, the owner of the JK1 replicate variance.
+JK1_CELL: Final[str] = "jk1_iid_lnorm1_J60"
+JK1_OWNER: Final[str] = "X151-F2"
+#: The readings that can read red on the conservative side (D2's SE ratio above 1, a predictive
+#: pass below 0.90 at :data:`LIMIT_SCALE` times ``R``): a test of whether V3 is more than 7%
+#: conservative at few effective clusters. Their declared route: a red only through
+#: ``lo > 1.07``, with the coverage floor met, is published as "conservative by up to X%" under
+#: :data:`AT_RISK_OWNER` and does not fail G1; their coverage and anti-conservative clauses gate.
+AT_RISK: Final[frozenset[str]] = frozenset(
+    {
+        "iid_lnorm1_J30/ey1",
+        "iid_lnorm1_J30/ate",
+        "iid_lnorm1_J30/ey0",
+        "cv_fewlarge/ate",
+        "ltmle_re_lnorm1_J30/ate_regimen[always vs never]",
+        "ltmle_re_lnorm1_J30/ey_regimen[never]",
+        "iid_fewlarge/ate",
+        "re_fewlarge/ate",
+        "iid_giant0.3/ate",
+    }
+)
+AT_RISK_OWNER: Final[str] = "X151-F6"
+#: The pooled safety reading (plan 4a, (D-d)): the supported replicates of D2's
+#: ``d2_pool`` readings, read as one safety reading; a red fails G1 and is diagnosed under
+#: :data:`POOL_OWNER`.
+POOL: Final[str] = "pool:iid_geom_J20+iid_lnorm1_J20/ey1+ey0"
+POOL_OWNER: Final[str] = "X151-F1"
+#: The family forecast's limit column: ``R`` times this.
+LIMIT_SCALE: Final[float] = 20.0
+#: The declaration's point-family bar (:func:`point_family`) and per-reading sizing target.
+POINT_FAMILY: Final[float] = 0.95
+POINT_READING: Final[float] = 0.99
 
 #: Registered ``R`` by cell (plan 4a); every other cell runs at :data:`R_CALIBRATION`.
 R_CALIBRATION: Final[int] = 4000
 R_WITHHELD: Final[int] = 1000
-R_RAISED: Final[dict[str, int]] = {
+R_RAISED: Final[dict[str, int]] = dict.fromkeys((*G2_CELLS, G2_PSU), R_WITHHELD) | {
     "re+_fewlarge": 12000,
     "ltmle_re+_ltmle5": 24000,
     "ctk4_equal40": 2000,
@@ -253,7 +308,9 @@ R_RAISED: Final[dict[str, int]] = {
     "ltmle_iid_lnorm1_J30": 4400,
     "ltmle_re_lnorm1_J30": 4400,
     "jk1_iid_lnorm1_J60": 4400,
-} | {name: R_WITHHELD for name in (*G2_CELLS, G2_PSU) if name != "ctk4_equal40"}
+    "iid_pois20_J100": 8000,
+    "ltmle_iid_giant0.5": 2000,
+}
 
 #: The library label codes a replicate stores.
 SUPPORTED, PLUGIN, WITHHELD, BOUNDARY, PSU, OTHER = 2, 1, 0, 3, 4, 5
@@ -409,7 +466,15 @@ def owner(cell: str, est: str) -> str:
         return "X151-F4"
     if cell in MIX_CELLS:
         return "X151-F5"
+    if cell == JK1_CELL:
+        return JK1_OWNER
     return "gate"
+
+
+@cache
+def pooled() -> frozenset[str]:
+    """The readings the pooled safety reading :data:`POOL` reads."""
+    return frozenset(inputs()["d2_pool"]["readings"])
 
 
 def reading_type(cell: str, est: str) -> str:
@@ -432,6 +497,19 @@ def dc_owner(cell: str) -> str:
 def seed_sequence(cell: str, rep: int) -> np.random.SeedSequence:
     """Replicate ``rep`` of ``cell``'s seed sequence."""
     return np.random.SeedSequence([zlib.crc32((SEED_PREFIX + cell).encode()), rep])
+
+
+def replicate_seeds(
+    cell: str, rep: int
+) -> tuple[np.random.SeedSequence, np.random.SeedSequence, np.random.SeedSequence]:
+    """The three children of replicate ``rep``'s sequence: the draw, the LTMLE law, the folds.
+
+    The draw's generator, the LTMLE law's integer seed and the point fit's fold seed
+    (``random_state``) come from separate children (:meth:`numpy.random.SeedSequence.spawn`), so
+    no integer seed repeats a generator's state and no two cells share fold assignments.
+    """
+    rng_ss, law_ss, fold_ss = seed_sequence(cell, rep).spawn(3)
+    return rng_ss, law_ss, fold_ss
 
 
 def boot_seed(cell: str, est: str) -> int:
@@ -499,16 +577,17 @@ def ltmle_inputs(cell: Cell, result: Any, frame: Any, ids: np.ndarray) -> dict[s
 
 def one_rep(cell: Cell, rep: int) -> dict[str, dict[str, float]]:
     """Fit replicate ``rep`` of ``cell``: the library's row and the rule's components."""
-    ss = seed_sequence(cell.name, rep)
-    rng = np.random.default_rng(ss)
+    rng_ss, law_ss, fold_ss = replicate_seeds(cell.name, rep)
+    rng = np.random.default_rng(rng_ss)
     if cell.kind == "ltmle":
-        seed = int(ss.generate_state(1, dtype=np.uint32)[0])
+        seed = int(law_ss.generate_state(1, dtype=np.uint32)[0])
         frame, truth, ids = laws.ltmle_draw(cell.as_law(), rng, seed)
         result = laws.fit_ltmle(frame, int(ids.max()) + 1)
         given = ltmle_inputs(cell, result, frame, ids)
     else:
         d, cov, cl, w = laws.point_draw(cell.as_law(), rng)
-        result = laws.fit_point(cell.as_law(), d, cov, rep)
+        fold_seed = int(fold_ss.generate_state(1, dtype=np.uint32)[0])
+        result = laws.fit_point(cell.as_law(), d, cov, fold_seed)
         given = point_inputs(cell, result, d, cl, w)
         law = cell.law.removeprefix("jk1_")
         if law not in inputs()["truths"]:
@@ -772,10 +851,14 @@ def read(
         out["verdict"] = "pass" if chi >= UPPER_END else "FAIL"
     elif kind in ("all", "supported"):
         verdict = g1_verdict(lo, hi, clo, chi)
-        dc = verdict == "red" and ident and lo > BAND[1] and clo >= COVERAGE_FLOOR
-        out["verdict"] = (
-            f"today's reading, owned by {dc_owner(a.cell.name)} (D-c)" if dc else verdict
-        )
+        conservative = verdict == "red" and lo > BAND[1] and clo >= COVERAGE_FLOOR
+        if conservative and ident:
+            verdict = f"today's reading, owned by {dc_owner(a.cell.name)} (D-c)"
+        elif conservative and f"{a.cell.name}/{a.est}" in AT_RISK:
+            verdict = (
+                f"conservative by up to {hi - 1:.0%}, reported under {AT_RISK_OWNER} (at risk)"
+            )
+        out["verdict"] = verdict
     return out
 
 
@@ -826,37 +909,99 @@ def mutation_reading(
 
 
 # --------------------------------------------------------------------------- power, family
+@dataclass(frozen=True)
+class Sizes:
+    """The sizes a reading's prediction reads from D2's reading and this run's ``R``.
+
+    Parameters
+    ----------
+    n_cov_d2, hits : int
+        D2's coverage denominator and covered count.
+    n_cov : int
+        This run's coverage denominator.
+    scale : float
+        The factor from D2's coverage to this run's (the supported share, where a reading over
+        all replicates is predicted from D2's supported ones).
+    ratio, sd_d2, sd_run : float
+        D2's SE ratio, its SD (from its 99% interval) and this run's SD.
+    """
+
+    n_cov_d2: int
+    hits: int
+    n_cov: int
+    scale: float
+    ratio: float
+    sd_d2: float
+    sd_run: float
+
+
+def _sizes(d2: dict[str, Any], R_d2: int, R_run: int, kind: str) -> Sizes:
+    share = float(d2["share"])
+    n_sup_d2 = max(int(d2["supported"]), 1)
+    over_all = R_d2 >= R_CALIBRATION and share >= 0.95
+    n_cov_d2 = R_d2 if over_all else n_sup_d2
+    n_sup = max(round(R_run * share), 2)
+    lo_d2, hi_d2 = d2["ratio_interval"]
+    sd_d2 = (hi_d2 - lo_d2) / 2 / Z_CONF
+    return Sizes(
+        n_cov_d2=n_cov_d2,
+        hits=round(float(d2["coverage"]) * n_cov_d2),
+        n_cov=R_run if kind == "all" else n_sup,
+        scale=1.0 if kind != "all" or over_all else share,
+        ratio=float(d2["ratio"]),
+        sd_d2=sd_d2,
+        sd_run=sd_d2 * math.sqrt(n_sup_d2 / n_sup),
+    )
+
+
+def _cp_bounds(k: np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
+    a = 1 - CONFIDENCE
+    clo = np.where(k > 0, stats.beta.ppf(a / 2, k, n - k + 1), 0.0)
+    chi = np.where(k < n, stats.beta.ppf(1 - a / 2, k + 1, n - k), 1.0)
+    return clo, chi
+
+
 def _simulate(
     d2: dict[str, Any], R_d2: int, R_run: int, kind: str, rng: np.random.Generator
 ) -> tuple[np.ndarray, ...]:
     """Draws of ``(lo, hi, clo, chi)`` of a reading at ``R_run`` from D2's reading at ``R_d2``.
 
-    Coverage: a Jeffreys posterior on D2's hits, then a binomial draw at this run's size and the
-    exact interval. SE ratio: a true ratio from the normal with D2's point and the SD its 99%
-    interval implies, then this run's point, whose SD scales by the square root of the sizes.
+    The posterior predictive. Coverage: a Jeffreys posterior on D2's hits, then a binomial draw at
+    this run's size and the exact interval. SE ratio: a true ratio from the normal with D2's point
+    and the SD its 99% interval implies, then this run's point, whose SD scales by the square root
+    of the sizes.
     """
-    share = float(d2["share"])
-    n_sup_d2 = max(int(d2["supported"]), 1)
-    over_all = R_d2 >= R_CALIBRATION and share >= 0.95
-    n_cov_d2 = R_d2 if over_all else n_sup_d2
-    hits = round(float(d2["coverage"]) * n_cov_d2)
-    p = rng.beta(hits + 0.5, n_cov_d2 - hits + 0.5, POWER_DRAWS)
-    n_sup = max(round(R_run * share), 2)
-    if kind == "all":
-        n_cov = R_run
-        p = p * (1.0 if over_all else share)
-    else:
-        n_cov = n_sup
-    k = rng.binomial(n_cov, p)
-    a = 1 - CONFIDENCE
-    clo = np.where(k > 0, stats.beta.ppf(a / 2, k, n_cov - k + 1), 0.0)
-    chi = np.where(k < n_cov, stats.beta.ppf(1 - a / 2, k + 1, n_cov - k), 1.0)
-    lo_d2, hi_d2 = d2["ratio_interval"]
-    sd_d2 = (hi_d2 - lo_d2) / 2 / Z_CONF
-    sd_run = sd_d2 * math.sqrt(n_sup_d2 / n_sup)
-    true = rng.normal(float(d2["ratio"]), sd_d2, POWER_DRAWS)
-    est = rng.normal(true, sd_run)
-    return est - Z_CONF * sd_run, est + Z_CONF * sd_run, clo, chi
+    z = _sizes(d2, R_d2, R_run, kind)
+    p = rng.beta(z.hits + 0.5, z.n_cov_d2 - z.hits + 0.5, POWER_DRAWS) * z.scale
+    clo, chi = _cp_bounds(rng.binomial(z.n_cov, p), z.n_cov)
+    true = rng.normal(z.ratio, z.sd_d2, POWER_DRAWS)
+    est = rng.normal(true, z.sd_run)
+    return est - Z_CONF * z.sd_run, est + Z_CONF * z.sd_run, clo, chi
+
+
+def _point_pass(
+    d2: dict[str, Any], R_d2: int, R_run: int, kind: str, *, conservative: bool
+) -> float:
+    """A reading's exact pass probability at ``R_run`` with the truth at D2's point.
+
+    The coverage is D2's observed share and the true SE ratio D2's point: only this run's noise
+    remains, which ``R`` controls. ``conservative`` reads the clause ``lo > 1.07``.
+    """
+    z = _sizes(d2, R_d2, R_run, kind)
+    k = np.arange(z.n_cov + 1)
+    pmf = stats.binom.pmf(k, z.n_cov, z.hits / z.n_cov_d2 * z.scale)
+    clo, chi = _cp_bounds(k, z.n_cov)
+    if kind == "safety":
+        return float(np.sum(pmf[chi >= UPPER_END]))
+    half = Z_CONF * z.sd_run
+    law = stats.norm(z.ratio, z.sd_run)
+    top = BAND[1] + half if conservative else math.inf
+    inside = law.cdf(top) - law.cdf(BAND[0] + half)
+    # the too-wide finite-sample clause: hi > 1.07 and lo <= 1, read where chi < 0.95
+    a, b = max(BAND[1] - half, BAND[0] + half), min(1 + half, top)
+    wide = max(law.cdf(b) - law.cdf(a), 0.0) if b > a else 0.0
+    ratio_ok = np.where(chi < FINITE_SAMPLE_COVERAGE, inside - wide, inside)
+    return float(np.sum(pmf * (clo >= COVERAGE_FLOOR) * ratio_ok))
 
 
 def _fires(lo: Any, hi: Any, clo: Any, chi: Any, counted: Sequence[str], kind: str) -> Any:
@@ -904,48 +1049,142 @@ def dc_eligible(cell: Cell, est: str) -> bool:
     return cell.design.startswith("equal") and cell.weights is None and est != "att"
 
 
-def pass_probability(cell: Cell, est: str, R: int | None = None) -> float:
-    """A gating reading's probability of passing at ``R`` (its cell's ``R``), from D2's reading."""
+def pass_probability(
+    cell: Cell, est: str, R: int | None = None, *, at_point: bool = False, routed: bool = False
+) -> float:
+    """A gating reading's probability of not reading red at ``R`` (its cell's ``R``).
+
+    The posterior predictive from D2's reading (:func:`_simulate`), or with ``at_point`` the
+    probability with the truth at D2's point (:func:`_point_pass`). (D-c) readings never read
+    red on ``lo > 1.07``; with ``routed``, nor do the :data:`AT_RISK` readings (their declared
+    route, the probability that G1 passes rather than that the reading is not red).
+    """
     d2 = d2_reading(cell.name, est)
     kind = reading_type(cell.name, est)
+    R_run = R or cell.R
+    conservative = not dc_eligible(cell, est) and not (routed and f"{cell.name}/{est}" in AT_RISK)
+    if at_point:
+        return _point_pass(d2, int(d2["R"]), R_run, kind, conservative=conservative)
     rng = np.random.default_rng([POWER_SEED, zlib.crc32(f"{cell.name}/{est}".encode())])
-    lo, hi, clo, chi = _simulate(d2, int(d2["R"]), R or cell.R, kind, rng)
+    lo, hi, clo, chi = _simulate(d2, int(d2["R"]), R_run, kind, rng)
     if kind == "safety":
         return float(np.mean(chi >= UPPER_END))
     narrow = lo < BAND[0]
-    wide = (lo > BAND[1]) | ((hi > BAND[1]) & (lo <= 1) & (chi < FINITE_SAMPLE_COVERAGE))
+    wide = (hi > BAND[1]) & (lo <= 1) & (chi < FINITE_SAMPLE_COVERAGE)
+    if conservative:
+        wide = wide | (lo > BAND[1])
     floor = clo < COVERAGE_FLOOR
-    if dc_eligible(cell, est):
-        wide = wide & ~(lo > BAND[1])
     return float(np.mean(~(narrow | wide | floor)))
 
 
+def pool_supported(scale: float = 1.0) -> int:
+    """The pooled safety reading's expected supported replicates at ``R`` times ``scale``."""
+    n = 0
+    for key in inputs()["d2_pool"]["readings"]:
+        cell, est = key.split("/")
+        share = float(d2_reading(cell, est)["share"])
+        n += round(_scaled_R(BY_NAME[cell], scale) * share)
+    return n
+
+
+def pool_pass_probability(scale: float = 1.0, *, at_point: bool = False) -> float:
+    """The pooled safety reading's probability that its coverage upper end reaches 0.935.
+
+    From D2's pool (:data:`INPUTS` ``d2_pool``): a Jeffreys posterior on its covered count, or its
+    observed share with ``at_point``, then a binomial at :func:`pool_supported`.
+    """
+    d2 = inputs()["d2_pool"]
+    n_d2, hits = int(d2["supported"]), int(d2["covered"])
+    n = pool_supported(scale)
+    if at_point:
+        k = np.arange(n + 1)
+        _clo, chi = _cp_bounds(k, n)
+        return float(np.sum(stats.binom.pmf(k, n, hits / n_d2)[chi >= UPPER_END]))
+    rng = np.random.default_rng([POWER_SEED, zlib.crc32(POOL.encode())])
+    p = rng.beta(hits + 0.5, n_d2 - hits + 0.5, POWER_DRAWS)
+    _clo, chi = _cp_bounds(rng.binomial(n, p), n)
+    return float(np.mean(chi >= UPPER_END))
+
+
 def gating_readings() -> list[tuple[Cell, str, str]]:
-    """Every (cell, estimand, type) that gates under G1."""
+    """Every (cell, estimand, type) that gates under G1 on its own (the pool's members do not)."""
     out = []
     for cell in CELLS:
         for est in cell.estimands:
             kind = reading_type(cell.name, est)
+            if f"{cell.name}/{est}" in pooled():
+                continue
             if owner(cell.name, est) == "gate" and kind in ("all", "supported", "safety"):
                 out.append((cell, est, kind))
     return out
 
 
-def family(scale: float = 1.0) -> tuple[float, dict[str, float]]:
-    """The family's pass probability (independent readings) and each reading's, at ``R``
-    times ``scale`` rounded to 400.
+def _scaled_R(cell: Cell, scale: float) -> int:
+    return max(400, round(cell.R * scale / 400) * 400)
 
-    A reading whose D2 cell recorded no coverage (a safety reading on a few dozen supported
-    replicates) has no prediction: its probability is NaN and it is left out of the product.
+
+@dataclass(frozen=True)
+class Forecast:
+    """One gating reading's pass probabilities.
+
+    Parameters
+    ----------
+    predictive : float
+        Not red at ``R``, posterior predictive from D2 (D2's uncertainty and this run's noise).
+    point : float
+        Not red at ``R`` with the truth at D2's point (this run's noise only; what ``R`` sizes).
+    limit : float
+        Not red at ``LIMIT_SCALE`` times ``R``, predictive: the part ``R`` cannot change.
     """
-    each = {}
+
+    predictive: float
+    point: float
+    limit: float
+
+
+def forecasts(*, limit: bool = True) -> dict[str, Forecast]:
+    """Every gating reading's :class:`Forecast`, the pool (:data:`POOL`) last.
+
+    Without ``limit`` the limit column is NaN (it is the slow one).
+    """
+    out = {}
     for cell, est, _kind in gating_readings():
-        R = max(400, round(cell.R * scale / 400) * 400)
-        if "coverage" not in d2_reading(cell.name, est):
-            each[f"{cell.name}/{est}"] = math.nan
-            continue
-        each[f"{cell.name}/{est}"] = pass_probability(cell, est, R)
-    return float(np.prod([p for p in each.values() if not math.isnan(p)])), each
+        out[f"{cell.name}/{est}"] = Forecast(
+            pass_probability(cell, est),
+            pass_probability(cell, est, at_point=True),
+            pass_probability(cell, est, _scaled_R(cell, LIMIT_SCALE)) if limit else math.nan,
+        )
+    out[POOL] = Forecast(
+        pool_pass_probability(),
+        pool_pass_probability(at_point=True),
+        pool_pass_probability(LIMIT_SCALE) if limit else math.nan,
+    )
+    return out
+
+
+def point_family(each: dict[str, Forecast] | None = None) -> float:
+    """The product of the point probabilities over the gating readings outside :data:`AT_RISK`.
+
+    The declaration's sizing gate: at least :data:`POINT_FAMILY`. An :data:`AT_RISK` reading is
+    truth-limited (its pass probability falls as ``R`` rises), so ``R`` is not sized on it.
+    """
+    if each is None:
+        each = {
+            f"{cell.name}/{est}": Forecast(math.nan, pass_probability(cell, est, at_point=True), 0)
+            for cell, est, _kind in gating_readings()
+        }
+        each[POOL] = Forecast(math.nan, pool_pass_probability(at_point=True), math.nan)
+    return float(np.prod([f.point for key, f in each.items() if key not in AT_RISK]))
+
+
+def family(each: dict[str, Forecast] | None = None) -> float:
+    """The expected-red forecast: the predictive probability that no gating reading reads red.
+
+    Independent readings, every clause read (an :data:`AT_RISK` reading's conservative red counts
+    as red here, though its declared route does not fail G1). Declared and published, not gated.
+    """
+    each = forecasts(limit=False) if each is None else each
+    return float(np.prod([f.predictive for f in each.values()]))
 
 
 # ------------------------------------------------------------------------------- summarize
@@ -993,12 +1232,36 @@ def arrays(cell: Cell, raw: dict[str, np.ndarray], j: int) -> Arrays:
     return Arrays(cell, cell.estimands[j], z, int((~ok).sum()))
 
 
+def pool_reading(members: Sequence[Arrays]) -> dict[str, Any]:
+    """The pooled safety reading :data:`POOL` over its members' supported replicates.
+
+    It passes when the exact 99% upper end of the pooled supported coverage is at least
+    :data:`UPPER_END`; a red fails G1 and goes to diagnosis under :data:`POOL_OWNER`.
+    """
+    n = k = R = errors = 0
+    for a in members:
+        z = a.z
+        sup = z["lib_label"].astype(int) == SUPPORTED
+        hw = np.maximum(z["psi"] - z["lib_lo"], z["lib_hi"] - z["psi"])
+        cov = sup & np.isfinite(hw) & (np.abs(z["psi"] - z["truth"]) <= hw)
+        n, k, R, errors = n + int(sup.sum()), k + int(cov.sum()), R + sup.size, errors + a.errors
+    row: dict[str, Any] = {"cell": POOL.split("/")[0], "est": POOL.split("/")[1], "kind": "safety"}
+    row |= {"errors": errors, "R": R, "supported": n, "share": n / R if R else math.nan}
+    if n < 2:
+        return row | {"verdict": "under two supported", "pass": True}
+    clo, chi = cp(k, n)
+    ok = chi >= UPPER_END
+    verdict = "pass" if ok else f"FAIL, diagnosed under {POOL_OWNER}"
+    return row | {"coverage": k / n, "cov_ci": (clo, chi), "verdict": verdict, "pass": ok}
+
+
 def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     """Every gate's readings and the verdict."""
     report: dict[str, Any] = {"G0": [], "G1": [], "reported": [], "G2": [], "G3": [], "G4": []}
     report["flagged"] = []
     witnesses = {(c, e) for _n, _f, ws, _c in rule.MUTATIONS for c, e in ws}
     held: dict[tuple[str, str], Arrays] = {}
+    pool: list[Arrays] = []
     for cell in CELLS:
         if cell.name not in data:
             continue
@@ -1042,6 +1305,9 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
             kind = reading_type(cell.name, est)
             if kind == "label":
                 continue
+            if f"{cell.name}/{est}" in pooled():
+                pool.append(a)
+                continue
             M = boot_counts(R, boot_seed(cell.name, est))
             got = row | library_reading(a, kind, M)
             if owner(cell.name, est) != "gate":
@@ -1049,7 +1315,11 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
                 continue
             verdict = str(got.get("verdict", ""))
             got["pass"] = verdict != "red" and verdict != "FAIL"
+            if f"{cell.name}/{est}" in AT_RISK:
+                got["at_risk"] = AT_RISK_OWNER
             report["G1"].append(got)
+    if pool:
+        report["G1"].append(pool_reading(pool))
     for name, fn, ws, counted in rule.MUTATIONS:
         for cell_name, est in ws:
             if (cell_name, est) not in held:
@@ -1130,9 +1400,21 @@ def print_plan(k: int) -> None:
     for name, _f, _w, counted in rule.MUTATIONS:
         if counted:
             print(f"power {name}: {mutation_power(name):.3f} {power(name)}")
-    total, each = family()
-    low = {k: round(v, 3) for k, v in each.items() if not v >= 0.99}
-    print(f"family {total:.3f} over {len(each)} gating readings; below 0.99: {low}")
+    each = forecasts()
+    print(f"gating readings {len(each)} (the pool counted once): predictive, point, limit")
+    for key, f in each.items():
+        if min(f.predictive, f.point, f.limit) < POINT_READING:
+            tag = f" at risk, {AT_RISK_OWNER}" if key in AT_RISK else ""
+            tag = f" pool, {POOL_OWNER}" if key == POOL else tag
+            print(f"  {key:52s} {f.predictive:.3f} {f.point:.3f} {f.limit:.3f}{tag}")
+    print(
+        f"point family {point_family(each):.3f} (bar {POINT_FAMILY}); "
+        f"expected-red forecast: predictive family {family(each):.3f}"
+    )
+    for cell in CELLS:
+        if cell.name == JK1_CELL:
+            got = {e: round(pass_probability(cell, e), 3) for e in cell.estimands}
+            print(f"reported under {JK1_OWNER}: {cell.name} predictive {got}")
     U = units(CELLS)
     _mine, load = shard(U, 1, k)
     by_kind = {kind: sum(c.R for c in CELLS if c.kind == kind) for kind in COST}

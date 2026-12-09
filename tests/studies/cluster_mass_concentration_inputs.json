@@ -1,5 +1,5 @@
 {
- "_source": "D2 (plans rows/X151/fixes/F1/d2): truths.json, and result/d2_select.json's lead rows and mutation readings under decision (a)(i)",
+ "_source": "D2 (plans rows/X151/fixes/F1/d2): truths.json, and result/d2_select.json's lead rows and mutation readings under decision (a)(i), and its lead pool (D-d) as d2_pool",
  "d2_mutations": {
   "Krho_ik - 1 for Krho_ik - 2|ltmle_re+_ltmle5/ate_regimen[always vs never]": {
    "coverage": 0.924,
@@ -91,6 +91,16 @@
    "share": 1.0,
    "supported": 2000
   }
+ },
+ "d2_pool": {
+  "readings": [
+   "iid_geom_J20/ey1",
+   "iid_geom_J20/ey0",
+   "iid_lnorm1_J20/ey1",
+   "iid_lnorm1_J20/ey0"
+  ],
+  "supported": 174,
+  "covered": 162
  },
  "d2_readings": {
   "ct+_fewlarge/ate": {

@@ -266,15 +266,19 @@ def learners() -> tuple[Any, Any]:
     return q, LogisticRegression(max_iter=2000)
 
 
-def fit_point(cell: dict[str, Any], d: pd.DataFrame, cov: list[str], rep: int) -> Any:
-    """Stacked TMLE of the cell's estimands; JK1 cells through a replicate design, PSU = cluster."""
+def fit_point(cell: dict[str, Any], d: pd.DataFrame, cov: list[str], fold_seed: int) -> Any:
+    """Stacked TMLE of the cell's estimands; JK1 cells through a replicate design, PSU = cluster.
+
+    ``fold_seed`` is the estimator's ``random_state`` (its fold assignment), which the study
+    derives from the replicate's own seed sequence.
+    """
     from cleverly.estimators import TMLE
 
     q, g = learners()
     estimator = TMLE(
         outcome_learner=q,
         treatment_learner=g,
-        random_state=rep,
+        random_state=fold_seed,
         estimands=tuple(cell["estimands"]),
     )
     with warnings.catch_warnings():

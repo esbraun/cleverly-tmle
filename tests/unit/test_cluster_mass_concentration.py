@@ -25,8 +25,44 @@ def test_cells_and_sizes_are_declared() -> None:
     assert cmc.BY_NAME["re+_fewlarge"].R == 12_000
     assert cmc.BY_NAME["re_lnorm1_J30"].R == 8_000
     assert cmc.BY_NAME["ctk4_equal40"].R == 2_000
-    assert cmc.BY_NAME["ltmle_iid_giant0.5"].R == cmc.R_WITHHELD
-    assert sum(cell.R for cell in cmc.CELLS) == 236_800
+    assert cmc.BY_NAME["ltmle_iid_giant0.5"].R == 2_000
+    assert cmc.BY_NAME["iid_pois20_J100"].R == 8_000
+    assert sum(cell.R for cell in cmc.CELLS) == 241_800
+
+
+def test_point_family_sizes_every_reading_outside_the_at_risk_route() -> None:
+    each = {
+        f"{cell.name}/{est}": cmc.pass_probability(cell, est, at_point=True)
+        for cell, est, _kind in cmc.gating_readings()
+    }
+    assert set(each) >= cmc.AT_RISK
+    assert all(p >= cmc.POINT_READING for key, p in each.items() if key not in cmc.AT_RISK)
+    assert cmc.pool_pass_probability(at_point=True) >= cmc.POINT_READING
+    assert cmc.point_family() >= cmc.POINT_FAMILY
+
+
+@pytest.mark.parametrize("key", sorted(cmc.AT_RISK))
+def test_at_risk_readings_are_conservative_at_d2_and_pass_when_routed(key: str) -> None:
+    cell, est = key.split("/")
+    d2 = cmc.d2_reading(cell, est)
+    assert float(d2["ratio"]) > 1, key
+    assert cmc.pass_probability(cmc.BY_NAME[cell], est, routed=True) >= cmc.POINT_READING, key
+
+
+def test_pooled_safety_reading_gates_under_its_owner() -> None:
+    members = cmc.pooled()
+    assert len(members) == 4
+    assert not members & {f"{c.name}/{e}" for c, e, _k in cmc.gating_readings()}
+    assert all(cmc.reading_type(*key.split("/")) == "safety" for key in members)
+    assert cmc.inputs()["d2_pool"]["covered"] / cmc.inputs()["d2_pool"]["supported"] < 0.935
+    assert 400 < cmc.pool_supported() < 500
+    assert cmc.POOL_OWNER == "X151-F1"
+
+
+def test_jk1_cell_reports_under_its_owner_and_gates_on_g3() -> None:
+    assert cmc.owner(cmc.JK1_CELL, "ey1") == cmc.JK1_OWNER == "X151-F2"
+    assert cmc.JK1_CELL in cmc.G3_SHARE_CELLS
+    assert all(c.name != cmc.JK1_CELL for c, _e, _k in cmc.gating_readings())
 
 
 def test_every_reading_has_a_d2_reading_and_a_type() -> None:
@@ -51,6 +87,16 @@ def test_every_reading_has_a_d2_reading_and_a_type() -> None:
 )
 def test_reading_types_of_plan_4a(cell: str, est: str, kind: str) -> None:
     assert cmc.reading_type(cell, est) == kind
+
+
+def test_replicate_seeds_spawn_distinct_children() -> None:
+    states = [
+        tuple(child.generate_state(4))
+        for cell in ("iid_floor9", "jk1_iid_lnorm1_J60")
+        for rep in (0, 1)
+        for child in cmc.replicate_seeds(cell, rep)
+    ]
+    assert len(set(states)) == len(states)
 
 
 def test_seed_streams_are_distinct_and_private() -> None:
