@@ -86,6 +86,7 @@ from .cluster import (
     FOLD_PARTITION_REFUSAL,
     EffectiveClusters,
     FoldPartition,
+    cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fold_evaluated_reference_df,
@@ -800,7 +801,12 @@ class ClusterReference:
         """
         return influence_variance(curve, self.cluster, centring=self.centring(name))
 
-    def reference_df(self, name: str, curve: FloatArray | None = None) -> float | None:
+    def reference_df(
+        self,
+        name: str,
+        curve: FloatArray | None = None,
+        effective: EffectiveClusters | None = None,
+    ) -> float | None:
         """The degrees of freedom of the estimate called ``name``.
 
         Parameters
@@ -810,6 +816,9 @@ class ClusterReference:
         curve : ndarray or None, default=None
             The estimate's influence curve, which the df count reads. ``None`` reads the
             design alone.
+        effective : EffectiveClusters or None, default=None
+            The estimate's counts, already read by :meth:`effective` with ``curve``. ``None``
+            reads them here.
 
         Returns
         -------
@@ -820,7 +829,8 @@ class ClusterReference:
             the estimate reads.
         """
         rows = self._rows(name)
-        effective = self.effective(name, curve)
+        if effective is None:
+            effective = self.effective(name, curve)
         if name in self.fold_evaluated:
             return fold_evaluated_reference_df(
                 self.cluster, self.validation_folds, self.weights, rows=rows, effective=effective
@@ -877,15 +887,25 @@ def restamp_cluster_reference(
     estimates: Mapping[str, ParameterEstimate],
     reference: ClusterReference | None,
     support_of: Callable[[InferenceStatus, float | None], Support] | None = None,
+    *,
+    minimum: int | None = None,
+    floors: Mapping[str, int | None] | None = None,
 ) -> dict[str, ParameterEstimate]:
-    """Give each clustered estimate that shows an interval the variance and df its curve reads.
+    """Give each clustered estimate that shows an interval the status, variance and df it reads.
 
-    The part of :func:`stamp_inference` that a builder with its own statuses applies: an
-    estimate whose status supplies inference takes the variance of
-    :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per
-    row) and the degrees of freedom of :meth:`ClusterReference.reference_df` read with its
-    curve. Every other estimate, and every estimate when ``reference`` is ``None``, is
-    returned as built.
+    The part of :func:`stamp_inference` that a builder with its own statuses applies. Each
+    estimate whose status supplies inference first reads its own effective cluster count
+    (:meth:`ClusterReference.effective`, on its rows, arms and centring), which can lie below
+    the design count its fit's status read. Below
+    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` the estimate is withheld
+    (``"no_cluster_variance_plugin"``, no reference). An ``"influence_curve"`` estimate whose
+    own count rounds below its floor, or whose dominance condition fails, takes
+    ``"few_cluster_plugin"``; any other status it carries already says more and stands
+    (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that still
+    shows an interval then takes the variance of :meth:`ClusterReference.variance` on its
+    centring mass (when that mass is not one per row) and the degrees of freedom of
+    :meth:`ClusterReference.reference_df` read with its curve. Every other estimate, and every
+    estimate when ``reference`` is ``None``, is returned as built.
 
     Parameters
     ----------
@@ -894,8 +914,16 @@ def restamp_cluster_reference(
     reference : ClusterReference or None
         The rows, arms and centring each estimate reads, or ``None`` on an unclustered fit.
     support_of : callable or None, default=None
-        ``(status, reference_df) -> Support``, the support of an estimate whose df moved.
-        ``None`` keeps the support as built.
+        ``(status, reference_df) -> Support``, the support of an estimate whose status or df
+        moved. ``None`` keeps the support as built.
+    minimum : int or None, default=None
+        The interval floor of an estimate not named in ``floors``: the fit's floor, which its
+        status read. ``None`` reads
+        :data:`~cleverly._inference_status.DEFAULT_POINT_INTERVAL_CLUSTERS`.
+    floors : mapping of str to int or None, or None, default=None
+        Each estimate's own floor
+        (:func:`~cleverly._inference_status.estimand_interval_floor`), keyed by name. A name
+        missing, or mapped to ``None``, reads ``minimum``.
 
     Returns
     -------
@@ -909,16 +937,46 @@ def restamp_cluster_reference(
         if not supplies_inference(estimate.inference):
             out[name] = estimate
             continue
-        changes: dict[str, Any] = {}
-        changes.update(_restamped_variances(estimate, reference))
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         own_rows = curve.size == np.asarray(reference.cluster).size
-        df = reference.reference_df(name, curve if own_rows else None)
+        effective = reference.effective(name, curve if own_rows else None)
+        own_floor = None if floors is None else floors.get(name)
+        status = _own_cluster_status(
+            estimate.inference, effective, minimum if own_floor is None else own_floor
+        )
+        changes: dict[str, Any] = {}
+        if status != estimate.inference:
+            changes["inference"] = status
+        if not supplies_inference(status):
+            changes["reference_df"] = None
+            if support_of is not None:
+                changes["support"] = support_of(status, None)
+            out[name] = replace(estimate, **changes)
+            continue
+        changes.update(_restamped_variances(estimate, reference))
+        df = reference.reference_df(name, curve if own_rows else None, effective)
         changes["reference_df"] = df
         if support_of is not None:
-            changes["support"] = support_of(estimate.inference, df)
+            changes["support"] = support_of(status, df)
         out[name] = replace(estimate, **changes)
     return out
+
+
+def _own_cluster_status(
+    status: InferenceStatus, effective: EffectiveClusters, minimum: int | None
+) -> InferenceStatus:
+    """The status of an estimate that shows an interval, after its own effective count.
+
+    Withheld below three effective clusters whatever ``status`` says; ``"few_cluster_plugin"``
+    in place of ``"influence_curve"`` below the floor or under the dominance condition; else
+    ``status``.
+    """
+    own = cluster_inference_status(effective, minimum=minimum)
+    if not supplies_inference(own):
+        return own
+    if own == "few_cluster_plugin" and status == "influence_curve":
+        return own
+    return status
 
 
 def stamp_inference(

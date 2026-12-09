@@ -1459,7 +1459,7 @@ def cluster_inference_status(
     'influence_curve'
     >>> cluster_inference_status(effective_clusters(np.repeat(np.arange(2), 3)))
     'no_cluster_variance_plugin'
-    >>> giant = np.concatenate([np.zeros(300, int), np.arange(1, 701)])
+    >>> giant = np.concatenate([np.zeros(400, int), np.arange(1, 601)])
     >>> cluster_inference_status(effective_clusters(giant))
     'few_cluster_plugin'
     """
@@ -1611,10 +1611,11 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
     the reference as that df minus one is a convention carried from :math:`J - 2`; the floor
     of 1 is another. A df in :math:`[1, 2)` gives a heavy-tailed t: it arises where one
     dominant cluster carries a correlated curve, and the interval is wide for that reason.
-    Only a fit that shows an interval reads it. Its status reads the fit's design count, so an
-    estimate on fewer rows, or with another centring, can read a :math:`K` a little below
-    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`; it takes the floor
-    :math:`t(1)`.
+    Only an estimate that shows an interval reads it, and below
+    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` effective clusters its
+    own status withholds first
+    (:func:`~cleverly.inference.influence.restamp_cluster_reference` reads each estimate's own
+    count), so a count below three raises.
 
     Parameters
     ----------
@@ -1627,6 +1628,12 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
         The degrees of freedom, an ``int`` when integral, or ``None`` for the normal
         reference.
 
+    Raises
+    ------
+    ValueError
+        When :math:`K` is below
+        :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`.
+
     Examples
     --------
     >>> import numpy as np
@@ -1638,6 +1645,12 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
     """
     if effective.rounded >= FEW_CLUSTER_THRESHOLD and effective.rounded_df >= FEW_CLUSTER_THRESHOLD:
         return None
+    if not effective.effective >= MINIMUM_T_REFERENCE_CLUSTERS:
+        raise ValueError(
+            f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} effective "
+            f"clusters; these rows hold {effective.effective:.1f}. Only an estimate whose status "
+            "shows an interval reads the reference"
+        )
     return _df_value(max(effective.df_count - 2.0, 1.0))
 
 

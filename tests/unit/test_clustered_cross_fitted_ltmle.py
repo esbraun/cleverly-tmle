@@ -697,11 +697,14 @@ class TestEveryTargetKind:
     ) -> None:
         """Mutation: the cross-fitted status counts every label, not positive mass."""
         original = cluster_module.effective_clusters
-        monkeypatch.setattr(
-            longitudinal_estimator,
-            "effective_clusters",
-            lambda cluster, **kwargs: original(cluster, **{**kwargs, "weights": None}),
-        )
+
+        def label_count(cluster: Any, **kwargs: Any) -> Any:
+            return original(cluster, **{**kwargs, "weights": None})
+
+        # The fit's status and each estimate's own restamped status both read the count, so
+        # the mutant reaches both readers.
+        monkeypatch.setattr(longitudinal_estimator, "effective_clusters", label_count)
+        monkeypatch.setattr(influence_module, "effective_clusters", label_count)
         with pytest.raises(AssertionError):
             self.test_a_zero_mass_cluster_does_not_count_toward_the_cross_fitted_floor()
 

@@ -5510,10 +5510,14 @@ def _estimates(
         # A bounded contrast is the difference of the two levels in its estimate and its
         # curve, so its interval reads them (correlated MOVER on their logit intervals).
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
+    # Each estimate reads its own arms, so its count can fall below the design count the fit's
+    # status read: below three it is withheld, below its floor labelled.
     estimates = restamp_cluster_reference(
         estimates,
         _cluster_reference(data, arms_of),
         lambda status, df: _support_of(classification, status, df),
+        minimum=cluster_interval_floor(family, longitudinal=True),
+        floors={name: floor for name, (floor, _) in floor_records.items()},
     )
     return _Reported(
         estimates=_with_floors(estimates, family, data, floor_records, effective_of),
@@ -5689,6 +5693,7 @@ def _policy_estimates(
         estimates,
         _cluster_reference(data),
         lambda status, df: _support_of(classification, status, df, policy=True),
+        minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     )
     return _Reported(estimates=estimates, index=index, contributors=contributors)
 
@@ -6109,6 +6114,8 @@ def _msm_estimates(
         estimates,
         _cluster_reference(data),
         lambda status, df: _support_of(classification, status, df),
+        minimum=cluster_interval_floor(family, longitudinal=True),
+        floors={name: floor for name, (floor, _) in floor_records.items()},
     )
     return _Reported(
         estimates=_with_floors(estimates, family, data, floor_records),

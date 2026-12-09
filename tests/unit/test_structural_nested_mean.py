@@ -703,7 +703,9 @@ def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
         )
         few = snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=2, id="id", **GLMS, **SIM)
     assert_shows_interval(estimated, "estimated_weight_plugin", None)
-    assert_shows_interval(few, "few_cluster_plugin", 6)
+    # The 8 clusters are drawn at random sizes, so the Kish count is about 7.86 and the
+    # reference about t(5.86), not t(6).
+    assert_shows_interval(few, "few_cluster_plugin", 6, df_tolerance=0.2)
 
 
 @pytest.mark.filterwarnings("ignore:.*look.* like counts of identical units")

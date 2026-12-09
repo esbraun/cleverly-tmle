@@ -1884,6 +1884,7 @@ class StructuralNestedMean:
             estimates,
             _cluster_reference(data),
             lambda own, own_df: support_for(classification, own, own_df),
+            minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
         )
         return estimates, kinds
 
