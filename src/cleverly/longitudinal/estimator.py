@@ -121,11 +121,13 @@ from .._support import (
     classify_longitudinal_fit,
     combine_support,
     longitudinal_bound_reason,
+    longitudinal_score_reason,
     record_fit,
     regimen_kinds,
     regimen_tilt_measures,
     replay_support,
     support_for,
+    with_score_condition,
 )
 from .._typing import (
     BoolArray,
@@ -5633,6 +5635,97 @@ def _support_of(
     return support_for(classification, status, reference_df, policy=policy)
 
 
+def _with_score_verdict(
+    classification: Classification | None,
+    estimator: str,
+    data: LongitudinalData,
+    scaler: Any,
+    model: Any,
+    repeats: tuple[LongitudinalRepeat, ...],
+    unprojected: Mapping[str, ParameterEstimate] | None,
+    *,
+    policy: bool,
+) -> tuple[
+    Classification | None,
+    tuple[LongitudinalRepeat, ...],
+    Mapping[str, ParameterEstimate] | None,
+]:
+    """The classification and the draws' estimates with the score condition of the fit.
+
+    A fit whose ``diagnostics.score_equations()`` fails at the default tolerance, in any
+    draw, reads experimental and names the unsolved nodes (X182-F10, the longitudinal
+    analogue of X150-F6). One verdict over every draw labels the fit, as the report reads
+    every draw, so the median over draws carries it. Each draw's estimates and the
+    unprojected levels are stamped again from the new classification, so every record equals
+    what a later :func:`~cleverly._support.support_for` call builds, and the band, the
+    bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. A
+    report that fails to build adds nothing, so the fit never raises here.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    estimator : str
+        The fitted method. Only ``"tmle"`` fits a fluctuation at its nodes: SDR, IPSI and the
+        baselines have no score rows.
+    data : LongitudinalData
+        The analysis panel.
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    model : EvaluatedMSM or None
+        The fit's working model.
+    repeats : tuple of LongitudinalRepeat
+        The fit's draws.
+    unprojected : mapping of str to ParameterEstimate or None
+        The first draw's levels before the isotonic projection.
+    policy : bool
+        Whether the draws' estimates read ``variance="policy_weighted"``.
+
+    Returns
+    -------
+    tuple
+        The classification, the draws and the unprojected levels, unchanged when every node
+        solved its score.
+    """
+    if classification is None or estimator != "tmle":
+        return classification, repeats, unprojected
+    try:
+        from ..validation.longitudinal import _fitted_scores
+        from ..validation.score import DEFAULT_TOLERANCE
+
+        reason = longitudinal_score_reason(
+            _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+        )
+    except Exception:
+        return classification, repeats, unprojected
+    updated = with_score_condition(classification, reason)
+    if updated == classification:
+        return classification, repeats, unprojected
+
+    def stamp(
+        items: Mapping[str, ParameterEstimate], *, policy: bool
+    ) -> dict[str, ParameterEstimate]:
+        return {
+            name: replace(
+                estimate,
+                support=_support_of(
+                    updated,
+                    cast(InferenceStatus, estimate.inference),
+                    estimate.reference_df,
+                    policy=policy,
+                ),
+            )
+            for name, estimate in items.items()
+        }
+
+    repeats = tuple(
+        replace(repeat, estimates=stamp(repeat.estimates, policy=policy)) for repeat in repeats
+    )
+    if unprojected is not None:
+        unprojected = stamp(unprojected, policy=False)
+    return updated, repeats, unprojected
+
+
 @dataclass(frozen=True)
 class _PolicyMatrix:
     """The policy-weighted covariance of a fit's levels, and which levels are natural.
@@ -7493,6 +7586,18 @@ class _SequentialEstimator:
         status = outcomes[0].status
         unprojected = outcomes[0].unprojected
         moves = repeats[0].isotonic_moves
+        # Before every reader of the classification: an unsolved node makes the fit
+        # experimental (X182-F10).
+        classification, repeats, unprojected = _with_score_verdict(
+            classification,
+            self._estimator,
+            prepared,
+            scaler,
+            model,
+            repeats,
+            unprojected,
+            policy=self.variance == "policy_weighted" and model is None,
+        )
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.

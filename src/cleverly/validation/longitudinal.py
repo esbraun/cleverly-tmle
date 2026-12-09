@@ -1310,6 +1310,37 @@ def _longitudinal_scores(result: Any, *, tolerance: float) -> LongitudinalScoreD
     return LongitudinalScoreDiagnostics(tuple(rows), tolerance, result.data.backend)
 
 
+@dataclass(frozen=True)
+class _FittedDraws:
+    """The parts of a longitudinal fit its score rows read, before the result is built."""
+
+    data: Any
+    scaler: Any
+    msm: Any
+    repeats: tuple[Any, ...]
+
+    @property
+    def fits(self) -> Any:
+        return self.repeats[0].fits
+
+    @property
+    def msm_fits(self) -> Any:
+        return self.repeats[0].msm_fits
+
+
+def _fitted_scores(
+    data: Any, scaler: Any, msm: Any, repeats: Sequence[Any], *, tolerance: float
+) -> LongitudinalScoreDiagnostics:
+    """The score rows of a fit's draws, as ``diagnostics.score_equations()`` reports them.
+
+    The fit reads them before it builds its result, so its support label states the verdict
+    of the report a caller sees (X182-F10).
+    """
+    return _longitudinal_scores(
+        _FittedDraws(data, scaler, msm, tuple(repeats)), tolerance=tolerance
+    )
+
+
 def _score_rows(
     result: Any, fits: Any, *, tolerance: float, draw: int | None
 ) -> list[LongitudinalScoreRow]:
