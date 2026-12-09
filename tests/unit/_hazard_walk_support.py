@@ -367,7 +367,7 @@ def walk_records(walk: Walk) -> dict[str, Any]:
     """The walk-level outputs of one fixture."""
     state, inputs, horizons = walk.state, walk.inputs, walk.horizons
     rng = np.random.default_rng(99)
-    record: dict[str, Any] = {"start": _state_record(state)}
+    record: dict[str, Any] = {}
     terms, scale, rows = hz._score_parts(state, inputs, horizons)
     record["score_parts"] = {"terms": digest(terms), "scale": digest(scale), "rows": digest(rows)}
     score, score_scale = hz.scores(state, inputs, horizons)
@@ -381,6 +381,9 @@ def walk_records(walk: Walk) -> dict[str, Any]:
         "shared": value_digest(hz.direction(state, inputs, horizons, shared)),
         "per_unit": value_digest(hz.direction(state, inputs, horizons, per_unit)),
     }
+    # The start state is read last, so the scores above fill its arrays through the blocked
+    # path rather than reading arrays this record filled whole.
+    record["start"] = _state_record(state)
     record["walk_loss"] = {
         "all": float(hz.walk_loss(state, inputs)).hex(),
         "first": float(hz.walk_loss(state, inputs, last_node=1)).hex(),

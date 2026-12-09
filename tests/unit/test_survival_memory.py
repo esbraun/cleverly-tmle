@@ -531,8 +531,8 @@ def _fit_wide(frame: pd.DataFrame, model: str, folds: int, **settings: Any) -> L
 POOLED_BOUND = {
     ("iterated_mean", 1): 0.5,
     ("iterated_mean", 3): 0.25,
-    ("hazard", 1): 0.8,
-    ("hazard", 3): 0.45,
+    ("hazard", 1): 1.0,
+    ("hazard", 3): 0.8,
 }
 
 
@@ -551,8 +551,10 @@ def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
     wide: pd.DataFrame, model: str, folds: int
 ) -> None:
     # Cross-fitted, one gathered fold block of training rows; one fold, one whole stack,
-    # predicted one plan at a time.  Measured with this learner: 0.11 and 0.49 stacks on one
-    # fold (iterated mean, hazard), 0.0 and 0.22 cross-fitted.
+    # predicted one plan at a time.  Measured with this learner: 0.11 and 0.88 stacks on one
+    # fold (iterated mean, hazard), 0.0 and 0.63 cross-fitted.  The hazard excess grew with
+    # X137 part 2c because the node-wise reference fell 0.345 stacks (the blocked walk); the
+    # pooled peak itself is unchanged (2.168 against 2.167 stacks).
     assert _pooled_excess(wide, model, folds) < POOLED_BOUND[model, folds]
 
 
@@ -562,7 +564,7 @@ def test_a_pooled_fit_holds_at_most_one_stack_beside_the_node_fit(
 def test_the_memory_test_sees_whole_stacks(wide: pd.DataFrame, model: str, folds: int) -> None:
     # The mutation control: the path before X137 held R + 1 = 3 whole stacks (the plans and
     # the observed arms) beside the training copy, which the bound above refuses.  Measured
-    # 2.43 and 4.33 stacks on one fold, 2.11 and 4.25 cross-fitted.
+    # 2.43 and 4.75 stacks on one fold, 2.11 and 4.67 cross-fitted.
     assert _pooled_excess(wide, model, folds) >= POOLED_BOUND[model, folds]
 
 
@@ -571,7 +573,7 @@ def test_the_memory_test_sees_a_whole_stack_built_twice(
     wide: pd.DataFrame, monkeypatch: pytest.MonkeyPatch, model: str
 ) -> None:
     # The second mutation control: one fold predicts at ``rows(None)``, and building it as
-    # node blocks then ``vstack`` holds the stack twice (measured 1.18 and 1.40 stacks).
+    # node blocks then ``vstack`` holds the stack twice (measured 1.18 and 1.79 stacks).
     monkeypatch.setattr(StackedRows, "rows", _vstack_rows)
     assert _pooled_excess(wide, model, 1) >= POOLED_BOUND[model, 1]
 

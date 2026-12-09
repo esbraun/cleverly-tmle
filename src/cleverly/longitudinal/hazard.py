@@ -372,8 +372,9 @@ _MIN_STEP = 1e-14
 
 #: Rows per block of the walk's row-local arithmetic (X137 part 2c).  Each block's state
 #: arrays and temporaries are this many rows, and every cross-unit reduction runs once on a
-#: full per-row array, so the results do not depend on it.
-_WALK_BLOCK = 65_536
+#: full per-row array, so the results do not depend on it.  4096 rows keep a block's
+#: temporaries in cache: timed faster and leaner than 65,536 at 30k rows, bit for bit.
+_WALK_BLOCK = 4096
 
 #: The walk-loss tolerance of the walk.  A finite Euler step carries an :math:`O(dx^2)` term,
 #: so the accepted walk loss is non-increasing only to within it.
