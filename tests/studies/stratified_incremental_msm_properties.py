@@ -28,11 +28,11 @@ family                              cells                                       
 ``interval_calibration``            ``natural_<scope>``: the cross-fitted natural-course mean     2,000  2,000
 (natural course)                    of L1 with a missing outcome, marginal and stratum, with
                                     controls
-``interval_calibration`` (dose)     ``dose_<link>_n<n>_<scope>_<term>``: the L2 dose MSMs with    8,000  3,600
+``interval_calibration`` (dose)     ``dose_<link>_n<n>_<scope>_<term>``: the L2 dose MSMs with    8,000  4,000
                                     the correct outcome regression and the interval-normal
                                     hazard, with controls; gated at n = 8,000, diagnostic at      2,000  2,000
                                     n = 2,000
-``double_robustness`` (dose,        ``dose_<link>_<scope>_<term>__treatment_correct``: the        2,000  1,200
+``double_robustness`` (dose,        ``dose_<link>_<scope>_<term>__treatment_correct``: the        2,000  1,600
 wrong outcome)                      outcome regression on ``(A, W)`` and the interval-normal
                                     hazard, against ``__untargeted``, the initial projection
 ==================================  ============================================================  =====  =====
@@ -180,9 +180,12 @@ SHRUNKEN_SE_FACTOR = 0.70
 TARGETING_DISPLACEMENT = 0.25
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 DENSITY_BINS = 6
-#: X158-F2.  The wrong-outcome robustness cells' size and budget.
+#: X158-F2.  The wrong-outcome robustness cells' size and budget.  R = 1,600 is the smallest
+#: multiple of 400 whose predictive pass probability for the 8 gating slope cells clears the
+#: family floor with margin: 0.975 from an 800-draw pilot of the weighted fit per link
+#: (R = 1,200 gives 0.951, on the floor).
 DOSE_WRONG_N = 2_000
-DOSE_WRONG_REPLICATES = 1_200
+DOSE_WRONG_REPLICATES = 1_600
 #: The dose calibration stream's index offset: replicate ``r`` reads index ``1,000 + r`` of its
 #: stream, because pilots read indexes 0 to 149 of it.  The replicate ids stay 0 to R - 1.
 DOSE_SEED_OFFSET = 1_000

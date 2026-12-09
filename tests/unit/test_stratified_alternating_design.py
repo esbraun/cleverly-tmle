@@ -13,9 +13,9 @@ Each condition below was declared with the study and is checked here from the la
   standardized bias clears the 0.25 margin at R = 1,200 by design;
 * the single-correct robustness configurations have the truth as their population limit;
 * the published cells are the declared cells, with the declared law's truths, before any run;
-* X158-F2: the 16 gating dose calibration cells pass together with at least 0.95 at R = 3,600
-  and a true SE ratio of 1, and each reading's chance per cell is the stated one; the
-  interval-normal hazard contains L2's binned density, and its ``-0.4 V^2`` mutation control
+* X158-F2: the 16 gating dose calibration cells pass together with at least 0.95 at R = 4,000,
+  at a true SE ratio of 1 and at the weighted fluctuation's measured shifts, and each reading's
+  chance per cell is the stated one; the interval-normal hazard contains L2's binned density, and its ``-0.4 V^2`` mutation control
   does not; the dose cells' sizes, seeds and roles are the declared ones.
 
 It also pins why three planned families are not declared: on L1 their controls stay near the
@@ -523,23 +523,31 @@ def test_the_dose_truths_are_the_integral_projection() -> None:
 
 #: The true SE ratios at which the design states each reading's chance.
 TRUE_RATIOS = (0.99, 1.00, 1.02, 1.10)
-#: Each reading's chance per gating cell at R = 3,600, at each of :data:`TRUE_RATIOS`, in the
+#: Each reading's chance per gating cell at R = 4,000, at each of :data:`TRUE_RATIOS`, in the
 #: order of :data:`~tests.studies.evidence.property_verdicts.CALIBRATION_READINGS`
 #: (calibrated, conservative, finite-sample, defect suspect), to four places.
 READING_CHANCES = {
-    0.99: (0.9948, 0.0000, 0.0000, 0.0052),
-    1.00: (0.9992, 0.0004, 0.0000, 0.0004),
-    1.02: (0.9434, 0.0566, 0.0000, 0.0000),
-    1.10: (0.0000, 0.6030, 0.0000, 0.3970),
+    0.99: (0.9978, 0.0000, 0.0000, 0.0022),
+    1.00: (0.9998, 0.0001, 0.0000, 0.0001),
+    1.02: (0.9648, 0.0352, 0.0000, 0.0000),
+    1.10: (0.0000, 0.5549, 0.0000, 0.4451),
 }
 #: The pass probability of the 8 gating cells of one link, and of the 16 of both links, at
 #: each true ratio.  Products over positively correlated cells, so slightly low.
 FAMILY_PASS = {
-    0.99: (0.9594, 0.9204),
-    1.00: (0.9938, 0.9877),
-    1.02: (0.6269, 0.3930),
+    0.99: (0.9823, 0.9649),
+    1.00: (0.9982, 0.9963),
+    1.02: (0.7501, 0.5627),
     1.10: (0.0000, 0.0000),
 }
+#: The weighted fluctuation's measured shift of each gating cell's calibration ratio (mean SE
+#: over SD, the weighted fit over the unweighted one on the same 150 draws at n = 8,000), in the
+#: order of the identity then the logit link's ``msm[...]`` names: intercept, slope, and each
+#: stratum's intercept and slope.  The design sizes R at a true ratio of 1 times these shifts.
+WEIGHTED_SHIFTS = (
+    1.0029, 1.0074, 1.0074, 1.0084, 0.9980, 1.0038, 1.0050, 1.0143,
+    1.0020, 1.0062, 1.0002, 1.0073, 1.0016, 0.9985, 1.0048, 1.0070,
+)  # fmt: skip
 
 
 def _gating_replicates() -> int:
@@ -609,7 +617,7 @@ def reading_chances(ratio: float, replicates: int) -> dict[str, float]:
     return chances
 
 
-#: The SE ratio's SD at a ratio of 1 and R = 3,600 that the declaration's sizing read.
+#: The SE ratio's SD at a ratio of 1 and R = 3,600 that the declaration's sizing read (Rev 7).
 DECLARED_RATIO_SD = 0.0120
 
 
@@ -623,37 +631,40 @@ def _se_leg(spread: float) -> float:
 
 
 def test_the_gating_dose_cells_pass_together_at_a_true_ratio_of_one() -> None:
-    """The 16 gating cells of both links pass together with at least 0.95 at R = 3,600.
+    """The 16 gating cells of both links pass together with at least 0.95 at R = 4,000.
 
     On the rule's own model (:func:`tests.studies.repeated_sizing.calibration_pass`: relative
-    SD ``1 / sqrt(2 (R - 1))``, 0.0118 at a ratio of 1, and the exact coverage half), each
-    cell passes with 0.9992 and the 16 together with 0.988.  At the SD the declaration's sizing
-    read, 0.0120 at R = 3,600, the SE-ratio half alone gives 0.982, and at R = 3,200 (that SD
-    times ``sqrt(3,600 / 3,200)``) 0.946, below the floor, which is why R is 3,600.
+    SD ``1 / sqrt(2 (R - 1))``, 0.0112 at a ratio of 1, and the exact coverage half), each
+    cell passes with 0.9998 and the 16 together with 0.996.  At the SD the Rev 7 sizing read,
+    0.0120 at R = 3,600 (0.0114 at R = 4,000), the SE-ratio half alone gives 0.994.  R is 4,000
+    rather than Rev 7's 3,600 because the weighted fluctuation raises the calibration ratio by
+    up to 1.4% (:data:`WEIGHTED_SHIFTS`): at those shifts the 16 cells pass together with 0.978
+    at R = 4,000 and only 0.951 at R = 3,600, at the floor.
     :data:`FAMILY_PASS` states the per-link and two-link products at each true ratio.
     """
     margins = study.STUDY.margins
     replicates = _gating_replicates()
-    assert replicates == 3_600
+    assert replicates == 4_000
     gating = [label for label in study.DOSE_CALIBRATION_LABELS if "_n8000_" in label]
-    assert len(gating) == 16
+    assert len(gating) == 16 == len(WEIGHTED_SHIFTS)
     for ratio, (link, both) in FAMILY_PASS.items():
         cell = float(repeated_sizing.calibration_pass(margins, replicates, np.array([ratio]))[0])
         assert cell**8 == pytest.approx(link, abs=5e-5)
         assert cell ** len(gating) == pytest.approx(both, abs=5e-5)
     one = float(repeated_sizing.calibration_pass(margins, replicates, np.array([1.0]))[0])
     assert one ** len(gating) >= 0.95
-    declared = _se_leg(DECLARED_RATIO_SD) ** len(gating)
-    assert declared >= 0.95
-    assert declared == pytest.approx(0.982, abs=5e-4)
-    shorter = _se_leg(DECLARED_RATIO_SD * np.sqrt(replicates / 3_200)) ** len(gating)
-    assert shorter == pytest.approx(0.946, abs=5e-4)
-    assert shorter < 0.95
+    declared = _se_leg(DECLARED_RATIO_SD * np.sqrt(3_600 / replicates)) ** len(gating)
+    assert declared == pytest.approx(0.994, abs=5e-4)
+    shifted = np.array(WEIGHTED_SHIFTS)
+    weighted = np.prod(repeated_sizing.calibration_pass(margins, replicates, shifted))
+    assert weighted == pytest.approx(0.978, abs=5e-4)
+    rev7 = np.prod(repeated_sizing.calibration_pass(margins, 3_600, shifted))
+    assert rev7 == pytest.approx(0.951, abs=5e-4)
 
 
 @pytest.mark.parametrize("ratio", TRUE_RATIOS)
 def test_each_reading_s_chance_is_the_stated_one(ratio: float) -> None:
-    """Each reading's chance per gating cell at R = 3,600 (:data:`READING_CHANCES`).
+    """Each reading's chance per gating cell at R = 4,000 (:data:`READING_CHANCES`).
 
     Every n = 8,000 reading other than calibrated is a red cell to diagnose; the calibrated
     chance is the cell's pass probability.
@@ -777,10 +788,10 @@ def test_the_dose_cells_seeds_and_roles_are_the_declared_ones() -> None:
     table = {
         ("interval_calibration", "dose_identity_n2000"): (2_000, 2_000, 1_000),
         ("interval_calibration", "dose_logit_n2000"): (2_000, 2_000, 1_000),
-        ("interval_calibration", "dose_identity_n8000"): (8_000, 3_600, 1_000),
-        ("interval_calibration", "dose_logit_n8000"): (8_000, 3_600, 1_000),
-        ("double_robustness", "dose_wrong_identity"): (2_000, 1_200, 0),
-        ("double_robustness", "dose_wrong_logit"): (2_000, 1_200, 0),
+        ("interval_calibration", "dose_identity_n8000"): (8_000, 4_000, 1_000),
+        ("interval_calibration", "dose_logit_n8000"): (8_000, 4_000, 1_000),
+        ("double_robustness", "dose_wrong_identity"): (2_000, 1_600, 0),
+        ("double_robustness", "dose_wrong_logit"): (2_000, 1_600, 0),
     }
     batches = {(family, key): (n, r) for family, key, n, r in properties.BATCHES}
     payloads = properties._payloads()

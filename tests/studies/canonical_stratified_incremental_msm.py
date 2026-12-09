@@ -120,7 +120,7 @@ CONTINUOUS_LABELS: tuple[str, ...] = tuple(
 )
 #: X158-F2: the dose calibration family's sizes, each with its replication budget.  The
 #: n = 8,000 cells gate; the n = 2,000 cells and their controls are diagnostic readings.
-DOSE_CALIBRATION_REPLICATES: dict[int, int] = {2_000: 2_000, 8_000: 3_600}
+DOSE_CALIBRATION_REPLICATES: dict[int, int] = {2_000: 2_000, 8_000: 4_000}
 DOSE_DIAGNOSTIC_N = 2_000
 DOSE_LINKS = ("identity", "logit")
 DOSE_SCOPES = ("marginal", *(f"v{stratum}" for stratum in law.STRATA))
