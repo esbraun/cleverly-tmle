@@ -2,3 +2,6 @@ run scratch: /root/.cache/cleverly/runs/adaptive-tmle-trial/978a30682e76
 regenerating Adaptive TMLE with external data: 2800 x n=4000
 scenario sizes: {'e1_k2_n1000': 1000, 'e1_k2_n2000': 2000}
 cleverly-adaptive-tmle/primary: reusing 701 checkpointed replicates
+wrote 8 artefacts and a manifest to /tmp/x148-f11/trial-2
+kept the host scratch /root/.cache/cleverly/runs/adaptive-tmle-trial/978a30682e76 for audit
+copied 10 files from /tmp/x148-f11/trial-2 to /home/user/cleverly-tmle/tests/canonical/adaptive_tmle_trial
