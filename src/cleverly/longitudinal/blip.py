@@ -822,7 +822,8 @@ class BlipProjection:
         The significance level of the intervals.
     simultaneous : bool, default=True
         Whether to report simultaneous multiplier bands over every coefficient.  A fit with
-        fewer than 40 clusters reads a Student t reference and reports no band.
+        fewer than 40 clusters of positive weight reads a Student t reference and reports
+        no band.
     n_multiplier : int, default=10_000
         The multiplier draws of the bands.
     multiplier_kind : str, default="mammen"
@@ -1961,7 +1962,9 @@ class BlipProjectionResult:
     label : str
         What the intervals are valid for.
     simultaneous : SimultaneousBands or None
-        Joint bands over every coefficient.
+        Joint bands over every coefficient. ``None`` when the fit asked for none, chose
+        fewer than two coefficients, or read a Student t reference (fewer than 40 clusters
+        of positive weight).
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
     prefix_fits : tuple of PrefixFit or None

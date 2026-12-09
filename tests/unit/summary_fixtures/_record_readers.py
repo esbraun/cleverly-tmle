@@ -310,14 +310,15 @@ def read_msm_fit(fit: Any, text: str) -> None:
 
 
 def read_structural_diagnostics(diagnostics: Any, text: str) -> None:
-    """The positivity record: the eigenvalue and the extreme share at each time."""
+    """The positivity record: the eigenvalue, extreme share and smallest ratio at each time."""
     rows = []
     for index, eigenvalue in enumerate(diagnostics.smallest_eigenvalue):
         share = diagnostics.extreme_share[index]
+        ratio = float(np.nanmin(diagnostics.identification_ratio[index]))
         rows.append(
             (
                 f"time {index + 1}",
-                (eigenvalue, None if np.isnan(share) else f"{share:.1%}"),
+                (eigenvalue, None if np.isnan(share) else f"{share:.1%}", ratio),
             )
         )
     check_rows(text, [rows])

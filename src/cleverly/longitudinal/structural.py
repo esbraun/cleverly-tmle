@@ -870,7 +870,7 @@ class StructuralDiagnostics:
     identification_ratio: tuple[FloatArray, ...] = ()
 
     def summary(self, *, detail: Detail = "short") -> Summary:
-        """The smallest eigenvalue and the share of extreme probabilities at each time.
+        """The smallest eigenvalue, identification ratio and extreme share at each time.
 
         Parameters
         ----------
@@ -1998,7 +1998,6 @@ def _status(data: LongitudinalData, folds: Folds, *, parametric: bool) -> Infere
     return precedent_status((cluster, adaptive, weighted))
 
 
-
 def _level_text(data: LongitudinalData, time: int, code: int) -> str:
     return str(_level_labels(data, time)[code])
 
@@ -2026,17 +2025,13 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
             missing = [code for code in range(node.n_levels) if code not in seen]
             if not missing:
                 continue
-            where = (
-                "no row"
-                if not feature.factors
-                else f"no row with {feature.name} != 0"
-            )
+            where = "no row" if not feature.factors else f"no row with {feature.name} != 0"
             levels = ", ".join(_level_text(data, node.time, code) for code in missing)
             raise _invalid(
                 f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
-                f"so the treatment is determined where the blip feature {feature.name!r} is "
-                "nonzero and its coefficients are not identified (positivity fails on the "
-                "feature's rows).",
+                f"so where the blip feature {feature.name!r} is nonzero the contrast against "
+                "that level is not identified and the feature's coefficients are not "
+                "identified (positivity fails on the feature's rows).",
                 alternative="Drop the feature, merge treatment levels, or check positivity.",
             )
 
@@ -2069,8 +2064,8 @@ def _warn_weak_identification(
     weak = []
     for node, ratio in zip(nodes, ratios, strict=True):
         for k, feature in enumerate(node.features):
-            for l, level in enumerate(node.levels):
-                value = ratio[k * node.d + l]
+            for j, level in enumerate(node.levels):
+                value = ratio[k * node.d + j]
                 if np.isfinite(value) and value < margin:
                     weak.append(f"node {node.time} {feature.name} at {level} ({value:.2g})")
     if weak:

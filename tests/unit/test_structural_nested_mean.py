@@ -1394,7 +1394,12 @@ def _once_on(levels: int, *, keep_reference: bool = False, n: int = 2_000) -> pd
     return pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": y})
 
 
-_ONCE_ON = {"outcome": "Y", "treatment": ["A1", "A2"], "baseline": ["W"], "time_varying": [[], ["L2"]]}
+_ONCE_ON = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W"],
+    "time_varying": [[], ["L2"]],
+}
 
 
 @pytest.mark.parametrize(("levels", "keep_reference"), [(2, False), (3, False), (3, True)])
@@ -1408,14 +1413,22 @@ def test_f1_a_feature_whose_rows_miss_a_level_is_refused_before_any_learner(
     used to fail on separation instead, and an adaptive learner to fit and read ``supported``).
     """
 
-    class Unfit:
+    from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
+
+    class Unfit(RegressorMixin, BaseEstimator):
         def fit(self, *args: Any, **kwargs: Any) -> Any:
             raise AssertionError("a learner was fitted before the refusal")
 
         def predict(self, *args: Any) -> Any:
             raise AssertionError("a learner was used before the refusal")
 
-    class UnfitClassifier(Unfit):
+    class UnfitClassifier(ClassifierMixin, BaseEstimator):
+        def fit(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("a learner was fitted before the refusal")
+
+        def predict(self, *args: Any) -> Any:
+            raise AssertionError("a learner was used before the refusal")
+
         def predict_proba(self, *args: Any) -> Any:
             raise AssertionError("a learner was used before the refusal")
 
@@ -1432,6 +1445,39 @@ def test_f1_a_feature_whose_rows_miss_a_level_is_refused_before_any_learner(
     assert "no row with A1 != 0 takes the level(s) 0" in str(error)
 
 
+def test_f1_a_zero_weight_row_does_not_count_toward_a_level() -> None:
+    """Witness of the weight mask: only zero-weight rows of A1 = 1 take A2 = 0, so it refuses.
+
+    The same rows unweighted carry every level, and the fit runs.
+    """
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    rng = np.random.default_rng(11)
+    n = 2_000
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 0.5, n)
+    a2 = rng.binomial(1, 0.5, n)
+    y = w + a1 + a2 + rng.normal(size=n)
+    frame = pd.DataFrame({"W": w, "A1": a1, "L2": w + rng.normal(size=n), "A2": a2, "Y": y}).assign(
+        wt=np.where((a1 == 1) & (a2 == 0), 0.0, 1.0)
+    )
+    estimator = StructuralNestedMean(
+        blip_features={2: ["A1"]},
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=2,
+        random_state=0,
+    )
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: estimator.fit(frame, family="gaussian", weights="wt", **_ONCE_ON),
+    )
+    assert "no row with A1 != 0 takes the level(s) 0" in str(error)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        estimator.fit(frame, family="gaussian", **_ONCE_ON)
+
+
 def test_f1_the_intercept_alone_on_such_a_design_still_fits() -> None:
     """Witness of scope: node 2's intercept has rows at every level (the A1 = 0 rows)."""
     from sklearn.linear_model import LinearRegression, LogisticRegression
@@ -1443,9 +1489,7 @@ def test_f1_the_intercept_alone_on_such_a_design_still_fits() -> None:
             treatment_learner=LogisticRegression(),
             n_folds=2,
             random_state=0,
-        ).fit(
-            _once_on(2), family="gaussian", **_ONCE_ON
-        )
+        ).fit(_once_on(2), family="gaussian", **_ONCE_ON)
     assert np.isfinite(result["blip[A2:1:intercept]"].psi)
 
 
@@ -1484,6 +1528,4 @@ def test_f1_the_ratio_reads_near_one_and_does_not_warn_with_overlap() -> None:
         warnings.simplefilter("always")
         result = StructuralNestedMean(REGIMENS, **GLMS).fit(frame, **SIM)
     assert all(np.nanmin(r) > 0.3 for r in result.structural_diagnostics.identification_ratio)
-    assert not any(
-        issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught
-    )
+    assert not any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)

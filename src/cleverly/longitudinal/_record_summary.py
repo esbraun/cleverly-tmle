@@ -125,7 +125,11 @@ def structural_diagnostics_summary(diagnostics: StructuralDiagnostics, detail: D
     """
     eigenvalues = diagnostics.smallest_eigenvalue
     shares = diagnostics.extreme_share
-    count = max(len(eigenvalues), len(shares))
+    ratios = tuple(
+        float(np.nanmin(ratio)) if np.isfinite(ratio).any() else float("nan")
+        for ratio in diagnostics.identification_ratio
+    )
+    count = max(len(eigenvalues), len(shares), len(ratios))
 
     def at(values: tuple[float, ...], index: int) -> float:
         return values[index] if index < len(values) else float("nan")
@@ -133,11 +137,13 @@ def structural_diagnostics_summary(diagnostics: StructuralDiagnostics, detail: D
     rows = []
     for index in range(count):
         eigenvalue, share = at(eigenvalues, index), at(shares, index)
+        ratio = at(ratios, index)
         rows.append(
             (
                 Cell(index + 1, vocabulary.DIAGNOSTICS_TIME.format(time=index + 1)),
                 Cell(eigenvalue, _number(eigenvalue)),
                 Cell(share, vocabulary.MISSING if np.isnan(share) else f"{share:.1%}"),
+                Cell(ratio, _number(ratio)),
             )
         )
     table = SummaryTable(
@@ -145,6 +151,7 @@ def structural_diagnostics_summary(diagnostics: StructuralDiagnostics, detail: D
             vocabulary.DIAGNOSTICS_NODE,
             vocabulary.DIAGNOSTICS_EIGENVALUE,
             vocabulary.DIAGNOSTICS_EXTREME,
+            vocabulary.DIAGNOSTICS_RATIO,
         ),
         tuple(rows),
         title=vocabulary.DIAGNOSTICS_TABLE,
