@@ -390,17 +390,24 @@ class TestParity:
             )
 
         assert moved(routed(norm="euclidean"))
-        assert moved(routed(hazard_library=(CoxHazard("treatment"),)))
-        # At t = 0.2 the influence-curve variance is sparse, so the default switched variance
+        # A one-model library the default's selection does not reach on this law: since the
+        # window fit (Fix-21) the default library selects CoxHazard("treatment") here, so that
+        # model alone would reproduce the default and witness nothing.
+        assert moved(routed(hazard_library=(CoxHazard("main"),)))
+        # At t = 0.1 the influence-curve variance is sparse, so the default switched variance
         # raises a standard error there; the routed influence-curve variance raises none.
+        # Since the window fit, t = 0.2 no longer is, so the witness reads its own horizons.
+        _, early = _continuous_effect((0.1, 1.0))
+        early_default = _quiet(lambda: early.estimate(**base))
         assert any(
             e.switched is not None
             and e.switched.predictable_variance > e.switched.influence_variance
-            for e in default.estimates.values()
+            for e in early_default.estimates.values()
         )
-        ic = routed(variance="influence_curve")
+        ic = _quiet(lambda: early.estimate(**base, variance="influence_curve"))
         assert any(
-            e.std_error < default.estimates[n].std_error - 1e-9 for n, e in ic.estimates.items()
+            e.std_error < early_default.estimates[n].std_error - 1e-9
+            for n, e in ic.estimates.items()
         )
         assert all(e.switched is None for e in ic.estimates.values())
         settings = {
@@ -606,12 +613,6 @@ class TestRefusals:
                 MethodConfigurationError,
                 "SurvivalCTMLE runs",
             ),
-            (
-                SurvivalDRTMLE,
-                {"max_memory_bytes": 2**30},
-                MethodConfigurationError,
-                "SurvivalDRTMLE runs",
-            ),
         ],
     )
     def test_an_engine_refuses_a_setting_it_would_ignore(
@@ -619,14 +620,19 @@ class TestRefusals:
     ) -> None:
         _refuses(lambda: engine(REGIMENS, **overrides), error, match)
 
-    @pytest.mark.parametrize("method_type", [CollaborativeTMLEMethod, DRTMLEMethod])
-    def test_the_survival_methods_refuse_the_budget(self, method_type: type[TMLEMethod]) -> None:
-        method = method_type().with_overrides(max_memory_bytes=2**30)
+    def test_the_collaborative_survival_method_refuses_the_budget(self) -> None:
+        method = CollaborativeTMLEMethod().with_overrides(max_memory_bytes=2**30)
         _refuses(
             lambda: method.estimator_kwargs(longitudinal=True),
             MethodConfigurationError,
             "runs no memory guard",
         )
+
+    def test_the_drift_method_passes_the_budget(self) -> None:
+        """SurvivalDRTMLE runs the memory guard (X168-F7), so the budget reaches it."""
+        method = DRTMLEMethod().with_overrides(max_memory_bytes=2**30)
+        assert method.estimator_kwargs(longitudinal=True)["max_memory_bytes"] == 2**30
+        assert SurvivalDRTMLE(REGIMENS, max_memory_bytes=2**30).max_memory_bytes == 2**30
 
     def test_an_engine_only_setting_raises_its_own_refusal(self) -> None:
         error = _refuses(

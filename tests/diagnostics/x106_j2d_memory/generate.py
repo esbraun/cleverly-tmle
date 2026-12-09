@@ -292,6 +292,123 @@ def pooled_phrases() -> tuple[str, ...]:
     )
 
 
+#: The drift-correction records (X168-F7), from plans ``rows/X168/fixes/F7/cal/grid.py`` and
+#: ``fit.py``: ``cells.jsonl`` (one row per cell), ``fit.out`` and ``constants.json``.
+DRIFT_DIR = HERE / "drift"
+
+
+def drift_checked(case: dict[str, Any]) -> bool:
+    """Whether a drift cell is a held-out check cell rather than a fitted one."""
+    return bool(case["n"] == 50000 or case["F"] == 1 or case["pooled"] or not case["censoring"])
+
+
+def drift_cells() -> list[dict[str, Any]]:
+    """Every drift record of ``drift/cells.jsonl``."""
+    return [cast(dict[str, Any], row) for row in _jsonl(DRIFT_DIR / "cells.jsonl")]
+
+
+def drift_constants() -> dict[str, float]:
+    """The drift constants (``drift/constants.json``): ``c0``, ``ret_w``, ``ret_T``,
+    ``ret_wT``, ``tau`` and ``view``."""
+    raw = json.loads((DRIFT_DIR / "constants.json").read_text())
+    return {key: float(raw[key]) for key in ("c0", "ret_w", "ret_T", "ret_wT", "tau", "view")}
+
+
+def drift_range() -> dict[str, tuple[int, int]]:
+    """The bounds of each drift field over the fitted cells."""
+    fitted = [row["counts"] for row in drift_cells() if not drift_checked(row["case"])]
+    # The loop runs on the kept nuisances, whatever the folds; the family's box reads them.
+    names = {"n": "n", "T": "n_times", "tau": "drift", "width": "width"}
+    return {
+        field: (min(int(c[key]) for c in fitted), max(int(c[key]) for c in fitted))
+        for field, key in names.items()
+    }
+
+
+def drift_long_range() -> tuple[int, dict[str, tuple[int, int]]]:
+    """The node count the drift grid reached at every design width, and the box beyond it.
+
+    Up to the first count, the drift calibration measured its whole range of units and columns;
+    above it, only the cells of the long-horizon arm, whose units and columns bound a drift fit
+    with more nodes than that.
+    """
+    fitted = [row["counts"] for row in drift_cells() if not drift_checked(row["case"])]
+    widest = max(int(c["width"]) for c in fitted)
+    full = max(int(c["n_times"]) for c in fitted if int(c["width"]) == widest)
+    longer = [c for c in fitted if int(c["n_times"]) > full]
+    return full, {
+        field: (min(int(c[field]) for c in longer), max(int(c[field]) for c in longer))
+        for field in ("n", "width")
+    }
+
+
+def drift_table() -> str:
+    """The reference's table of the drift constants and the drift range."""
+    constants = drift_constants()
+    labels = {
+        "c0": "$c_0$, bytes",
+        "ret_w": "$c_{w}$",
+        "ret_T": "$c_{T}$",
+        "ret_wT": "$c_{wT}$",
+        "tau": "$c_{\\tau}$",
+        "view": "$c_{\\text{view}}$",
+    }
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "tau": "largest horizon",
+        "width": "design columns $p$",
+    }
+    rows = ["| constant | value |", "| --- | --- |"]
+    rows += [f"| {labels[key]} | {_number(value)} |" for key, value in constants.items()]
+    rows += ["", "| range | value |", "| --- | --- |"]
+    rows += [
+        f"| {names[field]} | {_span(low, high)} |" for field, (low, high) in drift_range().items()
+    ]
+    return "\n".join(rows)
+
+
+def drift_counts(row: dict[str, Any]) -> Any:
+    """A drift record's guard counts."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    raw = dict(row["counts"])
+    raw["horizons"] = tuple(raw["horizons"])
+    raw["pooled"] = tuple(tuple(phase) for phase in raw.get("pooled", ()))
+    return guard.FitCounts(**raw)
+
+
+def drift_readings() -> dict[str, Any]:
+    """The drift section's quoted readings, from ``drift/cells.jsonl`` and the installed guard.
+
+    Each cell's ratio is the margined prediction over its traced peak, with the drift term
+    (``fitted``, ``checked``) and without it (``before``).
+    """
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    ratios: dict[str, list[float]] = {"fitted": [], "checked": [], "before": []}
+    for row in drift_cells():
+        counts = drift_counts(row)
+        peak = float(row["peak"])
+        ratios["checked" if drift_checked(row["case"]) else "fitted"].append(
+            guard.predicted_bytes(counts) / peak
+        )
+        ratios["before"].append(guard.predicted_bytes(replace(counts, drift=0)) / peak)
+    return {key: (min(values), max(values)) for key, values in ratios.items()}
+
+
+def drift_phrases() -> tuple[str, ...]:
+    """The sentences of the reference's drift section that quote :func:`drift_readings`."""
+    r = drift_readings()
+    return (
+        f"Every fitted cell reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times its traced peak",
+        f"read {_two(r['checked'][0])} to {_two(r['checked'][1])}",
+        f"Without the drift term the same cells read {_two(r['before'][0])} to {_two(r['before'][1])}",
+    )
+
+
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
     """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())
@@ -365,6 +482,10 @@ def literal() -> str:
         f"POOLED: dict[str, dict[str, float]] = {pooled_constants()!r}",
         f"POOLED_FAMILIES: tuple[str, ...] = {pooled_range()[0]!r}",
         f"POOLED_RANGE: dict[str, tuple[int, int]] = {pooled_range()[1]!r}",
+        f"DRIFT: dict[str, float] = {drift_constants()!r}",
+        f"DRIFT_RANGE: dict[str, tuple[int, int]] = {drift_range()!r}",
+        f"DRIFT_FULL_NODES = {drift_long_range()[0]}",
+        f"DRIFT_LONG_RANGE: dict[str, tuple[int, int]] = {drift_long_range()[1]!r}",
     ]
     return "\n".join(lines)
 
@@ -840,6 +961,8 @@ def main() -> None:
     print(extensions_table())
     print()
     print(pooled_table())
+    print()
+    print(drift_table())
 
 
 if __name__ == "__main__":
