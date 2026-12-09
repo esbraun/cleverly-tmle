@@ -961,16 +961,34 @@ def clip_logits(
         The clipped logits.  A logit at :math:`-\\infty` comes back at the lower bound.
     """
     eta = np.asarray(logits, dtype=float)
+    return _clip_logits_into(np.array(eta, dtype=float, copy=True), eta, bounds, bounded)
+
+
+def _clip_logits_into(
+    out: FloatArray,
+    eta: FloatArray,
+    bounds: tuple[float, float],
+    bounded: BoolArray | None = None,
+) -> FloatArray:
+    """:func:`clip_logits` of ``eta`` written over ``out``, a float copy of it the caller owns.
+
+    The values are those of the shipped ``np.clip(np.where(over, (eta - top) + high, eta))``,
+    element for element: the shifted cells take ``(eta - top) + high``, every other cell keeps
+    ``eta``, and the clip runs in place, so no full-size temporary is made (X137 part 2b).
+    ``out`` may be ``eta`` itself.
+    """
     low, high = bounds
     top = np.max(eta, axis=-1)
     over = np.isfinite(top) & (top > high)
     if bounded is not None:
         node = np.asarray(bounded, dtype=bool).reshape((1, -1) + (1,) * (eta.ndim - 3))
         over = over & ~node
-    with np.errstate(invalid="ignore"):
-        # (eta - top) + high puts the largest logit at exactly ``high``, as the clip would.
-        shifted = np.where(over[..., None], (eta - top[..., None]) + high, eta)
-    return np.asarray(np.clip(shifted, low, high), dtype=float)
+    if over.any():
+        with np.errstate(invalid="ignore"):
+            # (eta - top) + high puts the largest logit at exactly ``high``, as the clip would.
+            out[over] = (eta[over] - top[over][..., None]) + high
+    np.clip(out, low, high, out=out)
+    return out
 
 
 def _per_unit(cells: BoolArray, ndim: int) -> BoolArray:
@@ -1133,15 +1151,12 @@ class HazardState:
         """
         node_bounds = self.node_bounds
         bounded = node_bounds.bounded if node_bounds is not None and node_bounds.active else None
-        return HazardState(
-            np.where(
-                np.isneginf(self.logits),
-                -np.inf,
-                clip_logits(self.logits + delta, bounds, bounded),
-            ),
-            self.full,
-            self.node_bounds,
-        )
+        # In place on the one new array, element for element the shipped
+        # ``np.where(isneginf(logits), -inf, clip_logits(logits + delta))`` (X137 part 2b).
+        logits = np.add(self.logits, delta)
+        _clip_logits_into(logits, logits, bounds, bounded)
+        logits[np.isneginf(self.logits)] = -np.inf
+        return HazardState(logits, self.full, self.node_bounds)
 
     def levels(self, q: FloatArray, weights: FloatArray) -> FloatArray:
         """``(R, J, T)`` plug-in incidence of every regimen and cause at every node.
@@ -3940,10 +3955,16 @@ def walk_curve(
             assert metric is not None
             gamma = np.linalg.solve(metric, score.reshape(-1)).reshape(score.shape) / norm
             coefficients = combination.coefficients(gamma)
-        candidate = state.moved(dx * direction(state, inputs, horizons, coefficients), bounds)
+        step = direction(state, inputs, horizons, coefficients)
+        step *= dx
+        candidate = state.moved(step, bounds)
+        del step
         candidate_score, candidate_scale = _walk_scores(candidate, inputs, horizons, combination)
         candidate_norm = _metric_norm(candidate_score, sigma, metric)
         if candidate_norm > norm:
+            # A rejected candidate is released before the next is built, so the walk holds
+            # two states at a time, not three (X137 part 2b).
+            del candidate, candidate_score, candidate_scale
             dx *= 0.5
             if dx < _MIN_STEP:
                 break

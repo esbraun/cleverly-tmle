@@ -698,3 +698,38 @@ def test_a_hazard_state_holds_one_temporary() -> None:
 # Keep the sequential module imported: the witnesses above patch the hazard module only, and
 # the history patch reaches the recursion through ``LongitudinalData``.
 assert sequential_module is not None
+
+
+def _shipped_clip_logits(logits: np.ndarray, bounds: Any, bounded: Any = None) -> np.ndarray:
+    """``clip_logits`` as shipped before X137 part 2b: ``np.where`` then ``np.clip``."""
+    eta = np.asarray(logits, dtype=float)
+    low, high = bounds
+    top = np.max(eta, axis=-1)
+    over = np.isfinite(top) & (top > high)
+    if bounded is not None:
+        node = np.asarray(bounded, dtype=bool).reshape((1, -1) + (1,) * (eta.ndim - 3))
+        over = over & ~node
+    with np.errstate(invalid="ignore"):
+        shifted = np.where(over[..., None], (eta - top[..., None]) + high, eta)
+    return np.asarray(np.clip(shifted, low, high), dtype=float)
+
+
+@pytest.mark.parametrize("bounded", [None, np.array([False, True, False, False])])
+def test_the_in_place_clip_is_the_shipped_clip(bounded: Any) -> None:
+    rng = np.random.default_rng(3)
+    logits = rng.normal(scale=8.0, size=(50, 4, 2, 3))
+    logits[0, 0, 0, :] = np.nan
+    logits[1, 1, 1, 0] = -np.inf
+    logits[2, 2, 0, :] = [np.inf, 1.0, -2.0]
+    bounds = (-6.0, 5.0)
+    expected = _shipped_clip_logits(logits, bounds, bounded)
+    got = hazard_module.clip_logits(logits, bounds, bounded)
+    assert got.tobytes() == expected.tobytes() and got.strides == expected.strides
+    held = np.clip(logits[:, :, :, :1], -6.0, 5.0)
+    held[1, 1, 1, 0] = -np.inf  # a hazard held at zero stays there
+    state = HazardState(held)
+    delta = rng.normal(scale=4.0, size=state.logits.shape)
+    old = np.where(
+        np.isneginf(state.logits), -np.inf, _shipped_clip_logits(state.logits + delta, bounds)
+    )
+    assert state.moved(delta, bounds).logits.tobytes() == old.tobytes()
