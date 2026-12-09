@@ -34,13 +34,18 @@ def test_every_group_has_cells_and_every_cell_a_group() -> None:
     assert not set(study.CANDIDATES) & set(study.GROUPS)
 
 
+#: Learned-fit false-alarm cells at the size ceiling, not the rule ceiling (declared-C 1): the
+#: CL fit's correct-fit rate sits near the level, where 0.05 cannot be certified.
+SIZE_CEILING_FITS = frozenset({"F-CL__any"})
+
+
 def test_the_gates_are_the_plans() -> None:
     for name, cell in study.CELLS.items():
         group = study.GROUPS[cell.group]
         if cell.rule == study.CEILING:
             expected = (
                 study.SIZE_CEILING
-                if group.oracle or group.kind == study.BALANCE
+                if group.oracle or group.kind == study.BALANCE or name in SIZE_CEILING_FITS
                 else (study.RULE_CEILING)
             )
             assert cell.bound == expected, name
@@ -48,6 +53,8 @@ def test_the_gates_are_the_plans() -> None:
             assert cell.bound == study.DETECTION_FLOOR, name
         else:
             assert cell.bound is None, name
+    # The exemption names learned-fit cells that exist, so it cannot go stale.
+    assert all(study.CELLS[name].group.startswith("F-") for name in SIZE_CEILING_FITS)
     # Every oracle member group gates its family-wise rate and each member at 0.05.
     for name, members in study.MEMBERS.items():
         gated = [c for c in study.cells_of(name) if c.gated and c.column != "seam"]

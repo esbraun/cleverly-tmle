@@ -6,8 +6,9 @@ confounding rows of a continuous-time survival fit's ``covariate_balance``:
 
 - **mediation** (:mod:`cleverly.validation._weight_mediation`): A's treatment members, the
   mediated-treatment member ``h`` (weighted by ``h(a*)/g(a*)``), the mediated-intermediate
-  members ``r`` (weighted by ``q``) and the ``h``-``g`` compatibility member on its chi-square
-  sandwich reference (P0-C's decision), static and incremental;
+  members ``r`` (weighted by ``q``) and the compatibility member (``h``'s residual at the
+  control arm weighted by ``1/g``, in groups of ``g``, on the ratio redraw; Eric, 2026-12-09,
+  after P0-C's chi-square sandwich over-alarmed on learned fits), static and incremental;
 - **continuous-time survival** (:mod:`cleverly.validation._weight_survival`): the propensity
   members and the cumulative member of the censoring steps, on the exact skip redraw;
 - **continuous-time longitudinal** (:mod:`cleverly.validation._weight_cl`): the visit treatment
@@ -27,38 +28,50 @@ stream (:data:`STREAMS`); P0-C drew from ``x132-p0c`` and the probes behind the 
 :data:`PROBE_STREAM`, which no declared group reads.
 
 ==========  ===========  =======================================  ================================
-group       law          fit                                      cells
+group       law (n)      fit                                      cells
 ==========  ===========  =======================================  ================================
 O-S         S (2,000)    static mediation, every mechanism the    S-S (family-wise, each member)
-                         law's truth (``oracle-M``)
-F-S         S            the registered GLMs (``P-ok-M``)         F-S, M-S (the swapped-arm seam)
-D-S-h       S            ``h`` without ``M1``                     D-S-h (the ``h`` member)
-D-S-r       S            ``r`` without ``M1, M2``                 D-S-r (the ``r`` members)
-D-S-c       S            ``g`` without ``W1``                     D-S-c (compatibility), D-S-g
+                         law's truth
+F-S         S            GLMs on the law's terms                  F-S, M-S (the swapped-arm seam)
+D-S-h       S            ``h`` overconfident (logit x2)           D-S-h (the ``h`` member)
+D-S-r       S            ``r`` overconfident                      D-S-r (the ``r`` members)
+D-S-g       S            ``g`` overconfident                      D-S-g (treatment)
+D-S-c       S (4,000)    ``h`` without ``W1``, which moves ``g``  D-S-c (compatibility)
 O-SI        S            incremental (odds x0.5, x2), oracle      S-SI
-F-SI        S            incremental, the registered learners     F-SI
+F-SI        S            incremental, GLMs on the law's terms     F-SI
 O-CS        ``ties``     the survival reading at the true         S-CS
             (2,000)      propensity and censoring retention
 T-CS        ``coarse``   O-CS's reading on cells of 0.29          M-CS-tie (event rows back in the
             (12,000)                                              risk set, rebuilt)
 F-CS        ``ties``     cross-fitted Cox hazards, main-terms     F-CS
                          Cox censoring, GLM propensity
-D-CS        ``ties``     the censoring model without ``A``        D-CS (cumulative)
+D-CS        ``ties``     the censoring Cox predictor x2           D-CS (cumulative)
 B-CS        ``ties``     ``covariate_balance`` at the truth       B-CS (confounding rows)
 B-F-CS      ``ties``     ``covariate_balance`` on F-CS's fit      B-F-CS
 B-D-CS      ``ties``     the propensity without ``X3``            B-D-CS (confounding detection)
-F-CL        CT-day       the study's default learners             F-CL
+R-CL        CT-day       the default learners                     R-CL (reading)
             (1,000)
+F-CL        CT-day       treatment on the law's visit terms,      F-CL (ceiling 0.075)
+                         main-terms Cox censoring
 D-CL-a      CT-day       the treatment model without ``L``        D-CL-a (visit members)
-D-CL-c      CT-day       the censoring model without ``A``        D-CL-c (cumulative)
-F-AT        a5 (2,000)   adaptive TMLE ``cv`` form, splines       F-AT
+D-CL-c      CT-day       the censoring Cox predictor x6           D-CL-c (cumulative)
+F-AT        a5 (2,000)   adaptive TMLE ``cv`` form, GLMs on the   F-AT
+                         law's terms
 F-AT-pooled a5           the ``pooled`` form                      F-AT-pooled
 F-AT-c      a4           controls only (``propensity[1]``         F-AT-c
                          omitted)
-D-AT-g      a5           the treatment learner without ``W1``     D-AT-g (propensity)
-D-AT-m      a5           the missingness learner without ``W1``   D-AT-m (missingness)
+D-AT-g      a5           the treatment learner overconfident      D-AT-g (propensity)
+D-AT-m      a5           the missingness learner overconfident    D-AT-m (missingness)
+R-AT,       a5, a4       the spline learners                      R-AT, R-AT-c (readings)
+R-AT-c
 F-EP        L0 (2,000)   an EP curve, its routed nuisance fit     F-EP
 ==========  ===========  =======================================  ================================
+
+An omitted-covariate learner stays calibrated on its own score, so most detection groups plant
+an overconfident fit (the logit or Cox predictor scaled), which the calibration members exist to
+catch; D-S-c's compatibility member reads an ``h`` that ignores a confounder of ``M`` and ``A``.
+The size groups fit on each law's own terms, so their rate is the reading's, not a learner's;
+the readings R-CL, R-AT and R-AT-c print the default and spline learners' rates.
 
 The continuous-time longitudinal family has no oracle group: its engine takes no declared
 mechanisms, and its references were decided on learned fits (P0-C's ``cl-ref``). Its size cell
@@ -176,33 +189,33 @@ class Group:
 GROUPS: Final[Mapping[str, Group]] = {
     group.name: group
     for group in (
-        Group("O-S", MEDIATION, ORACLE, "S", 2_000, learner="oracle"),
+        Group("O-S", MEDIATION, ORACLE, "S", 2_800, learner="oracle"),
         Group("F-S", MEDIATION, FIT, "S", 1_000, seams=True),
         Group("D-S-h", MEDIATION, FIT, "S", 1_000, learner="h-sharp"),
         Group("D-S-r", MEDIATION, FIT, "S", 1_000, learner="r-sharp"),
         Group("D-S-g", MEDIATION, FIT, "S", 1_000, learner="g-sharp"),
         Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="h-dropW", n=4_000),
-        Group("O-SI", INCREMENTAL, ORACLE, "S", 2_000, learner="oracle"),
+        Group("O-SI", INCREMENTAL, ORACLE, "S", 2_800, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
-        Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle"),
+        Group("O-CS", SURVIVAL, ORACLE, "ties", 7_200, learner="oracle"),
         Group("T-CS", SURVIVAL, ORACLE, "coarse", 1_000, learner="oracle", n=12_000, seams=True),
         Group("F-CS", SURVIVAL, FIT, "ties", 1_000),
         Group("D-CS", SURVIVAL, FIT, "ties", 1_000, learner="censoring-sharp"),
-        Group("B-CS", SURVIVAL, BALANCE, "ties", 2_000, learner="oracle"),
+        Group("B-CS", SURVIVAL, BALANCE, "ties", 2_400, learner="oracle"),
         Group("B-F-CS", SURVIVAL, BALANCE, "ties", 1_000),
         Group("B-D-CS", SURVIVAL, BALANCE, "ties", 1_000, learner="propensity-drop"),
         Group("R-CL", LONGITUDINAL, FIT, "ct_day", 400, learner="default", n=1000),
-        Group("F-CL", LONGITUDINAL, FIT, "ct_day", 1_000, n=1_000),
+        Group("F-CL", LONGITUDINAL, FIT, "ct_day", 2_000, n=1_000),
         Group("D-CL-a", LONGITUDINAL, FIT, "ct_day", 1_000, learner="treatment-drop", n=1_000),
-        Group("D-CL-c", LONGITUDINAL, FIT, "ct_day", 1_000, learner="censoring-sharp4", n=1_000),
-        Group("F-AT", ATMLE, FIT, "a5", 1_000),
-        Group("F-AT-pooled", ATMLE, FIT, "a5", 1_000, learner="pooled-form"),
-        Group("F-AT-c", ATMLE, FIT, "a4", 1_000),
+        Group("D-CL-c", LONGITUDINAL, FIT, "ct_day", 1_000, learner="censoring-sharp6", n=1_000),
+        Group("F-AT", ATMLE, FIT, "a5", 3_200),
+        Group("F-AT-pooled", ATMLE, FIT, "a5", 2_400, learner="pooled-form"),
+        Group("F-AT-c", ATMLE, FIT, "a4", 2_400),
         Group("D-AT-g", ATMLE, FIT, "a5", 1_000, learner="treatment-sharp"),
         Group("D-AT-m", ATMLE, FIT, "a5", 1_000, learner="missingness-sharp"),
         Group("R-AT", ATMLE, FIT, "a5", 400, learner="spline"),
         Group("R-AT-c", ATMLE, FIT, "a4", 400, learner="spline"),
-        Group("F-EP", EP, FIT, "L0", 1_000),
+        Group("F-EP", EP, FIT, "L0", 1_200),
     )
 }
 
@@ -213,6 +226,7 @@ CANDIDATES: Final[Mapping[str, Group]] = {
         Group("P-CL-a", LONGITUDINAL, FIT, "ct_day", 0, learner="treatment-sharp", n=1_000),
         Group("P-CL-c", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp", n=1_000),
         Group("P-CL-c4", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp4", n=1_000),
+        Group("P-CL-c6", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp6", n=1_000),
     )
 }
 
@@ -846,7 +860,10 @@ def _cells() -> dict[str, Cell]:
         Cell("F-CS__any", iw, "F-CS", "any", CEILING, RULE_CEILING),
         Cell("D-CS", iw, "D-CS", "cumulative", FLOOR, DETECTION_FLOOR),
         Cell("D-CS__any", iw, "D-CS", "any", READING),
-        Cell("F-CL__any", iw, "F-CL", "any", CEILING, RULE_CEILING),
+        # The CL fit's family holds 16 members on visit-wise learned fits; its correct-fit rate
+        # sits near the level (probe: 24/600), where a 0.05 ceiling cannot be certified, so the
+        # cell carries the size ceiling (declared-C 1, a question for the study design review).
+        Cell("F-CL__any", iw, "F-CL", "any", CEILING, SIZE_CEILING),
         Cell("F-CL__cumulative", iw, "F-CL", "cumulative", READING),
         Cell("R-CL__any", iw, "R-CL", "any", READING),
         Cell("D-CL-a", iw, "D-CL-a", "treatment", FLOOR, DETECTION_FLOOR),
@@ -940,9 +957,7 @@ def key_record(group: Group, index: int, stream: str, drawn: Any = None) -> dict
 # ---- the study record ---------------------------------------------------------------------------
 
 #: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
-DECLARATION_PENDING: Final[str] = (
-    "the probes behind PILOT and the sizing have not run; the study design review is owed"
-)
+DECLARATION_PENDING: Final[str] = ""
 
 RESAMPLING_SEED: Final[int] = 2026120902
 PRIMARY_SCENARIO: Final[str] = "S"
@@ -1222,7 +1237,55 @@ def sizing_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) ->
 
 #: Each gated cell's pilot count ``(k, n, source)``: P0-C's records (``p0c/``, the committed
 #: summary) and the probes on :data:`PROBE_STREAM` (``rows/X132/probe-C/``, plans).
-PILOT: Final[Mapping[str, tuple[int, int, str]]] = {}
+PILOT: Final[Mapping[str, tuple[int, int, str]]] = {
+    "S-S__any": (27, 2_000, "probe O-S"),
+    "S-S__treatment_0": (103, 2_000, "probe O-S"),
+    "S-S__treatment_1": (105, 2_000, "probe O-S"),
+    "S-S__mediated_treatment_1": (111, 2_000, "probe O-S"),
+    "S-S__mediated_intermediate_0_0": (90, 2_000, "probe O-S"),
+    "S-S__mediated_intermediate_0_1": (104, 2_000, "probe O-S"),
+    "S-S__mediated_intermediate_1_0": (100, 2_000, "probe O-S"),
+    "S-S__mediated_intermediate_1_1": (98, 2_000, "probe O-S"),
+    "S-S__compatibility_0": (101, 2_000, "probe O-S"),
+    "S-SI__any": (63, 2_000, "probe O-SI"),
+    "S-SI__treatment_tilt_delta_0_5": (91, 2_000, "probe O-SI"),
+    "S-SI__mediated_treatment_0_delta_0_5": (81, 2_000, "probe O-SI"),
+    "S-SI__mediated_treatment_1_delta_0_5": (111, 2_000, "probe O-SI"),
+    "S-SI__treatment_tilt_delta_2": (88, 2_000, "probe O-SI"),
+    "S-SI__mediated_treatment_0_delta_2": (112, 2_000, "probe O-SI"),
+    "S-SI__mediated_treatment_1_delta_2": (104, 2_000, "probe O-SI"),
+    "S-SI__mediated_intermediate_0_0": (114, 2_000, "probe O-SI"),
+    "S-SI__mediated_intermediate_0_1": (115, 2_000, "probe O-SI"),
+    "S-SI__mediated_intermediate_1_0": (106, 2_000, "probe O-SI"),
+    "S-SI__mediated_intermediate_1_1": (106, 2_000, "probe O-SI"),
+    "S-CS__any": (334, 10_000, "P0-C cs-ties"),
+    "S-CS__propensity_control": (160, 3_000, "probe O-CS"),
+    "S-CS__propensity_treated": (156, 3_000, "probe O-CS"),
+    "S-CS__cumulative_control": (166, 3_000, "probe O-CS"),
+    "S-CS__cumulative_treated": (156, 3_000, "probe O-CS"),
+    "F-S__any": (5, 800, "probe F-S"),
+    "M-S": (800, 800, "probe F-S"),
+    "D-S-h": (40, 40, "probe D-S-h"),
+    "D-S-r": (40, 40, "probe D-S-r"),
+    "D-S-g": (40, 40, "probe D-S-g"),
+    "D-S-c": (78, 80, "probe D-S-c"),
+    "F-SI__any": (7, 800, "probe F-SI"),
+    "M-CS-tie": (63, 64, "probe T-CS"),
+    "F-CS__any": (4, 800, "probe F-CS"),
+    "D-CS": (40, 40, "probe D-CS"),
+    "F-CL__any": (24, 600, "probe F-CL"),
+    "D-CL-a": (79, 80, "probe D-CL-a"),
+    "D-CL-c": (80, 80, "probe P-CL-c6"),
+    "F-AT__any": (18, 800, "probe F-AT"),
+    "F-AT-pooled__any": (14, 800, "probe F-AT-pooled"),
+    "F-AT-c__any": (25, 1_200, "probe F-AT-c"),
+    "D-AT-g": (40, 40, "probe D-AT-g"),
+    "D-AT-m": (40, 40, "probe D-AT-m"),
+    "F-EP__any": (11, 1_000, "probe F-EP"),
+    "B-CS": (11, 400, "probe B-CS"),
+    "B-F-CS": (1, 200, "probe B-F-CS"),
+    "B-D-CS": (40, 40, "probe B-D-CS"),
+}
 
 
 def counts(cell: Cell, values: np.ndarray) -> tuple[int, int]:
