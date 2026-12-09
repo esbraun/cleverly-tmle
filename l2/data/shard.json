@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
  "index": 2,
@@ -30,8 +30,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 37276.5,
+   "started": "2026-12-09T04:34:48+00:00"
+  }
+ ],
+ "seconds": 37276.5,
  "shard": "2/3",
  "slug": "continuous-time-longitudinal",
  "total": 3
