@@ -392,12 +392,12 @@ small chances, that version flagged the true chances of one arm 1.28% of the tim
 The same doubled learner gives these findings, one per arm:
 
 ```text
-propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 65.2 on
+propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 69.2 on
 10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
-z 4.93, is in the scores 0.0876 to 0.289. Review the learner before you change the model
-propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 66.3 on
+z 4.21, is in the scores 0.0876 to 0.333. Review the learner before you change the model
+propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 64.9 on
 10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
-z 4.59, is in the scores 0.115 to 0.307. Review the learner before you change the model
+z 4.65, is in the scores 0.115 to 0.337. Review the learner before you change the model
 ```
 
 The family level is 0.05 split over the four tested models, and the score range names the group
