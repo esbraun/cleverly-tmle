@@ -180,6 +180,36 @@ def test_the_stacked_rows_gather_in_blocks(monkeypatch: pytest.MonkeyPatch) -> N
     assert np.array_equal(stack.rows(index), _materialised(stack)[index])
 
 
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_a_block_of_the_stack_is_its_rows_in_its_memory_order(order: str) -> None:
+    rng = np.random.default_rng(2)
+    stack = StackedRows(np.asarray(rng.normal(size=(13, 3)), order=order), np.arange(1.0, 5.0))
+    whole = stack.rows()
+    for start, stop in ((0, 52), (0, 5), (5, 13), (12, 27), (26, 52), (51, 52)):
+        block = stack.block(start, stop)
+        assert np.array_equal(block, whole[start:stop])
+        assert block.flags.f_contiguous if order == "F" else block.flags.c_contiguous
+
+
+@pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
+@pytest.mark.parametrize("folds", [1, 3])
+def test_a_stack_predicted_in_blocks_is_the_stack_predicted_whole(
+    frames: dict[int, pd.DataFrame],
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    folds: int,
+) -> None:
+    # Blocks of 16 rows, so every prediction design spans many blocks and a boundary falls
+    # inside each node's rows; the materialised path predicts each design in one call.
+    monkeypatch.setattr(StackedRows, "predict_block", 16)
+    settings = {"survival_model": model, "n_folds": folds, "hazard_pooling": "pooled"}
+    blocked = _fit(frames[2], 2, **settings)
+    request.getfixturevalue("materialised_stacks")
+    whole = _fit(frames[2], 2, **settings)
+    _assert_same(blocked, whole)
+
+
 @pytest.fixture
 def materialised_stacks(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The pre-X137 pooled path: every plan's stack built whole before the fit."""

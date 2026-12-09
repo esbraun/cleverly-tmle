@@ -118,6 +118,21 @@ class RowSource(Protocol):
         ...
 
 
+class BlockedRowSource(RowSource, Protocol):
+    """A :class:`RowSource` predicted in blocks of rows rather than whole.
+
+    :class:`~cleverly.longitudinal.pooled_hazards.StackedRows` is one: a single-fold pooled
+    fit would otherwise build its whole ``(n T, w + 1)`` stack to predict it.
+    """
+
+    #: Rows per prediction call.
+    predict_block: int
+
+    def block(self, start: int, stop: int) -> FloatArray:
+        """Rows ``start`` to ``stop`` of the whole design, laid out as ``rows(None)`` is."""
+        ...
+
+
 #: A design matrix to fit or predict at: an array, or a design that builds the rows asked for
 #: (:class:`RowSource`).
 Design: TypeAlias = "FloatArray | RowSource"
@@ -1456,10 +1471,26 @@ def cross_fit_companion(
             return _clip(predict_mean(model, matrix, task), clip)
         return _clip(predict_probabilities(model, matrix, classes), clip)
 
+    def predict_design(model: Learner, matrix: Design, rows: IntArray | None) -> FloatArray:
+        block = getattr(matrix, "predict_block", None)
+        size = matrix.shape[0] if rows is None else rows.size
+        if isinstance(matrix, np.ndarray) or block is None or size <= block:
+            return predict(model, _design_rows(matrix, rows))
+        source = cast("BlockedRowSource", matrix)
+        # A row source that asks for it (a pooled stack) is predicted in blocks of rows, so
+        # its whole matrix is never built; each block is laid out as the whole would be.
+        parts = []
+        for start in range(0, size, block):
+            stop = min(start + block, size)
+            part = source.block(start, stop) if rows is None else source.rows(rows[start:stop])
+            parts.append(predict(model, part))
+            del part
+        return np.concatenate(parts)
+
     def predict_all(model: Learner, rows: IntArray | None) -> dict[str, FloatArray]:
         if not stack_predictions:
             return {
-                name: predict(model, _design_rows(matrix, rows))
+                name: predict_design(model, matrix, rows)
                 for name, matrix in predict_designs.items()
             }
         # Many designs of one shape (a dose-response curve's quadrature doses): one call per

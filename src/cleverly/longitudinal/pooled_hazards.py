@@ -202,6 +202,13 @@ class StackedRows:
 
     __slots__ = ("design", "times")
 
+    #: Rows per prediction call: :func:`~cleverly.estimators._nuisance.cross_fit_companion`
+    #: predicts a stack in blocks of this many rows (each built by :meth:`block` or
+    #: :meth:`rows`), so a single-fold fit never holds a whole ``(n T, w + 1)`` stack (X137
+    #: part 2b, residual (c) of X168-F5).  A multiple of 8, so every row keeps its byte
+    #: offset modulo 64 from the start of its block.
+    predict_block: Final = 65_536
+
     def __init__(self, design: FloatArray, times: FloatArray) -> None:
         self.design = design
         self.times = times
@@ -211,6 +218,40 @@ class StackedRows:
         """``(n * T, w + 1)`` of the stack this stands for."""
         n, width = self.design.shape
         return (n * self.times.size, width + 1)
+
+    def _order(self) -> Literal["C", "F"]:
+        """The memory order :func:`numpy.vstack` gives the stack: F when the node design is."""
+        fortran = self.design.flags.f_contiguous and not self.design.flags.c_contiguous
+        return "F" if fortran else "C"
+
+    def block(self, start: int, stop: int) -> FloatArray:
+        """Rows ``start`` to ``stop`` of the whole stack, as a new array in its memory order.
+
+        Each row holds the bytes of ``rows(None)[start:stop]``, laid out as :meth:`rows`
+        lays out the whole stack, so a learner that predicts row by row returns what it
+        returns on the whole stack.
+
+        Parameters
+        ----------
+        start, stop : int
+            The stack's rows, ``0 <= start < stop <= n * T``.
+
+        Returns
+        -------
+        FloatArray
+            ``(stop - start, w + 1)``.
+        """
+        n, width = self.design.shape
+        out = np.empty((stop - start, width + 1), dtype=float, order=self._order())
+        first, last = start // n, (stop - 1) // n
+        for position in range(first, last + 1):
+            low = max(start, position * n)
+            high = min(stop, (position + 1) * n)
+            out[low - start : high - start, :width] = self.design[
+                low - position * n : high - position * n
+            ]
+            out[low - start : high - start, width] = self.times[position]
+        return out
 
     def rows(self, index: IntArray | None = None) -> FloatArray:
         """The stack at ``index``, or the whole stack for ``None``.
@@ -230,9 +271,7 @@ class StackedRows:
         if index is None:
             # One array filled block by block, in the order ``np.vstack`` of the node blocks
             # gives (F when the node design is F-ordered), so the whole stack is held once.
-            fortran = self.design.flags.f_contiguous and not self.design.flags.c_contiguous
-            order: Literal["C", "F"] = "F" if fortran else "C"
-            whole = np.empty(self.shape, dtype=float, order=order)
+            whole = np.empty(self.shape, dtype=float, order=self._order())
             for position, time in enumerate(self.times):
                 whole[position * n : (position + 1) * n, :width] = self.design
                 whole[position * n : (position + 1) * n, width] = time
