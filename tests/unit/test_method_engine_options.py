@@ -390,17 +390,24 @@ class TestParity:
             )
 
         assert moved(routed(norm="euclidean"))
-        assert moved(routed(hazard_library=(CoxHazard("treatment"),)))
-        # At t = 0.2 the influence-curve variance is sparse, so the default switched variance
+        # A one-model library the default's selection does not reach on this law: since the
+        # window fit (Fix-21) the default library selects CoxHazard("treatment") here, so that
+        # model alone would reproduce the default and witness nothing.
+        assert moved(routed(hazard_library=(CoxHazard("main"),)))
+        # At t = 0.1 the influence-curve variance is sparse, so the default switched variance
         # raises a standard error there; the routed influence-curve variance raises none.
+        # Since the window fit, t = 0.2 no longer is, so the witness reads its own horizons.
+        _, early = _continuous_effect((0.1, 1.0))
+        early_default = _quiet(lambda: early.estimate(**base))
         assert any(
             e.switched is not None
             and e.switched.predictable_variance > e.switched.influence_variance
-            for e in default.estimates.values()
+            for e in early_default.estimates.values()
         )
-        ic = routed(variance="influence_curve")
+        ic = _quiet(lambda: early.estimate(**base, variance="influence_curve"))
         assert any(
-            e.std_error < default.estimates[n].std_error - 1e-9 for n, e in ic.estimates.items()
+            e.std_error < early_default.estimates[n].std_error - 1e-9
+            for n, e in ic.estimates.items()
         )
         assert all(e.switched is None for e in ic.estimates.values())
         settings = {
