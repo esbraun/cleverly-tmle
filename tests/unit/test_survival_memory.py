@@ -24,6 +24,7 @@ import itertools
 import tracemalloc
 import warnings
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,12 +37,16 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly.datasets import make_longitudinal, make_point_survival
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, LongitudinalResult, pooled_hazards
+from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal import hazard as hazard_module
+from cleverly.longitudinal import regimen as regimen_module
 from cleverly.longitudinal import sequential as sequential_module
 from cleverly.longitudinal._fit_cache import fit_cache
 from cleverly.longitudinal.data import LongitudinalData
+from cleverly.longitudinal.estimator import _frozen_plans
 from cleverly.longitudinal.hazard import HazardState, _per_survivor
 from cleverly.longitudinal.pooled_hazards import StackedRows
+from cleverly.longitudinal.regimen import resolve_plans
 
 NODES = 5
 REGIMENS = {"never": 0, "always": 1}
@@ -208,6 +213,31 @@ def test_a_stack_predicted_in_blocks_is_the_stack_predicted_whole(
     request.getfixturevalue("materialised_stacks")
     whole = _fit(frames[2], 2, **settings)
     _assert_same(blocked, whole)
+
+
+@pytest.mark.parametrize("model", ["iterated_mean", "hazard"])
+@pytest.mark.parametrize("block", [16, 10**9])
+def test_a_single_fold_pooled_fit_never_builds_a_whole_stack(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch, model: str, block: int
+) -> None:
+    # The memory witness of E1: a whole stack larger than one block is never built, so the
+    # fit holds the training rows and one block of prediction rows, never ``(n T, w + 1)``.
+    # The mutation control (a block past the stack's size) predicts each stack whole.
+    monkeypatch.setattr(StackedRows, "predict_block", block)
+    shipped = StackedRows.rows
+    built: list[int] = []
+
+    def rows(self: StackedRows, index: Any = None) -> np.ndarray:
+        if index is None:
+            built.append(self.shape[0])
+        return shipped(self, index)
+
+    monkeypatch.setattr(StackedRows, "rows", rows)
+    _fit(frames[1], 1, survival_model=model, n_folds=1, hazard_pooling="pooled")
+    if block == 16:
+        assert built == []
+    else:
+        assert built and min(built) > 16
 
 
 @pytest.fixture
@@ -733,3 +763,91 @@ def test_the_in_place_clip_is_the_shipped_clip(bounded: Any) -> None:
         np.isneginf(state.logits), -np.inf, _shipped_clip_logits(state.logits + delta, bounds)
     )
     assert state.moved(delta, bounds).logits.tobytes() == old.tobytes()
+
+
+def test_a_moved_state_is_the_shipped_move_with_causes_and_bounded_nodes() -> None:
+    # Three causes, steps that push whole cells over the upper bound (so the shift of every
+    # cause by the cell's top decides values), a bounded node the shift skips, and logits at
+    # minus infinity in cells the step also moves: a move that read the wrong logits,
+    # dropped the bounded nodes or restored minus infinity before the clip differs here.
+    rng = np.random.default_rng(6)
+    logits = np.clip(rng.normal(scale=2.0, size=(60, 4, 2, 3)), -6.0, 5.0)
+    logits[1, 1, 1, 0] = -np.inf
+    logits[3, 2, 0, 2] = -np.inf
+    bounded = np.array([False, True, False, False])
+    node_bounds = hazard_module.HazardBounds(bounded, np.zeros((4, 3)), np.ones((4, 3)))
+    state = HazardState(logits, None, node_bounds)
+    delta = rng.normal(scale=6.0, size=logits.shape)
+    bounds = (-6.0, 5.0)
+    shifted = state.logits + delta
+    top = np.max(shifted, axis=-1)
+    assert np.any((top > bounds[1]) & ~bounded[None, :, None])
+    assert np.any((top > bounds[1]) & bounded[None, :, None])
+    expected = np.where(
+        np.isneginf(state.logits), -np.inf, _shipped_clip_logits(shifted, bounds, bounded)
+    )
+    assert state.moved(delta, bounds).logits.tobytes() == expected.tobytes()
+
+
+def test_held_factors_of_one_are_one_shared_read_only_vector(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A point treatment holds every later node; each plan's factor there is one, and every
+    # such factor is the same read-only vector of the fit (X137 part 2b), never a copy per
+    # plan and node.
+    seen: list[Any] = []
+    shipped = sequential_module.fit_mechanism
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        seen.append(mechanism := shipped(*args, **kwargs))
+        return mechanism
+
+    monkeypatch.setattr(sequential_module, "fit_mechanism", record)
+    monkeypatch.setattr(estimator_module, "fit_mechanism", record, raising=False)
+    _fit(frames[1], 1)
+    assert seen
+    factors = [
+        factor for mechanism in seen for node in mechanism.treatment[1:] for factor in node.values()
+    ]
+    assert len(factors) >= 2 * (NODES - 1)
+    assert all(factor is factors[0] for factor in factors)
+    assert not factors[0].flags.writeable and np.all(factors[0] == 1.0)
+
+
+def _regimens(data: LongitudinalData) -> list[Any]:
+    return [
+        regimen_module.Regimen(label, (arm,) * data.n_decisions) for label, arm in REGIMENS.items()
+    ]
+
+
+def test_static_plans_are_resolved_read_only_and_kept_without_a_copy(
+    frames: dict[int, pd.DataFrame],
+) -> None:
+    data = _fit(frames[1], 1).data
+    plans = resolve_plans(_regimens(data), data)
+    for plan in plans:
+        assert not plan.values.flags.writeable and plan.values.flags.owndata
+    kept = _frozen_plans(plans)
+    assert all(new.values is old.values for new, old in zip(kept, plans, strict=True))
+    writeable = np.array(plans[0].values)
+    view = np.array(plans[0].values)[:, :]
+    view.setflags(write=False)
+    for values in (writeable, view):
+        (copied,) = _frozen_plans([replace(plans[0], values=values)])
+        assert copied.values is not values and not copied.values.flags.writeable
+        assert np.array_equal(copied.values, values)
+    assert writeable.flags.writeable
+
+
+def test_a_resolved_plan_never_freezes_the_callers_array(
+    frames: dict[int, pd.DataFrame], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Were encoding to hand back the assignment it was given, the freeze must not reach the
+    # caller's array: resolution copies it first.
+    data = _fit(frames[1], 1).data
+    mine = np.zeros((data.n, data.n_times))
+    monkeypatch.setattr(regimen_module.Regimen, "assignment", lambda self, data: mine)
+    monkeypatch.setattr(type(data), "encode_assignment", lambda self, assignment, label: assignment)
+    (plan,) = resolve_plans(_regimens(data)[:1], data)
+    assert mine.flags.writeable
+    assert plan.values is not mine and not plan.values.flags.writeable

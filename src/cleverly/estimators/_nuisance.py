@@ -1479,13 +1479,22 @@ def cross_fit_companion(
         source = cast("BlockedRowSource", matrix)
         # A row source that asks for it (a pooled stack) is predicted in blocks of rows, so
         # its whole matrix is never built; each block is laid out as the whole would be.
-        parts = []
+        # Each block is written into one output, so the predictions are never held twice.
+        # Row by row this is the whole-matrix prediction when the learner's numerical library
+        # runs one thread; a library that splits rows among its threads by the matrix's row
+        # count can differ in the last digit, the class ``cleverly.learners._threads`` states.
+        out: FloatArray | None = None
         for start in range(0, size, block):
             stop = min(start + block, size)
             part = source.block(start, stop) if rows is None else source.rows(rows[start:stop])
-            parts.append(predict(model, part))
+            predicted = predict(model, part)
             del part
-        return np.concatenate(parts)
+            if out is None:
+                out = np.empty((size, *predicted.shape[1:]), dtype=predicted.dtype)
+            out[start:stop] = predicted
+            del predicted
+        assert out is not None
+        return out
 
     def predict_all(model: Learner, rows: IntArray | None) -> dict[str, FloatArray]:
         if not stack_predictions:

@@ -205,8 +205,9 @@ class StackedRows:
     #: Rows per prediction call: :func:`~cleverly.estimators._nuisance.cross_fit_companion`
     #: predicts a stack in blocks of this many rows (each built by :meth:`block` or
     #: :meth:`rows`), so a single-fold fit never holds a whole ``(n T, w + 1)`` stack (X137
-    #: part 2b, residual (c) of X168-F5).  A multiple of 8, so every row keeps its byte
-    #: offset modulo 64 from the start of its block.
+    #: part 2b, residual (c) of X168-F5).  Each row's prediction is the whole stack's when
+    #: the learner's numerical library runs one thread; one that splits rows among threads by
+    #: row count can move a row in its last digit (``cleverly.learners._threads``).
     predict_block: Final = 65_536
 
     def __init__(self, design: FloatArray, times: FloatArray) -> None:
