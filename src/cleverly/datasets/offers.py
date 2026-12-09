@@ -31,7 +31,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
-from ._checks import check_size
+from ._checks import check_nodes, check_size
 
 __all__ = [
     "OFFER_LEVELS",
@@ -291,7 +291,7 @@ def offers_truth(nodes: int = 48) -> dict[str, float]:
     >>> truth["ate_regimen[win_back vs none]"] > 0.05
     True
     """
-    return dict(_truth_table(int(nodes)))
+    return dict(_truth_table(check_nodes(nodes)))
 
 
 def make_sequential_offers(

@@ -60,7 +60,7 @@ from .._typing import Backend
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
-from ._checks import check_size
+from ._checks import check_nodes, check_probability, check_size
 from .navigation import longitudinal_navigation_protocol
 
 __all__ = ["make_team_readmission", "team_readmission_protocol", "team_readmission_truth"]
@@ -153,7 +153,8 @@ def team_readmission_truth(offer: float, call: float, nodes: int = 64) -> float:
     >>> round(team_readmission_truth(1.0, 1.0) - team_readmission_truth(0.0, 0.0), 4)
     -0.1301
     """
-    points, weights = np.polynomial.hermite_e.hermegauss(nodes)
+    check_probability(offer=offer, call=call)
+    points, weights = np.polynomial.hermite_e.hermegauss(check_nodes(nodes))
     weights = weights / np.sqrt(2.0 * np.pi)
     total = 0.0
     for alone, mass in ((1.0, _LAW["lives_alone"]), (0.0, 1.0 - _LAW["lives_alone"])):

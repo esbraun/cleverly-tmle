@@ -1550,8 +1550,12 @@ def make_biased_sample(
     dataframe
         The selected sample, with the design weights that undo the selection.
     truth : dict of str to float
-        The population estimands, plus ``ate_selected`` (the estimand an unweighted
-        analysis targets), ``n_population`` and ``n_selected``.
+        The population estimands (``ey1``, ``ey0``, ``ate``, ``att``, ``atc``), the
+        ``sample_*`` estimands of the returned rows, ``ate_selected``, ``n_population``
+        and ``n_selected``.  ``ate_selected`` is the mean conditional effect over the
+        returned rows -- the in-sample ATE an unweighted analysis targets -- so, like the
+        ``sample_*`` keys, it changes with the seed and the size; it equals
+        ``sample_ate``.
     """
     n_population = check_size(n_population, "n_population")
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
@@ -1575,6 +1579,10 @@ def make_biased_sample(
     latent = np.column_stack(
         [np.asarray(payload[name], dtype=float) for name in dgp.covariate_names]
     )
+    # The realised-sample keys describe the rows a fit sees, which are the selected ones,
+    # not the hidden population draw.
+    truth = {key: value for key, value in truth.items() if not key.startswith("sample_")}
+    truth.update({f"sample_{key}": value for key, value in dgp.sample_truth(latent).items()})
     truth["ate_selected"] = float(
         np.mean(dgp.outcome_mean(latent, 1.0, None) - dgp.outcome_mean(latent, 0.0, None))
     )
@@ -1903,6 +1911,12 @@ class ShiftDGP:
         parameter reads the dose the unit *received*, so integrating over ``W`` and
         plugging in :math:`\mu(W)` would compute a different functional.
         """
+        names = [name for _, _, name in policies]
+        if not names:
+            raise ValueError("policies must hold at least one (delta, cap, name) policy")
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(f"policies must have distinct names; repeated: {repeated}")
         draws = _sobol_normal(self.n_latent + 1, _TRUTH_POINTS)
         latent, noise = draws[:, : self.n_latent], draws[:, self.n_latent]
         dose = np.asarray(self.dose_mean(latent), dtype=float) + self.dose_scale * noise
