@@ -2034,6 +2034,124 @@ def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -
                 "identified (positivity fails on the feature's rows).",
                 alternative="Drop the feature, merge treatment levels, or check positivity.",
             )
+        _refuse_unidentified_cells(data, node, codes, present)
+
+
+def _is_discrete_factor(data: LongitudinalData, factor: _Factor, rows: np.ndarray) -> bool:
+    """Whether a factor takes only the values 0 and 1 on ``rows`` (a level or an indicator)."""
+    if factor.kind == "treatment" and _is_dose(data, factor.node):
+        return False
+    values = _product(data, (factor,))[rows]
+    return bool(np.all((values == 0.0) | (values == 1.0)))
+
+
+def _refuse_unidentified_cells(
+    data: LongitudinalData, node: _Node, codes: FloatArray, present: np.ndarray
+) -> None:
+    """Refuse blip coefficients that the node's discrete cells cannot identify.
+
+    The per-feature count of :func:`_refuse_unsupported_levels` reads the rows where a feature
+    is nonzero, which for the intercept is every row.  But with features ``{1, A1}`` the
+    intercept is identified only by the ``A1 = 0`` rows, and a treatment determined there leaves
+    it unidentified while every per-feature count passes.  Group the rows into cells, one per
+    pattern ``phi_c`` of the features whose factors are all levels or indicators, and record the
+    set of levels each cell takes.  The g-estimation Jacobian is singular on these features when
+    some contrast vector ``u`` (one ``u_l`` per non-reference level) makes ``phi_c' u_l`` equal
+    across the levels a cell takes, and zero where the cell takes the reference, in every cell.
+    So the coefficients need the rows ``kron(phi_c, e_s - e_r)``, over the pairs of levels a cell
+    takes, to reach rank ``rank(cells) * (K - 1)``.  For two levels this is the condition that
+    the cells where the treatment varies span the design, so an additive design with an empty
+    joint cell still fits.  It is a necessary condition only: a feature with a continuous factor
+    joins no cell, and a continuous history variable that determines the treatment inside a
+    cell is invisible here; the identification ratio's warning covers both.
+    """
+    rows = present
+    discrete = [
+        f for f in node.features if all(_is_discrete_factor(data, g, rows) for g in f.factors)
+    ]
+    if not rows.any() or not discrete or node.n_levels < 2:
+        return
+    phi = np.column_stack([_product(data, f.factors) for f in discrete])[rows]
+    level = codes[rows].astype(int)
+    cells, cell_of = np.unique(phi, axis=0, return_inverse=True)
+    cell_of = np.asarray(cell_of).reshape(-1)
+    k = node.n_levels
+    counts = np.zeros((len(cells), k))
+    np.add.at(counts, (cell_of, level), 1.0)
+    takes = counts > 0.0
+    rank = np.linalg.matrix_rank(cells)
+
+    def contrasts(c: int, levels: np.ndarray) -> list[np.ndarray]:
+        taken = np.flatnonzero(levels)
+        out = []
+        for s in taken[1:]:
+            e = np.zeros(k)
+            e[s], e[taken[0]] = 1.0, -1.0
+            out.append(np.kron(cells[c], e[1:]))
+        return out
+
+    def joint_rank(sets: np.ndarray) -> int:
+        stacked = [r for c in range(len(cells)) for r in contrasts(c, sets[c])]
+        return int(np.linalg.matrix_rank(np.vstack(stacked))) if stacked else 0
+
+    if joint_rank(takes) == rank * (k - 1):
+        return
+    named = [(i, f.name) for i, f in enumerate(discrete) if f.factors]
+
+    def subject(c: int, quantifier: str) -> str:
+        where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+        return f"{quantifier} row with {where}" if where else f"{quantifier} row"
+
+    def listed(clauses: list[str]) -> str:
+        more = f"; and {len(clauses) - 3} more cells" if len(clauses) > 3 else ""
+        return "; ".join(clauses[:3]) + more
+
+    features = [f.name for f in discrete]
+    for code in range(k):
+        varies = takes[:, code] & (counts[:, code] < counts.sum(axis=1))
+        rank_l = np.linalg.matrix_rank(cells[varies]) if varies.any() else 0
+        if rank_l == rank:
+            continue
+        label = _level_text(data, node.time, code)
+        base = cells[varies]
+        needed = [
+            c
+            for c in np.flatnonzero(~varies).tolist()
+            if np.linalg.matrix_rank(np.vstack([base, cells[c : c + 1]])) > rank_l
+        ]
+        clauses = [
+            f"{subject(c, 'no')} takes level {label}"
+            if not takes[c, code]
+            else f"{subject(c, 'every')} takes level {label}"
+            for c in needed
+        ]
+        raise _invalid(
+            f"at node {node.time} ({node.treatment}) {listed(clauses)}, so the cells where "
+            f"level {label} varies do not identify every coefficient of the blip features "
+            f"{features!r} (positivity fails on those rows).",
+            alternative="Drop the feature, merge treatment levels, or check positivity.",
+        )
+    full = joint_rank(takes)
+    clauses = []
+    for c in np.flatnonzero(~takes.all(axis=1)):
+        widened = takes.copy()
+        widened[c] = True
+        if joint_rank(widened) > full:
+            levels = " and ".join(
+                _level_text(data, node.time, s) for s in np.flatnonzero(takes[c]).tolist()
+            )
+            where = ", ".join(f"{name} = {cells[c, i]:g}" for i, name in named)
+            clauses.append(
+                f"rows with {where} take only levels {levels}"
+                if where
+                else f"rows take only levels {levels}"
+            )
+    raise _invalid(
+        f"at node {node.time} ({node.treatment}) {listed(clauses)}, so taken together the "
+        f"levels each cell takes do not identify every coefficient of the blip features "
+        f"{features!r} (positivity fails on those rows).",
+        alternative="Drop the feature, merge treatment levels, or check positivity.",
+    )
 
 
 def _identification_ratios(
