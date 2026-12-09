@@ -66,15 +66,25 @@ along the covariate $h\phi$ with regression weights $w/g(A\mid W)$, which are ze
 outside the dose range:
 $\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsilon^\top h\phi(a,V)$.
 Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
-convergence test and the influence curve read $H$. The linear fluctuation solves the same weighted
+convergence test and the influence curve read $H$. The influence curve, and so the standard
+error, uses the targeted residual $Y-\bar Q^*$ with the integral term at $\bar Q^*$. The residual at
+the initial fit would be asymptotically equivalent only when the outcome regression is
+consistent; when it is wrong and the density is right, the fluctuation's $\epsilon$ does not
+vanish, and only the targeted residual centres the influence curve at the estimate. The
+fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates of
+$h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The linear fluctuation solves the same weighted
 least squares, and `build_submodel` in `src/cleverly/estimators/targeting.py` builds both
 covariates.
 
 The weighting bounds the plug-in's move. A targeted node prediction moves by
-$h\phi(a_k)^\top\epsilon$ on the logit scale, at most $|\epsilon|\max|h\phi|$. With $H$ as the
+$h\phi(a_k)^\top\epsilon$ on the logit scale, at most $\lVert\epsilon\rVert\max_k\lVert h\phi(a_k)\rVert$. With $H$ as the
 covariate it moved by $\epsilon^\top H(a_k)$, which grows like $1/g(a_k\mid W)$ and saturates
 the logistic where the density at a node is small. `target_weights=True` asks for this weighted
-form, so it gives the same fit.
+form, so it gives the same fit. With an estimated density, the bounded move is what keeps the
+fit's second-order remainder controlled when $1/g$ is large at some nodes. No theorem is cited for
+it here: the remainder is small under the usual conditions, a density fitted without the outcome
+(or cross-fitted), $E[w^2/\hat g]$ bounded in probability, and the product of the outcome and
+density errors $o_P(n^{-1/2})$.
 `tests/unit/test_continuous_msm_weighted_fluctuation.py` checks the fit against an independent
 reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
 compares the node shift with the old covariate's on a toy with small node densities.
@@ -113,9 +123,11 @@ replicates that `n_jobs` runs at once) exceeds `max_memory_bytes`, or the memory
 the fit starts if it is `None`.
 
 The ceiling therefore depends on the machine. On the stratified
-L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw costs about 240 KiB a
-row, so a default fit tops out near n = 18,000 to 20,000 with 4.5 GiB free and near 65,000 with
-16 GiB free, lower on wider dose ranges; a tiled evaluation that lifts the limit is X158-F2
+L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw is predicted at about
+510 KiB a row, so a default fit tops out near n = 9,000 with 4.5 GiB free and near 33,000 with
+16 GiB free, lower on wider dose ranges. Strata cost the most: each adds a block-stacked copy of the
+scoring and the fitting covariates, and fold-wise targeting copies the fitting covariate per fold.
+On the memory probe the measured peak was 0.60 to 0.85 of the prediction; a tiled evaluation that lifts the limit is X158-F2
 part B.
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That

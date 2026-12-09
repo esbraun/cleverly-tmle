@@ -5341,6 +5341,7 @@ class TMLE:
                     if n_bootstrap
                     else 0
                 ),
+                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
             )
         # After the memory guard, which reads the rule's size without building its arms.
         check_stratified_targets(

@@ -1592,14 +1592,18 @@ def quadrature_shift(
     return np.vstack(coarse_out), np.vstack(fine_out)
 
 
-def continuous_msm_memory(n: int, n_arms: int, n_terms: int, n_strata: int) -> int:
+def continuous_msm_memory(
+    n: int, n_arms: int, n_terms: int, n_strata: int, *, fold: bool = False
+) -> int:
     """Predicted peak bytes a continuous MSM fit adds for its quadrature arms.
 
     The fit holds, at each of the ``K`` arms of both rules, the design ``(n, K, p)``, the
-    weights, the counterfactual predictions and their targeted copies, the clever covariate
-    and, with ``S`` baseline strata, its block-stacked copy of ``S p`` columns.  Measured peak
-    growth on the X158-F2 memory probe (cross-fitted, five folds; ``p`` 2 and 6, ``S`` 1 and
-    3, n 4,000 and 8,000) was 0.88 to 0.94 of this prediction.
+    weights, the counterfactual predictions and their targeted copies, the scoring and the
+    fitting covariates of the weighted fluctuation and, with ``S`` baseline strata, their
+    block-stacked copies of ``S p`` columns each; fold-wise targeting
+    (``targeting_scheme="fold"``) copies the fitting covariate per fold.  Measured peak growth
+    on the X158-F2 memory probe (``p`` 2 to 6, ``S`` 1 to 5, n 2,000 and 4,000, in sample,
+    cross-fitted and fold-wise) was 0.60 to 0.85 of this prediction.
 
     Parameters
     ----------
@@ -1611,13 +1615,15 @@ def continuous_msm_memory(n: int, n_arms: int, n_terms: int, n_strata: int) -> i
         Working-model terms, ``p``.
     n_strata : int
         Baseline strata, ``S`` (1 without strata).
+    fold : bool
+        Whether the fit targets fold by fold.
 
     Returns
     -------
     int
         Bytes.
     """
-    per_cell = 13 + 4 * n_terms + 2 * max(n_strata - 1, 0) * n_terms
+    per_cell = 13 + 4 * n_terms + 10 * max(n_strata - 1, 0) * n_terms + 4 * fold * n_terms
     return int(n * n_arms * 8 * per_cell)
 
 
@@ -1629,6 +1635,7 @@ def refuse_continuous_msm_memory(
     budget: int | None = None,
     draws: int = 1,
     concurrent_replicates: int = 0,
+    fold: bool = False,
 ) -> None:
     """Refuse, before any learner, a continuous MSM whose quadrature arms would not fit in memory.
 
@@ -1653,6 +1660,8 @@ def refuse_continuous_msm_memory(
     concurrent_replicates : int
         The bootstrap replicates that run at once: the smaller of ``n_jobs`` and
         ``n_bootstrap``, and 0 without a bootstrap.
+    fold : bool
+        Whether the fit targets fold by fold (``targeting_scheme="fold"``).
 
     Raises
     ------
@@ -1665,7 +1674,7 @@ def refuse_continuous_msm_memory(
     arms = int(rule.nodes.size + rule.fine_nodes.size)
     strata = data.n_strata if data.has_strata else 1
     copies = max(int(draws), 1) + max(int(concurrent_replicates), 0)
-    predicted = copies * continuous_msm_memory(data.n, arms, len(msm.terms), strata)
+    predicted = copies * continuous_msm_memory(data.n, arms, len(msm.terms), strata, fold=fold)
     source = "set by max_memory_bytes" if budget is not None else "available now"
     if budget is None:
         budget = available_memory()
@@ -1682,7 +1691,7 @@ def refuse_continuous_msm_memory(
         f"and their doubled rule's {rule.fine_nodes.size:,}), and holding its arrays at "
         f"{data.n:,} rows{held} would need about {predicted / 1024.0**3:,.1f} GiB, above the "
         f"{budget / 1024.0**3:,.1f} GiB {source}. The prediction may exceed the true peak "
-        "by up to a factor of 1.15.",
+        "by up to a factor of 1.7.",
         reason=RefusalReason.INVALID_DECLARATION,
         alternative=(
             "Lower nodes_per_piece on the MSM (two is the least), declare fewer density_bins "

@@ -460,3 +460,31 @@ def test_each_fold_moves_its_nodes_along_the_fitting_covariate() -> None:
             np.testing.assert_allclose(
                 moved - initial, np.array([1.0, dose]) @ fold.epsilon, atol=1e-9
             )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"targeting": "one_step"}, {"stopping": "sample_size"}, {"step_bound": 0.05, "max_iter": 500}],
+)
+def test_the_one_step_walk_and_the_ruled_and_bounded_solvers_move_along_the_fitting_form(
+    options: dict[str, Any],
+) -> None:
+    """Every node moves by ``h phi(a_k)' c`` for one vector ``c`` shared by all rows.
+
+    Along the scoring covariate ``H = h phi / g`` the move would differ row by row with
+    ``1/g(a_k | W)``, so a walk or solver that ignored the fitting form fails: the one-step
+    walk, the ruled solver (``stopping="sample_size"``) and the bounded one (``step_bound``).
+    """
+    frame = alarm_sample(1000, 500_007)
+    result = alarm_fit(frame, wrong=True, **options)
+    msm = result.nuisance.msm
+    w1, w2 = frame["W1"].to_numpy(), frame["W2"].to_numpy()
+    targeted = result.fluctuations["msm"].targeted
+    moves, design = [], []
+    for code, dose in zip(msm.arms, msm.dose_values, strict=True):
+        moves.append(logit(targeted.arms[code]) - logit(q_wrong(dose, w1, w2)))
+        design.append(np.tile([1.0, dose], (len(frame), 1)))
+    move, basis = np.concatenate(moves), np.vstack(design)
+    shared, *_ = np.linalg.lstsq(basis, move, rcond=None)
+    assert np.abs(shared).max() > 1e-4  # premise: the fit moved the nodes
+    np.testing.assert_allclose(move, basis @ shared, atol=1e-9)

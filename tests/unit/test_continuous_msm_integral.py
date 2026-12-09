@@ -552,6 +552,73 @@ def test_the_measured_peak_lies_in_the_memory_models_band(n: int) -> None:
     assert 0.7 < peak / predicted < 1.0
 
 
+def _strata_frame(n: int, strata: int) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=(n, 3))
+    v = rng.integers(0, strata, size=n)
+    a = 0.5 * w[:, 0] + rng.normal(size=n)
+    y = a + w.sum(axis=1) + 0.3 * v + rng.normal(size=n)
+    return pd.DataFrame({"W0": w[:, 0], "W1": w[:, 1], "W2": w[:, 2], "V": v, "A": a, "Y": y})
+
+
+@pytest.mark.parametrize(
+    ("strata", "modifiers", "options"),
+    [
+        (3, ("W1", "W2"), {}),
+        (5, (), {}),
+        (1, ("W1", "W2"), {"cross_fit": True, "targeting_scheme": "fold"}),
+    ],
+)
+def test_the_memory_model_covers_strata_and_fold_wise_targeting(
+    strata: int, modifiers: tuple[str, ...], options: dict[str, Any]
+) -> None:
+    """Strata stack the scoring and fitting covariates; fold-wise targeting copies the latter.
+
+    Measured 0.72, 0.60 and 0.78 of the prediction. Without the strata and fold terms the peak
+    reads 3.0, 2.9 and 1.3 times the prediction, so a model that drops either term fails.
+    """
+    import tracemalloc
+
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    from cleverly.estimators import TMLE
+    from cleverly.msm import continuous_msm_memory
+
+    frame = _strata_frame(2_000, strata)
+    model = MSM.linear(doses=(-1.25, 1.25), modifiers=modifiers)
+    roles: dict[str, Any] = {"strata": ["V"]} if strata > 1 else {}
+    estimator = TMLE(
+        msm=model,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(max_iter=1000),
+        q_bounds=(-30.0, 30.0),
+        random_state=0,
+        **options,
+    )
+    arguments: dict[str, Any] = {
+        "outcome": "Y",
+        "treatment": "A",
+        "treatment_kind": "continuous",
+        "covariates": ["W0", "W1", "W2", *(["V"] if strata > 1 else [])],
+        **roles,
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        estimator.fit(frame, **arguments)  # one-time allocations stay out of the peak
+        tracemalloc.start()
+        try:
+            result = estimator.fit(frame, **arguments).single()
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    fold = options.get("targeting_scheme") == "fold"
+    arms = len(result.nuisance.msm.arms)
+    predicted = continuous_msm_memory(2_000, arms, len(model.terms), strata, fold=fold)
+    assert 0.5 < peak / predicted < 0.95
+    without = continuous_msm_memory(2_000, arms, len(model.terms), 1)
+    assert peak > without
+
+
 def _old_quadrature(curve: Any, extra: Any, refine: int) -> tuple[np.ndarray, np.ndarray]:
     """``DoseResponse.quadrature`` as it was before the shared rule helper."""
     lower, upper = curve.support
