@@ -546,7 +546,7 @@ A cluster of zero centring mass has $s_j=0$ and its total enters unchanged. It s
 survey domain convention, so the variance reads every cluster of the data. One cluster holding all
 the centring mass leaves no variance, which is `nan`.
 
-#### The effective number of clusters
+### The effective number of clusters
 
 The label, the reference and the band read $K$, the effective number of clusters, in place of
 the raw count $J$ of clusters with positive mass. `effective_clusters` in

@@ -677,12 +677,12 @@ def multiplier_critical_value(
         Distribution of the multiplier weights. Required for the same reason.
     random_state : int or None
         Seed for those draws.
-
     centring : ndarray or None, default=None
         ``(n,)`` or ``(n, k)`` centring mass of the rows with ``cluster``: the multiplier
         draws the cluster terms of the delete-one-cluster variance
         (:func:`~cleverly.inference.cluster.band_scores`), so a band reads the variance its
         members report. ``None`` reads one per row.
+
     Returns
     -------
     float
