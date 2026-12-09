@@ -1,13 +1,25 @@
 {
   "composite": {
-    "carried_property_rows_sha256": "484305c1d6a04070353df260c4cd07d2bfccc72fa93510d0f225a2ff85203e7a",
+    "carried_property_rows_sha256": "4ce8537c3456f13675d8ce7acbbb3191772056e6a1341360fd29eb3b208bc915",
     "composite_property_csv_sha256": "73a880e29cafb689a140da965df6b15b475d0583826869f9be5ff7874b96c7a7",
-    "plan_sha256": "869bc7fa8ad3f21329ae8ba879f21c2571248a8548c94121abcdfde6c30659e9",
-    "record": "family_regen/record.json",
-    "record_sha256": "50fb0dc80db01cfb0633039b2c3551adde670150e5597d01d53900a037004a4b",
-    "sidecar": "family_regen/slope-readings.parquet",
-    "sidecar_sha256": "e7387725dffb463f6036e93103fcd4d5225c9c77716c5db76829fb89e9a716a1"
+    "plan_sha256": "34ffde7b80004a6b1efb2eea29709e1f2c079ab134908e912d66eda439b0dcc8",
+    "record": "family_regen/record-C.json",
+    "record_sha256": "cc9b139a88b4a62ca035ae587e2e7f963453ecaa7baa8389fb761bcaf31a5989",
+    "sidecar": "family_regen/slope-readings-C.parquet",
+    "sidecar_sha256": "9548240225482ebec7df8db584b78e460a51f80587a147e2426b56db9a9fe8b0",
+    "stage": "C"
   },
+  "composite_history": [
+    {
+      "carried_property_rows_sha256": "484305c1d6a04070353df260c4cd07d2bfccc72fa93510d0f225a2ff85203e7a",
+      "composite_property_csv_sha256": "73a880e29cafb689a140da965df6b15b475d0583826869f9be5ff7874b96c7a7",
+      "plan_sha256": "869bc7fa8ad3f21329ae8ba879f21c2571248a8548c94121abcdfde6c30659e9",
+      "record": "family_regen/record.json",
+      "record_sha256": "50fb0dc80db01cfb0633039b2c3551adde670150e5597d01d53900a037004a4b",
+      "sidecar": "family_regen/slope-readings.parquet",
+      "sidecar_sha256": "e7387725dffb463f6036e93103fcd4d5225c9c77716c5db76829fb89e9a716a1"
+    }
+  ],
   "configuration": {
     "candidates": [
       "P-se-CS-i",
