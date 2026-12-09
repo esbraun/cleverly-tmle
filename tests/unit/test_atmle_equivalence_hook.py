@@ -291,3 +291,41 @@ def test_a_record_that_cannot_be_written_anywhere_raises(
         hook._write(Record(), None)
     monkeypatch.setattr(Path, "open", shipped)
     assert not list(tmp_path.glob("*.jsonl"))
+
+
+def test_a_second_copy_of_the_module_does_not_nest_the_hook(
+    hooked: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A ``__main__`` class reaches a loky worker by value, with fresh module globals in every
+    # task; before the fix each task's copy wrapped the previous copy's wrapper, so a worker's
+    # n-th replicate ran n dense reference fits per call.
+    import importlib.util
+
+    shipped = atmle.select_working_model
+    spec = importlib.util.spec_from_file_location("x141_hook_copy", hook.__file__)
+    assert spec is not None and spec.loader is not None
+    copy: Any = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(copy)
+    calls = copy.begin(["copy"])
+    hook.install()
+    copy.install()
+    seen: list[int] = []
+    original = copy._record
+
+    def counted(entry: dict[str, Any], started: float) -> None:
+        seen.append(1)
+        original(entry, started)
+
+    monkeypatch.setattr(copy, "_record", counted)
+    try:
+        assert copy._SHIPPED["select_working_model"] is shipped
+        _fit(_frame())
+    finally:
+        copy.uninstall()
+        hook.uninstall()
+    assert atmle.select_working_model is shipped
+    # Only the copy's wrappers ran: nothing reached the first copy's record.
+    assert not hooked
+    kinds = [call["kind"] for call in calls]
+    assert kinds.count("dictionary") == 3 and kinds.count("selection") == 6
+    assert len(seen) == len(calls) == 9

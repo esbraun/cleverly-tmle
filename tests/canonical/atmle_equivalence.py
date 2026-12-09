@@ -12,8 +12,9 @@ Records are JSON lines in ``DIR``, one file per worker process, one line per rep
 ``python -m tests.canonical.atmle_equivalence summarize {trial,selective} DIR`` reads them back.
 
 The workers are loky processes, so the hook travels with the replicate function: the study's
-``_primary`` is replaced by :class:`HookedPrimary`, which pickles by reference to this module,
-and each worker installs the hook on its first replicate. The record directory reaches the
+``_primary`` is replaced by :class:`HookedPrimary`, which pickles by reference to this module
+(``python -m`` runs it under its importable name, not as ``__main__``), and each worker installs
+the hook on its first replicate. The record directory reaches the
 workers through ``CLEVERLY_ATMLE_EQUIVALENCE``. The run log notes the hashes of this module
 and of the two reference modules.
 
@@ -257,10 +258,18 @@ def install() -> None:
     from tests.unit import _atmle_dense_basis_reference as dense_basis
     from tests.unit import _atmle_dense_reference as dense
 
+    # Another copy of this module may have hooked this process already: a class defined in
+    # ``__main__`` travels to a loky worker by value, with fresh module globals in every task.
+    # Each copy wraps the shipped functions that the first copy saved, never the wrappers
+    # themselves, so the hook cannot nest one layer deeper per replicate.
+    shipped = getattr(atmle.select_working_model, "x141_shipped", None)
     _SHIPPED.update(
-        select_working_model=atmle.select_working_model,
-        WorkingDictionary=atmle.WorkingDictionary,
-        **{name: getattr(atmle, name) for name in COUNTED},
+        shipped
+        or dict(
+            select_working_model=atmle.select_working_model,
+            WorkingDictionary=atmle.WorkingDictionary,
+            **{name: getattr(atmle, name) for name in COUNTED},
+        )
     )
     shipped_select = _SHIPPED["select_working_model"]
     shipped_dictionary = _SHIPPED["WorkingDictionary"]
@@ -349,6 +358,7 @@ def install() -> None:
                 raise candidate
             return candidate
 
+    select.x141_shipped = dict(_SHIPPED)  # type: ignore[attr-defined]
     atmle.select_working_model = select  # type: ignore[assignment]
     atmle.WorkingDictionary = Dictionary  # type: ignore[assignment,misc]
     for name in COUNTED:
@@ -595,4 +605,8 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    # Run as the importable module, so :class:`HookedPrimary` pickles by reference to it and
+    # each worker keeps one hook state across its replicates.
+    from tests.canonical import atmle_equivalence
+
+    atmle_equivalence.main()
