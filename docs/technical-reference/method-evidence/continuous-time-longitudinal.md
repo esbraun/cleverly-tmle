@@ -264,13 +264,17 @@ named exception of the [red-cell ledger](red-cells.md).
 In the declared run none of the five exposed rows took its route, so no claim is held back. The
 one red gated row is the `cont_cf` calibration row: coverage 0.957 with an SE ratio of 1.047,
 interval 1.015 to 1.080. Its interval holds neither 1 nor lies wholly above 1.07, so no declared
-reading admits it. Before this run the day-30 end of follow-up entered the censoring partial
+reading admits it.
+
+Before this run the day-30 end of follow-up entered the censoring partial
 likelihood as censorings, which shrank the censoring coefficients about threefold (the coefficient
 on $L$ read 0.23 against a truth of 0.6, and reads 0.71 now). Refits at the earlier commit
 reproduce the earlier record, an SE ratio of 1.027, so the change in the reading is the fix's.
 With the censoring mechanism fitted correctly, the influence-curve variance, which ignores the
 projection that estimating the censoring mechanism removes, runs 1 to 4% above the never arm's
-spread, growing with the target time. The project owner registered the row red (2026-12-09), owned
+spread, growing with the target time.
+
+The project owner registered the row red (2026-12-09), owned
 by `Fix-21-censoring-variance` of the [roadmap](../../roadmap.md#red-cell-owners), which closes
 with a variance correction for the estimated censoring mechanism or a re-declared cell.
 `CALIBRATION_CARRIED` in `tests/studies/continuous_time_longitudinal.py` carries the row in the
