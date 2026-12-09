@@ -454,10 +454,9 @@ def _survival_fit(group: Group, drawn: dict[str, Any], seed: int) -> Any:
 
 
 def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
+    from cleverly.survival import CoxHazard
     from tests.studies import continuous_time_longitudinal as study
     from tests.studies import continuous_time_longitudinal_law as ct
-
-    from cleverly.survival import CoxHazard
 
     estimator = study.engine(tuple(ct.REGIMES))
     if group.learner != "default":
