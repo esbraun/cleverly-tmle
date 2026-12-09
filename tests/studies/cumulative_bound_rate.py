@@ -249,6 +249,9 @@ PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
 STREAMS: Final[Mapping[str, str]] = {cell: f"x164f5-{cell}" for cell in CELL_SPECS}
 SMOKE_STREAM: Final[str] = "x164f5-smoke"
 PILOT_STREAM: Final[str] = "x164f5-pilot"
+#: The largest sample a smoke draws: a smoke reads the smoke stream at ``min(n, SMOKE_N)``, so
+#: it runs every group's fits end to end in minutes and never draws a declared sample.
+SMOKE_N: Final[int] = 2_000
 
 PRIMARY_SCENARIO: Final[str] = "law5_32k_ref_ltmle"
 PRIMARY_ESTIMAND: Final[str] = law.NEVER
@@ -348,10 +351,18 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
 # ---- draws and fits -----------------------------------------------------------------------------
 
 
+def sample_size(cell: str, stream: str) -> int:
+    """The rows a draw of ``cell`` on ``stream`` holds: the cell's ``n``, capped at
+    :data:`SMOKE_N` on the smoke stream."""
+    n = CELL_SPECS[cell].n
+    return min(n, SMOKE_N) if stream == SMOKE_STREAM else n
+
+
 def draw(cell: str, index: int, stream: str) -> pd.DataFrame:
     """Replicate ``index`` of ``cell`` on ``stream``."""
-    spec = CELL_SPECS[cell]
-    return law.draw(spec.law, spec.n, sample_seed(stream, cell, index))
+    return law.draw(
+        CELL_SPECS[cell].law, sample_size(cell, stream), sample_seed(stream, cell, index)
+    )
 
 
 def _estimator(name: str) -> Any:
@@ -429,7 +440,9 @@ def estimate_records(result: Any) -> dict[str, dict[str, Any]]:
     from cleverly._inference_status import TRUNCATED_CUMULATIVE_STATUS, supplies_inference
     from cleverly.inference.sparse import influence_report
 
-    regimens = {name: regimen_record(result.fits[name]) for name in law.REGIMENS}
+    regimens = {
+        name: regimen_record(result.fits[f"{name} @ t={law.HORIZON}"]) for name in law.REGIMENS
+    }
     report = {row.name: row for row in influence_report(result.estimates).rows}
     auto = result.config.g_bounds_spec == "auto"
     lower = float(result.config.g_bounds[0])
@@ -556,7 +569,7 @@ def key_rows(
                         "estimand": estimand,
                         "truth": truths[estimand],
                         "replicate": index,
-                        "n": group.n,
+                        "n": len(frame),
                         "seed": seed,
                         "identity_applies": applies,
                         "identity_holds": holds,
@@ -603,7 +616,9 @@ def primary_rows(
             "ci_upper": high,
             "inference_scale": "identity",
             "covered": int(low <= reference <= high),
-            "initial_estimate": float(np.mean(result.fits["never"].steps[0].initial)),
+            "initial_estimate": float(
+                np.mean(result.fits[f"never @ t={law.HORIZON}"].steps[0].initial)
+            ),
         }
     ]
 
@@ -721,7 +736,7 @@ def _arm_frame(rows: pd.DataFrame, group: str, estimator: str, tag: str, arm: st
     return chosen.sort_values("replicate", ignore_index=True)
 
 
-def _paired(a: pd.DataFrame, b: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+def paired(a: pd.DataFrame, b: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     common = np.intersect1d(a["replicate"].to_numpy(), b["replicate"].to_numpy())
 
     def pick(frame: pd.DataFrame) -> pd.DataFrame:
@@ -817,7 +832,7 @@ def _absolute_gates(
 def _relative_gates(
     rows: pd.DataFrame, group: Group, estimator: str, tag: str, comparator: str, gated: bool
 ) -> list[dict[str, Any]]:
-    subject, other = _paired(
+    subject, other = paired(
         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
         _arm_frame(rows, group.name, estimator, tag, comparator),
     )
@@ -1140,7 +1155,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                     if group.cell in ("c4", "c5", "c6", "c7"):
                         out += _calibration(frame, arm_at)
                 if "old" in group.spec.arms:
-                    subject, other = _paired(
+                    subject, other = paired(
                         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
                         _arm_frame(rows, group.name, estimator, tag, "old"),
                     )

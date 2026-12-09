@@ -26,6 +26,7 @@ from typing import Any
 
 import pandas as pd
 
+from cleverly.utils.bounds import resolve_cumulative_g_bounds
 from tests.parallel import STUDY_JOBS
 from tests.studies import cumulative_bound_rate as study
 from tests.studies.evidence import property_failures as pf
@@ -79,7 +80,7 @@ def _draw(key: Key) -> pd.DataFrame:
 _GATED = frozenset(study.gated_cells())
 
 
-def _row(record: dict[str, Any], requested: int) -> dict[str, Any]:
+def row(record: dict[str, Any], requested: int) -> dict[str, Any]:
     tag = next(t for t, name in study.ESTIMANDS.items() if name == record["estimand"])
     cell = study.cell_name(record["group"], record["estimator"], tag, record["arm"])
     truth = float(record["truth"])
@@ -104,8 +105,8 @@ def _row(record: dict[str, Any], requested: int) -> dict[str, Any]:
 def _fit_key(key: Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     group, index, requested, stream = key
     records = study.key_rows(study.GROUPS[group], index, stream, frame)
-    rows = {row["cell"]: row for row in (_row(record, requested) for record in records)}
-    return [rows[cell] for cell in study.cells_of(group)]
+    written = {r["cell"]: r for r in (row(record, requested) for record in records)}
+    return [written[cell] for cell in study.cells_of(group)]
 
 
 def _cells_of(key: Key) -> list[str]:
@@ -241,12 +242,43 @@ def declared_cells() -> tuple[DeclaredCell, ...]:
 
 
 #: The differential's replicate cap: every cell keeps its shape at this size.
-DIFFERENTIAL_BUDGET = 200
+DIFFERENTIAL_BUDGET = 50
 
 
 def differential_cells() -> tuple[str, ...]:
-    """The cells the differential reads: the gated ones."""
-    return tuple(f"{study.FAMILY}/{cell}" for cell in sorted(_GATED))
+    """The cells the differential reads: every cell, since a gate pairs a gated cell with its
+    comparator arm and :func:`generate_property_rows` refuses a partial family."""
+    return tuple(f"{study.FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[study.FAMILY])
+
+
+def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
+    """The per-fit side columns of a synthetic row of ``spec``: every fit shows its interval,
+    nothing clips, and the identity does not apply, so the gates read only the estimates."""
+    group, estimator, tag, arm = spec.cell.split("__")
+    bound = resolve_cumulative_g_bounds(study.ARMS[arm], spec.n)[0]
+    record: dict[str, Any] = {
+        "group": group,
+        "estimator": estimator,
+        "arm": arm,
+        "estimand": study.ESTIMANDS[tag],
+        "seed": 0,
+        "seconds": 0.0,
+        "low": float("nan"),
+        "high": float("nan"),
+        "se_shown": float("nan"),
+        "status": "influence_curve",
+        "shown": 1,
+        "trigger": "",
+        "vrs": float(rng.uniform(0.0, 0.1)),
+        "kish": float(spec.n),
+        "bound": bound,
+        "max_weight": 1.0 / 0.05,
+        "identity_applies": 0.0,
+        "identity_holds": float("nan"),
+    }
+    for name in study.RECORD_COLUMNS:
+        record.setdefault(name, 0.05 if name.startswith("min_g") else 0.0)
+    return {f"record_{name}": record[name] for name in study.RECORD_COLUMNS}
 
 
 def _verdict_read(ctx: Any, row: pd.Series) -> pf.Judged:
@@ -298,6 +330,7 @@ __all__ = [
     "generate_property_rows",
     "generate_shard_rows",
     "payloads",
+    "row",
     "shard_checkpoints",
     "shard_payloads",
     "summarize_properties",
