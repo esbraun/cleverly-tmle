@@ -5419,6 +5419,26 @@ def _bandless(result: Any) -> Any:
     return copied
 
 
+def _in_place_replay(estimator: Any) -> Any:
+    """``estimator`` with a frozen learned rule unbound from its source data (X161-F5).
+
+    A replay of a rule frozen by :func:`~cleverly.interventions.freeze_learned_rule` refuses
+    data that differ from the fit's. The refutations that refit through this estimator keep
+    every row in place and change only treatment or outcome values, which is the in-place
+    replay :func:`~cleverly.interventions.learned.frozen_rules_in_place` allows; a refit on a
+    subset or resample places the rule by its rows instead (:func:`frozen_rule_replay`), or meets
+    the replay's length check.
+    """
+    from ..interventions.learned import FrozenLearnedRule
+
+    rule = getattr(estimator, "learned_rule", None)
+    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+        return estimator
+    unbound = copy.copy(estimator)
+    unbound.learned_rule = replace(rule, source_fingerprint=None)
+    return unbound
+
+
 def _control_swaps(estimator: Any, family: str) -> bool:
     """Whether a control of ``family`` regresses with the fit's pseudo-outcome learner, because
     the fit's outcome learner is a classifier (:func:`_control_estimator`)."""
@@ -6822,7 +6842,8 @@ def _refute_fit(
     bootstrap_measurement_error = request.bootstrap_measurement_error
     measurement_error_rule = request.measurement_error_rule
     requested = request.tests
-    estimator = _bandless(result)
+    # Every refit through ``estimator`` below keeps the rows in place (X161-F5).
+    estimator = _in_place_replay(_bandless(result))
     processes = {name: request.process(name) for name in _GENERATED_TESTS}
     # The table admitted each generated test, so this refuses nothing. It reads the contrast
     # direction and builds a longitudinal plasmode's law and truth, once per call.

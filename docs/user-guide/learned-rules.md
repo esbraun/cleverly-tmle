@@ -47,7 +47,7 @@ the highest predicted outcome, and a tie goes to the first option in sorted orde
 options, ten folds scored one at a time (`fold_evaluation=True`) and 2,000 rows, on data where
 one option's predicted outcome was clearly the highest for almost every unit. Over 3,200 samples
 its 95% interval covered the target 0.942 of the time. When one option's outcome model was
-wrong, coverage fell below the study's floor, so no support row covers three options, and
+wrong, the lower end of the coverage interval fell just below the study's 0.92 floor, so no support row covers three options, and
 cleverly marks the estimate experimental in every setting.
 
 With four or more options too, cleverly marks the estimate experimental. The three rule learners described
@@ -191,7 +191,8 @@ the benefit is zero for many people. In the study, an outcome model that missed 
 an interval that contained the best value in 9% of samples, and a setting where the benefit was
 zero for 60% of people gave 91%. The fit takes `weights=` (then the answer is the best rule's
 value in the population the weights describe), `strata=` (the best rule's value inside each
-group), the in-sample fit and an intermediate held at a value. With the treatment probabilities
+group), the in-sample fit (with the learner families the study measured) and an intermediate
+held at a value. With the treatment probabilities
 passed, as above, each of these reads supported, from an
 [optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md),
 and with estimated probabilities each reads experimental.

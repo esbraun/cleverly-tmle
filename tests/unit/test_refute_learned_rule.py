@@ -200,3 +200,10 @@ class TestAFrozenRuleBindsToItsData:
         assert bound.source_fingerprint is not None
         assert bound.rows(np.arange(10)).source_fingerprint is None
         assert learned.frozen_rules_in_place(result).source_fingerprint is None
+
+    def test_a_placebo_on_the_replay_runs_in_place(self) -> None:
+        # The placebo permutes treatment on the replay's own rows, so it keeps each row in
+        # place; the bound rule's refusal must not stop it (the in-place refit is unbound).
+        replay = self._replay(support.law_frame(n=403)).single()
+        report = refute(replay, estimand=support.NAME, tests=("placebo",), n_replicates=2)
+        assert len(report.tests) == 1
