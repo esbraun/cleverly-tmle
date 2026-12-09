@@ -18,8 +18,12 @@ group          keys    what it reads
 ``oracle-Cc``, each    machinery's own size; the stop rule reads these
 ``oracle-Ch``,
 ``oracle-C10``
-``fit-NPH``,   200     the declared switch sizes' power at ``m`` = 10 and the grid, which
-``fit-CW``     each    confirms the design test's noncentrality search
+``fit-NPH``,   200     the switch sizes' power at ``m`` = 10 and the grid, which confirmed the
+``fit-CW``     each    noncentrality search; superseded by the ``switch`` part below
+``win-NPH``,   400     part ``switch`` (2026-12-07): each switch law's broken-run power at the
+``win-NPHc``,  each    declared size on the windowed fits (Fix-21), with its size recorded
+``win-CW``,
+``win-CWc``
 =============  ======  ========================================================================
 
 ``C10`` is ``C`` with an event share of about 0.10, a pilot-only law.
@@ -27,6 +31,15 @@ group          keys    what it reads
 **The stop rule** (plan section 5). If the oracle rate on ``C`` or ``Cc`` exceeds 0.055 at
 every ``m``, no declaration is made: the thread diagnoses the Wald and the merge within the row
 and repeats P0.
+
+**The switch rule** (2026-12-07). The noncentrality search's lambda overstates a fitted
+test's power (the registered run read 0.88 to 0.97 where lambda near 24 predicts 0.95), so each
+switch law's size is confirmed on 400 fits of the ``switch`` part: the broken run's rejection
+rate at ``m`` = 10 must reach :data:`SWITCH_FLOOR`. A law below it steps up by
+:data:`~tests.studies.survival_calibration_continuous_switch.STEP` and its group runs again
+into a fresh directory, until it reaches the floor. The committed :data:`SWITCH_SUMMARY` holds
+the confirming run of each law; the design test checks it against
+:data:`~tests.studies._survival_calibration_laws.SWITCH`.
 
 **Running.** ``python -m tests.studies.survival_calibration_continuous_pilot run --output DIR
 --jobs J [--part oracle|fits|all] [--shard i/k] [--count K] [--smoke]``. The keys of each group
@@ -54,6 +67,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+from tests.studies import _survival_calibration_laws as laws
 from tests.studies import survival_calibration_continuous as study
 
 #: The merge thresholds P0 compares.
@@ -64,19 +78,31 @@ GROUPS: Final[Mapping[str, tuple[str, bool, int]]] = {
     **{f"fit-{law}": (law, False, 400) for law in ("C", "Cc", "Ch", "C10")},
     "fit-NPH": ("NPH", False, 200),
     "fit-CW": ("CW", False, 200),
+    **{f"win-{law}": (law, False, 400) for law in ("NPH", "NPHc", "CW", "CWc")},
 }
+#: The ``switch`` part's groups, which confirm the switch sizes on the windowed fits.
+_SWITCH_GROUPS: Final[tuple[str, ...]] = ("win-NPH", "win-NPHc", "win-CW", "win-CWc")
 _ORACLE_GROUPS: Final[tuple[str, ...]] = tuple(g for g in GROUPS if GROUPS[g][1])
-_FIT_GROUPS: Final[tuple[str, ...]] = tuple(g for g in GROUPS if not GROUPS[g][1])
+_FIT_GROUPS: Final[tuple[str, ...]] = tuple(
+    g for g in GROUPS if not GROUPS[g][1] and g not in _SWITCH_GROUPS
+)
 #: The parts a run may take: the oracle groups (no fit), the fit groups, or both.
 PARTS: Final[Mapping[str, tuple[str, ...]]] = {
     "oracle": _ORACLE_GROUPS,
     "fits": _FIT_GROUPS,
     "all": (*_ORACLE_GROUPS, *_FIT_GROUPS),
+    "switch": _SWITCH_GROUPS,
 }
 #: Keys per checkpoint chunk.
 CHUNK: Final[Mapping[bool, int]] = {True: 500, False: 5}
 #: The committed summary, once P0 has run.
 SUMMARY: Final[Path] = Path(__file__).with_name("survival_calibration_continuous_p0.json")
+#: The committed summary of the ``switch`` part's confirming runs.
+SWITCH_SUMMARY: Final[Path] = Path(__file__).with_name(
+    "survival_calibration_continuous_p0_switch.json"
+)
+#: The broken run's rejection rate at ``m`` = 10 each switch law's size must reach.
+SWITCH_FLOOR: Final[float] = 0.85
 #: The stop rule's ceiling on the oracle rate of ``C`` and ``Cc``.
 STOP_CEILING: Final[float] = 0.055
 
@@ -204,6 +230,8 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
     for group, rows in records.groupby("group", sort=True):
         law, oracle, declared = GROUPS[str(group)]
         entry: dict[str, Any] = {"law": law, "oracle": oracle, "declared": declared, "m": {}}
+        if law in laws.SWITCH:
+            entry["switch"] = laws.LAWS[law].switch
         fits = rows.loc[rows["m"] == M_GRID[0]]
         entry["keys"] = len(fits)
         entry["seconds_mean"] = float(fits["seconds"].mean())
@@ -312,6 +340,8 @@ __all__ = [
     "M_GRID",
     "PARTS",
     "SUMMARY",
+    "SWITCH_FLOOR",
+    "SWITCH_SUMMARY",
     "chunks",
     "merge",
     "run",

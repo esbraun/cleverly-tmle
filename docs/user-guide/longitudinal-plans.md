@@ -437,13 +437,18 @@ truncated after node $t$. Earlier $Y_s$ are covariates there (Kim et al. 2021, T
 
 A fit with a node of three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
-when it matches that study's rows. Any other such fit is labelled `experimental`.
+when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
+also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
+it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
+tilt is labelled `experimental` with a reason that gives both numbers.
 
 `IPSI` fits Kennedy's odds tilt. The `ipsi` function of R's `lmtp` package fits a different plan,
 `RiskRatioTilt(delta)` from `cleverly.interventions`. With `delta` below 1, each treated person
 keeps their treatment with chance `delta` at each time point, and with `delta` above 1, each
 untreated person stays untreated with chance `1 / delta`. Declare it as a node, as in
-`DynamicRegimen("rr 0.5", (RiskRatioTilt(0.5),) * 2)`, and fit it with the default method.
+`DynamicRegimen("rr 0.5", (RiskRatioTilt(0.5),) * 2)`, and fit it with the default method. Its
+study fitted `delta` 0.25, so a fit reads `supported` for `delta` from 0.25 to 1 and
+`experimental` for `delta` above 1.
 [Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time)
 states the contract.
 

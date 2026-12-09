@@ -312,7 +312,7 @@ def test_the_block_walk_equals_the_dense_walk_bit_for_bit(name: str, regime: str
         strict=True,
     ):
         assert np.array_equal(ours, theirs)
-    # The dense engine's own numbers, anchored to what it printed before blocks.
+    # The recorded numbers (``_continuous_dense_golden``), regenerated at Fix-21's window.
     golden = GOLDEN[name]
     assert summary(fit.result)["estimates"].keys() == golden["estimates"].keys()
     for key, (psi, se) in summary(fit.result)["estimates"].items():

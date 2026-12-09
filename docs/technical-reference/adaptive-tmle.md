@@ -369,7 +369,10 @@ plot), `covariance`, `influence_curves`, `contrast`, `save` and `load`. `support
 `nuisance_report()` and `corrections_report()` return the plain reports in
 `cleverly.estimators.atmle_result`. `score_equations` gates $|P_n D|$ against the engine's own
 stopping rule and refuses an explicit `tolerance=`. Replay is `summarize` and
-`rerun_configuration` only.
+`rerun_configuration` only. The cross-validated form declares the `"fold_evaluated"` covariance
+rule with a `FoldPartition(form="fold_centered")`, so `covariance()` and `contrast()` read the same
+mean of fold-centred variances as the reported standard error
+([covariance rules](inference.md#covariance-rules)); the pooled form keeps `"second_moment"`.
 
 ## Differences from the published algorithm and the atmle package
 

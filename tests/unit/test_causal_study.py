@@ -2047,7 +2047,7 @@ def test_each_only_note_names_a_setting_that_previews() -> None:
         ),
     ).identify(cleverly.RegimeContrast({"always": 1, "never": 0}, reference="never"))
     (record,) = [m for m in regimes.available_methods() if m.name == "parametric_gformula"]
-    assert record.only == "covariate_types="
+    assert record.only == "covariate_types= declaring the law of 'L2'"
     regimes.planned_fits(cleverly.ParametricGFormulaMethod(covariate_types={"L2": "normal"}))
 
 

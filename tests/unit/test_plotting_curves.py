@@ -1399,18 +1399,27 @@ class TestWorkingModelMeans:
         normal = intercept.psi - z * fitted.link_std_error[0]
         assert not np.isclose(normal, fitted.lower[0], rtol=1e-6)
 
-    def test_a_fit_of_several_repeats_is_refused_with_its_own_reason(self) -> None:
+    def test_a_fit_of_several_repeats_reads_the_median_rule_per_level(self) -> None:
+        """Each level's linear predictor is computed per draw, then the median (X148-F7)."""
         fit = msm_repeats()
         assert fit.n_repeats == 3
-        with pytest.raises(CapabilityError, match="joint covariance of its coefficients") as read:
-            working_model_means(fit)
-        assert "covariance()" not in str(read.value)
-        with pytest.raises(CapabilityError, match="joint covariance of its coefficients"):
-            curve(level_means(), msm=fit)
-        # Mutation control: the reason is not the one covariance() gives.
-        with pytest.raises(Exception) as direct:
-            fit.covariance()
-        assert str(direct.value) != str(read.value)
+        fitted = working_model_means(fit)
+        msm = fit.nuisance.msm
+        names = [name for name in fit.estimates if name.startswith("msm")]
+        phi = np.asarray(msm.design, dtype=float)[0]
+        per_draw = np.array(
+            [
+                phi @ np.array([repeat.estimates[name].psi for name in names])
+                for repeat in fit.repeats
+            ]
+        )
+        np.testing.assert_allclose(fitted.estimate, np.median(per_draw, axis=0), atol=1e-14)
+        assert fitted.lower is not None
+        assert np.all(fitted.lower < fitted.estimate)
+        assert np.all(fitted.estimate < fitted.upper)
+        # Mutation control: the model at the median coefficients is another curve.
+        at_medians = phi @ np.array([fit.estimates[name].psi for name in names])
+        assert np.max(np.abs(at_medians - fitted.estimate)) > 1e-10
 
 
 class TestLevelMeans:

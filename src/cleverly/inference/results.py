@@ -30,7 +30,13 @@ from .._support import Classification, Kind, combine_support, interval_floor, su
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
-from .cluster import influence_covariance, stacked_second_moment_covariance
+from .cluster import (
+    FOLD_PARTITION_REFUSAL,
+    FoldPartition,
+    fold_evaluated_covariance,
+    influence_covariance,
+    stacked_second_moment_covariance,
+)
 from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
@@ -44,6 +50,7 @@ from .influence import (
     median_estimates,
     minimum_reference_df,
     spread_name,
+    supplies_inference,
     with_components,
     with_precedent_status,
 )
@@ -52,6 +59,7 @@ from .switched import SWITCHED_REFUSAL
 
 __all__ = [
     "RepeatSpread",
+    "as_reported",
     "attach_bootstrap",
     "check_transform_scale",
     "covariance_rule",
@@ -71,6 +79,7 @@ __all__ = [
     "reported_status",
     "select_estimates",
     "shared_family",
+    "shared_partition",
     "smooth_contrast",
     "sole_estimate",
     "split_noise_lines",
@@ -143,6 +152,41 @@ def covariance_rule(
     if rule == "second_moment" and cluster is not None:
         raise ValueError(_SECOND_MOMENT_CLUSTER_REFUSAL)
     return rule
+
+
+def shared_partition(
+    estimates: Mapping[str, ParameterEstimate],
+    names: Sequence[str],
+    rule: CovarianceRule,
+    *,
+    cluster: Any = None,
+) -> FoldPartition | None:
+    """The one validation partition the selected ``"fold_evaluated"`` estimates read.
+
+    ``None`` under any other rule, and for unclustered fold-evaluated estimates that read
+    their curves alone. A selection whose estimates carry different partition records, or
+    none where one is needed, is refused: the joint covariance of a clustered
+    fold-evaluated fit is a sum over its validation folds.
+    """
+    if rule != "fold_evaluated":
+        return None
+    if cluster is not None and any(
+        estimates[name].partition is None or estimates[name].partition.cluster is None  # type: ignore[union-attr]
+        for name in names
+    ):
+        raise ValueError(FOLD_PARTITION_REFUSAL)
+    # Records are compared by content: each group of a fit builds its own record over the
+    # same fold arrays.
+    records = {
+        None if record is None else record._cache_token(): record
+        for record in (estimates[name].partition for name in names)
+    }
+    if len(records) != 1:
+        raise ValueError(
+            f"the selected estimates {list(names)} are fold-evaluated on different validation "
+            "partitions, so their joint covariance is not defined; select estimates of one fit"
+        )
+    return next(iter(records.values()))
 
 
 def inference_status(
@@ -610,8 +654,10 @@ def estimate_covariance(
     """Joint covariance under the rule the selected estimates declare.
 
     The ``"centered"`` rule is the sample covariance at the observation or declared cluster
-    unit. The ``"second_moment"`` rule is the raw second moment. Under either rule, an
-    estimate's diagonal entry does not depend on which other estimates are selected.
+    unit. The ``"second_moment"`` rule is the raw second moment. The ``"fold_evaluated"``
+    rule is :func:`~cleverly.inference.cluster.fold_evaluated_covariance` on the estimates'
+    shared partition, whose diagonal is their stored cross-validated variance. Under each
+    rule, an estimate's diagonal entry does not depend on which other estimates are selected.
     """
     chosen = select_estimates(estimates, names)
     rule = covariance_rule(estimates, chosen, cluster=cluster)
@@ -671,6 +717,10 @@ def estimate_covariance(
     curves = np.column_stack([estimates[name].influence_curve for name in chosen])
     if rule == "second_moment":
         return stacked_second_moment_covariance(curves)
+    if rule == "fold_evaluated":
+        return fold_evaluated_covariance(
+            curves, shared_partition(estimates, chosen, rule, cluster=cluster)
+        )
     return influence_covariance(curves, cluster=cluster)
 
 
@@ -766,6 +816,7 @@ def smooth_contrast(
         alpha=alpha,
         log_psi=log_psi,
         covariance_rule=rule,
+        partition=shared_partition(estimates, chosen, rule, cluster=cluster),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
@@ -919,6 +970,7 @@ def transform_estimate(
         alpha=estimate.alpha,
         log_psi=estimate.log_psi,
         covariance_rule=estimate.covariance_rule,
+        partition=estimate.partition,
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,
@@ -941,6 +993,23 @@ def _named_draw(error: Exception, draw: int, total: int) -> Exception:
         return type(error)(text)
     except TypeError:  # pragma: no cover - an exception type with a custom constructor
         return ValueError(text)
+
+
+def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> ParameterEstimate:
+    """``draw`` under the status and support record of the median ``reported``.
+
+    A derived estimate of a repeated fit reads every draw under the reported estimate's
+    status and support record, the precedent of the draws, so its draws carry one record
+    and :func:`median_derived` can combine them.
+    """
+    if draw.inference == reported.inference:
+        return draw
+    return replace(
+        draw,
+        inference=reported.inference,
+        reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
+        support=reported.support,
+    )
 
 
 def median_derived(
@@ -1506,6 +1575,7 @@ def ratio_contrast(
         alpha=alpha,
         log_psi=log_psi,
         covariance_rule=rule,
+        partition=shared_partition(estimates, chosen, rule, cluster=cluster),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),

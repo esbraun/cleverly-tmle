@@ -156,6 +156,12 @@ full-history g-formula to $10^{-10}$, the asserted bound
 | the treatment at baseline and each decision visit | the decision visits, design $x_k$ without $A(s_k)$ | a main-terms and an L1 logistic model, selected by cross-validated log loss, each on $[x_k, b, b\,x_k]$ with $b = 1\{k = 0\}$ |
 | the continuation $F^\nu_k$ | node $k + 1$'s rows; label: node $k + 1$'s binned sub-distribution after its visit, targeted in sample; under cross-fitting, each fold's untargeted training pass fits it and the folds are stitched, as the discrete-time hazard LTMLE does | a main-terms and an L1 logistic model of each bin's event fraction, selected by cross-validated soft log loss; a regressor passed as `continuation_learner` replaces the pair |
 
+Every hazard is fitted on the window the targets read: a segment that stops after the last target
+time $\tau$ is cut there with no exit, for each cause, the visit intensity and censoring, and an
+end of follow-up at exactly $\tau$ is not a censoring, because the targets read only
+$S_c(u^-)$ for $u \le \tau$. A common end of follow-up at the last target time would otherwise
+enter the censoring fit as a mass of censorings and pull a Cox coefficient toward zero
+(`tests/unit/test_continuous_longitudinal.py::test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time`).
 $\delta$ is half the smallest gap between distinct observed times, so the tie order above holds in
 every fit. `CoxHazard`, `StratifiedNelsonAalen`, `partial_log_likelihood` and `select_hazard`
 take `entry=` for delayed entry. With `cross_fit=True` (the default) every nuisance is fitted out
@@ -297,8 +303,8 @@ and the tilt puts the clever covariate in the exponent.
 
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
-for every memory budget and every `n_jobs`, which run the blocks on threads
-(`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+for every memory budget and, at an integer `threads_per_fit`, every `n_jobs`, which run the
+blocks on threads (`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
 Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
 than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
 of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the
@@ -320,6 +326,12 @@ peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and
 own working memory is not counted.
 
 ## Evidence
+
+**Rerun pending.** The [study below](method-evidence/continuous-time-longitudinal.md) ran before
+the window fit of [Initial fits](#initial-fits), in which the censoring fit counted the end of
+follow-up at day 30 as censoring, so its numbers describe the earlier fit until its regeneration
+lands
+([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,

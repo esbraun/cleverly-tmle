@@ -232,12 +232,13 @@ $P_0[(Q_0 - Q_{r,0})(g^{(r)}_n - g_0)/g_0]$. The median of the draws is then con
 draw is, and `plugin_std_error` applies the same rule to the plug-in spreads as a diagnostic.
 
 A coordinatewise median keeps no identity across estimands: the median `ate` differs from the
-median `ey1` minus the median `ey0`. So a repeated fit refuses `covariance()`, `contrast()` and
-`ratio()`, as a repeated `TMLE` fit does. Request a contrast or a ratio as an estimand before the
-fit, and each draw targets it directly. The simultaneous band needs a joint covariance, so a
-repeated fit with `simultaneous=True` and more than one estimate is refused before any learner
-runs when the fit would report intervals. A fit with an estimated mechanism builds no band and
-runs.
+median `ey1` minus the median `ey0`. So a repeated fit forms `contrast()` and `ratio()` in every
+draw and takes the median rule of the per-draw values, and `covariance()` is the matrix rule over
+the draws, as a repeated `TMLE` fit does ([CV-TMLE](cv-tmle.md)). A contrast or ratio requested as
+an estimand before the fit is targeted directly in each draw. The simultaneous band is not built
+over the median report, so a repeated fit with `simultaneous=True` and more than one estimate is
+refused before any learner runs when the fit would report intervals. A fit with an estimated
+mechanism builds no band and runs.
 
 The treatment and missingness learners take each draw's seed, so their inner folds and any
 random fit vary with the draw. The reduced regression takes the estimator's `random_state`, as

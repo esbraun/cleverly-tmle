@@ -87,6 +87,9 @@ states the contract and what differs from the default method. The
 [weekly orders tutorial](../examples/weekly-outcomes.ipynb) fits it beside `LTMLE` on a repeated
 outcome.
 
+On an outcome that is not 0/1, `outcome_learner` must be a regressor too. A classifier would
+return class labels where the fit needs an average, so the fit refuses it before fitting.
+
 ## Report the sequential baselines
 
 `SequentialGComputation` and `SequentialIPW` estimate the regimen levels and contrasts that

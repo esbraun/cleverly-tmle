@@ -599,3 +599,30 @@ def test_the_working_model_columns_carry_the_adjustment_column_names() -> None:
         c for model in fitted.working_models for c in model.effect_columns + model.bias_columns
     }
     assert not any(c.startswith("x0") or c.startswith("x1") for c in columns)
+
+
+def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
+    """``form="cv"``: the fold-centred form of the fold-evaluated rule (X148-F7).
+
+    The variance is the mean of the folds' centred variances over ``n``, so a contrast of the
+    estimate reads the same. The small-sample df keeps the reading it shipped with, centred
+    once over all rows (X148-F11 tracks the within-fold reading).
+    """
+    from cleverly.inference import satterthwaite_df
+    from cleverly.inference.cluster import fold_evaluated_variance
+
+    estimate = result.estimate
+    partition = estimate.partition
+    assert estimate.covariance_rule == "fold_evaluated"
+    assert partition is not None and partition.form == "fold_centered"
+    curve = np.asarray(estimate.influence_curve, dtype=float)
+    assert fold_evaluated_variance(curve, partition) == pytest.approx(estimate.variance, rel=1e-12)
+    doubled = result.contrast(lambda p: 2.0 * p[0], ["ate"], gradient=lambda p: np.array([2.0]))
+    assert doubled.variance == pytest.approx(4.0 * estimate.variance, rel=1e-12)
+    rows = curve != 0.0
+    assert estimate.small_sample_df == satterthwaite_df(curve, rows=rows, centered=True)
+    # The witness: the uncentred reading of the rows form is another number here, because the
+    # folds' means are not zero.
+    assert satterthwaite_df(curve, rows=rows, centered=False) != pytest.approx(
+        estimate.small_sample_df, rel=1e-6
+    )
