@@ -10720,7 +10720,8 @@ class _SequentialEstimator:
             )
         if self.n_bootstrap:
             raise CapabilityError(
-                "target='fold_average' refuses the full-refit bootstrap (n_bootstrap=0). Each "
+                f"target='fold_average' refuses the full-refit bootstrap "
+                f"(n_bootstrap={self.n_bootstrap}). Each "
                 "resample refits every fold's map, so each draw has a different target.",
                 reason=RefusalReason.INFERENCE_GAP,
                 alternative=(
