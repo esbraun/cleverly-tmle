@@ -1,7 +1,8 @@
 """The priced count of the default learner library's fits (X138 part A).
 
-``planned_fits`` records each default-library candidate fit by its training rows, and
-:meth:`PlanBuilder.build` prices them at the role's design widths with
+``planned_fits`` records each default-library candidate fit by its training rows, target
+prevalence and screening, and :meth:`PlanBuilder.build` prices them at the role's design
+shapes on each member's threads with
 :mod:`cleverly.learners._cost`.  These tests pin the bookkeeping with a fake cost model, so they
 hold whatever the calibrated constants are.
 """
@@ -9,19 +10,20 @@ hold whatever the calibrated constants are.
 from __future__ import annotations
 
 from collections import Counter
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from cleverly._planned_fits import Count, PlanBuilder, count_learner
 from cleverly.learners import SuperLearner, _cost
-from cleverly.learners._cost import SPREAD, MemberCost
+from cleverly.learners._cost import SPREAD, LogLinear, MemberCost
 
 
 @pytest.fixture
 def linear_costs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every member and task costs ``rows * width / 1e6`` seconds."""
-    model = MemberCost(log_c=float(np.log(1e-6)), a=1.0, b=1.0)
+    model = MemberCost(cpu={1: LogLinear(log_c=float(np.log(1e-6)), a=1.0, b=1.0)})
     costs = {(m, t): model for m in _cost.DEFAULT_MEMBERS for t in ("classification", "regression")}
     monkeypatch.setattr(_cost, "COSTS", costs)
 
@@ -33,8 +35,8 @@ def _binary(n: int) -> np.ndarray:
 def test_a_default_ensemble_records_each_members_fits_by_rows() -> None:
     count = count_learner(SuperLearner(task="classification", n_folds=5), _binary(1000))
     for member in _cost.DEFAULT_MEMBERS:
-        assert count.sizes[(member, "classification", 800)] == 5
-        assert count.sizes[(member, "classification", 1000)] == 1
+        assert count.sizes[(member, "classification", 800, 0.5, False)] == 5
+        assert count.sizes[(member, "classification", 1000, 0.5, False)] == 1
     assert count.unpriced == 0
 
 
@@ -53,20 +55,21 @@ def test_one_vs_rest_records_one_ensemble_per_level() -> None:
 
 
 def test_sizes_multiply_and_never_add_rows() -> None:
-    one = Count(fits=1, sizes=Counter({("random_forest", "regression", 100): 2}))
+    one = Count(fits=1, sizes=Counter({("random_forest", "regression", 100, 0.5, False): 2}))
     total = Count()
     total.add(one, times=3)
     total.add(one)
-    assert total.sizes == Counter({("random_forest", "regression", 100): 8})
-    assert one.scaled(5).sizes[("random_forest", "regression", 100)] == 10
+    assert total.sizes == Counter({("random_forest", "regression", 100, 0.5, False): 8})
+    assert one.scaled(5).sizes[("random_forest", "regression", 100, 0.5, False)] == 10
 
 
 @pytest.mark.usefixtures("linear_costs")
-def test_build_prices_rows_at_the_role_width_range() -> None:
+def test_build_prices_rows_at_the_role_shape_range() -> None:
     builder = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 1000): 2}))
+    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 1000, 0.5, False): 2}))
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
-    row = builder.build("realized", widths={"outcome_learner": (10, 30)}).rows[0]
+    shapes = {"outcome_learner": ((4.0, 2.0, 4.0), (10.0, 10.0, 10.0))}
+    row = builder.build("realized", shapes).rows[0]
     assert row.core_seconds == pytest.approx(
         (2 * 1000 * 20 / 1e6, 2 * 1000 * 10 / 1e6 / SPREAD, 2 * 1000 * 30 / 1e6 * SPREAD)
     )
@@ -76,9 +79,9 @@ def test_build_prices_rows_at_the_role_width_range() -> None:
 @pytest.mark.usefixtures("linear_costs")
 def test_a_role_with_no_width_is_counted_unpriced() -> None:
     builder = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("lasso", "classification", 500): 6}))
+    count = Count(fits=1, sizes=Counter({("lasso", "classification", 500, 0.5, False): 6}))
     builder.add("treatment_learner", "per fold", "SuperLearner", count)
-    plan = builder.build("realized", widths={})
+    plan = builder.build("realized", {})
     assert plan.rows[0].core_seconds is None
     assert plan.unpriced_fits == 6
     assert plan.default_core_hours is None
@@ -87,9 +90,9 @@ def test_a_role_with_no_width_is_counted_unpriced() -> None:
 def test_a_member_with_no_model_is_counted_unpriced(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_cost, "COSTS", {})
     builder = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("lasso", "classification", 500): 6}))
+    count = Count(fits=1, sizes=Counter({("lasso", "classification", 500, 0.5, False): 6}))
     builder.add("treatment_learner", "per fold", "SuperLearner", count)
-    plan = builder.build("realized", widths={"treatment_learner": (5, 5)})
+    plan = builder.build("realized", shape=((5.0, 0.0, 0.0), (5.0, 0.0, 0.0)))
     assert plan.unpriced_fits == 6
     assert plan.default_core_hours is None
 
@@ -97,9 +100,9 @@ def test_a_member_with_no_model_is_counted_unpriced(monkeypatch: pytest.MonkeyPa
 @pytest.mark.usefixtures("linear_costs")
 def test_absorb_keeps_a_priced_row() -> None:
     inner = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 3600): 1}))
+    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 3600, 0.5, False): 1}))
     inner.add("outcome_learner", "per fold", "SuperLearner", count)
-    plan = inner.build("realized", widths={"outcome_learner": (1000, 1000)})
+    plan = inner.build("realized", shape=((0.0, 0.0, 1000.0), (0.0, 0.0, 1000.0)))
     outer = PlanBuilder()
     outer.absorb(plan, lambda scope: f"replicate, {scope}")
     outer.absorb(plan, lambda scope: f"replicate, {scope}")
@@ -113,9 +116,9 @@ def test_absorb_keeps_a_priced_row() -> None:
 @pytest.mark.usefixtures("linear_costs")
 def test_a_fit_beyond_the_calibrated_sizes_is_marked() -> None:
     builder = PlanBuilder()
-    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 200_000): 1}))
+    count = Count(fits=1, sizes=Counter({("random_forest", "regression", 200_000, 0.5, False): 1}))
     builder.add("outcome_learner", "per fold", "SuperLearner", count)
-    row = builder.build("realized", widths={"outcome_learner": (10, 10)}).rows[0]
+    row = builder.build("realized", shape=((0.0, 0.0, 10.0), (0.0, 0.0, 10.0))).rows[0]
     assert row.extrapolated
 
 
@@ -151,3 +154,101 @@ def test_a_default_longitudinal_fit_is_priced() -> None:
     )
     assert plan.unpriced_fits == 0
     assert plan.default_core_hours is not None
+
+
+# ----------------------------------------------------------------- shapes, threads, screens
+
+
+def test_columns_are_classed_by_distinct_values() -> None:
+    from cleverly.learners._cost import column_class, design_shape
+
+    rng = np.random.default_rng(0)
+    binary = _binary(500)
+    coded = (np.arange(500) % 7).astype(float)
+    continuous = rng.normal(size=500)
+    assert [column_class(c) for c in (binary, coded, continuous)] == [0, 1, 2]
+    assert design_shape(np.column_stack([binary, coded, continuous, binary])) == (2.0, 1.0, 1.0)
+
+
+def test_point_shapes_read_the_treatment_and_outcome_designs() -> None:
+    from cleverly._planned_fits import point_shapes
+
+    rng = np.random.default_rng(1)
+    covariates = np.column_stack([_binary(400), rng.normal(size=400)])
+    data = SimpleNamespace(
+        covariates=covariates,
+        covariate_names=("W1", "W2"),
+        mechanism_covariates=covariates[:, :1],
+        mechanism_covariate_names=("W1",),
+        treatment=_binary(400),
+    )
+    narrow, wide = point_shapes(data)
+    assert narrow == (1.0, 0.0, 0.0)
+    assert wide == (2.0, 0.0, 1.0)  # both covariates and the binary treatment
+
+
+def test_a_width_without_classes_prices_continuous_and_says_so(
+    linear_costs: None,
+) -> None:
+    builder = PlanBuilder()
+    count = Count(fits=1, sizes=Counter({("lasso", "regression", 1000, 0.5, False): 1}))
+    builder.add("outcome_learner", "per fold", "SuperLearner", count)
+    plan = builder.build("realized", width=(10, 30))
+    assert plan.shape_unknown
+    assert plan.rows[0].core_seconds == pytest.approx(
+        (1000 * 20 / 1e6, 1000 * 10 / 1e6 / SPREAD, 1000 * 30 / 1e6 * SPREAD)
+    )
+
+
+def test_threads_beyond_the_measured_counts_scale_cpu_and_hold_wall(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one = LogLinear(log_c=0.0, a=0.0, b=0.0)  # 1 second on one thread
+    model = MemberCost(
+        cpu={1: one, 4: LogLinear(log_c=float(np.log(2.0)), a=0.0, b=0.0)},
+        wall={4: LogLinear(log_c=float(np.log(0.5)), a=0.0, b=0.0)},
+    )
+    assert model.seconds(1000, (1.0, 0.0, 0.0), threads=4) == pytest.approx((2.0, 0.5, False))
+    cpu, wall, beyond = model.seconds(1000, (1.0, 0.0, 0.0), threads=8)
+    assert (cpu, wall, beyond) == pytest.approx((4.0, 0.5, True))
+    # Between measured counts the log seconds interpolate in log threads.
+    cpu, wall, beyond = model.seconds(1000, (1.0, 0.0, 0.0), threads=2)
+    assert cpu == pytest.approx(np.sqrt(2.0)) and wall == pytest.approx(np.sqrt(0.5))
+    assert not beyond
+    monkeypatch.setattr(_cost, "COSTS", {("hist_gradient_boosting", "regression"): model})
+    builder = PlanBuilder()
+    count = Count(
+        fits=1, sizes=Counter({("hist_gradient_boosting", "regression", 1000, 0.5, False): 1})
+    )
+    builder.add("outcome_learner", "per fold", "SuperLearner", count)
+    plan = builder.build(
+        "realized",
+        shape=((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+        threads={"hist_gradient_boosting": 8},
+    )
+    assert plan.beyond_threads
+    assert dict(plan.threads) == {"hist_gradient_boosting": 8}
+
+
+def test_a_screened_fit_is_priced_at_its_costliest_corner() -> None:
+    # Cost falls with width per column of the binary class: the empty-binary corner wins.
+    model = MemberCost(cpu={1: LogLinear(log_c=0.0, a=0.0, b=0.0, d=(0.0, 3.0))})
+    full = model.seconds(1000, (4.0, 0.0, 2.0))[0]
+    corner = model.seconds(1000, (0.0, 0.0, 2.0))[0]
+    assert corner > full
+    assert model.screened(1000, (4.0, 0.0, 2.0))[0] == pytest.approx(corner)
+
+
+def test_a_screened_treatment_is_recorded_as_screened() -> None:
+    count = count_learner(
+        SuperLearner(task="classification", n_folds=2), _binary(1000), screened=True
+    )
+    assert count.sizes
+    assert all(key[4] for key in count.sizes)
+    assert all(key[3] == 0.5 for key in count.sizes)
+
+
+def test_the_prevalence_of_a_binary_target_is_recorded() -> None:
+    target = (np.arange(1000) % 10 == 0).astype(float)
+    count = count_learner(SuperLearner(task="classification", n_folds=2), target)
+    assert {key[3] for key in count.sizes} == {0.1}

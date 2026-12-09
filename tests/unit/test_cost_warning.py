@@ -27,11 +27,11 @@ import cleverly.datasets
 from cleverly import _cost_check
 from cleverly._summary.vocabulary import PLANNED_COST, SECTION_PLANNED_COST
 from cleverly.learners import _cost, _fitting
-from cleverly.learners._cost import MemberCost
+from cleverly.learners._cost import LogLinear, MemberCost
 
 
 def _fake_costs(log_c: float) -> dict[tuple[str, str], MemberCost]:
-    model = MemberCost(log_c=log_c, a=1.0, b=1.0)
+    model = MemberCost(cpu={1: LogLinear(log_c=log_c, a=1.0, b=1.0)})
     return {(m, t): model for m in _cost.DEFAULT_MEMBERS for t in ("classification", "regression")}
 
 
@@ -398,29 +398,48 @@ def test_the_cores_follow_the_thread_settings(monkeypatch: pytest.MonkeyPatch) -
     assert _cost_check.fit_cores(Engine(1, -2)) == 7
 
 
-def test_the_best_wall_follows_the_openmp_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Boosting spreads over its OpenMP threads per fit, the others over the fits at once."""
+def test_the_best_wall_follows_the_priced_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each member's wall runs as many fits at once as n_jobs starts and the cores hold."""
+    from cleverly._planned_fits import MemberPrice
 
     class Engine:
         threads_per_fit = None
         n_jobs = 2
 
     record: Any = SimpleNamespace(
-        member_core_hours=(("hist_gradient_boosting", 8.0), ("random_forest", 4.0)),
-        member_low_core_hours=(("hist_gradient_boosting", 0.8), ("random_forest", 2.0)),
+        member_hours=(
+            ("hist_gradient_boosting", MemberPrice(8.0, 0.8, 24.0, 2.0, 0.2)),
+            ("random_forest", MemberPrice(4.0, 2.0, 12.0, 4.0, 2.0)),
+        ),
+        threads=(("hist_gradient_boosting", 4), ("random_forest", 1)),
     )
     best = _cost_check.best_wall_hours
-    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: cores)
-    assert best(record, Engine(), 8) == pytest.approx(8.0 / 8 + 4.0 / 2)
-    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: 1)
-    assert best(record, Engine(), 8) == pytest.approx(8.0 / 2 + 4.0 / 2)
-    # The low end spreads member by member, not by the total's low/point ratio.
-    assert best(record, Engine(), 8, end="low") == pytest.approx(0.8 / 2 + 2.0 / 2)
+    # Boosting on 4 threads: 2 fits at once fill 8 cores; the forest: 2 fits (n_jobs).
+    assert best(record, Engine(), 8) == pytest.approx(2.0 / 2 + 4.0 / 2)
+    assert best(record, Engine(), 8, end="low") == pytest.approx(0.2 / 2 + 2.0 / 2)
+    # Four cores hold one 4-thread boosting fit at a time.
+    assert best(record, Engine(), 4) == pytest.approx(2.0 / 1 + 4.0 / 2)
     Engine.n_jobs = -2  # joblib: all cores but one
-    assert best(record, Engine(), 8) == pytest.approx(8.0 / 7 + 4.0 / 7)
-    Engine.n_jobs = 2
-    Engine.threads_per_fit = 2  # type: ignore[assignment]
-    assert best(record, Engine(), 8) == pytest.approx(12.0 / 8)
+    assert best(record, Engine(), 8) == pytest.approx(2.0 / 2 + 4.0 / 7)
+
+
+def test_the_fit_threads_follow_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.utils import parallel
+
+    monkeypatch.setattr(parallel, "available_cpus", lambda: 8)
+
+    class Engine:
+        def __init__(self, threads: int | None, jobs: int | None) -> None:
+            self.threads_per_fit = threads
+            self.n_jobs = jobs
+
+    assert set(_cost_check.fit_threads(Engine(3, None)).values()) == {3}
+    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: cores)
+    threads = _cost_check.fit_threads(Engine(None, 2))
+    assert threads["hist_gradient_boosting"] == 4
+    assert threads["random_forest"] == threads["lasso"] == 1
+    monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: 2)
+    assert _cost_check.fit_threads(Engine(None, None))["hist_gradient_boosting"] == 2
 
 
 def test_the_wall_time_spans_the_cpu_range() -> None:
@@ -431,6 +450,8 @@ def test_the_wall_time_spans_the_cpu_range() -> None:
         default_core_hours=(3.0, 1.0, 9.0),
         member_core_hours=(),
         extrapolated=False,
+        beyond_threads=False,
+        shape_unknown=False,
         unpriced_fits=0,
     )
     _, wall, _ = cost_lines(plan, 4, best=0.5)

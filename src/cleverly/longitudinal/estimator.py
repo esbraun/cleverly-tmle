@@ -83,7 +83,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._cost_check import cost_checked, fit_threads, nested
+from .._cost_check import cost_checked, fit_threads, in_fit, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -8105,7 +8105,8 @@ class _SequentialEstimator:
                     raise
                 raise _named_draw(error, index, len(draws)) from error
         memory: _memory_guard.Prediction | None = None
-        if self._retention_guard and self._check_memory:
+        # The cost check's silent preview leaves the memory guard to the fit it precedes.
+        if self._retention_guard and self._check_memory and not (preview and in_fit()):
             # Before any learner, and after every other preflight: the predicted peak of the
             # whole call against the budget (X106 J2d).
             memory = _memory_guard.check_fit(
