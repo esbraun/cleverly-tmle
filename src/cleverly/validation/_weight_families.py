@@ -147,6 +147,8 @@ def atmle_weight_reading(
     fitted = IW_IN_SAMPLE if in_sample else None
     low, high = (float(bound) for bound in fit.probability_bounds)
     raw_g = np.asarray(fit.treatment_probability, dtype=float)
+    # Learned scores rank within their cross-fitting folds (fold_key).
+    assignment = None if in_sample else np.asarray(fit.folds.assignment)
     specs: list[Spec] = []
 
     def add(
@@ -174,6 +176,7 @@ def atmle_weight_reading(
                 clipped=(values < bound[0]) | (values > bound[1]),
                 omission=omission,
                 floor=floor,
+                fold=assignment,
             )
         )
 
@@ -326,6 +329,7 @@ def mediation_weight_reading(
     weights = np.asarray(data.weights, dtype=float)
     in_sample = not bool(result.cross_fitted)
     fitted = IW_IN_SAMPLE if in_sample else None
+    assignment = None if in_sample else np.asarray(result.nuisance.folds.assignment)
     low = float(result.targeting.bound)
     bound = (low, 1.0)
     has_z = data.confounder is not None
@@ -352,7 +356,7 @@ def mediation_weight_reading(
                 mechanism,
                 level,
                 "estimated",
-                rows,
+                rows.in_folds(assignment),
                 bound=bound_,
                 omission=fitted,
                 floor=floor,
@@ -377,6 +381,7 @@ def mediation_weight_reading(
                     clipped=g[:, arm] < low,
                     omission=fitted,
                     floor=floor,
+                    fold=assignment,
                 )
             )
         # H_Y divides by h(a') only on the cross-arm block, where a' = treated, a* = control.

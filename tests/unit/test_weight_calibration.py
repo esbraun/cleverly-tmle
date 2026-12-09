@@ -680,6 +680,33 @@ def test_the_grouping_rule() -> None:
     assert set(iw.groups(np.full(20, 0.1), np.ones(20))) == {-1}
 
 
+def test_cross_fitted_scores_are_binned_within_their_folds() -> None:
+    """Each fold's out-of-fold score of a discrete covariate cell is the other fold's cell
+    mean, so the two folds' scores of one cell differ, against each fold's own labels. Deciles
+    cut on the pooled scores split such a cell by fold; cut within folds (``fold_key``), every
+    cell lands in one group whatever fold its rows are in."""
+    rng = np.random.default_rng(3)
+    n = 4000
+    cell = (np.arange(n) // 2) % 8
+    fold = np.arange(n) % 2
+    truth = 0.1 + 0.1 * cell
+    treated = rng.random(n) < truth
+    score = np.empty(n)
+    for f in (0, 1):
+        train = fold != f
+        means = np.array([treated[train & (cell == c)].mean() for c in range(8)])
+        score[fold == f] = means[cell[fold == f]]
+    weights = np.ones(n)
+    pooled = iw.groups(score, weights)
+    within = iw.groups(score, weights, fold=fold)
+    assert all(np.unique(within[cell == c]).size == 1 for c in range(8))
+    # The mutation the witness guards: pooled edges split some cell by its rows' fold.
+    assert any(np.unique(pooled[cell == c]).size > 1 for c in range(8))
+    # One fold, or none, keys on the score itself.
+    np.testing.assert_array_equal(iw.fold_key(score, None), score)
+    np.testing.assert_array_equal(iw.fold_key(score, np.zeros(n, dtype=int)), score)
+
+
 def test_a_contradicting_row_is_a_finding_with_p_zero() -> None:
     rng = np.random.default_rng(13)
     n = 500
@@ -701,7 +728,11 @@ def test_a_contradicting_row_is_a_finding_with_p_zero() -> None:
         assert member.contradictions == 1 and member.boundary == 1
         assert member.p_value == 0.0 and member.finding
         assert sum(g.n for g in member.groups) == n - 1
-        without = _member(np.delete(treatment == 1.0, row), np.delete(p, row))
+        without = _member(
+            np.delete(treatment == 1.0, row),
+            np.delete(p, row),
+            fold=np.delete(np.arange(n) % 2, row),
+        )
         assert member.statistic == pytest.approx(without.statistic, rel=1e-12)
         assert base["propensity[1]"].contradictions == 0
         assert "rules out" in iw.weight_finding(member, reading.level)
@@ -725,8 +756,11 @@ def test_the_member_reads_the_unclipped_score() -> None:
     member = reading["propensity[1]"]
     propensity = result.nuisance.propensity
     treated = result.data.treatment == 1.0
-    unclipped = _member(treated, propensity.arm(1.0), result.data.weights)
-    clipped = _member(treated, propensity.bounded((0.35, 0.65))[:, 1], result.data.weights)
+    fold = np.asarray(result.nuisance.folds.assignment)
+    unclipped = _member(treated, propensity.arm(1.0), result.data.weights, fold=fold)
+    clipped = _member(
+        treated, propensity.bounded((0.35, 0.65))[:, 1], result.data.weights, fold=fold
+    )
     assert member.statistic == pytest.approx(unclipped.statistic, rel=1e-12)
     assert member.statistic != pytest.approx(clipped.statistic)
     assert member.clipped_share == pytest.approx(propensity.truncate((0.35, 0.65)).fraction)
@@ -1275,6 +1309,7 @@ def test_an_augmented_trial_reads_its_g_and_missingness_members() -> None:
             None,
             bound=bound,
             clipped=(score < bound[0]) | (score > bound[1]),
+            fold=np.asarray(fit.folds.assignment),
             **shared,
         )
         assert (test.statistic, test.p_value) == (expected.statistic, expected.p_value)
@@ -1527,6 +1562,7 @@ def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> N
             clipped=np.zeros(data.n, dtype=bool),
             family=default.family_size,
             draws=2000,
+            fold=np.asarray(nuisance.folds.assignment),
             seed=0,
         )
         for arm in (1.0, 0.0)
@@ -1547,6 +1583,7 @@ def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> N
         clipped=np.zeros(data.n, dtype=bool),
         family=default.family_size,
         draws=400,
+        fold=np.asarray(nuisance.folds.assignment),
         seed=0,
     )
     assert forced["propensity[0]"].p_value == other.p_value
@@ -2007,7 +2044,7 @@ def _mediation_stand_in(
     )
     return SimpleNamespace(
         data=data,
-        nuisance=SimpleNamespace(oof=view),
+        nuisance=SimpleNamespace(oof=view, folds=SimpleNamespace(assignment=np.arange(n) % 2)),
         targeting=SimpleNamespace(bound=bound),
         functional=functional,
         treated=1,

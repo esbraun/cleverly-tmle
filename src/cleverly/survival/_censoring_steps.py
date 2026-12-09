@@ -58,7 +58,7 @@ _CHUNK_CELLS: Final = 2**13
 _WORK_ARRAYS: Final = 16
 
 
-def censoring_steps_work_bytes(n: int, times: int) -> tuple[int, int]:
+def censoring_steps_work_bytes(n: int, times: int, folds: int = 1) -> tuple[int, int]:
     """The bytes the recorder holds through the engine's passes, beside the record's steps.
 
     Parameters
@@ -67,6 +67,8 @@ def censoring_steps_work_bytes(n: int, times: int) -> tuple[int, int]:
         Units.
     times : int
         Grid size ``M``.
+    folds : int
+        Cross-fitting folds, one histogram each.
 
     Returns
     -------
@@ -76,7 +78,7 @@ def censoring_steps_work_bytes(n: int, times: int) -> tuple[int, int]:
         ``M``, at most :data:`_CHUNK_CELLS` cells or one row), held while a pass reads a block.
     """
     M = max(int(times), 1)
-    vectors = 8 * (4 * int(n) + 2 * _HIST_BINS)
+    vectors = 8 * (4 * int(n) + 2 * max(int(folds), 1) * _HIST_BINS)
     chunk = 8 * _WORK_ARRAYS * min(int(n), _chunk_rows(M)) * M
     return vectors, chunk
 
@@ -101,7 +103,7 @@ def censoring_steps_bytes(n: int, times: int, pairs: int | None = None) -> int:
     Returns
     -------
     int
-        Seven ``(n, STEP_BINS)`` arrays, the per-row step counts, labels and contradictions,
+        Seven ``(n, STEP_BINS)`` arrays, the per-row step counts, folds, labels and contradictions,
         and with the pairs' :math:`\\Omega` (when at most :data:`PAIR_CAP` of them) their
         offsets.
     """
@@ -110,7 +112,7 @@ def censoring_steps_bytes(n: int, times: int, pairs: int | None = None) -> int:
     bound = min(n * M, PAIR_CAP)
     stored = bound if pairs is None else (int(pairs) if int(pairs) <= PAIR_CAP else 0)
     offsets = n + 1 if pairs is None or int(pairs) <= PAIR_CAP else 0
-    return 8 * (7 * n * STEP_BINS + 2 * n + offsets + stored) + n
+    return 8 * (7 * n * STEP_BINS + 3 * n + offsets + stored) + n
 
 
 def censoring_omega_bytes(n: int, times: int, pairs: int | None = None) -> int:
@@ -175,8 +177,13 @@ class CensoringSteps:
     Parameters
     ----------
     edges : ndarray
-        ``(2, STEP_BINS - 1)`` each arm's right-closed bin edges on :math:`\log \Omega`,
-        padded with ``inf`` where fewer distinct edges exist.
+        ``(2, F, STEP_BINS - 1)`` each arm's right-closed bin edges on :math:`\log \Omega`
+        within each of the ``F`` cross-fitting folds (``F = 1`` for a full-sample fit), padded
+        with ``inf`` where fewer distinct edges exist. Bin ``b`` of every fold forms one group:
+        each fold's scores come from its own models, so edges cut across folds would split a
+        covariate cell's near-tied scores by fold, against each fold's own labels.
+    fold : ndarray
+        ``(n,)`` each row's fold code into ``edges``, all zero for a full-sample fit.
     moment : ndarray
         ``(n, STEP_BINS)`` each row's summed increments :math:`D_k \Omega_k - \Omega_{k-1}`
         over its censoring steps in each bin.
@@ -217,6 +224,7 @@ class CensoringSteps:
     """
 
     edges: FloatArray
+    fold: IntArray
     moment: FloatArray
     variance: FloatArray
     weight: FloatArray
@@ -258,6 +266,9 @@ class StepRecorder:
         The fit's floor on :math:`\\pi S_c`.
     stop : float
         The last target time: the steps lie at grid times strictly before it.
+    fold : ndarray or None
+        ``(n,)`` the cross-fitting fold of each row, whose bins are cut within it; ``None``
+        for a full-sample fit.
     """
 
     def __init__(
@@ -269,9 +280,15 @@ class StepRecorder:
         p1: FloatArray,
         floor: float,
         stop: float,
+        fold: IntArray | None = None,
     ) -> None:
         self.A = np.asarray(A, dtype=np.int64)
         n = self.A.size
+        if fold is None:
+            self.fold = np.zeros(n, dtype=np.int64)
+        else:
+            self.fold = np.unique(np.asarray(fold), return_inverse=True)[1].astype(np.int64)
+        self.F = int(self.fold.max()) + 1 if n else 1
         self.n = n
         self.M = int(grid.size)
         T = np.asarray(T, dtype=float)
@@ -285,7 +302,7 @@ class StepRecorder:
         self.own_pi = np.where(self.A == 1, p1, 1.0 - p1)
         self.p1 = np.asarray(p1, dtype=float)
         self.floor = float(floor)
-        self.hist = np.zeros((2, _HIST_BINS), dtype=np.int64)
+        self.hist = np.zeros((2, self.F, _HIST_BINS), dtype=np.int64)
         self.kept_steps = np.zeros(n, dtype=np.int64)
         self.edges: FloatArray | None = None
         G = STEP_BINS
@@ -346,23 +363,25 @@ class StepRecorder:
         omega, _, kept, _ = self._steps(lo, hi, retention)
         self.kept_steps[lo:hi] = kept.sum(axis=1)
         arm = np.broadcast_to(self.A[lo:hi, None], kept.shape)[kept]
+        fold = np.broadcast_to(self.fold[lo:hi, None], kept.shape)[kept]
         index = _hist_index(np.log(omega[kept]))
-        np.add.at(self.hist, (arm, index), 1)
+        np.add.at(self.hist, (arm, fold, index), 1)
 
     def set_edges(self) -> None:
-        """Each arm's equal-count edges over its censoring steps and every row's treatment step.
+        """Each arm's equal-count edges per fold over its censoring steps and treatment steps.
 
         Called between the two loops. The treatment step of arm ``a`` reaches
         :math:`1/\\pi(a \\mid L)` on every row.
         """
-        edges = np.full((2, STEP_BINS - 1), np.inf)
+        edges = np.full((2, self.F, STEP_BINS - 1), np.inf)
         for a in (0, 1):
             pi = self.p1 if a == 1 else 1.0 - self.p1
-            treatment = np.zeros(_HIST_BINS, dtype=np.int64)
             positive = pi > 0.0
-            np.add.at(treatment, _hist_index(-np.log(pi[positive])), 1)
-            counts = self.hist[a] + treatment
-            edges[a] = _equal_count_edges(counts)
+            for f in range(self.F):
+                treatment = np.zeros(_HIST_BINS, dtype=np.int64)
+                here = positive & (self.fold == f)
+                np.add.at(treatment, _hist_index(-np.log(pi[here])), 1)
+                edges[a, f] = _equal_count_edges(self.hist[a, f] + treatment)
         self.edges = edges
         total = int(self.kept_steps.sum())
         if total <= PAIR_CAP:
@@ -379,10 +398,12 @@ class StepRecorder:
         safe_omega = np.where(kept, omega, 1.0)
         safe_before = np.where(kept, before, 1.0)
         logs = np.log(safe_omega)
+        fold = np.broadcast_to(self.fold[lo:hi, None], kept.shape)
         bins = np.empty(kept.shape, dtype=np.int64)
         for a in (0, 1):
-            mask = arm == a
-            bins[mask] = np.searchsorted(self.edges[a], logs[mask], side="left")
+            for f in range(self.F):
+                mask = (arm == a) & (fold == f)
+                bins[mask] = np.searchsorted(self.edges[a, f], logs[mask], side="left")
         label = np.ones(kept.shape)
         rows = np.arange(b)
         censored = self.censored[lo:hi] & (self.last_index[lo:hi] >= 0)
@@ -434,6 +455,7 @@ class StepRecorder:
         assert self.edges is not None
         return CensoringSteps(
             edges=self.edges,
+            fold=self.fold,
             moment=self.moment,
             variance=self.variance,
             weight=self.weight,

@@ -1811,7 +1811,16 @@ class ContinuousSurvivalTMLE:
         bounded_causes = np.zeros((2, len(codes)), dtype=bool)
         bounded_times = 0
         # The censoring steps of each row's cumulative inverse-weight member (X132 plan C 2.2).
-        steps = StepRecorder(A, T, D, grid, p1, self._floor(n), self._last_target())
+        steps = StepRecorder(
+            A,
+            T,
+            D,
+            grid,
+            p1,
+            self._floor(n),
+            self._last_target(),
+            fold=folds if n_folds > 1 else None,
+        )
         for k, (lo, hi) in enumerate(blocks(n, block)):
             dlam, scaled = hazards.bounded_jumps(lo, hi)
             if scaled is not None:

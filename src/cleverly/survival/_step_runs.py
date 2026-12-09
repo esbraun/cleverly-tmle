@@ -68,7 +68,7 @@ def step_runs_bytes(n: int, decisions: int, pairs: int | None, segments: int) ->
     # ``pairs`` bounds every regime's steps; a regime's own may be under the cap when the bound
     # is not, so the worst case counts a full cap.
     stored = 0 if pairs is None else min(int(pairs), PAIR_CAP) + 2 * int(segments) + n + 1
-    return 8 * (_UNIT_ARRAYS * int(n) * STEP_BINS + 3 * int(n) + 6 * int(decisions) + stored)
+    return 8 * (_UNIT_ARRAYS * int(n) * STEP_BINS + 4 * int(n) + 6 * int(decisions) + stored)
 
 
 @dataclass(frozen=True)
@@ -78,7 +78,12 @@ class StepRuns:
     Parameters
     ----------
     edges : ndarray
-        ``(STEP_BINS - 1,)`` right-closed bin edges on :math:`\log \Omega`, ``inf``-padded.
+        ``(F, STEP_BINS - 1)`` right-closed bin edges on :math:`\log \Omega` within each of
+        the ``F`` cross-fitting folds (``F = 1`` in sample), ``inf``-padded. Bin ``b`` of every
+        fold forms one group, so a covariate cell's near-tied scores from different folds'
+        models never split by fold.
+    fold : ndarray
+        ``(n,)`` each unit's fold code into ``edges``.
     moment : ndarray
         ``(n, STEP_BINS)`` each unit's summed censoring increments :math:`D_k \Omega_k -
         \Omega_{k-1}` in each bin.
@@ -136,6 +141,7 @@ class StepRuns:
     """
 
     edges: FloatArray
+    fold: IntArray
     moment: FloatArray
     variance: FloatArray
     weight: FloatArray
@@ -182,17 +188,32 @@ class RunRecorder:
         The fit's weight floor.
     end : float
         The last target time: the censoring steps lie at grid times strictly before it.
+    fold : ndarray or None
+        ``(n,)`` each unit's cross-fitting fold, whose bins are cut within it; ``None`` in
+        sample.
     """
 
-    def __init__(self, n: int, grid: FloatArray, floor: float, end: float) -> None:
+    def __init__(
+        self,
+        n: int,
+        grid: FloatArray,
+        floor: float,
+        end: float,
+        fold: IntArray | None = None,
+    ) -> None:
         G = STEP_BINS
         self.n = int(n)
+        if fold is None:
+            self.fold = np.zeros(self.n, dtype=np.int64)
+        else:
+            self.fold = np.unique(np.asarray(fold), return_inverse=True)[1].astype(np.int64)
+        self.F = int(self.fold.max()) + 1 if self.n else 1
         self.grid = np.asarray(grid, dtype=float)
         self.M = int(self.grid.size)
         self.end = float(end)
         self.inside = int(np.searchsorted(self.grid, self.end, side="left"))
         self.floor = float(floor)
-        self.hist = np.zeros(_HIST_BINS, dtype=np.int64)
+        self.hist = np.zeros((self.F, _HIST_BINS), dtype=np.int64)
         self.steps = np.zeros(self.n, dtype=np.int64)
         self.segments = 0
         self.stopped = np.zeros(self.n, dtype=bool)
@@ -269,7 +290,11 @@ class RunRecorder:
                     follow[step],
                 )
             )
-            np.add.at(self.hist, _hist_index(np.log(before[step] / pi[step])), 1)
+            np.add.at(
+                self.hist,
+                (self.fold[units[step]], _hist_index(np.log(before[step] / pi[step]))),
+                1,
+            )
         ended = live & ~follow
         self.stopped[units[ended & ~impossible]] = True
         return live & follow & ~impossible
@@ -350,13 +375,14 @@ class RunRecorder:
             counts = kept.sum(axis=1)
             self.steps[units] += counts
             self.segments += int(np.count_nonzero(counts))
-            np.add.at(self.hist, _hist_index(np.log(omega[kept])), 1)
+            rows = np.nonzero(kept)[0]
+            np.add.at(self.hist, (self.fold[units[rows]], _hist_index(np.log(omega[kept]))), 1)
             return
         self._fill(units, omega, before, kept, zero, factor)
 
     def set_edges(self) -> None:
-        """The bins' edges, between the passes, and the storage of the steps under the cap."""
-        self.edges = _equal_count_edges(self.hist)
+        """Each fold's bin edges, between the passes, and the storage of the steps under the cap."""
+        self.edges = np.stack([_equal_count_edges(self.hist[f]) for f in range(self.F)])
         self.second_pass = True
         self.stopped[:] = False
         total = int(self.steps.sum())
@@ -382,7 +408,7 @@ class RunRecorder:
         value = omega[rows, cols]
         prior = before[rows, cols]
         label = np.where(zero[rows, cols], 0.0, 1.0)
-        bins = np.searchsorted(self.edges, np.log(value), side="left")
+        bins = _fold_bins(self.edges, self.fold[units[rows]], np.log(value))
         flat = units[rows] * G + bins
         keys, inverse = np.unique(flat, return_inverse=True)
 
@@ -432,7 +458,7 @@ class RunRecorder:
             follow = np.empty(0, dtype=bool)
         if unit.size:
             reached = before / pi
-            bins = np.searchsorted(self.edges, np.log(reached), side="left")
+            bins = _fold_bins(self.edges, self.fold[unit], np.log(reached))
             c = np.minimum(pi, 1.0 - pi)
             self.expected[:, 0] += np.bincount(bins, weights=before * c, minlength=G)
             self.expected[:, 1] += np.bincount(bins, weights=before**2 * c, minlength=G)
@@ -449,6 +475,7 @@ class RunRecorder:
             head_before = np.concatenate(self._head_before) if self._head_before else np.empty(0)
         return StepRuns(
             edges=self.edges,
+            fold=self.fold,
             moment=self.moment,
             variance=self.variance,
             weight=self.weight,
@@ -472,3 +499,12 @@ class RunRecorder:
             max_hazard=self.max_hazard,
             floor=self.floor,
         )
+
+
+def _fold_bins(edges: FloatArray, fold: IntArray, logs: FloatArray) -> IntArray:
+    """Each value's bin on its own fold's ``edges`` row (right-closed)."""
+    bins = np.empty(np.shape(logs), dtype=np.int64)
+    for f in range(edges.shape[0]):
+        here = fold == f
+        bins[here] = np.searchsorted(edges[f], logs[here], side="left")
+    return bins

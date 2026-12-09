@@ -115,7 +115,16 @@ def runs_member(
     pi = np.asarray(runs.decision_pi, dtype=float)
     follow = np.asarray(runs.decision_follow, dtype=bool)
     reached = before / pi
-    decision_bin = np.minimum(np.searchsorted(runs.edges, np.log(reached), side="left"), G - 1)
+    # Each decision step's bin on its own unit's fold edges.
+    unit_fold = np.asarray(runs.fold, dtype=np.int64)[
+        np.asarray(runs.decision_unit, dtype=np.int64)
+    ]
+    logs = np.log(reached)
+    decision_bin = np.empty(logs.size, dtype=np.int64)
+    for f in range(runs.edges.shape[0]):
+        here = unit_fold == f
+        decision_bin[here] = np.searchsorted(runs.edges[f], logs[here], side="left")
+    decision_bin = np.minimum(decision_bin, G - 1)
     decision_group = group_of[decision_bin] if before.size else np.empty(0, dtype=np.int64)
     pairs = runs.count
     pair_total = int(pairs.sum()) + int(before.size)
@@ -383,6 +392,8 @@ def cl_weight_reading(
             rows = visit == k
             score = np.asarray(runs.decision_pi, dtype=float)[rows]
             indicator = np.asarray(runs.decision_follow, dtype=float)[rows]
+            unit = np.asarray(runs.decision_unit, dtype=np.int64)[rows]
+            fold = None if in_sample else np.asarray(runs.fold, dtype=np.int64)[unit]
             few = int(rows.sum()) < CL_MIN_VISIT_ROWS
             omission = IW_CL_FEW_ROWS.format(minimum=CL_MIN_VISIT_ROWS) if few else fitted
             specs.append(
@@ -400,6 +411,7 @@ def cl_weight_reading(
                     clipped=score < weight_floor,
                     omission=omission,
                     floor=floor,
+                    fold=fold,
                 )
             )
         specs.append(

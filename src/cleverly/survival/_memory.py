@@ -654,7 +654,7 @@ def peak_bytes(
     # over the initial phase's two loops over the blocks and kept in the record after it.
     steps = censoring_steps_bytes(n, M, pairs)
     omega = censoring_omega_bytes(n, M, pairs)
-    recorder, chunk = censoring_steps_work_bytes(n, M)
+    recorder, chunk = censoring_steps_work_bytes(n, M, int(folds))
     initial = (
         max(
             # The block's jumps on the full grid, their combined jump and survival.

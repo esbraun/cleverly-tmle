@@ -189,10 +189,15 @@ def steps_member(
     pi = p1 if arm == 1 else 1.0 - p1
     own = arm == A
     G = steps.moment.shape[1]
-    edges = steps.edges[arm]
-    # The treatment step reaches 1/pi(a) on every row whose pi(a) is positive.
+    # The treatment step reaches 1/pi(a) on every row whose pi(a) is positive, binned on its
+    # own fold's edges.
     positive = pi > 0.0
-    treat_bin = np.searchsorted(edges, -np.log(np.where(positive, pi, 1.0)), side="left")
+    log_weight = -np.log(np.where(positive, pi, 1.0))
+    fold = np.asarray(steps.fold, dtype=np.int64)
+    treat_bin = np.empty(A.size, dtype=np.int64)
+    for f in range(steps.edges.shape[1]):
+        here = fold == f
+        treat_bin[here] = np.searchsorted(steps.edges[arm, f], log_weight[here], side="left")
     c_treat = np.minimum(pi, 1.0 - pi)
     effective = steps.expected[arm, :, 0] + np.bincount(
         treat_bin[positive], weights=c_treat[positive], minlength=G
@@ -505,6 +510,7 @@ def cs_weight_reading(
                 clipped=score < weight_floor,
                 omission=fitted,
                 floor=floor,
+                fold=None if in_sample else record.censoring_steps.fold,
             )
         )
     steps = record.censoring_steps
