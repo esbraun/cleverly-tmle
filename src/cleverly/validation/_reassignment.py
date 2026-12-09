@@ -268,9 +268,9 @@ class ReassignmentLaw:
     folds : int
         Stratified folds of the cross-fitted propensity and of the reference AIPW.
     effect : {"constant", "cate"} or 0.0
-        The imputed effect; any other value is refused. ``"constant"`` shifts by the reference effect, ``"cate"`` by the
+        The imputed effect. ``"constant"`` shifts by the reference effect, ``"cate"`` by the
         reference learner's cross-fitted effect of each row recentred on it (continuous
-        outcomes only), and ``0.0`` imputes the null.
+        outcomes only), and ``0.0`` imputes the null. Any other value is refused.
     reference_learner : estimator or None
         The per-arm outcome learner of the reference AIPW. ``None`` is gradient boosting per
         arm. It never sees the pipeline under test.

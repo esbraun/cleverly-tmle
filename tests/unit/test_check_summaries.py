@@ -88,7 +88,9 @@ def test_a_note_says_what_the_test_can_show_for_this_fit() -> None:
     )
     text = generated.summary().note("test_simulated_outcome").text
     assert text.endswith(
-        words["withheld"].format(reason="its 10 repeats are fewer than the 400 its bands were calibrated at")
+        words["withheld"].format(
+            reason="its 10 repeats are fewer than the 400 its bands were calibrated at"
+        )
         + "."
     )
     assert words["L1"] not in text
