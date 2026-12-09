@@ -69,10 +69,19 @@ the same way: no result after 5 hours with the default learners, about an hour w
 `planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
 an estimate of their CPU time in single-thread hours, with a low and a high end, and
 `print(plan.summary())` prints it. `plan.priced_fits` and `plan.unpriced_fits` count the candidate
-fits the estimate covers and leaves out, and `plan.member_core_hours` and
-`plan.member_low_core_hours` split its point and low end by candidate. On k busy cores the wall time is at best that CPU time divided
-by k, and at worst the CPU time itself. The warning below states the wall time over the whole
-range: from the low end with every usable core busy to the high end on one thread.
+fits the estimate covers and leaves out, and `plan.member_hours` splits it by candidate: the
+point, low and high CPU hours and the wall time of each (`plan.member_core_hours` keeps only the
+points).
+
+Each candidate fit is priced from its training rows, its covariates by kind (binary, coded with
+fewer than 33 values, or continuous), the prevalence of a binary target, whether treatment
+screening may drop covariates first, and the threads it runs on. When a fit falls outside what
+the candidates were timed on (fewer than 500 or more than 90,000 rows, very wide designs, or more
+threads than were measured), or when only the number of covariates is known, the summary and the
+warning say so. `plan.extrapolated`, `plan.beyond_threads` and `plan.shape_unknown` record the
+same cases. On k busy cores the wall time is at best that CPU time divided by k, and at worst
+the CPU time itself. The warning below states the wall time over the whole range: from the low
+end with every usable core busy to the high end on one thread.
 
 The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
 planning, not a measurement. Its range allows for that model's error. It also allows, as an
