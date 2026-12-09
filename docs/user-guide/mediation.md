@@ -92,7 +92,11 @@ trained without it. A continuous outcome needs its known range, `q_bounds=(lower
 
 `result.diagnostics.learners()` reads the six models through their effect on the estimate. The
 calibration check tests the out-of-fold treatment, mediator and outcome models and the
-pseudo-regressions in one family. The history test asks whether the residuals of each binary
+pseudo-regressions in one family. It also checks the weights the estimate divides by: within
+groups of rows with similar fitted probabilities, the weighted share of rows that took each treatment
+or mediator value should match what the model predicts. `cleverly.validation.inverse_weight_calibration(result)`
+prints that check alone, and
+[reading a finding](assessment.md#read-an-inverse-weight-finding) says what it means. The history test asks whether the residuals of each binary
 mechanism (`g`, `h`, `q` and `r`) still depend on the covariates the model was given.
 
 ```python

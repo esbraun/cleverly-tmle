@@ -328,6 +328,7 @@ variable-importance
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration
+inverse-weight-calibration-families
 inverse-weight-calibration-longitudinal
 learned-rule-ovb-limits
 learner-assessment-dose
