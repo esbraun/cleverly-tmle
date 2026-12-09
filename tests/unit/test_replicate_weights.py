@@ -474,7 +474,6 @@ def test_t2b_the_stamping_check_flags_a_shifted_curve() -> None:
 # ---- T3: JK1 is the cluster influence-curve variance -----------------------------------------
 
 
-@pytest.mark.parametrize("shift", [0.0, 0.37])
 def _equal_share_variance(curve: np.ndarray, psu: np.ndarray) -> float:
     """The cluster variance with every PSU holding the same centring share.
 
@@ -485,6 +484,7 @@ def _equal_share_variance(curve: np.ndarray, psu: np.ndarray) -> float:
     return influence_variance(curve, psu, centring=1.0 / np.bincount(psu)[psu])
 
 
+@pytest.mark.parametrize("shift", [0.0, 0.37])
 def test_t3_jk1_equals_the_cluster_variance(shift: float) -> None:
     rng = np.random.default_rng(4)
     psu = np.repeat(np.arange(7), rng.integers(3, 9, size=7))
