@@ -1,3 +1,0 @@
-run scratch: /root/.cache/cleverly/runs/continuous-survival-variance/b67ed4ada4b3
-regenerating continuous-time survival switched variance: 6000 x n=1000
-scenario sizes: {'v3_half_n': 500}
