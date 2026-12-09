@@ -25,7 +25,6 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `continuous_survival` | `3d9fbac20afd008148d0ab3acba5bc506698e9cc4d287f654a61850995fa5c80` | `continuous-time-survival.md#continuous-time-survival-tmle` | every fit: the hazards were fitted on all follow-up rather than up to the last target time (Fix-21) | fix 5 |
 | `continuous_survival_concrete` | `00847e64d03ce17f1d9bb9f3bd559380008ca51c1593dfc47416c94b63915233` | `continuous-time-survival.md#the-concrete-comparator-phase` | the `cleverly` rows of the `concrete` phase (P1b, P2, P3); the gated P1a parity reads the study's own Cox fit and does not move (Fix-21) | fix 5 |
 | `continuous_survival_bootstrap` | `9eeee39ea58839b802f04d58dc4d71580f3c9bb7ec38f79fde2130b045de0e6b` | `continuous-survival-bootstrap.md#continuous-time-survival-full-refit-bootstrap` | every fit and every bootstrap refit (Fix-21) | fix 5 |
 | `continuous_survival_bootstrap_cross_fitted` | `9042de45eca972207a81e97c2169bd8b22fd2dcdeb07b88e65b1933175fb99bf` | `continuous-survival-bootstrap-cross-fitted.md#continuous-time-survival-full-refit-bootstrap-cross-fitted` | every fit and every bootstrap refit (Fix-21) | fix 5 |

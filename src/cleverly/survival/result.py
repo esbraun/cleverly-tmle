@@ -32,7 +32,7 @@ CONTINUOUS_SURVIVAL_STUDY: Final[str] = "continuous-time-survival"
 #: gated times reach.  Its gated times sit at the median and the upper quartile of the observed
 #: event times (shares 0.5 and 0.75).  Its lower quartile (0.25), where the influence-curve
 #: standard error read up to 8% below the sampling spread and coverage fell to 0.88, is published
-#: without a verdict; under the switched default it covers 0.932 to 0.961 on this law, but the
+#: without a verdict; under the switched default it covers 0.933 to 0.960 on this law, but the
 #: share floor stays at :data:`SHARE_FLOOR_DEFAULT` because 9 of the 30 first-quartile rows of
 #: :data:`VARIANCE_STUDY` fail its calibration rule.  The band leaves at least five sampling
 #: standard deviations at n = 1,000 between each gated time and its edge, and so reaches past the

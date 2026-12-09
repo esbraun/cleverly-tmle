@@ -358,8 +358,8 @@ information at matched width. The study
 [continuous-time survival switched variance](method-evidence/continuous-survival-variance.md)
 decided on five fresh laws that the switched variance stays the default; the floors it set are
 stated under [evidence](#evidence). The registered study's record regenerated under the switched
-default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.932 for treated cause 2,
-and SE ratios 0.990 to 1.038 and coverage 0.932 to 0.961 over the six targets (`early-time.csv`).
+default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.933 for treated cause 2,
+and SE ratios 0.990 to 1.036 and coverage 0.933 to 0.960 over the six targets (`early-time.csv`).
 The first quartile still reads experimental, because 9 of the 30 first-quartile rows of the
 switched-variance study fail its calibration rule.
 
@@ -997,9 +997,8 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 ## Evidence
 
-**Rerun pending.** Every study this section names except the switched-variance study, which has
-been rerun, ran before the window fit of [Initial fits](#initial-fits): the
-[main](method-evidence/continuous-time-survival.md),
+**Rerun pending.** Every study this section names except the main and switched-variance studies,
+which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
 [causes](method-evidence/continuous-survival-causes.md),
 [functionals](method-evidence/continuous-survival-functionals.md),
 [bootstrap](method-evidence/continuous-survival-bootstrap.md) and
@@ -1015,9 +1014,9 @@ upper quartile of the observed event times. An estimate reads `supported` when i
 that configuration: cross-fitted (see below for in-sample fits), the default settings, two causes (see below for one and three), a risk or a
 risk difference, at a time by which 40% to 85% of the observed events of any cause have happened
 (`cleverly.survival.result.continuous_survival_support`), and the two floors of the switched-variance
-study below. Its record was regenerated under the switched default: all 12 primary rows pass, with
-coverage 0.942 to 0.952 and SE ratio 0.991 to 1.032 over 7,600 fits, and the six property cells
-pass. At the lower quartile it covered 0.932 to 0.961, but an estimate at a time that early reads
+study below. Its record was regenerated under the switched default and the window fit: all 12 primary rows pass, with
+coverage 0.942 to 0.953 and SE ratio 0.993 to 1.032 over 7,600 fits, and the six property cells
+pass. At the lower quartile it covered 0.933 to 0.960, but an estimate at a time that early reads
 experimental because the switched-variance study's first-quartile rows do not all pass. The time
 condition is calibrated on this one law and does not read how many events each arm and cause has.
 
@@ -1058,7 +1057,7 @@ the study that measured its configuration.
 
 An in-sample fit (`cross_fit=False`) is measured by this study's gated in-sample cell, the base
 law with two causes and no restricted horizon at n = 1,000, where every primary row passed with
-coverage 0.937 to 0.951 and SE ratio 0.954 to 1.003. Its risks and risk differences read
+coverage 0.938 to 0.950 and SE ratio 0.954 to 1.002. Its risks and risk differences read
 `supported` under the conditions above with two causes, no restricted horizon and at least 1,000
 units (`IN_SAMPLE_N`), and name this study alone. An in-sample fit with fewer units, with one or
 three causes, or with a restricted horizon reads experimental, since the other studies gate

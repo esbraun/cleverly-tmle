@@ -1236,7 +1236,6 @@ B1, B2 = BOOTSTRAP["b1"][0], BOOTSTRAP["b2"][0]
 INSTALLED: dict[str, tuple[str, str, str]] = {
     FUNCTIONALS: ("continuous_survival_functionals", "continuous_survival_functionals_properties",
                   "primary"),
-    CONTINUOUS: ("continuous_survival", "continuous_survival_properties", "reported"),
     REFUTER: ("refuter_calibration_continuous_survival",
               "refuter_calibration_continuous_survival_properties", "property"),
     B1: ("continuous_survival_bootstrap", "continuous_survival_bootstrap_properties", "primary"),
