@@ -4791,7 +4791,7 @@ def _generated_outcome_test(
             if licensed_plain:
                 evidence = (
                     f"Its {len(values)} repeats are fewer than the {DEFAULT_BAND_REPLICATES} "
-                    "its simulation study needs, so it gives no pass or fail."
+                    "its bands were calibrated at, so it gives no pass or fail."
                 )
             else:
                 # No study row covers this fit, so more repeats would not give a verdict either.
@@ -4803,7 +4803,7 @@ def _generated_outcome_test(
             if licensed_plain:
                 withheld = (
                     f"its {len(values):,} repeats are fewer than the "
-                    f"{DEFAULT_BAND_REPLICATES:,} its study used"
+                    f"{DEFAULT_BAND_REPLICATES:,} its bands were calibrated at"
                 )
             if licensed_plain and not default_bands:
                 sentences.append(_UNCALIBRATED_BANDS_SENTENCE)

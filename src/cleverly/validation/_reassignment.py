@@ -171,7 +171,7 @@ def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
 
 @dataclass(frozen=True)
 class PropensitySelection:
-    """How the generated propensity was chosen (plan 2.1, item 2).
+    """How the generated propensity was chosen.
 
     Parameters
     ----------
@@ -254,7 +254,7 @@ class RemainderTerms:
 
 @dataclass(frozen=True)
 class ReassignmentLaw:
-    """How the ``reassignment`` test builds its law from a fit (X130 plan A3, section 2.1).
+    """How the ``reassignment`` test builds its law from a fit.
 
     Parameters
     ----------
@@ -267,8 +267,8 @@ class ReassignmentLaw:
         The fit's own learner joins as ``"yours"``.
     folds : int
         Stratified folds of the cross-fitted propensity and of the reference AIPW.
-    effect : {"constant", "cate"} or float
-        The imputed effect. ``"constant"`` shifts by the reference effect, ``"cate"`` by the
+    effect : {"constant", "cate"} or 0.0
+        The imputed effect; any other value is refused. ``"constant"`` shifts by the reference effect, ``"cate"`` by the
         reference learner's cross-fitted effect of each row recentred on it (continuous
         outcomes only), and ``0.0`` imputes the null.
     reference_learner : estimator or None
@@ -722,7 +722,7 @@ def draw_potential_outcomes(
 
 @dataclass(frozen=True, eq=False)
 class FrozenReassignment:
-    """The reassignment law frozen on one fit (plan 2.1 and 2.2).
+    """The reassignment law frozen on one fit.
 
     Parameters
     ----------

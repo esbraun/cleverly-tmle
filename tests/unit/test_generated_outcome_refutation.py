@@ -1080,7 +1080,7 @@ class TestCalibratedBands:
             random_state=12,
         )["simulated_outcome"]
         assert test.passed is None and test.rung == "L1"
-        assert test.withheld == "its 10 repeats are fewer than the 400 its study used"
+        assert test.withheld == "its 10 repeats are fewer than the 400 its bands were calibrated at"
 
     def test_equal_values_of_other_types_are_the_defaults(self) -> None:
         from cleverly.validation._readings import calibrated_bands
