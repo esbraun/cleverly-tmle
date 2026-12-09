@@ -242,4 +242,8 @@ from the committed results and checked at the precision printed.
 Run `python -m tests.canonical.continuous_survival_bootstrap.regenerate --output DIR --jobs N`
 with an empty scratch directory outside the repository. The driver refuses to run unless the
 committed pilot (`python -m tests.studies.continuous_survival_bootstrap_pilot`) clears its checks.
+The run can also split by replicate into ten shards, each about 15 hours on 4 cores at the pilot's
+mean seconds per fit. Run `--shard i/10 --output Di` for each `i` from 1 to 10, then
+`--merge D1 ... D10 --output DIR` at the same commit. A replicate's seed is a function of its key,
+so the merged record equals an unsplit run's.
 The declared run took 384,382 s on 16 cores.

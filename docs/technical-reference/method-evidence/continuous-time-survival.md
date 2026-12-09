@@ -260,7 +260,11 @@ from the committed results and checked at the precision printed.
 ## Reproduction
 
 `tests/canonical/continuous_survival/regenerate.py` regenerates the study and states the run
-form. It runs no reference process. The `concrete` phase runs separately, in R, with
+form. It runs no reference process. Run it with `--output DIR` and an empty scratch directory
+outside the repository, or split it by replicate into two shards with `--shard i/2 --output Di`
+and then `--merge D1 D2 --output DIR` at the same commit. Each shard fits its replicates of the
+primary, property and reported cells, which hold four fifths of the run's cost, so each is under
+12 hours on 4 cores. The `concrete` phase runs separately, in R, with
 `python -m tests.canonical.continuous_survival_concrete.run_phase`, whose docstring gives the
 commands. The manifest records the
 seeds, the margins, the estimator configuration and the source and result hashes, and the run log

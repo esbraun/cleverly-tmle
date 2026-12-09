@@ -215,4 +215,7 @@ from the committed results and checked at the precision printed.
 Run
 `python -m tests.canonical.continuous_survival_bootstrap_cross_fitted.regenerate --output DIR --jobs N`
 with an empty scratch directory outside the repository. The declared run took 219,237 s on 16
-cores, a mean of 3,471 s per fit.
+cores, a mean of 3,471 s per fit. The run can also split by replicate into eight shards, each
+about 16 hours on 4 cores at the pilot's mean seconds per fit. Run `--shard i/8 --output Di` for
+each `i` from 1 to 8, then `--merge D1 ... D8 --output DIR` at the same commit. A replicate's seed
+is a function of its key, so the merged record equals an unsplit run's.
