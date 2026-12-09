@@ -296,7 +296,8 @@ def mediation_support(
         auto = resolve_g_bounds("auto", n)[0]
         if bound > auto * (1.0 + 1e-9):
             truncated = (
-                "The mediator mechanism h and the mediator-given-treatment probability r are"
+                "The treatment probability given the mediators, h, and the confounder "
+                "probability r are"
                 if functional == "incremental"
                 else "The treatment mechanism is"
             )
@@ -950,7 +951,9 @@ class MediationTMLE:
 
     def _check_functional(self, data: MediationData) -> None:
         """Refuse a natural effect under a treatment-affected confounder, and an incremental
-        effect of a treatment that is not binary or with no named interventions."""
+        effect of a treatment that is not binary or with no named interventions, and a
+        ``g_bounds`` pair with a cap of its own, before any learner."""
+        self._lower_bound(data.n)
         if self.functional == "incremental":
             self._check_incremental(data)
             return
@@ -1134,6 +1137,7 @@ class MediationTMLE:
         y = self._outcome(data)
         blocks = ((treated, treated), (treated, control), (control, control))
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
         bound = self._lower_bound(data.n)
         warn_positivity(nuisance, bound, sorted({treated, control}), incremental=False)
@@ -1164,6 +1168,7 @@ class MediationTMLE:
         y = self._outcome(data)
         deltas = self._deltas(data)
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
         pseudo = fit_incremental_pseudo(data, nuisance)
         warn_positivity(nuisance, self._lower_bound(data.n), (0, 1), incremental=True)
@@ -1208,6 +1213,7 @@ class MediationTMLE:
         y = self._outcome(data)
         learners = self._learners(data)
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         seed_fixed = self.random_state is not None
         treatment = np.asarray(data.treatment, dtype=float)
         z = None if data.confounder is None else np.asarray(data.confounder, dtype=float)
@@ -1528,6 +1534,24 @@ class MediationTMLE:
         learners' nominal counts.
         """
         return self._refit_estimator(data, random_state, frozen_folds)._plan(data, nominal=nominal)
+
+    @staticmethod
+    def _check_outcome_folds(data: MediationData, y: FloatArray, folds: Any) -> None:
+        """Refuse a split whose training complement holds one outcome class."""
+        if data.family != "binomial" or folds.n_folds < 2:
+            return
+        assignment = np.asarray(folds.assignment)
+        for fold in range(folds.n_folds):
+            train = y[assignment != fold]
+            for value in (0.0, 1.0):
+                if not np.any(train == value):
+                    raise DataError(
+                        f"every row with outcome {value:g} falls in fold {fold}, so the "
+                        "outcome regression trained without that fold sees one class. The "
+                        "folds are stratified by treatment; collect more observations with "
+                        f"outcome {value:g}, or use fewer folds.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                    )
 
     def _folds(self, data: MediationData) -> Any:
         frozen = getattr(self, "_frozen_folds", None)

@@ -240,3 +240,47 @@ def test_a_fit_under_near_positivity_warns_and_records_it(estimand: str) -> None
         warnings.simplefilter("error", PositivityWarning)
         quiet = fit(0.4)
     assert not quiet.fit_warnings
+
+
+def _nuisance_view(*, g: float = 0.5, h: float = 0.5, r: float | None = 0.5) -> Any:
+    """A hand-built nuisance view: 100 rows, 20 of which carry the given value at level 1."""
+    from types import SimpleNamespace
+
+    def column(value: float) -> Any:
+        out = np.full((100, 2), 0.5)
+        out[:20, 1] = value
+        return out
+
+    oof = SimpleNamespace(g=column(g), h=column(h), r=None if r is None else column(r))
+    model = SimpleNamespace(r=None if r is None else object())
+    return SimpleNamespace(oof=oof, models=(model,))
+
+
+@pytest.mark.parametrize(
+    ("values", "incremental", "named"),
+    [
+        ({"g": 0.001}, False, "for g"),
+        ({"g": 0.001}, True, None),  # an incremental fit does not truncate g
+        ({"h": 0.001}, True, "for h"),
+        ({"r": 0.001}, False, "for r"),
+        ({"r": 0.999}, True, "for r"),  # the upper tail of r is the lower tail of 1 - r
+        ({"r": None}, False, None),
+        ({}, False, None),
+    ],
+)
+def test_the_positivity_warning_reads_each_component(
+    values: dict[str, Any], incremental: bool, named: str | None
+) -> None:
+    """X162-F9 witness: each of g, h, r and 1 - r trips the warning alone."""
+    from cleverly.estimators.mediation import warn_positivity
+    from cleverly.exceptions import PositivityWarning
+
+    nuisance = _nuisance_view(**values)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        warn_positivity(nuisance, 0.01, (0, 1), incremental=incremental)
+    messages = [str(w.message) for w in caught if issubclass(w.category, PositivityWarning)]
+    if named is None:
+        assert not messages
+    else:
+        assert len(messages) == 1 and f"20.0% {named}" in messages[0]

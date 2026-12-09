@@ -318,8 +318,13 @@ def test_a_g_bounds_pair_with_its_own_cap_refuses() -> None:
     from cleverly.exceptions import MethodConfigurationError
 
     effect = _study().identify(InterventionalMediation())
+    learners = sweep._mediation_learners()
     with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
-        effect.estimate(**sweep._mediation_learners(), n_folds=2, g_bounds=(0.001, 0.6))
+        effect.planned_fits(**learners, n_folds=2, g_bounds=(0.001, 0.6))
+    with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
+        effect.estimate(**learners, n_folds=2, g_bounds=(0.001, 0.6))
+    # Refused before any learner: none of the learners was fitted.
+    assert not any(hasattr(learner, "coef_") for learner in learners.values())
 
 
 def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:
@@ -343,7 +348,29 @@ def test_the_incremental_bound_reason_names_h_and_r() -> None:
         functional="incremental", tilt_ratio=2.0, bound=0.05, **keywords
     )
     assert incremental.label == "experimental"
-    assert "h and the mediator-given-treatment probability r are truncated" in incremental.reason
+    assert "given the mediators, h, and the confounder probability r are truncated" in (
+        incremental.reason
+    )
     assert "treatment mechanism" not in incremental.reason
     static = mediation.mediation_support(functional="interventional", bound=0.05, **keywords)
     assert "The treatment mechanism is truncated at g_bounds=0.05" in static.reason
+
+
+def test_a_fold_whose_complement_holds_one_outcome_class_refuses() -> None:
+    """X162-F3 edge: two rows of a class can share a fold, as the split stratifies by treatment."""
+    from cleverly.estimators._mediation_nuisance import draw_folds
+
+    frame = sweep._mediation_frame()
+    frame["Y"] = 0
+    frame.loc[[3, 7], "Y"] = 1
+    study = CausalStudy(frame, design=_design())
+    data = study.data
+    assert isinstance(data, MediationData)
+    seed = next(
+        seed
+        for seed in range(200)
+        if len(set(draw_folds(data, 5, True, seed).assignment[[3, 7]])) == 1
+    )
+    effect = study.identify(InterventionalMediation())
+    with pytest.raises(DataError, match="every row with outcome 1 falls in fold"):
+        effect.planned_fits(**sweep._mediation_learners(), n_folds=5, random_state=seed)

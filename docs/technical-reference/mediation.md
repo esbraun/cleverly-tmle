@@ -135,7 +135,7 @@ refuses a sample on which a score stays above `Targeting(tol=)` (default $10^{-1
 rule). $g$, $h$ and $r$ are truncated below at `Targeting(g_bounds=)`, whose `"auto"` value is
 $5 / (\sqrt n \log n)$. Each compared level is bounded below only, so a `g_bounds` pair whose
 upper bound is not one minus its lower bound is refused. The fit warns `PositivityWarning`, and
-records it in `fit_warnings`, when at least 5% of the rows have a fitted $g$ (static fits), $h$, $r$
+records it in `fit_warnings`, when more than 5% of the rows have a fitted $g$ (static fits), $h$, $r$
 or $1 - r$ at a compared level below the bound: the truncation then moves the estimate away from
 the untruncated target. A continuous outcome is rescaled to $[0, 1]$ by its declared range,
 `Targeting(q_bounds=(lower, upper))`, and the fit refuses an outcome outside it. The reported
@@ -382,7 +382,8 @@ ratio row; the blocks of that fit are measured and read `supported`. A quantity 
 estimates reads `experimental` unless a study measures it: `result.ratio()` of two blocks keeps
 the label only where it equals a calibrated ratio (a binary outcome, on a functional whose ratios
 a study calibrates), and an odds ratio, a continuous-outcome ratio and
-any `result.contrast()`, such as the proportion mediated, read `experimental`. The registered study
+any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
+equals a reported effect. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
 holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
 of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
