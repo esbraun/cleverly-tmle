@@ -9,7 +9,9 @@ replicate range and the estimators each key of it fits, with every arm of the gr
   against ``ref``, the absolute bias, and ``auto``'s shown share against
   :data:`~tests.studies.cumulative_bound_rate.C1_SHOWN_BAND`.
 * ``pilot_c4``: :data:`C4_REPLICATES` keys of C4 (``law5`` at 8,000), LTMLE in sample.  It reads
-  the shown-fit stop and the multiplier rule of C4's gated comparator (``auto`` against ``old``).
+  the multiplier rule of C4's gated comparator (``auto`` against ``old``) and publishes
+  ``c4_shown``, the paired shown-fit reading of ``auto`` against
+  :data:`~tests.studies.cumulative_bound_rate.SHOWN_COMPARATOR`, which stops nothing.
 * ``pilot_c7``: :data:`C7_REPLICATES` keys of C7 (``law5_nv`` at 32,000) in sample, the first
   :data:`FEASIBILITY_REPLICATES` with LTMLE and SDR and the rest with LTMLE, then
   :data:`FEASIBILITY_REPLICATES` keys each of C7 5-fold, C6 in sample and C6 5-fold with both
@@ -24,10 +26,10 @@ replicate range and the estimators each key of it fits, with every arm of the gr
 2. ``pilot``: the ``ref`` arm's own SE ratio has a one-sided 95% upper bound,
    :math:`q + 1.645\,\mathrm{MCSE}`, below :data:`STOP_REFERENCE`: the law under-covers even
    without truncation;
-3. ``pilot_c4``: on the draws where ``auto``'s LTMLE shows an interval, ``auto``'s coverage minus
-   :data:`~tests.studies.cumulative_bound_rate.SHOWN_COMPARATOR`'s on the same draws (point
-   estimate) is below the C4 shown-fit line, with the pilot's MCSE_pair scaled to the declared
-   run's replicates: the gate would be red at the pilot's reading;
+3. withdrawn.  It stopped ``pilot_c4`` when ``auto``'s shown-fit coverage fell below
+   :data:`~tests.studies.cumulative_bound_rate.SHOWN_COMPARATOR`'s on the same draws; the
+   declared run's paired shown-fit comparison is now a reading, so the pilot publishes it
+   (``c4_shown``) and it cannot stop a stage;
 4. ``pilot_c7``: ``auto``'s LTMLE withheld share at C7 is below the band
    :data:`C7_WITHHELD_BAND` on either estimand: the floor would rest on the interval branch,
    and the study is rewritten.  Inside the band it warns, above it it is clear;
@@ -46,7 +48,8 @@ values before the declared run starts.  The runner changes nothing.
 fits a stage into ``DIR``, checkpointing every key under ``DIR/checkpoints`` and resuming from
 it when run again into the same ``DIR``.  It writes ``<stage>-rows.csv.gz``,
 ``<stage>-readings.csv`` and ``<stage>-run.json`` (the stops, the multipliers, the head and
-whether the tree was clean, ``rows``, ``fitted_head`` and ``proceed``).
+whether the tree was clean, the library ``versions``, ``rows``, ``fitted_head`` and
+``proceed``).
 
 When ``DIR`` already holds ``<stage>-rows.csv.gz`` (outside a smoke), the stage reads those rows
 instead of fitting, so a revised decision rule rereads the pilot without refitting it.  It first
@@ -272,8 +275,8 @@ def readings(stage: str, rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, An
         bias, each with its MCSE; shown share and shown-fit coverage, largest weight, seconds per
         fit), and the decision: ``stops`` (each rule's reading and whether it fired), at
         ``pilot`` and ``pilot_c4`` the scaled MCSE_pair and the ``multipliers``, the stage's
-        readings (``bias_vs_ref`` and ``c1_shown`` at ``pilot``, ``c7_withheld`` at
-        ``pilot_c7``), and ``proceed``, true when no rule fired and the multipliers equal the
+        readings (``bias_vs_ref`` and ``c1_shown`` at ``pilot``, ``c4_shown`` at ``pilot_c4``,
+        ``c7_withheld`` at ``pilot_c7``), and ``proceed``, true when no rule fired and the multipliers equal the
         declared ones.  :func:`run` also sets ``proceed`` false when a key failed.
     """
     _check(stage)
@@ -284,7 +287,7 @@ def readings(stage: str, rows: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, An
         stops += _pilot_stops(rows)
         decision |= _pilot_readings(rows)
     elif stage == "pilot_c4":
-        stops += c4_stops(rows)
+        decision["c4_shown"] = c4_shown(rows)
     else:
         stop, read = _c7_band(rows)
         stops += stop
@@ -394,35 +397,30 @@ def _pilot_readings(rows: pd.DataFrame) -> dict[str, Any]:
     return {"bias_vs_ref": bias, "c1_shown": shown}
 
 
-def c4_stops(rows: pd.DataFrame) -> list[dict[str, Any]]:
-    """Rule 3: the C4 shown-fit gate's LTMLE reading, each estimand, against its declared line.
+def c4_shown(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """The C4 paired shown-fit reading of LTMLE, each estimand; it stops nothing.
 
-    The pilot's MCSE_pair is scaled to the declared run's replicates, so the line is the one the
-    gate draws at the declared run; the stop fires when the pilot's point estimate is below it.
+    ``auto``'s coverage minus :data:`~tests.studies.cumulative_bound_rate.SHOWN_COMPARATOR`'s on
+    the draws where ``auto`` shows an interval, with its MCSE_pair and the number shown.
     """
     group = study.GROUPS["c4_is"]
-    stops = []
+    out = []
     for tag in study.ESTIMANDS:
-        found = study.shown_gate(rows, group, "ltmle", tag, gated=True)
+        found = study.shown_pair_reading(rows, group, "ltmle", tag)
         if not found:
             continue
         gate = found[0]
-        shown, delta, mcse = int(gate["replicates"]), gate["value"], gate["mcse"]
-        r = len(_arm(rows, group.name, tag, study.SUBJECT_ARM))
-        scaled = mcse * math.sqrt(r / group.replicates) if shown > 1 else 0.0
-        line = -study.relative_margin("coverage", scaled, group.cell)
-        stops.append(
+        out.append(
             {
-                "rule": "c4_shown_vs_" + study.SHOWN_COMPARATOR,
+                "reading": "c4_shown_vs_" + study.SHOWN_COMPARATOR,
                 "estimand": tag,
-                "value": delta,
-                "mcse": mcse,
-                "shown": shown,
-                "line": line,
-                "fired": bool(shown and delta < line),
+                "value": gate["value"],
+                "mcse": gate["mcse"],
+                "shown": int(gate["replicates"]),
+                "line": gate["line"],
             }
         )
-    return stops
+    return out
 
 
 def withheld_band(share: float) -> str:
@@ -470,6 +468,22 @@ def _commit() -> dict[str, Any]:
         return done.stdout.strip()
 
     return {"head": git("rev-parse", "HEAD"), "clean": not git("status", "--porcelain")}
+
+
+def _versions() -> dict[str, str]:
+    """The versions of the libraries that set the fits."""
+    import scipy
+    import sklearn
+
+    import cleverly
+
+    return {
+        "numpy": np.__version__,
+        "scipy": scipy.__version__,
+        "scikit-learn": sklearn.__version__,
+        "pandas": pd.__version__,
+        "cleverly": cleverly.__version__,
+    }
 
 
 def failed_keys(chosen: Sequence[Key], rows: pd.DataFrame) -> list[str]:
@@ -562,6 +576,7 @@ def run(stage: str, output: Path, *, n_jobs: int = STUDY_JOBS, smoke: int | None
         "failed": failed,
         "jobs": n_jobs,
         "seconds": round(seconds, 1),
+        "versions": _versions(),
         **commit,
         **provenance,
     }

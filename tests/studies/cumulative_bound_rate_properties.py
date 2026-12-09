@@ -304,8 +304,8 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
                 pf.unaccountable_clause(
                     "the declared gates of cumulative-bound-rate on the cell",
                     statistic="absolute and paired-relative metric lines, the declared "
-                    "controls, the near-violation floor, shown-fit coverage, an exact identity "
-                    "and the trigger reconstruction",
+                    "controls, the near-violation floor, an exact identity and the trigger "
+                    "reconstruction",
                     read=_verdict_read,
                     applies=pf.roles("positive"),
                     reads=_reads,

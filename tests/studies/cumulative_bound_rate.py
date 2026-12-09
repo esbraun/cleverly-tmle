@@ -29,8 +29,8 @@ C1     law5       32,000   auto, old, ref    in-sample gated: absolute, auto vs 
 C2     law5       128,000  auto, ref         in-sample gated: absolute, bias vs     2000 / 500
                                              ref; 5-fold trend
 C4     law5       8,000    auto, old, ref    in-sample gated: auto vs old           3000 / 3000
-                                             (non-inferior), shown-fit coverage,
-                                             the old control
+                                             (non-inferior); shown-fit readings
+                                             and the T2 selectivity consequence
 C5     law5       2,000    auto, ref         reported                               2000 / 2000
 C6     law5_nv    8,000    auto, old, ref    the near-violation floor               1000 / 1000
 C7     law5_nv    32,000   auto, old, ref    the near-violation floor               1000 / 1000
@@ -56,20 +56,16 @@ by every fit of a key, so the 5-fold arms split the same folds.
   :data:`RELATIVE_MULTIPLIER` ``m``; :math:`\Delta` is ``auto`` minus the comparator for coverage
   and the SE ratio, and the comparator's absolute standardized bias minus ``auto``'s for the bias,
   so a positive :math:`\Delta` always favours ``auto``;
-* controls (:data:`CONTROLS`; each estimator and estimand): ``old`` fails the SE-ratio line at C1
-  and at C4, and ``ref`` passes the coverage and SE-ratio lines at C1.  A control that does not
-  behave as declared is red: the design then cannot show the failure the fix addresses;
+* controls (:data:`CONTROLS`; each estimator and estimand): ``old`` fails the SE-ratio line at C1,
+  and ``ref`` passes the coverage and SE-ratio lines at C1.  A control that does not behave as
+  declared is red: the design then cannot show the failure the fix addresses.  C4 has no control:
+  at 8,000 even ``ref``'s SE ratio (0.89 never, 0.93 contrast in the pilot) is below the SE line,
+  so ``old`` failing it there would not show the failure the fix addresses;
 * the near-violation floor (C6, C7; ``auto``; each estimator and estimand): among the fits that
   show an interval, coverage at least :data:`FLOOR_COVERAGE` and the SE ratio at least
   :data:`FLOOR_SE_RATIO`, or the status withholds the interval on at least :data:`FLOOR_WITHHELD`
   of the fits.  Under ``law5_nv`` T1 withholds almost every ``auto`` and ``old`` fit, so the floor
   reads the status, not the rate; the plug-in readings of every arm there are published;
-* shown-fit coverage (C4; ``auto``; each estimator and estimand): on the draws where ``auto``
-  shows an interval, ``auto``'s coverage minus :data:`SHOWN_COMPARATOR`'s on the same draws, against
-  the relative coverage line of C4.  It reads whether the bound degrades the intervals it lets
-  through; the absolute shown coverage is a reading, since the unbounded reference itself covers
-  about 0.90 in sample at 8,000 (pilot) and an absolute line there gates a finite-sample deficit no
-  bound causes;
 * identity (every group with ``old``; each estimator): every (regimen, horizon) level, and every
   contrast at a horizon whose two regimens qualify, whose fitted cumulative probabilities on the
   scored rows are all at least 0.01 gives ``auto`` and ``old`` the same estimate and plug-in SE,
@@ -81,16 +77,18 @@ by every fit of a key, so the 5-fold arms split the same folds.
 :math:`\mathrm{MCSE}_\mathrm{pair}` is the standard deviation, over the paired replicates, of the
 difference of the two arms' per-replicate linearizations of the metric, over :math:`\sqrt{R}`: the
 discordance for coverage, and the delta-method terms of a ratio of a mean to a standard deviation
-for the SE ratio and the standardized bias.  The bias's MCSE_pair reads the arms' signed
-linearizations (:func:`relative`), since the delta method of :math:`|b|` is singular at zero.
+for the SE ratio and the standardized bias.  The bias row's ``mcse`` is the MCSE of the signed
+difference :math:`\hat d = \hat b_\mathrm{auto} - \hat b_\mathrm{cmp}` (:func:`relative`).  By
+the reverse triangle inequality :math:`\Delta = |b_\mathrm{cmp}| - |b_\mathrm{auto}| \ge -|d|`,
+so a red bias line needs :math:`|\hat d|` above the margin, and the signed difference's MCSE
+bounds the false-fail rate and drives the multiplier rule.
 ``m`` is declared per cell (:data:`RELATIVE_MULTIPLIER`) by the pilot's rule: 3 where the pilot's
 MCSE_pair, scaled to the main R, exceeds :math:`\eta / 2`, else 2.  Every other reading (the
-5-fold groups, C2's coverage and SE ratio against ``ref``, C4's absolute and ``ref`` readings
-other than the shown-fit gate, C5, the other arms of C6 and C7) is published with its MCSE and
-gates nothing.  Coverage and the SE ratio read the
-interval and SE each fit computes (the plug-in ones under the withheld status, which equal the
-shown ones otherwise); the floor and the shown-fit coverage read only the fits that show an
-interval.
+5-fold groups, C2's coverage and SE ratio against ``ref``, C4's absolute, ``old`` and ``ref``
+readings, the shown-fit readings, C5, the other arms of C6 and C7) is published with its MCSE and
+gates nothing.  Coverage and the SE ratio read the interval and SE each fit computes (the plug-in
+ones under the withheld status, which equal the shown ones otherwise); the floor and the shown-fit
+readings read only the fits that show an interval.
 
 **Joint pass probability** of a correct method (plan section 4, recomputed after the pilot):
 about 0.96-0.98.  C1 and C2 give the plan's 0.96-0.98 (their multipliers and the C1 bias
@@ -98,10 +96,13 @@ MCSE_pair are unchanged).  C4, from ``pilot_c4`` scaled to 3,000 and SDR taken a
 pilot's point estimates (``auto`` ahead of ``old`` by 0.010-0.023 in coverage and 0.044-0.054 in
 the SE ratio, behind by 0.0075-0.0078 SD in the bias) the twelve relative checks fail with
 probability below 1e-6; at a zero true difference on every metric they still pass jointly with
-probability 0.9946.  The shown-fit gate fails only on ten or more one-way discordant intervals
-among the 50-80 shown fits and adds nothing.  The risk is the C4 bias against ``old``: at the
-one-sided 95% lower bound of the pilot's difference (-0.018 SD) each bias check fails with
-probability 0.16-0.23, strongly correlated across the four.
+probability at least 0.9946.  C4 has no other verdict: the shown-fit comparison is a reading and
+C4 has no control, so neither moves the figure.  The risk is the C4 bias against ``old``: at the
+one-sided 95% lower bound of the pilot's difference (-0.018 SD) the normal approximation of
+:math:`\Delta` gives each bias check a failure probability of 0.16-0.23, strongly correlated
+across the four.  That is conservative by about 2x: the arms share most of their Monte Carlo
+noise (about :math:`1/\sqrt{R}` = 0.018 SD), and :math:`\Delta` is near :math:`-|d|` only when
+both biases fall on the side where ``auto``'s is the larger, so a simulation gives 0.08-0.12.
 
 **Readings** (:func:`reading_table`, published as :data:`READINGS_ARTIFACT`): the clipped share
 and the smallest fitted cumulative probability at both bounds, the 99th percentile of
@@ -109,10 +110,29 @@ and the smallest fitted cumulative probability at both bounds, the 99th percenti
 ``old`` with a paired-bootstrap 95% interval, and the status calibration of every group and arm:
 coverage by clipped-share bin (:data:`CLIP_BINS`) and by the IC-Kish flag, and the
 :math:`\tau_\mathrm{clip}` reading; on every group with ``ref``, ``auto``'s shown coverage
-with a Clopper-Pearson interval and ``ref``'s coverage on the draws ``auto`` shows and withholds.
+with a Clopper-Pearson interval, ``ref``'s coverage on the draws ``auto`` shows and withholds,
+each with a Clopper-Pearson interval and its binomial MCSE, and their difference with its MCSE.
 C1 ``auto``'s shown share is read against
 :data:`C1_SHOWN_BAND`: T2 fires on the IC-Kish flag at 32,000, where plug-in coverage is nominal,
 so a withheld share there is a conservatism the docs state.
+
+**T2 selectivity, pre-registered** (:func:`t2_selectivity`, one reading per estimand).  On C4 in
+sample (R = 3,000), pooled over LTMLE and SDR per estimand, T2 is **not selective** at an
+effective size near 8,000 when either holds:
+
+* ``auto``'s shown coverage has a two-sided 95% Clopper-Pearson upper bound below
+  :data:`SELECTIVITY_UPPER`;
+* ``ref``'s coverage on the draws ``auto`` shows minus its coverage on the draws ``auto``
+  withholds is below :math:`-2` times the MCSE of that difference (:data:`SELECTIVITY_Z`).
+
+Pooling counts each draw once per estimator, and the two estimators' fits of a draw are close, so
+the pooled intervals are narrower than the draws support; that errs towards declaring T2 not
+selective.  The consequence is declared before the run: when T2 is not selective, the X164 row
+fixes T2 inside F5 before it merges (an n-aware T2, a new plan, a review and a rerun of this
+study), and does not defer it to another row.  Otherwise the docs call the shown intervals
+"not flagged", never "validated": the study does not validate them.  The first pilot did not
+replicate the X164 A1 8,000 split on ``law5``: ``ref`` covered 0.82 on the 11 draws ``auto``
+showed (Clopper-Pearson about 0.48-0.98) against 0.90 on the draws it withheld.
 
 **The run** (``tests/canonical/cumulative_bound_rate/regenerate.py``, a
 :class:`~tests.canonical.sharded_run.ShardedRun`).  The primary phase is a sanity row:
@@ -184,10 +204,11 @@ RELATIVE_GATED: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
 }
 #: The declared controls, by (cell, arm): ``fails_se`` when the arm's SE ratio must fall below
 #: :data:`SE_RATIO_BAND`, ``passes`` when its coverage and SE ratio must meet the absolute lines.
+#: C4 has none: at 8,000 ``ref``'s own SE ratio is below the SE line, so ``old`` failing it there
+#: would not show the failure the fix addresses.
 CONTROLS: Final[Mapping[tuple[str, str], str]] = {
     ("c1", "old"): "fails_se",
     ("c1", "ref"): "passes",
-    ("c4", "old"): "fails_se",
 }
 #: The fewest applicable (regimen, horizon) fits the identity gate of a group and estimator must
 #: read; below it the gate is vacuous and red.
@@ -198,9 +219,17 @@ C1_SHOWN_BAND: Final[tuple[float, float]] = (0.55, 0.90)
 FLOOR_COVERAGE: Final[float] = 0.925
 FLOOR_SE_RATIO: Final[float] = 0.90
 FLOOR_WITHHELD: Final[float] = 0.90
-#: The shown-fit gate's cell, and the arm its paired comparison reads on the same draws.
-SHOWN_CELL: Final[str] = "c4"
+#: The arm the shown-fit readings set against ``auto`` on the same draws, and the fewest paired
+#: shown fits for which the paired reading prints the line C4's relative coverage check would use.
 SHOWN_COMPARATOR: Final[str] = "ref"
+SHOWN_MIN_FITS: Final[int] = 10
+#: The pre-registered T2 selectivity reading (:func:`t2_selectivity`): its group, the two-sided
+#: 95% Clopper-Pearson upper bound of ``auto``'s pooled shown coverage below which T2 is not
+#: selective, and the multiple of the MCSE by which ``ref``'s coverage on the shown draws may
+#: fall below its coverage on the withheld draws.
+SELECTIVITY_GROUP: Final[str] = "c4_is"
+SELECTIVITY_UPPER: Final[float] = 0.925
+SELECTIVITY_Z: Final[float] = 2.0
 #: The status's declared thresholds, read by the calibration: the clipped share of T1 and the
 #: shipped IC-Kish threshold (``variance_rel_sd``) of T2.
 TAU_CLIP: Final[float] = 0.05
@@ -416,7 +445,13 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
         "identity_min_fits": IDENTITY_MIN_FITS,
         "c1_shown_band": list(C1_SHOWN_BAND),
         "floor": [FLOOR_COVERAGE, FLOOR_SE_RATIO, FLOOR_WITHHELD],
-        "shown_coverage": f"{SHOWN_CELL}: auto's shown fits against {SHOWN_COMPARATOR}, paired",
+        "shown_comparator": SHOWN_COMPARATOR,
+        "shown_min_fits": SHOWN_MIN_FITS,
+        "selectivity": {
+            "group": SELECTIVITY_GROUP,
+            "upper": SELECTIVITY_UPPER,
+            "z": SELECTIVITY_Z,
+        },
     },
     "streams": dict(STREAMS),
 }
@@ -823,11 +858,15 @@ def metrics(frame: pd.DataFrame) -> dict[str, Metric]:
 
 
 def relative(name: str, subject: Metric, comparator: Metric) -> tuple[float, float]:
-    """``(delta, mcse_pair)``: ``delta`` favours the subject when positive.
+    r"""``(delta, mcse_pair)``: ``delta`` favours the subject when positive.
 
-    The bias's MCSE_pair reads the two arms' signed linearizations.  The difference of two sizes,
-    :math:`|b_1| - |b_2|`, moves no more than :math:`b_1 - b_2` does when both biases sit near
-    zero, and the delta method of :math:`|b|` is singular there: differencing each arm's
+    The bias's MCSE_pair is the MCSE of the signed difference
+    :math:`\hat d = \hat b_\mathrm{subject} - \hat b_\mathrm{comparator}`, read off the two
+    arms' signed linearizations.  By the reverse triangle inequality
+    :math:`\Delta = |b_\mathrm{comparator}| - |b_\mathrm{subject}| \ge -|b_\mathrm{subject} -
+    b_\mathrm{comparator}|`, so the bias line can be red only when :math:`|\hat d|` exceeds the
+    margin, and the signed difference's MCSE is the quantity that sets the false-fail rate and the
+    multiplier rule.  The delta method of :math:`|b|` is singular at zero: differencing each arm's
     linearization of :math:`|b|` adds the two when their signs differ, and the pilot at C4
     (``auto`` -0.008 SD, ``old`` +0.0003 SD) read an MCSE_pair of 0.0998 where the signed one is
     0.0065.  When the signs agree the two are the same.
@@ -1092,19 +1131,18 @@ def _floor_gate(
     ]
 
 
-def shown_gate(
-    rows: pd.DataFrame, group: Group, estimator: str, tag: str, gated: bool
+def shown_pair_reading(
+    rows: pd.DataFrame, group: Group, estimator: str, tag: str
 ) -> list[dict[str, Any]]:
-    """``auto``'s shown intervals against :data:`SHOWN_COMPARATOR`'s on the same draws.
+    """``auto``'s shown intervals against :data:`SHOWN_COMPARATOR`'s on the same draws, a reading.
 
     The keys where ``auto`` shows an interval, paired with the comparator's fits of those keys:
-    :math:`\\Delta` is ``auto``'s coverage minus the comparator's, against the relative coverage
-    line of the cell.  It reads whether the bound degrades the intervals it lets through.  An
-    absolute line on the shown fits would gate the estimator's finite-sample coverage, which the
-    unbounded reference shares (0.90 in sample at 8,000 in the pilot) and no bound causes; that
-    coverage, and the comparator's coverage on the shown and the withheld draws (whether the
-    status selects the under-covering fits), are readings (:func:`reading_table`).  No shown fit:
-    nothing is let through, the gate holds and says so.
+    the value is ``auto``'s coverage minus the comparator's.  It reads whether the bound degrades
+    the intervals it lets through, and gates nothing: the comparator's coverage on the shown draws
+    carries the estimator's finite-sample coverage, which no bound causes, and whether the status
+    selects the under-covering fits is the pre-registered :func:`t2_selectivity`.  With at least
+    :data:`SHOWN_MIN_FITS` shown fits the line names the margin C4's relative coverage check would
+    use; with fewer it names no line.
     """
     subject, other = paired(
         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
@@ -1122,9 +1160,16 @@ def shown_gate(
         )
     else:
         delta, mcse = math.nan, math.nan
-    margin = relative_margin("coverage", mcse if s > 1 else 0.0, group.cell)
-    m = multiplier(group.cell, "coverage")
-    ok = s == 0 or delta >= -margin
+    over = f"{s} of {len(subject)} paired fits auto shows"
+    if s >= SHOWN_MIN_FITS:
+        margin = relative_margin("coverage", mcse, group.cell)
+        m = multiplier(group.cell, "coverage")
+        line = (
+            f"reading, not gated: over the {over}; C4's relative coverage line would sit at "
+            f"-{margin:.6g} (max({m:g} MCSE_pair, {ETA['coverage']}))"
+        )
+    else:
+        line = f"reading, not gated: {over}, fewer than {SHOWN_MIN_FITS}; no line is read"
     return [
         _gate(
             gate=f"{cell_name(group.name, estimator, tag, SUBJECT_ARM)}:shown_coverage",
@@ -1138,11 +1183,8 @@ def shown_gate(
             replicates=s,
             value=delta,
             mcse=mcse,
-            line=(
-                f">= -{margin:.6g} (max({m:g} MCSE_pair, {ETA['coverage']})) over the {s} of "
-                f"{len(subject)} paired fits auto shows"
-            ),
-            verdict=_verdict(gated, ok, trend=group.folds == "cf"),
+            line=line,
+            verdict=_verdict(False, True, trend=group.folds == "cf"),
             cells=";".join(
                 cell_name(group.name, estimator, tag, arm)
                 for arm in (SUBJECT_ARM, SHOWN_COMPARATOR)
@@ -1245,8 +1287,7 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
                         gated = insample and arm == SUBJECT_ARM
                         out += _floor_gate(rows, group, estimator, tag, arm, gated)
                 if group.cell in ("c4", "c5", "c6", "c7"):
-                    gated = insample and group.cell == SHOWN_CELL
-                    out += shown_gate(rows, group, estimator, tag, gated)
+                    out += shown_pair_reading(rows, group, estimator, tag)
             if "old" in spec.arms:
                 out += _identity_gate(rows, group, estimator)
             out += _trigger_gate(rows, group, estimator, _trigger_gated(group))
@@ -1272,8 +1313,6 @@ def gated_cells() -> dict[str, tuple[str, ...]]:
                 subject = cell_name(group.name, estimator, tag, SUBJECT_ARM)
                 if insample and group.cell in ("c1", "c2", "c4", "c6", "c7"):
                     add(subject)
-                if insample and group.cell == SHOWN_CELL:
-                    add(subject, cell_name(group.name, estimator, tag, SHOWN_COMPARATOR))
                 for cell, comparator in RELATIVE_GATED:
                     if insample and group.cell == cell:
                         add(subject, cell_name(group.name, estimator, tag, comparator))
@@ -1324,10 +1363,22 @@ def _reading(**fields: Any) -> dict[str, Any]:
             "value",
             "low",
             "high",
+            "mcse",
         )
     )
     base.update(fields)
     return base
+
+
+def _binomial_mcse(k: int, r: int) -> float:
+    return math.sqrt(k / r * (1.0 - k / r) / r) if r else math.nan
+
+
+def _clopper_pearson(k: int, r: int) -> tuple[float, float]:
+    """The two-sided 95% Clopper-Pearson interval of ``k`` of ``r``."""
+    if not r:
+        return math.nan, math.nan
+    return lower_bound(k, r, 0.975), 1.0 - lower_bound(r - k, r, 0.975)
 
 
 def _rmse_ratio(
@@ -1456,6 +1507,7 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                                 **where,
                             )
                         )
+    out += t2_selectivity(rows)
     return pd.DataFrame(out)
 
 
@@ -1464,11 +1516,13 @@ def _shown_readings(
 ) -> list[dict[str, Any]]:
     """``auto``'s shown coverage, and the comparator's coverage by ``auto``'s status.
 
-    ``shown_coverage`` is the coverage of ``auto``'s shown intervals with a two-sided 95%
-    Clopper-Pearson interval.  ``comparator_coverage_by_auto_status`` reads
-    :data:`SHOWN_COMPARATOR`'s coverage on the draws ``auto`` shows and on those it withholds: a
-    status that selects the under-covering fits shows a lower comparator coverage among the
-    withheld.
+    ``shown_coverage`` is the coverage of ``auto``'s shown intervals.
+    ``comparator_coverage_by_auto_status`` reads :data:`SHOWN_COMPARATOR`'s coverage on the draws
+    ``auto`` shows and on those it withholds, and ``comparator_shown_minus_withheld`` their
+    difference: a status that selects the under-covering fits shows a lower comparator coverage
+    among the withheld, so a positive difference.  Each coverage carries a two-sided 95%
+    Clopper-Pearson interval and its binomial MCSE; the difference carries the MCSE of two
+    independent proportions.
     """
     subject, other = paired(
         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
@@ -1478,8 +1532,7 @@ def _shown_readings(
         return []
     keep = (subject["record_shown"].astype(int) == 1).to_numpy()
     k, s = int(subject.loc[keep, "covered"].sum()), int(keep.sum())
-    low = lower_bound(k, s, 0.975) if s else math.nan
-    high = 1.0 - lower_bound(s - k, s, 0.975) if s else math.nan
+    low, high = _clopper_pearson(k, s)
     out = [
         _reading(
             reading="shown_coverage",
@@ -1488,20 +1541,108 @@ def _shown_readings(
             value=k / s if s else math.nan,
             low=low,
             high=high,
+            mcse=_binomial_mcse(k, s),
             **where,
         )
     ]
+    counts = {}
     for label, mask in (("shown", keep), ("withheld", ~keep)):
         chosen = other.loc[mask, "covered"]
+        kc, rc = int(chosen.sum()), len(chosen)
+        counts[label] = (kc, rc)
+        low, high = _clopper_pearson(kc, rc)
         out.append(
             _reading(
                 reading="comparator_coverage_by_auto_status",
                 arm=SHOWN_COMPARATOR,
                 stratum=label,
-                fits=len(chosen),
-                value=float(chosen.mean()) if len(chosen) else math.nan,
+                fits=rc,
+                value=kc / rc if rc else math.nan,
+                low=low,
+                high=high,
+                mcse=_binomial_mcse(kc, rc),
                 **where,
             )
+        )
+    gap, gap_mcse = _gap(*counts["shown"], *counts["withheld"])
+    out.append(
+        _reading(
+            reading="comparator_shown_minus_withheld",
+            arm=SHOWN_COMPARATOR,
+            fits=len(subject),
+            value=gap,
+            mcse=gap_mcse,
+            **where,
+        )
+    )
+    return out
+
+
+def _gap(ks: int, ns: int, kw: int, nw: int) -> tuple[float, float]:
+    """Coverage on the shown draws minus on the withheld draws, and its MCSE."""
+    if not ns or not nw:
+        return math.nan, math.nan
+    return ks / ns - kw / nw, math.hypot(_binomial_mcse(ks, ns), _binomial_mcse(kw, nw))
+
+
+def t2_selectivity(rows: pd.DataFrame) -> list[dict[str, Any]]:
+    """The pre-registered T2 selectivity reading, one per estimand.
+
+    On :data:`SELECTIVITY_GROUP`, pooled over :data:`ESTIMATORS`: ``auto``'s shown coverage
+    (value) with its two-sided 95% Clopper-Pearson interval, and the comparator's coverage on the
+    shown draws minus on the withheld draws (``gap``, with ``gap_mcse``).  The stratum is
+    ``not_selective`` when the upper bound is below :data:`SELECTIVITY_UPPER` or the gap is below
+    :math:`-` :data:`SELECTIVITY_Z` times its MCSE, ``no_shown_fits`` when ``auto`` shows nothing,
+    else ``not_refuted``.  ``not_selective`` obliges the X164 row to fix T2 inside F5 before it
+    merges (the module docstring).  Pooling counts a draw once per estimator, so its intervals are
+    narrower than the draws support, which errs towards ``not_selective``.
+    """
+    group = GROUPS[SELECTIVITY_GROUP]
+    out = []
+    for tag in ESTIMANDS:
+        k = s = ks = ns = kw = nw = 0
+        for estimator in ESTIMATORS:
+            subject, other = paired(
+                _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),
+                _arm_frame(rows, group.name, estimator, tag, SHOWN_COMPARATOR),
+            )
+            if subject.empty:
+                continue
+            keep = (subject["record_shown"].astype(int) == 1).to_numpy()
+            k += int(subject.loc[keep, "covered"].sum())
+            s += int(keep.sum())
+            ks += int(other.loc[keep, "covered"].sum())
+            ns += int(keep.sum())
+            kw += int(other.loc[~keep, "covered"].sum())
+            nw += int((~keep).sum())
+        if not s and not nw:
+            continue
+        low, high = _clopper_pearson(k, s)
+        gap, gap_mcse = _gap(ks, ns, kw, nw)
+        if not s:
+            stratum = "no_shown_fits"
+        elif high < SELECTIVITY_UPPER or gap < -SELECTIVITY_Z * gap_mcse:
+            stratum = "not_selective"
+        else:
+            stratum = "not_refuted"
+        out.append(
+            {
+                **_reading(
+                    group=group.name,
+                    estimator="pooled",
+                    estimand=tag,
+                    arm=SUBJECT_ARM,
+                    reading="t2_selectivity",
+                    stratum=stratum,
+                    fits=s,
+                    value=k / s if s else math.nan,
+                    low=low,
+                    high=high,
+                    mcse=_binomial_mcse(k, s),
+                ),
+                "gap": gap,
+                "gap_mcse": gap_mcse,
+            }
         )
     return out
 
@@ -1559,4 +1700,5 @@ __all__ = [
     "gate_table",
     "key_rows",
     "reading_table",
+    "t2_selectivity",
 ]

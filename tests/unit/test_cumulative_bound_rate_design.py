@@ -65,13 +65,17 @@ def test_the_pass_lines_are_the_plans() -> None:
     assert study.CONTROLS == {
         ("c1", "old"): "fails_se",
         ("c1", "ref"): "passes",
-        ("c4", "old"): "fails_se",
     }
     assert study.IDENTITY_MIN_FITS == 100
     assert study.C1_SHOWN_BAND == (0.55, 0.90)
     assert study.ETA == {"coverage": 0.005, "se_ratio": 0.01, "bias": 0.02}
     assert (study.FLOOR_COVERAGE, study.FLOOR_SE_RATIO, study.FLOOR_WITHHELD) == (0.925, 0.9, 0.9)
-    assert (study.SHOWN_CELL, study.SHOWN_COMPARATOR) == ("c4", "ref")
+    assert (study.SHOWN_COMPARATOR, study.SHOWN_MIN_FITS) == ("ref", 10)
+    assert (study.SELECTIVITY_GROUP, study.SELECTIVITY_UPPER, study.SELECTIVITY_Z) == (
+        "c4_is",
+        0.925,
+        2.0,
+    )
     base = dict.fromkeys(study.ETA, 2.0)
     declared = {"c1": base, "c2": base, "c4": {**base, "coverage": 3.0}}
     assert declared == study.RELATIVE_MULTIPLIER
@@ -229,6 +233,13 @@ def test_the_synthetic_rows_read_through_every_gate() -> None:
         & (gates["metric"] != "bias")
     ]
     assert set(c2["verdict"]) <= {"pass", "red"} and set(others["verdict"]) == {"reading"}
+    # The paired shown-fit comparison is published and gates nothing.
+    shown = gates.loc[gates["kind"] == study.SHOWN]
+    assert not shown.empty and set(shown["verdict"]) <= {"reading", "trend"}
+    readings = study.reading_table(rows)
+    selectivity = readings.loc[readings["reading"] == "t2_selectivity"]
+    assert set(selectivity["estimand"]) == set(study.ESTIMANDS)
+    assert "comparator_shown_minus_withheld" in set(readings["reading"])
 
 
 def _arm_rows(
@@ -326,7 +337,8 @@ def test_the_controls_are_red_when_old_passes_or_ref_fails() -> None:
     rows = pd.concat(frames, ignore_index=True)
     assert _control_verdicts(rows, "c1_is", "old") == {"pass"}
     assert _control_verdicts(rows, "c1_is", "ref") == {"pass"}
-    assert _control_verdicts(rows, "c4_is", "old") == {"pass"}
+    # C4 declares no control: ref's own SE ratio is below the line at 8,000.
+    assert _control_verdicts(rows, "c4_is", "old") == set()
     # An old arm that does not fail, and a reference that under-covers, are red controls.
     frames[1] = _arm_rows("c1_is", "ltmle", "never5", "old", estimate, np.full(2000, 1.0))
     frames[0] = _arm_rows("c1_is", "ltmle", "never5", "ref", estimate, np.full(2000, 0.9))
@@ -424,12 +436,14 @@ def test_the_c4_and_c7_stages_stop_on_their_declared_lines() -> None:
         return pilot.readings("pilot_c4", rows)[1]
 
     assert not c4(1.0, 1.0)["stopped"]
-    # The reference's own finite-sample deficit is not the bound's: no stop.
     assert not c4(0.85, 0.85)["stopped"]
-    # auto's shown intervals narrower than the reference's on the same draws: a stop.
+    # auto's shown intervals narrower than the reference's on the same draws: published in
+    # c4_shown, and no stop (the old rule 3 is withdrawn).
     decision = c4(0.85, 1.0)
-    fired = {stop["rule"] for stop in decision["stops"] if stop["fired"]}
-    assert fired == {"c4_shown_vs_ref"} and not decision["proceed"]
+    assert decision["stops"] == [] and not decision["stopped"]
+    shown = decision["c4_shown"]
+    assert [read["estimand"] for read in shown] == ["ate5"]
+    assert shown[0]["value"] < -0.02 and shown[0]["shown"] == 400
     assert pilot.withheld_band(0.84) == "stop"
     assert pilot.withheld_band(0.90) == "warn"
     assert pilot.withheld_band(0.97) == "clear"
@@ -460,9 +474,14 @@ def test_the_multiplier_rule_widens_a_metric_past_half_its_eta() -> None:
 
 
 def test_the_bias_mcse_pair_reads_the_signed_bias_across_a_sign_flip() -> None:
-    """Both arms biased by 0.01 SD on the same draws, on opposite sides: the paired difference is
-    a constant shift, so the MCSE_pair is near zero.  The differenced linearizations of
-    :math:`|b|` (the deliberate mutation) add the two arms' noise and read about 2 / sqrt(R)."""
+    r"""The bias's MCSE_pair is the MCSE of the signed difference :math:`d = b_1 - b_2`.
+
+    By the reverse triangle inequality :math:`\Delta = |b_2| - |b_1| \ge -|d|`, so a red bias
+    line needs :math:`|\hat d|` above the margin and the signed difference's MCSE sets the
+    false-fail rate.  Both arms biased by 0.01 SD on the same draws, on opposite sides: the
+    signed difference is a constant shift, so the MCSE_pair is near zero.  The differenced
+    linearizations of :math:`|b|` (the deliberate mutation) add the two arms' noise and read
+    about 2 / sqrt(R)."""
     rng = np.random.default_rng(13)
     r = 2000
     e = rng.normal(0.0, 1.0, r)
@@ -492,27 +511,71 @@ def _shown_rows(auto: float, ref: float, shown: int, r: int = 3000) -> pd.DataFr
     return pd.concat(frames, ignore_index=True)
 
 
-def test_the_shown_gate_reads_auto_against_ref_on_the_draws_auto_shows() -> None:
+def test_the_shown_reading_reads_auto_against_ref_on_the_draws_auto_shows() -> None:
     group = study.GROUPS["c4_is"]
 
-    def gate(rows: pd.DataFrame) -> dict:
-        return study.shown_gate(rows, group, "ltmle", "never5", True)[0]
+    def read(rows: pd.DataFrame) -> dict:
+        return study.shown_pair_reading(rows, group, "ltmle", "never5")[0]
 
-    assert gate(_shown_rows(1.0, 1.0, 600))["verdict"] == "pass"
-    # A deficit the reference shares is a reading, not the bound's failure.
-    assert gate(_shown_rows(0.85, 0.85, 600))["verdict"] == "pass"
-    red = gate(_shown_rows(0.85, 1.0, 600))
-    assert red["verdict"] == "red" and red["replicates"] == 600 and red["value"] < -0.02
-    empty = gate(_shown_rows(0.85, 1.0, 0))
-    assert empty["verdict"] == "pass" and empty["replicates"] == 0
-    assert study.SHOWN in set(study.gate_table(_shown_rows(1.0, 1.0, 600))["kind"])
+    level = read(_shown_rows(1.0, 1.0, 600))
+    assert level["verdict"] == "reading" and level["value"] == 0.0
+    assert "line would sit at" in level["line"]
+    narrow = read(_shown_rows(0.85, 1.0, 600))
+    assert narrow["verdict"] == "reading" and narrow["replicates"] == 600
+    assert narrow["value"] < -0.02
+    # Below the declared minimum the reading names no line and no margin.
+    for shown in (0, 1, study.SHOWN_MIN_FITS - 1):
+        few = read(_shown_rows(0.85, 1.0, shown))
+        assert few["verdict"] == "reading" and few["replicates"] == shown
+        assert "no line is read" in few["line"] and "MCSE_pair" not in few["line"]
+    gates = study.gate_table(_shown_rows(1.0, 1.0, 600))
+    assert set(gates.loc[gates["kind"] == study.SHOWN, "verdict"]) == {"reading"}
     where = {"group": "c4_is", "estimator": "ltmle", "estimand": "never5"}
-    read = study._shown_readings(_shown_rows(1.0, 0.85, 600), group, "ltmle", "never5", where)
-    by = {(x["reading"], x["stratum"]): x for x in read}
+    rows = study._shown_readings(_shown_rows(1.0, 0.85, 600), group, "ltmle", "never5", where)
+    by = {(x["reading"], x["stratum"]): x for x in rows}
     assert by[("shown_coverage", None)]["fits"] == 600
     assert by[("shown_coverage", None)]["low"] < 0.95 < by[("shown_coverage", None)]["high"]
     status = "comparator_coverage_by_auto_status"
-    assert by[(status, "shown")]["fits"] + by[(status, "withheld")]["fits"] == 3000
+    on_shown, on_withheld = by[(status, "shown")], by[(status, "withheld")]
+    assert on_shown["fits"] + on_withheld["fits"] == 3000
+    for x in (on_shown, on_withheld):
+        assert x["low"] <= x["value"] <= x["high"]
+        p = x["value"]
+        assert x["mcse"] == pytest.approx(math.sqrt(p * (1 - p) / x["fits"]))
+    gap = by[("comparator_shown_minus_withheld", None)]
+    assert gap["value"] == pytest.approx(on_shown["value"] - on_withheld["value"])
+    assert gap["mcse"] == pytest.approx(math.hypot(on_shown["mcse"], on_withheld["mcse"]))
+
+
+def _selectivity(rows: pd.DataFrame) -> dict:
+    read = {x["estimand"]: x for x in study.t2_selectivity(rows)}
+    assert set(read) == {"never5"}
+    return read["never5"]
+
+
+def test_t2_selectivity_flags_low_shown_coverage_and_a_status_that_shows_the_worse_draws() -> None:
+    # Calibrated and shown at random: nothing refutes T2.
+    clear = _selectivity(_shown_rows(1.0, 1.0, 600))
+    assert clear["stratum"] == "not_refuted" and clear["high"] >= study.SELECTIVITY_UPPER
+    assert clear["estimator"] == "pooled" and clear["fits"] == 600
+    # Shown intervals that under-cover: the Clopper-Pearson upper bound falls below the line.
+    low = _selectivity(_shown_rows(0.8, 0.8, 600))
+    assert low["stratum"] == "not_selective" and low["high"] < study.SELECTIVITY_UPPER
+    # auto shows exactly the draws ref misses (its own wide intervals cover them all): only the
+    # gap can flag it.  Shown on the draws ref covers instead, the gap is positive and clears.
+    r = 3000
+    rows = _shown_rows(3.0, 1.0, 0, r)
+    auto = rows["cell"].str.endswith("__auto")
+    ref_rows = rows.loc[~auto].set_index("replicate")
+    worst = ref_rows["estimate"].abs().sort_values(ascending=False).index[:600]
+    rows.loc[auto, "record_shown"] = rows.loc[auto, "replicate"].isin(worst).astype(int)
+    selects = _selectivity(rows)
+    assert selects["value"] == 1.0 and selects["high"] > study.SELECTIVITY_UPPER
+    assert selects["gap"] < -study.SELECTIVITY_Z * selects["gap_mcse"]
+    assert selects["stratum"] == "not_selective"
+    rows.loc[auto, "record_shown"] = 1 - rows.loc[auto, "record_shown"]
+    assert _selectivity(rows)["stratum"] == "not_refuted"
+    assert _selectivity(_shown_rows(1.0, 1.0, 0))["stratum"] == "no_shown_fits"
 
 
 def test_a_reread_verifies_the_saved_rows_and_refits_on_a_difference(
