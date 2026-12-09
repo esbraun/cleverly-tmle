@@ -125,9 +125,17 @@ the point TMLE, learned regimens at more than two nodes, and per-estimate few-cl
   ([#893](https://github.com/esbraun/cleverly-tmle/pull/893))
 - The longitudinal memory guard counts the default learner library's memory on the binned density
   route. ([#887](https://github.com/esbraun/cleverly-tmle/pull/887))
+- `ranking.fits[candidate]` returns a new fit object on each read, equal to the last. Hold it
+  in a variable to use one fit more than once.
 
 ## Fixed
 
+- `rank_exposures` no longer keeps a copy of the covariates for every candidate. Its result
+  keeps one shared copy and rebuilds a candidate's fit on each read of `ranking.fits`, so memory
+  grows by a fixed set of per-row numbers per candidate instead of by one covariate design each;
+  `validate()`, `assess()` and the composed diagnostics hold one candidate's fit at a time. A
+  `keep_fits=False` run no longer prepares each candidate's data twice. The estimates are
+  unchanged to the bit.
 - Validation verdicts: a fit with a missing outcome, a missing treatment or censoring no longer
   reads a pass or fail verdict from a row whose study recorded every outcome; it reads
   descriptive, naming "missing or censored data". Earlier releases could give such a fit a

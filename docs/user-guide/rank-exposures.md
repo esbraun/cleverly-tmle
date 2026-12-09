@@ -184,10 +184,18 @@ reports an interval.
 `rank_exposures_plan`, called with the same arguments apart from `keep_fits`, counts the model
 fits the run would make, one row per candidate, without fitting anything.
 
-By default the result keeps every candidate's fit in `ranking.fits`, so memory grows with the
-number of candidates. `keep_fits=False` releases each candidate's data and fit before the next
-one starts. Each estimate still keeps its per-row contributions, which the adjustment reads, so
-memory grows by one column of numbers per row of the table rather than by one fit per candidate.
+By default the result keeps every candidate's fit in `ranking.fits`, without a copy of the
+covariates for each one. It keeps a single read-only copy of every covariate and candidate
+column, which all the candidates share: 8 bytes per row for each column, the covariates counted
+after encoding. Each fit then adds a fixed set of per-row numbers of its own, about fifteen
+columns for a TMLE fit without cross-fitting, so memory grows by one such set per candidate. `ranking.fits[candidate]` rebuilds that candidate's
+fit, covariates included, each time you read it, and returns a new object; hold it in a variable
+to use it more than once. `validate()`, `assess()` and each `diagnostics` and `sensitivity` call
+rebuild one candidate's fit at a time, so they never hold more than one candidate's covariates.
+
+`keep_fits=False` releases each candidate's data and fit before the next one starts. Each
+estimate still keeps its per-row contributions, which the adjustment reads, so memory grows by
+one column of numbers per row of the table rather than by one fit per candidate.
 The estimates, the adjusted p-values and the table are the same, and so is the summary, except
 that any fit warnings are written into it. `ranking.fits`, each `diagnostics` and
 `sensitivity` call, and the model plots then refuse, and `validate()` and `assess()` return reports

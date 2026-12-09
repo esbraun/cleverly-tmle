@@ -692,6 +692,18 @@ reads. Anything that reads a run's fits refuses a `keep_fits=False` run with
 `KEEP_FITS_REFUSAL`, the record that `result.fits` raises. A plot that draws one fit's nuisance
 models redirects to `result.fits[candidate]`.
 
+A ranking keeps each candidate's fit without its covariate design, and `result.fits[candidate]`
+rebuilds the design from one shared covariate store on every read
+(`cleverly.exposure_ranking._KeptFits`). A composer therefore holds one candidate's fit at a time.
+It caches only the records built once per ranking from each candidate's capability rows, never a
+facade or a fit, and it rebuilds each candidate at most twice per composed call, once to ask the
+gates and once to run, plus once per ranking for the records. No report that a candidate
+operation returns, and nothing filed in an assessment cache, may hold that candidate's fit or
+design. In `tests/unit/test_rank_exposures_retention.py`, a reference walk finds no design
+reachable from any kept fit or cache, a weak-reference count finds no design alive after a call
+or while its reports are held, and a design count bounds each composed call's rebuilds; each has
+a control that fails when a composer keeps its facades or runs operation by operation.
+
 A replay slot reads the checks that its call runs before any learner. The slot `refit_nuisances`
 reads `TMLE._refit_configuration_refusal`. That method runs `_configured_for_refit` and then
 `_preflight_fit_configuration`, which includes `_resolve_estimands_for_data` with every subclass
