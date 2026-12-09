@@ -14,13 +14,13 @@ Three rules make a fit a function of its data and its seed.
   A ``random_state`` of ``None`` draws one integer from numpy's global generator, as
   scikit-learn's estimators do; an estimator that carries a seed gives every unset
   ``random_state`` its own (:func:`cleverly.learners._fitting.seed_unset`).
-- **The thread count is fixed.**  Every fit runs with ``torch.set_num_threads`` set to
-  :func:`cleverly.learners.get_thread_limit`, one by default, and the previous setting is
-  restored after it (:func:`fit_threads`).  The thread count is process-wide, so the claim is:
-  the same data, seed and thread count give bitwise-equal fits on one machine and one PyTorch
-  build.  A different count may change the order of a reduction and with it the last bits.  With
-  the limit disabled (``set_thread_limit(None)``) torch keeps its own setting and the fit is
-  reproducible only on a process that keeps it.
+- **The thread count is the user's.**  With a thread limit set (``threads_per_fit``, or
+  :func:`cleverly.learners.thread_limit`), every fit runs with ``torch.set_num_threads`` at
+  that count and the previous setting is restored after it (:func:`fit_threads`).  The thread
+  count is process-wide, so the claim is: the same data, seed and thread count give
+  bitwise-equal fits on one machine and one PyTorch build.  A different count may change the
+  order of a reduction and with it the last bits.  With no limit (the default) torch keeps its
+  own setting and the fit is reproducible only on a process that keeps it.
 - **Early stopping reads the training rows only.**  The validation rows are drawn from the rows
   passed to ``fit``.  A cross-fitted estimator passes a fold's training rows, so no held-out row
   enters the stopping rule.  The weights of the epoch with the lowest validation loss are kept.
@@ -186,6 +186,14 @@ def resolve_seed(random_state: Any) -> int:
     )
 
 
+#: torch's thread count is process-wide, so overlapping fits (on the threading backend) share
+#: one saved value: the first to enter saves it, each applies its own count, and the last to
+#: leave restores it. Restoring per fit would let one fit put back another's count mid-fit.
+_TORCH_LOCK = threading.Lock()
+_TORCH_OPEN = 0
+_TORCH_SAVED = 0
+
+
 @contextlib.contextmanager
 def fit_threads(torch: Any) -> Iterator[None]:
     """Run a fit at the package's thread limit and restore torch's setting after it.
@@ -201,16 +209,23 @@ def fit_threads(torch: Any) -> Iterator[None]:
         Inside the block torch runs at :func:`cleverly.learners.get_thread_limit` threads; with
         the limit disabled (``None``) torch's own setting is left alone.
     """
+    global _TORCH_OPEN, _TORCH_SAVED
     limit = get_thread_limit()
     if limit is None:
         yield
         return
-    previous = torch.get_num_threads()
-    torch.set_num_threads(limit)
+    with _TORCH_LOCK:
+        if _TORCH_OPEN == 0:
+            _TORCH_SAVED = torch.get_num_threads()
+        _TORCH_OPEN += 1
+        torch.set_num_threads(limit)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
+        with _TORCH_LOCK:
+            _TORCH_OPEN -= 1
+            if _TORCH_OPEN == 0:
+                torch.set_num_threads(_TORCH_SAVED)
 
 
 def generator_for(torch: Any, seed: int) -> Any:

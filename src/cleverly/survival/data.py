@@ -212,6 +212,7 @@ _READ: Final = frozenset(
         ("runtime", "random_state"),
         ("runtime", "run_id"),
         ("runtime", "n_jobs"),
+        ("runtime", "threads_per_fit"),
         ("runtime", "max_memory_bytes"),
     }
 )
@@ -332,6 +333,7 @@ def continuous_kwargs(method: Any) -> dict[str, Any]:
         # The walk's threads, and the bootstrap's worker processes; a study driver's processes
         # multiply them.
         "n_jobs": method.runtime.n_jobs,
+        "threads_per_fit": method.runtime.threads_per_fit,
         "n_bootstrap": int(inference.n_bootstrap),
         "bootstrap_interval": inference.bootstrap_interval,
         "max_memory_bytes": method.runtime.max_memory_bytes,

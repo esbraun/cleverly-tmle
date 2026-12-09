@@ -984,15 +984,20 @@ across arms and explicitly arm-specific assumptions.
 
 ## Parallelism and performance
 
-Nuisance fits are single-threaded by default so parallelism occurs across folds and learner
-candidates. Callers can change the process-level limit through the public learner controls. Do not
-add nested native threading without an end-to-end measurement and an oversubscription plan. Nested
-model parallelism oversubscribes small fits, and repeatedly constructing the thread-pool controller
-can itself be a material cost.
-*Reconsider when* a measured workload benefits from giving one model the machine; callers can
-already opt out with `set_thread_limit(None)`.
+The user sets both factors of a fit's concurrency: how many nuisance fits run at once (`n_jobs`)
+and the native threads each fit may use (`threads_per_fit`, a `thread_limit` block, or the process
+default of `set_thread_limit`, which starts from `CLEVERLY_THREAD_LIMIT`). The library assumes
+neither. `None` adds no limit of the library's own: a worker process keeps joblib's per-worker cap
+and a thread task gets the same share (`utils/parallel.py`), so the default never oversubscribes
+the machine. An estimator's `threads_per_fit=None` inherits the setting in force and never clears
+it. The default library's forests and cross-validated penalties fit at an integer setting and
+predict at their own `n_jobs`; a user's learner keeps its own thread arguments. Results are
+bitwise invariant across `n_jobs` only at an integer setting
+(`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
+`n_jobs` processes each at the machine's count oversubscribe it many times over.
 
-Concurrency is `outer × inner × threads-per-fit`; the third factor is pinned to one, and the split
+Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one
+(`tests/__init__.py` sets `CLEVERLY_THREAD_LIMIT=1`), and the split
 of the first two belongs to the test tier. The fast tier consists of thousands of short tests, so
 xdist balances it and inner `n_jobs` remains one.
 

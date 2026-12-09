@@ -72,6 +72,7 @@ from ..learners._keeping import (
     kept_as,
     not_kept,
 )
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.parametric import logistic_newton
 from .two_phase import refuse_design_estimator
 
@@ -1587,6 +1588,7 @@ class EPEstimator:
         self.tmle_kwargs = dict(tmle_kwargs)
         # Kept by this fit's own store; its nuisance TMLE runs as an engine of it.
         self.keep_learners = check_keep_learners(self.tmle_kwargs.pop("keep_learners", False))
+        self.threads_per_fit = check_threads_per_fit(self.tmle_kwargs.get("threads_per_fit"))
         self.effect_modification = effect_modification
         self.size = size
         self.target = target
@@ -1804,6 +1806,7 @@ class EPEstimator:
         return chosen, risks, tuple(seeds), tuple(dict.fromkeys(messages))
 
     @keeps_learners
+    @carries_threads
     def fit(self, data: CausalData) -> EPFit:
         """Fit the nuisances, choose or read the size, debias and fit the final stage.
 

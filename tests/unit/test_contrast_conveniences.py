@@ -239,7 +239,7 @@ class TestPointRatios:
         ):
             result.ratio("ey1", "ey0", kind="or")
 
-    def test_a_ratio_after_repeats_is_refused(self) -> None:
+    def test_a_ratio_after_repeats_is_the_median_of_the_draws_ratios(self) -> None:
         from cleverly.datasets import make_binary_outcome
 
         frame, _ = make_binary_outcome(n=200, seed=4)
@@ -256,8 +256,14 @@ class TestPointRatios:
             .fit(frame, outcome="Y", treatment="A", covariates=["W1", "W2"])
             .single()
         )
-        with pytest.raises(CapabilityError, match=r"ratio\(\)"):
-            result.ratio("ey1", "ey0")
+        # Computed in every draw, then the median rule (X148-F7), never the ratio of medians.
+        ratio = result.ratio("ey1", "ey0")
+        logs = [
+            float(np.log(repeat.estimates["ey1"].psi / repeat.estimates["ey0"].psi))
+            for repeat in result.repeats
+        ]
+        assert ratio.log_psi == pytest.approx(float(np.median(logs)), abs=1e-14)
+        assert ratio.bootstrap is None
 
 
 class TestInheritance:

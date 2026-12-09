@@ -1,5 +1,11 @@
 # Continuous-time longitudinal TMLE
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, the censoring fit counted the end of follow-up at day 30, the
+last target time, as censoring, so the tables and verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the fix that owns the regeneration.
+
 The study validates `ContinuousLongitudinalTMLE`, the TMLE of Rytgaard, Gerds and van der Laan
 (2022) for a treatment and covariates that change at irregular visits, with no time grid.
 [Continuous-time longitudinal TMLE](../continuous-time-longitudinal.md) states the estimator,

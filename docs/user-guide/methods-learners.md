@@ -705,6 +705,14 @@ measured 8.0% to 9.5% for the subset rule with ten folds and the default learner
 survival fit reruns the hazard and treatment model selections on each smaller sample and takes
 minutes, so call `learners(plan_only=True)` first to count the refits.
 
+**Rerun pending.** The continuous-time survival numbers in this section come from the [families
+study](../technical-reference/method-evidence/learner-assessment-families.md) and the [refutation
+study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md), which ran
+before a fix to how the models of each event's rate and of leaving follow-up use the data: they are
+now fitted only up to the last time point you ask about. Each is being rerun on the fixed models
+([list of
+reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+
 Blip projections, effect curves, trials with external data, continuous-time longitudinal fits
 and two-phase, case-control and replicate-weight samples run the same tools, with their wiring
 checked by exact unit tests and no rate measured. Nothing is measured outside the three laws

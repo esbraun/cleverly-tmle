@@ -107,6 +107,7 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import Folds, _fresh_seed, check_integrity, random_partition
 from ..learners.library import _validate_learner
 from ..learners.super_learner import resolve_learner
@@ -830,6 +831,11 @@ class BlipProjection:
         A label for the provenance record.
     n_jobs : int, default=1
         Workers for the outer folds.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     **refused : Any
         ``link``, ``msm`` and ``regimens`` are refused with their reasons; any other
         keyword is refused by name.
@@ -906,6 +912,7 @@ class BlipProjection:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         **refused: Any,
     ) -> None:
         link = refused.pop("link", None)
@@ -967,10 +974,12 @@ class BlipProjection:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
 
     # ------------------------------------------------------------------ fit
 
     @records_fit
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -1525,6 +1534,7 @@ class BlipProjection:
             return Folds.single(data.n)
         return random_partition(data.n, self.n_folds, cluster=data.cluster, seed=seed)
 
+    @carries_threads
     def refit(
         self,
         data: LongitudinalData,
@@ -1695,6 +1705,7 @@ class BlipProjection:
         ).eliminating(eliminate)
         return self._plan_prepared(prepared, nominal=nominal)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: LongitudinalData,
@@ -2493,6 +2504,14 @@ class BlipProjectionResult:
             raise _invalid(
                 f"estimands {unknown or names!r} name no coefficient this fit reported; choose "
                 f"from {list(self.estimates)}"
+            )
+        bounds = list(bounds)
+        if not bounds:
+            # An empty grid would return a frame the curve's summary and plot cannot read
+            # (X177-F2); the other sweeps refuse it the same way.
+            raise _invalid(
+                "the truncation curve needs at least one cumulative bound; the requested grid "
+                "is empty"
             )
         fitted = tuple(float(value) for value in self.config.g_bounds)
         rows: list[dict[str, Any]] = []

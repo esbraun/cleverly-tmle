@@ -317,7 +317,8 @@ continuous-time survival fit's balance carries no bands.
 
 **What it does not tell you.** A table with bands prints the shared sentences of `iw_cannot_show`
 (only the first on declared probabilities) and its own reference sentence, none of the
-inverse-weight ones: balance on finitely many functions is a necessary condition only.
+inverse-weight ones: balance on finitely many functions is a necessary condition only. It leaves
+out the sentence on the calibration test's groups of the score, a test the table does not run.
 
 | witness | what it checks |
 | --- | --- |
@@ -398,8 +399,13 @@ change, divided by the fitted pair's `std_err` when the frame carries one. A fra
 
 The returned frame records both ends of every evaluated pair. Scalar treatment-mechanism values
 remain symmetric shorthand for `[bound, 1 - bound]`; observation- and intermediate-mechanism
-values use `[bound, 1]`. It also records each parameter's own fitted pair and estimate, plus the
-signed difference from that estimate. The default grid includes every exact fitted pair, without
+values use `[bound, 1]`. A treatment-mechanism entry may also be an explicit `(lower, upper)`
+pair with `0 < lower < upper < 1`, such as an asymmetric fitted pair, and is kept exactly; an
+observation-axis entry is a number only. The frame also records each parameter's own fitted pair
+and estimate, plus the signed difference from that estimate.
+
+A repeated entry is evaluated once, and an empty grid is refused with `ValueError`, because it
+names no row. The default grid includes every exact fitted pair, without
 rounding, so every parameter has one fitted marker. An explicit grid is not expanded: when it omits
 the fitted configuration, the fitted columns retain that configuration and every marker is false.
 
@@ -521,9 +527,14 @@ refuses an empty selection, which would emit no row. Each refusal comes before t
 The `truncated_fraction` column counts the units the bound moves. It follows the same rule
 `Propensity` applies.
 
-The count belongs to the bound pair the curve evaluated that row at. The `support()` report always
-reads `config.g_bounds`, so the two agree on a row that carries that pair. An `att` or `atc` row
-carries `config.g_bounds_conditional` instead, and its count then differs. A shift fit clips no arm
+The count belongs to the bound pair the curve evaluated that row at. The `support()` report reads
+`config.g_bounds`, or `config.g_bounds_conditional` when every reported estimate is an ATT or ATC
+(ignoring `ipsi` and `natural_course`, which read no bounded propensity), so the two agree on a
+row that carries the report's pair. On a fit that also reports a mean-group estimate, an `att` or
+`atc` row carries `config.g_bounds_conditional` instead, and its count then differs. The fit's
+`PositivityWarning` counts each group against the pair it applied and names the ATT or ATC pair
+when that one moves more than 5% of units. A default binary fit reports `att` and `atc`, so it
+warns at that pair too. A shift fit clips no arm
 probability, so the column reports no value there.
 
 Guarded DR-TMLE and longitudinal TMLE are refit exceptions. Guarded DR-TMLE refits its reduced
@@ -875,7 +886,7 @@ exact reference where the chi-square one is not good enough at the member level.
 **What it does not tell you.** Every reading prints the sentences of `iw_cannot_show`, with the
 sentence of the reference it used. Calibration on finitely many
 groups is a necessary condition only, and a calibrated weight can still be the wrong function of
-$W$. Groups sum over folds, so opposite miscalibrations in two folds can cancel. A flexible
+$W$. Groups pool the folds, so opposite miscalibrations in two folds can cancel. A flexible
 learner's out-of-fold weights can fail the test and the
 [balance bands](#covariate-balance-and-its-null-bands) on most fits of a law it could represent;
 that describes those weights, not the law. A learned score nearly balances the functions it fits as
@@ -3082,7 +3093,9 @@ are any finite real number, and treatment strengths are flip shares in $[0, 0.5]
 each with Breslow ties and the Breslow baseline, on the design $[A, \tilde L]$, where $\tilde L$ is
 the baseline block standardized to unit standard deviation. The censoring fit moves each event
 unit's time back by half the smallest gap between distinct times, so an event unit is at risk of
-censoring up to $T^-$.
+censoring up to $T^-$. A censoring at the last observed time $E$ is the end of follow-up, which the
+replay draws itself, so the censoring fit leaves it out, and with no censoring before $E$ the
+surface fits no censoring model.
 
 Each fit is read as a grouped proportional-hazards law (Prentice & Gloeckler 1978): at an atom
 $u$ of the baseline, the event probability given survival to $u^-$ is $1 - \exp\{-h(u)\}$, with
@@ -3363,7 +3376,7 @@ $$
 
 $\Gamma = 1$ is no unmeasured confounding. Call `result.sensitivity.marginal_bounds(gamma=...)` or
 `cleverly.sensitivity.marginal_sensitivity_bounds(result, gamma=...)`. Without `gamma=` the grid is
-$\Gamma \in \{1, 1.5, 2\}$ (`DEFAULT_GAMMA_GRID` in `sensitivity/marginal.py`); `gamma=` replaces
+$\Gamma \in \{1, 1.5, 2\}$, the default of `marginal_sensitivity_bounds`; `gamma=` replaces
 it with a single value or a sequence.
 
 | term | definition |
@@ -3546,8 +3559,9 @@ $$
 
 for the unobserved outcomes, and mixes it with $\bar{Q}^*$ by the estimated missingness
 probability. At $\gamma = 0$ it reproduces the missing-at-random estimate by construction, which is
-the control that says the tilt is wired in. `arm_gamma=` gives per-arm tilt directions and must
-name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
+the control that says the tilt is wired in. Without `gamma=` the grid is
+`cleverly.sensitivity.DEFAULT_TILT_GRID`, from $-2$ to $2$ on the logit scale. `arm_gamma=` gives
+per-arm tilt directions and must name every arm. `tipping_gamma()` inverts the tilt for the value at which the conclusion changes.
 
 The search looks for a crossing of `null_hypothesis`, which defaults to the parameter's own null:
 0 for a difference (an arm contrast, a regime contrast, `par`, `paf`, and the treatment term `a`
@@ -4517,6 +4531,11 @@ the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6%
 sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
 of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
 
+**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
+cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
+hazard only up to the last target time, and are tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
+
 On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
@@ -4811,6 +4830,11 @@ calibrates the placebo `t` and the subset `rho` on a risk difference, and a fit 
 gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.095, above the
 nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
 reading is descriptive: `passed` is `None`.
+
+**Rerun pending.** The [continuous-time survival refutation
+study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
+fits every continuous-time hazard only up to the last target time, and is tracked in
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 | test | draw | reference |
 | --- | --- | --- |
@@ -5186,7 +5210,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095 |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095. Rerun pending: the [study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which fits every continuous-time hazard only up to the last target time |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio
