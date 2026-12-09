@@ -1637,8 +1637,12 @@ def _frozen_plans(plans: Sequence[Plan]) -> tuple[Plan, ...]:
     """
     retained: list[Plan] = []
     for plan in plans:
-        values = np.array(plan.values, copy=True)
-        values.setflags(write=False)
+        values = plan.values
+        if values.flags.writeable or not values.flags.owndata:
+            # Arms a resolver made read-only and owns outright are kept as they are: no
+            # reference can write to them, so a copy would only hold them twice.
+            values = np.array(values, copy=True)
+            values.setflags(write=False)
         policy = tuple(None if entry is None else _frozen(entry) for entry in plan.policy)
         numerators = tuple(
             None if entry is None else _frozen(entry) for entry in plan.mtp_numerators

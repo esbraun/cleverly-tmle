@@ -1177,6 +1177,9 @@ def _resolve_plan(
     refuse_continuous_assignments(regimen, data, allow_set_dose=allow_set_dose)
     values = data.encode_assignment(regimen.assignment(data), regimen.label)
     if not (isinstance(regimen, DynamicRegimen) and (regimen.has_policy or regimen.has_tilt)):
+        # Read-only from the start, so the fit's recipe keeps these arms rather than a copy
+        # (:func:`~cleverly.longitudinal.estimator._frozen_plans`, X137 part 2b).
+        values.flags.writeable = False
         return Plan(regimen, values)
     values = np.array(values, dtype=float, copy=True)
     policy: list[FloatArray | None] = []
