@@ -40,7 +40,7 @@ F-SI        S            incremental, the registered learners     F-SI
 O-CS        ``ties``     the survival reading at the true         S-CS
             (2,000)      propensity and censoring retention
 T-CS        ``coarse``   O-CS's reading on cells of 0.29          M-CS-tie (event rows back in the
-                                                                  risk set, rebuilt)
+            (12,000)                                              risk set, rebuilt)
 F-CS        ``ties``     cross-fitted Cox hazards, main-terms     F-CS
                          Cox censoring, GLM propensity
 D-CS        ``ties``     the censoring model without ``A``        D-CS (cumulative)
@@ -184,7 +184,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("O-SI", INCREMENTAL, ORACLE, "S", 2_000, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
         Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle"),
-        Group("T-CS", SURVIVAL, ORACLE, "coarse", 1_000, learner="oracle", n=6000, seams=True),
+        Group("T-CS", SURVIVAL, ORACLE, "coarse", 1_000, learner="oracle", n=12_000, seams=True),
         Group("F-CS", SURVIVAL, FIT, "ties", 1_000),
         Group("D-CS", SURVIVAL, FIT, "ties", 1_000, learner="censoring-drop"),
         Group("B-CS", SURVIVAL, BALANCE, "ties", 2_000, learner="oracle"),
