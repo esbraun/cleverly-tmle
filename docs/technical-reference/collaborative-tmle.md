@@ -582,6 +582,17 @@ solves of the full-data path and of each selection fold's path, and `candidate_p
 mechanism pairs each path targeted. Regimens on one arm share that arm's search, so their
 records report the same counts, and a sum over regimens counts that search once per regimen.
 
+**Positivity.** The at-risk positivity check of
+[the longitudinal page](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) reads the full-set candidate,
+$\hat g_1$ on every $W$ and $\hat g_2$ on $\{A\} \cup W$, built from the cached fits. Positivity
+$P(A = a \mid W) > 0$ is a condition for identifying $\psi_a(t)$ on the declared set, not a
+property of the mechanism the search selected. When $A$ is collinear with a covariate the outcome
+fit also reads, the search can select an intercept-only $\hat g_1$, and the estimate then rests
+on $\hat Q_2$ extrapolating to an arm the data never show. With main-term logistic learners the
+full-set candidate is the hazard `LTMLE` mechanism (check 1), so `SurvivalCTMLE` warns exactly
+when that fit warns. `share_truncated`, `max_weight` and every other diagnostic read the selected
+mechanism.
+
 **Contrasts.** Each arm has its own selection, so a contrast combines two selected curves by the
 delta method. `ate_regimen[...]` is the risk difference, and `ratio(..., view="survival")` is the
 paper's (6). The paper's printed (22) and (23) are not used. Each horizon is selected separately,

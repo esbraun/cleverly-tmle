@@ -131,13 +131,25 @@ nearly impossible are the ones that stop following.
 
 The column `share_at_risk_below_bound` reads
 every unit at risk at the node instead, as the point family's positivity check reads every unit.
-That is a unit observed at the node that followed the plan through the node before. It reports
+That is a unit observed at the node that followed the plan through the node before, and on a
+survival outcome one still free of the event. It reports
 the share of them whose node factor is below a threshold: the probability of the plan's own arm,
 or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
 lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
 reads, with $n$ the Kish effective sample size, the number of units when the weights are
 constant. Neither factor is divided out of the cumulative product, so an exact zero is counted.
 A depth-driven cumulative below the bound does not raise it.
+
+A hazard fit scores only the followers at each node, so there the check reads the panel's rows at
+risk, `LongitudinalData.at_risk(plan, t)`, and the factors at the plan's label, which multiply to
+the cumulative the fit divides by. A separable run fits every regimen, its static arms included,
+on the observed arm, so it reads the rows of each treatment level the target uses from that
+level's static plan, and reports the larger share. A plan with two levels thus warns when either
+arm is nearly impossible, as the identification of Stensrud et al. (2022) needs positivity at both.
+`SurvivalCTMLE` reads its full-set candidate for this check, as
+[Time-to-event outcomes](collaborative-tmle.md#time-to-event-outcomes) states.
+`tests/unit/test_longitudinal_at_risk_positivity.py` pins each count by hand on declared and
+separated laws, with mutations that read the followers, every row or the observed arm.
 
 The automatic term matters for a penalized logistic fit, which floors a separated arm's
 probability just above the fixed 0.01: about 0.012 for scikit-learn's default on a
@@ -147,7 +159,7 @@ Above 5% at any node the fit raises one `PositivityWarning`
 naming the plan, the node and whether the factor was estimated or declared, and `assess()` marks
 the support check for attention. On a repeated fit the share is the largest over the draws. The
 share is unweighted and noisy on a small at-risk set. It is `nan` at a policy, tilt or shift node,
-on a hazard fit and on a fit with no backward recursion, which the check does not cover.
+and on a fit with neither a backward recursion nor a hazard fit, which the check does not cover.
 
 A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
 factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
@@ -539,7 +551,9 @@ covariate cells can pin a factor at its cell means, so a check of robustness fit
 **Positivity.** The target reads the hazards at both levels. If every unit at risk at $a_Y$ in a
 node had $D$, $h_Y$ is not identified there and the fit raises. If no unit at $a_D$ stays
 event-free past a node, the fit warns, names the node, and drops the later horizons from that
-regimen.
+regimen. The at-risk positivity check reads the treatment and retention factors at both levels,
+each on its own level's rows at risk, and its warning names the arm, as
+[Finite-sample choices](#finite-sample-choices-that-are-part-of-the-algorithm) states.
 
 | check | what it shows |
 | --- | --- |
