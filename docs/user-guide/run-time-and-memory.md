@@ -69,7 +69,8 @@ the same way: no result after 5 hours with the default learners, about an hour w
 `planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
 an estimate of their CPU time in single-thread hours, with a low and a high end, and
 `print(plan.summary())` prints it. On k busy cores the wall time is at best that CPU time divided
-by k, and at worst the CPU time itself.
+by k, and at worst the CPU time itself. The warning below states the wall time over the whole
+range: from the low end with every usable core busy to the high end on one thread.
 
 The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
 planning, not a measurement. Its range allows for that model's error. It also allows, as an

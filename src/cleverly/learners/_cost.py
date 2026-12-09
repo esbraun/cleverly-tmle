@@ -184,8 +184,10 @@ def cost_lines(
         The cores the fit may keep busy, or ``None`` for a record read on its own, whose text
         must not depend on the machine reading it.
     best : float or None, default=None
-        The shortest wall time on the fit's thread settings, in hours
-        (:func:`cleverly._cost_check.best_wall_hours`); ``None`` divides by ``cores``.
+        The shortest wall time of the point estimate on the fit's thread settings, in hours
+        (:func:`cleverly._cost_check.best_wall_hours`); ``None`` divides by ``cores``.  The
+        stated wall time scales it to the CPU range's low end and ends at the range's high
+        end, on one thread.
 
     Returns
     -------
@@ -197,7 +199,9 @@ def cost_lines(
     cpu = core_hours_text(point, low, high)
     if best is None and cores is not None:
         best = point / max(1, cores)
-    wall = None if best is None else f"{duration_text(best)} to {duration_text(point)}"
+    # The wall time spans the CPU range: its low end on every usable core, its high end on one.
+    shortest = None if best is None else best * low / point if point > 0.0 else 0.0
+    wall = None if shortest is None else f"{duration_text(shortest)} to {duration_text(high)}"
     notes = [
         "On k busy cores the wall time is at best the CPU time divided by k, and at worst the "
         "CPU time itself, on one thread.",
@@ -262,8 +266,8 @@ def warning_text(plan: Any, cores: int, best: float | None = None) -> str:
     return (
         f"The default learner library's {plan.priced_fits:,} planned candidate fits "
         f"are estimated at {cpu}{extrapolated if plan.extrapolated else ''}: a wall time of "
-        f"{wall} (the shortest with the {cores} cores its settings can use busy, the "
-        f"longest on one thread).{lead} "
+        f"{wall} (from the CPU range's low end with the {cores} cores its settings can use "
+        f"busy, to its high end on one thread).{lead} "
         "Cheaper options: "
         "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "
         "whose library leaves out the random forest; or one "

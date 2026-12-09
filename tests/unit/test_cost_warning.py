@@ -416,6 +416,20 @@ def test_the_best_wall_follows_the_openmp_limit(monkeypatch: pytest.MonkeyPatch)
     assert best(record, Engine(), 8) == pytest.approx(12.0 / 8)
 
 
+def test_the_wall_time_spans_the_cpu_range() -> None:
+    """The stated wall time runs from the range's low end on busy cores to its high end."""
+    from cleverly.learners._cost import cost_lines, duration_text
+
+    plan: Any = SimpleNamespace(
+        default_core_hours=(3.0, 1.0, 9.0),
+        member_core_hours=(),
+        extrapolated=False,
+        unpriced_fits=0,
+    )
+    _, wall, _ = cost_lines(plan, 4, best=1.5)
+    assert wall == f"{duration_text(0.5)} to {duration_text(9.0)}"
+
+
 def test_the_openmp_limit_is_read_from_the_runtime() -> None:
     import sklearn.ensemble  # noqa: F401  (loads the OpenMP runtime)
     from threadpoolctl import threadpool_info, threadpool_limits
