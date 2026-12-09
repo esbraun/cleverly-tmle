@@ -1,0 +1,38 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+ "index": 2,
+ "key": "436ecda373d56e49c8bb11ba1761cf85837cc3e84de793aec5561807314c6a31",
+ "keys": 9132,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+ },
+ "n": 1000,
+ "replicates": 7600,
+ "run_key": {
+  "declaration": "e55e8670d5f771b8ee5bef48c1f56aef086cda461ea158023ecf4c402203142a",
+  "git": {
+   "clean": true,
+   "head": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987"
+  },
+  "n": 1000,
+  "replicates": 7600,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "2/3",
+ "slug": "continuous-time-survival",
+ "total": 3
+}
