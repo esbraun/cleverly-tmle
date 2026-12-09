@@ -6999,14 +6999,16 @@ class TMLE:
                     )
                 )
                 scopes.append((in_stratum, stratum_arms, code))
-        for scope, arms, code in scopes:
+        for scope, arms, scope_code in scopes:
             for arm in arms:
                 in_arm = scope & rows & (treatment == float(arm))
                 if not np.any(in_arm) or np.any(in_arm & respondents):
                     continue
                 label = data.arm_label(arm)
                 where = (
-                    "the sample" if code is None else f"baseline stratum {data.stratum_label(code)}"
+                    "the sample"
+                    if scope_code is None
+                    else f"baseline stratum {data.stratum_label(scope_code)}"
                 )
                 raise DataError(
                     f"the fit reads E({data.outcome_name} | {data.treatment_name} = {label}, W) "
