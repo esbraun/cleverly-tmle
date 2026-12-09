@@ -923,7 +923,7 @@ def _calibration_check(result: Any, estimand: str | None = None) -> LearnerCheck
         tested = tuple(tested_list)
         evaluation = (
             "in_sample"
-            if all(longitudinal.in_sample(fit) for fit in result.node_fits)
+            if all(longitudinal.in_sample(fit) for fit in result.node_fits.slim)
             else "out_of_fold"
         )
         # The node fits' members and the pre-node retention's join the slopes in one family

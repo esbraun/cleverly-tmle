@@ -79,6 +79,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any, Literal, TypeAlias
 
 import narwhals as nw
@@ -271,8 +272,10 @@ _FROM_NODE_KEPT: tuple[str, ...] = (
     "validation_warnings",
 )
 
-#: Rows per chunk when :meth:`LongitudinalData.history_rows` copies a covariate block.
+#: Rows per chunk when a covariate block is scanned for non-finite entries.
 _HISTORY_CHUNK = 8192
+# Rows a history fill gathers per block at a time: the temporary stays in cache.
+_FILL_ROWS = 1024
 
 
 @dataclass(frozen=True)
@@ -3859,8 +3862,13 @@ class LongitudinalData:
         arms = self._arm_blocks(
             time, include_current=include_current, treatment=treatment, index=index
         )
+        finite = self._finite_covariates
         self._fill_rows(
-            out, (self.baseline, *self.time_varying[start - 1 : time]), tuple(arms), index
+            out,
+            (self.baseline, *self.time_varying[start - 1 : time]),
+            (finite[0], *finite[start : time + 1]),
+            tuple(arms),
+            index,
         )
         return out
 
@@ -3876,40 +3884,79 @@ class LongitudinalData:
         blocks = (self.baseline, *self.time_varying[:time])
         size = self.n if index is None else index.size
         out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
-        self._fill_rows(out, blocks, (), index)
+        self._fill_rows(out, blocks, self._finite_covariates[: time + 1], (), index)
         return out
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Persist the panel without its memos.
+
+        Each :func:`~functools.cached_property` is derived from the arrays, so it is
+        recomputed on first use rather than written into an artifact.
+
+        Returns
+        -------
+        dict
+            The instance dictionary without any memo.
+        """
+        memos = {
+            name for name, value in vars(type(self)).items() if isinstance(value, cached_property)
+        }
+        return {key: value for key, value in self.__dict__.items() if key not in memos}
+
+    @cached_property
+    def _finite_covariates(self) -> tuple[bool, ...]:
+        """Whether each covariate block, baseline then each time, holds only finite entries.
+
+        Read once per data set, so a row fill skips the non-finite scan of a block that has
+        nothing to fill.  Checked in row chunks, so no ``n``-row mask is held.
+        """
+        return tuple(
+            all(
+                bool(np.isfinite(block[first : first + _HISTORY_CHUNK]).all())
+                for first in range(0, block.shape[0], _HISTORY_CHUNK)
+            )
+            for block in (self.baseline, *self.time_varying)
+        )
 
     @staticmethod
     def _fill_rows(
         out: FloatArray,
         covariates: Sequence[FloatArray],
+        finite: Sequence[bool],
         arms: Sequence[FloatArray],
         index: IntArray | None,
     ) -> None:
         """Write ``covariates[index]`` filled, then ``arms`` (already at ``index``), into ``out``.
 
-        A chunk of rows is gathered from every block and written side by side into ``out``'s
-        contiguous row slice in one call; the covariate columns are then filled in place, only
-        when they hold a non-finite entry.  No ``n``-row copy of a block is held beside
-        ``out``, and a width that disagrees with the blocks raises rather than leaving
-        unwritten columns.
+        Each block's chunk of rows is gathered straight into its columns of ``out``, in row
+        chunks small enough that the gathered temporary stays in cache; a covariate block
+        that ``finite`` does not mark all finite is then filled in place.  No ``n``-row copy
+        of a block is held beside ``out``, and a width that disagrees with the blocks raises
+        rather than leaving unwritten columns.
         """
-        blocks = [block for block in covariates if block.shape[1]]
-        width = sum(block.shape[1] for block in blocks)
-        total = width + sum(block.shape[1] for block in arms)
-        if total != out.shape[1]:
-            raise RuntimeError(f"history blocks hold {total} columns, the design {out.shape[1]}")
-        for first in range(0, out.shape[0], _HISTORY_CHUNK):
-            stop = min(first + _HISTORY_CHUNK, out.shape[0])
+        spans: list[tuple[FloatArray, int, int, bool]] = []
+        column = 0
+        for block, clean in zip(covariates, finite, strict=True):
+            if block.shape[1]:
+                spans.append((block, column, column + block.shape[1], clean))
+                column += block.shape[1]
+        arm_spans: list[tuple[FloatArray, int, int]] = []
+        for block in arms:
+            if block.shape[1]:
+                arm_spans.append((block, column, column + block.shape[1]))
+                column += block.shape[1]
+        if column != out.shape[1]:
+            raise RuntimeError(f"history blocks hold {column} columns, the design {out.shape[1]}")
+        for first in range(0, out.shape[0], _FILL_ROWS):
+            stop = min(first + _FILL_ROWS, out.shape[0])
             rows = slice(first, stop) if index is None else index[first:stop]
-            parts = [block[rows] for block in blocks]
-            parts += [block[first:stop] for block in arms if block.shape[1]]
-            if not parts:
-                continue
-            np.concatenate(parts, axis=1, out=out[first:stop])
-            view = out[first:stop, :width]
-            if not np.isfinite(view).all():
-                np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+            for block, left, right, clean in spans:
+                view = out[first:stop, left:right]
+                view[...] = block[rows]
+                if not clean:
+                    np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+            for block, left, right in arm_spans:
+                out[first:stop, left:right] = block[first:stop]
 
     def _full_history_rows(self, time: int, rows: BoolArray) -> FloatArray:
         """``full_history_design(time)[rows]``, built by :meth:`history_rows`."""

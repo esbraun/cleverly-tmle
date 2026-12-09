@@ -1546,7 +1546,8 @@ def blip_history_check(
     from ._learner_assessment import LearnerCheck
     from ._learner_longitudinal import in_sample, node_models
 
-    if all(in_sample(fit) for fit in result.node_fits):
+    # The fold count is on the record; reading it rebuilds no sub-panel.
+    if all(in_sample(fit) for fit in result.node_fits.slim):
         return LearnerCheck(
             name="history",
             status="refused",

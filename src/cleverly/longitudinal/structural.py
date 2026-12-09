@@ -285,13 +285,12 @@ def _z_observed(data: LongitudinalData, node: _Node) -> FloatArray:
 # --------------------------------------------------------------------------- nuisances
 
 
-def _outcome_design(data: LongitudinalData, time: int) -> Design:
-    """The design of :math:`q_t`: the history :math:`H_t`."""
-    return _history(data, time)
-
-
 def _treatment_design(data: LongitudinalData, time: int) -> Design:
-    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`."""
+    """The design of the treatment-side nuisances :math:`m_{j,t}`: the history :math:`H_t`.
+
+    Its own seam beside :func:`_history`, the design of :math:`q_t`, so a mutation control
+    can coarsen the treatment side alone.
+    """
     return _history(data, time)
 
 
@@ -463,14 +462,10 @@ def _fit_nuisances(
     sink = _Nuisances(q=[], m={}, own=[np.empty((data.n, 0)) for _ in nodes], n_constant=0)
     y = np.asarray(data.outcome, dtype=float)
     codings = {node.time: _coding(data, node.time) for node in nodes}
-    design = None
     for t in range(1, len(nodes) + 1):
-        del design
         with kept_as(nuisance="outcome", node=t):
             sink.q.append(
-                _regress(
-                    data, learners, "outcome", _outcome_design(data, t), y, folds, n_jobs, sink
-                )
+                _regress(data, learners, "outcome", _history(data, t), y, folds, n_jobs, sink)
             )
         design = _treatment_design(data, t)
         cache: dict[tuple[int, tuple[_Factor, ...], int], FloatArray] = {}

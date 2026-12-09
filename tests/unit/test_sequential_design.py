@@ -109,7 +109,9 @@ def designs(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, np.ndarray]]:
 
     def predictions_spy(learner: Any, design: Any, *args: Any, **kwargs: Any) -> Any:
         kind = "outcome" if set(kwargs["predict_designs"]) == {"history"} else "mechanism"
-        recorded.append((kind, np.array(design)))
+        # A row source (a history built for the rows a fold asks for) is read whole.
+        matrix = design if isinstance(design, np.ndarray) else design.rows(None)
+        recorded.append((kind, np.array(matrix)))
         return original_predictions(learner, design, *args, **kwargs)
 
     monkeypatch.setattr(sequential, "cross_fit_predictions", predictions_spy)
