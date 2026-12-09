@@ -411,9 +411,7 @@ def _p03_fit(frame: pd.DataFrame, **settings: Any) -> tuple[Any, list[Any]]:
             outcome_learner=LR,
             **settings,
         )
-    return getattr(estimated, "result", estimated), [
-        w for w in caught if MESSAGE in str(w.message)
-    ]
+    return getattr(estimated, "result", estimated), [w for w in caught if MESSAGE in str(w.message)]
 
 
 def _lower(result: Any) -> float:
@@ -612,3 +610,360 @@ def test_a_hazard_msm_cell_fills_the_share() -> None:
     assert 0.0 < second.censoring < 1.0
     shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
     assert shares.notna().all()
+
+
+def _declared_survival(n: int = 4000, seed: int = 0) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """A held treatment and three nodes with a declared mechanism tiny on known subgroups.
+
+    ``P(A = 1 | W) = 0.004`` where ``W < -1``, and nobody there is treated.  Retention at
+    node 2 is 0.003 where ``W3 = 1``, and everybody there is censored at node 2.  ``W3`` also
+    raises the node-1 event hazard from 0.05 to 0.4, so the rows at risk at node 2 hold fewer
+    ``W3 = 1`` units than the panel does, and the followers (uncensored after node 2) none.
+    """
+    rng = np.random.default_rng(seed)
+    w = rng.normal(size=n)
+    w3 = rng.binomial(1, 0.3, n).astype(float)
+    small = w < -1
+    p1 = np.where(small, 0.004, 0.5)
+    a = np.where(small, 0.0, rng.binomial(1, 0.5, n)).astype(float)
+    stay = np.column_stack([np.full(n, 0.95), np.where(w3 == 1, 0.003, 0.9), np.full(n, 0.9)])
+    columns: dict[str, Any] = {"W": w, "W3": w3, "A": a, "p0": 1 - p1, "p1": p1}
+    alive = np.ones(n, dtype=bool)
+    for k in range(3):
+        kept = (stay[:, k] >= 0.01) & (rng.random(n) < stay[:, k])
+        columns[f"C{k + 1}"] = np.where(alive, kept.astype(float), np.nan)
+        alive &= kept
+        hazard = (
+            np.where(w3 == 1, 0.4, 0.05) if k == 0 else 1 / (1 + np.exp(2.0 - 0.3 * w + 0.4 * a))
+        )
+        event = rng.random(n) < hazard
+        columns[f"Y{k + 1}"] = np.where(alive, event.astype(float), np.nan)
+        alive &= ~event
+    spec = {
+        "outcome": ["Y1", "Y2", "Y3"],
+        "treatment": "A",
+        "baseline": ["W", "W3"],
+        "censoring": ["C1", "C2", "C3"],
+        "treatment_probabilities": {"A": {0: "p0", 1: "p1"}},
+        "censoring_probabilities": stay,
+    }
+    return pd.DataFrame(columns), spec
+
+
+def _declared_fit(frame: pd.DataFrame, spec: dict[str, Any]) -> tuple[Any, list[Any]]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = LTMLE(
+            {"a1": 1, "a0": 0},
+            reference="a0",
+            n_folds=1,
+            random_state=0,
+            survival_model="hazard",
+            targeting="one_step",
+            outcome_learner=LR,
+        ).fit(frame, **spec)
+    return result, [w for w in caught if MESSAGE in str(w.message)]
+
+
+def test_a_declared_hazard_mechanism_gives_the_exact_shares(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frame, spec = _declared_survival()
+    result, caught = _declared_fit(frame, spec)
+    small, w3 = (frame["W"] < -1).to_numpy(), (frame["W3"] == 1).to_numpy()
+    records = _records(result, "a1")
+    first, second = records[1], records[2]
+
+    # Node 1: every row is at risk, and the plan's arm is unseen where W < -1.
+    assert first.n_at_risk == len(frame)
+    assert first.treatment == float(np.mean(small))
+    followers = (frame["A"] == 1).to_numpy()
+    assert not np.any(small[followers])
+
+    # Node 2: uncensored at node 1, treated, event-free at node 1 -- by hand.
+    at_risk = ((frame["C1"] == 1) & (frame["A"] == 1) & (frame["Y1"] == 0)).to_numpy()
+    np.testing.assert_array_equal(result.data.at_risk(np.ones(3), 2), at_risk)
+    assert second.n_at_risk == int(at_risk.sum())
+    assert second.censoring == float(np.mean(w3[at_risk]))
+    assert first.treatment_known and second.censoring_known
+    # The followers at node 2 (uncensored after it) hold no W3 = 1 unit, and the panel holds
+    # more of them than the rows at risk do: the three populations give three shares.
+    trained = np.asarray(result.fits["a1 @ t=3"].scored_nodes[1].trained_on, dtype=bool)
+    assert not np.any(w3[trained])
+    assert np.mean(w3) - second.censoring >= 0.02
+
+    text = " ".join(str(caught[0].message).split())
+    assert len(caught) == 1
+    assert (
+        f"plan 'a1' at t=1: {first.treatment:.1%} have a known probability of the plan's "
+        "treatment" in text
+    )
+    assert (
+        f"plan 'a1' at t=2: {second.censoring:.1%} have a known probability of staying "
+        "uncensored" in text
+    )
+
+    # Deliberate mutations: every row, the followers, and a reader without the retention
+    # factor each miss an exact share above.
+    with monkeypatch.context() as patch:
+        patch.setattr(sequential, "_hazard_rows", _hazard_rows_of_everyone)
+        everyone = _records(result, "a1")[2]
+        assert everyone.censoring == float(np.mean(w3))
+        assert abs(everyone.censoring - second.censoring) >= 0.02
+        patch.setattr(sequential, "_hazard_rows", _hazard_rows_of_followers)
+        assert _records(result, "a1")[2].censoring == 0.0
+        assert _records(result, "a1")[1].treatment == 0.0
+    blind = replace(result.mechanism, censoring=())
+    assert _records(result, "a1", blind)[2].censoring == 0.0
+    with monkeypatch.context() as patch:
+        _, quiet = _fit_without_censoring_factor(frame, spec, patch)
+    assert "staying uncensored" not in " ".join(str(w.message) for w in quiet)
+    assert quiet  # the treatment line alone remains
+
+
+def _fit_without_censoring_factor(
+    frame: pd.DataFrame, spec: dict[str, Any], patch: pytest.MonkeyPatch
+) -> tuple[Any, list[Any]]:
+    """Mutation: an at-risk reader that never sees the retention factor."""
+    original = sequential.at_risk_positivity
+
+    def blind(fit: Any, mechanism: Any, *args: Any, **kwargs: Any) -> Any:
+        return original(fit, replace(mechanism, censoring=()), *args, **kwargs)
+
+    import cleverly.longitudinal.estimator as estimator
+
+    patch.setattr(estimator, "at_risk_positivity", blind)
+    return _declared_fit(frame, spec)
+
+
+def test_a_declared_hazard_mechanism_with_overlap_is_quiet() -> None:
+    frame, spec = _declared_survival()
+    frame["p0"] = frame["p1"] = 0.5
+    spec["censoring_probabilities"] = np.full_like(spec["censoring_probabilities"], 0.9)
+    _, caught = _declared_fit(frame, spec)
+    assert not caught
+
+
+# ------------------------------------------------------------------- separable runs
+#
+# Every fit of a separable run carries the observed arm as its assignment, so the rows come
+# from the static plan of each treatment level the target reads.
+
+
+@pytest.fixture(scope="module")
+def separable_fit() -> Any:
+    from tests.unit.test_separable_effects_law import _fit
+
+    return _fit()
+
+
+#: Between the two retention values of the separable law at node 2 (0.5 and 0.75).
+SEPARABLE_LOWER = 0.6
+
+
+def _separable_records(result: Any, label: str) -> list[Any]:
+    fit = max(
+        (fit for fit in result.fits.values() if fit.regimen.label == label),
+        key=lambda fit: fit.horizon,
+    )
+    records = at_risk_positivity(fit, result.mechanism, SEPARABLE_LOWER, result.data)
+    assert records is not None
+    return list(records)
+
+
+def _level_retention(result: Any, level: int, time: int) -> np.ndarray:
+    from cleverly.longitudinal.hazard import level_label
+
+    return np.asarray(result.mechanism.censoring[time - 1][level_label(level)], dtype=float)
+
+
+@pytest.mark.parametrize("level", [0, 1])
+def test_a_static_arm_of_a_separable_run_reads_its_level_plan(
+    separable_fit: Any, level: int
+) -> None:
+    data = separable_fit.data
+    fit = separable_fit.fits[f"a{level}, death @ t=3"]
+    assert fit.at_risk_levels == (level,)
+    rows = data.at_risk(np.full(data.n_times, float(level)), 2)
+    retention = _level_retention(separable_fit, level, 2)
+    second = next(r for r in _separable_records(separable_fit, f"a{level}") if r.time == 2)
+    assert second.level == level
+    assert second.n_at_risk == int(rows.sum())
+    assert second.censoring == float(np.mean(retention[rows] < SEPARABLE_LOWER))
+    assert 0.0 < second.censoring < 1.0
+
+
+def test_a_mixed_target_reads_both_levels(separable_fit: Any) -> None:
+    mixed = _separable_records(separable_fit, "sep")
+    arms = _separable_records(separable_fit, "a0") + _separable_records(separable_fit, "a1")
+    assert sorted(mixed, key=lambda r: (r.time, r.level)) == sorted(
+        arms, key=lambda r: (r.time, r.level)
+    )
+    assert {r.level for r in mixed} == {0, 1}
+
+
+def test_reading_the_assignment_of_a_separable_fit_counts_units_off_the_plan(
+    separable_fit: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deliberate mutation: ``fit.assignment`` is the observed arm on a separable run."""
+    data = separable_fit.data
+    fit = separable_fit.fits["a0, death @ t=3"]
+    observed = data.at_risk(fit.assignment, 2)
+    planned = data.at_risk(np.zeros(data.n_times), 2)
+    assert observed.sum() > planned.sum()
+    retention = _level_retention(separable_fit, 0, 2)
+    real = next(r for r in _separable_records(separable_fit, "a0") if r.time == 2)
+    original = sequential._hazard_rows
+
+    def assignment_rows(fit: Any, data: Any, time: int, level: Any = None, memo: Any = None) -> Any:
+        return original(fit, data, time, None, None)
+
+    monkeypatch.setattr(sequential, "_hazard_rows", assignment_rows)
+    mutated = next(r for r in _separable_records(separable_fit, "a0") if r.time == 2)
+    assert mutated.n_at_risk == int(observed.sum())
+    assert mutated.censoring == float(np.mean(retention[observed] < SEPARABLE_LOWER))
+    assert mutated.censoring != real.censoring
+
+
+def test_a_separable_run_on_p03_warns_under_each_arm() -> None:
+    from cleverly import RegimeMean
+    from cleverly.longitudinal import Separable
+
+    frame, _ = make_point_survival(n=1500, seed=1, n_times=4, causes=2)
+    frame = frame.assign(A=frame["W1"])
+    design = replace(P03_DESIGN, causes={1: "relapse", 2: "death"})
+    regimens = {**P03_ARMS, "sep": Separable(arms={"death": 0, "relapse": 1}, first="death")}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimated = CausalStudy(frame, design=design).estimate(
+            RegimeMean(regimens, horizons=(4,)),
+            outcome_learner=LR,
+            cross_fit=False,
+            random_state=0,
+            **HAZARD,
+        )
+    result = getattr(estimated, "result", estimated)
+    found = [w for w in caught if MESSAGE in str(w.message)]
+    assert len(found) == 1
+    text = " ".join(str(found[0].message).split())
+    assert "plan 'sep' at t=1 under its arm A=0" in text
+    assert "plan 'sep' at t=1 under its arm A=1" in text
+    lower = _lower(result)
+    fit = next(f for f in result.fits.values() if f.regimen.label == "sep")
+    records = at_risk_positivity(fit, result.mechanism, lower, result.data)
+    assert records is not None
+    firsts = {r.level: r for r in records if r.time == 1}
+    for level in (0, 1):
+        assert firsts[level].treatment == float(np.mean(frame["W1"] != level))
+
+
+# ------------------------------------------------------- several treatment nodes
+
+
+def _panel(*, later: bool, hole: bool, n: int = 3000) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Three nodes.  Without ``hole`` the node-2 treatment is ``A2 = W2``, so a plan's arm at
+    node 2 is unseen where ``W2`` differs.  With ``hole`` it is a fair coin and nobody with
+    ``W3 = 1`` stays uncensored at node 2.  ``later`` adds a covariate after baseline at each
+    later node, which moves the fit from the path engine to the backward engine.
+    """
+    rng = np.random.default_rng(0)
+    w1, w2, w3 = rng.normal(size=n), rng.integers(0, 2, n), rng.integers(0, 2, n)
+    columns: dict[str, Any] = {"W1": w1, "W2": w2.astype(float), "W3": w3.astype(float)}
+    alive = np.ones(n, dtype=bool)
+    covariate = rng.normal(size=n)
+    for k in range(1, 4):
+        if later and k > 1:
+            covariate = 0.5 * covariate + rng.normal(size=n)
+            columns[f"L{k}"] = np.where(alive, covariate, np.nan)
+        coin = k != 2 or hole
+        arm = (rng.random(n) < 0.5).astype(float) if coin else w2.astype(float)
+        columns[f"A{k}"] = np.where(alive, arm, np.nan)
+        keep = np.where((w3 == 1) & hole & (k == 2), 0.0, 0.95)
+        kept = rng.random(n) < keep
+        columns[f"C{k}"] = np.where(alive, kept.astype(float), np.nan)
+        alive &= kept
+        event = rng.random(n) < 1 / (1 + np.exp(2.5 - 0.3 * w1 + 0.4 * arm))
+        columns[f"Y{k}"] = np.where(alive, event.astype(float), np.nan)
+        alive &= ~event
+    spec: dict[str, Any] = {
+        "treatment": ["A1", "A2", "A3"],
+        "outcome": ["Y1", "Y2", "Y3"],
+        "censoring": ["C1", "C2", "C3"],
+        "baseline": ["W1", "W2", "W3"],
+    }
+    if later:
+        spec["time_varying"] = [[], ["L2"], ["L3"]]
+    return pd.DataFrame(columns), spec
+
+
+def _w3_rule(history: pd.DataFrame) -> np.ndarray:
+    return (np.asarray(history["W3"], dtype=float) == 1).astype(float)
+
+
+def _panel_fit(
+    frame: pd.DataFrame, spec: dict[str, Any], n_folds: int, regimens: dict[str, Any]
+) -> tuple[Any, list[Any]]:
+    extra = {"pseudo_learner": LinearRegression()} if "time_varying" in spec else {}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = LTMLE(
+            regimens,
+            n_folds=n_folds,
+            random_state=0,
+            outcome_learner=LR,
+            **HAZARD,
+            **extra,
+        ).fit(frame, **spec)
+    return result, [w for w in caught if MESSAGE in str(w.message)]
+
+
+@pytest.mark.parametrize("n_folds", [1, 5])
+@pytest.mark.parametrize("later", [False, True], ids=["path", "backward"])
+def test_a_later_treatment_node_reads_the_plans_arm(later: bool, n_folds: int) -> None:
+    frame, spec = _panel(later=later, hole=False)
+    rule = DynamicRegimen("rule", (1, _w3_rule, 1), rule_kind="known")
+    result, caught = _panel_fit(frame, spec, n_folds, {"always": 1, "never": 0, "rule": rule})
+    w2, w3 = frame["W2"].to_numpy(), frame["W3"].to_numpy()
+    first_followers = ((frame["C1"] == 1) & (frame["Y1"] == 0)).to_numpy()
+    for label, arm in (("always", 1.0), ("never", 0.0)):
+        rows = first_followers & (frame["A1"] == arm).to_numpy()
+        second = _records(result, label)[2]
+        assert second.n_at_risk == int(rows.sum())
+        assert second.treatment == float(np.mean(w2[rows] != arm))
+    assert len(caught) == 1
+    assert "plan 'always' at t=2" in str(caught[0].message)
+
+    # The rule plans A2 = 1{W3 = 1}, unseen wherever W3 differs from W2.
+    rows = first_followers & (frame["A1"] == 1).to_numpy()
+    rule_second = _records(result, "rule")[2]
+    assert rule_second.n_at_risk == int(rows.sum())
+    assert rule_second.treatment == float(np.mean(w3[rows] != w2[rows]))
+    # Deliberate mutation: the probability of the observed arm, which every unit took with
+    # probability near one, reports nothing.
+    planned = result.mechanism.treatment[1]["rule"]
+    observed = np.where(frame["A2"].to_numpy() == _w3_rule(frame), planned, 1.0 - planned)
+    treatment = list(result.mechanism.treatment)
+    treatment[1] = {**treatment[1], "rule": observed}
+    mutated = replace(result.mechanism, treatment=tuple(treatment))
+    assert _records(result, "rule", mutated)[2].treatment == 0.0
+
+
+@pytest.mark.parametrize("n_folds", [1, 5])
+@pytest.mark.parametrize("later", [False, True], ids=["path", "backward"])
+def test_a_censoring_hole_at_a_later_node_is_counted(later: bool, n_folds: int) -> None:
+    frame, spec = _panel(later=later, hole=True)
+    result, caught = _panel_fit(frame, spec, n_folds, {"always": 1, "never": 0})
+    w3 = frame["W3"].to_numpy() == 1
+    for label, arm in (("always", 1.0), ("never", 0.0)):
+        rows = ((frame["C1"] == 1) & (frame["Y1"] == 0) & (frame["A1"] == arm)).to_numpy()
+        second = _records(result, label)[2]
+        assert second.n_at_risk == int(rows.sum())
+        exact = float(np.mean(w3[rows]))
+        if n_folds == 1:
+            assert second.censoring == exact
+        else:
+            # Out of fold, a few W3 = 1 units can sit just above the bound.
+            assert exact - 0.005 <= second.censoring <= exact
+        assert second.treatment == 0.0
+    assert len(caught) == 1
+    assert "probability of staying uncensored" in str(caught[0].message)
