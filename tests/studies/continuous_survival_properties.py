@@ -256,6 +256,7 @@ def _fit_families(keys: list[_Key], n_jobs: int) -> list[Any]:
         cell_of=_cell_of,
         replicate_of=_replicate_of,
         n_jobs=n_jobs,
+        label=PROPERTIES_LABEL,
         draw=_draw,
         derived=DERIVED_CELLS,
     )

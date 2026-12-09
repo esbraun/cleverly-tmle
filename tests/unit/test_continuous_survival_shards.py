@@ -51,6 +51,8 @@ RECORDS: dict[str, tuple[ModuleType, ModuleType, int]] = {
 }
 #: The property budget per cell of the direct property-phase tests.
 BUDGET = 5
+#: The robustness cell and replicate whose stand-in property fit raises a recordable error.
+FAILED_PROPERTY = (next(iter(properties.ROBUSTNESS_CELLS)), 1)
 
 
 def _draw(key: tuple[str, int, int]) -> None:
@@ -226,6 +228,8 @@ def _property_fit(key: tuple[str, str, int, int], frame: None) -> list[dict[str,
     """A stand-in for one property fit, seeded by its key, in the row a real fit writes."""
     del frame
     family, label, replicate, requested = key
+    if family == properties.ROBUSTNESS and (label, replicate) == FAILED_PROPERTY:
+        raise np.linalg.LinAlgError("a singular stand-in property design")
     rng = np.random.default_rng(
         stream_seed(properties.STUDY, "property_sample", family, label, replicate)
     )
@@ -295,13 +299,18 @@ def budgeted(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _property_phase(root: Path) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """The driver's property phase under the checkpoint root ``root``."""
+def _property_phase(
+    root: Path,
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame], pd.DataFrame | None]:
+    """The driver's property phase under the checkpoint root ``root``, and its failure records."""
     with (
         replication.checkpoints(root),
-        replication.recording(properties.STUDY.implementation, witness=properties.PROPERTY_WITNESS),
+        replication.recording(
+            properties.STUDY.implementation, witness=properties.PROPERTY_WITNESS
+        ) as recorded,
     ):
-        return properties.generate_property_artifacts(n_jobs=2)
+        rows, extras = properties.generate_property_artifacts(n_jobs=2)
+    return rows, extras, recorded.failures
 
 
 def test_merged_property_shards_give_the_unsplit_property_rows(
@@ -322,15 +331,49 @@ def test_merged_property_shards_give_the_unsplit_property_rows(
             (merged / path).parent.mkdir(parents=True, exist_ok=True)
             (merged / path).write_bytes((root / path).read_bytes())
     capsys.readouterr()
-    rows, extras = _property_phase(merged)
+    rows, extras, failures = _property_phase(merged)
     out = capsys.readouterr().out
     families = (len(properties.ROBUSTNESS_CELLS) + len(properties.CALIBRATION_LABELS)) * BUDGET
     reported = len(properties.REPORTED_CELLS) * BUDGET
     assert f"/properties: reusing {families} checkpointed replicates" in out
     assert f"/reported: reusing {reported} checkpointed replicates" in out
-    single_rows, single_extras = _property_phase(tmp_path / "single")
+    single_rows, single_extras, single_failures = _property_phase(tmp_path / "single")
     pd.testing.assert_frame_equal(rows, single_rows)
+    # The failed key's record lives in its checkpoint, so the merge publishes it as one run does.
+    assert failures is not None and single_failures is not None
+    assert len(single_failures) > 0
+    pd.testing.assert_frame_equal(failures, single_failures)
     assert set(extras) == set(single_extras) == set(properties.STUDY.property_artifacts)
     for name, frame in extras.items():
         pd.testing.assert_frame_equal(frame, single_extras[name])
     assert len(single_rows) > families
+
+
+def test_declared_shards_merge_only_with_every_property_checkpoint(
+    budgeted: None, scratch: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Declared shards fit their property and reported keys, and the merge refuses a gap."""
+    run = survival_run.RUN
+    monkeypatch.setattr(primary_shards.PrimaryShards, "_guard", staticmethod(lambda smoke: None))
+    monkeypatch.setattr(survival, "PRIMARY_REPLICATES", REPLICATES)
+    monkeypatch.setattr(
+        survival, "_replicate", functools.partial(_replicate, "continuous_survival")
+    )
+    monkeypatch.setattr(survival, "_draw", _draw)
+    shards = [scratch / "shard-1", scratch / "shard-2"]
+    for index, shard in enumerate(shards, start=1):
+        run.main(["--output", str(shard), "--jobs", "2", "--shard", f"{index}/2"])
+        record = json.loads((shard / primary_shards.SHARD_FILE).read_text(encoding="utf-8"))
+        assert record["declared"] and record["complete"]
+        assert record["keys"] == len(run.checkpoint_files(REPLICATES, (index, 2), properties=True))
+    key = run.run_key(REPLICATES, survival.PRIMARY_N)
+    assert run.merge_refusals(shards, key, REPLICATES, declared=True) == []
+    reported = [
+        path
+        for path in run.properties.shard_checkpoints((2, 2))
+        if properties.REPORTED_LABEL in path.parts
+    ]
+    assert reported
+    (shards[1] / primary_shards.SHARD_CHECKPOINTS / reported[0]).unlink()
+    refused = run.merge_refusals(shards, key, REPLICATES, declared=True)
+    assert refused == [f"shard 2/2 in {shards[1]} misses the checkpoint {reported[0]}"]

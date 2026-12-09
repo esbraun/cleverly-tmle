@@ -26,7 +26,7 @@ the reported cells 35.3 (``both_fs_1k`` 0.5, ``both_fs_4k`` 7.2, ``both_cf_4k`` 
 ``positivity_4k`` 19.1).  The declared run at 01c425bd took 56,294 s at 6 jobs, about 94 CPU-h,
 of which the primary loop's ``seconds`` sum to 14.8.  The primary loop is so a fifth of the run,
 and a shard also fits its replicates of the property and reported cells
-(:func:`tests.studies.continuous_survival_properties.fit_shard`).  Two shards are each under 12
+(:func:`tests.studies.continuous_survival_properties.fit_shard`).  Two shards are each about 12
 hours on 4 cores at the declared run's rate; 4 jobs of 4,000-unit fits need about 12.4 GB under
 the memory guard's 3.1 GB per fit.
 
