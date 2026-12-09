@@ -1600,6 +1600,42 @@ def test_f7_a_screened_out_feature_is_refused_naming_the_screen(column: str) -> 
     assert "is not a column of the data" not in str(error)
 
 
+@pytest.mark.parametrize("partly", [True, False], ids=["some-indicators", "every-indicator"])
+def test_f7_a_categorical_with_screened_indicators_is_refused_naming_them(partly: bool) -> None:
+    """A categorical the screen narrowed is refused, never fitted with fewer indicators."""
+    frame = _edge_frame()
+    if partly:
+        extra = "Wb"
+        frame = frame.assign(Wb=(frame.cat == "b").astype(float))
+        column, indicator = "cat", "cat__b"
+    else:
+        extra = "one"
+        frame = frame.assign(one=pd.Categorical(["z"] * len(frame)))
+        column, indicator = "one", "one__z"
+    declared = {**_EDGE, "baseline": ["W", extra, "K", "Wc", "cat"]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: [column]}).fit(frame, **declared),
+    )
+    assert "the covariate screen dropped" in str(error)
+    assert indicator in str(error)
+    assert "is not a column of the data" not in str(error)
+
+
+def test_f7_a_later_categorical_is_refused_by_the_column_name() -> None:
+    """The time-order refusal names the column the user wrote, not one of its indicators."""
+    rng = np.random.default_rng(4)
+    frame = _edge_frame().assign(C2=lambda f: pd.Categorical(rng.choice(list("xy"), len(f))))
+    declared = {**_EDGE, "time_varying": [[], ["L2", "C2"]]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: ["C2"]}).fit(frame, **declared),
+    )
+    assert "'C2'" in str(error)
+    assert "C2__" not in str(error)
+    assert "after the treatment it modifies" in str(error)
+
+
 def test_f3_a_binomial_glm_regressing_a_continuous_target_is_refused_with_the_remedy() -> None:
     """``GLM(family="binomial")`` cannot regress a feature product, and the refusal says so."""
     frame = _edge_frame().assign(Y=lambda f: (f.Y.median() < f.Y).astype(float))
@@ -1616,6 +1652,24 @@ def test_f3_a_binomial_glm_regressing_a_continuous_target_is_refused_with_the_re
     )
     assert "regression_learner=" in str(error)
     assert "GLM(family='binomial')" in str(error)
+
+
+def test_f3_a_binomial_glm_still_regresses_a_target_on_the_unit_interval() -> None:
+    """A feature on [0, 1] keeps every product on [0, 1], which the binomial GLM still fits."""
+    frame = _edge_frame().assign(
+        Y=lambda f: (f.Y.median() < f.Y).astype(float),
+        L2=lambda f: 1 / (1 + np.exp(-f.L2)),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, **{**_EDGE, "family": "binomial"})
+    assert np.isfinite(result.estimates["blip[A2:1:L2]"].psi)
 
 
 def test_f4_the_band_note_does_not_say_a_blip_has_no_interval() -> None:

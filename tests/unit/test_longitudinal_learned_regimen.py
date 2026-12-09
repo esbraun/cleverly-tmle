@@ -1143,3 +1143,4 @@ def test_an_empty_branch_refusal_does_not_offer_the_refused_in_sample_fit() -> N
     assert "a learned regimen has no in-sample fit" in message
     assert "n_folds=1" not in message
     assert "CrossFitting(enabled=False)" not in message
+    assert "fewer folds" not in message

@@ -3599,9 +3599,10 @@ def _require_regimen_followers(
         remedy = (
             " A learned regimen fits each node's regression on the training rows of every "
             "treatment prefix, so every branch needs followers in every training fold, and "
-            "a learned regimen has no in-sample fit. If the branch is rare, fewer folds (at "
-            "least 2) give each training fold more of its followers. If no unit takes it, "
-            "the learned regimen is not supported by this design."
+            "a learned regimen has no in-sample fit. This branch has no followers in that "
+            "training fold, so the learned regimen is not supported by this sample: every "
+            "branch has to be observed in every training fold. The fold count is not a "
+            "remedy, because choosing it after this refusal picks the split by the data."
         )
     else:
         remedy = " " + _CROSS_FIT_NODE_REMEDY.format(alternative="choose a supported regimen")
