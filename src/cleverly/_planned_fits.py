@@ -700,7 +700,12 @@ def _count_super_learner(
             count.candidates[label] += n_inner + 1
             if default:
                 _size_into(count, entry_name, task, y.size, n_inner)
-            count.internal_cv.setdefault(label, internal_cv(estimator))
+            if label not in count.internal_cv:
+                count.internal_cv[label] = (
+                    _default_internal_cv(entry_name, estimator)
+                    if default
+                    else internal_cv(estimator)
+                )
             if _is_meta(_final_step(estimator)):
                 count.notes.add(META_NOTE.format(name=type(_final_step(estimator)).__name__))
             continue
@@ -743,6 +748,18 @@ def _count_super_learner(
             name=None,
             seed=own_seed,
         )
+
+
+#: :func:`internal_cv` of each default-library member, by name and class: the members' settings
+#: are fixed, and reading them through ``get_params`` dominated a long panel's plan step.
+_DEFAULT_CV: dict[tuple[str, type], int | None] = {}
+
+
+def _default_internal_cv(name: str, estimator: Learner) -> int | None:
+    key = (name, type(estimator))
+    if key not in _DEFAULT_CV:
+        _DEFAULT_CV[key] = internal_cv(estimator)
+    return _DEFAULT_CV[key]
 
 
 def _size_into(count: Count, member: str, task: Task, rows: int, n_inner: int) -> None:
