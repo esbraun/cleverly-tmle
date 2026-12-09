@@ -159,7 +159,7 @@ def _population_fit(law: pd.DataFrame, features: object = None) -> object:
         simultaneous=False,
         min_eigenvalue=0.0,
     )
-    with warnings.catch_warnings(), finite.population_fit():
+    with warnings.catch_warnings(), finite.population_fit(law, probability="weight"):
         warnings.simplefilter("ignore")
         return estimator.fit(
             law,

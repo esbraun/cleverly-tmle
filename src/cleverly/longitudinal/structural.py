@@ -1533,7 +1533,10 @@ class StructuralNestedMean:
         The band-rank placebo of :func:`cleverly.validation.refute` calls this on each placebo
         panel before any refit. A placebo dose moves the observed range of a node, so a static
         dose or the reference dose 0 that lay inside the range of the fit can lie outside the
-        range of a placebo panel. The checks are those :meth:`fit` runs on the prepared panel.
+        range of a placebo panel. The checks are the declaration checks :meth:`fit` runs on the
+        prepared panel, plus the learner-free data checks on its levels and cells (the per-feature
+        count, the cell rule and the cell information floor). The training-fold check needs the
+        refit's split and runs in the refit.
 
         Parameters
         ----------
@@ -1546,11 +1549,14 @@ class StructuralNestedMean:
             If a static dose or the reference dose lies outside a node's observed range, or
             if the design is one this estimator refuses.
         DataError
-            If a static regimen assigns a value that is not a dose or a level.
+            If a static regimen assigns a value that is not a dose or a level, or if the panel's
+            levels or cells do not identify the blip or carry too little information.
         """
         self._refuse_design(prepared)
         self._refuse_classifier_regression(prepared)
-        _parse_blip_features(prepared, self.blip_features)
+        nodes = _parse_blip_features(prepared, self.blip_features)
+        _refuse_unsupported_levels(prepared, nodes)
+        _refuse_weak_cells(prepared, nodes)
         _static_regimens(self.regimens, prepared)
         self._refuse_reference_dose(prepared)
 

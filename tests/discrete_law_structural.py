@@ -141,16 +141,20 @@ def frame(law: Law) -> pd.DataFrame:
 
 
 @contextmanager
-def population_fit() -> Iterator[None]:
+def population_fit(table: pd.DataFrame, probability: str = "p") -> Iterator[None]:
     """Fit an enumerated table with the structural fit's cell information floor off.
 
     The floor reads Kish effective counts.  On a table weighted by its exact probabilities those
     count the paths of a cell, not draws, so a cell of a few unequal paths reads below the floor
     though the table is the population.  The floor's private hook turns it off; the cell rule and
-    the training-fold check still run.
+    the training-fold check still run.  ``table`` must be a population: its ``probability``
+    column sums to one and no path repeats, so a sample cannot be exempted.
     """
     from cleverly.longitudinal import structural
 
+    assert abs(float(table[probability].sum()) - 1.0) < 1e-9, "not a probability table"
+    path = table.drop(columns=[c for c in (probability, "p", "wt", "weight") if c in table])
+    assert not path.duplicated().any(), "a path repeats, so this is not an enumerated table"
     with mock.patch.object(structural, "_ENFORCE_CELL_FLOOR", False):
         yield
 

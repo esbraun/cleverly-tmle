@@ -72,9 +72,10 @@ def _fit(
         "simultaneous": False,
         **settings,
     }
-    with laws.population_fit():
+    table = laws.frame(law)
+    with laws.population_fit(table):
         return StructuralNestedMean(regimens, blip_features=features, **settings).fit(
-            laws.frame(law),
+            table,
             outcome="Y",
             treatment=law.treatments,
             baseline=law.baseline,
@@ -1793,7 +1794,7 @@ _THIN_CASES = {
 
 @pytest.mark.parametrize("case", list(_THIN_CASES))
 @pytest.mark.parametrize("n_folds", [1, 5])
-def test_f10_the_floor_refuses_just_below_it_and_not_just_above(case: str, n_folds: int) -> None:
+def test_the_floor_refuses_just_below_it_and_not_just_above(case: str, n_folds: int) -> None:
     """Four rows of level 0 in the thin cell refuse before any learner; six reach the learner.
 
     The learners raise if touched, so a fit the floor lets through stops at the first nuisance
@@ -1813,7 +1814,7 @@ def test_f10_the_floor_refuses_just_below_it_and_not_just_above(case: str, n_fol
 
 
 @pytest.mark.parametrize("learner", ["glm", "logistic"])
-def test_f10_the_complement_law_refuses_below_the_floor_and_fits_above_it(learner: str) -> None:
+def test_the_complement_law_refuses_below_the_floor_and_fits_above_it(learner: str) -> None:
     from sklearn.linear_model import LinearRegression, LogisticRegression
 
     def fit(minority: int) -> StructuralNestedMeanResult:
@@ -1842,7 +1843,7 @@ def _table(cells: list[list[float]], counts: list[list[float]]) -> Any:
     )
 
 
-def test_f10_the_cell_information_of_a_saturated_binary_design_is_the_cell_term() -> None:
+def test_the_cell_information_of_a_saturated_binary_design_is_the_cell_term() -> None:
     """``n_1 n_0 / n_c``: 2.97 for 3 of 300 rows, 3 for a balanced 6 and 6, and the weakest."""
     lopsided = _table([[1, 0], [1, 1]], [[100, 100], [3, 297]])
     value, cell, level = module._cell_information(lopsided)
@@ -1854,7 +1855,7 @@ def test_f10_the_cell_information_of_a_saturated_binary_design_is_the_cell_term(
     assert module._cell_information(balanced)[0] == pytest.approx(3.0, rel=1e-9)
 
 
-def test_f10_the_cell_information_of_a_thin_reference_level() -> None:
+def test_the_cell_information_of_a_thin_reference_level() -> None:
     """Three levels: the contrast of level 1 against a reference of 4 rows reads ``1/(1/4+1/n_1)``."""
     table = _table([[1, 0], [1, 1]], [[100, 100, 100], [4, 400, 400]])
     value, cell, _ = module._cell_information(table)
@@ -1862,7 +1863,7 @@ def test_f10_the_cell_information_of_a_thin_reference_level() -> None:
     assert cell == 1
 
 
-def test_f10_the_cell_information_reads_the_additive_cells() -> None:
+def test_the_cell_information_reads_the_additive_cells() -> None:
     """Features {1, A1, B}: three balanced cells of 100 rows each identify the coefficients.
 
     An empty joint cell is not a contrast, so ``k_eff`` is each cell's own term, ``50 * 50 /
@@ -1878,7 +1879,7 @@ def test_f10_the_cell_information_reads_the_additive_cells() -> None:
     assert determined[1] == 3
 
 
-def test_f10_an_unidentified_table_reads_zero() -> None:
+def test_an_unidentified_table_reads_zero() -> None:
     assert module._cell_information(_table([[1, 0], [1, 1]], [[100, 100], [0, 50]]))[0] == 0.0
 
 
@@ -1900,7 +1901,7 @@ def _additive(*, determined: bool, n: int = 4_000) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("determined", [False, True])
-def test_f10_an_additive_law_whose_joint_cell_is_empty_or_determined_is_not_refused(
+def test_an_additive_law_whose_joint_cell_is_empty_or_determined_is_not_refused(
     determined: bool,
 ) -> None:
     """The other cells are thick, so the floor passes; ``psi_A1``'s SE matches their information.
@@ -1937,7 +1938,7 @@ def test_f10_an_additive_law_whose_joint_cell_is_empty_or_determined_is_not_refu
     assert abs(result["blip[A2:1:A1]"].psi - 0.7) < 4 * expected
 
 
-def test_f10_the_data_refusals_raise_data_error_with_the_invalid_declaration_reason() -> None:
+def test_the_data_refusals_raise_data_error_with_the_invalid_declaration_reason() -> None:
     """The per-feature count, the cell rule, the floor and the training-fold check."""
     count = _data_refused(
         lambda: _untouched(1, {2: ["A1"]}).fit(_once_on(2), family="gaussian", **_ONCE_ON)
@@ -1952,12 +1953,12 @@ def test_f10_the_data_refusals_raise_data_error_with_the_invalid_declaration_rea
     assert "too weakly identified" in str(floor)
 
 
-def test_f10_the_floor_is_on_by_default() -> None:
+def test_the_floor_is_on_by_default() -> None:
     assert module._ENFORCE_CELL_FLOOR is True
     assert isinstance(CELL_INFORMATION_FLOOR, int) and CELL_INFORMATION_FLOOR > 0
 
 
-def test_f10_the_study_hook_turns_off_the_floor_and_nothing_else(
+def test_the_study_hook_turns_off_the_floor_and_nothing_else(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
@@ -1968,7 +1969,7 @@ def test_f10_the_study_hook_turns_off_the_floor_and_nothing_else(
     )
 
 
-def test_f10_unequal_weights_in_a_cell_refuse_and_equal_weights_do_not() -> None:
+def test_unequal_weights_in_a_cell_refuse_and_equal_weights_do_not() -> None:
     """Kish counts: eight rows of level 0 pass, the same rows with one carrying most weight not."""
     frame = _thin(8)
     thin = np.flatnonzero((frame["A1"] == 1).to_numpy() & (frame["A2"] == 0).to_numpy())
@@ -1989,7 +1990,7 @@ def test_f10_unequal_weights_in_a_cell_refuse_and_equal_weights_do_not() -> None
     assert "too weakly identified" in str(error)
 
 
-def test_f10_the_glm_still_separates_on_a_history_where_every_cell_varies() -> None:
+def test_the_glm_still_separates_on_a_history_where_every_cell_varies() -> None:
     """Scope of the checks: an intercept-only blip with A2 determined on the A1 = 1 rows.
 
     Its one cell holds every row and takes both levels, so the count, the cell rule, the floor
@@ -2032,7 +2033,7 @@ def _glm_fit(frame: pd.DataFrame) -> StructuralNestedMeanResult:
         ).fit(frame, family="gaussian", **_ONCE_ON)
 
 
-def test_f10_a_frozen_split_whose_training_rows_miss_a_level_is_refused_naming_the_fold() -> None:
+def test_a_frozen_split_whose_training_rows_miss_a_level_is_refused_naming_the_fold() -> None:
     frame, folds = _thin_in_one_fold()
     result = _glm_fit(frame)
     error = _data_refused(lambda: result.estimator.refit(result.data, frozen_folds=(folds,)))
@@ -2040,7 +2041,7 @@ def test_f10_a_frozen_split_whose_training_rows_miss_a_level_is_refused_naming_t
     assert "no row with A1 != 0 takes the level(s) 0" in str(error)
 
 
-def test_f10_without_the_training_fold_check_the_glm_separates(
+def test_without_the_training_fold_check_the_glm_separates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Deliberate-mutation control: the same frozen split reaches the learner and separates."""
@@ -2051,9 +2052,10 @@ def test_f10_without_the_training_fold_check_the_glm_separates(
         warnings.simplefilter("ignore")
         result.estimator.refit(result.data, frozen_folds=(folds,))
     assert "training rows" not in str(raised.value)
+    assert "information matrix is singular" in str(raised.value)
 
 
-def test_f10_a_placebo_refit_that_refuses_names_the_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_placebo_refit_that_refuses_names_the_draw(monkeypatch: pytest.MonkeyPatch) -> None:
     """A refusal raised in a placebo refit says which refit raised it."""
     from cleverly.validation import refute
 
@@ -2069,7 +2071,7 @@ def test_f10_a_placebo_refit_that_refuses_names_the_draw(monkeypatch: pytest.Mon
         refute(result, estimand="blip[A1:1:intercept]", tests=("placebo",), n_replicates=2)
 
 
-def test_f10_the_documented_example_is_not_refused() -> None:
+def test_the_documented_example_is_not_refused() -> None:
     """The example of the structural reference page, on its seed and four others."""
     from cleverly.datasets import make_longitudinal
 
