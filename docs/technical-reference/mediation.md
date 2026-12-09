@@ -133,7 +133,11 @@ and `tests/unit/test_mediation_targeting.py` the solved scores.
 Every tilt is a logistic submodel solved by the package's backtracking Newton step, and the fit
 refuses a sample on which a score stays above `Targeting(tol=)` (default $10^{-10}$, relative
 rule). $g$, $h$ and $r$ are truncated below at `Targeting(g_bounds=)`, whose `"auto"` value is
-$5 / (\sqrt n \log n)$. A continuous outcome is rescaled to $[0, 1]$ by its declared range,
+$5 / (\sqrt n \log n)$. Each compared level is bounded below only, so a `g_bounds` pair whose
+upper bound is not one minus its lower bound is refused. The fit warns `PositivityWarning`, and
+records it in `fit_warnings`, when at least 5% of the rows have a fitted $g$ (static fits), $h$, $r$
+or $1 - r$ at a compared level below the bound: the truncation then moves the estimate away from
+the untruncated target. A continuous outcome is rescaled to $[0, 1]$ by its declared range,
 `Targeting(q_bounds=(lower, upper))`, and the fit refuses an outcome outside it. The reported
 influence curve is $D$ at the targeted nuisances, and the effects take differences of the same
 rows' curves, so `ide + iie = ite` holds exactly and the joint covariance of blocks and effects is
@@ -374,12 +378,17 @@ levels, and its functional and outcome type are among those `MEDIATION_MEASURED`
 | incremental | binary | `mediation-incremental`, laws S and S0, difference scale only, every $\max(\delta, 1/\delta)$ at most `MEDIATION_MEASURED_TILT_RATIO` (2) |
 
 The natural effects on the ratio scale read `experimental`, with a reason that names the missing
-ratio row; the blocks of that fit are measured and read `supported`. The registered study
+ratio row; the blocks of that fit are measured and read `supported`. A quantity derived from the
+estimates reads `experimental` unless a study measures it: `result.ratio()` of two blocks keeps
+the label only where it equals a calibrated ratio (a binary outcome, on a functional whose ratios
+a study calibrates), and an odds ratio, a continuous-outcome ratio and
+any `result.contrast()`, such as the proportion mediated, read `experimental`. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
 holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
 of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
 which a user checks for their own learners. The studies ran `g_bounds="auto"`, so a lower bound
-above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ inside its range
+above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ (for the
+incremental effects, $h$ and $r$) inside its range
 and leaves a first-order remainder the interval does not include. Any other
 configuration reads `experimental` with each reason.
 

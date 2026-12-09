@@ -168,7 +168,10 @@ look at your models: the registered study validates the interval with correct mo
 holds only when yours are close enough. An in-sample fit, a treatment with three or more levels,
 the natural and incremental effects of a continuous outcome and the natural effects as ratios
 (`nde_rr` and its siblings) read `experimental`, and so does a fixed `g_bounds` above the
-`"auto"` value, which truncates the treatment probabilities inside their range; the
+`"auto"` value, which truncates the treatment probabilities inside their range. A quantity
+you derive from the estimates with `result.ratio()` or `result.contrast()` reads `experimental`
+unless it equals an effect a study calibrated. When many rows have a fitted probability below the
+truncation bound, the fit warns `PositivityWarning`: the interval may then miss the effect. The
 [technical reference](../technical-reference/mediation.md) gives the reasons.
 
 The [validation study](../technical-reference/method-evidence/mediation-effects.md) found the
