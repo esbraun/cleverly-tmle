@@ -30,7 +30,8 @@ screened coverage first, until one confirms at the Bonferroni level.  It writes
 ``decision.json``.
 
 Every stage writes ``run.json`` first, with the ``cleverly`` it imported (path and version).
-Its resume key holds the stage, the git HEAD, a hash of the tree's uncommitted state under
+Its resume key holds the stage, the committed code (the git tree hashes of ``src`` and
+``tests/studies``, so a checkpoint commit does not break a resume), a hash of the tree's uncommitted state under
 ``src`` and ``tests/studies`` (untracked files' bytes included), the versions of ``cleverly``,
 numpy, scipy, scikit-learn and pandas, the hash of the tuning file, the smoke flag and the
 arguments.  The same command on the same directory resumes: each generating unit's draws are
@@ -137,10 +138,12 @@ def _libraries() -> dict[str, str]:
 
 
 def _key(stage: str, args: argparse.Namespace, **fields: Any) -> dict[str, Any]:
-    """The resume key: the stage, HEAD, the tree state, the library versions, the smoke flag and
-    the arguments."""
+    """The resume key: the stage, the committed code (git tree hashes of ``src`` and
+    ``tests/studies``, so committing a checkpoint of results elsewhere does not block a resume),
+    the tree state, the library versions, the smoke flag and the arguments."""
     laws, records = _scope(args)
-    return {"stage": stage, "head": _git("rev-parse", "HEAD"), "tree": _tree_state(),
+    code = {path: _git("rev-parse", f"HEAD:{path}") for path in ("src", "tests/studies")}
+    return {"stage": stage, "code": code, "tree": _tree_state(),
             "libraries": _libraries(), "smoke": bool(args.smoke), "laws": laws,
             "records": records, "kept": args.kept, **fields}  # fmt: skip
 
@@ -161,7 +164,8 @@ def _start(directory: Path, key: dict[str, Any], smoke: bool) -> None:
     import cleverly
 
     record.write_text(json.dumps(
-        {"key": key, "started": time.time(), "cleverly_file": cleverly.__file__,
+        {"key": key, "head": _git("rev-parse", "HEAD"), "started": time.time(),
+         "cleverly_file": cleverly.__file__,
          "cleverly_version": cleverly.__version__}, indent=2))  # fmt: skip
 
 
@@ -557,7 +561,7 @@ def pilot(args: argparse.Namespace) -> None:
         plan = {**study.sizing(cells, tuning), "extended": extend[_CELL].to_dict("records")}
     failures(directory, all_rows, study.CANDIDATES[0])
     size = plan["replicates"] or study.REPLICATE_CAP
-    plan.update({"family_cells": family, "read_cells": len(cells), "head": key["head"],
+    plan.update({"family_cells": family, "read_cells": len(cells), "head": _git("rev-parse", "HEAD"),
                  "cpu_hours": _cpu_hours(all_rows), "false_pass_at_0.92": study.false_pass(size),
                  "final_false_pass_at_0.92": study.gridded_outcomes(
                      size, study.FALSE_PASS_COVERAGE)["pass_final"],
@@ -753,7 +757,7 @@ def primary(args: argparse.Namespace) -> None:
             "coverage_high_refusals_as_hits"]),
         "return_to_review": study.returns_to_review(floor, holds, open_band),
         "replicates": replicates, "topup_kept": topup_kept, "boundary_kept": boundary_kept,
-        "confirm_kept": confirm_kept, "head": key["head"], "smoke": args.smoke,
+        "confirm_kept": confirm_kept, "head": _git("rev-parse", "HEAD"), "smoke": args.smoke,
         "cpu_hours": _cpu_hours(rows, topup_rows, confirm_rows),
         "conditional_on_fold_check": "kept fits at n_folds = 2 exclude fold-check refusals",
     }  # fmt: skip
