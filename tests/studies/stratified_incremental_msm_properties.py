@@ -89,7 +89,8 @@ stream.  The n = 8,000 cells gate; the n = 2,000 cells and their derived control
 dose rows alone.  The wrong-outcome cells read the union-model bias rule: the slopes gate and
 the intercepts are ``diagnostic``; each ``__untargeted`` control is the untargeted projection of
 the same fit's initial regression with the fit's standard error, and the logit ``v1`` slope's
-control is ``diagnostic`` (about 0.15 TMLE SD off, it cannot discriminate).  Every dose fit
+control is ``diagnostic`` (about 0.17 TMLE SD off: the wrong outcome model is nearly right in
+that stratum, so failing the rule would not show that the positive's rule catches such a bias).  Every dose fit
 checks that the density read the edges the hazard was given, and records its quadrature shift
 and the hazard's convergence; each wrong-outcome positive records its first-order remainder.
 """
@@ -194,7 +195,8 @@ DOSE_NODES_PER_PIECE = 4
 #: A fit whose quadrature shift is above this many standard errors counts in the shift reading.
 SHIFT_READING = 0.05
 #: The wrong-outcome control the bias rule reads without a verdict: its projection is about
-#: 0.15 TMLE SD off the truth, so it cannot discriminate.
+#: 0.17 TMLE SD off the truth, so although it fails the rule on its own SD, its failure does not
+#: show that the positive's rule would catch a bias of that size.
 DOSE_WRONG_READING_CONTROLS = ("dose_logit_v1_a",)
 #: The per-fit records of the X158-F2 fits, written beside each row.
 DOSE_RECORD_COLUMNS = ("quadrature_shift", "hazard_converged", "remainder")

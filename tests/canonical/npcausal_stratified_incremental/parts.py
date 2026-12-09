@@ -2,7 +2,7 @@
 
 The declared run of this study (``regenerate.py`` beside this file) fits every property cell and
 runs the R ``npcausal`` reference, which runs only on a local machine.  The X158-F2 cells take
-about 33 core-hours, so cloud runners fit them first, in parts, and the declared run reuses
+about 36 core-hours, so cloud runners fit them first, in parts, and the declared run reuses
 their fits.  A part is a set of configurations of
 :mod:`tests.studies.stratified_incremental_msm_properties`, optionally cut to a replicate range:
 
