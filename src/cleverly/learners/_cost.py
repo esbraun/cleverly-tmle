@@ -231,8 +231,9 @@ def warning_text(plan: Any, cores: int) -> str:
     return (
         f"The default learner library's {plan.total_candidate_fits:,} planned candidate fits "
         f"are estimated at {cpu}{extrapolated if plan.extrapolated else ''}: a wall time of "
-        f"{wall}, from all {cores} cores busy to one thread.{lead} Cheaper options: threads_per_fit= and n_jobs= use more cores and "
-        "change no number; a SuperLearner whose library leaves out the random forest; or one "
+        f"{wall}, from all {cores} cores busy to one thread.{lead} Cheaper options: "
+        "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "
+        "whose library leaves out the random forest; or one "
         "gradient-boosting learner of your choice (CatBoost, LightGBM, or scikit-learn's "
         "HistGradientBoostingClassifier or Regressor). Price a choice with planned_fits() "
         "before fitting. Fewer folds also cost less, but change the analysis."
