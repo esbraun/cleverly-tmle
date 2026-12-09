@@ -63,7 +63,7 @@ from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
 from .._warnings import warn as _warn
 from ..data.mediation_data import MediationData
-from ..exceptions import DataError, PositivityWarning, RefusalReason
+from ..exceptions import DataError, MethodConfigurationError, PositivityWarning, RefusalReason
 from ..inference import ParameterEstimate
 from ..inference.influence import make_estimate
 from ..inference.results import (
@@ -295,8 +295,13 @@ def mediation_support(
     if bound is not None and n is not None:
         auto = resolve_g_bounds("auto", n)[0]
         if bound > auto * (1.0 + 1e-9):
+            truncated = (
+                "The mediator mechanism h and the mediator-given-treatment probability r are"
+                if functional == "incremental"
+                else "The treatment mechanism is"
+            )
             reasons.append(
-                f"The treatment mechanism is truncated at g_bounds={bound:.4g}, above the lower "
+                f"{truncated} truncated at g_bounds={bound:.4g}, above the lower "
                 f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
                 "ran. A bound inside the range of the true propensity leaves a first-order "
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
@@ -858,6 +863,8 @@ class MediationTMLE:
         The folds of a Super Learner's inner split.
     g_bounds : {"auto"}, float or tuple of float
         The lower bound of ``g``, ``h`` and ``r``; ``"auto"`` is ``5 / (sqrt(n) log n)``.
+        Each compared level's probability is bounded below only, so a pair must be
+        ``(lower, 1 - lower)``; a pair with a cap of its own is refused.
     submodel_alpha : float
         The shrink bound of every offset.
     q_bounds : tuple of float or None
@@ -981,6 +988,18 @@ class MediationTMLE:
                 reason=RefusalReason.INVALID_DECLARATION,
             )
 
+    def _lower_bound(self, n: float) -> float:
+        """The lower bound of ``g``, ``h`` and ``r``, refusing a pair with its own cap."""
+        lower, upper = resolve_g_bounds(self.g_bounds, n)
+        if not np.isclose(upper, 1.0 - lower, rtol=0.0, atol=1e-12):
+            raise MethodConfigurationError(
+                f"g_bounds={self.g_bounds!r} sets an upper bound of its own, and a mediation fit "
+                "has no upper bound to apply: it bounds each compared level's probability below, "
+                "so the lower bound alone is the setting. Pass g_bounds as one number.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        return lower
+
     def _deltas(self, data: MediationData) -> tuple[float, ...]:
         """Each intervention's odds multiplier of the second treatment level."""
         out = []
@@ -1022,6 +1041,16 @@ class MediationTMLE:
                     "q_bounds rescales a continuous outcome, and this outcome is binary; remove it",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
+            for value in (0.0, 1.0):
+                count = int(np.sum(y == value))
+                if count < 2:
+                    raise DataError(
+                        "a mediation fit needs each outcome class in at least two rows, and "
+                        f"outcome {value:g} appears in {count}. A cross-fitted outcome "
+                        "regression has nothing to fit on a training split that holds one "
+                        f"class; collect observations with outcome {value:g}.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                    )
             return y
         if self.scale == "ratio":
             raise DataError(
@@ -1106,7 +1135,7 @@ class MediationTMLE:
         blocks = ((treated, treated), (treated, control), (control, control))
         folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
-        bound = resolve_g_bounds(self.g_bounds, data.n)[0]
+        bound = self._lower_bound(data.n)
         warn_positivity(nuisance, bound, sorted({treated, control}), incremental=False)
         targeting = target_static(
             data,
@@ -1137,16 +1166,14 @@ class MediationTMLE:
         folds = self._folds(data)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
         pseudo = fit_incremental_pseudo(data, nuisance)
-        warn_positivity(
-            nuisance, resolve_g_bounds(self.g_bounds, data.n)[0], (0, 1), incremental=True
-        )
+        warn_positivity(nuisance, self._lower_bound(data.n), (0, 1), incremental=True)
         targeting = target_incremental(
             data,
             y,
             nuisance,
             pseudo.oof,
             deltas,
-            bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+            bound=self._lower_bound(data.n),
             alpha=self.submodel_alpha,
             tol=self.tol,
             max_passes=self.resolved_max_iter,
@@ -1377,7 +1404,7 @@ class MediationTMLE:
                 arms=data.n_arms,
                 scale=scale,
                 tilt_ratio=tilt_ratio,
-                bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+                bound=self._lower_bound(data.n),
                 n=data.n,
             )
             for scale in ("difference", self.scale)

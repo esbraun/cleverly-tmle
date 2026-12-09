@@ -80,7 +80,13 @@ def test_the_assessment_rows_have_one_status_each() -> None:
     assert sensitivity["missingness"].status == AssessmentStatus.NOT_APPLICABLE
     with pytest.raises(CapabilityError):
         _result().sensitivity.evalue()
-    assert _result().validate().passed
+    report = _result().validate()
+    assert report.passed
+    # X162-F6: the score row counts the fit's solved scores and reads a finite worst ratio.
+    item = next(row for row in report.items if row.name == "score_equations")
+    scores = _result().diagnostics.score_equations().scores
+    assert f"{len(scores)} score row(s)" in item.detail
+    assert len(scores) > 0 and "= nan" not in item.detail
 
 
 def test_the_planned_fits_count_each_fold_s_models() -> None:
