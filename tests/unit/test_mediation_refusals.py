@@ -314,17 +314,22 @@ def test_a_binary_outcome_with_one_class_refuses_before_any_learner(value: int) 
         effect.estimate(**sweep._mediation_learners(), n_folds=2)
 
 
-def test_a_g_bounds_pair_with_its_own_cap_refuses() -> None:
+def test_a_g_bounds_pair_with_its_own_cap_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.estimators import mediation
     from cleverly.exceptions import MethodConfigurationError
 
+    def no_learner(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("a learner was fitted before the refusal")
+
+    # Refused before any learner: a nuisance fit would raise AssertionError instead.
+    monkeypatch.setattr(mediation, "fit_nuisances", no_learner)
+    monkeypatch.setattr(mediation, "fit_incremental_pseudo", no_learner)
     effect = _study().identify(InterventionalMediation())
     learners = sweep._mediation_learners()
     with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
         effect.planned_fits(**learners, n_folds=2, g_bounds=(0.001, 0.6))
     with pytest.raises(MethodConfigurationError, match="Pass g_bounds as one number"):
         effect.estimate(**learners, n_folds=2, g_bounds=(0.001, 0.6))
-    # Refused before any learner: none of the learners was fitted.
-    assert not any(hasattr(learner, "coef_") for learner in learners.values())
 
 
 def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:

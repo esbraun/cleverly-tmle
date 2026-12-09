@@ -1549,7 +1549,8 @@ class MediationTMLE:
                         f"every row with outcome {value:g} falls in fold {fold}, so the "
                         "outcome regression trained without that fold sees one class. The "
                         "folds are stratified by treatment; collect more observations with "
-                        f"outcome {value:g}, or use fewer folds.",
+                        f"outcome {value:g}, or draw the split again with fewer folds or "
+                        "another seed.",
                         reason=RefusalReason.INVALID_DECLARATION,
                     )
 
