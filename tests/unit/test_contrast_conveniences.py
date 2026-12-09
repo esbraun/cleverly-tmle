@@ -122,6 +122,17 @@ def _ratio_gradient(p: np.ndarray) -> np.ndarray:
     return np.array([1.0 / p[1], -p[0] / p[1] ** 2])
 
 
+def _uncorrected_covariance(result: Any, names: list[str]) -> np.ndarray:
+    """``result.covariance(names)`` without each estimate's arm leverage scaling (X151-F5)."""
+    scale = np.array(
+        [
+            1.0 if result[name].leverage is None else np.sqrt(result[name].leverage.multiplier)
+            for name in names
+        ]
+    )
+    return np.asarray(result.covariance(names)) / np.outer(scale, scale)
+
+
 def _ratio(p: np.ndarray) -> float:
     return float(p[0] / p[1])
 
@@ -284,7 +295,11 @@ class TestInheritance:
         from cleverly.inference import influence_covariance
 
         variance = influence_covariance(ratio.influence_curve[:, None], cluster=result.data.cluster)
-        assert ratio.std_error == pytest.approx(float(np.sqrt(variance[0, 0])), rel=1e-12)
+        # The ratio takes the arm leverage correction of its sparser arm (X151-F5).
+        assert ratio.leverage is not None
+        assert ratio.std_error == pytest.approx(
+            float(np.sqrt(variance[0, 0] * ratio.leverage.multiplier)), rel=1e-12
+        )
         assert ratio.n_clusters == result["ey1"].n_clusters
 
     def test_a_few_cluster_ratio_shows_its_t_interval(self) -> None:
@@ -292,7 +307,8 @@ class TestInheritance:
 
         The ratio inherits the status and the reference of its parents. Its interval is the
         log-scale Wald interval on the t reference with one degree of freedom, so the ratio of
-        its half-width to the normal one is the ratio of the two quantiles.
+        its half-width to the one without ``reference_df`` is the ratio of the two quantiles.
+        Without it the ratio reads the t its arm leverage correction caps (X151-F5).
         """
         from dataclasses import replace
 
@@ -318,8 +334,11 @@ class TestInheritance:
         normal_low, normal_high = replace(ratio, reference_df=None).ci
         half = np.log(high / low) / 2
         normal_half = np.log(normal_high / normal_low) / 2
+        uncapped = replace(ratio, reference_df=None).effective_df
+        assert ratio.effective_df == 1
+        assert uncapped is not None and uncapped > 1
         assert half / normal_half == pytest.approx(
-            stats.t.ppf(0.975, 1) / stats.norm.ppf(0.975), rel=1e-9
+            stats.t.ppf(0.975, 1) / stats.t.ppf(0.975, uncapped), rel=1e-9
         )
         assert np.isfinite(ratio.wald_test(null=2.0).pvalue)
 
@@ -347,7 +366,10 @@ class TestInheritance:
             _ = ratio.ci
         assert ratio.plugin_interval[0] < ratio.psi < ratio.plugin_interval[1]
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_drtmle_ratio_keeps_its_status(self) -> None:
+        """The ratio inherits the DRTMLE arms' status. The control arm has fewer effective
+        observations than the sparse-arm floor (X151-F5), which this test lifts."""
         from cleverly.datasets import make_binary_outcome
         from cleverly.estimators import DRTMLE
 
@@ -610,9 +632,12 @@ class TestTransforms:
         psi = np.array([binary_fit[n].psi for n in names])
         h = _ratio(psi)
         g = (1.0 / h) * _ratio_gradient(psi)
-        sigma = binary_fit.covariance(names)
-        se = float(np.sqrt(g @ sigma @ g))
-        z = stats.norm.ppf(0.975)
+        # The derived estimate reads the curves' covariance at its own arm leverage correction
+        # (X151-F5), and its t reference; covariance() scales each arm by its own multiplier.
+        assert derived.leverage is not None and derived.effective_df is not None
+        sigma = _uncorrected_covariance(binary_fit, names)
+        se = float(np.sqrt(g @ sigma @ g * derived.leverage.multiplier))
+        z = stats.t.ppf(0.975, derived.effective_df)
         assert derived.std_error == pytest.approx(se, rel=1e-12)
         np.testing.assert_allclose(
             derived.ci, (np.exp(np.log(h) - z * se), np.exp(np.log(h) + z * se)), **EXACT
@@ -650,7 +675,9 @@ class TestTransforms:
         assert low < derived.psi < high
         # Without the sort the inverse map hands the limits back in the wrong order.
         center, se = derived.inference_value, derived.std_error
-        z = stats.norm.ppf(0.975)
+        # The arm leverage correction gives the derived estimate a t reference (X151-F5).
+        assert derived.effective_df is not None
+        z = stats.t.ppf(0.975, derived.effective_df)
         unsorted = (np.exp(-(center - z * se)), np.exp(-(center + z * se)))
         assert unsorted[0] > unsorted[1]
         np.testing.assert_allclose(sorted(unsorted), derived.ci, **EXACT)
