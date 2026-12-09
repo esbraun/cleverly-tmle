@@ -46,6 +46,23 @@ class NeverFit:
         return {}
 
 
+class NeverFitRegressor:
+    """:class:`NeverFit` without ``predict_proba``, for a continuous outcome's slot.
+
+    A learner with ``predict_proba`` reads as a classifier, which a continuous outcome
+    refuses on its own (X150-F6) before the request is checked.
+    """
+
+    def fit(self, *args: Any, **kwargs: Any) -> NeverFitRegressor:
+        raise AssertionError("a learner ran before the refusal")
+
+    def predict(self, x: Any) -> Any:
+        raise AssertionError("a learner ran before the refusal")
+
+    def get_params(self, deep: bool = True) -> dict[str, Any]:
+        return {}
+
+
 def _point_frame(binary: bool) -> pd.DataFrame:
     rng = np.random.default_rng(0)
     frame = pd.DataFrame({"W": rng.standard_normal(300)})
@@ -154,7 +171,7 @@ def test_a_dose_policy_on_a_binary_treatment_is_refused_before_any_learner() -> 
         design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)),
     )
     request = ModifiedTreatmentPolicy([Shift(0.5, cap=None)])
-    learners = {"outcome_learner": NeverFit(), "treatment_learner": NeverFit()}
+    learners = {"outcome_learner": NeverFitRegressor(), "treatment_learner": NeverFit()}
     with pytest.raises(DataError, match="not levels of the node") as planned:
         study.planned_fits(request, **learners)
     with warnings.catch_warnings():
