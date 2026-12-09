@@ -262,7 +262,8 @@ comparisons that refuse.
 To learn a rule while holding a yes-or-no variable that the treatment affects (an intermediate,
 such as whether a patient took a follow-up dose) at one of its values, declare the variable with
 `PointTreatment(intermediate="Z")` and ask for `LearnedRuleValue(intermediate=0.0)` or
-`LearnedRuleValue(intermediate=1.0)`. The `TMLE` estimator gives both values at once:
+`LearnedRuleValue(intermediate=1.0)`. On a column coded other than 0/1, name the value itself, such
+as `intermediate=2` or `intermediate="yes"`. The `TMLE` estimator gives both values at once:
 `TMLE(learned_rule=LearnedRule()).fit(..., intermediate="Z")` returns one result per value $z$,
 the same numbers as the study fit. Each result estimates the average outcome if everyone followed the rule learned for
 $Z = z$ with $Z$ set to $z$. That rule is the best treatment for a unit given $Z = z$, not the best
