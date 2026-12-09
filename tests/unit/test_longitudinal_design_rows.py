@@ -231,6 +231,52 @@ def test_plan_rows_refuses_a_shape_it_cannot_stand_for() -> None:
         PlanRows(observed, np.zeros((5, 1)))
 
 
+def test_the_oracle_matches_a_design_written_by_hand() -> None:
+    # [W, L2, 1{A1 = 1}, 1{A1 = 2}, 1{A2 = 1}]: the frozen loop, the new design and a plan's
+    # rows must all agree with a matrix written out from the frame, not from either loop.
+    import pandas as pd
+
+    a1 = np.array([0, 1, 2, 1, 0, 2, 1, 0, 2, 0])
+    a2 = np.array([1, 0, 1, 0, 1, 1, 0, 0, 1, 0])
+    w = np.arange(10) / 2
+    l2 = np.arange(10) + 3.0
+    frame = pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": np.arange(10) % 2 * 1.0})
+    data = LongitudinalData.from_frame(
+        frame, outcome="Y", treatment=["A1", "A2"], baseline=["W"], time_varying=[[], ["L2"]]
+    )
+
+    def by_hand(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+        return np.column_stack([w, l2, first == 1, first == 2, second == 1]).astype(float)
+
+    observed = by_hand(a1, a2)
+    plan = by_hand(np.full(10, 2), np.ones(10))
+    np.testing.assert_array_equal(_frozen_history_design(data, 2, None, True), observed)
+    np.testing.assert_array_equal(data.history_design(2, include_current=True), observed)
+    np.testing.assert_array_equal(data.history_design(1), w[:, None])
+    rows = data.plan_designs(2, {"plan": (2, 1)}, observed, include_current=True)["plan"]
+    assert isinstance(rows, PlanRows)
+    np.testing.assert_array_equal(rows.rows(None), plan)
+    np.testing.assert_array_equal(rows.rows(np.array([3, 0])), plan[[3, 0]])
+
+
+def test_a_plan_whose_arm_blocks_change_width_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data = _panels()["markov-levels"]
+    time = data.n_times
+    observed = data.history_design(time)
+    real = data_module.LongitudinalData.arm_blocks
+
+    def wider(self: Any, *args: Any, **kwargs: Any) -> np.ndarray:
+        arms = real(self, *args, **kwargs)
+        return np.hstack([arms, arms[:, :1]])
+
+    plan = {"observed": np.nan_to_num(data.treatment, nan=0.0)}
+    monkeypatch.setattr(data_module.LongitudinalData, "arm_blocks", wider)
+    with pytest.raises(ValueError, match="arm columns"):
+        data.plan_designs(time, plan, observed)
+
+
 # ------------------------------------------------------------------ whole fits
 
 
@@ -323,8 +369,114 @@ def test_a_fit_is_unchanged_when_every_design_is_whole(
     _same_result(by_row, whole)
 
 
-def test_worker_processes_get_the_same_fit() -> None:
-    _same_result(_fit("iterated_mean", n_jobs=2), _fit("iterated_mean"))
+@pytest.mark.parametrize("kind", ["iterated_mean", "sdr", "hazard"])
+def test_worker_processes_get_the_same_fit(kind: str) -> None:
+    _same_result(_fit(kind, n_jobs=2), _fit(kind))
+
+
+# Estimates, variances and influence-curve sums of squares of the three fits on main 98d183c2,
+# before part 2a, from ``rows/X137/f9/pins/pin_fits.py`` in the plans repository. There the
+# old and new code agree bit for bit at n_jobs 1 and 2; here a relative tolerance of 1e-9
+# absorbs last-digit drift across library versions and still fails on any real change.
+PRE_CHANGE = {
+    "hazard": {
+        "ic_sum_sq": {
+            "ate_regimen[always vs never @ t=1]": 312.23714609953373,
+            "ate_regimen[always vs never @ t=2]": 598.7767377669632,
+            "ate_regimen[first vs never @ t=1]": 312.23925120822145,
+            "ate_regimen[first vs never @ t=2]": 1459.9571423993798,
+            "risk_regimen[always @ t=1]": 89.92372487544904,
+            "risk_regimen[always @ t=2]": 205.00430758153692,
+            "risk_regimen[first @ t=1]": 89.89503066281968,
+            "risk_regimen[first @ t=2]": 1087.1264084923616,
+            "risk_regimen[never @ t=1]": 225.11160012226344,
+            "risk_regimen[never @ t=2]": 421.56690246799303,
+        },
+        "psi": {
+            "ate_regimen[always vs never @ t=1]": -0.21399468346277942,
+            "ate_regimen[always vs never @ t=2]": -0.23415502182975612,
+            "ate_regimen[first vs never @ t=1]": -0.21393356842201475,
+            "ate_regimen[first vs never @ t=2]": -0.099142382177144,
+            "risk_regimen[always @ t=1]": 0.12347423340010735,
+            "risk_regimen[always @ t=2]": 0.2997704945402426,
+            "risk_regimen[first @ t=1]": 0.12353534844087202,
+            "risk_regimen[first @ t=2]": 0.43478313419285475,
+            "risk_regimen[never @ t=1]": 0.33746891686288677,
+            "risk_regimen[never @ t=2]": 0.5339255163699987,
+        },
+        "variance": {
+            "ate_regimen[always vs never @ t=1]": 0.00195637309586174,
+            "ate_regimen[always vs never @ t=2]": 0.0037517339459082906,
+            "ate_regimen[first vs never @ t=1]": 0.0019563862857657987,
+            "ate_regimen[first vs never @ t=2]": 0.009147601142853257,
+            "risk_regimen[always @ t=1]": 0.0005634318601218612,
+            "risk_regimen[always @ t=2]": 0.0012844881427414596,
+            "risk_regimen[first @ t=1]": 0.0005632520718221783,
+            "risk_regimen[first @ t=2]": 0.00681156897551605,
+            "risk_regimen[never @ t=1]": 0.001410473684976588,
+            "risk_regimen[never @ t=2]": 0.0026413966320049686,
+        },
+    },
+    "iterated_mean": {
+        "ic_sum_sq": {
+            "ate_regimen[always vs never]": 1084.3544061970256,
+            "ate_regimen[first vs never]": 2710.2464478960183,
+            "ey_regimen[always]": 265.982096588897,
+            "ey_regimen[first]": 1907.0633507194148,
+            "ey_regimen[never]": 828.1554594756952,
+        },
+        "psi": {
+            "ate_regimen[always vs never]": 0.4668474728375939,
+            "ate_regimen[first vs never]": 0.2856282839032777,
+            "ey_regimen[always]": 0.813796219786665,
+            "ey_regimen[first]": 0.6325770308523488,
+            "ey_regimen[never]": 0.34694874694907113,
+        },
+        "variance": {
+            "ate_regimen[always vs never]": 0.006794200540081614,
+            "ate_regimen[first vs never]": 0.016981494034436204,
+            "ey_regimen[always]": 0.0016665544899053695,
+            "ey_regimen[first]": 0.011949018488216882,
+            "ey_regimen[never]": 0.005188943981677288,
+        },
+    },
+    "sdr": {
+        "ic_sum_sq": {
+            "ate_regimen[always vs never]": 1093.629493221037,
+            "ate_regimen[first vs never]": 3151.2113423579394,
+            "ey_regimen[always]": 267.5155400510467,
+            "ey_regimen[first]": 2355.3069185247055,
+            "ey_regimen[never]": 839.4212460003934,
+        },
+        "psi": {
+            "ate_regimen[always vs never]": 0.4601747282117191,
+            "ate_regimen[first vs never]": 0.25574754583530646,
+            "ey_regimen[always]": 0.8146566266747657,
+            "ey_regimen[first]": 0.610229444298353,
+            "ey_regimen[never]": 0.35448189846304656,
+        },
+        "variance": {
+            "ate_regimen[always vs never]": 0.0068523151204325635,
+            "ate_regimen[first vs never]": 0.019744431969661275,
+            "ey_regimen[always]": 0.001676162531648162,
+            "ey_regimen[first]": 0.01475756214614477,
+            "ey_regimen[never]": 0.005259531616543819,
+        },
+    },
+}
+
+
+@pytest.mark.parametrize("n_jobs", [1, 2])
+@pytest.mark.parametrize("kind", ["iterated_mean", "sdr", "hazard"])
+def test_a_fit_matches_the_values_recorded_before_the_change(kind: str, n_jobs: int) -> None:
+    result = _fit(kind, n_jobs=n_jobs)
+    pins = PRE_CHANGE[kind]
+    assert sorted(result.estimates) == sorted(pins["psi"])
+    for key, estimate in result.estimates.items():
+        assert estimate.psi == pytest.approx(pins["psi"][key], rel=1e-9, abs=1e-12), key
+        assert estimate.variance == pytest.approx(pins["variance"][key], rel=1e-9), key
+    for key, curve in result.influence_curves.items():
+        assert float(np.dot(curve, curve)) == pytest.approx(pins["ic_sum_sq"][key], rel=1e-9), key
 
 
 class _CentringLogit(LogisticRegression):
@@ -387,11 +539,18 @@ def test_a_treatment_node_holds_one_design_not_one_per_regimen(
     data = LongitudinalData.from_frame(frame, **roles)
     width = data.history_design(2).nbytes
     peaks: dict[str, float] = {}
+    mode = {"whole": False}
     real = sequential.cross_fit_predictions
 
     def traced(*args: Any, **kwargs: Any) -> Any:
-        if "observed_treatment" in "".join(map(str, kwargs.get("predict_designs", {}))):
-            peaks.setdefault("node", tracemalloc.get_traced_memory()[0] - peaks["start"])
+        designs = kwargs.get("predict_designs", {})
+        if "observed_treatment" in "".join(map(str, designs)):
+            # The second node's treatment cross-fit is the first with an arm range, so its
+            # regimen designs are PlanRows (whole matrices under the materialising mutation).
+            peaks["calls"] = peaks.get("calls", 0) + 1
+            if peaks["calls"] == 2:
+                assert any(isinstance(d, PlanRows) for d in designs.values()) or mode["whole"]
+                peaks["node"] = tracemalloc.get_traced_memory()[0] - peaks["start"]
         return real(*args, **kwargs)
 
     regimens = {"always": 1, "never": 0, "first": (1, 0), "second": (0, 1)}
@@ -421,6 +580,7 @@ def test_a_treatment_node_holds_one_design_not_one_per_regimen(
     monkeypatch.setattr(sequential, "cross_fit_predictions", traced)
     by_row = run()
     monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", _materialised)
+    mode["whole"] = True
     whole = run()
     # Live when the first node's cross-fit starts, in designs at the widest node: the fit's
     # own data (about one design, as the frame is mostly baseline columns) and the observed
