@@ -536,3 +536,43 @@ class TestSettingsTheReplicateMustReproduce:
         a, b = mutated.result.bootstrap, slow.result.bootstrap
         for name in a.draws:
             np.testing.assert_allclose(a.draws[name], b.draws[name], rtol=0, atol=EXACT)
+
+    def test_keep_learners_keeps_the_fit_and_skips_the_identity_check(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The identity check runs no draw of the fit, so it keeps no learner and must not
+        # trip the keeping frame of the main fit.
+        for name in ("LTMLE", "SDR"):
+            kept = _fit(monkeypatch, name, 2, n_bootstrap=2, keep_learners=True)
+            plain = _fit(monkeypatch, name, 2, n_bootstrap=2)
+            assert kept.replicate is not None
+            for key in plain.result.bootstrap.draws:
+                np.testing.assert_allclose(
+                    kept.result.bootstrap.draws[key],
+                    plain.result.bootstrap.draws[key],
+                    rtol=0,
+                    atol=EXACT,
+                )
+
+    @pytest.mark.parametrize("rule", [{"step_search": False}, {"iterate": "best"}])
+    def test_each_step_rule_reaches_the_replicate(
+        self, monkeypatch: pytest.MonkeyPatch, rule: dict[str, Any]
+    ) -> None:
+        model = _estimator("LTMLE", 2, n_bootstrap=2, step_bound=1e-4, **rule)
+        captured: dict[str, Any] = {}
+        original = longitudinal_estimator._SequentialEstimator._frequency_replicate
+
+        def spy(self: Any, *args: Any, **kwargs: Any) -> Any:
+            captured["replicate"] = original(self, *args, **kwargs)
+            return captured["replicate"]
+
+        with monkeypatch.context() as patch:
+            patch.setattr(longitudinal_estimator._SequentialEstimator, "_frequency_replicate", spy)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = model.fit(_frame(2), **law_.roles(K, 2), **law_.probability_columns(K, 2))
+        assert captured["replicate"].targeting["step_search"] == rule.get("step_search", True)
+        assert captured["replicate"].targeting["iterate"] == rule.get("iterate", "last")
+        identity = captured["replicate"](np.arange(result.data.n))
+        for key, (value, _) in identity.items():
+            assert value == pytest.approx(result.estimates[key].psi, abs=EXACT)

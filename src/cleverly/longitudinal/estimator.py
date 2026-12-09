@@ -13440,7 +13440,10 @@ def _replicates_the_fit(replicate: FrequencyReplicate, result: LongitudinalResul
 
     The identity resample holds every row once, so the count-weighted replicate must return
     every reported estimate of the fit.  A fit setting that the replicate does not reproduce
-    fails this check, and the bootstrap then refits each resample (X164-F1, X164-F3).
+    fails this check, and the bootstrap then refits each resample (X164-F1, X164-F3).  So
+    does a replicate that raises here, since the refit path drops and counts a failed
+    replicate.  ``planned_fits()`` prices the fast path; after a fallback the refits it runs
+    are not in that count.
 
     Parameters
     ----------
@@ -13456,11 +13459,12 @@ def _replicates_the_fit(replicate: FrequencyReplicate, result: LongitudinalResul
     bool
         ``True`` when every estimate agrees to rounding.
     """
-    with warnings.catch_warnings():
+    # The check is no draw of the fit: keep no learner, as for every bootstrap replicate.
+    with warnings.catch_warnings(), not_kept("bootstrap identity check"):
         warnings.simplefilter("ignore")
         try:
             identity = replicate(np.arange(n))
-        except CleverlyError:
+        except Exception:  # A replicate that fails here takes the refit.
             return False
     for name, (value, _) in identity.items():
         reported = result.estimates[name].psi
