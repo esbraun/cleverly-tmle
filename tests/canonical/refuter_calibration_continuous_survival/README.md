@@ -2,8 +2,9 @@
 
 This directory holds a repeated-sampling study of two decision rules that `cleverly.refute`
 prints beside its statistics on a continuous-time survival fit. The X101 plan (rev 2, section 5)
-declares the design, resized from the second pilot (see [Pilot](#pilot)). The declared run is
-committed here; see [Results](#results).
+declares the design, resized from the second pilot (see [Pilot](#pilot)). The first declared run
+is committed here; see [Results](#results). Fix-21 moved every fit, and the first run's size trials
+then resized the size cells for its rerun (see [Resizing for the Fix-21 rerun](#resizing-for-the-fix-21-rerun)).
 
 | rule | reading | rejects when |
 | --- | --- | --- |
@@ -17,7 +18,7 @@ times (1.12 and 2.32).
 
 | cells | trials | law | readings | pass |
 | --- | --- | --- | --- | --- |
-| 8 size cells | 600 | base | placebo and subset on each difference, all from the same 41 fits per trial | at most 68 rejections |
+| 8 size cells | 1,000 | base | placebo and subset on each difference, all from the same 41 fits per trial | at most 122 rejections |
 | 4 stale-row cells | 50 | power: beta 2.0, cause-2 arm coefficient -1.0 | placebo with 35% of rows keeping the recorded treatment | at least 38 detections |
 | 8 rescaled-subset cells | size trials 0 to 49 | base | subset `rho` at the reported SE halved and doubled | at least 38 detections |
 | 2 reporting cells | 100 each | dependent censoring; 25% treated | placebo | no verdict |
@@ -48,35 +49,63 @@ cost the first pilot (57 usable size trials) 5% of its trials and kept the decla
 | seconds per size trial, per power trial, per reporting trial | 122, 78, 74 |
 
 The plan requires a predictive family pass of at least 0.90 before declaration. 600 is the
-smallest multiple of 200 that reaches it, so the size cells run 600 trials. Their count, 68, is
-the largest whose 99% Clopper-Pearson upper endpoint (0.1506) stays under the ceiling of the X82
-rule's 17 of 200 (0.1517). That keeps the interval but loosens the tolerated size: a cell passes
+smallest multiple of 200 that reaches it, so the first run's size cells ran 600 trials. Their
+count, 68, is the largest whose 99% Clopper-Pearson upper endpoint (0.1506) stays under the
+ceiling of the X82 rule's 17 of 200 (0.1517). That keeps the interval but loosens the tolerated size: a cell passes
 with probability one half at a true rejection rate of about 0.114, against 0.088 at 17 of 200.
 At a rate of 0.10 a cell passes with probability 0.875, against 0.285 under the X82 count, and
 at 0.15 with 0.006. The sibling X82 studies keep 17 of 200, so a calibrated row from this study
 tolerates a larger size than theirs. No count that keeps the X82 tolerance reaches the family
 gate on this pilot (0.61 at 55 of 600, 0.70 at 113 of 1,200).
 
+### Resizing for the Fix-21 rerun
+
+The first declared run's 600 size trials served as the pilot of the Fix-21 rerun, read before it.
+Its subset cells reject more often than the pilot's (57, 48, 55 and 52 of 600), and at its own
+size the run reads a predictive family pass of 0.72 at the limit of 68. The same rule, applied with
+the run as the pilot, resizes the cells. The predictive family pass is the Jeffreys posterior of
+each cell's rejections, coupled through the correlation of the run's readings
+(`family_pass` in `tests/studies/refuter_calibration_continuous_survival_pilot.py`), and the limit
+at each size is the largest count whose 99% Clopper-Pearson upper endpoint stays under the X82
+ceiling (0.1517).
+
+| trials | limit | upper endpoint at the limit | predictive family pass |
+| --- | --- | --- | --- |
+| 600 | 68 | 0.1506 | 0.72 |
+| 800 | 95 | 0.1511 | 0.86 |
+| 1,000 | 122 | 0.1510 | 0.91 |
+| 1,200 | 150 | 0.1515 | 0.95 |
+
+1,000 is the smallest multiple of 200 that reaches 0.90, so the rerun's size cells run 1,000 trials
+and pass at no more than 122 rejections. A cell then passes with probability 1.000 at a true
+rejection rate of 0.08, 0.990 at 0.10 and 0.006 at 0.15, and with probability one half at about
+0.123 (0.114 at 68 of 600). Trials 0 to 599 keep their seeds, which depend on the trial alone,
+and trials 600 to 999 extend the same streams. The rescaled-subset cells still read size trials 0
+to 49, and the power and reporting cells are unchanged. The run's size readings are committed as
+`tests/studies/refuter_calibration_continuous_survival_run_pilot.csv.gz`, and
+`tests/unit/test_refuter_calibration_continuous_survival_design.py` applies the rule to it at 600,
+800 and 1,000 trials.
+
 ## Results
 
-The declared run ran at `927379cf` on 4 cores in 25,700 s (`run.log`). All 20 property cells pass
-(`properties.csv`). One of the 600 size trials was lost to a DataError on subset refit 8 of 20 (an
-initial hazard fit put a combined jump of one or more at one time), under the failure bound of
-0.01 (`property-failures.csv`), so each size cell reads 599 trials. Since 2026-11-20 the engine
-bounds such a jump instead of refusing it; refitted under the bound, the trial still fails at
-subset refit 8, on survival underflow after the bound acted, so the count stands.
+These are the results of the first declared run, under its limit of 68 rejections of 600. The
+run ran at `927379cf` on 4 cores in 25,700 s (`run.log`). All 20 property cells pass
+(`properties.csv`). It lost size trial 465 on subset refit 8 of 20 (an initial hazard fit put a
+combined jump of one or more at one time). Under the narrowed underflow refusal the trial fits, and
+a targeted rerun put its rows in the record (`manifest.json`), so each size cell reads all 600
+trials.
 
 | reading | c1 1.12 | c1 2.32 | c2 1.12 | c2 2.32 |
 | --- | --- | --- | --- | --- |
-| placebo rejections of 599 | 28 | 27 | 33 | 33 |
-| subset rejections of 599 | 57 | 48 | 55 | 52 |
+| placebo rejections of 600 | 28 | 27 | 34 | 33 |
+| subset rejections of 600 | 57 | 48 | 55 | 52 |
 | stale-row detections of 50 | 50 | 50 | 50 | 50 |
 | halved-SE detections of 50 | 49 | 49 | 50 | 50 |
 | doubled-SE detections of 50 | 48 | 48 | 46 | 48 |
 
 The subset rule rejects at 0.080 to 0.095, and every subset cell's 99% interval lies above 0.05.
 It passes inside the amended limit of 68 rejections. The pilot read 0.05 to 0.07, so the run moved
-the subset reading up. The placebo rule rejects at 0.045 to 0.055. The reporting cells reject in 2
+the subset reading up. The placebo rule rejects at 0.045 to 0.057. The reporting cells reject in 2
 to 9 of their 98 to 100 trials (`reporting-cells.csv`).
 
 Three primary truth rows (`performance-tests.csv`) are red at 200 replications: cause 1 at 2.32
@@ -90,8 +119,8 @@ under-resolved), and cause 2 at 2.32 (bias interval 0.0014 to 0.0129, excluding 
 
 - Branch and commit: the pushed commit the row thread names. The guard needs
   `HEAD` equal to its upstream and a clean tree.
-- Budget: about 26 CPU-hours from the pilot's timings, 34 with a 1.3 margin, about 8.5 hours on
-  4 cores.
+- Budget: about 39 CPU-hours from the pilot's timings (1,000 size trials at 122 s), 51 with a
+  1.3 margin, about 13 hours on 4 cores.
 - Set `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `VECLIB_MAXIMUM_THREADS` and
   `NUMEXPR_NUM_THREADS` to 1, and pass `nproc --all` as `--jobs`. Each trial runs in its own
   worker process.

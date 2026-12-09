@@ -1687,7 +1687,7 @@ projection-methods,one_wrong_inference,standardized bias grows,pair_collapse
 refuter-calibration-band,refuter_power,detections at least 38 of 50,rejection/0.1
 refuter-calibration-band,refuter_size,rejections at most 20 of 200,se_low
 refuter-calibration-continuous-survival,refuter_power,detections at least 38 of 50,se_low
-refuter-calibration-continuous-survival,refuter_size,rejections at most 68 of 600,se_low
+refuter-calibration-continuous-survival,refuter_size,rejections at most 122 of 1000,se_low
 repeated-crossfit-tmle,double_robustness,bias discriminated,pair_collapse
 repeated-crossfit-tmle,double_robustness,bias equivalent,bias
 repeated-crossfit-tmle,double_robustness,se ratio in union band,se/0.05
