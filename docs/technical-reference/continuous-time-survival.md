@@ -997,9 +997,8 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 ## Evidence
 
-**Rerun pending.** Every study this section names except the main and switched-variance studies,
-which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
-[causes](method-evidence/continuous-survival-causes.md),
+**Rerun pending.** Every study this section names except the main, switched-variance and causes
+studies, which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
 [functionals](method-evidence/continuous-survival-functionals.md),
 [bootstrap](method-evidence/continuous-survival-bootstrap.md) and
 [cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies.
@@ -1069,7 +1068,7 @@ configuration at n = 1,000 on two laws built from the registered one: one cause,
 hazard removed, and three causes, with a third hazard
 $h_3 = \exp(-2.5 + 0.5 X_1 + 0.5 X_3 + 0.5 Z)$, constant in time, added. It gates every risk and
 risk difference at each law's median and upper quartile. All 24 rows pass over 7,200 fits per
-law, with coverage 0.950 to 0.955 for one cause and 0.930 to 0.958 for three. Its 15 property
+law, with coverage 0.951 to 0.956 for one cause and 0.932 to 0.959 for three. Its 15 property
 cells pass: a calibration cell per law with the shrunk-SE and noise controls, and per law, on
 1,600 draws, the doubly robust cell with wrong hazards and the right propensity beside two
 controls on the same draws, the initial plug-in and the factual tilt, each of which stays biased.

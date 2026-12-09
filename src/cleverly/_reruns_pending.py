@@ -27,7 +27,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "continuous-survival-bootstrap": WINDOW_FIT,
         "continuous-survival-bootstrap-cross-fitted": WINDOW_FIT,
-        "continuous-survival-causes": WINDOW_FIT,
         "continuous-survival-early-interval": WINDOW_FIT,
         "continuous-survival-functionals": WINDOW_FIT,
         "continuous-time-longitudinal": WINDOW_FIT,
@@ -55,7 +54,7 @@ def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
     >>> from cleverly._reruns_pending import pending_limits
     >>> pending_limits(["canonical-tmle"])
     ()
-    >>> len(pending_limits(["continuous-survival-causes"]))
+    >>> len(pending_limits(["learner-assessment-families"]))
     1
     """
     return tuple(
