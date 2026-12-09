@@ -937,11 +937,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "misspecification_control/ice_x_contrast__main_terms",
     ),
     # The sanity phase of the continuous-time survival refutation study (X101): 200
-    # replications of the default fit on the size law. Two rows cannot resolve the coverage
+    # replications of the default fit on the size law. Three rows cannot resolve the coverage
     # floor or the SE-ratio screen at that size; the cause-2 rows read a small bias.
     "X101-short-study-sanity": _keys(
         "refuter-calibration-continuous-survival",
         "truth",
+        "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=1.12]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause1 @ t=2.32]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=1.12]",
         "cleverly-refute-continuous-survival/size/ate_regimen[treated vs control, cause2 @ t=2.32]",

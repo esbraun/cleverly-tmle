@@ -701,7 +701,7 @@ Super Learner outcome model, whose standard error matched its spread (ratio 1.03
 with $\rho > 1$ on 11%. On the survival law the ladder gives no pass or fail. A cross-fitted
 pipeline with five folds was rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, while
 the [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
-measured 8.0% to 9.5% for the subset rule with ten folds and the default learners. Drift on a
+measured 7.6% to 9.3% for the subset rule with ten folds and the default learners. Drift on a
 survival fit reruns the hazard and treatment model selections on each smaller sample and takes
 minutes, so call `learners(plan_only=True)` first to count the refits.
 

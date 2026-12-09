@@ -605,14 +605,13 @@ calibrates the placebo `t` and the subset `rho` on a risk difference, so each pr
 fit inside its scope: two causes, n of at least 1,000, the default hazard libraries and treatment
 learner, the switched variance, ten-fold cross-fitting, 20 refits, at least 17 events in every arm
 and cause by the target time, and a target time holding 43% to 79% of the observed events. The
-study's size rule tolerates more than the 17-of-200 rule does (no more than 68 rejections in 600
-trials), and the subset rule's measured false-alarm rate is 0.080 to 0.095, against a nominal 0.05.
+study's size rule tolerates more than the 17-of-200 rule does (no more than 122 rejections in 1,000
+trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
-**Rerun pending.** The [refutation](method-evidence/refuter-calibration-continuous-survival.md) and
-[families](method-evidence/learner-assessment-families.md) studies this section quotes ran before the
-window fit of [Initial fits](#initial-fits), so their numbers describe the earlier fit until each
-regeneration lands ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+**Rerun pending.** The [families](method-evidence/learner-assessment-families.md) study this section
+quotes ran before the window fit of [Initial fits](#initial-fits), so its numbers describe the
+earlier fit until its regeneration lands ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
@@ -624,7 +623,7 @@ On the law of the [families study](method-evidence/learner-assessment-families.m
 history test flagged a propensity fitted on two of the four on all 200 data sets. Its ladder at
 the 0.7 rung gives no verdict: a cross-fitted pipeline with five folds and interaction Cox
 hazards rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5% of data sets, beside the
-subset rule's 0.080 to 0.095 above, which was measured with ten folds and the default learners.
+subset rule's 0.076 to 0.093 above, which was measured with ten folds and the default learners.
 
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the
 support row, and a censoring model that depends on the arm. Under that model each arm's stored

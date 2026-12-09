@@ -232,7 +232,7 @@ The readings with no verdict:
   rejection at this rate is not a finding that its SE is short.
 - **The continuous-survival ladder.** P-ok-CS rejected with $\rho > 1$ on 0.1100 of data sets
   and with $\rho < 1$ on 0.0950, while its direct simulation covered 0.9500 with an SE ratio of
-  1.0192. The registered subset rule's false-alarm rate of 0.080 to 0.095 on a continuous-time
+  1.0192. The registered subset rule's false-alarm rate of 0.076 to 0.093 on a continuous-time
   survival fit was measured with the default learners and ten folds. These pipelines fit five
   folds and interaction Cox hazards, so the two rates are not one configuration. No SE-short
   pipeline was found: no screened candidate read an SE ratio below 0.90, so the separation rule

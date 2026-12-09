@@ -88,30 +88,31 @@ to 49, and the power and reporting cells are unchanged. The run's size readings 
 
 ## Results
 
-These are the results of the first declared run, under its limit of 68 rejections of 600. The
-run ran at `927379cf` on 4 cores in 25,700 s (`run.log`). All 20 property cells pass
-(`properties.csv`). It lost size trial 465 on subset refit 8 of 20 (an initial hazard fit put a
-combined jump of one or more at one time). Under the narrowed underflow refusal the trial fits, and
-a targeted rerun put its rows in the record (`manifest.json`), so each size cell reads all 600
-trials.
+These are the results of the Fix-21 rerun, under its limit of 122 rejections of 1,000. The run ran
+at `cd52739c` on 4 cores in 37,030 s (`run.log`). All 20 property cells pass (`properties.csv`),
+and every size and power trial fits.
 
 | reading | c1 1.12 | c1 2.32 | c2 1.12 | c2 2.32 |
 | --- | --- | --- | --- | --- |
-| placebo rejections of 600 | 28 | 27 | 34 | 33 |
-| subset rejections of 600 | 57 | 48 | 55 | 52 |
+| placebo rejections of 1,000 | 52 | 49 | 57 | 50 |
+| subset rejections of 1,000 | 92 | 76 | 93 | 78 |
 | stale-row detections of 50 | 50 | 50 | 50 | 50 |
-| halved-SE detections of 50 | 49 | 49 | 50 | 50 |
-| doubled-SE detections of 50 | 48 | 48 | 46 | 48 |
+| halved-SE detections of 50 | 50 | 49 | 50 | 50 |
+| doubled-SE detections of 50 | 49 | 49 | 47 | 47 |
 
-The subset rule rejects at 0.080 to 0.095, and every subset cell's 99% interval lies above 0.05.
-It passes inside the amended limit of 68 rejections. The pilot read 0.05 to 0.07, so the run moved
-the subset reading up. The placebo rule rejects at 0.045 to 0.057. The reporting cells reject in 2
-to 9 of their 98 to 100 trials (`reporting-cells.csv`).
+The subset rule rejects at 0.076 to 0.093, and every subset cell's 99% interval lies above 0.05.
+It passes inside the limit of 122 rejections. The placebo rule rejects at 0.049 to 0.057. The
+reporting cells reject in 3 to 8 of their 98 to 100 trials (`reporting-cells.csv`).
 
-Three primary truth rows (`performance-tests.csv`) are red at 200 replications: cause 1 at 2.32
-(coverage and SE-ratio screen under-resolved), cause 2 at 1.12 (coverage and bias margin
-under-resolved), and cause 2 at 2.32 (bias interval 0.0014 to 0.0129, excluding 0). The roadmap's
-`X101-short-study-sanity` row owns them. No rule row reads them.
+All four primary truth rows (`performance-tests.csv`) are red at 200 replications: cause 1 at 1.12
+(coverage 0.950 with a lower limit of 0.896, just under the floor), cause 1 at 2.32 (SE-ratio screen
+under-resolved), cause 2 at 1.12 (coverage and bias margin under-resolved), and cause 2 at 2.32
+(bias interval 0.0013 to 0.0129, excluding 0). The roadmap's `X101-short-study-sanity` row owns
+them. No rule row reads them.
+
+The first declared run, at `927379cf` with 600 size trials, also passed all 20 cells (placebo 28,
+27, 34 and 33 rejections, subset 57, 48, 55 and 52); it lost size trial 465, which a targeted
+rerun under the narrowed underflow refusal put back.
 
 ## Runner brief
 
