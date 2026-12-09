@@ -195,7 +195,9 @@ features. It is a separate method. `LTMLE` and `SDR` fit no model for the effect
 Declare the features of each node in `blip_features`. A key is a node counted from one, or its
 treatment column. A value lists columns. A tuple of columns declares a product. The intercept is
 always a feature. A feature may read the baseline columns, the covariates through its node, and
-the earlier treatments.
+the earlier treatments. A categorical column stands for its indicator columns, one per level
+after the first. A column the covariate screen drops, because it is constant or duplicates
+another, is refused by name.
 
 ```python
 from cleverly.datasets import make_longitudinal

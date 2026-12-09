@@ -219,6 +219,25 @@ def _atoms(data: LongitudinalData, name: str, time: int) -> list[tuple[str, _Fac
                 )
             labels = _treatment_components(data, node)
             return [(label, _Factor("treatment", node, c)) for c, label in enumerate(labels)]
+    for encoding in data.encodings:
+        if encoding.column == name:
+            # A categorical covariate reads its indicator columns, as an earlier categorical
+            # treatment reads its components (X165-F7).
+            kept = [
+                atom
+                for indicator in encoding.generated
+                if indicator not in data.dropped_covariates
+                for atom in _atoms(data, indicator, time)
+            ]
+            if kept:
+                return kept
+    if name in data.dropped_covariates:
+        raise _invalid(
+            f"the blip feature {name!r} of node {time} names a column the covariate screen "
+            "dropped (constant, or a duplicate of another column), so it has no coefficient "
+            "to estimate",
+            alternative="Drop the feature, or name the column it duplicates.",
+        )
     known = [
         *data.baseline_names,
         *(c for block in data.time_varying_names for c in block),

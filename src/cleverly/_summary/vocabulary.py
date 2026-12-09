@@ -752,6 +752,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "them experimental."
         ),
         "bands_leave_out": "The bands leave out {names}, which have no interval.",
+        "bands_outside_family": (
+            "The bands leave out {names}, which each have an interval but lie outside the "
+            "family the bands cover."
+        ),
         "bands_t_reference": (
             "Each band takes the critical value's tail probability on its own Student t "
             "reference, whose degrees of freedom the df column gives; a row with few large "
