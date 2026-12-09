@@ -1,0 +1,16 @@
+{
+ "declaration": "316d339c7d1ab50ce2c6d072fd7e13faa9e1bc388e297e84fcf5bf94c8eea432",
+ "git": {
+  "clean": true,
+  "head": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987"
+ },
+ "n": 1000,
+ "replicates": 200,
+ "versions": {
+  "numpy": "2.5.4",
+  "pandas": "3.1.1",
+  "python": "3.13.14",
+  "scikit_learn": "1.9.1",
+  "scipy": "1.18.1"
+ }
+}
