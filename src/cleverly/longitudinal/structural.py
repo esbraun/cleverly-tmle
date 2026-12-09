@@ -129,6 +129,7 @@ from ._blip_features import (
     _product,
     _reads_covariate,
 )
+from ._fit_cache import fit_cache
 from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import LTMLE, _reference_df, refuse_unsupported
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
@@ -1325,7 +1326,9 @@ class StructuralNestedMean:
             random_state=fit_seed,
             regression=self.regression_learner,
         )
-        with keeping_draw(folds, self) as kept:
+        # One fit's scope: the panel's finite-block flags are scanned once for all its history
+        # fills (``LongitudinalData._finite_covariates``).
+        with keeping_draw(folds, self) as kept, fit_cache():
             nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(prepared, nodes, nuisances)
         eigenvalues = self._check_positivity(nodes, stage, prepared)

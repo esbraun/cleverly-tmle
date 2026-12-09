@@ -77,9 +77,9 @@ results are returned in it.
 from __future__ import annotations
 
 import re
+import weakref
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
 from typing import Any, Literal, TypeAlias
 
 import narwhals as nw
@@ -133,6 +133,7 @@ from ..utils.frames import (
     is_dataframe,
     matrix_from_columns,
 )
+from . import _fit_cache
 from ._fit_cache import cached
 from .panel import PanelLayout
 
@@ -276,6 +277,8 @@ _FROM_NODE_KEPT: tuple[str, ...] = (
 _HISTORY_CHUNK = 8192
 # Rows a history fill gathers per block at a time: the temporary stays in cache.
 _FILL_ROWS = 1024
+#: The instance key of :meth:`LongitudinalData._finite_covariates`'s one-fit memo.
+_FINITE_MEMO = "_finite_covariates_memo"
 
 
 @dataclass(frozen=True)
@@ -3862,7 +3865,7 @@ class LongitudinalData:
         arms = self._arm_blocks(
             time, include_current=include_current, treatment=treatment, index=index
         )
-        finite = self._finite_covariates
+        finite = self._finite_covariates()
         self._fill_rows(
             out,
             (self.baseline, *self.time_varying[start - 1 : time]),
@@ -3884,39 +3887,37 @@ class LongitudinalData:
         blocks = (self.baseline, *self.time_varying[:time])
         size = self.n if index is None else index.size
         out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
-        self._fill_rows(out, blocks, self._finite_covariates[: time + 1], (), index)
+        self._fill_rows(out, blocks, self._finite_covariates()[: time + 1], (), index)
         return out
 
     def __getstate__(self) -> dict[str, Any]:
-        """Persist the panel without its memos.
+        """Persist the panel without the one-fit memo of :meth:`_finite_covariates`."""
+        return {key: value for key, value in self.__dict__.items() if key != _FINITE_MEMO}
 
-        Each :func:`~functools.cached_property` is derived from the arrays, so it is
-        recomputed on first use rather than written into an artifact.
-
-        Returns
-        -------
-        dict
-            The instance dictionary without any memo.
-        """
-        memos = {
-            name for name, value in vars(type(self)).items() if isinstance(value, cached_property)
-        }
-        return {key: value for key, value in self.__dict__.items() if key not in memos}
-
-    @cached_property
     def _finite_covariates(self) -> tuple[bool, ...]:
         """Whether each covariate block, baseline then each time, holds only finite entries.
 
-        Read once per data set, so a row fill skips the non-finite scan of a block that has
-        nothing to fill.  Checked in row chunks, so no ``n``-row mask is held.
+        A row fill skips the non-finite scan of a block that has nothing to fill.  Checked in
+        row chunks, so no ``n``-row mask is held.  Inside a fit (``_fit_cache.fit_cache``) the
+        flags are computed once and kept for that fit only, the scope in which the panel's
+        arrays are treated as fixed (as :meth:`covariate_history` is shared read-only there);
+        outside a fit every call scans afresh, so a block written in place between calls is
+        filled correctly.
         """
-        return tuple(
+        token = _fit_cache.scope()
+        memo = self.__dict__.get(_FINITE_MEMO)
+        if token is not None and memo is not None and memo[0]() is token:
+            return memo[1]
+        flags = tuple(
             all(
                 bool(np.isfinite(block[first : first + _HISTORY_CHUNK]).all())
                 for first in range(0, block.shape[0], _HISTORY_CHUNK)
             )
             for block in (self.baseline, *self.time_varying)
         )
+        if token is not None:
+            self.__dict__[_FINITE_MEMO] = (weakref.ref(token), flags)
+        return flags
 
     @staticmethod
     def _fill_rows(
