@@ -209,6 +209,7 @@ CANDIDATES: Final[Mapping[str, Group]] = {
         Group("P-S-h", MEDIATION, FIT, "S", 0, learner="h-sharp"),
         Group("P-S-r", MEDIATION, FIT, "S", 0, learner="r-sharp"),
         Group("P-S-g", MEDIATION, FIT, "S", 0, learner="g-sharp"),
+        Group("P-S-c", MEDIATION, FIT, "S", 0, learner="h-dropW"),
         Group("P-CS-c", SURVIVAL, FIT, "ties", 0, learner="censoring-sharp"),
         Group("P-CS-b", SURVIVAL, BALANCE, "ties", 0, learner="propensity-sharp"),
         Group("P-CL-a", LONGITUDINAL, FIT, "ct_day", 0, learner="treatment-sharp", n=1_000),
@@ -351,6 +352,9 @@ def _mediation_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         options["mediated_intermediate_learner"] = static.Glm(drop=(1, 2))
     elif group.learner == "g-drop":
         options["treatment_learner"] = static.Glm(drop=(0,))
+    elif group.learner == "h-dropW":
+        # ``h`` reads (M1, M2, W1, W2, W3): W1, which moves g, left out.
+        options["mediated_treatment_learner"] = static.Glm(drop=(2,))
     static._PSEUDO_CACHE.clear()
     estimator = MediationTMLE(
         cross_fit=True,
