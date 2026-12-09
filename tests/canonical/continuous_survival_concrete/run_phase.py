@@ -32,11 +32,12 @@ the committed run, for a change that moves only the cleverly fits (the Fix-21 re
         --carry-reference 00847e64d03ce17f1d9bb9f3bd559380008ca51c1593dfc47416c94b63915233 --publish
 
 The committed ``manifest.json`` must have the digest ``SHA``, every artifact it names must have
-its recorded digest, and its declaration and reference-source digests must equal the current
-ones; otherwise the run refuses before it draws anything.  The run then takes the ``concrete``
+its recorded digest, and its declaration and reference-source digests, and its digests of the
+modules that write the draws (``continuous_survival_law.py`` and
+``continuous_survival_concrete.py``), must equal the current ones; otherwise the run refuses before it draws anything.  The run then takes the ``concrete``
 rows of the committed ``replicates.parquet`` and the ``concrete`` records of the committed
 ``failures.csv``, and writes the committed ``generated_with.reference`` block into the new
-manifest with ``carried_from`` set to ``SHA``.  It builds no image and runs no container.
+manifest with ``carried_from`` set to ``SHA``.  It builds no image and runs no container, so ``--r-cores`` is refused with it.
 Carrying is valid only while the R inputs are unchanged: the draws and the R seeds are fixed per
 cell and replicate, so ``concrete`` would fit the same rows again.  ``--output`` is still a new,
 empty directory.
@@ -86,6 +87,14 @@ REFERENCE = Reference(
     runner_root=CANONICAL,
 )
 
+
+#: The modules that write the draws ``concrete`` fits.  A carry refuses unless the carried
+#: manifest's ``study_module_sha256`` holds their current digests, so an edit to the law can
+#: never pair new cleverly fits with ``concrete`` rows from other draws.
+DRAW_MODULES = (
+    "tests/studies/continuous_survival_law.py",
+    "tests/studies/continuous_survival_concrete.py",
+)
 
 #: The run configuration a scratch directory holds, written by its first run.
 CONFIGURATION = "run.json"
@@ -237,8 +246,8 @@ def carry_reference(
     """The ``concrete`` rows, failures and reference block of the committed run ``sha``.
 
     Refuses unless ``directory/manifest.json`` has the digest ``sha``, every artifact it names
-    has its recorded digest, and its declaration and reference-source digests equal the current
-    ones.  The rows and failures of replicates at or above ``replicates`` are left out, so a
+    has its recorded digest, and its declaration, reference-source and :data:`DRAW_MODULES`
+    digests equal the current ones.  The rows and failures of replicates at or above ``replicates`` are left out, so a
     smoke run carries the prefix it fits.
     """
     path = directory / "manifest.json"
@@ -264,6 +273,17 @@ def carry_reference(
         raise SystemExit(
             f"--carry-reference: the reference sources changed since the carried run ({changed}); "
             "run the reference instead"
+        )
+    recorded_modules = manifest.get("study_module_sha256", {})
+    moved = [
+        name
+        for name in DRAW_MODULES
+        if recorded_modules.get(name) != hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+    ]
+    if moved:
+        raise SystemExit(
+            f"--carry-reference: {', '.join(moved)} changed since the carried run, so the "
+            "current draws need not be the ones concrete fitted; run the reference instead"
         )
     rows = read_rows(directory / "replicates.parquet")
     rows = rows[(rows["implementation"] == phase.REFERENCE) & (rows["replicate"] < replicates)]
@@ -333,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=max(1, available_cores() - 1))
-    parser.add_argument("--r-cores", type=int, default=max(1, available_cores() - 1))
+    parser.add_argument("--r-cores", type=int, help="concrete's workers (default: cores - 1)")
     parser.add_argument("--replicates", type=int, default=phase.REPLICATES)
     parser.add_argument("--publish", action="store_true")
     parser.add_argument(
@@ -342,6 +362,10 @@ def main(argv: list[str] | None = None) -> int:
         help="carry the concrete side from the committed run whose manifest has this sha256",
     )
     options = parser.parse_args(argv)
+    if options.carry_reference is not None and options.r_cores is not None:
+        parser.error("--r-cores runs concrete, which --carry-reference does not")
+    if options.r_cores is None:
+        options.r_cores = max(1, available_cores() - 1)
     scratch = options.output.resolve()
     if scratch.is_relative_to(ROOT.resolve()):
         parser.error("--output is a scratch directory outside the repository")

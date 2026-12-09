@@ -31,7 +31,7 @@ comparator.
 | sample | $n = 1000$ units, one fit per trial: the default `ContinuousSurvivalTMLE` with ten outer and five inner folds, the default Cox hazard libraries and treatment learner, and the switched variance. 20 refits per reading |
 | size law | the registered base law of `continuous-time-survival`: two causes, independent censoring, about half treated, and an arm-specific term in the cause-1 hazard |
 | estimands | the risk difference of each cause at the median (1.12) and upper quartile (2.32) of the observed event times. The target times hold 43% to 56% and 70% to 79% of the observed events over the size trials |
-| size cells | 600 trials. Each trial's eight readings come from the same 41 fits. A cell passes at no more than 68 rejections |
+| size cells | 600 trials. Each trial's eight readings come from the same 41 fits. A cell passes at no more than 68 rejections. The pending rerun is declared at 1,000 trials with a limit of 122 rejections. The committed run read its 600 trials against the limit of 68 |
 | power cells | 50 trials on a power law that raises the arm-specific term to 2.0 and the cause-2 arm coefficient to -1.0, under a placebo that keeps 35% of the recorded treatments; and size trials 0 to 49 read with the reported SE halved and doubled. A cell passes at no fewer than 38 detections |
 | reporting cells | 100 trials each, placebo only, with censoring that depends on the arm and the covariates, and with about 25% treated. No verdict |
 | primary phase | 200 replications of the four differences against their exact truths, as a sanity check of the fit that the rules read |

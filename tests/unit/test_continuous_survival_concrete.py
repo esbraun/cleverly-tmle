@@ -526,14 +526,64 @@ def test_a_carry_against_another_manifest_refuses_before_drawing(tmp_path) -> No
     assert not output.exists()
 
 
-@committed
-def test_a_carry_refuses_an_artifact_that_does_not_match_its_manifest(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def _copy_committed(directory) -> None:  # type: ignore[no-untyped-def]
     for path in phase.ARTIFACTS.iterdir():
         if path.is_file() and path.suffix not in (".py", ".R"):
-            (tmp_path / path.name).write_bytes(path.read_bytes())
+            (directory / path.name).write_bytes(path.read_bytes())
+
+
+@committed
+def test_a_carry_refuses_an_artifact_that_does_not_match_its_manifest(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    _copy_committed(tmp_path)
     (tmp_path / "failures.csv").write_bytes((tmp_path / "failures.csv").read_bytes() + b"\n")
     with pytest.raises(SystemExit, match=r"failures\.csv does not match"):
         run_phase.carry_reference(_committed_sha(), phase.REPLICATES, tmp_path)
+
+
+@committed
+def test_a_carry_refuses_a_changed_declaration(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    declared = phase.declaration()
+    monkeypatch.setattr(
+        phase, "declaration", lambda: {**declared, "replicates": declared["replicates"] + 1}
+    )
+    with pytest.raises(SystemExit, match="the phase's declaration changed since the carried run"):
+        run_phase.carry_reference(_committed_sha(), phase.REPLICATES)
+
+
+@committed
+def test_a_carry_refuses_a_changed_reference_source(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    current = run_phase.reference_hashes(ROOT / name for name in phase.REFERENCE_SOURCES)
+    moved = phase.REFERENCE_SOURCES[1]
+    monkeypatch.setattr(run_phase, "reference_hashes", lambda paths: {**current, moved: "0" * 64})
+    message = re.escape(f"the reference sources changed since the carried run (['{moved}'])")
+    with pytest.raises(SystemExit, match=message):
+        run_phase.carry_reference(_committed_sha(), phase.REPLICATES)
+
+
+@committed
+@pytest.mark.parametrize("module", run_phase.DRAW_MODULES)
+def test_a_carry_refuses_when_a_module_that_writes_the_draws_changed(tmp_path, module) -> None:  # type: ignore[no-untyped-def]
+    """A law edit after the carried run would pair new fits with concrete rows of other draws."""
+    _copy_committed(tmp_path)
+    manifest = _manifest()
+    assert set(run_phase.DRAW_MODULES) <= set(manifest["study_module_sha256"])
+    recorded = manifest["study_module_sha256"][module]
+    manifest["study_module_sha256"][module] = ("0" if recorded[0] != "0" else "1") * 64
+    text = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    (tmp_path / "manifest.json").write_bytes(text)
+    sha = hashlib.sha256(text).hexdigest()
+    with pytest.raises(SystemExit, match=re.escape(f"{module} changed since the carried run")):
+        run_phase.carry_reference(sha, phase.REPLICATES, tmp_path)
+
+
+def test_r_cores_is_refused_with_a_carried_reference(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    output = tmp_path / "scratch"
+    argv = ["--output", str(output), "--carry-reference", "0" * 64, "--r-cores", "2"]
+    with pytest.raises(SystemExit) as raised:
+        run_phase.main(argv)
+    assert raised.value.code == 2
+    assert "--r-cores runs concrete, which --carry-reference does not" in capsys.readouterr().err
+    assert not output.exists()
 
 
 @committed
