@@ -386,7 +386,11 @@ class TestTheCanonicalSourceCVContract:
         fold_evaluated = cross_validated_variance(estimate.influence_curve, indices, None)
 
         assert abs(ordinary - fold_evaluated) > 1e-5, "the variance mutation vanished"
-        assert estimate.variance == ordinary
+        # The reported variance carries the arm leverage correction (X151-F5).
+        assert estimate.leverage is not None
+        assert estimate.variance == pytest.approx(
+            ordinary * estimate.leverage.multiplier, rel=1e-12
+        )
 
 
 class TestTheSuppliedFoldMappingIsHonoured:

@@ -1299,11 +1299,18 @@ def _critical_std_error(estimate: ParameterEstimate) -> float:
     reported standard error can exceed the curve's.  The critical value then reads the
     correlation of the curves standardized by their own standard errors, and each half-width
     takes the reported one, so the band is at least the influence-curve band
-    (X6 plan, 2.1.5).
+    (X6 plan, 2.1.5). Under the leverage correction (:attr:`ParameterEstimate.leverage`) it is
+    the reported standard error over the square root of the multiplier, the curve's own, so the
+    critical value is the uncorrected fit's and each half-width takes the multiplier once
+    (X151-F5).
     """
     record = estimate.switched
     if record is None:
-        return _band_std_error(estimate)
+        std_error = _band_std_error(estimate)
+        leverage = estimate.leverage
+        if leverage is not None and leverage.scales_variance:
+            std_error /= float(np.sqrt(leverage.multiplier))
+        return std_error
     variance = record.influence_variance
     return float(np.sqrt(variance)) if np.isfinite(variance) and variance >= 0 else float("nan")
 

@@ -662,8 +662,42 @@ def estimate_covariance(
     rule is :func:`~cleverly.inference.cluster.fold_evaluated_covariance` on the estimates'
     shared partition, whose diagonal is their stored cross-validated variance. Under each
     rule, an estimate's diagonal entry does not depend on which other estimates are selected.
+
+    An estimate under the arm leverage correction scales its row and column by the square root
+    of its multiplier (:func:`leverage_scaled`), so the diagonal stays its stored variance.
     """
     chosen = select_estimates(estimates, names)
+    return leverage_scaled(_rule_covariance(estimates, chosen, cluster=cluster), estimates, chosen)
+
+
+def leverage_scaled(
+    covariance: FloatArray, estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+) -> FloatArray:
+    """``covariance`` with each corrected estimate's row and column scaled by its multiplier.
+
+    The arm leverage correction (X151-F5) multiplies an estimate's variance by
+    :attr:`~cleverly.inference.influence.LeverageCorrection.multiplier`. Scaling the row and the
+    column of each such estimate by the square root of its multiplier carries the correction to
+    the joint matrix: its diagonal is each stored variance, and its correlations are unchanged.
+    A refit variance (``scales_variance`` false) is left as it is.
+    """
+    scale = np.ones(len(chosen))
+    for index, name in enumerate(chosen):
+        record = estimates[name].leverage
+        if record is not None and record.scales_variance:
+            scale[index] = np.sqrt(record.multiplier)
+    if np.all(scale == 1.0):
+        return covariance
+    return np.asarray(covariance * np.outer(scale, scale), dtype=float)
+
+
+def _rule_covariance(
+    estimates: Mapping[str, ParameterEstimate],
+    chosen: Sequence[str],
+    *,
+    cluster: Any = None,
+) -> FloatArray:
+    """:func:`estimate_covariance` before the leverage scaling."""
     rule = covariance_rule(estimates, chosen, cluster=cluster)
     if rule == "policy_weighted":
         raise CapabilityError(

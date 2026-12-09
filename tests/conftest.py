@@ -1153,6 +1153,21 @@ def assert_estimate_coherent(
 
 
 @pytest.fixture
+def without_sparse_arm_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set both arm support floors to zero, for a test whose subject is another label.
+
+    A small test fit often has an arm whose inverse-propensity weights sit on few effective
+    rows, and the sparse-arm label (X151-F5) would then mask the label the test reads. The
+    leverage correction itself still applies. ``tests/unit/test_arm_leverage.py`` tests the
+    floors. A fixture of module scope fits before this one runs, so it does not see the patch.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+
+
+@pytest.fixture
 def exact_grid_law(monkeypatch: pytest.MonkeyPatch) -> None:
     """Turn off the undeclared-atom refusal (R-b4) for a fit on an exact grid law.
 

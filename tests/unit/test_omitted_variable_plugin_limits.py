@@ -753,12 +753,18 @@ class TestTheClusteredLimit:
     """W1c: the clustered standard error of the lower limit is the cluster sum of the curve."""
 
     @pytest.mark.parametrize("name", ["ate", "att", "atc"])
-    def test_the_clustered_limit_keeps_the_normal_reference(self, name: str) -> None:
-        """A clustered estimate keeps its symmetric normal reference under the shipped rule, so
-        the limit reads back with ``z_0.95``."""
-        read = _lower_unit_read(exact_fit(ExactFit("binary", clustered=True)), name)
-        assert (read.interval_scale, read.reference) == ("identity", "normal")
-        assert read.lower_half_width == pytest.approx(stats.norm.ppf(0.95), rel=1e-15)
+    def test_the_clustered_limit_reads_the_leverage_capped_reference(self, name: str) -> None:
+        """A clustered estimate takes the t reference the arm leverage correction caps
+        (X151-F5), so the limit reads back with ``t_0.95`` at the estimate's degrees of
+        freedom."""
+        result = exact_fit(ExactFit("binary", clustered=True))
+        estimate = result[name]
+        assert estimate.leverage is not None
+        read = _lower_unit_read(result, name)
+        assert (read.interval_scale, read.reference) == ("identity", "t")
+        assert read.lower_half_width == pytest.approx(
+            stats.t.ppf(0.95, estimate.effective_df), rel=1e-12
+        )
 
     @pytest.mark.parametrize("name", ["ate", "att", "atc"])
     def test_the_standard_error_sums_the_exact_curve(self, name: str) -> None:

@@ -71,6 +71,7 @@ from ..inference.results import (
     estimand_floors,
     estimate_covariance,
     estimate_curves,
+    leverage_scaled,
     median_covariance,
     median_derived,
     ratio_contrast,
@@ -938,8 +939,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             chosen = select_estimates(self.estimates, names)
             # The matrix rule of equation 3.14 over each draw's estimates (P1 plan 2.3 for
             # a projection fit), as LongitudinalResult.covariance applies it.
-            return median_covariance(
-                self._draws_of(chosen, "covariance()"), chosen, cluster=self.data.cluster
+            # The fit corrects the median for arm leverage (X151-F5), so the matrix of the
+            # draws takes the same scaling.
+            return leverage_scaled(
+                median_covariance(
+                    self._draws_of(chosen, "covariance()"), chosen, cluster=self.data.cluster
+                ),
+                self.estimates,
+                chosen,
             )
         return estimate_covariance(self.estimates, names, cluster=self.data.cluster)
 

@@ -341,8 +341,11 @@ class TestTheMedianRule:
             expected = _median_by_hand(
                 [w + (t - centre) ** 2 for w, t in zip(within, point, strict=True)]
             )
+            # The fit corrects the median for arm leverage (X151-F5); the draws are uncorrected.
+            reported = result.estimates[name]
+            multiplier = 1.0 if reported.leverage is None else reported.leverage.multiplier
             np.testing.assert_allclose(
-                float(result.estimates[name].std_error) ** 2, expected, rtol=1e-10
+                float(reported.std_error) ** 2 / multiplier, expected, rtol=1e-10
             )
 
     def test_the_displacement_term_is_nonzero(self, even: Any) -> None:

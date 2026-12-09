@@ -4711,7 +4711,29 @@ class TMLE:
         an intermediate level or a missing treatment is left unchanged: its estimands are not
         arm means of one treatment mechanism, and no count is defined for them yet.
         """
-        data = result.data
+        estimates = self._leveraged(
+            result.estimates,
+            result.data,
+            result.config,
+            nuisances,
+            classification,
+            intermediate_value,
+        )
+        return replace(result, estimates=estimates)
+
+    def _leveraged(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> dict[str, ParameterEstimate]:
+        """``estimates`` under the correction at the bounds of ``config``.
+
+        See :meth:`_with_leverage`.
+        """
         first = nuisances[0]
         if (
             data.treatment_kind != "discrete"
@@ -4729,16 +4751,63 @@ class TMLE:
                 )
             )
         ):
-            return result
+            return dict(estimates)
         reference = self._reference_arm(data)
-        counts = [arm_counts(nuisance, data, result.config, reference) for nuisance in nuisances]
-        estimates = with_arm_leverage(
-            result.estimates,
+        counts = [arm_counts(nuisance, data, config, reference) for nuisance in nuisances]
+        return with_arm_leverage(
+            estimates,
             counts,
-            cross_fit=result.config.cross_fit,
+            cross_fit=config.cross_fit,
             classification=classification,
         )
-        return replace(result, estimates=estimates)
+
+    def _retarget_leverage(
+        self,
+        result: TMLEResult,
+        estimates: Mapping[str, ParameterEstimate],
+        *,
+        g_bounds: tuple[float, float] | None = None,
+        g_bounds_conditional: tuple[float, float] | None = None,
+        nuisance_bound: float | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
+
+        A sweep retargets every draw of ``result`` (:meth:`retarget`) and combines the draws
+        as the fit does. This applies the correction and the sparse-arm label the fit applies
+        (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
+        the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
+        unset bound is the fit's.
+        """
+        config = replace(
+            result.config,
+            g_bounds=result.config.g_bounds if g_bounds is None else g_bounds,
+            g_bounds_conditional=(
+                result.config.g_bounds_conditional
+                if g_bounds_conditional is None
+                else g_bounds_conditional
+            ),
+            missingness_bound=(
+                result.config.missingness_bound if nuisance_bound is None else nuisance_bound
+            ),
+        )
+        nuisances = [repeat.nuisance for repeat in result.repeats]
+        classification = self._retarget_classification(
+            result.data,
+            nuisances[0],
+            tuple(estimates),
+            conditions=result.config.support_conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
+        )
+        return self._leveraged(
+            estimates,
+            result.data,
+            config,
+            nuisances,
+            classification,
+            result.intermediate_value,
+        )
 
     def _with_simultaneous(
         self,
@@ -7635,21 +7704,15 @@ class TMLE:
 
         On data with ``replicates`` every estimate reads its linearized replicate variance.
         """
-        # The bounds this call targets decide the truncation condition, so a sweep labels each
-        # bound it retargets at by that bound, not by the estimator's own.
-        classification = classify_point_fit(
-            self,
+        classification = self._retarget_classification(
             data,
+            nuisance,
             tuple(estimands),
-            source="TMLE.retarget",
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
             nuisance_bound=nuisance_bound,
         )
-        if _reads_no_bounded_probability(nuisance):
-            classification = without_truncation(classification)
-        classification = resolved_policy_maps(classification, self, (nuisance,))
         estimates, fluctuations, _ = self._retarget_detailed(
             data,
             nuisance,
@@ -7673,6 +7736,34 @@ class TMLE:
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
         return estimates, fluctuations
+
+    def _retarget_classification(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        estimands: tuple[str, ...],
+        *,
+        conditions: Sequence[Refusal],
+        g_bounds: tuple[float, float] | None,
+        g_bounds_conditional: tuple[float, float] | None,
+        nuisance_bound: float | None,
+    ) -> Classification | None:
+        """The classification of a retarget at the given bounds (:meth:`retarget`)."""
+        # The bounds this call targets decide the truncation condition, so a sweep labels each
+        # bound it retargets at by that bound, not by the estimator's own.
+        classification = classify_point_fit(
+            self,
+            data,
+            estimands,
+            source="TMLE.retarget",
+            conditions=conditions,
+            g_bounds=g_bounds,
+            g_bounds_conditional=g_bounds_conditional,
+            nuisance_bound=nuisance_bound,
+        )
+        if _reads_no_bounded_probability(nuisance):
+            classification = without_truncation(classification)
+        return resolved_policy_maps(classification, self, (nuisance,))
 
     def _retarget_detailed(
         self,

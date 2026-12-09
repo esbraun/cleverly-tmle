@@ -1760,6 +1760,15 @@ def truncation_curve(
                 for repeat in result.repeats
             ],
         )
+        # The fit's arm leverage correction, at the counts this bound gives (X151-F5), so the
+        # row at the fitted bound reports the fit's interval.
+        estimates = estimator._retarget_leverage(
+            result,
+            estimates,
+            g_bounds=None if mechanism else pair,
+            g_bounds_conditional=None if mechanism else pair,
+            nuisance_bound=lower if mechanism else None,
+        )
         # A retarget of `ey` answers every arm, and a fit narrowed to one arm asked for
         # one row. Dropping the extra names is the ordinary case; missing a requested one
         # is an internal inconsistency, so it is raised rather than silently omitted.

@@ -22,7 +22,7 @@ from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LogisticRegression
 from sklearn.tree import DecisionTreeClassifier
 
-from cleverly._inference_status import STATUS_RECORDS
+from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly._summary import vocabulary
 from cleverly.datasets import (
     make_binary_outcome,
@@ -942,7 +942,9 @@ class TestEquivalenceWithPlainTmle:
         contract.
         """
         collaborative, plain = case.fits()
-        assert collaborative.inference_status == plain.inference_status == "influence_curve"
+        # A sparse arm labels both fits alike (X151-F5); either status supplies inference.
+        assert collaborative.inference_status == plain.inference_status
+        assert plain.inference_status in {"influence_curve", SPARSE_ARM_STATUS}
         assert collaborative.extra["ctmle"].path == (tuple(case.candidate),)
         assert set(collaborative.estimates) == set(plain.estimates)
         for name, estimate in plain.estimates.items():
@@ -1570,7 +1572,10 @@ class TestTheWorkingMechanismDiagnosticMissesTheExactVariance:
     def _reported_variance(estimate: Any) -> float:
         # The package divides the ddof=1 sample variance of the curve by n, so the
         # population second moment on an exact frame is the reported square times n - 1.
-        return float(estimate.plugin_std_error**2 * (law.N - 1))
+        # An admitted fit reports it under the arm leverage correction (X151-F5), which the
+        # curve's own variance is without.
+        multiplier = 1.0 if estimate.leverage is None else estimate.leverage.multiplier
+        return float(estimate.plugin_std_error**2 / multiplier * (law.N - 1))
 
     def test_the_fit_is_the_saturated_plug_in(self, intercept_only: Any) -> None:
         """What makes ``law.eif`` the estimator's influence function, on two samples."""

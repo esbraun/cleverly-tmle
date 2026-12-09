@@ -1,0 +1,650 @@
+"""The arm leverage correction and the sparse-arm label of a point-treatment fit (X151-F5).
+
+``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule:
+an inverse-propensity arm estimate's variance takes ``1 + (2 + b) / c_fac``, its degrees of
+freedom are capped at ``c_lab - 1``, and an estimate whose label count is under the floor takes
+``sparse_arm_plugin``. Every term below can vanish at a convenient value (a weight of 1, an
+unbinding bound, one arm, no cluster), so each test reads a fit where it does not, and pairs the
+exact value with the wrong readings it must differ from.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from collections.abc import Iterator
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy import stats
+from sklearn.linear_model import LogisticRegression
+
+from cleverly._inference_status import (
+    ARM_LEVERAGE_ALLOWANCE,
+    ARM_SUPPORT_FLOOR,
+    ARM_SUPPORT_FLOOR_IN_SAMPLE,
+    SPARSE_ARM_STATUS,
+    STATUS_RECORDS,
+)
+from cleverly.data import CausalData
+from cleverly.estimators import TMLE, _arm_leverage
+from cleverly.estimators._arm_leverage import (
+    NO_ARM_COUNT_REASON,
+    arm_counts,
+    sparse_arm_floor,
+    with_arm_leverage,
+)
+from cleverly.estimators._nuisance import Propensity
+from cleverly.exceptions import DataWarning
+from cleverly.inference import make_estimate
+from cleverly.inference.influence import (
+    LeverageCorrection,
+    ParameterEstimate,
+    apply_leverage,
+    arm_variance_share,
+    with_components,
+)
+from cleverly.targets.base import stratum_alias
+from tests.conftest import FAST_KWARGS
+
+#: The module itself: ``cleverly.estimators.tmle`` names the convenience function there.
+TMLE_MODULE = sys.modules[TMLE.__module__]
+
+BINARY_NAMES = ("ey1", "ey0", "ate", "att", "atc", "rr", "or")
+F44 = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+
+
+def _vs(h: np.ndarray) -> float:
+    """The row count, written out: ``(sum h^2)^2 / sum h^4``."""
+    squares = np.asarray(h, dtype=float) ** 2
+    return float(squares.sum() ** 2 / (squares**2).sum())
+
+
+def _vs_cl(h: np.ndarray, cluster: np.ndarray) -> float:
+    """The cluster count, written out: ``(sum h^2)^2 / sum_g (sum_{i in g} h_i^2)^2``."""
+    squares = np.asarray(h, dtype=float) ** 2
+    sums = [squares[cluster == g].sum() for g in np.unique(cluster)]
+    return float(squares.sum() ** 2 / np.sum(np.square(sums)))
+
+
+# ---------------------------------------------------------------------------- the count
+
+
+def test_arm_variance_share_is_the_squared_weight_kish_count() -> None:
+    h = np.array([1.0, 2.0, 3.0, 4.0])
+    assert arm_variance_share(h) == pytest.approx(900.0 / 354.0, rel=1e-14)
+    clustered = arm_variance_share(h, np.array([0, 0, 1, 1]))
+    assert clustered == pytest.approx(900.0 / 650.0, rel=1e-14)
+    assert clustered < arm_variance_share(h)
+    # The count is scale-free, and a 0 weight carries nothing.
+    assert arm_variance_share(7.0 * h) == pytest.approx(arm_variance_share(h), rel=1e-14)
+    assert math.isinf(arm_variance_share(np.zeros(3)))
+    assert math.isinf(arm_variance_share(np.array([])))
+
+
+def test_the_constants_are_the_provisional_selection() -> None:
+    """Pinned so a change to the D4 selection is a reviewed edit (TODO(X151-F5) in the module)."""
+    assert ARM_LEVERAGE_ALLOWANCE == 1.0
+    assert ARM_SUPPORT_FLOOR == 15.0
+    assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 60.0
+    assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
+    assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
+
+
+# ---------------------------------------------------------------------------- the correction
+
+
+def _difference(n: int = 30) -> ParameterEstimate:
+    t = np.arange(n, dtype=float)
+    curve = np.sin(1.7 * t) + 0.3 * np.cos(0.4 * t)
+    return make_estimate("ate", 0.2, curve - curve.mean(), n=n, rule_widened=False)
+
+
+def test_the_correction_scales_the_variance_and_caps_the_df_at_allowance_two() -> None:
+    """A nonzero allowance and a finite cap, each against the reading that drops it."""
+    estimate = _difference()
+    corrected = apply_leverage(estimate, LeverageCorrection(20.0, 20.0, 2.0))
+    assert corrected.psi == estimate.psi
+    assert corrected.variance == pytest.approx(estimate.variance * 1.2, rel=1e-14)
+    assert corrected.effective_df == 19.0
+    half = (corrected.ci[1] - corrected.ci[0]) / 2.0
+    se = math.sqrt(estimate.variance)
+    expected = stats.t.ppf(0.975, 19.0) * se * math.sqrt(1.2)
+    assert half == pytest.approx(expected, rel=1e-10)
+    wrong = {
+        "HC2 (1 + 1/c)": stats.t.ppf(0.975, 19.0) * se * math.sqrt(1.05),
+        "allowance dropped (1 + 2/c)": stats.t.ppf(0.975, 19.0) * se * math.sqrt(1.1),
+        "df at the count": stats.t.ppf(0.975, 20.0) * se * math.sqrt(1.2),
+        "normal reference": stats.norm.ppf(0.975) * se * math.sqrt(1.2),
+    }
+    for reading, value in wrong.items():
+        assert not math.isclose(half, value, rel_tol=1e-6), reading
+    with pytest.raises(ValueError, match="already carries"):
+        apply_leverage(corrected, LeverageCorrection(20.0, 20.0, 2.0))
+
+
+def test_the_multiplier_and_cap_guards() -> None:
+    record = LeverageCorrection(factor_count=0.5, label_count=1.5, allowance=1.0)
+    assert record.multiplier == pytest.approx(1.0 + 3.0 / 1.01)
+    assert record.df == 1.0
+    small = LeverageCorrection(factor_count=4.0, label_count=4.0, allowance=1.0)
+    assert apply_leverage(_difference(), small).effective_df == 5.0
+
+
+#: (factor count, label count, allowance) of each equivalence row: equal counts, a factor count
+#: above the label count, one below it, and a cap above every curve's own df.
+EQUIVALENCE_COUNTS = ((12.0, 12.0, 1.0), (30.0, 8.0, 2.0), (6.0, 30.0, 1.0), (6.0, 200.0, 1.0))
+
+
+def _equivalence_cases() -> dict[str, ParameterEstimate]:
+    """Fixed estimates of each interval shape the correction keeps, from closed-form curves."""
+    n = 40
+    t = np.arange(n, dtype=float)
+    y1 = np.exp(np.sin(1.3 * t))
+    y1 = 0.8 * (y1 - y1.mean())
+    y0 = 0.6 * np.cos(0.7 * t)
+    y0 = y0 - y0.mean()
+    level = {"rule_widened": False, "scale": "level", "bounds": (0.0, 1.0)}
+    m1 = make_estimate("ey1", 0.62, y1, n=n, **level)  # type: ignore[arg-type]
+    m0 = make_estimate("ey0", 0.41, y0, n=n, **level)  # type: ignore[arg-type]
+    difference = make_estimate("ate", 0.21, y1 - y0, n=n, rule_widened=False, bounds=(-1.0, 1.0))
+    cluster = np.repeat(np.arange(10), 4)
+    return {
+        "range_logit_mean": make_estimate("ey1", 0.3, y1, n=n, **level),  # type: ignore[arg-type]
+        "mover_difference": with_components(difference, m1, m0),
+        "ratio": make_estimate(
+            "rr", 1.4, 2.0 * y1, n=n, rule_widened=False, scale="ratio", log_psi=math.log(1.4)
+        ),
+        "clustered": make_estimate(
+            "ate", 0.2, y1 - y0, n=n, rule_widened=False, cluster=cluster, reference_df=9.0
+        ),
+        "clustered_without_reference": make_estimate(
+            "ate", 0.2, y1 - y0, n=n, rule_widened=False, cluster=cluster
+        ),
+        "gaussian_curve_t": make_estimate(
+            "ey1",
+            2.0,
+            y1,
+            n=n,
+            rule_widened=False,
+            scale="level",
+            outcome_family="gaussian",
+            curve_t_reference=True,
+        ),
+        "identity_difference": make_estimate("ate", 0.2, y1 - y0, n=n, rule_widened=False),
+    }
+
+
+#: ``(lower, upper, df)`` of ``d4.emulate`` on each case at each row of EQUIVALENCE_COUNTS.
+#: Computed with ``rows/X151/fixes/F5/d4/d4.py`` of the plans repository against cleverly at
+#: this change: for each case and row, ``d4.emulate(e, d4.multiplier(c_fac, b),
+#: max(c_lab - 1, 1))`` (``d4.py`` puts its own directory and ``../d3`` on ``sys.path`` and
+#: imports ``d3``, ``d4cells`` and ``d4laws``), and the interval's ``lower`` and ``upper`` with
+#: the df it returns. ``emulate`` forms the corrected interval from the shipped
+#: ``interval_reference``: the variance times the multiplier, the clustered reference at
+#: ``min(reference_df or inf, cap)``, the curve t at the cap otherwise, and a MOVER difference
+#: over its components' t limits. The selection read these intervals, so the library must
+#: reproduce them. ``emulate`` does not form a skew-t interval (it refuses the change of
+#: shape), so no gaussian estimate without ``curve_t_reference`` is listed.
+EMULATED: dict[str, tuple[tuple[float, float, float], ...]] = {
+    "range_logit_mean": (
+        (0.11211441828417998, 0.5926007463663396, 11.0),
+        (0.10934881118399825, 0.5993636309755519, 7.0),
+        (0.10995242062375492, 0.5978780657465491, 29.0),
+        (0.11439012764885664, 0.5871184959309422, 199.0),
+    ),
+    "mover_difference": (
+        (-0.09753178370688542, 0.46114513111792316, 11.0),
+        (-0.10423472017224872, 0.4656390931618037, 7.0),
+        (-0.1027626741786467, 0.46465488816911027, 29.0),
+        (-0.09209474540229234, 0.45747632427482643, 199.0),
+    ),
+    "ratio": (
+        (0.8379655422844308, 2.338998325225546, 11.0),
+        (0.8281385075712017, 2.3667538486386386, 7.0),
+        (0.8302917936770935, 2.3606158882045487, 29.0),
+        (0.8459791227865534, 2.3168420439785744, 199.0),
+    ),
+    "clustered": (
+        (-0.08322270089980327, 0.4832227008998033, 9.0),
+        (-0.08189751661244826, 0.4818975166124483, 7.0),
+        (-0.11025492416072191, 0.5102549241607219, 9.0),
+        (-0.11025492416072191, 0.5102549241607219, 9.0),
+    ),
+    "clustered_without_reference": (
+        (-0.07556394928390187, 0.4755639492839019, 11.0),
+        (-0.08189751661244826, 0.4818975166124483, 7.0),
+        (-0.08050330805762251, 0.48050330805762254, 29.0),
+        (-0.07045390043911959, 0.4704539004391196, 199.0),
+    ),
+    "gaussian_curve_t": (
+        (1.7433747325204991, 2.256625267479501, 11.0),
+        (1.7374764522337947, 2.2625235477662056, 7.0),
+        (1.7387748410260664, 2.2612251589739336, 29.0),
+        (1.7463568525350448, 2.253643147464955, 92.76811380173679),
+    ),
+    "identity_difference": (
+        (-0.09810596200004823, 0.49810596200004825, 11.0),
+        (-0.10495763540026931, 0.5049576354002694, 7.0),
+        (-0.1034493761248994, 0.5034493761248995, 29.0),
+        (-0.09257789481020107, 0.4925778948102011, 199.0),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(EMULATED))
+def test_the_library_reproduces_the_selection_emulation(case: str) -> None:
+    estimate = _equivalence_cases()[case]
+    for (factor, label, allowance), (lower, upper, df) in zip(
+        EQUIVALENCE_COUNTS, EMULATED[case], strict=True
+    ):
+        corrected = apply_leverage(estimate, LeverageCorrection(factor, label, allowance))
+        assert corrected.interval_scale == estimate.interval_scale
+        assert corrected.ci == pytest.approx((lower, upper), rel=1e-9, abs=1e-12)
+        assert corrected.effective_df == pytest.approx(df, rel=1e-12)
+        assert corrected.reference_df == estimate.reference_df
+
+
+# ---------------------------------------------------------------------------- the counts
+
+
+def _binary_frame(n: int = 90) -> pd.DataFrame:
+    i = np.arange(n)
+    p1 = 0.02 + 0.96 * ((i * 37) % n) / (n - 1)
+    return pd.DataFrame(
+        {
+            "x": p1,
+            "a": ((i * 7) % 5 < 2).astype(int),
+            "y": (i % 3 == 0).astype(float),
+            "w": 0.5 + (i % 4) / 2.0,
+            "delta": (i % 7 != 0).astype(int),
+            "p1": p1,
+            "id": i // 6,
+            "s": i % 2,
+        }
+    )
+
+
+def _stub(p1: np.ndarray, missingness: np.ndarray | None = None) -> SimpleNamespace:
+    """The nuisance fields :func:`arm_counts` reads, around a real :class:`Propensity`."""
+    propensity = Propensity(np.column_stack([1.0 - p1, p1]), arms=(0.0, 1.0))
+    return SimpleNamespace(
+        riesz=None,
+        propensity=propensity,
+        bounded_propensity=propensity.bounded,
+        bounded_missingness=lambda lower: (
+            None if missingness is None else np.clip(missingness, lower, 1.0)
+        ),
+    )
+
+
+CONFIG = SimpleNamespace(
+    g_bounds=(0.1, 0.9), g_bounds_conditional=(0.25, 0.75), missingness_bound=0.3
+)
+
+
+def test_the_counts_read_each_estimands_weight_at_its_bounds() -> None:
+    frame = _binary_frame()
+    data = CausalData.from_frame(
+        frame, outcome="y", treatment="a", covariates=["x"], weights="w", delta="delta"
+    )
+    p1 = frame["p1"].to_numpy()
+    i = np.arange(len(frame))
+    pi = np.column_stack([0.2 + 0.6 * ((i * 11) % 9) / 8, 0.25 + 0.7 * ((i * 5) % 7) / 6])
+    counts = arm_counts(_stub(p1, pi), data, CONFIG, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    a = frame["a"].to_numpy()
+    w = frame["w"].to_numpy()
+    seen = frame["delta"].to_numpy() == 1
+    g1 = np.clip(p1, *CONFIG.g_bounds)
+    c1 = np.clip(p1, *CONFIG.g_bounds_conditional)
+    pib = np.clip(pi, CONFIG.missingness_bound, 1.0)
+    one, zero = seen & (a == 1), seen & (a == 0)
+    expected = {
+        "ey1": _vs(w[one] / g1[one] / pib[one, 1]),
+        "ey0": _vs(w[zero] / (1 - g1[zero]) / pib[zero, 0]),
+        "att": _vs(w[zero] * c1[zero] / (1 - c1[zero]) / pib[zero, 0]),
+        "atc": _vs(w[one] * (1 - c1[one]) / c1[one] / pib[one, 1]),
+    }
+    for name in ("ate", "rr", "or"):
+        expected[name] = min(expected["ey1"], expected["ey0"])
+    for name, value in expected.items():
+        assert counts[name] == pytest.approx((value, value), rel=1e-12), name
+    # Each component is a witness: the bound binds, the weights and the observation
+    # probability vary, and the ATT reads the reference rows at the conditional bounds.
+    wrong = {
+        "ey1 unbounded": _vs(w[one] / p1[one] / pib[one, 1]),
+        "ey1 at 1 - g": _vs(w[one] / (1 - g1[one]) / pib[one, 1]),
+        "ey1 on the other arm": _vs(w[zero] / g1[zero] / pib[zero, 1]),
+        "ey1 unweighted": _vs(1.0 / g1[one] / pib[one, 1]),
+        "ey1 without missingness": _vs(w[a == 1] / g1[a == 1]),
+        "att at the marginal bounds": _vs(w[zero] * g1[zero] / (1 - g1[zero]) / pib[zero, 0]),
+        "att on the treated rows": _vs(w[one] * c1[one] / (1 - c1[one]) / pib[one, 1]),
+    }
+    for reading, value in wrong.items():
+        target = counts["ey1" if reading.startswith("ey1") else "att"][1]
+        assert not math.isclose(target, value, rel_tol=1e-6), reading
+
+
+def test_a_clustered_fit_reads_the_cluster_count_as_the_factor_count() -> None:
+    frame = _binary_frame()
+    data = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"], id="id")
+    p1 = frame["p1"].to_numpy()
+    counts = arm_counts(_stub(p1), data, CONFIG, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    one = frame["a"].to_numpy() == 1
+    h = 1.0 / np.clip(p1, *CONFIG.g_bounds)[one]
+    factor, label = counts["ey1"]
+    assert label == pytest.approx(_vs(h), rel=1e-12)
+    assert factor == pytest.approx(_vs_cl(h, frame["id"].to_numpy()[one]), rel=1e-12)
+    assert factor < label
+
+
+def test_a_stratified_fit_reads_each_stratums_rows() -> None:
+    frame = _binary_frame()
+    data = CausalData.from_frame(
+        frame, outcome="y", treatment="a", covariates=["x", "s"], strata=["s"]
+    )
+    p1 = frame["p1"].to_numpy()
+    counts = arm_counts(_stub(p1), data, CONFIG, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    g1 = np.clip(p1, *CONFIG.g_bounds)
+    a = frame["a"].to_numpy()
+    for code in range(data.n_strata):
+        rows = np.asarray(data.strata) == code
+        name = stratum_alias("ey1", data.stratum_label(code))
+        mask = rows & (a == 1)
+        assert counts[name][1] == pytest.approx(_vs(1.0 / g1[mask]), rel=1e-12)
+        assert not math.isclose(counts[name][1], counts["ey1"][1], rel_tol=1e-6)
+
+
+# ---------------------------------------------------------------------------- fits
+
+
+def _known_frame(n: int = 200, seed: int = 3) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    x = rng.normal(size=n)
+    p1 = np.clip(1.0 / (1.0 + np.exp(-(-1.5 + 2.0 * x))), 0.1, 0.9)
+    a = rng.binomial(1, p1)
+    return pd.DataFrame(
+        {
+            "x": x,
+            "a": a,
+            "y": rng.binomial(1, 0.3 + 0.3 * a),
+            "w": rng.uniform(0.5, 2.0, size=n),
+            "p1": p1,
+            "p0": 1.0 - p1,
+            "g": np.arange(n) // 10,
+        }
+    )
+
+
+KNOWN = {"treatment_probabilities": {1: "p1", 0: "p0"}}
+
+
+def _estimator(**options: Any) -> TMLE:
+    return TMLE(**{**FAST_KWARGS, "estimands": BINARY_NAMES, "g_bounds": (0.05, 0.95), **options})
+
+
+@pytest.fixture(scope="module")
+def weighted_fit() -> Iterator[tuple[Any, dict[str, Any]]]:
+    """A weighted fit of a known mechanism, with the arguments ``with_arm_leverage`` saw."""
+    seen: dict[str, Any] = {}
+    original = TMLE_MODULE.with_arm_leverage
+
+    def recording(estimates: Any, counts: Any, **options: Any) -> Any:
+        seen.update(estimates=dict(estimates), counts=list(counts), **options)
+        return original(estimates, counts, **options)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
+        result = (
+            _estimator()
+            .fit(
+                _known_frame(),
+                outcome="y",
+                treatment="a",
+                covariates=["x"],
+                weights="w",
+                mechanism_law="target",
+                **KNOWN,
+            )
+            .single()
+        )
+    yield result, seen
+
+
+def test_a_fit_corrects_each_arm_estimate_at_its_weights_count(
+    weighted_fit: tuple[Any, dict[str, Any]],
+) -> None:
+    result, _ = weighted_fit
+    frame = _known_frame()
+    a, w = frame["a"].to_numpy(), frame["w"].to_numpy()
+    p1 = frame["p1"].to_numpy()
+    g1 = np.clip(p1, *result.config.g_bounds)
+    c1 = np.clip(p1, *result.config.g_bounds_conditional)
+    one, zero = a == 1, a == 0
+    expected = {
+        "ey1": _vs(w[one] / g1[one]),
+        "ey0": _vs(w[zero] / (1 - g1[zero])),
+        "att": _vs(w[zero] * c1[zero] / (1 - c1[zero])),
+        "atc": _vs(w[one] * (1 - c1[one]) / c1[one]),
+    }
+    for name in ("ate", "rr", "or"):
+        expected[name] = min(expected["ey1"], expected["ey0"])
+    for name in BINARY_NAMES:
+        record = result.estimates[name].leverage
+        assert record is not None, name
+        assert record.label_count == pytest.approx(expected[name], rel=1e-10), name
+        assert record.factor_count == record.label_count, name
+        assert record.allowance == ARM_LEVERAGE_ALLOWANCE
+    assert not math.isclose(expected["ey1"], _vs(1.0 / g1[one]), rel_tol=1e-6)
+    assert not math.isclose(expected["ey1"], _vs(w[one] / (1 - g1[one])), rel_tol=1e-6)
+    assert not math.isclose(expected["ey1"], expected["ey0"], rel_tol=1e-6)
+    row = result.to_frame().set_index("estimand").loc["ey1"]
+    assert row["arm_count"] == pytest.approx(expected["ey1"], rel=1e-10)
+    assert row["leverage_multiplier"] == pytest.approx(1.0 + 3.0 / expected["ey1"], rel=1e-10)
+
+
+def test_the_corrected_variance_is_the_uncorrected_times_the_multiplier(
+    weighted_fit: tuple[Any, dict[str, Any]],
+) -> None:
+    result, seen = weighted_fit
+    for name in BINARY_NAMES:
+        before, after = seen["estimates"][name], result.estimates[name]
+        assert after.psi == before.psi, name
+        assert after.variance == pytest.approx(
+            before.variance * after.leverage.multiplier, rel=1e-12
+        ), name
+
+
+def test_a_sweep_at_the_fit_bound_reports_the_corrected_estimate(
+    weighted_fit: tuple[Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The truncation curve and the derived risk ratio retarget under the fit's correction.
+
+    Their row at the fit's bound is the reported estimate. The control drops the correction
+    from the sweep, which moves both away from the report.
+    """
+    result, _ = weighted_fit
+
+    def sweeps(fit: Any) -> tuple[float, float]:
+        table = fit.diagnostics.truncation_curve().to_frame()
+        fitted = table[table["is_fitted_bound"] & (table["estimand"] == "ate")]
+        return float(fitted["std_err"].iloc[0]), fit.sensitivity.evalue("ate").limit
+
+    std_error, limit = sweeps(result)
+    assert std_error == pytest.approx(result["ate"].std_error, rel=1e-9)
+    assert limit == pytest.approx(result.sensitivity.evalue("rr").limit, rel=1e-10)
+    monkeypatch.setattr(TMLE, "_retarget_leverage", lambda self, fit, estimates, **_: estimates)
+    bare = replace(result)
+    std_error, limit = sweeps(bare)
+    assert std_error == pytest.approx(
+        result["ate"].std_error / math.sqrt(result["ate"].leverage.multiplier), rel=1e-9
+    )
+    assert not math.isclose(limit, result.sensitivity.evalue("rr").limit, rel_tol=1e-6)
+
+
+def _floor_between(counts: Any) -> float:
+    one, zero = counts[0]["ey1"][1], counts[0]["ey0"][1]
+    assert not math.isclose(one, zero, rel_tol=1e-3)
+    return (one + zero) / 2.0
+
+
+def test_the_label_reads_the_floor(
+    weighted_fit: tuple[Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, seen = weighted_fit
+    estimates, counts = seen["estimates"], seen["counts"]
+    sparse = "ey1" if counts[0]["ey1"][1] < counts[0]["ey0"][1] else "ey0"
+    dense = "ey0" if sparse == "ey1" else "ey1"
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", _floor_between(counts))
+    labelled = with_arm_leverage(
+        estimates, counts, cross_fit=True, classification=seen["classification"]
+    )
+    for name in (sparse, "ate", "rr", "or"):
+        assert labelled[name].inference == SPARSE_ARM_STATUS, name
+        assert labelled[name].supplies_inference, name
+        assert labelled[name].support.label == "experimental", name
+        assert F44 in labelled[name].support.evidence, name
+        assert "effective rows" in labelled[name].support.reason, name
+    assert labelled[dense].inference == estimates[dense].inference
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    plain = with_arm_leverage(
+        estimates, counts, cross_fit=True, classification=seen["classification"]
+    )
+    for name in BINARY_NAMES:
+        assert plain[name].inference == estimates[name].inference, name
+        assert plain[name].psi == labelled[name].psi, name
+        assert plain[name].variance == labelled[name].variance, name
+        assert plain[name].ci == labelled[name].ci, name
+
+
+def test_an_in_sample_fit_reads_the_in_sample_floor(
+    weighted_fit: tuple[Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, seen = weighted_fit
+    estimates, counts = seen["estimates"], seen["counts"]
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", _floor_between(counts))
+    options = {"classification": seen["classification"]}
+    crossed = with_arm_leverage(estimates, counts, cross_fit=True, **options)
+    in_sample = with_arm_leverage(estimates, counts, cross_fit=False, **options)
+    assert crossed["ate"].inference == estimates["ate"].inference
+    assert in_sample["ate"].inference == SPARSE_ARM_STATUS
+
+
+def test_a_clustered_fit_caps_the_cluster_reference() -> None:
+    frame = _known_frame()
+    fitted = _estimator().fit(frame, outcome="y", treatment="a", covariates=["x"], id="g", **KNOWN)
+    result = fitted.single()
+    one = frame["a"].to_numpy() == 1
+    g1 = np.clip(frame["p1"].to_numpy(), *result.config.g_bounds)
+    h, cluster = 1.0 / g1[one], frame["g"].to_numpy()[one]
+    estimate = result.estimates["ey1"]
+    assert estimate.leverage is not None
+    assert estimate.leverage.label_count == pytest.approx(_vs(h), rel=1e-10)
+    assert estimate.leverage.factor_count == pytest.approx(_vs_cl(h, cluster), rel=1e-10)
+    assert estimate.leverage.factor_count < estimate.leverage.label_count
+    reference = math.inf if estimate.reference_df is None else estimate.reference_df
+    assert estimate.effective_df == pytest.approx(
+        min(reference, estimate.leverage.label_count - 1.0), rel=1e-12
+    )
+
+
+def test_a_three_arm_fit_takes_the_smaller_arm_count() -> None:
+    rng = np.random.default_rng(5)
+    n = 240
+    x = rng.normal(size=n)
+    shift = 0.1 * np.tanh(x)
+    probabilities = np.column_stack([0.5 - shift, 0.3 + shift, np.full(n, 0.2)])
+    a = np.array([rng.choice(3, p=row) for row in probabilities])
+    frame = pd.DataFrame(
+        {
+            "x": x,
+            "a": a,
+            "y": rng.binomial(1, 0.3 + 0.1 * a),
+            **{f"p{k}": probabilities[:, k] for k in range(3)},
+        }
+    )
+    known = {k: f"p{k}" for k in range(3)}
+    estimator = TMLE(**{**FAST_KWARGS, "g_bounds": (0.05, 0.95)})
+    result = estimator.fit(
+        frame, outcome="y", treatment="a", covariates=["x"], treatment_probabilities=known
+    ).single()
+    arm_count = {k: _vs(1.0 / probabilities[a == k, k]) for k in range(3)}
+    for k in range(3):
+        record = result.estimates[f"ey[{k:.1f}]"].leverage
+        assert record is not None
+        assert record.label_count == pytest.approx(arm_count[k], rel=1e-10)
+    contrast = result.estimates["ate[2.0 vs 0.0]"].leverage
+    assert contrast is not None
+    assert contrast.label_count == pytest.approx(min(arm_count[2], arm_count[0]), rel=1e-10)
+    assert not math.isclose(arm_count[2], arm_count[0], rel_tol=1e-6)
+
+
+def test_a_jackknife_fit_keeps_its_variance_and_takes_the_cap() -> None:
+    estimator = _estimator(
+        estimands=("ey1", "ey0", "ate"),
+        outcome_learner=LogisticRegression(max_iter=1000),
+        cluster_variance="jackknife",
+    )
+    with pytest.warns(DataWarning, match="jackknife_refit_plugin"):
+        result = estimator.fit(
+            _known_frame(seed=4), outcome="y", treatment="a", covariates=["x"], id="g", **KNOWN
+        ).single()
+    frame = result.to_frame().set_index("estimand")
+    for estimate in result.estimates.values():
+        assert estimate.jackknife is not None
+        if estimate.leverage is None:
+            # A withheld jackknife status keeps the estimate as it was.
+            assert not estimate.supplies_inference
+            # The rule itself, on the same refit record under a shown status.
+            shown = replace(estimate, inference="influence_curve")
+            record = apply_leverage(shown, LeverageCorrection(10.0, 10.0, 1.0))
+            assert record.variance == shown.variance
+            assert record.leverage is not None and not record.leverage.scales_variance
+            continue
+        assert estimate.leverage.scales_variance is False
+        assert estimate.effective_df is not None
+        assert estimate.effective_df <= estimate.leverage.df
+        assert frame.loc[estimate.name, "leverage_multiplier"] == 1.0
+
+
+def test_a_riesz_fit_takes_the_label_without_a_count() -> None:
+    from tests.unit import _riesz_kinds
+
+    result = _riesz_kinds.fit_direct_ate()
+    result = result.single() if hasattr(result, "single") else result
+    estimate = result.estimates["ate"]
+    assert estimate.leverage is None
+    assert estimate.inference == SPARSE_ARM_STATUS
+    assert estimate.support.reason.endswith(NO_ARM_COUNT_REASON)
+
+
+def test_the_band_scales_each_half_width_and_keeps_its_critical_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cleverly.datasets import make_binary_outcome
+
+    frame = make_binary_outcome(300, seed=11)[0]
+    options = {**FAST_KWARGS, "estimands": ("ey1", "ey0", "ate"), "simultaneous": True}
+    corrected = TMLE(**options).fit(frame, outcome="Y", treatment="A").single()
+    monkeypatch.setattr(
+        TMLE_MODULE, "with_arm_leverage", lambda estimates, counts, **_: dict(estimates)
+    )
+    plain = TMLE(**options).fit(frame, outcome="Y", treatment="A").single()
+    assert corrected.simultaneous is not None and plain.simultaneous is not None
+    assert corrected.simultaneous.critical_value == pytest.approx(
+        plain.simultaneous.critical_value, rel=1e-12
+    )
+    for name, estimate in corrected.estimates.items():
+        assert estimate.psi == plain.estimates[name].psi
+        assert estimate.leverage is not None and estimate.leverage.multiplier > 1.0
+        assert estimate.std_error / plain.estimates[name].std_error == pytest.approx(
+            math.sqrt(estimate.leverage.multiplier), rel=1e-12
+        )

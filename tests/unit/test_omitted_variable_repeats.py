@@ -151,15 +151,19 @@ def test_at_zero_strength_the_limits_are_the_reported_interval(repeated: Any) ->
     """Consistency witness: the combined bound degenerates to the reported estimate.
 
     At ``cf_y = cf_d = 0`` each edge is the draw's estimate, so the median rule of the
-    limits is the median rule of the estimate, which the fit reports.
+    limits is the median rule of the estimate, which the fit reports. The bound reads the
+    curves without the arm leverage correction (X151-F5), so its standard error is the
+    reported variance divided by the leverage multiplier, and its limits keep the reported
+    estimate's interval rule (the t reference at the leverage count).
     """
     bound = omitted_variable_bounds(repeated, "ate", cf_y=0.0, cf_d=0.0)
     estimate = repeated["ate"]
-    quantile = ov._one_sided_quantile(bound.level)
-    error = float(np.sqrt(estimate.variance))
+    assert estimate.leverage is not None
+    error = float(np.sqrt(estimate.variance / estimate.leverage.multiplier))
+    unit = interval_reference(estimate, level=bound.level, sided="one", std_error=1.0)
     assert bound.lower == pytest.approx(estimate.psi, rel=1e-12)
-    assert bound.ci_lower == pytest.approx(estimate.psi - quantile * error, rel=1e-12)
-    assert bound.ci_upper == pytest.approx(estimate.psi + quantile * error, rel=1e-12)
+    assert bound.ci_lower == pytest.approx(estimate.psi - unit.lower_half_width * error, rel=1e-12)
+    assert bound.ci_upper == pytest.approx(estimate.psi + unit.upper_half_width * error, rel=1e-12)
 
 
 class TestTheRobustnessValuesSolveTheCombinedBound:
