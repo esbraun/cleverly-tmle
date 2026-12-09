@@ -28,6 +28,9 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
+    "ARM_LEVERAGE_ALLOWANCE",
+    "ARM_SUPPORT_FLOOR",
+    "ARM_SUPPORT_FLOOR_IN_SAMPLE",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
     "CLUSTER_INTERVAL_FLOORS",
@@ -67,6 +70,7 @@ __all__ = [
     "REPLICATE_DF_FLOOR",
     "REPLICATE_REFIT_FLOOR_STATUS",
     "REPLICATE_REFIT_STATUS",
+    "SPARSE_ARM_STATUS",
     "STACKED_MEASURED_G_BOUNDS",
     "STACK_FAILURE_STATUS",
     "STATUS_RECORDS",
@@ -116,6 +120,7 @@ InferenceStatus = Literal[
     "replicate_refit_floor_plugin",
     "concentrated_psu_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
@@ -163,6 +168,32 @@ MINIMUM_FOLD_TRAINING_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(
 #: singletons gives ``I^2 = s/(1-s) + 1 - s``, so the bound holds exactly when ``s <= 0.315``.
 #: A convention: the upper edge of the calibration band.
 DOMINANCE_INFLATION: Final[float] = 1.07
+
+#: The allowance ``b`` of the arm leverage correction: an inverse-propensity arm estimate's
+#: variance takes the factor ``1 + (2 + b)/c`` and its reference the degrees of freedom
+#: ``c - 1``, where ``c`` is the variance-share count of the arm's weights
+#: (:func:`cleverly.inference.influence.arm_variance_share`,
+#: :class:`cleverly.inference.influence.LeverageCorrection`). The ``2`` is the HC3 leverage
+#: term; ``b`` covers what the first-order derivation leaves out, such as learner shrinkage of the
+#: propensity in the sparse stratum (X151-F5, plan section 6b.2).
+#: TODO(X151-F5): provisional. The D4 selection (rows/X151/fixes/F5/d4, ``d4_select.py``) sets it,
+#: and the registered ``sparse-arm-support`` declaration pins it.
+ARM_LEVERAGE_ALLOWANCE: Final[float] = 1.0
+
+#: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
+#: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
+#: coverage bar (X151-F5, plan section 6b.5).
+#: TODO(X151-F5): provisional. The D4 selection sets it, and the registered
+#: ``sparse-arm-support`` declaration pins it.
+ARM_SUPPORT_FLOOR: Final[float] = 15.0
+
+#: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows they
+#: divide by and overfit a sparse arm, which the leverage does not capture. At allowance 1 the in-sample
+#: development reading (``probes/out/r52_insample.txt``) reaches a worst cell of 0.935 at a count
+#: of 60 and 0.945 at 120, so 60 is the smallest rung that meets the per-cell bar of 0.935.
+#: TODO(X151-F5): provisional. The D4 selection sets it, or ``inf`` when its in-sample group
+#: selects no rung.
+ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 60.0
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``
@@ -1511,6 +1542,45 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "docs/roadmap.md holds the measurements."
             ),
         ),
+        "sparse_arm_plugin": StatusRecord(
+            plain_reason=(
+                "The inverse-propensity weights behind this estimate sit on few effective rows of "
+                "one treatment arm, so cleverly widens its interval for the leverage of those rows "
+                "and still marks it experimental: no validation study measures the widened "
+                "interval at so few rows."
+            ),
+            reason=(
+                "An inverse-propensity arm estimate of a point-treatment TMLE-family fit (an arm "
+                "mean, a difference, ratio or odds ratio of arm means, an ATT or an ATC) whose "
+                "variance-share count, the smallest over the arms it reads, is below "
+                "ARM_SUPPORT_FLOOR (ARM_SUPPORT_FLOOR_IN_SAMPLE for an in-sample fit) reports its "
+                "leverage-corrected interval with the experimental label. An estimator that "
+                "exposes no fitted treatment mechanism to the count takes the label on every "
+                "such estimate, because the count is not available. Both floors are provisional "
+                "until the registered sparse-arm-support study pins them. The estimate stays in "
+                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
+                "holds the measurements below the floor."
+            ),
+            assessment_note=(
+                "the reported interval is experimental: the inverse-propensity weights of an arm "
+                "this estimate reads sit on fewer effective rows than the arm support floor, and "
+                "F44 in the roadmap holds the measurements below it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; in the development pilot the bootstrap interval on sparse arms "
+                "covered 0.90 to 0.94, short of the 0.95 bar, and no registered result validates "
+                "it there"
+            ),
+            diagnostic_noun="sparse-arm leverage-corrected interval",
+            reopened_by="F44",
+            alternative=NO_ALTERNATIVE,
+            interval="shown",
+            shown_reason=(
+                "The inverse-propensity weights of an arm this estimate reads sit on fewer "
+                "effective rows than the arm support floor, where no registered study measures "
+                "the leverage-corrected interval. F44 in docs/roadmap.md holds the measurements."
+            ),
+        ),
         "constant_node_plugin": StatusRecord(
             plain_reason=(
                 "A regression in this estimate's recursion saw a single outcome value at some time "
@@ -1912,6 +1982,9 @@ TRIMMED_RATIO_STATUS: Final = "trimmed_ratio_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
 ADAPTIVE_BASELINE_STATUS: Final = "adaptive_baseline_plugin"
+#: The status of an inverse-propensity arm estimate whose arm count is below
+#: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.
+SPARSE_ARM_STATUS: Final = "sparse_arm_plugin"
 #: The status of every adaptive TMLE estimate of a trial with external data.
 WORKING_MODEL_STATUS: Final = "working_model_projection"
 

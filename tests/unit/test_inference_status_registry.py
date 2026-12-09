@@ -53,6 +53,7 @@ PRECEDENCE = (
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
@@ -72,13 +73,15 @@ PRECEDENCE = (
 #: measured few-cluster family other than its measured contrast shows its interval as the
 #: few-cluster status does (X54 post-run ruling 2, R1), and so does an estimate no study
 #: measured below 40 clusters (X54 (l)). A replicate estimate on concentrated PSU mass keeps
-#: its replicate interval (X151-F1, plan section 6).
+#: its replicate interval (X151-F1, plan section 6). An inverse-propensity arm below the
+#: support floor shows its leverage-corrected interval (X151-F5).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
+    "sparse_arm_plugin",
     "concentrated_psu_plugin",
     "working_model_projection",
 )

@@ -1400,9 +1400,9 @@ class LeverageCorrection:
     """The small-sample leverage correction of an inverse-propensity arm estimate.
 
     An arm whose inverse-propensity weight sits on few rows has a plug-in influence-curve
-    variance that is biased low, by about ``2 / count`` with the HC2 leverage of the weight
-    on its count ``count``. The correction multiplies the variance by :attr:`multiplier` and
-    reads a Student t at :attr:`df`. The counts are :func:`arm_variance_share` of the arm's
+    variance that is biased low, by about ``1 / count``, the summed squared leverage of the
+    fluctuation. The correction multiplies the variance by :attr:`multiplier`, the HC3 factor
+    ``1 + 2 / count`` widened by an allowance, and reads a Student t at :attr:`df`. The counts are :func:`arm_variance_share` of the arm's
     weight; an estimand that reads several arms takes the smallest.
 
     Parameters
@@ -1413,7 +1413,7 @@ class LeverageCorrection:
     label_count : float
         The row count, which the degrees of freedom and the label read.
     allowance : float
-        What the multiplier adds to the HC2 coefficient 2, for the bias that remains after it.
+        What the multiplier adds to the HC3 coefficient 2, for the bias that remains after it.
     scales_variance : bool, default=True
         Whether the variance takes the multiplier. ``False`` on a refit route (a jackknife or a
         replicate refit), whose variance already reads the leverage, and which takes the
