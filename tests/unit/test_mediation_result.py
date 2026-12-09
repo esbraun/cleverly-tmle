@@ -131,3 +131,57 @@ def test_a_natural_ratio_fit_labels_its_effects_experimental_and_its_blocks_supp
         "nte_rr": "experimental",
     }
     assert "no natural-effect law has a ratio calibration row" in result["nie_rr"].support.reason
+
+
+def test_derived_estimates_read_experimental_where_no_study_measures_them() -> None:
+    """X162-F1: a mediation support carries no row, so ratio() and contrast() name the gap.
+
+    The natural fit's block ratio is the number nte_rr reports, and must read as nte_rr does.
+    """
+    natural = sweep.fit_mediation_natural()
+    by_ratio = natural.ratio("ey_med[a=1,m=1]", "ey_med[a=0,m=0]")
+    assert by_ratio.psi == pytest.approx(natural["nte_rr"].psi, rel=1e-12)
+    assert by_ratio.support.label == natural["nte_rr"].support.label == "experimental"
+    assert "ratio calibration row" in by_ratio.support.reason
+
+    result = _result()
+    # Law S calibrates the interventional effects on the ratio scale: a block ratio stays.
+    assert result.ratio("ey_med[a=1,m=1]", "ey_med[a=0,m=0]").support.label == "supported"
+    odds = result.ratio("ey_med[a=1,m=1]", "ey_med[a=0,m=0]", kind="or")
+    assert odds.support.label == "experimental"
+    assert "odds ratio" in odds.support.reason
+    mediated = result.contrast(lambda p: float(p[0] / p[1]), ("iie", "ite"))
+    assert mediated.support.label == "experimental"
+    assert "beyond the effects the fit reports" in mediated.support.reason
+
+    continuous = sweep.fit_mediation_continuous_outcome()
+    assert {e.support.label for e in continuous.estimates.values()} == {"supported"}
+    top, bottom = sorted(
+        (name for name in continuous.estimates if name.startswith("ey_med")),
+        key=lambda name: -continuous[name].psi,
+    )[:2]
+    assert continuous[bottom].psi > 0
+    assert continuous.ratio(top, bottom).support.label == "experimental"
+
+
+def test_an_incremental_block_ratio_reads_experimental() -> None:
+    """X162-F1: the incremental effects are measured as differences only."""
+    from cleverly import CausalStudy, IncrementalMediation, MediatedTreatment
+    from cleverly.interventions import Incremental
+
+    study = CausalStudy(
+        sweep._mediation_frame(),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z",
+        ),
+    )
+    result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
+        **sweep._mediation_learners(), n_folds=2, random_state=0
+    )
+    assert result["ey_med_ipsi[odds x2]"].support.label == "supported"
+    ratio = result.ratio("ey_med_ipsi[odds x2]", "ey_med_ipsi[natural]")
+    assert ratio.support.label == "experimental"

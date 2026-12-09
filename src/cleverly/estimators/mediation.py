@@ -58,7 +58,7 @@ from .._assessment_cache import AssessmentCache, result_cache_token
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
-from .._support import Support
+from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
 from ..data.mediation_data import MediationData
@@ -503,7 +503,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         ParameterEstimate
             The derived estimate.
         """
-        return smooth_contrast(
+        derived = smooth_contrast(
             self.estimates,
             function,
             names,
@@ -512,6 +512,11 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             name=name,
             scale=scale,
             gradient=gradient,
+        )
+        return self._unmeasured(
+            derived,
+            "No registered study measures a function of mediation estimates beyond the "
+            "effects the fit reports.",
         )
 
     def ratio(
@@ -524,7 +529,9 @@ class MediationResult(Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """The risk ratio or odds ratio of two blocks, with its interval on the log scale.
 
-        An odds ratio reads experimental: no study measures it.
+        An odds ratio reads experimental: no study measures it.  A risk ratio reads the
+        support of the fit's effects on the ratio scale, so it is experimental for the natural
+        and incremental functionals, whose ratio effects no study measures (X162-F1).
 
         Parameters
         ----------
@@ -553,7 +560,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
                 "an odds ratio needs a binary outcome; this fit's outcome is continuous",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        return ratio_contrast(
+        derived = ratio_contrast(
             self.estimates,
             numerator,
             denominator,
@@ -562,6 +569,34 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             alpha=self.alpha,
             name=name or f"{kind}[{numerator} vs {denominator}]",
         )
+        if kind == "or":
+            return self._unmeasured(
+                derived, "No registered study measures an odds ratio of mediation blocks."
+            )
+        if "ratio" not in MEDIATION_MEASURED_SCALES.get(self.functional, frozenset()):
+            return self._unmeasured(
+                derived,
+                f"No registered study measures {self.functional} mediation effects on the "
+                f"ratio scale: no {self.functional}-effect law has a ratio calibration row.",
+            )
+        if self.data.family != "binomial":
+            return self._unmeasured(
+                derived,
+                "No registered study measures a ratio of mediation blocks of a continuous "
+                "outcome; the effects of a continuous outcome are reported as differences.",
+            )
+        return derived
+
+    @staticmethod
+    def _unmeasured(estimate: ParameterEstimate, reason: str) -> ParameterEstimate:
+        """``estimate`` read experimental with ``reason`` added (X162-F1).
+
+        A mediation support carries no support row, so the derived-kind check of
+        :func:`~cleverly._support.combine_support` cannot see that no study measures a derived
+        estimate; the result names the missing study itself.
+        """
+        support = combine_support([estimate.support, Support("experimental", reason, ("X5",))])
+        return replace(estimate, support=support)
 
     @property
     def inner_codes(self) -> dict[str, dict[str, int]]:
