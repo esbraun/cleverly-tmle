@@ -271,7 +271,8 @@ describes. `times=` cannot coarsen a grid. To model fewer decisions, aggregate t
 coarser decision times before you read it.
 
 Long panels, many regimens and parallel workers also need memory. Before it fits any model,
-`LTMLE`, `SDR` or `IPSI` estimates how much memory the whole fit will need and stops with an error
+`LTMLE`, `SDR`, `IPSI` or the drift-corrected survival fit `SurvivalDRTMLE` estimates how much
+memory the whole fit will need and stops with an error
 if that is more than the memory the machine has free. Pass `max_memory_bytes=` to the estimator,
 or to `estimate()` on a study, to set the limit yourself, higher or lower. Where the system does not report its free memory, as on macOS, nothing
 is checked unless you pass it.
