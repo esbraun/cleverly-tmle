@@ -112,7 +112,8 @@ apply to the learner-free fit and raises `CapabilityError`.
 
 PAF is undefined when the observed outcome risk is zero, and raises `DataError` there. A binary
 outcome with one value on every row the outcome regression is fitted on raises `DataError` before
-any learner, because there is no regression to learn. The learner-free natural-course mean of such
+any learner, because there is no regression to learn. When that value is zero and PAF is
+requested, the message first says that PAF is undefined at zero observed risk. The learner-free natural-course mean of such
 an outcome reports the constant, with its interval withheld at the boundary.
 
 The [population-impact example](../examples/population-impact.ipynb) fits the natural-course mean,

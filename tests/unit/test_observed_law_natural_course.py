@@ -247,6 +247,18 @@ def test_constant_binary_outcome_refuses_every_fit_that_reads_a_regression(
         _fit(_frame(constant=0.0), Tripwire(), estimands=estimands, cross_fit=False)
 
 
+def test_zero_constant_outcome_names_the_undefined_fraction_first() -> None:
+    """A zero outcome leaves the fraction undefined; a constant one leaves it defined."""
+    with pytest.raises(DataError) as raised:
+        _fit(_frame(constant=0.0), Tripwire(), estimands=("paf",), cross_fit=False)
+    assert str(raised.value).startswith("paf is undefined: the observed outcome risk E[Y] is zero")
+    # Witnesses: the clause is absent for the risk difference and for an outcome of one.
+    for constant, estimands in ((0.0, ("par",)), (1.0, ("paf",))):
+        with pytest.raises(DataError) as raised:
+            _fit(_frame(constant=constant), Tripwire(), estimands=estimands, cross_fit=False)
+        assert "paf is undefined" not in str(raised.value)
+
+
 @pytest.mark.parametrize("cross_fit", [True, False])
 def test_constant_binary_outcome_natural_course_reports_the_constant(cross_fit: bool) -> None:
     result = _fit(_frame(constant=0.0), Tripwire(), cross_fit=cross_fit)

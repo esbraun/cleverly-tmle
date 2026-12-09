@@ -7031,7 +7031,9 @@ class TMLE:
         states it for every draw, the in-sample fit included, before any learner. A fit
         that fits no outcome regression (the complete-outcome natural-course mean,
         ``AdaptiveIPTW``) is not refused: the natural-course mean of a constant outcome is
-        that constant.
+        that constant. When the constant is zero and the attributable fraction is requested,
+        the message first says that the fraction is undefined at zero observed risk, a
+        reason no learner could repair.
 
         Parameters
         ----------
@@ -7055,12 +7057,22 @@ class TMLE:
         values = np.unique(np.asarray(data.outcome, dtype=float)[rows])
         if values.size != 1:
             return
+        # An outcome that is zero on every fitted row has zero observed risk, so the
+        # attributable fraction divides by zero whatever a regression would return. Name that
+        # first: it is the reason no learner or larger library could repair.
+        fraction = (
+            "paf is undefined: the observed outcome risk E[Y] is zero, and the attributable "
+            "fraction 1 - E[Y^a0]/E[Y] divides by it. Also, "
+            if values[0] == 0.0 and "paf" in estimands
+            else ""
+        )
         raise DataError(
-            f"the binary outcome {data.outcome_name!r} is {values[0]:g} on every row the "
-            "outcome regression is fitted on, so there is no outcome regression to learn: a "
-            "classifier needs both outcome values. Collect observations with outcome "
-            f"{1.0 - values[0]:g}. Only the natural-course mean NaturalCourseMean() of a "
-            "complete outcome fits no outcome regression; it reports the constant."
+            f"{fraction}the binary outcome {data.outcome_name!r} is {values[0]:g} on every row "
+            "the outcome regression is fitted on, so there is no outcome regression to learn: "
+            "a classifier needs both outcome values. Collect observations with outcome "
+            f"{1.0 - values[0]:g}. Requested alone, the natural-course mean "
+            "NaturalCourseMean() of a complete outcome needs no outcome regression and "
+            "reports the constant."
         )
 
     def _preflight_cluster_validation_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
