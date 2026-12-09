@@ -225,9 +225,9 @@ The constants are read from the study's committed `floors.csv`, and
 | sample size | at least 1,000 units | `LONGITUDINAL_N` |
 | regimes | static levels or declared rules; every rule row passed | |
 | event share | between 9.2% and 24.4% of the units have an event of the estimate's cause by its time, the range of the gated rows' median shares | `LONGITUDINAL_EVENT_SHARE` |
-| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.224, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
+| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.228, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
 | followers | at least 49 units follow each regime of the estimate at every decision visit and are at risk at the last target time, the fewest any gated fit saw | `LONGITUDINAL_FOLLOWERS` |
-| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.178, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
+| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.191, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
 | weight floor | the floor raised at most 0.18% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
 | jump bounds | the engine bounded no hazard jump and no visit jump | |
 
@@ -327,19 +327,15 @@ own working memory is not counted.
 
 ## Evidence
 
-**Rerun pending.** The [study below](method-evidence/continuous-time-longitudinal.md) ran before
-the window fit of [Initial fits](#initial-fits), in which the censoring fit counted the end of
-follow-up at day 30 as censoring, so its numbers describe the earlier fit until its regeneration
-lands
-([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,
 with always treat, never treat and the rule "treat when $L(s) = 1$". Every one of its 48 gated
 primary rows passes, as do the 12 double-robustness rows with the outcome side wrong, the
-plug-in control and both calibration rows. One fit of 3,200 was lost to a defect since fixed, and
-the [red-cell ledger](method-evidence/red-cells.md) accepts the two accounting rows it turns red
-by a named exception. The fast tier checks the engine on two exact laws passed by weight,
+plug-in control and the whole-day calibration row. The continuous-time calibration row reads
+conservative (SE ratio 1.047, interval 1.015 to 1.080 against 1.07): with the censoring
+mechanism now fitted correctly, the influence-curve variance ignores the projection that
+estimating it removes. The row is carried red under the roadmap owner
+`Fix-21-censoring-variance`. The fast tier checks the engine on two exact laws passed by weight,
 `tests/discrete_law_continuous_longitudinal.py`: law PL (one random visit time) and law PL2 (two
 visit times, certain and uncertain visits, a second visit node).
 

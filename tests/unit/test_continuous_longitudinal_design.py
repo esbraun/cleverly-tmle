@@ -456,6 +456,45 @@ def test_a_conservative_calibration_row_does_not_void_through_its_control(
     assert (shrunk["se_ratio_ci_upper"] > study.MARGINS.calibration_se_ratio[0]).all()
 
 
+def _committed_calibration() -> pd.DataFrame:
+    return pd.read_csv(study.STUDY.artifact(study.CALIBRATION_FILE), float_precision="round_trip")
+
+
+def test_the_carried_calibration_row_is_still_red() -> None:
+    """The ratchet on ``study.CALIBRATION_CARRIED``: each carried row is red in the committed
+    table at the SE ratio decided on, and is the only red calibration row; a row that turns green
+    or moves leaves this test failing until its entry and roadmap owner row are removed."""
+    committed = _committed_calibration()
+    table = committed.loc[committed["cell"] == "calibration"].set_index(["scenario", "estimand"])
+    for key, ratio in study.CALIBRATION_CARRIED.items():
+        assert not bool(table.loc[key, "passed"]), "the carried row is green; remove its entry"
+        assert table.loc[key, "se_ratio"] == pytest.approx(ratio, abs=1e-12)
+        assert table.loc[key, "se_ratio_ci_upper"] > study.MARGINS.calibration_se_ratio[1]
+    red = table.loc[(table["role"] == "positive") & ~table["passed"].astype(bool)]
+    assert set(red.index) == set(study.CALIBRATION_CARRIED)
+    gates = readings.gates({study.CALIBRATION_FILE: _committed_calibration(), **_others()})
+    assert len(gates[readings.CALIBRATION_GATE]) == 0
+    roadmap = (Path(__file__).parents[2] / "docs" / "roadmap.md").read_text(encoding="utf-8")
+    assert f"| `{study.CALIBRATION_OWNER}` |" in roadmap
+
+
+def _others() -> dict[str, pd.DataFrame]:
+    return {
+        name: pd.read_csv(study.STUDY.artifact(name), float_precision="round_trip")
+        for name in (study.MECHANISM_FILE, study.EXPOSED_FILE)
+    }
+
+
+def test_a_carried_row_at_another_ratio_is_reported() -> None:
+    """Witness: the carried row leaves the gate only at its pinned SE ratio."""
+    moved = _committed_calibration()
+    key = next(iter(study.CALIBRATION_CARRIED))
+    chosen = (moved["scenario"] == key[0]) & (moved["estimand"] == key[1])
+    moved.loc[chosen, "se_ratio"] += 1e-6
+    gates = readings.gates({study.CALIBRATION_FILE: moved, **_others()})
+    assert list(gates[readings.CALIBRATION_GATE]["scenario"]) == [key[0]]
+
+
 def _coverage(values: dict[str, tuple[float, float, float]]) -> pd.DataFrame:
     """A pilot coverage table: every gated row at its group's ``(coverage, ratio, bias)``, the
     rows of each group spread evenly about it, and one ungated row that reads badly."""

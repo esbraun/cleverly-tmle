@@ -20,13 +20,13 @@ The ledger reads each verdict column as a boolean. It refuses a table whose verd
 a blank or any other value, because a blank would otherwise read as a pass. The paired
 `reference_valid` column repeats the comparator's truth row, so the truth kind covers it.
 
-Three red rows of `gated` studies are not on the ledger, each accepted by a named exception
-(`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`). One is the `s6_cv` truth row
-of [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The other two are the
-accounting rows of the calibration rule and the shrunk-SE control of
-[continuous-time longitudinal TMLE](continuous-time-longitudinal.md), which one lost fit of 3,200
-turns red although worst-case imputation of that fit keeps both readings. The test fails if a
-cell turns green or its study is rerun, and it admits no other row.
+One red row of a `gated` study is not on the ledger, accepted by a named exception
+(`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`): the `s6_cv` truth row of
+[Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The test fails if the
+cell turns green or its study is rerun, and it admits no other row. The `cont_cf` calibration row
+of [continuous-time longitudinal TMLE](continuous-time-longitudinal.md) is red in its study's own
+gate, which carries it at its registered SE ratio under the roadmap owner
+`Fix-21-censoring-variance` (`CALIBRATION_CARRIED`), so its hook reports nothing to the ledger.
 
 The ledger reads verdict rows and accounting rows only. Fourteen study modules also define a `scientific_failures` hook.
 The regeneration adds each hook's rows to the failures it gates or reports. These hooks audit
@@ -47,7 +47,7 @@ fits and publish no verdict cell, so the ledger does not read them.
 | [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md) | `gated` | the K6 control verdicts | `controls.csv`. The test requires every row to pass |
 | [collaborative TMLE of a risk curve](survival-ctmle.md) | `reporting` | the RMSE ratio gate of the risk of arm 1 at OR 15 against hazard `LTMLE` with the full treatment model, when its upper bound exceeds 1 | the study page and `rmse-comparison.csv` |
 | [policy-weighted variance for heavy density ratios](mtp-policy-variance.md) | `gated` | the coverage-floor controls of the tail-size twins that do not fail the 0.90 floor | `coverage-controls.csv`. The test requires every row to pass |
-| [continuous-time longitudinal TMLE](continuous-time-longitudinal.md) | `gated` | the `mechanism_correct` primary rule, the plug-in control, the calibration rule and the shrunk-SE control. A routed exposed row leaves its gate | `mechanism-correct.csv`, `calibration.csv` and `exposed-rows.csv`. The test requires every row to pass, and `failure-accounting.csv` counts each lost fit against the audits it held |
+| [continuous-time longitudinal TMLE](continuous-time-longitudinal.md) | `gated` | the `mechanism_correct` primary rule, the plug-in control, the calibration rule and the shrunk-SE control. A routed exposed row leaves its gate, and the calibration row `CALIBRATION_CARRIED` names is carried red under its owner | `mechanism-correct.csv`, `calibration.csv` and `exposed-rows.csv`. The test requires every other row to pass, and `failure-accounting.csv` counts each lost fit against the audits it held |
 
 `tests/unit/test_red_cell_ledger.py` fails when a study module defines a hook that this table
 does not list.

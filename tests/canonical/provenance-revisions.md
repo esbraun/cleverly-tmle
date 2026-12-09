@@ -1517,3 +1517,16 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The continuous-time-longitudinal carried calibration row (Fix-21 L registration, 2026-12-09)
+
+The Fix-21 rerun ran at 7f92b9e2 and its merge exited 1 on one red gated row, the `cont_cf`
+calibration row (SE ratio 1.0468, 99% interval 1.0151 to 1.0802 against 1.07). The project owner
+registered the row red under the roadmap owner `Fix-21-censoring-variance`. The registration
+then edited two modules: `tests/studies/continuous_time_longitudinal.py` adds
+`CALIBRATION_OWNER`, `CALIBRATION_CARRIED` and `CALIBRATION_DECISION` and extends
+`EXCLUDED_HOOK`, and `tests/studies/continuous_time_longitudinal_readings.py` lets the
+calibration gate carry a row only at the SE ratio `CALIBRATION_CARRIED` pins. Neither edit
+touches a law, seed, fit, cell or written artifact: the committed files are the bytes the merge
+wrote, and `run.log` keeps its exit code. So the manifest's `study_module_sha256`
+(`a5188a9e…`) and the readings module's hash (`3766265b…`) keep the bytes that ran.
