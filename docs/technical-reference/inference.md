@@ -530,6 +530,14 @@ see that term, so `tests/unit/test_cluster_ratio_variance.py` checks it at sizes
 | `targeting_scheme="fold"`, `DRTMLE` cross-fitted, and `repeats` above 1 | the variance of the shipped construction. Each sums the curve within clusters |
 | baseline strata | the stratum curve, embedded at $n/n_s$ and summed over the full cluster vector |
 
+The variance holds at any sizes, but the support label reads the sizes the studies measured.
+The in-sample clustered rows `T11.in_sample` and `T12` drew clusters of at most 18 rows, and
+from 40 clusters no cluster of
+[the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
+rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
+clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
+unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters.
+
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.
 

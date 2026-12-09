@@ -3,9 +3,8 @@
 This study measures the interval of an in-sample clustered point TMLE at 40 or more clusters,
 where the fit reports a cluster-robust standard error on the normal reference. Below 40 clusters
 the same fit reads Student $t$ with $J-2$ degrees of freedom, and the
-[few-cluster study](clustered-few-cluster-tmle.md) measures it at 10, 20 and 30 clusters. Without
-this study an in-sample clustered fit read `supported` at 39 clusters and `experimental` at 40,
-because no registered cell measured it on the normal reference. Row `T12` now covers it
+[few-cluster study](clustered-few-cluster-tmle.md) measures it at 10, 20 and 30 clusters. Row
+`T12` covers it, so the fit keeps a `supported` label across the 40-cluster threshold
 ([reading the support label](../../user-guide/reading-output.md#read-the-support-label)).
 
 The publication policy is `reporting`. The policy, the laws, the learners, the gated rule, the
@@ -215,12 +214,12 @@ the calibration band of the [unequal-size study](clustered-unequal-cv-tmle.md): 
 interval inside 0.93 to 1.07 and its exact 99% coverage interval inside 0.92 to 0.98. At 40 and
 60 clusters the band is reported only.
 
-All 90 gated cells pass, and the 45 $t$ arms are reported. The lowest normal-reference coverage at 40 and 60 clusters is on the
-cluster-randomized law, `ey0` at 40 clusters: 0.924, with SE ratio 0.955. Its coverage interval's
-lower end, 0.916, falls below the band's 0.92, which the declared rule reports and does not gate.
-The same cell's $t$ arm covers 0.931, so the $t$ reference recovers under one point there. At
-100 clusters every positive passes the band, and the lowest coverage is 0.941. The IID controls
-cover 0.57 to 0.86.
+All 90 gated cells pass, and the 45 $t$ arms are reported. The lowest normal-reference coverage
+at 40 and 60 clusters is on the cluster-randomized law, `ey0` at 40 clusters: 0.924, with SE
+ratio 0.955. Its coverage interval's lower end, 0.916, falls below the band's 0.92, which the
+declared rule reports and does not gate. The same cell's $t$ arm covers 0.931, so the $t$
+reference recovers under one point there. At 100 clusters every positive passes the band, and the
+lowest coverage is 0.941. The IID controls cover 0.57 to 0.86.
 
 ## Measured values and declared margins
 
@@ -266,8 +265,8 @@ cover 0.57 to 0.86.
 | --- | --- |
 | 40, 60 and 100 clusters | below 40 the fit reads the $t$ reference and row `T11.in_sample`. The calibration band is gated at 100 clusters only; at 40 and 60 the lowest coverage is 0.934 on equal clusters, 0.932 on informative unequal sizes and 0.924 on the cluster-randomized law, each at 40 clusters |
 | no observed cluster-level covariate | the only cluster-level input of the laws is a hidden latent |
-| cluster sizes at most 18 with mild imbalance | sizes uniform on 2 to 18, or 10 each. A dominant cluster or heavy-tailed sizes are not measured |
-| binary outcome, no weights, an estimated GLM propensity | a declared mechanism, a weighted fit and a continuous outcome are not measured, and a weighted in-sample clustered fit reads experimental |
+| cluster sizes at most 18 with mild imbalance | sizes uniform on 2 to 18, or 10 each, and no cluster held more than 6.5% of the rows. A fit whose largest cluster holds more than 18 rows, or from 40 clusters more than 7% of the rows, carries the `large_clusters` qualifier and reads experimental |
+| binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured with `GLM(family="binomial")` | a declared mechanism, a weighted fit and a continuous outcome are not measured, and a weighted in-sample clustered fit reads experimental |
 | cluster-randomized assignment at probability 1/2 only | stratified or matched cluster-randomized designs are not measured |
 | in-sample fits only | cross-fitted clustered fits rest on their own rows |
 | no comparator | no pinned implementation reports this interval with these nuisances |

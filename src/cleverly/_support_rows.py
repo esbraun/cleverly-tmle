@@ -492,7 +492,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
-                "count for att) differs."
+                "count for att) differs.",
+                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
+                "largest cluster holds more than 18 rows carries large_clusters and reads "
+                "experimental.",
             ],
         ),
         "splitting",
@@ -515,7 +518,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal "
                 "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
-                "estimated GLM propensity.",
+                "an estimated parametric (Donsker-class) propensity, measured with "
+                '`GLM(family="binomial")`.',
+                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
+                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
+                "measured a cluster past 18 rows or 6.5% of the rows.",
                 "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
                 "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
                 "band is gated at 100 clusters only.",
@@ -529,8 +536,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "a hidden latent.",
                 "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
                 "dominant cluster or heavy-tailed sizes are not measured.",
-                "Binary outcome, no weights, an estimated GLM propensity; a declared mechanism is "
-                "not measured.",
+                "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, "
+                'measured with `GLM(family="binomial")`; a declared mechanism is not measured.',
                 "Cluster-randomized assignment measured only at treatment probability 1/2 with "
                 "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
                 "measured.",
@@ -1919,7 +1926,22 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        ("clustered", {"dependence": "clustered"}, "binary_mar_attributable_clustered", True),
+        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
+        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
+        (
+            "clustered",
+            {
+                "dependence": "clustered",
+                "qualifiers": ["large_clusters"],
+                "limits": [
+                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
+                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
+                    "fewer reads experimental, and unequal or dominant clusters are not measured."
+                ],
+            },
+            "binary_mar_attributable_clustered",
+            True,
+        ),
     ):
         rows.append(
             point_row(

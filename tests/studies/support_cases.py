@@ -609,7 +609,7 @@ def _t_cases() -> tuple[RowCase, ...]:
                 "few_cluster_reference",
                 _ST + "clustered_few_cluster_properties.py:196",
                 _tmle(**settings),
-                {"clusters": 20, "n": 400},
+                {"clusters": 20, "n": 200},
                 ("ate",),
             )
         )
@@ -906,7 +906,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "clustered",
             "binary_mar_attributable_clustered",
             {},
-            {"delta": True, "clusters": 100, "n": 1000},
+            {"delta": True, "clusters": 100, "n": 2000},
             ("ey_obs", "ey0", "par", "paf"),
         ),
     ):

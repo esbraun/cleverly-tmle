@@ -42,8 +42,9 @@ logarithms of the risk ratio and the odds ratio of the two means.
 **What stays unmeasured** (:data:`LIMITS`): no observed cluster-level covariate (the only
 cluster-level input is the hidden latent); cluster sizes at most 18 with mild imbalance (uniform
 on 2 to 18), so a dominant cluster or heavy-tailed sizes are not measured; a binary outcome
-only; no weights; the estimated GLM propensity only; cluster-randomized assignment only at
-probability 1/2 with sizes 2 to 18, and no stratified or matched cluster-randomized design.
+only; no weights; an estimated parametric (Donsker-class) propensity only, measured with
+``GLM(family="binomial")``; cluster-randomized assignment only at probability 1/2 with sizes 2
+to 18, and no stratified or matched cluster-randomized design.
 
 **Primary.** The ATE and arm means of the subject on ``unequal_informative`` at 40 clusters,
 :data:`PRIMARY_REPLICATES` replications, nominal ``n = 400``. No comparator: no pinned implementation reports a
@@ -118,8 +119,8 @@ LIMITS: Final[tuple[str, ...]] = (
     "latent.",
     "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a dominant "
     "cluster or heavy-tailed sizes are not measured.",
-    "Binary outcome, no weights, an estimated GLM propensity; a declared mechanism is not "
-    "measured.",
+    "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, measured "
+    'with `GLM(family="binomial")`; a declared mechanism is not measured.',
     "Cluster-randomized assignment measured only at treatment probability 1/2 with sizes 2 to "
     "18; stratified or matched cluster-randomized designs are not measured.",
 )
