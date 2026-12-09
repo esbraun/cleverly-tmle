@@ -54,7 +54,7 @@ def labels_of(sizes: Any) -> np.ndarray:
 
 def giant(share: float, n: int = 2000) -> np.ndarray:
     """S1's giant design: one cluster of ``share * n`` rows among singletons."""
-    big = int(round(n * share))
+    big = round(n * share)
     return labels_of(np.r_[big, np.ones(n - big, int)])
 
 
@@ -247,7 +247,7 @@ class TestTheExactTraces:
 
     @pytest.mark.parametrize(("sizes", "per_row"), SIZE_DESIGNS)
     def test_the_centring_bias(self, sizes: np.ndarray, per_row: np.ndarray | None) -> None:
-        _, _, s, t = _design_shares(sizes, per_row)
+        _, _, s, _ = _design_shares(sizes, per_row)
         rng = np.random.default_rng(int(sizes.sum()))
         v = rng.uniform(0.5, 3.0, s.size)
         P = _centring_matrix(s)
