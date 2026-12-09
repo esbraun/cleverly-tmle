@@ -5668,8 +5668,10 @@ length-$n$ influence curve, which the step-down max-T reads, so memory grows by 
 instead of one fit per candidate; under the default `adjust_for_other_candidates=True` each
 candidate's data also carries the other candidates as covariates. The estimates, p-values and frame
 are the same under both settings, and so is the summary, except that a fit warning is written out
-in the summary because `result.fits[name].summary()` is not available. Each candidate's data is
-prepared once under either setting, and `result.fits` refuses with `CapabilityError`.
+in the summary because `result.fits[name].summary()` is not available. Without kept fits the
+checks hold no candidate's data, so each candidate's data is prepared a second time for its fit
+and the run's peak memory is one candidate's fit at a time; `result.fits` refuses with
+`CapabilityError`.
 
 A `protocol=` record is the study's scientific protocol for the whole ranking. It changes no fit.
 The result keeps it as `result.protocol`, `summary(detail="full")` prints its fields as the study
@@ -5690,7 +5692,10 @@ candidate that needs attention. A composed call rebuilds one candidate's fit at 
 each candidate once to ask every gate the request meets, then once to run every operation, so a
 refusal from a gate is raised before any operation runs, and the first refusal in declared order
 is the one raised. `assess()` with an arguments block visits each candidate once more to check
-it. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed call and checks that its rows equal those of
+it. A `diagnostics` or `sensitivity` call files its `CandidateReports` in the run's assessment
+cache under the request, as a point fit files its report, so the same request again rebuilds no
+candidate. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed
+call, checks that a repeated call rebuilds nothing, and checks that its rows equal those of
 running each operation over every candidate in turn. `diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises

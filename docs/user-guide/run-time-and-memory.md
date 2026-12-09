@@ -84,8 +84,11 @@ ensemble, so each of these is a lever:
   square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
 - **Kept fits.** `rank_exposures` keeps one shared copy of the covariates and a fixed set of
   per-row numbers for each candidate, and rebuilds a candidate's fit when you read
-  it. `keep_fits=False` keeps only the estimates and the summary, so memory grows by one column
-  of per-row numbers for each row of the table, which the p-value adjustment reads
+  it. It keeps no fitted model, so a learner that stores its training data adds nothing per
+  candidate. A `diagnostics` or `sensitivity` call rebuilds each candidate twice, and the same
+  call again is answered from the result's cache. `keep_fits=False` keeps only the estimates
+  and the summary, so memory grows by one column of per-row numbers for each row of the table,
+  which the p-value adjustment reads
   ([large runs](rank-exposures.md#large-runs)).
 
 ## Use more cores
