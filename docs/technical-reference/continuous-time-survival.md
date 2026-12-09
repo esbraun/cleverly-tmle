@@ -997,9 +997,8 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 ## Evidence
 
-**Rerun pending.** Every study this section names except the main, switched-variance and causes
-studies, which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
-[functionals](method-evidence/continuous-survival-functionals.md),
+**Rerun pending.** Every study this section names except the main, switched-variance, causes and
+functionals studies, which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
 [bootstrap](method-evidence/continuous-survival-bootstrap.md) and
 [cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies.
 Their numbers describe the
@@ -1024,9 +1023,9 @@ ratios](method-evidence/continuous-survival-functionals.md) gates the same confi
 `restricted_horizons=(2.32,)`, the upper quartile and last target time: the risks and risk
 differences of that fit, whose extra targets move them, the log risk ratios at the median and
 upper quartile, and the RMTL of each arm and cause, the RMST of each arm and their differences
-at $\tau$. Its record was regenerated under the switched default interval. All 25 rows pass,
-with coverage 0.939 to 0.954, and the RMST difference meets the calibration bands (coverage 0.945,
-SE ratio 0.996). A fit with one restricted horizon at or before
+at $\tau$. Its record was regenerated under the switched default interval and the window fit. All
+25 rows pass, with coverage 0.939 to 0.954, and the RMST difference meets the calibration bands
+(coverage 0.947, SE ratio 0.997). A fit with one restricted horizon at or before
 its last target time reads `supported` under the conditions above with at least 1,000 units
 (`FUNCTIONALS_N`), the one size that study ran, and its restricted means read
 `supported` only at a $\tau$ by which 67% to 85% of the observed events have happened
@@ -1038,7 +1037,7 @@ A fit with several restricted horizons, or one past its last target time, whose 
 the walk then extends, reads experimental for every estimate: only the exact-law tests below
 measure that extension. The risk ratio of a fit without restricted means, an odds ratio, the
 survival view, a smooth contrast and the band read experimental. A risk-only walk on the
-study's draws left the RMTL score above the cutoff in 25% to 51% of fits but was unbiased on
+study's draws left the RMTL score above the cutoff in 24% to 51% of fits but was unbiased on
 this law, so the claim that a restricted mean must be targeted rests on the score test below.
 
 The registered study [continuous-time survival switched
