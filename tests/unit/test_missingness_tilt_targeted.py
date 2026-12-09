@@ -25,6 +25,7 @@ from cleverly import CapabilityError
 from cleverly.datasets import make_missing_outcome_binary
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.inference.cluster import influence_variance
+from cleverly.inference.influence import ParameterEstimate, apply_leverage
 from cleverly.interventions import Rule, Static
 from cleverly.sensitivity._tilt_targeting import (
     TiltSolve,
@@ -39,6 +40,19 @@ from cleverly.sensitivity._tilt_targeting import (
 )
 from cleverly.sensitivity.missingness import _tilt_targets, missingness_tilt, tipping_gamma
 from cleverly.utils.bounds import expit, logit
+
+
+def _with_reported_leverage(
+    estimate: ParameterEstimate, reported: ParameterEstimate
+) -> ParameterEstimate:
+    """``estimate`` under the reported estimate's arm leverage record (X151-F5).
+
+    :func:`targeted_tilt_estimates` returns one draw before the draws combine, and the
+    combined tilt (``missingness_tilt``) applies the fit's record after they do, as the fit
+    does.
+    """
+    return estimate if reported.leverage is None else apply_leverage(estimate, reported.leverage)
+
 
 COVARIATES = ("W1", "W2", "W3")
 
@@ -245,7 +259,8 @@ class TestGammaZeroIsTheFit:
                     assert estimate.psi == pytest.approx(repeat.psi[name], rel=1e-9, abs=1e-12)
                     continue
                 assert estimate.psi == pytest.approx(fitted[name].psi, rel=1e-9, abs=1e-12)
-                assert estimate.std_error == pytest.approx(fitted[name].std_error, rel=1e-6)
+                corrected = _with_reported_leverage(estimate, fitted[name])
+                assert corrected.std_error == pytest.approx(fitted[name].std_error, rel=1e-6)
 
     def test_the_curve_is_continuous_at_zero(self, fitted: Any) -> None:
         frame = missingness_tilt(fitted, [-1e-7, 0.0, 1e-7]).to_frame()
@@ -373,7 +388,9 @@ class TestTheReviewersLaw:
         row = missingness_tilt(fit, [2.0]).to_frame().iloc[0]
         h = float(expit(logit(np.asarray(0.1)) + 2.0))
         assert row["psi"] == pytest.approx(0.3 * 0.1 + 0.7 * h, rel=1e-9)
-        assert row["std_err"] == pytest.approx(0.017389, rel=1e-4)
+        # The delta-method standard error, times the fit's arm leverage factor (X151-F5).
+        factor = float(np.sqrt(fit["ey1"].leverage.multiplier))
+        assert row["std_err"] == pytest.approx(0.017389 * factor, rel=1e-4)
         assert row["std_err"] / fit["ey1"].std_error > 2.2
 
     def test_the_interval_tipping_search_follows_the_tilted_limit(self, fit: Any) -> None:
@@ -482,7 +499,8 @@ def test_a_weighted_fold_evaluated_fit_starts_from_its_own_update() -> None:
     assert converged
     for name, estimate in estimates.items():
         assert estimate.psi == pytest.approx(result[name].psi, rel=1e-9, abs=1e-12)
-        assert estimate.std_error == pytest.approx(result[name].std_error, rel=1e-6)
+        corrected = _with_reported_leverage(estimate, result[name])
+        assert corrected.std_error == pytest.approx(result[name].std_error, rel=1e-6)
 
 
 class TestTheReadingNamesEveryComposition:
@@ -632,7 +650,8 @@ def test_a_scaled_outcome_reads_every_target_on_the_fits_own_scale(cross_fit: bo
     assert converged and set(estimates) == {"ey_obs", "ey1", "ey0", "ate", "par"}
     for name, estimate in estimates.items():
         assert estimate.psi == pytest.approx(result[name].psi, rel=1e-9, abs=1e-12), name
-        assert estimate.std_error == pytest.approx(result[name].std_error, rel=1e-6), name
+        corrected = _with_reported_leverage(estimate, result[name])
+        assert corrected.std_error == pytest.approx(result[name].std_error, rel=1e-6), name
 
 
 def test_ratios_and_the_attributable_fraction_need_a_binary_outcome() -> None:

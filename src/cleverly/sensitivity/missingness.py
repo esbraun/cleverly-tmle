@@ -97,6 +97,7 @@ from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
     _DIAGNOSTIC_NAMES,
     ParameterEstimate,
+    apply_leverage,
     median_estimates,
     spread_name,
 )
@@ -880,7 +881,19 @@ def _targeted_tilt(
         )
     if point_only:
         return per_repeat[0]
-    return median_estimates(per_repeat)
+    combined = median_estimates(per_repeat)
+    # The fit applies its arm leverage correction (X151-F5) to the combined draws, so the
+    # combined tilted estimates take each reported estimate's record at the same step and the
+    # tilt at zero reproduces the reported interval. The record keeps the fit's counts: the
+    # tilt moves the response probabilities they read, and they are not recomputed.
+    return {
+        name: (
+            estimate
+            if result[name].leverage is None
+            else apply_leverage(estimate, result[name].leverage)
+        )
+        for name, estimate in combined.items()
+    }
 
 
 def _plugin_spread(
