@@ -192,9 +192,10 @@ DF_SHOWN_BELOW: float = 250.0
 def df_cell(estimate: ParameterEstimate) -> Cell:
     """The df cell of one estimate's row.
 
-    The t reference's degrees of freedom on a clustered estimate, the skew-widened t's
-    degrees of freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a
-    continuous outcome, and ``normal`` otherwise.
+    The t reference's degrees of freedom on a clustered estimate (capped by the leverage
+    correction when the estimate carries one), the skew-widened or curve t's degrees of
+    freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a continuous
+    outcome or under the leverage correction, and ``normal`` otherwise.
 
     Parameters
     ----------
@@ -206,10 +207,13 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     Cell
         The cell.
     """
-    if estimate.reference_df is not None:
-        return Cell(estimate.reference_df, str(estimate.reference_df))
+    reference = estimate._capped_reference()
+    if reference is not None:
+        return Cell(reference, str(reference))
     if (
-        estimate.interval_scale == "skew_t" or estimate.curve_t_reference
+        estimate.interval_scale == "skew_t"
+        or estimate.curve_t_reference
+        or estimate.leverage is not None
     ) and estimate.effective_df is not None:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
@@ -256,7 +260,9 @@ def estimates_table(
     curve_t = [
         name
         for name, estimate in items
-        if inferential[name] and estimate.curve_t_reference and estimate.effective_df is not None
+        if inferential[name]
+        and (estimate.curve_t_reference or estimate.leverage is not None)
+        and estimate.effective_df is not None
     ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a

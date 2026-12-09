@@ -50,9 +50,11 @@ from .influence import (
     make_estimate,
     median_estimates,
     minimum_reference_df,
+    shared_leverage,
     spread_name,
     supplies_inference,
     with_components,
+    with_leverage,
     with_precedent_status,
 )
 from .replicate import replicate_covariance
@@ -857,7 +859,9 @@ def smooth_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    estimate = replace(estimate, **floors)
+    estimate = with_leverage(
+        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+    )
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
@@ -1016,7 +1020,7 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(mapped, transform=transform)
+    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:
@@ -1618,7 +1622,9 @@ def ratio_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    return replace(estimate, **floors)
+    return with_leverage(
+        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+    )
 
 
 def derived_bootstrap(

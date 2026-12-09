@@ -1078,7 +1078,8 @@ def reference_label(estimate: ParameterEstimate) -> str:
     str
         The degrees of freedom, or ``"normal"`` for the normal reference.
     """
-    return "normal" if estimate.reference_df is None else str(estimate.reference_df)
+    reference = estimate._capped_reference()
+    return "normal" if reference is None else str(reference)
 
 
 def minimum_reference_df(estimates: Sequence[ParameterEstimate]) -> float | None:
@@ -1151,6 +1152,56 @@ def kish_count(curve: FloatArray, *, rows: Any = None, centered: bool = True) ->
     squares = _curve_squares(curve, rows, centered)
     fourth = float(np.sum(squares**2))
     return math.inf if fourth == 0.0 else float(np.sum(squares) ** 2 / fourth)
+
+
+def arm_variance_share(weight: FloatArray, cluster: Any = None) -> float:
+    r"""The count of rows an inverse-propensity arm weight's variance sits on.
+
+    With ``h`` the weight over the arm's rows, the count is
+    :math:`(\sum h_i^2)^2 / \sum h_i^4`, the number of equal weights that would carry the same
+    share of the variance. With ``cluster`` it is
+    :math:`(\sum h_i^2)^2 / \sum_g (\sum_{i \in g} h_i^2)^2`, over the clusters of the rows.
+    It is :func:`kish_count` of ``h ** 2`` read as a curve, uncentred.
+
+    Parameters
+    ----------
+    weight : ndarray
+        The arm's weight on its own rows, such as ``w / g`` on the rows of the arm.
+    cluster : array-like or None, default=None
+        The cluster of each of those rows, or ``None`` for the row count.
+
+    Returns
+    -------
+    float
+        The count, ``inf`` for an empty arm or a weight that is 0 everywhere.
+
+    See Also
+    --------
+    kish_count : The same count of an influence curve's terms.
+    LeverageCorrection : The correction that reads it.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.influence import arm_variance_share
+    >>> arm_variance_share(np.full(4, 2.0))
+    4.0
+    >>> round(arm_variance_share(np.array([1.0, 1.0, 3.0])), 4)
+    1.4578
+    >>> round(arm_variance_share(np.full(4, 2.0), cluster=np.array([0, 0, 1, 2])), 4)
+    2.6667
+    """
+    h = np.asarray(weight, dtype=float).reshape(-1)
+    squares = h * h
+    if cluster is None:
+        fourth = float(np.sum(squares * squares))
+    else:
+        _, groups = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)
+        sums = np.bincount(groups, weights=squares)
+        fourth = float(np.sum(sums * sums))
+    if h.size == 0 or fourth == 0.0:
+        return math.inf
+    return float(np.sum(squares) ** 2 / fourth)
 
 
 def satterthwaite_df(curve: FloatArray, *, rows: Any = None, centered: bool = True) -> float:
@@ -1324,12 +1375,77 @@ _INVERSION_GRID = np.unique(
 )
 
 
-def _range_logit_limits(psi: float, std_error: float, alpha: float) -> tuple[float, float]:
-    """The logit-scale normal interval of a mean in ``(0, 1)``, mapped back."""
+def _range_logit_limits(
+    psi: float, std_error: float, alpha: float, df: float | None = None
+) -> tuple[float, float]:
+    """The logit-scale interval of a mean in ``(0, 1)``, mapped back.
+
+    The normal reference, or the Student t at ``df`` when it is given.
+    """
     scale = Transform.range_logit(0.0, 1.0)
     slope = scale.slope(psi)
-    low, high = wald_ci(float(scale.forward(psi)), std_error * slope, alpha)
+    low, high = wald_ci(float(scale.forward(psi)), std_error * slope, alpha, df=df)
     return (float(scale.inverse(low)), float(scale.inverse(high)))
+
+
+LEVERAGE_FACTOR_COUNT_MIN: float = 1.01
+"""The smallest factor count the leverage multiplier divides by."""
+
+LEVERAGE_DF_MIN: float = 1.0
+"""The smallest degrees of freedom the leverage cap takes."""
+
+
+@dataclass(frozen=True)
+class LeverageCorrection:
+    """The small-sample leverage correction of an inverse-propensity arm estimate.
+
+    An arm whose inverse-propensity weight sits on few rows has a plug-in influence-curve
+    variance that is biased low, by about ``2 / count`` with the HC2 leverage of the weight
+    on its count ``count``. The correction multiplies the variance by :attr:`multiplier` and
+    reads a Student t at :attr:`df`. The counts are :func:`arm_variance_share` of the arm's
+    weight; an estimand that reads several arms takes the smallest.
+
+    Parameters
+    ----------
+    factor_count : float
+        The count the multiplier reads: the row count on an unclustered fit and the
+        cluster-level count on a clustered one.
+    label_count : float
+        The row count, which the degrees of freedom and the label read.
+    allowance : float
+        What the multiplier adds to the HC2 coefficient 2, for the bias that remains after it.
+    scales_variance : bool, default=True
+        Whether the variance takes the multiplier. ``False`` on a refit route (a jackknife or a
+        replicate refit), whose variance already reads the leverage, and which takes the
+        degrees-of-freedom cap only.
+
+    Attributes
+    ----------
+    multiplier : float
+    df : float
+
+    Examples
+    --------
+    >>> from cleverly.inference.influence import LeverageCorrection
+    >>> record = LeverageCorrection(factor_count=20.0, label_count=20.0, allowance=2.0)
+    >>> record.multiplier, record.df
+    (1.2, 19.0)
+    """
+
+    factor_count: float
+    label_count: float
+    allowance: float
+    scales_variance: bool = True
+
+    @property
+    def multiplier(self) -> float:
+        """``1 + (2 + allowance) / factor_count``, the count floored at 1.01."""
+        return 1.0 + (2.0 + self.allowance) / max(self.factor_count, LEVERAGE_FACTOR_COUNT_MIN)
+
+    @property
+    def df(self) -> float:
+        """``label_count - 1``, floored at 1: the cap on the estimate's degrees of freedom."""
+        return max(self.label_count - 1.0, LEVERAGE_DF_MIN)
 
 
 @dataclass(frozen=True)
@@ -1499,6 +1615,19 @@ class ParameterEstimate:
         stored difference does. A continuous-time survival risk and difference declare it only
         while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
         ship.
+    leverage : LeverageCorrection or None
+        The small-sample leverage correction of an inverse-propensity arm estimate
+        (:func:`apply_leverage`), or ``None``. With it :attr:`variance` already carries
+        :attr:`LeverageCorrection.multiplier` (unless the record keeps the variance, on a refit
+        route), and the estimate's degrees of freedom are capped at
+        :attr:`LeverageCorrection.df`. An unclustered estimate reads a Student t at
+        ``max(min(small_sample_df, df), 5)`` when it declares :attr:`curve_t_reference` and at
+        ``max(df, 5)`` otherwise, on the scale it already uses: range-logit, identity, log, a
+        transform, the skew-widened t (whose df is ``max(min(small_sample_df, df), 5)``) and
+        MOVER, whose two means each read that t at their own small-sample df and the
+        difference's multiplier. A clustered estimate reads the t at
+        ``min(reference_df, df)``, or at ``df`` without a :attr:`reference_df`, and
+        :attr:`reference_df` itself keeps the cluster reference.
     partition : FoldPartition or None
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
@@ -1620,6 +1749,7 @@ class ParameterEstimate:
     estimand_floor: int | None = None
     floor_reason: str | None = None
     curve_t_reference: bool = False
+    leverage: LeverageCorrection | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
@@ -1707,27 +1837,59 @@ class ParameterEstimate:
         estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
         """
         if self.n_clusters < self.n:
-            return self.reference_df
+            return self._capped_reference()
         if self.curve_t_reference:
             return self._curve_df()
-        if self.outcome_family != "gaussian" or self.small_sample_df is None:
-            return None
-        return max(self.small_sample_df, 5.0)
+        if self._mover_arms() is not None and self.leverage is not None:
+            return min(self._leverage_arm_df(arm) for arm in self._mover_arms() or ())
+        if self.outcome_family == "gaussian" and self.small_sample_df is not None:
+            if self.leverage is None:
+                return max(self.small_sample_df, 5.0)
+            return max(min(self.small_sample_df, self.leverage.df), 5.0)
+        return self._curve_df()
 
     def _curve_df(self) -> float | None:
         """The df of the curve's t reference (:attr:`curve_t_reference`), or ``None``.
 
         ``max(small_sample_df, 5)`` on an unclustered estimate that declares the reference and
         carries no :attr:`reference_df`; ``None`` otherwise, which is the normal reference.
+        Under :attr:`leverage` an unclustered estimate with no :attr:`reference_df` reads the
+        t at ``max(min(small_sample_df, df), 5)`` when it declares the reference and at
+        ``max(df, 5)`` when it does not.
         """
-        if (
-            not self.curve_t_reference
-            or self.reference_df is not None
-            or self.n_clusters < self.n
-            or self.small_sample_df is None
-        ):
+        if self.reference_df is not None or self.n_clusters < self.n:
+            return None
+        if self.leverage is not None:
+            return self._leverage_arm_df(self)
+        if not self.curve_t_reference or self.small_sample_df is None:
             return None
         return max(self.small_sample_df, 5.0)
+
+    def _leverage_arm_df(self, arm: ParameterEstimate) -> float:
+        """The t df an unclustered ``arm`` reads under this estimate's :attr:`leverage`.
+
+        The cap, or the arm's own curve df when it declares :attr:`curve_t_reference` and that
+        df is smaller, floored at 5.
+        """
+        assert self.leverage is not None
+        cap = self.leverage.df
+        if arm.curve_t_reference and arm.small_sample_df is not None:
+            cap = min(float(arm.small_sample_df), cap)
+        return max(cap, 5.0)
+
+    def _capped_reference(self) -> float | None:
+        """:attr:`reference_df`, capped by :attr:`leverage` on a clustered estimate.
+
+        ``min(reference_df, df)``, or the cap alone without a :attr:`reference_df`, on a
+        clustered estimate under :attr:`leverage`; :attr:`reference_df` otherwise. An
+        unclustered estimate under :attr:`leverage` reads its cap through :meth:`_curve_df`
+        instead, which keeps the scale it already uses.
+        """
+        if self.leverage is None or (self.n_clusters == self.n and self.reference_df is None):
+            return self.reference_df
+        if self.reference_df is None:
+            return self.leverage.df
+        return min(float(self.reference_df), self.leverage.df)
 
     @property
     def interval_scale(self) -> str:
@@ -1841,9 +2003,16 @@ class ParameterEstimate:
     ) -> tuple[float, float]:
         """Correlated MOVER at level ``1 - alpha``, each side widened by ``margin``."""
         minuend, subtrahend = arms
-        limits = [_range_logit_limits(arm.psi, arm._default_std_error(), alpha) for arm in arms]
+        limits = [
+            _range_logit_limits(
+                arm.psi, self._arm_std_error(arm), alpha, df=self._mover_arm_df(arm)
+            )
+            for arm in arms
+        ]
         correlation = implied_correlation(
-            self._default_variance(), minuend._default_variance(), subtrahend._default_variance()
+            self._default_variance(),
+            self._arm_variance(minuend),
+            self._arm_variance(subtrahend),
         )
         if not np.isfinite(correlation):
             return (float("nan"), float("nan"))
@@ -1851,6 +2020,28 @@ class ParameterEstimate:
             float(minuend.psi), limits[0], float(subtrahend.psi), limits[1], correlation=correlation
         )
         return self._policy_union(low - margin, high + margin, alpha, margin)
+
+    def _arm_variance(self, arm: ParameterEstimate) -> float:
+        """A MOVER mean's variance, times this estimate's leverage multiplier when it has one.
+
+        The components of a difference are built from the raw curves; under :attr:`leverage`
+        each takes the difference's multiplier, as the difference's own variance does.
+        """
+        variance = arm._default_variance()
+        if self.leverage is not None and self.leverage.scales_variance:
+            variance *= self.leverage.multiplier
+        return variance
+
+    def _arm_std_error(self, arm: ParameterEstimate) -> float:
+        """The square root of :meth:`_arm_variance`, ``nan`` when it is not usable."""
+        variance = self._arm_variance(arm)
+        if not np.isfinite(variance) or variance < 0:
+            return float("nan")
+        return float(np.sqrt(variance))
+
+    def _mover_arm_df(self, arm: ParameterEstimate) -> float | None:
+        """The t df a MOVER mean's limits read: ``None`` (normal) without :attr:`leverage`."""
+        return None if self.leverage is None else self._leverage_arm_df(arm)
 
     def _asymmetric_interval(self, alpha: float, margin: float) -> tuple[float, float] | None:
         """The MOVER or skew-widened interval at ``alpha``, or ``None`` when neither applies."""
@@ -1914,14 +2105,16 @@ class ParameterEstimate:
                 halves = []
                 for arm in arms:
                     centre = math.log(arm.psi / (1.0 - arm.psi))
-                    spread = arm._default_std_error() / (arm.psi * (1.0 - arm.psi))
-                    low, high = expit(centre - z * spread), expit(centre + z * spread)
+                    spread = self._arm_std_error(arm) / (arm.psi * (1.0 - arm.psi))
+                    arm_df = self._mover_arm_df(arm)
+                    critical = z if arm_df is None else reference_quantiles(alphas, arm_df)
+                    low, high = expit(centre - critical * spread), expit(centre + critical * spread)
                     halves.append((arm.psi - low, high - arm.psi))
                 (down_1, up_1), (down_0, up_0) = halves
                 r = implied_correlation(
                     self._default_variance(),
-                    arms[0]._default_variance(),
-                    arms[1]._default_variance(),
+                    self._arm_variance(arms[0]),
+                    self._arm_variance(arms[1]),
                 )
                 lower = down_1**2 + up_0**2 - 2.0 * r * down_1 * up_0
                 upper = up_1**2 + down_0**2 - 2.0 * r * up_1 * down_0
@@ -2072,7 +2265,7 @@ class ParameterEstimate:
         if self.inference in UNREPORTED_INTERVAL_STATUSES:
             return (float("nan"), float("nan"))
         center = self.inference_value
-        df = self.reference_df if self.reference_df is not None else self._curve_df()
+        df = self._test_df()
         asymmetric = self._asymmetric_interval(alpha, margin)
         if asymmetric is not None:
             return asymmetric
@@ -2223,8 +2416,12 @@ class ParameterEstimate:
         )
 
     def _test_df(self) -> float | None:
-        """The df of the symmetric t reference: :attr:`reference_df`, else the curve's."""
-        return self.reference_df if self.reference_df is not None else self._curve_df()
+        """The df of the symmetric t reference: :attr:`reference_df`, else the curve's.
+
+        Under :attr:`leverage` a clustered estimate reads the capped reference.
+        """
+        reference = self._capped_reference()
+        return reference if reference is not None else self._curve_df()
 
     def _plugin_pvalue(self) -> float:
         """The two-sided p-value at the scale's default null, under any inference status."""
@@ -2453,10 +2650,13 @@ class ParameterEstimate:
         summary. A transformed estimate adds ``transform`` and ``transform_psi``, the estimate
         on the transform's scale. ``interval_scale`` names the scale the interval is formed on
         (:attr:`interval_scale`). An estimate with a Student t reference adds ``reference_df``,
-        and its bootstrap columns take the diagnostic names. An estimate under a declared
-        stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a consumer
-        can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate under the
-        ``"switched"`` rule adds ``variance_source``, both standard errors
+        and its bootstrap columns take the diagnostic names. An estimate under the leverage
+        correction (:attr:`leverage`) adds ``leverage_multiplier`` (1 on a refit route, which
+        keeps its variance), ``leverage_df``, the cap on its degrees of freedom, and
+        ``arm_count``, the count of rows its sparsest arm's weight sits on. An estimate under a
+        declared stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a
+        consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate
+        under the ``"switched"`` rule adds ``variance_source``, both standard errors
         (``influence_curve_std_err`` and ``predictable_variation_std_err``) and
         ``variance_rel_sd``, the relative standard deviation that the switch reads.
         ``std_err`` is present
@@ -2495,6 +2695,12 @@ class ParameterEstimate:
             self.interval_scale == "skew_t" or self._curve_df() is not None
         ) and self.effective_df is not None:
             row["effective_df"] = float(self.effective_df)
+        if self.leverage is not None:
+            row["leverage_multiplier"] = (
+                self.leverage.multiplier if self.leverage.scales_variance else 1.0
+            )
+            row["leverage_df"] = self.leverage.df
+            row["arm_count"] = self.leverage.label_count
         if self.policy is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(
@@ -2756,6 +2962,105 @@ _SECOND_MOMENT_CLUSTER_REFUSAL = (
     "the raw second-moment covariance rule is defined for independent rows only, "
     "and this result declares clusters"
 )
+
+
+def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrection | None:
+    """The leverage correction of an estimate derived from ``estimates``, or ``None``.
+
+    The smallest factor and label counts of the inputs that carry a correction, at their
+    allowance, as a fitted contrast reads the smallest count over the arms it involves.
+    ``None`` when no input carries one.
+
+    Parameters
+    ----------
+    estimates : sequence of ParameterEstimate
+        The inputs of the derived estimate.
+
+    Returns
+    -------
+    LeverageCorrection or None
+        The correction the derived estimate takes.
+    """
+    records = [estimate.leverage for estimate in estimates if estimate.leverage is not None]
+    if not records:
+        return None
+    return LeverageCorrection(
+        factor_count=min(record.factor_count for record in records),
+        label_count=min(record.label_count for record in records),
+        allowance=max(record.allowance for record in records),
+    )
+
+
+def with_leverage(
+    estimate: ParameterEstimate, record: LeverageCorrection | None
+) -> ParameterEstimate:
+    """:func:`apply_leverage` when ``record`` is given, else ``estimate`` unchanged."""
+    return estimate if record is None else apply_leverage(estimate, record)
+
+
+def apply_leverage(estimate: ParameterEstimate, record: LeverageCorrection) -> ParameterEstimate:
+    """Apply the small-sample leverage correction to one estimate.
+
+    The variance, and both variances of a policy-weighted record, take
+    :attr:`LeverageCorrection.multiplier` unless the estimate carries a refit route (a
+    jackknife record, or a replicate record on the ``"refit"`` route), whose variance already
+    reads the leverage and which takes the degrees-of-freedom cap only. The record is stored on
+    the estimate (:attr:`ParameterEstimate.leverage`), which reads the cap from it;
+    :attr:`ParameterEstimate.reference_df`, :attr:`ParameterEstimate.psi` and the
+    components of a MOVER difference stay as they are. An estimate whose status supplies no
+    inference is returned unchanged.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate of an inverse-propensity arm mean or a contrast of them.
+    record : LeverageCorrection
+        The correction, at the counts of the arms the estimate reads.
+
+    Returns
+    -------
+    ParameterEstimate
+        The corrected estimate.
+
+    Raises
+    ------
+    ValueError
+        When ``estimate`` already carries a correction.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference import make_estimate
+    >>> from cleverly.inference.influence import LeverageCorrection, apply_leverage
+    >>> curve = np.array([3.0, -1.0, -1.0, -1.0, 2.0, -2.0])
+    >>> estimate = make_estimate("ey1", 0.5, curve, n=6, rule_widened=False)
+    >>> record = LeverageCorrection(factor_count=20.0, label_count=20.0, allowance=2.0)
+    >>> corrected = apply_leverage(estimate, record)
+    >>> bool(np.isclose(corrected.variance, estimate.variance * 1.2))
+    True
+    >>> corrected.effective_df
+    19.0
+    """
+    if estimate.leverage is not None:
+        raise ValueError(f"{estimate.name!r} already carries a leverage correction")
+    if not supplies_inference(estimate.inference):
+        return estimate
+    refit = estimate.jackknife is not None or (
+        estimate.replicate is not None and estimate.replicate.route == "refit"
+    )
+    if refit:
+        record = replace(record, scales_variance=False)
+    changes: dict[str, Any] = {"leverage": record}
+    if record.scales_variance:
+        factor = record.multiplier
+        changes["variance"] = float(estimate.variance) * factor
+        if estimate.policy is not None:
+            changes["policy"] = replace(
+                estimate.policy,
+                influence_variance=float(estimate.policy.influence_variance) * factor,
+                policy_variance=float(estimate.policy.policy_variance) * factor,
+            )
+    return replace(estimate, **changes)
 
 
 def with_components(

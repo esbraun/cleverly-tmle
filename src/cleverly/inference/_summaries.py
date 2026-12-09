@@ -110,7 +110,11 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened"
     if scale == "mover":
         return "MOVER (range-logit arms)"
-    if estimate.curve_t_reference and estimate.effective_df is not None:
+    if estimate.n_clusters < estimate.n:
+        return reference_text(estimate._capped_reference())
+    if (
+        estimate.curve_t_reference or estimate.leverage is not None
+    ) and estimate.effective_df is not None:
         return reference_text(estimate.effective_df)
     return reference_text(estimate.reference_df)
 
