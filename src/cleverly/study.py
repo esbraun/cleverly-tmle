@@ -26,7 +26,12 @@ from ._typing import Family, FloatArray
 from ._warnings import records_fit
 from .bases import Constant, Modifiers, Sieve
 from .data import CausalData
-from .data.causal_data import _label_list, _require_string_labels, _vector_components
+from .data.causal_data import (
+    _label_list,
+    _level_text,
+    _require_string_labels,
+    _vector_components,
+)
 from .data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -4108,8 +4113,11 @@ class ControlledDirectEffect:
 
     Parameters
     ----------
-    intermediate : float
-        Fixed intermediate level. The evidenced implementation accepts zero or one.
+    intermediate : Any
+        The level at which the binary intermediate is held, as a value of its column: ``0``
+        or ``1`` on a 0/1 column, and the value itself on any other two-level column, such as
+        ``2`` on a 1/2 column or ``"yes"`` on a ``"no"``/``"yes"`` column. A value the column
+        does not take raises ``DataError`` when the effect is identified.
     contrast : ATE, ATT, ATC, RiskRatio, OddsRatio, or ConditionalContrast
         Arm contrast evaluated at the fixed intermediate level.  A
         :class:`ConditionalContrast` with ``model=`` declared is the projection of the
@@ -4129,7 +4137,7 @@ class ControlledDirectEffect:
     0.0
     """
 
-    intermediate: float
+    intermediate: Any
     contrast: ATE | ATT | ATC | RiskRatio | OddsRatio | ConditionalContrast = field(
         default_factory=ATE
     )
@@ -4454,6 +4462,9 @@ class BackdoorMeanContrast:
         Treatment-observation indicator used by the observed-data regression.
     intermediate_name : str or None
         Intermediate column fixed by a controlled direct effect.
+    intermediate_level : Any
+        The held level as a value of the intermediate column, as the estimand declared it.
+        :attr:`intermediate` holds its 0/1 code; the two differ on a column not coded 0/1.
     treatment_levels : tuple
         Declared treatment levels, in the data container's stable order.
     treatment_value : Any or None
@@ -4486,6 +4497,7 @@ class BackdoorMeanContrast:
     treatment_value: Any = None
     history: tuple[tuple[str, tuple[str, ...]], ...] = ()
     restricted_horizons: tuple[float, ...] = ()
+    intermediate_level: Any = None
 
     @property
     def reference_arm(self) -> Any:
@@ -5196,6 +5208,14 @@ def _point_identification(
     declared_level = functional.intermediate
     direct = declared_level is not None
     level = float(declared_level) if declared_level is not None else None
+    # The statements name the held level as the column's own value, not its 0/1 code.
+    shown = (
+        None
+        if level is None
+        else _level_text(functional.intermediate_level)
+        if functional.intermediate_level is not None
+        else f"{level:g}"
+    )
     resolved: tuple[_ArmScope, str, str] | None = None
 
     def arms() -> tuple[_ArmScope, str, str]:
@@ -5232,8 +5252,8 @@ def _point_identification(
         if direct and item.startswith(CONSISTENCY_PREFIX):
             assert level is not None
             assumptions.append(
-                f"consistency: {design.outcome} = {design.outcome}(a, {level:g}) when "
-                f"{design.treatment_name} = a and {design.intermediate} = {level:g}"
+                f"consistency: {design.outcome} = {design.outcome}(a, {shown}) when "
+                f"{design.treatment_name} = a and {design.intermediate} = {shown}"
             )
             continue
         if direct and item.startswith(NO_CONFOUNDING_PREFIX):
@@ -5251,8 +5271,8 @@ def _point_identification(
             if direct:
                 assert level is not None
                 assumptions.append(
-                    f"intermediate positivity at {design.intermediate} = {level:g}: "
-                    f"P({design.intermediate} = {level:g} | {design.treatment_name} = b, W) > 0 "
+                    f"intermediate positivity at {design.intermediate} = {shown}: "
+                    f"P({design.intermediate} = {shown} | {design.treatment_name} = b, W) > 0 "
                     f"{cells}"
                 )
             continue
@@ -5264,8 +5284,8 @@ def _point_identification(
         # the clever covariate divides by q(z | b, W) at both compared arms.
         assert level is not None
         assumptions.append(
-            f"intermediate positivity at {design.intermediate} = {level:g}: "
-            f"P({design.intermediate} = {level:g} | {design.treatment_name} = b, W) > 0 "
+            f"intermediate positivity at {design.intermediate} = {shown}: "
+            f"P({design.intermediate} = {shown} | {design.treatment_name} = b, W) > 0 "
             "almost surely for both compared arms b"
         )
     if direct and axis == "learned_rule":
@@ -5274,8 +5294,8 @@ def _point_identification(
         # level's clever covariate divides by q(z | a, W) at every arm a rule can choose.
         assert level is not None
         assumptions.append(
-            f"intermediate positivity at {design.intermediate} = {level:g}: "
-            f"P({design.intermediate} = {level:g} | {design.treatment_name} = a, W) >= delta > 0 "
+            f"intermediate positivity at {design.intermediate} = {shown}: "
+            f"P({design.intermediate} = {shown} | {design.treatment_name} = a, W) >= delta > 0 "
             "for every arm a almost surely"
         )
 
@@ -5600,6 +5620,19 @@ def _variant_roadmap(method: str, functional: Any, design: Any) -> str:
     return "X62"
 
 
+def _intermediate_code(data: CausalData, level: Any) -> float | None:
+    """The 0/1 code of a held intermediate level, or ``None`` when no level is held.
+
+    A design without an intermediate column has nothing to map, so the level passes through
+    as a float for the refusals downstream to name.
+    """
+    if level is None:
+        return None
+    if not data.has_intermediate:
+        return float(level)
+    return data.intermediate_code(level)
+
+
 def _point_functional(
     design: PointTreatment,
     data: CausalData,
@@ -5634,7 +5667,14 @@ def _point_functional(
         interventions=interventions,
         msm=msm,
         effect_modification=projection,
+        # The functional holds the engine's 0/1 code of the held level; the column's own
+        # value, which the reader asked for, stays on ``intermediate_level`` for display.
         intermediate=(
+            _intermediate_code(data, estimand.intermediate)
+            if isinstance(estimand, (ControlledDirectEffect, *LEARNED_RULE_ESTIMANDS))
+            else None
+        ),
+        intermediate_level=(
             estimand.intermediate
             if isinstance(estimand, (ControlledDirectEffect, *LEARNED_RULE_ESTIMANDS))
             else None
@@ -6810,8 +6850,9 @@ class ExplicitAdjustmentProvider:
                     "ControlledDirectEffect needs PointTreatment(intermediate=...)",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
-            if estimand.intermediate not in (0.0, 1.0):
-                raise DataError("the evidenced binary intermediate must be fixed at 0 or 1")
+            # The level is a value of the intermediate column; the data maps it onto the
+            # 0/1 code the engine holds, and refuses a value the column does not take.
+            data.intermediate_code(estimand.intermediate)
         elif isinstance(actual, LEARNED_RULE_ESTIMANDS) and (
             design.intermediate is not None or actual.intermediate is not None
         ):

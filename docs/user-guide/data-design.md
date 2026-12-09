@@ -124,7 +124,9 @@ study = CausalStudy(
   cross-fitted fit, as the opening section says. A declared `"binomial"` checks that the recorded
   outcomes are 0 or 1.
 - `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
-  missing-outcome compositions. The next section gives the two missingness roles.
+  missing-outcome compositions. The intermediate takes two values, in any coding (0/1, 1/2,
+  strings); a controlled direct effect names the value to hold in that coding. The next section
+  gives the two missingness roles.
 
 For a randomized study with no adjustment variables, declare the design:
 
