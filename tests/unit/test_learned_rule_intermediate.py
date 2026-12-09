@@ -807,7 +807,7 @@ class TestTheMethodLayerSpelling:
         with pytest.raises(CapabilityError, match="needs the level") as caught:
             study.identify(LearnedRuleValue())
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        assert "LearnedRuleValue(intermediate=0.0)" in str(caught.value)
+        assert "LearnedRuleValue(intermediate=0)" in str(caught.value)
         plain = CausalStudy(
             cde_frame(),
             design=PointTreatment(outcome="Y", treatment="A", adjustment=tuple(COVARIATES)),
@@ -815,8 +815,12 @@ class TestTheMethodLayerSpelling:
         with pytest.raises(CapabilityError, match="declares none") as caught:
             plain.identify(LearnedRuleValue(intermediate=0.0))
         assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
-        with pytest.raises(DataError, match=r"0\.0 or 1\.0"):
-            LearnedRuleValue(intermediate=0.5)
+        # Any scalar constructs; a value the column does not take is refused at
+        # identification, naming the column's two values.
+        with pytest.raises(DataError, match="takes the values 0 and 1"):
+            study.identify(LearnedRuleValue(intermediate=0.5))
+        with pytest.raises(DataError, match="one of its two values"):
+            LearnedRuleValue(intermediate=(0.0, 1.0))
 
     def test_simulated_confounding_of_a_level_runs(self) -> None:
         """X11 (j4a): the frozen replay at the level; its witnesses are in

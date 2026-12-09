@@ -7049,7 +7049,8 @@ def _refute_fit(
                 detail += (
                     ". The reference is the TMLE of E_W E(Y | Z = z, W) with the intermediate "
                     "as the treatment, the value of every rule at Z = "
-                    f"{float(result.intermediate_value):g} under the placebo law, estimated on "
+                    f"{result.data.intermediate_label(result.intermediate_value)} under the "
+                    "placebo law, estimated on "
                     "these rows. The reading is descriptive"
                 )
             elif learned:

@@ -28,6 +28,7 @@ from .bases import Constant, Modifiers, Sieve
 from .data import CausalData
 from .data.causal_data import (
     _label_list,
+    _level_repr,
     _level_text,
     _require_string_labels,
     _vector_components,
@@ -6785,7 +6786,7 @@ class ExplicitAdjustmentProvider:
                         natural_course_intermediate_refusal(
                             str(design.intermediate or "Z"),
                             holder=(
-                                f"{type(actual).__name__}(intermediate={actual.intermediate!r})"
+                                f"{type(actual).__name__}(intermediate={_level_repr(actual.intermediate)})"
                             ),
                             level=actual.intermediate,
                         )
@@ -6883,8 +6884,8 @@ class ExplicitAdjustmentProvider:
         ):
             if design.intermediate is None:
                 raise CapabilityError(
-                    f"{type(actual).__name__}(intermediate={actual.intermediate!r}) holds an "
-                    "intermediate at a level, and this design declares none",
+                    f"{type(actual).__name__}(intermediate={_level_repr(actual.intermediate)}) "
+                    "holds an intermediate at a level, and this design declares none",
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
                         "Declare the column with PointTreatment(intermediate=...), or drop "
@@ -6899,8 +6900,9 @@ class ExplicitAdjustmentProvider:
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
                         f"Request {type(actual).__name__}"
-                        f"(intermediate={data.intermediate_levels[0]!r}) or "
-                        f"{type(actual).__name__}(intermediate={data.intermediate_levels[1]!r})."
+                        f"(intermediate={_level_repr(data.intermediate_levels[0])}) or "
+                        f"{type(actual).__name__}"
+                        f"(intermediate={_level_repr(data.intermediate_levels[1])})."
                     ),
                 )
         elif design.intermediate is not None:
