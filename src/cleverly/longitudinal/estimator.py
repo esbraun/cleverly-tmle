@@ -10364,7 +10364,13 @@ class _SequentialEstimator:
                 + ", ".join(str(i) for i in sorted(exceeded[(label, time, level, part)]))
                 + f" of {total}"
             )
-            arm = _arm_phrase(data.treatment_levels[0][level]) if level >= 0 else ""
+            # A separable record's level is a code of the first node's levels, which only a
+            # categorical node holds; any other node prints no arm rather than read them.
+            arm = (
+                _arm_phrase(data.treatment_levels[0][level])
+                if level >= 0 and data.node_kind(1) == "categorical"
+                else ""
+            )
             details.append(
                 f"plan {label!r} at t={time}{arm}: {share:.1%} have {source} probability of "
                 f"{what} below {lower:.3g}{where}"
