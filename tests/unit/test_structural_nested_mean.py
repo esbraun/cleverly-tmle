@@ -71,6 +71,16 @@ def _fit(
         "simultaneous": False,
         **settings,
     }
+    # An exact law is a probability table, one row per path, so its Kish counts count paths and
+    # not draws: the cell floor, which asks for draws, is off.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
+        return _fit_exact(law, regimens, features, settings)
+
+
+def _fit_exact(
+    law: laws.Law, regimens: Any, features: Any, settings: dict[str, Any]
+) -> StructuralNestedMeanResult:
     return StructuralNestedMean(regimens, blip_features=features, **settings).fit(
         laws.frame(law),
         outcome="Y",
@@ -902,6 +912,14 @@ def _refused(
     return raised.value
 
 
+def _data_refused(call: Callable[[], Any]) -> DataError:
+    """The declaration refusals the data decide: a :class:`DataError` with the invalid reason."""
+    with pytest.raises(DataError) as raised:
+        call()
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    return raised.value
+
+
 def _censored() -> pd.DataFrame:
     frame = _simulated()
     frame["C1"] = 1
@@ -1369,7 +1387,7 @@ def test_simulated_confounding_refuses_with_the_row_the_facade_declares() -> Non
     assert "package defect" not in str(refusal.value)
 
 
-# --------------------------------------------------------------- identification on a feature (X165-F1)
+# --------------------------------------------------------------------- identification on a feature
 
 
 def _once_on(levels: int, *, keep_reference: bool = False, n: int = 2_000) -> pd.DataFrame:
@@ -1438,8 +1456,7 @@ def test_f1_a_feature_whose_rows_miss_a_level_is_refused_before_any_learner(
     """
 
     frame = _once_on(levels, keep_reference=keep_reference)
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["A1"]},
             outcome_learner=_Unfit(),
@@ -1473,8 +1490,7 @@ def test_f1_a_zero_weight_row_does_not_count_toward_a_level() -> None:
         n_folds=2,
         random_state=0,
     )
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: estimator.fit(frame, family="gaussian", weights="wt", **_ONCE_ON),
     )
     assert "no row with A1 != 0 takes the level(s) 0" in str(error)
@@ -1536,8 +1552,7 @@ def test_f1_a_determined_complement_cell_is_refused_though_every_feature_count_p
     from sklearn.linear_model import LogisticRegression
 
     treatment = GLM(family="binomial") if learner == "glm" else LogisticRegression()
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["A1"]},
             outcome_learner=GLM(),
@@ -1552,8 +1567,7 @@ def test_f1_a_determined_complement_cell_is_refused_though_every_feature_count_p
 @pytest.mark.parametrize("levels", [2, 3])
 def test_f1_the_cell_rule_refuses_before_any_learner(levels: int) -> None:
     """The learners raise if called; with three levels the A1 = 0 rows take only 1 and 2."""
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["A1"]},
             outcome_learner=_Unfit(),
@@ -1566,8 +1580,7 @@ def test_f1_the_cell_rule_refuses_before_any_learner(levels: int) -> None:
 
 def test_f1_a_continuous_feature_does_not_hide_a_deficient_discrete_block() -> None:
     """Witness of scope: W joins no cell, and the block {1, A1} alone is not identified."""
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["A1", "W"]},
             outcome_learner=_Unfit(),
@@ -1597,8 +1610,7 @@ def test_f1_a_determined_reference_category_of_a_one_hot_baseline_is_refused() -
             "Y": w + a1 + a2 + rng.normal(size=n),
         }
     )
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["C1", "C2"]},
             outcome_learner=_Unfit(),
@@ -1617,8 +1629,7 @@ def test_f1_three_level_sets_that_each_identify_alone_can_fail_together() -> Non
     identified though each level on its own passes.
     """
     allowed = {(0, 0): (0, 1), (1, 0): (0, 2), (0, 1): (1, 2), (1, 1): (0, 1, 2)}
-    error = _refused(
-        RefusalReason.INVALID_DECLARATION,
+    error = _data_refused(
         lambda: StructuralNestedMean(
             blip_features={2: ["A1", "B"]},
             outcome_learner=_Unfit(),
@@ -1667,6 +1678,7 @@ def test_f1_the_cell_rule_is_what_refuses_the_complement(monkeypatch: pytest.Mon
     from sklearn.linear_model import LinearRegression, LogisticRegression
 
     monkeypatch.setattr(module, "_refuse_unidentified_cells", lambda *args: None)
+    monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = StructuralNestedMean(
@@ -1706,6 +1718,8 @@ def test_f1_the_standardized_eigenvalue_is_blind_to_the_case_the_count_refuses(
     """
     frame = _once_on(2)
     monkeypatch.setattr(module, "_refuse_unsupported_levels", lambda data, nodes: None)
+    monkeypatch.setattr(module, "_refuse_unidentified_training_folds", lambda *args: None)
+    monkeypatch.setattr(module, "_ENFORCE_CELL_FLOOR", False)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         from sklearn.linear_model import LinearRegression, LogisticRegression
