@@ -12,7 +12,7 @@ Run from the repository root with every BLAS and OpenMP thread variable at 1::
 draws of every grid value of every (law, record) and writes ``tuning.csv``: the tuning value,
 in-band mass and lower-half share of every (law, record, band).  ``pilot`` runs the
 ``[K', 2K')`` cells at K = 5 to :data:`~tests.studies.snmm_cell_floor.PILOT_KEPT` kept fits and
-applies the sizing rule.  When the fallback names cells, it draws their units again on the
+applies the sizing rule.  When the fallback or the extend rule names cells, it draws their units again on the
 extension stream, fitting only the named arms, until each named cell holds
 :data:`~tests.studies.snmm_cell_floor.PILOT_EXTENSION` kept fits with its pilot fits pooled in,
 and sizes again.  It writes ``sizing.json``, with the expected count of topped-up cells and

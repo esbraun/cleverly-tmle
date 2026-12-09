@@ -165,16 +165,17 @@ Design:
   every cell at 0.95                     2,800   0.5
   r04's arms at 0.945, the rest at 0.95  2,800   1.4
   r04's arms at 0.94                     4,400   1.8
-  r04's arms at 0.935                    review  family pass 0.77 at the cap
+  r04's arms at 0.935                    extend  r04's cells to 2,000 kept
   =====================================  ======  ===========================
 
   ``rule`` is ``review``, and the plan returns to review, when the pilot is precise and either
   some ``(arm, law)``'s pooled exact 99% interval lies wholly outside [0.92, 0.98]
-  (:func:`departed_groups`, a confirmed departure) or no size up to :data:`REPLICATE_CAP`
-  reaches a family final pass of 0.95 (the pilot cannot exclude a coverage at which the family
+  (:func:`departed_groups`, a confirmed departure) or, after the binding groups' pilots are
+  extended to :data:`PILOT_EXTENSION` kept fits (rule ``extend``, :func:`binding_cells`), no size
+  up to :data:`REPLICATE_CAP` reaches a family final pass of 0.95 (the pilot cannot exclude a coverage at which the family
   fails: a group pooled at 0.935 on 3,200 fits has a predictive SD of 0.0044, which leaves
   weight near 0.925, where the final pass is low even at the cap; at 1,000 kept fits per pilot
-  cell the same pilot sizes at 9,200).  When some ``(arm, law)``'s pooled predictive SD of
+  cell the same pilot sizes at 9,200, and at 2,000 kept fits, after the extension, at 5,200).  When some ``(arm, law)``'s pooled predictive SD of
   coverage is at least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated pooled
   group at 3,200 kept fits has about 0.004, so the fallback does not fire on calibration), the
   guide's fallback applies: every cell is sized at target (coverage 0.95, family product of
@@ -1332,6 +1333,32 @@ def fallback_replicates(cells: pd.DataFrame) -> tuple[int | None, list[int]]:
     return replicates, extend
 
 
+def binding_cells(cells: pd.DataFrame) -> list[int]:
+    """The rows to extend when a precise pilot reaches no size: every cell, still under
+    :data:`PILOT_EXTENSION` kept fits, of an ``(arm, law)`` whose predictive joint final pass at
+    :data:`REPLICATE_CAP` is below its even share of :data:`FAMILY_PASS`.
+
+    Such a pilot has not shown a departure (no pooled interval lies outside [0.92, 0.98]); it only
+    cannot exclude a coverage near 0.925.  More pilot fits for the binding groups settle which,
+    so the plan returns to review only once they are extended and still reach no size.
+    """
+    pooled = law_arm_pool(cells)
+    share = FAMILY_PASS ** (1.0 / len(pooled))
+    binding = {
+        key
+        for key, group in pooled.iterrows()
+        if predictive_pass(
+            REPLICATE_CAP, float(group["coverage"]), int(group["kept"]), power=int(group["cells"])
+        )
+        < share
+    }
+    return [
+        int(index)
+        for index, row in cells.iterrows()
+        if (row["arm"], row["law"]) in binding and int(row["kept"]) < PILOT_EXTENSION
+    ]
+
+
 def topup_cpu_hours(law: str, n: int, arm: str, band: str, tuning: pd.DataFrame) -> float:
     """CPU hours of one cell's top-up: :data:`TOPUP_KEPT` own kept fits of its one arm, at its
     unit's tuned yield (:func:`cpu_hours`); ``nan`` for an untuned unit."""
@@ -1357,6 +1384,8 @@ def sizing(cells: pd.DataFrame, tuning: pd.DataFrame | None = None) -> dict[str,
 
     ``rule`` is ``pooled`` (the pooled predictive rule sized it), ``fallback`` (some pooled
     ``(arm, law)`` is too imprecise: at-target size, and the named cells' pilots are extended),
+    ``extend`` (no departure, but no R up to :data:`REPLICATE_CAP` reaches the family final pass:
+    the binding groups' pilots are extended, :func:`binding_cells`, and the pilot is sized again),
     or ``review``: the pilot is precise and either some ``(arm, law)``'s pooled 99% interval lies
     wholly outside [0.92, 0.98] (:func:`departed_groups`) or no R up to :data:`REPLICATE_CAP`
     reaches the family final pass.  ``review`` is a confirmed departure: ``replicates`` is
@@ -1386,6 +1415,9 @@ def sizing(cells: pd.DataFrame, tuning: pd.DataFrame | None = None) -> dict[str,
         departed = departed_groups(cells)
         replicates, extend = (None if departed else pooled_replicates(cells)), []
         rule = "pooled" if replicates is not None else "review"
+        if rule == "review" and not departed:
+            extend = binding_cells(cells)
+            rule = "extend" if extend else "review"
     size = replicates or REPLICATE_CAP
     family_pass = predictive_family_pass(cells, size)
     unresolved = {

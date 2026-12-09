@@ -160,11 +160,18 @@ def test_sizing_pooled_per_arm_and_law() -> None:
     plan = study.sizing(departed)
     assert plan["rule"] == "review" and plan["replicates"] is None
     assert plan["departed"] == [["glm_k1", "r04"]] and plan["extend"] == []
-    # ...and so does a precise pilot no R up to the cap carries to the family pass.
+    # A precise pilot no R up to the cap carries to the family pass, with no departure, extends
+    # the binding group's pilot; once extended and still short, it goes to review.
     departed.loc[cell, "coverage"] = 0.915
     plan = study.sizing(departed)
-    assert plan["departed"] == [] and plan["rule"] == "review" and plan["replicates"] is None
+    assert plan["departed"] == [] and plan["rule"] == "extend" and plan["replicates"] is None
     assert plan["family_pass"] < study.FAMILY_PASS
+    assert sorted(plan["extend"]) == sorted(int(i) for i in departed.index[cell])
+    departed.loc[cell, "kept"] = study.PILOT_EXTENSION
+    plan = study.sizing(departed)
+    assert plan["rule"] in {"review", "pooled"} and plan["extend"] == []
+    if plan["rule"] == "review":
+        assert plan["replicates"] is None
     # A pooled pilot small enough falls back, and its weak cells are extended.
     small = _pilot(study.PILOT_KEPT)
     small.loc[small["arm"] == "glm_k1", "kept"] = 3
