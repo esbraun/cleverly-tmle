@@ -656,7 +656,7 @@ class TestTheDerivedEstimates:
                 FEW_CLUSTER_THRESHOLD,
                 DERIVED,
             )
-            assert derived.floor_count == 8
+            assert derived.effective_clusters == 8
 
     def test_at_forty_the_derived_estimate_is_ordinary(self) -> None:
         result = point_fit(
@@ -734,7 +734,7 @@ class TestTheDerivedEstimates:
             result = source.point_result(
                 "tmle_in_sample_known", frame, 41, estimands=("ate", "ey0", "ey1")
             )
-        assert result["ey1"].floor_count == FEW_CLUSTER_THRESHOLD - 1
+        assert result["ey1"].effective_clusters == FEW_CLUSTER_THRESHOLD - 1
         derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
         assert derived.inference == UNMEASURED_ESTIMAND_STATUS
 

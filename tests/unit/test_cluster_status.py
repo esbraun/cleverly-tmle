@@ -85,6 +85,7 @@ pytestmark = pytest.mark.xdist_group("cluster_status")
 #: The estimator module, whose ``cluster_inference_status`` the hook calls. The package
 #: re-exports a function named ``tmle``, so the module is imported by its path.
 tmle_module = importlib.import_module("cleverly.estimators.tmle")
+base_module = importlib.import_module("cleverly.estimators.base")
 
 FEW = "few_cluster_plugin"
 NO_CLUSTER = "no_cluster_variance_plugin"
@@ -203,8 +204,11 @@ class TestUnequalCrossFittedClustersKeepTheInterval:
 
     def test_the_estimates_keep_their_inference(self, unequal_result: Any) -> None:
         assert_keeps_inference(unequal_result)
-        # Forty clusters: the normal reference.
-        assert {e.reference_df for e in unequal_result.estimates.values()} == {None}
+        # Forty clusters of 2 to 10 rows hold about 32 effective clusters (X151-F1), so each
+        # estimate reads a t reference on its own rows' count, where the raw count of 40 read
+        # the normal one.
+        dfs = [e.reference_df for e in unequal_result.estimates.values()]
+        assert all(df is not None and 28 < df < 38 for df in dfs), dfs
 
     def test_the_summary_states_the_sizes_it_read(self, unequal_result: Any) -> None:
         assert clusters_line(unequal_result) == "Clusters: 40, sizes 2 to 10."
@@ -432,7 +436,7 @@ class TestAStratumWithFewClustersReadsItsOwnCount:
     def test_a_count_that_ignores_the_strata_fails_the_check(
         self, few_stratum_frame: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(cluster_module, "fewest_clusters", whole_fit_count)
+        monkeypatch.setattr(base_module, "effective_clusters", whole_fit_count)
         # The whole-fit count reads 50, so the fit keeps the ordinary status.
         with pytest.raises(AssertionError):
             assert fit_stratified(few_stratum_frame).inference_status == FEW
@@ -499,9 +503,13 @@ class TestThePrecedence:
             )
             .single()
         )
-        assert_shows_interval(result, "estimated_weight_plugin", FEW_CLUSTERS - 2)
+        # The random weights leave the clusters' masses a little unequal, so the effective
+        # count, and the reference df, sit a little below J (X151-F1).
+        assert_shows_interval(result, "estimated_weight_plugin", FEW_CLUSTERS - 2, df_tolerance=0.1)
         # The witness that the few-cluster status applies to this data on its own.
-        assert cluster_inference_status(result.data.cluster) == FEW
+        assert (
+            cluster_inference_status(cluster_module.effective_clusters(result.data.cluster)) == FEW
+        )
         support = result["ate"].support
         assert STATUS_RECORDS["estimated_weight_plugin"].shown_reason in support.reason
         assert STATUS_RECORDS[FEW].shown_reason in support.reason
@@ -525,17 +533,21 @@ class TestThePrecedence:
         assert_withholds(result, NO_CLUSTER)
 
 
-def whole_fit_count(cluster: Any, strata: Any = None, weights: Any = None) -> int:
+def whole_fit_count(cluster: Any, **options: Any) -> Any:
     """The mutant that counts the clusters of the whole fit and never reads the strata."""
-    return int(np.unique(cluster).size)
+    return cluster_module.effective_clusters(cluster, **{**options, "strata": None})
 
 
-def withholds_unequal_sizes(cluster: Any, **settings: Any) -> str:
-    """The deleted size branch: withhold every fit whose clusters differ in row count."""
-    counts = np.unique(cluster, return_counts=True)[1]
-    if counts.min() != counts.max():
+def every_label_count(cluster: Any, **options: Any) -> Any:
+    """The mutant that counts every cluster label, whatever its weight mass."""
+    return cluster_module.effective_clusters(cluster, **{**options, "weights": None})
+
+
+def withholds_unequal_sizes(effective: Any, **settings: Any) -> str:
+    """The deleted size branch: withhold every fit whose clusters differ in mass."""
+    if effective is not None and effective.effective < effective.count:
         return FEW
-    return cluster_inference_status(cluster, **settings)
+    return cluster_inference_status(effective, **settings)
 
 
 class TestZeroWeightClusters:
@@ -565,7 +577,7 @@ class TestZeroWeightClusters:
         self, equal_frame: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         frame = equal_frame.assign(w=(equal_frame["cluster"] < 3).astype(float))
-        monkeypatch.setattr(cluster_module, "fewest_clusters", whole_fit_count)
+        monkeypatch.setattr(base_module, "effective_clusters", every_label_count)
         with pytest.raises(AssertionError):
             assert_shows_interval(
                 TMLE(**linear_in_sample(estimands=("ate",), **IN_SAMPLE))
@@ -729,7 +741,8 @@ def assert_arm_floor(result: Any, floor: int) -> None:
             below = UNMEASURED_ESTIMAND_STATUS if name == "att" else FEW_CLUSTER_ESTIMAND_STATUS
             assert estimate.inference == below, name
             assert estimate.support.label == "experimental"
-            assert estimate.reference_df == clusters - 2
+            # The frame's rows do not divide into equal clusters: K is a hair below J.
+            assert estimate.reference_df == pytest.approx(clusters - 2, abs=0.01)
         else:
             assert estimate.inference == "influence_curve", name
     assert result.inference_status == "influence_curve"

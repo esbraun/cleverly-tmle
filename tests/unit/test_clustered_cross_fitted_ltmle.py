@@ -45,6 +45,7 @@ from cleverly._support import Support
 from cleverly.datasets import make_longitudinal_competing
 from cleverly.exceptions import DataError
 from cleverly.inference import cluster as cluster_module
+from cleverly.inference import influence as influence_module
 from cleverly.inference import results as results_module
 from cleverly.learners.crossfit import Folds, random_partition
 from cleverly.longitudinal import LTMLE
@@ -105,19 +106,30 @@ def fit_law(clusters: int, sizes: str = "equal40", seed: int = SEED, **settings:
     return subject(**settings).fit(frame, outcome="Y", id="id", **NODES)
 
 
-def cluster_variance(curve: Any, cluster: Any) -> float:
-    """:math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`, written out without the package."""
+def cluster_variance(curve: Any, cluster: Any, centring: Any = None) -> float:
+    """The leveraged cluster variance (CV3, X151-F1), written out without the package.
+
+    :math:`\\frac{J-1}{J}\\sum_c ((S_c - s_c \\sum S)/(1 - s_c))^2 / n^2`, with :math:`s_c` the
+    cluster's share of the centring mass (the subject weights of a weighted fit, one per row
+    otherwise). At equal shares it is :math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`.
+    """
     curve = np.asarray(curve, dtype=float)
-    sums = np.bincount(np.asarray(cluster), weights=curve)
-    return float(sums.size * np.var(sums, ddof=1) / curve.size**2)
+    codes = np.asarray(cluster)
+    sums = np.bincount(codes, weights=curve)
+    mass = np.ones(codes.size) if centring is None else np.asarray(centring, dtype=float)
+    totals = np.bincount(codes, weights=mass)
+    shares = totals / totals.sum()
+    j = sums.size
+    leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
+    return float((j - 1) / j * np.sum(leveraged**2) / curve.size**2)
 
 
-def assert_cluster_summed(estimates: Any, cluster: Any) -> None:
+def assert_cluster_summed(estimates: Any, cluster: Any, weights: Any = None) -> None:
     """Every estimate's variance is the cluster-sum variance of its own curve."""
     assert estimates
     for name, estimate in estimates.items():
         assert estimate.variance == pytest.approx(
-            cluster_variance(estimate.influence_curve, cluster), rel=1e-12
+            cluster_variance(estimate.influence_curve, cluster, weights), rel=1e-12
         ), name
 
 
@@ -405,7 +417,13 @@ class TestTheSizeTermIsCarried:
     def test_the_variance_reads_the_centred_sums(self, unequal: Any) -> None:
         sums, sizes, psi = _uncentred_sums(unequal, "always")
         n, j = unequal.n, sums.size
-        centred = j * np.var(sums - sizes * psi, ddof=1) / n**2
+        # The leveraged variance of the centred sums (X151-F1); its re-centring on the row
+        # shares would itself restore the size term, so the control reads the de-meaned
+        # variance of the uncentred sums, the rule that drops the term.
+        shares = sizes / sizes.sum()
+        totals = sums - sizes * psi
+        leveraged = (totals - shares * totals.sum()) / (1.0 - shares)
+        centred = (j - 1) / j * np.sum(leveraged**2) / n**2
         uncentred = j * np.var(sums, ddof=1) / n**2
         assert unequal[self.NAME].variance == pytest.approx(centred, rel=1e-10)
         assert abs(uncentred / centred - 1.0) > 0.10
@@ -488,10 +506,15 @@ def _competing(clusters: int, **settings: Any) -> Any:
     ).fit(frame, **COMPETING, id="cluster")
 
 
-def _weighted(clusters: int, **settings: Any) -> Any:
-    """One zero-mass cluster: code 0. Its rows stay in their fold and add nothing."""
+def _weighted(clusters: int, *, varying: bool = True, **settings: Any) -> Any:
+    """One zero-mass cluster: code 0. Its rows stay in their fold and add nothing.
+
+    ``varying=False`` gives every other row weight 1, so the positive-mass clusters hold equal
+    mass and the effective count is exactly their number (X151-F1).
+    """
     frame, _ = law.draw_end_of_study(clusters, "equal40", SEED)
-    frame = frame.assign(w=np.where(frame["id"] == 0.0, 0.0, 1.0 + 0.5 * (frame["W1"] > 0)))
+    level = 1.0 + 0.5 * (frame["W1"] > 0) if varying else 1.0
+    frame = frame.assign(w=np.where(frame["id"] == 0.0, 0.0, level))
     return subject(**settings).fit(frame, outcome="Y", id="id", weights="w", **NODES)
 
 
@@ -580,10 +603,16 @@ class TestEveryTargetKind:
             UNMEASURED_ESTIMAND_STATUS if unmeasured else "influence_curve"
         )
         everything = {**result.estimates, **derived(result)}
-        assert_cluster_summed(everything, result.data.cluster)
+        weights = result.data.weights if result.data.is_weighted else None
+        assert_cluster_summed(everything, result.data.cluster, weights)
         count = positive_mass_clusters(result)
-        expected = None if count >= FEW_CLUSTER_THRESHOLD else count - 2
-        assert {e.reference_df for e in everything.values()} == {expected}
+        dfs = {e.reference_df for e in everything.values()}
+        if count >= FEW_CLUSTER_THRESHOLD:
+            assert dfs == {None}
+        else:
+            # Unequal masses (the weighted kind, or 21 clusters that the rows do not divide
+            # evenly) put the effective count a little below the count (X151-F1).
+            assert all(df == pytest.approx(count - 2, abs=0.25) for df in dfs), dfs
         if kind == "weighted":
             assert count == clusters - 1
         if result.data.is_competing:
@@ -658,7 +687,7 @@ class TestEveryTargetKind:
         crossed = CLUSTER_INTERVAL_FLOORS["ltmle_cross_fitted"]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            result = _weighted(crossed)
+            result = _weighted(crossed, varying=False)
         assert result.data.n_clusters == crossed
         assert positive_mass_clusters(result) == crossed - 1
         assert result.inference_status == "few_cluster_plugin"
@@ -667,10 +696,10 @@ class TestEveryTargetKind:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Mutation: the cross-fitted status counts every label, not positive mass."""
-        original = cluster_module.cluster_inference_status
+        original = cluster_module.effective_clusters
         monkeypatch.setattr(
             longitudinal_estimator,
-            "cluster_inference_status",
+            "effective_clusters",
             lambda cluster, **kwargs: original(cluster, **{**kwargs, "weights": None}),
         )
         with pytest.raises(AssertionError):
@@ -679,25 +708,25 @@ class TestEveryTargetKind:
     @pytest.mark.parametrize("mutation", ["J - 1", "label count"])
     def test_another_reference_fails(self, mutation: str, monkeypatch: pytest.MonkeyPatch) -> None:
         if mutation == "J - 1":
-            original = longitudinal_estimator._reference_df
+            original = cluster_module.cluster_reference_df
 
-            def shifted(data: Any, inference: Any) -> Any:
-                df = original(data, inference)
+            def shifted(effective: Any) -> Any:
+                df = original(effective)
                 return None if df is None else df + 1
 
-            monkeypatch.setattr(longitudinal_estimator, "_reference_df", shifted)
+            # The fit's reference and each estimate's restamped reference both read the rule.
+            monkeypatch.setattr(longitudinal_estimator, "cluster_reference_df", shifted)
+            monkeypatch.setattr(influence_module, "cluster_reference_df", shifted)
         else:
-            monkeypatch.setattr(
-                longitudinal_estimator,
-                "_inference_status",
-                lambda data, folds, **_: cluster_module.cluster_inference_status(data.cluster),
-            )
-            original_df = cluster_module.cluster_reference_df
-            monkeypatch.setattr(
-                longitudinal_estimator,
-                "cluster_reference_df",
-                lambda cluster, weights=None, rows=None: original_df(cluster, None, rows),
-            )
+            original_count = cluster_module.effective_clusters
+
+            def label_count(cluster: Any, **kwargs: Any) -> Any:
+                return original_count(cluster, **{**kwargs, "weights": None})
+
+            # The status, the fit's reference and each estimate's restamped reference all read
+            # the count, so every reader takes the label count.
+            monkeypatch.setattr(longitudinal_estimator, "effective_clusters", label_count)
+            monkeypatch.setattr(influence_module, "effective_clusters", label_count)
         with pytest.raises(AssertionError):
             self.test_every_reported_estimate("weighted", 21)
 

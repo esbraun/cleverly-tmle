@@ -123,8 +123,9 @@ InferenceStatus = Literal[
     "riesz_score_unsolved",
 ]
 
-# Below this many clusters with positive weight mass, in the fit or in the stratum an
-# estimate reads, the estimate takes a Student t reference with J - 2 degrees of freedom.
+# Below this many effective clusters, floor(K + 0.5) of cleverly.inference.cluster's
+# effective_clusters, in the fit or in the stratum an estimate reads, the estimate takes a Student
+# t reference with max(K_df - 2, 1) degrees of freedom, which is J - 2 at equal cluster masses.
 # Nugent, Marquez, Charlebois, Abbott and Balzer (2024), Biostatistics 25(3):599-616,
 # Section 2.2, last paragraph: "In CRTs with fewer than 40 clusters randomized (N < 40),
 # we recommend using the Student's t distribution with N - 2 degrees of freedom", citing

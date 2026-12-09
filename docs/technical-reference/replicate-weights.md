@@ -207,7 +207,14 @@ outcomes read experimental. An R comparison is pending.
 ## Conditions
 
 - PSUs independent, with bounded size, and a number of PSUs that grows. Within a PSU, rows may
-  depend on each other in any way.
+  depend on each other in any way. The bounded-size condition is checked through the effective
+  number of PSUs among the rows an estimate's curve reads, the Kish count of their squared-weight
+  masses ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). When the PSUs
+  differ in weight mass and that count rounds below the default interval floor of the fit's kind
+  (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
+  replicate variance and the design df under the experimental label. The design df is not
+  replaced by the effective count, because the replicate variance is R survey's and its df the
+  design's.
 - A first stage treated as with replacement (see [the estimand](#the-estimand)).
 - Karim's (C4): the learners do not memorize the finite population. No fit can check it.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups

@@ -58,7 +58,6 @@ from cleverly.sensitivity.omitted_variable import omitted_variable_bounds
 from tests import discrete_law, regimes
 from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import (
-    LONGITUDINAL_N,
     LONGITUDINAL_NODES,
     assert_shows_interval,
     longitudinal_learners,
@@ -74,6 +73,12 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 longitudinal_estimator = importlib.import_module("cleverly.longitudinal.estimator")
 
 ROOT = Path(__file__).resolve().parents[2]
+
+#: The rows of the longitudinal fits (and, as ``n=396``, of the point fits): a multiple of 12 and
+#: 22, so each cluster count the module fits (12 point, 22 longitudinal) holds clusters of equal
+#: size. At equal masses the effective number of clusters is exactly J (X151-F1), and the
+#: reference is exactly t(J - 2).
+PANEL_N = 396
 
 
 def with_clusters(frame: Any, k: int) -> Any:
@@ -96,8 +101,8 @@ def reference_dfs(result: Any) -> dict[str, int | None]:
 
 @pytest.fixture(scope="module")
 def twelve() -> Any:
-    """``make_binary_outcome(400, 17)`` in 12 clusters: J - 2 = 10."""
-    frame, _ = make_binary_outcome(n=400, seed=17)
+    """``make_binary_outcome(396, 17)`` in 12 equal clusters: J - 2 = 10."""
+    frame, _ = make_binary_outcome(n=396, seed=17)
     return fit_clustered(frame, 12, estimands=("ey0", "ey1", "ate", "rr"), n_bootstrap=0)
 
 
@@ -139,12 +144,11 @@ class TestTheReferenceQuantile:
         "mutant", [lambda count: count - 1, lambda count: None], ids=["J - 1", "normal"]
     )
     def test_another_reference_fails(self, mutant: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-        def rule(cluster: Any, weights: Any = None, rows: Any = None) -> int | None:
-            keep = np.ones(len(cluster), dtype=bool) if rows is None else rows
-            return mutant(int(np.unique(np.asarray(cluster)[keep]).size))
+        def rule(effective: Any) -> int | None:
+            return mutant(effective.count)
 
         monkeypatch.setattr(influence_module, "cluster_reference_df", rule)
-        frame, _ = make_binary_outcome(n=400, seed=17)
+        frame, _ = make_binary_outcome(n=396, seed=17)
         mutated = fit_clustered(frame, 12, estimands=("ate",))
         with pytest.raises(AssertionError):
             self.test_the_interval_and_the_pvalue_read_t_with_ten_degrees_of_freedom(
@@ -179,12 +183,10 @@ def below_or_at(threshold_name: str) -> Any:
 
     original = cluster_module.cluster_reference_df
 
-    def mutant(cluster: Any, weights: Any = None, rows: Any = None) -> int | None:
-        keep = np.ones(len(cluster), dtype=bool) if rows is None else rows
-        count = int(np.unique(np.asarray(cluster)[keep]).size)
-        if threshold_name == "FEW_CLUSTER_THRESHOLD" and count == 40:
-            return count - 2
-        return original(cluster, weights, rows)
+    def mutant(effective: Any) -> float | None:
+        if threshold_name == "FEW_CLUSTER_THRESHOLD" and effective.rounded == 40:
+            return effective.rounded - 2
+        return original(effective)
 
     return mutant
 
@@ -234,11 +236,11 @@ class TestThePositiveMassCount:
         assert result["ate"].reference_df == 10
 
     def test_counting_every_label_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        original = cluster_module.cluster_reference_df
+        original = cluster_module.effective_clusters
         monkeypatch.setattr(
             influence_module,
-            "cluster_reference_df",
-            lambda cluster, weights=None, rows=None: original(cluster, None, rows),
+            "effective_clusters",
+            lambda cluster, **options: original(cluster, **{**options, "weights": None}),
         )
         with pytest.raises(AssertionError):
             self.test_zero_weight_clusters_do_not_count()
@@ -358,22 +360,22 @@ class TestDerivedEstimatesTakeTheMinimum:
 
 
 def _binary(k: int, **settings: Any) -> Any:
-    return fit_clustered(make_binary_outcome(n=400, seed=17)[0], k, **settings)
+    return fit_clustered(make_binary_outcome(n=396, seed=17)[0], k, **settings)
 
 
 def _linear(k: int, **settings: Any) -> Any:
-    return fit_clustered(make_linear_ate(n=400, seed=2)[0], k, **settings)
+    return fit_clustered(make_linear_ate(n=396, seed=2)[0], k, **settings)
 
 
 def _missing(k: int, **settings: Any) -> Any:
     return fit_clustered(
-        make_missing_outcome(n=400, seed=4)[0], k, roles={"delta": "Delta"}, **settings
+        make_missing_outcome(n=396, seed=4)[0], k, roles={"delta": "Delta"}, **settings
     )
 
 
 def _missing_binary(k: int, **settings: Any) -> Any:
     return fit_clustered(
-        make_missing_outcome_binary(n=400, seed=4)[0], k, roles={"delta": "Delta"}, **settings
+        make_missing_outcome_binary(n=396, seed=4)[0], k, roles={"delta": "Delta"}, **settings
     )
 
 
@@ -382,11 +384,20 @@ def _shift(k: int) -> Any:
 
 
 def _regime(k: int) -> Any:
-    return fit_clustered(
-        discrete_law.frame(),
-        k,
-        interventions=regimes.interventions(),
-        roles={"covariates": ("W",)},
+    # The law's rows are sorted by cell, so consecutive clusters would each hold one treatment
+    # arm and the arm count would set K (X151-F1). Interleaved labels keep both arms in every
+    # cluster, and 996 rows keep the 12 clusters equal.
+    frame = discrete_law.frame().iloc[:996]
+    return (
+        TMLE(**linear_in_sample(interventions=regimes.interventions()))
+        .fit(
+            frame.assign(cluster=np.arange(len(frame)) % k),
+            outcome="Y",
+            treatment="A",
+            id="cluster",
+            covariates=("W",),
+        )
+        .single()
     )
 
 
@@ -395,7 +406,7 @@ def _multi_arm(k: int) -> Any:
 
 
 def _drtmle(k: int) -> Any:
-    frame = with_clusters(make_linear_ate(n=400, seed=2)[0], k)
+    frame = with_clusters(make_linear_ate(n=396, seed=2)[0], k)
     return (
         DRTMLE(
             outcome_learner=LinearRegression(),
@@ -416,7 +427,7 @@ def _drtmle(k: int) -> Any:
 
 
 def _ltmle_end_of_study(k: int) -> Any:
-    frame = multivalue_panel(n=LONGITUDINAL_N, seed=43).assign(cluster=labels(LONGITUDINAL_N, k))
+    frame = multivalue_panel(n=PANEL_N, seed=43).assign(cluster=labels(PANEL_N, k))
     return LTMLE({"never": 0, "always": 1}, reference="never", **longitudinal_learners()).fit(
         frame, **COLUMNS, id="cluster"
     )
@@ -425,8 +436,8 @@ def _ltmle_end_of_study(k: int) -> Any:
 def _ltmle_msm(k: int) -> Any:
     from cleverly.datasets import make_longitudinal
 
-    frame, _ = make_longitudinal(n=LONGITUDINAL_N, seed=0)
-    frame = frame.assign(cluster=labels(LONGITUDINAL_N, k))
+    frame, _ = make_longitudinal(n=PANEL_N, seed=0)
+    frame = frame.assign(cluster=labels(PANEL_N, k))
     return LTMLE({"always": 1, "never": 0}, msm=DOSE, **longitudinal_learners()).fit(
         frame, outcome="Y", **LONGITUDINAL_NODES, id="cluster"
     )
@@ -508,10 +519,12 @@ def drop_the_rule_from_forty(monkeypatch: pytest.MonkeyPatch) -> None:
     """The mutant that gives a fold-evaluated estimate the normal reference from 40 clusters."""
     original = cluster_module.fold_evaluated_reference_df
 
-    def mutant(cluster: Any, folds: int, weights: Any = None, rows: Any = None) -> int | None:
+    def mutant(
+        cluster: Any, folds: int, weights: Any = None, rows: Any = None, effective: Any = None
+    ) -> float | None:
         if np.unique(np.asarray(cluster)).size >= 40:
             return None
-        return original(cluster, folds, weights, rows=rows)
+        return original(cluster, folds, weights, rows=rows, effective=effective)
 
     monkeypatch.setattr(influence_module, "fold_evaluated_reference_df", mutant)
 
@@ -751,8 +764,8 @@ class TestTheLongitudinalDerivedEstimates:
     def test_rmst_contrast_and_ratio_take_twenty(self) -> None:
         from cleverly.datasets import make_longitudinal_survival
 
-        frame, _ = make_longitudinal_survival(n=LONGITUDINAL_N, seed=2)
-        frame = frame.assign(cluster=labels(LONGITUDINAL_N, 22))
+        frame, _ = make_longitudinal_survival(n=PANEL_N, seed=2)
+        frame = frame.assign(cluster=labels(PANEL_N, 22))
         result = LTMLE({"always": 1, "never": 0}, reference="never", **longitudinal_learners()).fit(
             frame, outcome=["Y1", "Y2"], **LONGITUDINAL_NODES, id="cluster"
         )
@@ -775,7 +788,9 @@ class TestTheLongitudinalDerivedEstimates:
         # The family floor holds on its measured design alone (IN_SAMPLE_LTMLE_DESIGN, CROSS_FITTED_LTMLE_DESIGN).
         result = fit_one_node(clusters)
         assert result.inference_status == status
-        assert set(reference_dfs(result).values()) == {clusters - 2}
+        # The panel's rows do not divide into equal clusters, so K is a hair below J (X151-F1).
+        for df in reference_dfs(result).values():
+            assert df == pytest.approx(clusters - 2, abs=1e-3)
 
 
 class TestBandsRefuseTheTReference:
@@ -868,7 +883,7 @@ class TestTheConsumersReadTheReference:
         assert test.pvalue == pytest.approx(2.0 * stats.t.sf(abs(test.statistic), 10), rel=1e-12)
 
     def test_rank_exposures(self) -> None:
-        frame = with_clusters(make_binary_outcome(n=400, seed=17)[0], 12)
+        frame = with_clusters(make_binary_outcome(n=396, seed=17)[0], 12)
         result = rank_exposures(
             frame,
             outcome="Y",

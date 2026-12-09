@@ -52,7 +52,7 @@ from cleverly.datasets import (
     make_longitudinal_survival,
 )
 from cleverly.exceptions import CapabilityError, DataWarning
-from cleverly.inference.cluster import cluster_inference_status
+from cleverly.inference.cluster import cluster_inference_status, effective_clusters
 from cleverly.longitudinal import LTMLE, DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
 from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design
@@ -67,7 +67,6 @@ from tests.unit._inference_status_support import (
     longitudinal_estimator,
     restore,
 )
-from tests.unit._inference_status_support import LONGITUDINAL_N as N
 from tests.unit._inference_status_support import LONGITUDINAL_NODES as NODES
 from tests.unit._inference_status_support import cluster_labels as labels
 from tests.unit._inference_status_support import longitudinal_learners as learners
@@ -75,6 +74,12 @@ from tests.unit.test_longitudinal_msm import DOSE
 from tests.unit.test_sequential_design import COLUMNS, multivalue_panel
 
 pytestmark = pytest.mark.xdist_group("longitudinal_cluster_status")
+
+#: The subjects of every panel here. 360 divides into equal clusters at every count the module
+#: fits (3 to 6 below the floors, 20, 22 and 40), so the effective number of clusters is exactly
+#: J (X151-F1) and the witnesses read t(J - 2) exactly. With unequal clusters K is a hair below
+#: J, and at 3 clusters that withholds the interval.
+N = 360
 
 #: The in-sample LTMLE floor, the floor of every in-sample fit below.
 IN_SAMPLE_FLOOR = CLUSTER_INTERVAL_FLOORS["ltmle_in_sample"]
@@ -343,10 +348,10 @@ class TestTwentyClustersKeepTheLongitudinalInterval:
 
     def test_a_t_reference_skips_the_default_band(self) -> None:
         result = fit_end_of_study(FEW_CLUSTER_THRESHOLD - 1, simultaneous=True)
-        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37)
+        # 360 subjects do not divide into 39 equal clusters, so K is a hair below J (X151-F1).
+        assert_shows_interval(result, UNMEASURED_ESTIMAND_STATUS, 37, df_tolerance=0.1)
         assert result.simultaneous is None
         assert NO_T_REFERENCE_BANDS in result.summary(detail="full").section("Settings").lines
-        assert {e.reference_df for e in result.estimates.values()} == {37}
 
     def test_the_cluster_count_moves_no_point_estimate(
         self, few_result: Any, control_result: Any, design: tuple[str, int]
@@ -730,7 +735,7 @@ class TestTheMutationsFailTheWitness:
             longitudinal_estimator,
             "_inference_status",
             lambda data, folds, **_: cluster_inference_status(
-                data.cluster, minimum=IN_SAMPLE_FLOOR
+                effective_clusters(data.cluster), minimum=IN_SAMPLE_FLOOR
             ),
         )
         with pytest.raises((AssertionError, ValueError)):

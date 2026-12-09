@@ -1607,8 +1607,10 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
     the reference as that df minus one is a convention carried from :math:`J - 2`; the floor
     of 1 is another. A df in :math:`[1, 2)` gives a heavy-tailed t: it arises where one
     dominant cluster carries a correlated curve, and the interval is wide for that reason.
-    Only a fit that shows an interval reads it, and its status guarantees :math:`K` of at
-    least :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`.
+    Only a fit that shows an interval reads it. Its status reads the fit's design count, so an
+    estimate on fewer rows, or with another centring, can read a :math:`K` a little below
+    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`; it takes the floor
+    :math:`t(1)`.
 
     Parameters
     ----------
@@ -1632,12 +1634,6 @@ def cluster_reference_df(effective: EffectiveClusters) -> float | None:
     """
     if effective.rounded >= FEW_CLUSTER_THRESHOLD and effective.rounded_df >= FEW_CLUSTER_THRESHOLD:
         return None
-    if not effective.effective >= MINIMUM_T_REFERENCE_CLUSTERS:
-        raise ValueError(
-            f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} effective "
-            f"clusters; these rows hold {effective.effective:.1f}. Only a fit whose status "
-            "shows an interval reads the reference"
-        )
     return _df_value(max(effective.df_count - 2.0, 1.0))
 
 

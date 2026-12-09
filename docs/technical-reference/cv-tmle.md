@@ -75,7 +75,11 @@ rule restores the share. Rows keep the uncentered rule, because there the loss i
 The centered rule estimates one mean per fold, so its variance has $J-V$ degrees of freedom. A
 fold-evaluated estimate therefore takes a $t$ reference with $J-V$ degrees of freedom at every
 cluster count, 40 or more included ([few clusters](inference.md#few-clusters)). With $V$ fixed,
-$t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff.
+$t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff. When the effective
+cluster counts of [unequal cluster sizes](inference.md#the-effective-number-of-clusters) round
+below 40, the reference takes $\max(K_{df}-2,1)$ instead when that is smaller, the stacked rule's
+df on concentrated cluster masses (`fold_evaluated_reference_df`). At equal masses $K_{df}=J$ and
+$J-V\le J-2$ for $V\ge2$, so the fold count sets the df.
 
 A fold-evaluated fit with `id=` therefore needs at least 2 clusters in every validation fold, and
 so does a fit with `targeting_scheme="fold"`, which builds each fold's estimate with a clustered
@@ -600,9 +604,11 @@ what each source recommends. $J$ is the cluster count, which Nugent et al. write
 | Benitez et al. (2023) | Section 3.1.2, paragraph on inference, and Section 3.2.1, last paragraph | a $t$ reference with $J - 2$ degrees of freedom at every cluster count, as a finite-sample approximation |
 | Wang et al. (2024) | Remark 3, Section 4.2, after Theorem 4 | parsimonious parametric nuisance models at about 20 clusters, and machine learning at about 100 |
 
-The package follows Nugent et al. Below 40 positive-mass clusters, in the fit or in the stratum
-an estimate reads, each estimate uses $t$ with $J-2$ degrees of freedom, and a fold-evaluated
-estimate uses $J-V$ at every count. Below the fit's interval floor the fit takes the
+The package follows Nugent et al., on the effective number of clusters $K$
+([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). Below 40 effective
+clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$ with
+$\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
+$J-V$ at every count, or the stacked df when it is smaller. Below the fit's interval floor the fit takes the
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
