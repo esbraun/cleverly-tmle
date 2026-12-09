@@ -63,6 +63,7 @@ from cleverly.inference.replicate import (
     replicate_variance,
     uncentred_estimates,
 )
+from cleverly.inference.results import median_covariance
 from cleverly.learners.crossfit import psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
@@ -901,6 +902,23 @@ def test_t9_the_qualifier_attaches_only_where_balance_fails() -> None:
     assert not unbalanced_psu_folds(TMLE(cross_fit=False), unbalanced)
 
 
+def test_the_summary_names_strata_as_what_reduced_the_folds() -> None:
+    """X151-F9: two PSUs per stratum split a requested 5 folds into 2, and the note says why.
+
+    The same declaration without ``strata=`` keeps 5 folds and prints no such note, so the
+    note cannot be printed for a fold count the strata did not reduce.
+    """
+    frame, design = _brr_frame(L=16, per=10)
+    stratified = ReplicateDesign(design.columns, "BRR", strata="st")
+    reduced = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=stratified))
+    assert (reduced.config.crossfit.n_folds, reduced.config.n_folds) == (5, 2)
+    text = str(reduced.summary(detail="full"))
+    assert "smallest stratum holds 2 PSUs with positive weight" in " ".join(text.split())
+    kept = _fit(_tmle(cross_fit=True, n_folds=5), _data(frame, replicates=design))
+    assert kept.config.n_folds == 5
+    assert "folds_reduced" not in kept.summary(detail="full").note_codes
+
+
 def test_t9_a_declared_split_plan_is_read_for_balance_within_strata() -> None:
     """M3: the split-plan case of unbalanced_psu_folds, on BRR with its design strata."""
     from cleverly.learners.crossfit import SplitPlan
@@ -1505,10 +1523,15 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     for estimate in result.estimates.values():
         assert estimate.replicate is not None
         assert estimate.variance_source == "replicate"
-    # The joint readers refuse median-combined repeats outright rather than fall back to the
-    # cluster variance of the PSU groups.
-    with pytest.raises(CapabilityError, match="median-combined repeats"):
-        result.covariance(["ey1", "ey0"])
+    # The joint readers apply the matrix rule over the draws, each draw's matrix read from
+    # its own replicate records, never the cluster variance of the PSU groups (X148-F7).
+    draws = [repeat.estimates for repeat in result.repeats]
+    np.testing.assert_allclose(
+        result.covariance(["ey1", "ey0"]),
+        median_covariance(draws, ["ey1", "ey0"]),
+        rtol=1e-12,
+    )
+    assert result.covariance(["ey1"])[0, 0] == result["ey1"].variance
 
 
 def test_t11_the_effect_curve_band_reads_the_replicate_covariance_and_t() -> None:
@@ -1602,7 +1625,7 @@ def test_t17_median_bands_draw_each_split_from_its_replicate_covariance() -> Non
         cross_fit=True, n_folds=2, repeats=2, simultaneous=False, effect_modification=projection
     )
     result = _fit(estimator, data)
-    per_draw = [repeat.projection for repeat in result.repeats]
+    per_draw = [repeat.estimates for repeat in result.repeats]
     names = list(per_draw[0])
     combined = {name: result.estimates[name] for name in names}
     bands = median_bands(per_draw, combined, random_state=0, band_reference="t")

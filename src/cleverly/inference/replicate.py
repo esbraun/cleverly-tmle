@@ -812,8 +812,8 @@ def replicate_estimates(
     Raises
     ------
     CapabilityError
-        For an estimate under the ``"second_moment"`` or ``"policy_weighted"`` rule, which
-        has no replicate form.
+        For an estimate under the ``"second_moment"``, ``"policy_weighted"`` or
+        ``"fold_evaluated"`` rule, which has no replicate form.
     """
     from ..exceptions import CapabilityError
 
@@ -823,6 +823,8 @@ def replicate_estimates(
             raise CapabilityError.from_refusal(SECOND_MOMENT_REFUSAL)
         if estimate.covariance_rule == "policy_weighted":
             raise CapabilityError.from_refusal(POLICY_WEIGHTED_REFUSAL)
+        if estimate.covariance_rule == "fold_evaluated":
+            raise CapabilityError.from_refusal(FOLD_EVALUATION_REFUSAL)
         out[name] = with_linearized(estimate, rw, support_of=support_of)
     if any(item.inference == _NO_DF_STATUS for item in out.values()):
         # A design df below 1 is a fit status, as the cluster count it replaces is: a report

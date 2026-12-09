@@ -271,6 +271,14 @@ def policy_row_unsupported() -> Any:
     return dataclasses.replace(records.policy_row(), unsupported=2)
 
 
+@_quiet
+def tilt_row_degenerate() -> Any:
+    """The overlap of an odds tilt whose fitted mechanism is at 0 or 1 on a quarter of rows."""
+    from . import longitudinal_records as records
+
+    return dataclasses.replace(records.tilt_row(), degenerate_share=0.25)
+
+
 # ----------------------------------------------------------------- sensitivity
 
 
@@ -319,6 +327,17 @@ def surface_failed_cell() -> Any:
     return dataclasses.replace(
         surface, cells=cells, calibrations=(calibration, *surface.calibrations[1:])
     )
+
+
+@_quiet
+def marginal_gamma_capped() -> Any:
+    """Bounds whose first gamma a study licenses and whose larger ones it does not (X176-F1)."""
+    from cleverly.validation._interpretation import Resolution
+
+    bounds = _sensitivity("marginal")
+    reading = Resolution(rung="L2", licensed=True, sentence="A covering study.")
+    first = dataclasses.replace(bounds.rows[0], limit_licensed=True, limit_reading=reading)
+    return dataclasses.replace(bounds, rows=(first, *bounds.rows[1:]))
 
 
 @_quiet
@@ -381,6 +400,9 @@ FIXTURES = {
     "policy_row_unsupported": Case(
         policy_row_unsupported, names=("up",), fidelity=read.read_policy_support
     ),
+    "tilt_row_degenerate": Case(
+        tilt_row_degenerate, names=("down",), fidelity=read.read_tilt_support
+    ),
     "surface_incremental": Case(
         surface_incremental, names=sensitivity_names, fidelity=sensitivity_read.surface
     ),
@@ -392,6 +414,9 @@ FIXTURES = {
     ),
     "surface_failed_cell": Case(
         surface_failed_cell, names=sensitivity_names, fidelity=sensitivity_read.surface
+    ),
+    "marginal_gamma_capped": Case(
+        marginal_gamma_capped, names=sensitivity_names, fidelity=sensitivity_read.marginal
     ),
     "evalue_truncated": Case(
         evalue_truncated, names=sensitivity_names, fidelity=sensitivity_read.evalue

@@ -515,5 +515,6 @@ def test_marginal_bounds_with_a_caller_quantile_learner_match_their_row() -> Non
         ),
         pseudo_outcome_learner=RandomForestRegressor(n_estimators=10, max_depth=3, random_state=0),
     )
-    assert bounds.limit_reading is not None
-    assert bounds.limit_reading.licensed, bounds.limit_reading.plain
+    (row,) = bounds.rows
+    assert row.limit_reading is not None
+    assert row.limit_reading.licensed, row.limit_reading.plain

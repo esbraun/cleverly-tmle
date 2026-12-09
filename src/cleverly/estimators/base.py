@@ -32,6 +32,7 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    resolved_policy_maps,
     without_truncation,
 )
 from .._typing import FloatArray, ParameterAxis
@@ -63,11 +64,14 @@ from ..inference.multiplier import SimultaneousBands
 from ..inference.results import (
     RatioKind,
     RepeatSpread,
+    as_reported,
+    check_transform_scale,
     estimand_floor_reasons,
     estimand_floors,
     estimate_covariance,
     estimate_curves,
     median_covariance,
+    median_derived,
     ratio_contrast,
     ratio_function,
     refuse_odds_ratio,
@@ -894,10 +898,12 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         cluster-level covariance.
 
         Each estimate declares its ``covariance_rule``, and every selection size applies
-        that one rule. The ordinary rule is the sample covariance of the
-        curves. On a fold-evaluated CV-TMLE fit, the diagonal therefore differs from the
-        stored cross-validated variance. The stacked cross-fitted natural-course mean
-        declares the raw second moment, which is also its stored variance. A selection that
+        that one rule, whose diagonal is each estimate's stored variance. The ordinary rule
+        is the sample covariance of the curves. A fold-evaluated CV-TMLE fit declares
+        ``"fold_evaluated"``: the matrix its cross-validated variance is the diagonal of,
+        which sums each validation fold's cluster-robust covariance on a clustered fit
+        (:func:`~cleverly.inference.cluster.fold_evaluated_covariance`). The stacked
+        cross-fitted natural-course mean declares the raw second moment. A selection that
         mixes rules, or a raw second-moment selection on a clustered result, raises
         ``ValueError``.
 
@@ -905,10 +911,17 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         plug-in covariance of the reported curves. It is a diagnostic and it licenses no
         interval, for the reason that status records.
 
-        A fit of several cross-fitting draws refuses, because its median report is no
-        draw's report. A learned-rule fit of several splits is the exception: it reports the
-        mean over its splits and stores the mean of their curves, so the matrix reads that
-        curve as it reads the curve of one split.
+        On a fit that reports the median of several cross-fitting draws it is the matrix
+        rule of Chernozhukov et al. (2018, equation 3.14) over the draws' estimates on their
+        inference scales: each draw's covariance plus the outer product of its displacement
+        from the coordinatewise median, and the draw whose matrix has the median operator
+        norm (the mean of the two central ones at an even count). That matrix depends on the
+        selection, so an entry can differ between two selections and from the reported
+        variance; a one-name selection is the reported variance exactly. Where a selected
+        name withholds inference it is the same rule over the draws' plug-in matrices, a
+        diagnostic. A learned-rule fit of several splits reports the mean over its splits
+        and stores the mean of their curves, so the matrix reads that curve as it reads the
+        curve of one split.
 
         Parameters
         ----------
@@ -920,28 +933,39 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ndarray
             Covariance matrix in the requested order.
         """
-        draws = self._projection_draws()
-        if self._median_draws > 1 and draws:
+        if self._median_draws > 1:
             chosen = select_estimates(self.estimates, names)
-            if all(name in draws[0] for name in chosen):
-                # The matrix rule over each draw's coefficient covariance (P1 plan 2.3). A
-                # draw that withholds inference withholds the matrix too.
-                withheld = self._withheld_projection_status(chosen)
-                if withheld is not None:
-                    refuse_inference(withheld, operation="covariance()")
-                return median_covariance(draws, chosen, cluster=self.data.cluster)
-        refuse_after_repeats(
-            self._median_draws,
-            operation="covariance()",
-            text=(
-                "The marginal variance includes between-draw displacement, but no "
-                "established joint aggregation rule supplies its cross-estimand "
-                "covariance."
-            ),
-            reason=RefusalReason.INFERENCE_GAP,
-            alternative="Fit one split or inspect each entry in result.repeats.",
-        )
+            # The matrix rule of equation 3.14 over each draw's estimates (P1 plan 2.3 for
+            # a projection fit), as LongitudinalResult.covariance applies it.
+            return median_covariance(
+                self._draws_of(chosen, "covariance()"), chosen, cluster=self.data.cluster
+            )
         return estimate_covariance(self.estimates, names, cluster=self.data.cluster)
+
+    def _draws_of(self, names: Sequence[str], operation: str) -> list[dict[str, ParameterEstimate]]:
+        """Each draw's estimates of ``names``, under the reported status and support record.
+
+        A derived estimate reads every draw under the reported estimate's status, the
+        precedent of the draws (:func:`~cleverly.inference.results.as_reported`), so its
+        draws carry one record and the median can combine them. A fit whose draws do not
+        hold every name, such as a draw built by hand, refuses ``operation``.
+        """
+        draws = [repeat.estimates for repeat in self.repeats]
+        if any(draw is None or any(name not in draw for name in names) for draw in draws):
+            refuse_after_repeats(
+                self._median_draws,
+                operation=operation,
+                text=(
+                    f"Its draws do not hold their own estimates of {list(names)}, which the "
+                    "median rule over draws reads."
+                ),
+                reason=RefusalReason.INFERENCE_GAP,
+                alternative="Fit one split or inspect each entry in result.repeats.",
+            )
+        return [
+            {name: as_reported(draw[name], self.estimates[name]) for name in names}  # type: ignore[index]
+            for draw in draws
+        ]
 
     def _withheld_projection_status(self, names: Sequence[str]) -> str | None:
         """The first status among ``names`` that supplies no inference, or ``None``.
@@ -961,7 +985,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
     def _projection_draws(self) -> tuple[Mapping[str, ParameterEstimate], ...]:
         """Each draw's projection estimates, or ``()`` on a fit that is not a projection."""
-        draws = tuple(repeat.projection for repeat in self.repeats)
+        if self.config.parameter_axis != "effect_modification":
+            return ()
+        draws = tuple(repeat.estimates for repeat in self.repeats)
         if not draws or any(draw is None for draw in draws):
             return ()
         return draws  # type: ignore[return-value]
@@ -976,7 +1002,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         :math:`d_{j,r}` draw :math:`r`'s distance from the median point.  This is
         :math:`\operatorname{median}_r \sigma_{j,r}`, the same rule with
         :math:`d_{j,r} = 0`; the gap between the two is what the split variability adds.
-        Empty on any other fit.
+        Empty on any other fit. A coefficient whose status withholds its standard error, in
+        the reported fit or in any draw, has no entry, as it has no standard error.
 
         Returns
         -------
@@ -990,6 +1017,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             name: float(np.median([draw[name].std_error for draw in draws]))
             for name in draws[0]
             if name in self.estimates
+            and self.estimates[name].supplies_inference
+            and all(draw[name].supplies_inference for draw in draws)
         }
 
     def contrast(
@@ -1019,9 +1048,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         It inherits the inference status of the estimates it reads, so a contrast of
         non-inferential estimates refuses an interval exactly as they do.
 
-        A fit of several cross-fitting draws refuses, because a coordinatewise median does
-        not preserve algebraic identities. A learned-rule fit of several splits runs: its
-        estimate and curve are the mean over the splits, and the mean is linear.
+        On a fit that reports the median of several cross-fitting draws, the contrast is
+        computed in every draw from that draw's estimates and combined by the median rule
+        on its inference scale (Chernozhukov et al. 2018, equation 3.13), with the status
+        the draws' precedence gives. It is not the function of the median estimates, which
+        need not obey the function's algebra. It carries no bootstrap summary: a bootstrap
+        replicate of the median report is itself a median of draws. A learned-rule fit of
+        several splits reads the mean over the splits, which is linear, as one split.
 
         ``scale="ratio"`` reports a positive contrast with its interval on the log scale.
         ``transform=`` computes the interval and the test on the scale of a declared
@@ -1050,15 +1083,33 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ParameterEstimate
             Derived estimate with influence-curve inference.
         """
-        refuse_after_repeats(
-            self._median_draws,
-            operation="contrast()",
-            text=(
-                "A coordinatewise median does not preserve algebraic identities across estimands."
-            ),
-            reason=RefusalReason.API_REDIRECTION,
-            alternative=("Request the contrast as an estimand before fitting, or fit one split."),
-        )
+        if self._median_draws > 1:
+            # Computed in every draw from that draw's estimates and combined by the median
+            # rule (equation 3.13), not the function of the medians. No bootstrap is
+            # attached: a bootstrap replicate of the median report is a median of draws, and
+            # the function of it is a different estimator.
+            check_transform_scale(scale, transform)
+            chosen = select_estimates(self.estimates, names)
+
+            def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+                return smooth_contrast(
+                    estimates,
+                    function,
+                    chosen,
+                    n=self.n,
+                    cluster=self.data.cluster,
+                    alpha=self.config.alpha_sig,
+                    name=name,
+                    scale=scale,
+                    gradient=gradient,
+                )
+
+            return median_derived(
+                self._draws_of(chosen, "contrast()"),
+                per_draw,
+                transform=transform,
+                cluster=self.data.cluster,
+            )
         derived = smooth_contrast(
             self.estimates,
             function,
@@ -1093,8 +1144,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         The interval is computed on the log scale and exponentiated, as
         ``lmtp_contrast(type = "rr")`` and ``type = "or"`` in R ``lmtp`` 1.5.4 compute
         it. The p-value tests a ratio of one. :meth:`ParameterEstimate.wald_test` tests
-        any positive null. The ratio inherits the inference status of its inputs. A fit of
-        several cross-fitting draws refuses or runs as :meth:`contrast` does.
+        any positive null. The ratio inherits the inference status of its inputs. On a fit of
+        several cross-fitting draws it is computed per draw and combined by the median rule,
+        with no bootstrap summary, as :meth:`contrast` is.
 
         Parameters
         ----------
@@ -1147,17 +1199,30 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         >>> rr.name, rr.scale, rr.psi > 0
         ('rr', 'ratio', True)
         """
-        refuse_after_repeats(
-            self._median_draws,
-            operation="ratio()",
-            text=(
-                "A coordinatewise median does not preserve algebraic identities across estimands."
-            ),
-            reason=RefusalReason.API_REDIRECTION,
-            alternative=("Request the contrast as an estimand before fitting, or fit one split."),
-        )
         if kind == "or":
             refuse_odds_ratio(self.config.family)
+        label = name or self._ratio_name(numerator, denominator, kind)
+        if self._median_draws > 1:
+            # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
+            select_estimates(self.estimates, (numerator, denominator))
+
+            def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
+                return ratio_contrast(
+                    estimates,
+                    numerator,
+                    denominator,
+                    kind=kind,
+                    n=self.n,
+                    cluster=self.data.cluster,
+                    alpha=self.config.alpha_sig,
+                    name=label,
+                )
+
+            return median_derived(
+                self._draws_of((numerator, denominator), "ratio()"),
+                per_draw,
+                cluster=self.data.cluster,
+            )
         derived = ratio_contrast(
             self.estimates,
             numerator,
@@ -1166,7 +1231,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             n=self.n,
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
-            name=name or self._ratio_name(numerator, denominator, kind),
+            name=label,
         )
         return with_derived_bootstrap(
             derived,
@@ -1653,6 +1718,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         CapabilityError
             If this fit projects no conditional contrast, or its basis has no intercept
             column or no non-constant term.
+        DataError
+            If the tested coefficients' joint covariance is singular, as when the outcome is
+            constant within each arm.
         """
         from ..effect_curves import heterogeneity_test
 
@@ -1718,8 +1786,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ------
         CapabilityError
             If this fit projects no conditional contrast.
+        ValueError
+            If ``alpha`` is not in ``(0, 1)``.
         """
         from ..effect_curves import EffectCurveResult, ProjectionCurve, ProjectionDraw
+
+        if not 0.0 < float(alpha) < 1.0:
+            raise ValueError(f"alpha must lie in (0, 1); got {alpha}")
 
         contrast, names = self._projection_names(stratum)
         spec = contrast.spec
@@ -1844,6 +1917,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # As in the fit: a policy that reads no bounded probability has no truncation
             # condition, which the classification before the policies were built assumes.
             classification = without_truncation(classification)
+        classification = resolved_policy_maps(classification, self.estimator, (self.nuisance,))
         return band_support(
             classification,
             str(self.inference_status),

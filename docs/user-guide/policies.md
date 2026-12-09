@@ -254,6 +254,20 @@ A fit with three or more levels carries the label of the registered study
 [categorical incremental policies](../technical-reference/method-evidence/categorical-incremental.md)
 when it matches that study's rows. Any other such fit is labelled `experimental`.
 
+The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
+by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
+two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
+is labelled `experimental`, and the label's reason gives both numbers.
+[Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
+lists the rows and their measured ranges.
+
+An incremental fit uses the fitted treatment probabilities as they are, without truncation, so it
+never warns that treatment probabilities were truncated. It warns instead when the fitted
+treatment model puts nearly all its probability on one level for more than 5% of rows. At such a
+row a tilt barely changes the probabilities, so the estimate there is close to the outcome with no
+intervention. That is right when the covariates truly decide treatment, and an artefact when the treatment model is overfit.
+`result.diagnostics.support()` reports the share of those rows for each tilt as `degenerate_share`.
+
 ```python
 from cleverly import IncrementalEffect
 from cleverly.interventions import Incremental

@@ -28,6 +28,7 @@ from .._trial_family import AUGMENTED_TRIAL_FAMILY
 from .._typing import FloatArray
 from .._warnings import FitWarning
 from ..exceptions import DataError, MethodConfigurationError
+from ..inference.cluster import FoldPartition
 from ..inference.influence import ParameterEstimate
 from ..inference.results import (
     estimate_curves,
@@ -36,6 +37,8 @@ from ..inference.results import (
     smooth_contrast,
     sole_estimate,
 )
+from ..learners._fitting import refuse_classifier_outcome
+from ..learners._threads import carried_threads
 from ..learners.crossfit import Folds, _fresh_seed
 from ..learners.super_learner import resolve_learner
 from ..provenance import Provenance, data_fingerprint, record
@@ -766,6 +769,27 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
 
+    def plot(self, **kwargs: Any) -> Any:
+        """Plot the trial effect with its interval (a forest plot).
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to :func:`cleverly.plotting.forest`: ``labels=``, ``title=``,
+            ``subtitle=``, ``outcome_label=``, ``units=``, ``truth=``, ``include_null=``
+            and ``ax=``.
+
+        Returns
+        -------
+        Figure
+            One row for the trial effect. The interval covers the working-model projection;
+            :func:`cleverly.plotting.notes` on the figure states that and the
+            experimental status.
+        """
+        from ..plotting import forest
+
+        return forest(self, **kwargs)
+
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The estimate, the trial and external rows, and what the interval covers.
 
@@ -865,7 +889,8 @@ def _check_and_build(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> _T
     """Run every step of :func:`fit_trial_effect` before its first learner.
 
     :func:`fit_trial_effect` and :func:`plan_trial_effect` both start here, so the preview
-    refuses what the fit refuses before it trains a model: the learner specifications, the
+    refuses what the fit refuses before it trains a model: a classifier outcome learner on
+    an outcome that is not binary, the learner specifications, the
     propensity bounds, the outer split, and every input check of
     :func:`~cleverly.estimators.atmle.fit_adaptive_tmle`.
     """
@@ -879,6 +904,9 @@ def _check_and_build(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> _T
     assert isinstance(data, CausalData) and data.source is not None
     assert isinstance(estimand, TrialATE)
     kwargs = method.estimator_kwargs()
+    # A classifier's predict() is a class label, not the conditional mean the outcome
+    # regressions need (X154-F6).
+    refuse_classifier_outcome(kwargs["outcome_learner"], data.family)
     seed = kwargs["random_state"]
     seed = _fresh_seed() if seed is None else int(seed)
     family: Literal["gaussian", "binomial"] = (
@@ -1062,22 +1090,23 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
     seed, family, learners, g_bounds = prefix.seed, prefix.family, prefix.learners, prefix.g_bounds
     checked = prefix.checked
     inner = kwargs["inner_folds"]
-    fit = _fit_checked(
-        checked,
-        outcome_learner=learners["outcome"],
-        treatment_learner=learners["treatment"],
-        source_learner=learners["trial membership"],
-        g_bounds=g_bounds,
-        missingness_learner=learners.get("missingness"),
-        basis=kwargs["basis"],
-        form=kwargs["form"],
-        population=estimand.population,
-        force_arm=kwargs["force_arm"],
-        inner_folds=inner,
-        random_state=seed,
-        outcome_family=family,
-        keep_learners=kwargs.get("keep_learners", False),
-    )
+    with carried_threads(kwargs["threads_per_fit"]):
+        fit = _fit_checked(
+            checked,
+            outcome_learner=learners["outcome"],
+            treatment_learner=learners["treatment"],
+            source_learner=learners["trial membership"],
+            g_bounds=g_bounds,
+            missingness_learner=learners.get("missingness"),
+            basis=kwargs["basis"],
+            form=kwargs["form"],
+            population=estimand.population,
+            force_arm=kwargs["force_arm"],
+            inner_folds=inner,
+            random_state=seed,
+            outcome_family=family,
+            keep_learners=kwargs.get("keep_learners", False),
+        )
     alpha = method.inference.alpha
     n = data.n
     estimate = ParameterEstimate(
@@ -1089,7 +1118,14 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
         n_clusters=n,
         scale="difference",
         alpha=alpha,
-        covariance_rule="centered" if fit.form == "cv" else "second_moment",
+        # The cv form's variance is the mean of the folds' centred variances over n, the
+        # fold-centred form of the fold-evaluated rule, which reads the validation folds.
+        covariance_rule="fold_evaluated" if fit.form == "cv" else "second_moment",
+        partition=(
+            FoldPartition(tuple(test for _, test in fit.folds), form="fold_centered")
+            if fit.form == "cv"
+            else None
+        ),
         inference=WORKING_MODEL_STATUS,
         support=_support(),
         outcome_family=family,
@@ -1170,6 +1206,7 @@ def refit_trial_effect(
         "binomial" if data.family == "binomial" else "gaussian"
     )
     roles = {**result.learners, **(learners or {})}
+    refuse_classifier_outcome(roles["outcome"], data.family)
     missing = "missingness" in roles
     checked = check_adaptive_inputs(
         data.outcome,
@@ -1187,22 +1224,23 @@ def refit_trial_effect(
         outcome_family=family,
         covariate_names=data.covariate_names,
     )
-    fit = _fit_checked(
-        checked,
-        outcome_learner=roles["outcome"],
-        treatment_learner=roles["treatment"],
-        source_learner=roles["trial membership"],
-        g_bounds=result.g_bounds,
-        missingness_learner=roles.get("missingness"),
-        basis=kwargs["basis"],
-        form=kwargs["form"],
-        population=estimand.population,
-        force_arm=kwargs["force_arm"],
-        inner_folds=kwargs["inner_folds"],
-        random_state=seed,
-        outcome_family=family,
-        working_models=result.fit.working_models if frozen else None,
-    )
+    with carried_threads(kwargs["threads_per_fit"]):
+        fit = _fit_checked(
+            checked,
+            outcome_learner=roles["outcome"],
+            treatment_learner=roles["treatment"],
+            source_learner=roles["trial membership"],
+            g_bounds=result.g_bounds,
+            missingness_learner=roles.get("missingness"),
+            basis=kwargs["basis"],
+            form=kwargs["form"],
+            population=estimand.population,
+            force_arm=kwargs["force_arm"],
+            inner_folds=kwargs["inner_folds"],
+            random_state=seed,
+            outcome_family=family,
+            working_models=result.fit.working_models if frozen else None,
+        )
     original = result.estimates["ate"]
     estimate = replace(
         original,

@@ -226,8 +226,9 @@ inherits the rule of its inputs.
 
 | rule | declared by | covariance entry $(j,k)$ | stored `variance` |
 | --- | --- | --- | --- |
-| `"centered"` | every estimate except the one below. This is the default | the sample covariance of the curves above, at the observation or cluster unit | the same centered value, except on a fold-evaluated fit or a repeated fit |
-| `"second_moment"` | the stacked cross-fitted missing-outcome `NaturalCourseMean`, requested alone | $n^{-2}\sum_i D_{ij}D_{ik}$, the raw second moment | the same raw second moment |
+| `"centered"` | every estimate except the ones below. This is the default | the sample covariance of the curves above, at the observation or cluster unit | the same centered value, except on a repeated fit |
+| `"second_moment"` | the stacked cross-fitted missing-outcome `NaturalCourseMean`, requested alone, and the adaptive TMLE with `form="pooled"` | $n^{-2}\sum_i D_{ij}D_{ik}$, the raw second moment | the same raw second moment |
+| `"fold_evaluated"` | every fold-evaluated estimate (`cv_evaluation=True`, the stratum mixtures of a stratified fold-evaluated fit) and the adaptive TMLE with `form="cv"` | rows: $n^{-2}\sum_i \phi_{ij}\phi_{ik}$ on the stored curves $\phi$, which carry the $n/(Vn_v)$ fold weights; clusters: $n^{-2}\sum_v J_v\widehat{\mathrm{cov}}(S_{v\cdot})$ over the cluster sums of each validation fold; adaptive TMLE: $n^{-1}V^{-1}\sum_v\widehat{\mathrm{cov}}_v(D_v)$, centered within each fold | the same cross-validated value |
 
 The stacked natural-course estimator reports $P_nD^2/n$ as its variance. Its curve has mean zero to
 targeting tolerance, for two reasons:
@@ -252,8 +253,9 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
-Six selections are refused. The five helper selections raise `ValueError`, and
-`simultaneous_bands` raises `CapabilityError`. No fit produces any of these inputs. The only
+Seven selections are refused. The six helper selections raise `ValueError`, and
+`simultaneous_bands` raises `CapabilityError`. No fit's own operations produce any of these
+inputs. The only
 `"second_moment"` estimate is scalar, its fit refuses clusters and `repeats` above one, and a fit
 builds bands only
 over two or more estimates. A direct call to `simultaneous_bands` can still receive that estimate.
@@ -262,6 +264,7 @@ over two or more estimates. A direct call to `simultaneous_bands` can still rece
 | --- | --- | --- |
 | `covariance()`, `contrast()`, and the helpers in `cleverly.inference.results` | estimates that declare different rules | no derivation here supplies the cross-covariance between a centered curve and a raw second moment |
 | the same helpers | a `"second_moment"` estimate on a clustered result | the raw second-moment rule is defined for independent rows only |
+| the same helpers, and `make_estimate` | `"fold_evaluated"` estimates on a clustered result without their validation partition, or on different partitions | the clustered matrix sums each validation fold's cluster covariance, so it needs the one partition of the fit |
 | `make_estimate` in `cleverly.inference.influence` | `covariance_rule="second_moment"` with clusters | the same reason |
 | `median_estimates` in `cleverly.inference.influence` | repeats whose estimates declare different rules | a median over draws needs one rule |
 | `median_estimates` in `cleverly.inference.influence` | repeats whose estimates declare different transforms | a median over draws needs one inference scale |
@@ -269,20 +272,29 @@ over two or more estimates. A direct call to `simultaneous_bands` can still rece
 
 A fold-evaluated fit, with `cv_evaluation=True`, stores the cross-validated variance from
 uncentered fold second moments, or from centered fold cluster variances with `id=`
-([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)). Its estimates still declare `"centered"`. The covariance diagonal
-therefore differs from the stored variance on that fit.
-`tests/unit/test_cv_targeting.py::TestTheFoldEvaluatedCovarianceRule` checks that difference.
-`tests/unit/test_inference.py::TestTheCovarianceRule` checks both rules, contrast inheritance, and
-the five refusals. A repeated point-treatment fit refuses `covariance()` and `contrast()`
-altogether, as the [CV-TMLE reference](cv-tmle.md) states. A learned-rule fit of several splits is
-the exception: it stores the mean of the split curves, so both read that curve under the
-`"centered"` rule, as on one split
-([the mean over splits](point-treatment-tmle.md#learned-rules)). The projection coefficients of a
-`ConditionalContrast` fit are the other: `covariance()` over projection names returns the matrix
-rule, as on a repeated longitudinal fit
-([repeated splits](conditional-effects.md#repeated-splits)).
+([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)), and declares `"fold_evaluated"`, so the
+covariance diagonal and the variance of a contrast are read from the same matrix. On a clustered
+fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
+the cluster form reads. The skew-widened t of an unclustered fold-evaluated estimate reads its
+curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
+adaptive TMLE's cv form keeps the df it shipped with, centered once over all rows, although its
+variance centers within each fold.
+`tests/unit/test_cv_targeting.py::TestTheFoldEvaluatedCovarianceRule` and
+`TestTheClusteredFoldEvaluatedCovariance` check the diagonal against the stored variance, and a
+difference of the arm means against the stored effect, with and without clusters.
+`tests/unit/test_inference.py::TestTheCovarianceRule` checks the rules, contrast inheritance, and
+the refusals.
 
-A repeated longitudinal fit gives both. `contrast()` runs in every draw and then takes the median
+A simultaneous band over fold-evaluated estimates scales each one by its stored standard error and
+draws its multipliers over the curves centered at their overall mean (over cluster sums with
+`id=`). The fold means of those sums vanish only asymptotically, so on a clustered fit the band's
+joint correlation is the centered one, not the fold-wise matrix, as it was before the
+fold-evaluated rule. A learned-rule fit of several splits stores the mean of the split curves, so both
+read that curve under its split's rule, as on one split
+([the mean over splits](point-treatment-tmle.md#learned-rules)).
+
+A repeated fit, point-treatment or longitudinal, keeps each draw's estimates and gives both.
+`contrast()` runs in every draw and then takes the median
 rule on its inference scale. `covariance(names)` returns the matrix rule of Chernozhukov et al.
 (2018, equation (3.14)) for the selected names. The draw that this rule picks depends on the
 selection. So an entry can differ between two selections that share a name, and from the reported
@@ -502,6 +514,10 @@ $S_j=A_j-N_j\hat\psi$, with $A_j=\sum_{i\in j}\phi_i$ and $N_j$ the row count of
 point estimate is $\sum_j A_j/\sum_j N_j$, a ratio of two cluster means. The variance above is
 the delta-method variance of that ratio at $\mu_I$, so it holds at unequal sizes. A weighted fit
 replaces $N_j$ by the weight mass of the cluster.
+
+A cluster of zero weight mass has $S_j=0$. It stays in the sum and in $m$, the survey domain
+convention, so the variance reads every cluster of the data. The degrees of freedom under
+[few clusters](#few-clusters) count only the clusters of positive mass.
 
 At equal sizes the term $-N_j\hat\psi$ shifts
 every total by one constant, and the centered variance removes it. A study at equal sizes cannot
@@ -834,7 +850,9 @@ declared baseline stratum, and refuses below it ([Replicate weights](#replicate-
 `replicates=` (`cleverly.ReplicateDesign`) declares survey replicate weight columns $w_{r}$,
 $r=1,\dots,R$, beside the full-sample weight $w$. The estimand stays $\Psi(P_w)$ of
 [observation weights](../user-guide/data-design.md#observation-weights-are-not-estimand-weights),
-and the point estimate is unchanged. [Replicate weights](replicate-weights.md) states what
+and the point estimate is unchanged in sample. A cross-fitted fit with `strata=` deals whole PSUs
+to $\min(n_\text{folds},\min_h n_h)$ folds within strata, so its estimate is that split's.
+[Replicate weights](replicate-weights.md) states what
 the interval estimates, its conditions and when to choose each variance. With multipliers $m_{ri}=w_{ri}/w_i$ (0 where $w_i=0$) and
 the estimate's curve $\mathrm{IC}$, the default `replicate_variance="linearized"` reports
 
@@ -953,12 +971,15 @@ and
 
 A fit that reports several correlated parameters needs error control over the family and not over
 each interval separately. The multiplier bootstrap draws from the joint influence matrix and
-estimates a familywise critical value.
+estimates a familywise critical value. The exact quantile of the max-$t$ statistic is at least
+$z_{1-\alpha/2}$, because the maximum dominates each member. On strongly correlated members the
+Monte Carlo quantile can fall below that bound, so a critical value below it is raised to it
+(`tests/unit/test_inference.py`, the three-copies test).
 
 | choice | what it does |
 | --- | --- |
 | `simultaneous=` | turns the familywise band on. The default depends on the estimator (below) |
-| `n_multiplier=` | the number of draws: 10,000 by default on every engine |
+| `n_multiplier=` | the number of draws: 10,000 by default on every engine. Fewer than $\lceil 1/\alpha \rceil$ are refused, because the $1-\alpha$ quantile would fall on or past the largest draw |
 | `multiplier_kind=` | the multiplier distribution: `mammen` (the default), `rademacher`, or `normal` |
 | `band_scale=` | the scale of the band of a probability or of a difference of two probabilities: `logit` (the default) or `identity` |
 | `band_reference=` | the reference each estimate's band slice is read on: `normal` (the default) or `t`, a Student $t$ per estimate ([The t reference](#the-t-reference)) |
@@ -1063,8 +1084,8 @@ On a clustered fit the multiplier draws perturb whole clusters, the unit its sta
 read. A fit passes its own cluster codes. A direct call to `simultaneous_bands()` or
 `median_bands()` on estimates that read fewer clusters than rows needs them as `cluster=`, and
 refuses without them, with codes for fewer clusters than the estimates read, or with one code
-per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and can give a
-critical value below the pointwise 1.96.
+per row (`invalid_declaration`). A finer grouping than the fit's is not detected: one draw per row ignores the within-cluster correlation and gives a
+critical value too small for the cluster standard errors.
 
 Ordinary and cluster resampling both preserve the declared independent unit. Whole-cluster
 resampling gives each sampled occurrence a distinct cluster code. Repeated draws of one source
@@ -1301,7 +1322,8 @@ The BCa limits are those of DiCiccio and Efron (1996), with the nonparametric ac
 their display (6.6) read from the influence curve ([references](../references.md)). The bias correction is
 $z_0 = \Phi^{-1}(\#\{\psi^*_b < \hat\psi\} / B)$, with a draw equal to $\hat\psi$ counted as one
 half. The acceleration is $\hat a = \sum_i D_i^3 / \bigl(6 (\sum_i D_i^2)^{3/2}\bigr)$, with $D_i$
-the centred influence curve of the estimate, summed within each cluster under a cluster bootstrap.
+the centred influence curve of the estimate. Under a cluster bootstrap the curve is summed within
+each cluster first, and $D_i$ is the centred cluster total; on a mean-zero curve the two orders agree.
 That is the skewness of the curve over $6\sqrt n$.
 
 Each limit is read at the level $\Phi\bigl(z_0 + (z_0 + z_q) / (1 - \hat a (z_0 + z_q))\bigr)$ for

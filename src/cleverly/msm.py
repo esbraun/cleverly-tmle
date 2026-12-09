@@ -1150,6 +1150,10 @@ class MSMSet:
         object stays arrays-and-scalars: it is what a saved fit writes and what
         :meth:`cleverly.TMLE.retarget` reads, and a callable in either place would make a
         loaded result a different thing from a fresh one.
+    linear:
+        Whether the design is the one :meth:`MSM.linear` builds, by
+        :func:`reads_numeric_levels`.  Only there is the term named ``a`` the treatment, so
+        only there do ``a`` and its ``a:*`` interactions have a null of zero.
     """
 
     terms: tuple[str, ...]
@@ -1172,6 +1176,7 @@ class MSMSet:
     #: On a continuous dose, the quadrature's partition points (:attr:`MSMRule.breaks`), so
     #: the fit can check that every edge of the density it fitted is one of them.
     quadrature_breaks: tuple[float, ...] | None = None
+    linear: bool = False
 
     def __post_init__(self) -> None:
         link_for(str(self.link))
@@ -1327,6 +1332,7 @@ class MSMSet:
                     clever[:, coarse:] * rule.fine_mass[None, :] if rule.fine_nodes.size else None
                 ),
                 quadrature_breaks=rule.breaks,
+                linear=reads_numeric_levels(msm),
             )
         designs: list[FloatArray] = []
         weights: list[FloatArray] = []
@@ -1340,6 +1346,7 @@ class MSMSet:
             np.column_stack(weights),
             tuple(float(code) for code in data.arm_codes),
             msm.link,
+            linear=reads_numeric_levels(msm),
         )
 
     # ------------------------------------------------------------------ access
@@ -2113,8 +2120,7 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
     CapabilityError
         When the fit has no working model, the treatment is continuous, the design
         depends on covariates (a model with modifier terms has one curve per modifier value,
-        which the fit does not store), or the fit reports the median of several
-        cross-fitting draws, which has no joint covariance.
+        which the fit does not store).
 
     See Also
     --------
@@ -2175,19 +2181,10 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
                 "coefficients with result.coefficients()."
             ),
         )
-    if int(getattr(result, "_median_draws", 1)) > 1:
-        raise CapabilityError(
-            "the working model's interval at each level needs the joint covariance of its "
-            f"coefficients, and this fit reports the median over {result.n_repeats} "
-            "cross-fitting draws, which has no joint covariance.",
-            reason=RefusalReason.INFERENCE_GAP,
-            alternative=(
-                "Fit one draw (repeats=1) to read the fitted means with their intervals, or "
-                "read each coefficient with result.coefficients()."
-            ),
-        )
     names = [parameter_name("msm", arm=term) for term in msm.terms]
     estimates = [result.estimates[name] for name in names]
+    if int(getattr(result, "_median_draws", 1)) > 1:
+        return _repeated_working_model_means(result, msm, names, estimates, design[0], alpha)
     beta = np.array([float(estimate.psi) for estimate in estimates])
     covariance = np.asarray(result.covariance(names), dtype=float)
     phi = design[0]
@@ -2241,4 +2238,55 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
         alpha=level,
         reference_df=df,
         inference=str(estimates[0].inference),
+    )
+
+
+def _repeated_working_model_means(
+    result: Any,
+    msm: Any,
+    names: Sequence[str],
+    estimates: Sequence[Any],
+    phi: FloatArray,
+    alpha: float | None,
+) -> WorkingModelMeans:
+    r""":func:`working_model_means` of a fit that reports the median of several draws.
+
+    Each level's linear predictor :math:`\varphi(a)^\top\beta` is computed in every draw
+    from that draw's coefficients and combined by the median rule on the link scale
+    (Chernozhukov et al. 2018, equation 3.13), through :meth:`TMLEResult.contrast
+    <cleverly.estimators.TMLEResult.contrast>`. Its interval is that estimate's own, and the
+    limits are mapped through the inverse link.
+    """
+    link = link_for(str(msm.link))
+    level = float(estimates[0].alpha) if alpha is None else float(alpha)
+    predictors = []
+    for row in np.asarray(phi, dtype=float):
+        estimate = result.contrast(
+            lambda beta, row=row: float(row @ np.asarray(beta, dtype=float)),
+            list(names),
+            gradient=lambda beta, row=row: row,
+        )
+        predictors.append(replace(estimate, alpha=level))
+    linear = np.array([estimate.psi for estimate in predictors])
+    lower = upper = None
+    if all(estimate.supplies_inference for estimate in predictors):
+        low_link = np.array([estimate.ci[0] for estimate in predictors])
+        high_link = np.array([estimate.ci[1] for estimate in predictors])
+        lower = np.asarray(link.inverse(low_link), dtype=float)
+        upper = np.asarray(link.inverse(high_link), dtype=float)
+    df = min(
+        (estimate.reference_df for estimate in predictors if estimate.reference_df is not None),
+        default=None,
+    )
+    return WorkingModelMeans(
+        levels=tuple(result.data.arm_label(code) for code in msm.arms),
+        terms=tuple(msm.terms),
+        link=str(msm.link),
+        estimate=np.asarray(link.inverse(linear), dtype=float),
+        lower=lower,
+        upper=upper,
+        link_std_error=np.array([estimate.plugin_std_error for estimate in predictors]),
+        alpha=level,
+        reference_df=df,
+        inference=str(predictors[0].inference),
     )

@@ -330,7 +330,10 @@ class FoldFluctuation:
 
     @property
     def score_norm(self) -> float:
-        """Largest absolute score component, in the outcome's own units."""
+        """Largest absolute score component, on the outcome rescaled to [0, 1].
+
+        Multiply by the scaler's span for the outcome's own units, as the score check does.
+        """
         return float(np.max(np.abs(self.score))) if self.score.size else 0.0
 
     @property
@@ -515,7 +518,10 @@ class Fluctuation:
 
     @property
     def score_norm(self) -> float:
-        """Largest absolute score component, in the outcome's own units."""
+        """Largest absolute score component, on the outcome rescaled to [0, 1].
+
+        Multiply by the scaler's span for the outcome's own units, as the score check does.
+        """
         return float(np.max(np.abs(self.score))) if self.score.size else 0.0
 
     @property

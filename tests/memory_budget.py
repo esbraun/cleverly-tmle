@@ -91,11 +91,6 @@ HEAVY: dict[str, int] = {
     "test_the_replication_file_satisfies_the_shared_contract[few-cluster-floor-tmle]": 2427,
     "tests/unit/test_method_evidence.py::TestArtifacts::"
     "test_the_row_files_are_parquet_and_the_writer_reproduces_them[few-cluster-floor-tmle]": 2370,
-    # The longitudinal weight-calibration rows: +1512 MiB on main 21e74e26 and +1538 MiB on
-    # PR #1011, either side of the limit.
-    "tests/unit/test_method_evidence.py::TestArtifacts::"
-    "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
-    "[inverse-weight-calibration-longitudinal]": 1538,
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-floor-tmle]": 2978,
@@ -109,16 +104,17 @@ HEAVY: dict[str, int] = {
     "test_the_records_explain_every_gap_in_the_property_rows[few-cluster-arm-means]": 1923,
     "tests/unit/test_method_evidence.py::TestPropertyTruthsAreTheDeclaredLawsOwn::"
     "test_each_committed_truth_is_the_declared_laws_integral[few-cluster-arm-means]": 1558,
-    # The longitudinal weight-calibration study's row files, read whole and rewritten to check the
-    # writer; 1,537 MiB on the CI runner (#1010, run 47759702462).
-    "tests/unit/test_method_evidence.py::TestArtifacts::"
-    "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
-    "[inverse-weight-calibration-longitudinal]": 1537,
     # The 3.2 million property rows of the study, read whole to recompute its verdicts; 1,408
     # MiB on a 4-core cloud machine, 1,551 on the CI runner.
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1551,
+    # The longitudinal inverse-weight calibration study's rows, read whole and rewritten to check
+    # the writer: +1512 MiB on main 21e74e26, +1537 and +1538 on #1010 and #1011, and 1,566 and
+    # 1,570 MiB on two later CI runs.
+    "tests/unit/test_method_evidence.py::TestArtifacts::"
+    "test_the_row_files_are_parquet_and_the_writer_reproduces_them"
+    "[inverse-weight-calibration-longitudinal]": 1570,
     # The S1 design test's exact quadrature readings of both families.
     "tests/unit/test_two_phase_tmle_design.py::test_the_exact_readings": 1717,
     "tests/unit/test_mtp_pricing_design.py::test_the_derived_controls_expected_ratio[dose_quantile]": (

@@ -332,7 +332,10 @@ categorized API tables.
    cleverly.validation.ReplicationFailure
    cleverly.validation.ReplicationCheckpoint
    cleverly.validation.DirectoryCheckpoint
+   cleverly.validation.summarize_replications
    cleverly.validation.score_check
+   cleverly.validation.correction_check
+   cleverly.validation.CorrectionCheck
    cleverly.validation.nuisance_diagnostics
    cleverly.validation.refute
    cleverly.validation.planned_refits

@@ -296,6 +296,10 @@ band over such a pair reads `experimental` too. The label does not read the lear
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
 one law family and sizes from 1,000 to 8,000, and each label's `limits` repeat that.
 
+When the band is not `supported`, the short summary's band note says so and gives the first
+sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or
+`n_replicates` the band cannot use when it is built, before any learner runs.
+
 ## Assessing the curve
 
 `result.diagnostics` declares the `dose_response` assessment family, and `result.validate()` and

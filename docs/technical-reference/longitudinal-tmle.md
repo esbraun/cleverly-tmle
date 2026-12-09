@@ -988,6 +988,7 @@ They publish these limits.
 | the screened ratio learner is the quadratic logistic classifier | the study uses it at every tau, with `ratio="classifier"` |
 | the cross-fold leak pair `classifier_split` is not registered | the pilot read a necessity power of 0.0002, so the pair cannot discriminate. The fast tier shows the effect of the leak only. In `tests/unit/test_classifier_ratio_controls.py`, `test_t_c1_no_unit_trains_the_model_that_predicts_it` shows no leak under unit folds. `test_m_c1_folds_over_stacked_rows_leak` shows a leak under row folds |
 | censoring at a continuous policy node is covered at three cross-fitted nodes on the classifier route only | `mtp-pricing-censored` validates `LTMLE` and `SDR` with a correctly specified main-terms logistic censoring model, per-node retention of at least 0.58 and one plan. In-sample fits, the density route, other node counts, a continuous outcome, survival outcomes and pooled censoring with a continuous policy stay experimental. Its `lmtp` comparison is pending and would read this package's own joint ratio, so it cannot check the retention model |
+| the tuned-cap rows `G41` cover additive shifts only | `mtp-tuning` and `mtp-tuning-extensions` fit `Shift(1.0)` with a tuned cap, and a `FittedPolicy` that returns shifts on `G41.ltmle_cross_fitted_fitted`. A fit with a `Scale`, `Piecewise` or declared `ModifiedPolicy` node, or a fitted node whose fold maps are not shifts, keeps its row and reads experimental, since no cell measured the Jacobian term or the piece code such a map adds |
 
 ### Vector nodes with a continuous component
 
@@ -1655,7 +1656,11 @@ dose under a capped shift) and on the classifier route, in sample and on five fo
 one-visit arm-and-dose vector. Support rows `G61` license their point estimates and Wald
 intervals, and the simultaneous band on the six-level and density fits. Another composition,
 such as `targeting="iterative"`, observation weights, clusters or `node_bounds=`, matches no row
-and is labelled `experimental`.
+and is labelled `experimental`. The Gaussian-dose rows `G61.density`, `G61.classifier` and
+`G61.cross_fitted` fit a shift beside the natural course only, so a fit there with a `Scale`,
+`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental. The same holds
+for the parametric g-formula row `G29.g4`, whose study simulated shifts only
+([parametric g-formula](parametric-gformula.md)).
 
 ### Covariates after baseline on the hazard path
 
@@ -2910,7 +2915,8 @@ without cross-fitting, and its coverage on the complex survival law falls to 0.7
 $n = 2000$ and $T = 5$, with five outer folds, two static regimens, censoring, and each regimen's
 risk and their difference at nodes 3 and 5. The default joint fit reports a standard error 8 to
 16% above the spread of its estimates on all six targets (each 99% interval lies above 1), with
-coverage 0.954 to 0.964 and bias under 0.015. Its median standard error is 2 to 10% above that
+coverage 0.954 to 0.964 and bias under 0.015, which is 0.29 to 0.50 of each target's standard
+deviation across draws. Its median standard error is 2 to 10% above that
 spread, so a right tail of large standard errors carries part of the excess. The same fit with the true treatment and censoring
 probabilities declared, on the same draws and networks, is calibrated: SE ratio 0.97 to 1.01,
 coverage 0.944 to 0.954. A smooth fitted treatment model in place of the network's heads leaves
@@ -2927,6 +2933,53 @@ see a seam defect. The reading and its checks are in
 The excess is larger than the study rules accept as a conservative reading, so the declared
 property run was not made, no row covers the joint fit, and its rows read experimental. Its
 intervals are wider than needed on this law; no law shows how they behave elsewhere.
+
+**Opt-in improvements to the initial fit.** The wide interval and the bias both come from error
+in the initial $\hat Q_t$, so three opt-in settings aim at that error and leave the targeting and
+the influence curve unchanged. The defaults reproduce the canonical network.
+
+| setting | what changes | default |
+| --- | --- | --- |
+| `TDTransformer(td_lambda=λ)` | the sequential-mean target becomes the $\lambda$-return $Z^\lambda_t = Y_t + (1 - Y_t)B_{t+1}$, with $B_{t+1} = \lambda Z^\lambda_{t+1} + (1 - \lambda)\hat V_{t+1}$ on a unit that still follows the regimen and stays observed at $t + 1$ and $B_{t+1} = \hat V_{t+1}$ otherwise | `0.0`, the one-step target above |
+| `TDTransformer(n_networks=m)` | each fold trains $m$ networks from seeds spawned from `random_state` on one validation split, and every head is the mean of their logits | `1` |
+| `LTMLE(joint_initial="stack")` | node $t$'s initial is $\operatorname{expit}(w_t \operatorname{logit} N_t + (1 - w_t)\operatorname{logit} S_t)$, $N$ the network and $S$ the cross-fitted recursion of `outcome_learner` and `pseudo_learner`, both clipped to $[1 - \alpha, \alpha]$ | `"network"` |
+
+The $\lambda$-return's conditional mean given a follower's history at $t$ is the sequential mean
+whenever the later heads are exact, by iterated expectations alone, and $\lambda = 0$ is the
+one-step target (`tests/unit/test_torch_td_lambda.py` checks both on an exact finite law, with a
+mutation for each half of the switch).
+
+Under the stack, $w_t$ is the point of a 101-point grid on
+$[0, 1]$ with the smallest held-out weighted cross-entropy against the common target
+$\tilde Z_t = Y_t + (1 - Y_t)\tilde Q_{t+1}$, from the horizon backwards, ties going to the
+network. Both candidates are out of fold on every row, so the risk is a cross-validated one, and
+neither is refit to $\tilde Z_t$, which keeps each fold's initial a function of that fold's
+training rows. The loss is strictly convex in $w$ when the two candidates differ on the
+followers, so its minimizer is unique. For the finite grid of $K = 101$ points and a loss bounded
+by the clip, the selected weight's risk at each node is at most $(1 + 2\delta)$ times the best
+grid point's plus $C(\delta) \log K / n$, for any $\delta > 0$ (van der Vaart, Dudoit and van der
+Laan 2006; [references](../references.md#collaborative-tmle)); the target $\tilde Z_t$ depends
+on the selection at later nodes, so the end-to-end rate is not proved.
+
+A fold in which either
+candidate is its training constant keeps that constant, and its rows leave the weight's risk.
+The stack is refused on one fold, where both candidates would be scored in sample, and the
+support key adds `("joint_initial", "stack")`
+([`tests/unit/test_joint_stack.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/unit/test_joint_stack.py)
+holds the stack's checks).
+
+A stacked fit, cross-fitted on a censored five-node survival panel of static regimens, matches
+row `G68`, which the
+[stacked Deep LTMLE study](method-evidence/deep-ltmle-stack.md) licenses for the point estimate
+and the Wald interval. On its law, with `TDTransformer.full_path_ensemble()` and a degree-2
+quasibinomial recursion at n = 2,000, the fit with the true mechanism declared is calibrated and
+unbiased on every target. The shipped fit's SE ratio is 1.053 to 1.058 at the always-treat
+risks (99% intervals up to 1.090), which the row states as a conservative limit traced to the
+estimated mechanism. Its learner-remainder bias of about 0.15 to 0.22 SD on the always-treat risk
+by node 5 and both risk differences is the row's other stated limit. The key holds the structure
+alone, so any such stacked fit matches `G68` whatever its network, recursion, sample size or law,
+and neither `td_lambda` nor `n_networks` is in it. A joint fit with the network's initial alone
+keys no `joint_initial` option and reads experimental.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
 `n_layers`, `d_ff`), the loss weights (`alpha`, `beta`), the training settings (`lr`,
@@ -3424,7 +3477,10 @@ estimator of Kennedy (2019), Algorithm 1. It adds the dropout weights of Kim, Ke
 | the plan mixes a tilt with label, rule or known-policy nodes | one recursion that covers every node kind | positivity at each label and rule node |
 
 `IPSI` is Kennedy's odds tilt. `lmtp::ipsi` is a risk-ratio tilt, which this package fits as
-`RiskRatioTilt` with `LTMLE` or `SDR`. The point-treatment odds tilt is
+`RiskRatioTilt` with `LTMLE` or `SDR`. Its row `G10.rr_tilt` covers $\delta$ from 0.25 to 1: the
+study fits 0.25 alone, and a larger $\delta$ below 1 gives a smaller policy ratio
+$1 + (1-\delta)\,g(1 \mid h)/g(0 \mid h)$. A $\delta$ above 1 moves the untreated instead and is
+unmeasured, so it reads `experimental` (X157-F10). The point-treatment odds tilt is
 [`TMLE(incremental=...)`](point-treatment-tmle.md#incremental-propensity-score-interventions).
 Implementation:
 [`longitudinal/ipsi.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/longitudinal/ipsi.py)
@@ -3740,6 +3796,7 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 | finite-sample bias at one fold | on the declared study laws, a one-fold fit carries a plug-in-order bias of about 0.2 standardized units at $n$ = 8,000. The design probe reads -0.18 on law `A` and -0.19 on law `C`. Source: `tests/diagnostics/x19_sizing/reading.csv`. Kennedy (2019), Algorithm 2 (Appendix 8.3), gives the one-fold interval under Donsker conditions. Saturated cell means on a finite history set form a Donsker class. Kim et al. (2021), Theorem 5.1, states the dropout result with sample splitting only, and the same Donsker argument extends it to one fold. Both studies gate the one-fold fits at sizes where this bias is small |
 | finite-sample bias at five folds | the cross-fitted contrasts carry a second-order bias of order $1/n$. At $n$ = 8,000 the design probe reads 0.25 to 0.27 standardized units on law `A` at five folds, 0.35 at two folds, and 0.28 to 0.31 on law `C`. A sizing rule sets each gated cell before its run. A primary or rate cell passes with a probability of at least 0.95 at the projected bias, and a calibration cell with at least 0.90. The primary studies run at $n$ = 96,000 and 80,000 for this reason. Source: `tests/unit/test_longitudinal_incremental_design.py` |
 | support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
+| support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`) |
 | a band over the continuum of $\delta$ | not offered. Theorem 4 of Kennedy (2019) gives a band over a compact set of $\delta$, and the API represents a finite grid only |
 | the no-effect test | not offered. Kennedy (2019), Section 4.4, gives it, and `npcausal` does not return it |
 | a TMLE for the tilt over time | not offered. The package ships Kennedy's own estimator, which Theorem 3 covers with no extension |

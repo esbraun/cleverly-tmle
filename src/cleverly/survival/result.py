@@ -12,6 +12,7 @@ import numpy as np
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
 from .._refusal import RefusalReason
+from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning
@@ -207,7 +208,11 @@ RATIO_REASON: Final[str] = (
 )
 
 
-def _experimental(reason: str, limits: tuple[str, ...] = CONTINUOUS_LIMITS) -> Support:
+def _experimental(reason: str, limits: tuple[str, ...] | None = None) -> Support:
+    """An experimental label with ``limits``, by default :data:`CONTINUOUS_LIMITS` and the
+    pending rerun of the study they quote."""
+    if limits is None:
+        limits = (*CONTINUOUS_LIMITS, *pending_limits((CONTINUOUS_SURVIVAL_STUDY,)))
     return Support("experimental", reason, ("X6",), limits=limits)
 
 
@@ -517,8 +522,18 @@ def continuous_survival_support(
     limits = (*CONTINUOUS_LIMITS, *FUNCTIONALS_LIMITS) if functionals else CONTINUOUS_LIMITS
     if causes != 2:
         limits = (*limits, *_causes_limits(causes))
+    # The limits quote these studies' runs, so each states its rerun while one is pending.
+    quoted = (
+        CONTINUOUS_SURVIVAL_STUDY,
+        *((FUNCTIONALS_STUDY,) * functionals),
+        *((CAUSES_STUDY,) * (causes != 2)),
+    )
+
+    def stated(*evidence: str) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*limits, *pending_limits((*quoted, *evidence)))))
+
     if reasons:
-        return _experimental(" ".join(reasons), limits)
+        return _experimental(" ".join(reasons), stated())
     if functionals:
         study = FUNCTIONALS_STUDY
     elif causes != 2:
@@ -534,7 +549,7 @@ def continuous_survival_support(
             f"configuration at n = {IN_SAMPLE_N:,} and sets the floor on the sparsity of its "
             "influence curve.",
             (VARIANCE_STUDY,),
-            limits=limits,
+            limits=stated(VARIANCE_STUDY),
         )
     # The variance study measures risks and differences at n = 500 and sets their relative-SD
     # floor, so it is evidence for each of them; restricted means and ratios it does not measure.
@@ -550,7 +565,7 @@ def continuous_survival_support(
                 else f" and measures it down to n = {MEASURED_N:,}."
             )
         )
-    return Support("supported", measured, evidence, limits=limits)
+    return Support("supported", measured, evidence, limits=stated(*evidence))
 
 
 #: The support of a simultaneous band: the study measures pointwise intervals only.
@@ -1940,6 +1955,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             rule_widened=False,
             support=stored.support,
             covariance_rule=stored.covariance_rule,
+            partition=stored.partition,
             curve_t_reference=stored.curve_t_reference,
             predictable_variance=None if record is None else record.predictable_variance,
         )

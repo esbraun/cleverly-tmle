@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 
 from cleverly.survival import CoxHazard
+from tests.canonical.reruns_pending import is_pending
 from tests.documents import pipe_table
 from tests.studies import continuous_survival_concrete as phase
 from tests.studies import continuous_survival_law as law
@@ -454,6 +455,13 @@ def test_every_table_is_a_function_of_the_committed_rows() -> None:
 
 
 @committed
+@pytest.mark.xfail(
+    is_pending("continuous_survival_concrete"),
+    reason="the committed cleverly rows predate a result-determining change "
+    "(tests/canonical/reruns-pending.md)",
+    raises=AssertionError,
+    strict=True,
+)
 def test_the_first_parity_draw_refits_to_its_committed_rows() -> None:
     """One refit, of P1's draw 0 (no saga member), at a tolerance for floating library versions.
 
@@ -470,6 +478,8 @@ def test_the_first_parity_draw_refits_to_its_committed_rows() -> None:
         pytest.skip("the first draw of p1_parity failed in the committed run")
     refit = pd.DataFrame(phase.fit_replicate("p1_parity", 0))
     joined = held.merge(refit, on=["implementation", "estimand"], suffixes=("", "_refit"))
-    assert len(joined) == len(held)
+    if len(joined) != len(held):
+        # Not an AssertionError, so the expected failure of a pending rerun cannot absorb it.
+        pytest.fail("the refit does not pair with every committed row")
     for column in ("estimate", "std_error", "initial_estimate", "initial_concrete_form"):
         np.testing.assert_allclose(joined[column], joined[f"{column}_refit"], rtol=1e-6)

@@ -33,6 +33,7 @@ kept and restored.
 
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 
@@ -347,17 +348,21 @@ class TestOverlappingBlocks:
         """
         before = _needs_a_multi_thread_pool()
 
+        # Each block in a context of its own, as on two threads: a block's setting is a
+        # ContextVar, which one context cannot leave out of order.
+        first, second = contextvars.copy_context(), contextvars.copy_context()
         outer = thread_limit(2)
         inner = thread_limit(1)
-        outer.__enter__()
-        inner.__enter__()
+        first.run(outer.__enter__)
+        second.run(inner.__enter__)
         assert all(count == 1 for count in _limits())
 
-        outer.__exit__(None, None, None)  # the *enclosing* block leaves first
+        first.run(outer.__exit__, None, None, None)  # the *enclosing* block leaves first
         assert all(count == 1 for count in _limits()), "the inner block lost its limit"
-        inner.__exit__(None, None, None)
+        second.run(inner.__exit__, None, None, None)
 
         assert _limits() == before
+        assert get_thread_limit() == _threads._LIMIT, "a block's setting outlived it"
 
     def test_a_forked_child_starts_with_no_open_blocks(self):
         """Called directly rather than by forking: pytest under xdist is a poor place to.

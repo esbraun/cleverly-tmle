@@ -5287,8 +5287,11 @@ def fit_regimen(
     ``stitched`` is an untargeted initial fit produced outside the recursion, the Deep LTMLE
     joint learner's (:func:`cleverly.longitudinal.joint.joint_fold_fits`).  The pooled
     per-node fluctuation of the cross-fitted path then targets it as it targets the stitched
-    fold recursions, on one fold as on several, and no outcome learner is fitted.  ``None``
-    runs the shipped recursion.
+    fold recursions, on one fold as on several, and no outcome learner is fitted here.  Under
+    ``joint_initial="stack"`` it is the stacked combination of the network's and the shipped
+    recursion's initials (:func:`cleverly.longitudinal.joint.stack_cell`), whose recursion
+    :func:`~cleverly.longitudinal.joint.joint_fold_fits` fits before this call.  ``None`` runs
+    the shipped recursion.
     """
     horizon = data.n_times if horizon is None else horizon
     if not 1 <= horizon <= data.n_times:

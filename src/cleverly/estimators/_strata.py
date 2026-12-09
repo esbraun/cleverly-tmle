@@ -935,7 +935,9 @@ def stratum_mixture(
         n_clusters=data.n,
         scale=parts[0].scale,
         alpha=alpha,
-        covariance_rule="centered",
+        # The variance is the raw second moment of the mixed curve, the fold-evaluated rule's
+        # unclustered form, so its covariance with the stratum estimates is that matrix.
+        covariance_rule="fold_evaluated",
         bounds=parts[0].bounds,
         outcome_family=parts[0].outcome_family,
         # The marginal curve is the probability-weighted sum of the stratum curves, so its
