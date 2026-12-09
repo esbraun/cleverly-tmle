@@ -3873,23 +3873,25 @@ class LongitudinalData:
     ) -> int:
         """Copy ``blocks[index]`` side by side into ``out``, filled; return the next column.
 
-        Each block is copied in row chunks and filled in place, so no ``n``-row copy of a
-        block is held beside ``out``.
+        A chunk of rows is copied from every block and then filled in place, only when it
+        holds a non-finite entry, so no ``n``-row copy of a block is held beside ``out``.
         """
-        column = 0
-        for block in blocks:
-            width = block.shape[1]
-            if not width:
-                continue
-            for first in range(0, out.shape[0], _HISTORY_CHUNK):
-                view = out[first : first + _HISTORY_CHUNK, column : column + width]
-                if index is None:
-                    view[...] = block[first : first + _HISTORY_CHUNK]
-                else:
-                    view[...] = block[index[first : first + _HISTORY_CHUNK]]
+        blocks = [block for block in blocks if block.shape[1]]
+        width = sum(block.shape[1] for block in blocks)
+        for first in range(0, out.shape[0], _HISTORY_CHUNK):
+            rows = (
+                slice(first, first + _HISTORY_CHUNK)
+                if index is None
+                else index[first : first + _HISTORY_CHUNK]
+            )
+            view = out[first : first + _HISTORY_CHUNK, :width]
+            column = 0
+            for block in blocks:
+                view[:, column : column + block.shape[1]] = block[rows]
+                column += block.shape[1]
+            if not np.isfinite(view).all():
                 np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
-            column += width
-        return column
+        return width
 
     def _full_history_rows(self, time: int, rows: BoolArray) -> FloatArray:
         """``full_history_design(time)[rows]``, built by :meth:`history_rows`."""
