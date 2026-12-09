@@ -1,4 +1,4 @@
-r"""The driver of the X165-F10 cell-floor study (:mod:`tests.studies.snmm_cell_floor`).
+r"""The driver of the SNMM cell-floor study (:mod:`tests.studies.snmm_cell_floor`).
 
 Run from the repository root with every BLAS and OpenMP thread variable at 1::
 
@@ -11,23 +11,33 @@ Run from the repository root with every BLAS and OpenMP thread variable at 1::
 ``tune`` reads ``k_eff`` (no learner) on :data:`~tests.studies.snmm_cell_floor.TUNE_DRAWS`
 draws of every grid value of every (law, record) and writes ``tuning.csv``: the tuning value,
 in-band mass and lower-half share of every (law, record, band).  ``pilot`` runs the
-``[K', 2K')`` cells at K = 5 to :data:`~tests.studies.snmm_cell_floor.PILOT_KEPT` kept fits,
-applies the sizing rule, extends the cells the fallback names on the extension stream, and
-writes ``sizing.json``.  ``primary`` runs the K = 5 family at the sized R and the boundary band
-of the floor the rule chooses (running the next candidate's boundary band when K = 5 fails),
-and writes ``decision.json``.
+``[K', 2K')`` cells at K = 5 to :data:`~tests.studies.snmm_cell_floor.PILOT_KEPT` kept fits and
+applies the sizing rule.  When the fallback names cells, it draws their units again on the
+extension stream, fitting only the named arms, until each named cell holds
+:data:`~tests.studies.snmm_cell_floor.PILOT_EXTENSION` kept fits with its pilot fits pooled in,
+and sizes again.  It writes ``sizing.json``.  ``primary`` runs the K = 5 family at the sized R
+and the boundary band of the floor the rule chooses (running the next candidate's boundary band
+when K = 5 fails).  It screens that band at
+:data:`~tests.studies.snmm_cell_floor.BOUNDARY_KEPT` kept fits, then confirms the cells that
+screen below nominal on the confirmation stream at
+:data:`~tests.studies.snmm_cell_floor.BOUNDARY_CONFIRM_KEPT`, one unit at a time, lowest screened
+coverage first, until one confirms.  It writes ``decision.json``.
 
-Every stage writes ``run.json`` first.  Its resume key holds the stage, the git HEAD, the hash of
-the tuning file and the arguments.  The same command on the same directory resumes: each
-generating unit's draws are checkpointed as ``chunks/<law>_n<n>_<band>_<chunk>.csv.gz``,
-written atomically, and a present chunk is never refitted.  A directory with a different key, or
-a declared run on a dirty tree, is refused.  ``--smoke`` (with ``--kept``, ``--laws``,
-``--records``) marks a run as not declared and lifts the dirty-tree refusal.
+Every stage writes ``run.json`` first, with the ``cleverly`` it imported (path and version).
+Its resume key holds the stage, the git HEAD, a hash of the tree's uncommitted state under
+``src`` and ``tests/studies``, the hash of the tuning file, the smoke flag and the arguments.
+The same command on the same directory resumes: each generating unit's draws are checkpointed
+as ``chunks/<stream>_<law>_n<n>_<band>_<chunk>.csv.gz``, written atomically, and a present
+chunk is never refitted.  A directory with a different key, or a declared run on a dirty tree,
+is refused.  ``--smoke`` (with ``--kept``, ``--laws``, ``--records``) marks a run as not
+declared and lifts the dirty-tree refusal.
 
 Outputs of the pilot and primary: ``reps.csv.gz`` (every rep, with its ``k_eff`` per node and
-overall, status and exception type), ``kept.csv.gz`` (the kept fits with their receiving band),
-``cells.csv`` (one reading per cell), ``refusals.csv`` (counts by cell, status and exception
-type) and, on the primary, ``t_reference.csv``.
+overall, its shipped interval, status and exception type), ``kept.csv.gz`` (the kept fits with
+their receiving band), ``cells.csv`` (one reading per cell), ``units.csv`` (each generating
+unit's tuned and realized in-band mass and its draw cap), ``refusals.csv`` (counts by cell,
+status and exception type), ``failures.json`` and, on the primary, ``confirm/`` (one directory
+per confirmed unit, with the same outputs) and ``t_reference.csv``.
 """
 
 from __future__ import annotations
@@ -84,9 +94,26 @@ def _write_atomic(frame: pd.DataFrame, path: Path) -> None:
     os.replace(partial, path)
 
 
+def _tree_state() -> str:
+    """A hash of the uncommitted state under ``src`` and ``tests/studies``: empty when clean."""
+    status = _git("status", "--porcelain", "--", "src", "tests/studies")
+    if not status:
+        return ""
+    diff = _git("diff", "HEAD", "--", "src", "tests/studies")
+    return hashlib.sha256(f"{status}\n{diff}".encode()).hexdigest()
+
+
+def _key(stage: str, args: argparse.Namespace, **fields: Any) -> dict[str, Any]:
+    """The resume key: the stage, HEAD, the tree state, the smoke flag and the arguments."""
+    laws, records = _scope(args)
+    return {"stage": stage, "head": _git("rev-parse", "HEAD"), "tree": _tree_state(),
+            "smoke": bool(args.smoke), "laws": laws, "records": records, "kept": args.kept,
+            **fields}  # fmt: skip
+
+
 def _start(directory: Path, key: dict[str, Any], smoke: bool) -> None:
     """Write or check ``run.json``: a resume needs the same key, a declared run a clean tree."""
-    if not smoke and _git("status", "--porcelain", "--", "src", "tests/studies"):
+    if not smoke and key["tree"]:
         raise SystemExit("a declared run needs a clean tree under src and tests/studies")
     record = directory / "run.json"
     if record.exists():
@@ -97,7 +124,11 @@ def _start(directory: Path, key: dict[str, Any], smoke: bool) -> None:
     if directory.exists() and any(directory.iterdir()):
         raise SystemExit(f"{directory} is not empty and holds no run.json")
     directory.mkdir(parents=True, exist_ok=True)
-    record.write_text(json.dumps({"key": key, "started": time.time()}, indent=2))
+    import cleverly
+
+    record.write_text(json.dumps(
+        {"key": key, "started": time.time(), "cleverly_file": cleverly.__file__,
+         "cleverly_version": cleverly.__version__}, indent=2))  # fmt: skip
 
 
 def _hash(path: Path | None) -> str:
@@ -119,8 +150,7 @@ def tune_unit(law: str, n: int, value: float, draws: int = study.TUNE_DRAWS) -> 
 def tune(args: argparse.Namespace) -> None:
     directory = args.output
     laws, records = _scope(args)
-    _start(directory, {"stage": "tune", "head": _git("rev-parse", "HEAD"),
-                       "laws": laws, "records": records, "kept": args.kept}, args.smoke)  # fmt: skip
+    _start(directory, _key("tune", args), args.smoke)
     count = args.kept or study.TUNE_DRAWS
     jobs = [
         (law, n, float(v), count) for law in laws for n in records for v in study.LAWS[law].grid(n)
@@ -154,7 +184,7 @@ def chunk_path(directory: Path, stream: str, unit: _Unit, chunk: int) -> Path:
 def run_chunk(
     directory: Path, stream: str, unit: _Unit, chunk: int, c: float, arms: Sequence[str]
 ) -> Path:
-    """Draw and fit one chunk of one generating unit, every arm on every draw, atomically."""
+    """Draw and fit one chunk of one generating unit, every named arm on every draw, atomically."""
     law, n, band = unit
     truth = study.LAWS[law].truth
     rows = []
@@ -174,8 +204,7 @@ def run_chunk(
                 "stream": stream, "law": law, "n": n, "gen_band": band, "c": c,
                 "chunk": chunk, "draw": draw, "arm": arm.name, "truth": truth,
                 "k_eff": k_eff, **{f"k_eff_node{t}": v for t, v in nodes.items()},
-                "estimate": reading.get("estimate", math.nan),
-                "std_error": reading.get("std_error", math.nan),
+                **{name: reading.get(name, math.nan) for name in study.READING},
                 "status": reading["status"], "error": reading["error"],
                 "message": reading["message"], "seconds": time.process_time() - start,
             })  # fmt: skip
@@ -185,17 +214,29 @@ def run_chunk(
 
 
 def _read_chunks(directory: Path) -> pd.DataFrame:
+    """Every rep of a directory, with ``covered`` read from the shipped interval."""
     paths = sorted((directory / "chunks").glob("*.csv.gz"))
     if not paths:
         return pd.DataFrame()
-    text = {"error": str, "message": str}
+    text = {"error": str, "message": str, "interval_scale": str}
     rows = pd.concat([pd.read_csv(p, dtype=text) for p in paths])
     rows[list(text)] = rows[list(text)].fillna("")
     if (rows["status"] == "floor").any():
         raise SystemExit("a study fit hit the floor: the hook did not turn it off")
-    est, se, truth = rows["estimate"], rows["std_error"], rows["truth"]
-    rows["covered"] = ((est - 1.959963984540054 * se <= truth) & (truth <= est + 1.959963984540054 * se)).astype(int)  # fmt: skip
+    ok = rows["status"] == "ok"
+    if ok.any() and (rows.loc[ok, "interval_scale"] == "").any():
+        raise SystemExit("an ok rep has no shipped interval")
+    rows["covered"] = study.shipped_covered(rows).astype(int)
+    rows["wald_covered"] = study.wald_covered(rows).astype(int)
     return rows.reset_index(drop=True)
+
+
+def stage_units(
+    bands: dict[str, int], laws: Sequence[str], records: Sequence[int]
+) -> dict[_Unit, list[str]]:
+    """Every generating unit of a stage in scope, each fitting every arm."""
+    arms = [arm.name for arm in study.ARMS]
+    return {u: arms for u in study.units(list(bands)) if u[0] in laws and u[1] in records}
 
 
 def draw_cells(
@@ -203,36 +244,33 @@ def draw_cells(
     stream: str,
     bands: dict[str, int],
     tuning: pd.DataFrame,
-    laws: Sequence[str],
-    records: Sequence[int],
+    arms_for: dict[_Unit, list[str]],
     jobs: int,
 ) -> pd.DataFrame:
     """Draw in lockstep rounds until every cell has its kept fits or its unit hits its cap.
 
-    A unit ``(law, n, band)`` is active in round ``j`` when some arm's cell of it is short after
-    rounds below ``j`` and its own draws are under the cap.  The rounds and the kept sets
-    depend only on the seeds, not on the scheduling.
+    ``arms_for`` names the generating units ``(law, n, band)`` and the arms each fits.  A unit is
+    active in round ``j`` when some named arm's cell of it is short after rounds below ``j`` and
+    its own draws are under its cap (:func:`~tests.studies.snmm_cell_floor.draw_cap` at its tuned
+    mass and lower-half share).  The rounds and the kept sets depend only on the seeds, not on
+    the scheduling.  Writes ``units.csv``.
     """
     (directory / "chunks").mkdir(parents=True, exist_ok=True)
-    arms = [arm.name for arm in study.ARMS]
     settings = tuning.set_index(["law", "n", "band"])
-    unit_list = [u for u in study.units(list(bands)) if u[0] in laws and u[1] in records]
-    caps, values = {}, {}
-    for unit in unit_list:
+    caps, values, tuned = {}, {}, {}
+    for unit in arms_for:
         row = settings.loc[unit]
         if not row["ok"]:
             print(f"untuned unit {unit}: it draws nothing and its cells are short", flush=True)
             continue
         values[unit] = float(row["c"])
-        chunks = study.draw_cap(bands[unit[2]], float(row["mass"])) / study.CHUNK_DRAWS
-        caps[unit] = math.ceil(chunks)
+        tuned[unit] = (float(row["mass"]), float(row["lower_share"]))
+        caps[unit] = math.ceil(study.draw_cap(bands[unit[2]], *tuned[unit]) / study.CHUNK_DRAWS)
     stopped: set[_Unit] = set()
     round_ = 0
     with ProcessPoolExecutor(jobs, initializer=_init_worker) as pool:
         while True:
-            rows = _read_chunks(directory)
-            if len(rows):
-                rows = rows.loc[(rows["stream"] == stream) & rows["gen_band"].isin(list(bands))]
+            rows = _mine(_read_chunks(directory), stream, bands)
             kept = study.kept_rows(rows, bands, through=round_ - 1) if len(rows) else rows
             counts = kept.groupby(["law", "n", "arm", "band"]).size() if len(kept) else pd.Series()
             active = []
@@ -240,7 +278,9 @@ def draw_cells(
                 if unit in stopped:
                     continue
                 law, n, band = unit
-                short = any(counts.get((law, n, arm, band), 0) < bands[band] for arm in arms)
+                short = any(
+                    counts.get((law, n, arm, band), 0) < bands[band] for arm in arms_for[unit]
+                )
                 if not short or round_ >= caps[unit]:
                     stopped.add(unit)
                     continue
@@ -249,17 +289,54 @@ def draw_cells(
                 break
             todo = [u for u in active if not chunk_path(directory, stream, u, round_).exists()]
             futures = [
-                pool.submit(run_chunk, directory, stream, u, round_, values[u], arms) for u in todo
+                pool.submit(run_chunk, directory, stream, u, round_, values[u], arms_for[u])
+                for u in todo
             ]
             for future in futures:
                 future.result()
-            print(f"round {round_}: {len(active)} units ({len(todo)} drawn)", flush=True)
+            print(f"{stream} round {round_}: {len(active)} units ({len(todo)} drawn)", flush=True)
             round_ += 1
-    rows = _read_chunks(directory)
+    rows = _mine(_read_chunks(directory), stream, bands)
+    _write_units(directory, rows, values, tuned, caps)
+    return rows
+
+
+def _mine(rows: pd.DataFrame, stream: str, bands: dict[str, int]) -> pd.DataFrame:
     if not len(rows):
         return rows
     mine = (rows["stream"] == stream) & rows["gen_band"].isin(list(bands))
     return rows.loc[mine].reset_index(drop=True)
+
+
+def _write_units(
+    directory: Path,
+    rows: pd.DataFrame,
+    values: dict[_Unit, float],
+    tuned: dict[_Unit, tuple[float, float]],
+    caps: dict[_Unit, int],
+) -> None:
+    """Each unit's tuning value, tuned and realized in-band mass and share, cap and draws."""
+    out = []
+    for unit, c in values.items():
+        law, n, band = unit
+        record: dict[str, Any] = {"law": law, "n": n, "band": band, "c": c,
+                                  "tuned_mass": tuned[unit][0], "tuned_lower_share": tuned[unit][1],
+                                  "cap_draws": caps[unit] * study.CHUNK_DRAWS}  # fmt: skip
+        if len(rows):
+            mine = rows.loc[(rows["law"] == law) & (rows["n"] == n) & (rows["gen_band"] == band)]
+            k_eff = mine.drop_duplicates("draw")["k_eff"]
+        else:
+            k_eff = pd.Series(dtype=float)
+        the_band = study.band_named(band)
+        inside = k_eff[(k_eff >= the_band.low) & (k_eff < the_band.high)]
+        record.update({
+            "draws": len(k_eff),
+            "realized_mass": float(len(inside) / len(k_eff)) if len(k_eff) else math.nan,
+            "realized_lower_share": float(inside.apply(the_band.in_lower_half).mean())
+            if len(inside) else math.nan,
+        })  # fmt: skip
+        out.append(record)
+    pd.DataFrame(out).to_csv(directory / "units.csv", index=False, float_format="%.17g")
 
 
 # ---------------------------------------------------------------- readings
@@ -276,7 +353,7 @@ def readings(kept: pd.DataFrame, bands: dict[str, int]) -> pd.DataFrame:
 
 
 def refusals(rows: pd.DataFrame) -> pd.DataFrame:
-    """Counts by cell, status and exception type; crashes over draws against the bound."""
+    """Counts by cell, status and exception type, over each cell's draws."""
     counts = (
         rows.groupby(["law", "n", "arm", "gen_band", "status", "error"], dropna=False)
         .size()
@@ -289,19 +366,30 @@ def refusals(rows: pd.DataFrame) -> pd.DataFrame:
     return counts
 
 
-def _write_outputs(directory: Path, rows: pd.DataFrame, bands: dict[str, int]) -> pd.DataFrame:
-    kept = study.kept_rows(rows, bands)
+def failures(directory: Path, rows: pd.DataFrame) -> bool:
+    """Write ``failures.json`` and return whether every cell is within the failure bound."""
+    shares = study.failure_shares(rows)
+    shares.to_csv(directory / "failures.csv", index=False, float_format="%.17g")
+    gated = shares.loc[shares["gated"].astype(bool)] if len(shares) else shares
+    worst = float(gated["share"].max()) if len(gated) else 0.0
+    within = worst <= study.FAILURE_BOUND
+    (directory / "failures.json").write_text(json.dumps(
+        {"statuses": list(study.FAILURE_STATUSES), "worst_share": worst,
+         "bound": study.FAILURE_BOUND, "within_bound": within}, indent=2))  # fmt: skip
+    return within
+
+
+def _write_outputs(
+    directory: Path, rows: pd.DataFrame, bands: dict[str, int], kept: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    kept = study.kept_rows(rows, bands) if kept is None else kept
     cells = readings(kept, bands)
     _write_atomic(rows, directory / "reps.csv.gz")
     _write_atomic(kept, directory / "kept.csv.gz")
     cells.to_csv(directory / "cells.csv", index=False, float_format="%.17g")
-    refusal = refusals(rows)
-    refusal.to_csv(directory / "refusals.csv", index=False, float_format="%.17g")
-    crashes = refusal.loc[refusal["status"] == "crash"]
-    worst = float(crashes.groupby(["law", "n", "arm", "gen_band"])["share"].sum().max()) if len(crashes) else 0.0  # fmt: skip
-    (directory / "failures.json").write_text(json.dumps(
-        {"worst_crash_share": worst, "bound": study.FAILURE_BOUND,
-         "within_bound": worst <= study.FAILURE_BOUND}, indent=2))  # fmt: skip
+    if len(rows):
+        refusals(rows).to_csv(directory / "refusals.csv", index=False, float_format="%.17g")
+    failures(directory, rows)
     return cells
 
 
@@ -317,49 +405,136 @@ def _tuning(args: argparse.Namespace) -> pd.DataFrame:
     return pd.read_csv(args.tuning)
 
 
+def _cpu_hours(*frames: pd.DataFrame) -> float:
+    return sum(float(f["seconds"].sum()) for f in frames if len(f)) / 3_600.0
+
+
 # ---------------------------------------------------------------- pilot
+def extend_pilot(
+    directory: Path,
+    kept: pd.DataFrame,
+    extend: pd.DataFrame,
+    tuning: pd.DataFrame,
+    target: int,
+    jobs: int,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Extend the named cells on the extension stream and pool them with their pilot fits.
+
+    Only the named cells' units draw, and each fits only its named arms, until each named cell
+    holds ``target - PILOT_KEPT`` extension kept fits; the pooled cell holds ``target``.  Returns
+    the extension's reps and the pooled kept fits of the named cells.
+    """
+    arms_for: dict[_Unit, list[str]] = {}
+    for _, cell in extend.iterrows():
+        arms_for.setdefault((cell["law"], int(cell["n"]), cell["band"]), []).append(cell["arm"])
+    more_kept = target - int(extend["target"].max())
+    bands = dict.fromkeys(sorted(extend["band"].unique()), more_kept)
+    more = draw_cells(directory / "extension", "pilot_extension", bands, tuning, arms_for, jobs)
+    extra = study.kept_rows(more, bands) if len(more) else more
+    named = set(zip(extend["law"], extend["n"], extend["arm"], extend["band"], strict=True))
+
+    def pick(frame: pd.DataFrame) -> pd.DataFrame:
+        if not len(frame):
+            return frame
+        keys = zip(frame["law"], frame["n"], frame["arm"], frame["band"], strict=True)
+        return frame.loc[[key in named for key in keys]]
+
+    return more, pd.concat([pick(kept), pick(extra)], ignore_index=True)
+
+
 def pilot(args: argparse.Namespace) -> None:
     directory = args.output
     laws, records = _scope(args)
-    key = {"stage": "pilot", "head": _git("rev-parse", "HEAD"), "tuning": _hash(args.tuning),
-           "laws": laws, "records": records, "kept": args.kept}  # fmt: skip
+    key = _key("pilot", args, tuning=_hash(args.tuning))
     _start(directory, key, args.smoke)
     bands = study.stage_bands("pilot")
     if args.kept:
         bands = dict.fromkeys(bands, args.kept)
     tuning = _tuning(args)
-    rows = draw_cells(directory, "pilot", bands, tuning, laws, records, args.jobs)
-    cells = _write_outputs(directory, rows, bands)
+    rows = draw_cells(directory, "pilot", bands, tuning, stage_units(bands, laws, records),
+                      args.jobs)  # fmt: skip
+    kept = study.kept_rows(rows, bands)
+    cells = _write_outputs(directory, rows, bands, kept)
     family = len(study.family_cells(study.CANDIDATES[0]))
     if not args.smoke and len(cells) < family:
         raise SystemExit(f"the pilot read {len(cells)} of {family} cells: untuned or empty cells")
     plan = study.sizing(cells)
+    all_rows = rows
     if plan["extend"]:
-        extended = cells.loc[plan["extend"]]
-        for band in sorted(extended["band"].unique()):
-            subset = extended.loc[extended["band"] == band]
-            target = {band: study.PILOT_EXTENSION if not args.kept else 2 * args.kept}
-            more = draw_cells(directory / "extension" / band, "pilot_extension", target, tuning,
-                              sorted(subset["law"].unique()), sorted(subset["n"].unique()),
-                              args.jobs)  # fmt: skip
-            more_cells = readings(study.kept_rows(more, target), target)
-            for _, row in more_cells.iterrows():
-                mask = ((cells["law"] == row["law"]) & (cells["n"] == row["n"])
-                        & (cells["arm"] == row["arm"]) & (cells["band"] == row["band"]))  # fmt: skip
-                if mask.any() and row["arm"] in set(subset.loc[subset["law"] == row["law"], "arm"]):
-                    for column in more_cells.columns:
-                        cells.loc[mask, column] = row[column]
+        target = 2 * args.kept if args.kept else study.PILOT_EXTENSION
+        extend = cells.loc[plan["extend"]]
+        more, pooled = extend_pilot(directory, kept, extend, tuning, target, args.jobs)
+        all_rows = pd.concat([rows, more], ignore_index=True)
+        pooled_cells = readings(pooled, dict.fromkeys(extend["band"].unique(), target))
+        index = ["law", "n", "arm", "band"]
+        cells = (pooled_cells.set_index(index).combine_first(cells.set_index(index))
+                 .reset_index())  # fmt: skip
         cells.to_csv(directory / "cells_extended.csv", index=False, float_format="%.17g")
-        plan = {**study.sizing(cells), "extended": plan["extend"]}
+        _write_atomic(pooled, directory / "kept_extended.csv.gz")
+        plan = {**study.sizing(cells), "extended": extend[index].to_dict("records")}
+    within = failures(directory, all_rows)
     plan.update({"family_cells": family, "read_cells": len(cells), "head": key["head"],
-                 "cpu_hours": float(rows["seconds"].sum()) / 3600.0,
+                 "cpu_hours": _cpu_hours(all_rows), "failures_within_bound": within,
                  "false_pass_at_0.92": study.false_pass(plan["replicates"] or study.REPLICATE_CAP),
                  "smoke": args.smoke})  # fmt: skip
-    (directory / "sizing.json").write_text(json.dumps(plan, indent=2, default=float))
-    print(json.dumps(plan, indent=2, default=float))
+    (directory / "sizing.json").write_text(json.dumps(plan, indent=2, default=_json))
+    print(json.dumps(plan, indent=2, default=_json))
+
+
+def _json(value: Any) -> Any:
+    if isinstance(value, np.integer):
+        return int(value)
+    return float(value)
 
 
 # ---------------------------------------------------------------- primary
+def confirm_boundary(
+    directory: Path,
+    screened: pd.DataFrame,
+    tuning: pd.DataFrame,
+    target: int,
+    jobs: int,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Confirm the screened-below cells on fresh draws, one unit at a time, until one confirms.
+
+    Units go in order of their lowest screened upper coverage bound; each draws on the
+    confirmation stream into ``confirm/<law>_n<n>``, fitting only its screened-below arms, to
+    ``target`` kept fits.  Returns the confirmation reps and cell readings.
+    """
+    order: dict[_Unit, list[str]] = {}
+    for _, cell in study.screened_below(screened).iterrows():
+        order.setdefault((cell["law"], int(cell["n"]), cell["band"]), []).append(cell["arm"])
+    all_rows, all_cells = [], []
+    for unit, arms in order.items():
+        law, n, band = unit
+        where = directory / "confirm" / f"{law}_n{n}"
+        bands = {band: target}
+        rows = draw_cells(where, "boundary_confirm", bands, tuning, {unit: arms}, jobs)
+        cells = _write_outputs(where, rows, bands)
+        all_rows.append(rows)
+        all_cells.append(cells)
+        if study.boundary_holds(cells):
+            break
+    if not all_cells:
+        return pd.DataFrame(), pd.DataFrame()
+    return pd.concat(all_rows, ignore_index=True), pd.concat(all_cells, ignore_index=True)
+
+
+def _t_reference(kept: pd.DataFrame, stage: str) -> pd.DataFrame:
+    """Shipped, Wald and ``t(k_eff - 1)`` coverage per cell (the last two descriptive)."""
+    if not len(kept):
+        return pd.DataFrame()
+    frame = kept.copy()
+    frame["t_covered"] = study.t_covered(frame).astype(int)
+    out = (frame.groupby(["law", "n", "arm", "band"])
+           .agg(kept=("covered", "size"), shipped_coverage=("covered", "mean"),
+                wald_coverage=("wald_covered", "mean"), t_keff_coverage=("t_covered", "mean"),
+                median_effective_df=("effective_df", "median"), mean_k_eff=("k_eff", "mean"))
+           .reset_index())  # fmt: skip
+    out.insert(0, "stage", stage)
+    return out
+
+
 def primary(args: argparse.Namespace) -> None:
     directory = args.output
     laws, records = _scope(args)
@@ -371,15 +546,16 @@ def primary(args: argparse.Namespace) -> None:
             raise SystemExit("the sizing found no R up to the cap: the plan returns to review")
     if args.kept:
         replicates = args.kept
-    key = {"stage": "primary", "head": _git("rev-parse", "HEAD"), "tuning": _hash(args.tuning),
-           "replicates": replicates, "laws": laws, "records": records, "kept": args.kept}  # fmt: skip
+    key = _key("primary", args, tuning=_hash(args.tuning), replicates=replicates)
     _start(directory, key, args.smoke)
     tuning = _tuning(args)
     boundary_kept = args.kept or study.BOUNDARY_KEPT
+    confirm_kept = 2 * args.kept if args.kept else study.BOUNDARY_CONFIRM_KEPT
     bands = study.stage_bands("primary", study.CANDIDATES[0], replicates)
     bands[study.boundary_band(study.CANDIDATES[0]).name] = boundary_kept
     while True:
-        rows = draw_cells(directory, "primary", bands, tuning, laws, records, args.jobs)
+        rows = draw_cells(directory, "primary", bands, tuning,
+                          stage_units(bands, laws, records), args.jobs)  # fmt: skip
         cells = _write_outputs(directory, rows, bands)
         expected = len(laws) * len(records) * len(study.ARMS)
         passed = {}
@@ -390,26 +566,35 @@ def primary(args: argparse.Namespace) -> None:
         if floor is None or study.boundary_band(floor).name in bands:
             break
         bands[study.boundary_band(floor).name] = boundary_kept
-    boundary = (
+    screened = (
         cells.loc[cells["band"] == study.boundary_band(floor).name] if floor else cells.iloc[:0]
     )
-    kept = pd.read_csv(directory / "kept.csv.gz")
+    confirm_rows, confirmed = confirm_boundary(directory, screened, tuning, confirm_kept,
+                                               args.jobs)  # fmt: skip
+    holds = study.boundary_holds(confirmed)
+    within = failures(directory, pd.concat([rows, confirm_rows], ignore_index=True))
+    kept = pd.read_csv(directory / "kept.csv.gz", dtype={"interval_scale": str})
     read = {study.boundary_band(k).name for k in (study.CANDIDATES[0], floor) if k is not None}
-    reference = kept.loc[kept["band"].isin(sorted(read))].copy()
-    reference["t_covered"] = study.t_covered(reference).astype(int)
-    t_rows = (reference.groupby(["law", "n", "arm", "band"])
-              .agg(kept=("covered", "size"), coverage=("covered", "mean"),
-                   t_coverage=("t_covered", "mean"), mean_k_eff=("k_eff", "mean"))
-              .reset_index())  # fmt: skip
-    t_rows.to_csv(directory / "t_reference.csv", index=False, float_format="%.17g")
-    holds = study.boundary_holds(boundary)
+    confirm_kept_rows = [
+        pd.read_csv(p, dtype={"interval_scale": str})
+        for p in sorted((directory / "confirm").glob("*/kept.csv.gz"))
+    ]
+    reference = pd.concat([
+        _t_reference(kept.loc[kept["band"].isin(sorted(read))], "screen"),
+        *(_t_reference(frame, "confirm") for frame in confirm_kept_rows),
+    ], ignore_index=True)  # fmt: skip
+    reference.to_csv(directory / "t_reference.csv", index=False, float_format="%.17g")
+    below = study.screened_below(screened)
     decision = {
         "floor": floor, "passed_bands": passed, "boundary_holds": holds,
-        "below_nominal": boundary.loc[boundary.apply(study.below_nominal, axis=1),
-                                      ["law", "n", "arm"]].to_dict("records") if len(boundary) else [],
-        "return_to_review": study.returns_to_review(floor, holds), "replicates": replicates,
-        "boundary_kept": boundary_kept, "head": key["head"], "smoke": args.smoke,
-        "cpu_hours": float(rows["seconds"].sum()) / 3600.0,
+        "screened_below": below[["law", "n", "arm", "coverage_high"]].to_dict("records")
+        if len(below) else [],
+        "confirmed": confirmed[["law", "n", "arm", "kept", "coverage", "coverage_high"]]
+        .to_dict("records") if len(confirmed) else [],
+        "failures_within_bound": within,
+        "return_to_review": study.returns_to_review(floor, holds, within),
+        "replicates": replicates, "boundary_kept": boundary_kept, "confirm_kept": confirm_kept,
+        "head": key["head"], "smoke": args.smoke, "cpu_hours": _cpu_hours(rows, confirm_rows),
         "conditional_on_fold_check": "kept fits at n_folds = 2 exclude fold-check refusals",
     }  # fmt: skip
     (directory / "decision.json").write_text(json.dumps(decision, indent=2, default=str))
