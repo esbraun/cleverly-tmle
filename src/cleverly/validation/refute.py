@@ -132,11 +132,13 @@ from ._point_generated import (
 )
 from ._point_generated import PlasmodeLaw as _PlasmodeLaw
 from ._readings import (
+    BANDS_SUBCLASS_REFUSAL,
     DEFAULT_BAND_REPLICATES,
     BandReading,
     EquivalenceBands,
     SubsetReading,
     band_readings,
+    calibrated_bands,
     paired_shift,
     placebo_reading,
     subset_reading,
@@ -225,6 +227,12 @@ _DEFAULT_NOISE_REPLICATES = 20
 
 #: The fewest draws at which the equivalence intervals are defined and worth printing.
 _MINIMUM_BAND_DRAWS = 10
+
+#: Why readings against bands other than the default ones carry no verdict.
+_UNCALIBRATED_BANDS_SENTENCE = (
+    "These bands differ from the calibrated ones (bias 0.20, standard-error ratio 0.85 to "
+    "1.15, coverage 0.88 to 0.99), so the readings state no verdict."
+)
 
 
 @dataclass(frozen=True)
@@ -2103,12 +2111,14 @@ def _refuse_learned_rule_splits(result: TMLEResult, request: _RefuteRequest) -> 
 
 
 def _refuse_generated_rule(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse a generated-outcome test under bands other than the registered ones."""
+    """Refuse a generated-outcome test whose bands are a subclass of ``EquivalenceBands``.
+
+    Other band values are allowed: the test reads them with no verdict, because only the
+    default bands are calibrated.
+    """
     if not request.generated or type(request.outcome_bands) is EquivalenceBands:
         return None
-    return _invalid(
-        "generated-outcome refutations require the exact registered EquivalenceBands declaration"
-    )
+    return _invalid(BANDS_SUBCLASS_REFUSAL)
 
 
 def _refuse_generated_eligibility(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -4742,7 +4752,11 @@ def _generated_outcome_test(
         readings = tuple(
             reading for reading in shown if reading.name == "bias" or (covariate_part and interval)
         )
-        calibrated = len(values) >= bands.minimum_draws
+        # Only the default bands are calibrated, and only at DEFAULT_BAND_REPLICATES draws or
+        # more (read at call time, so a test may lower it).
+        enough_draws = len(values) >= DEFAULT_BAND_REPLICATES
+        default_bands = calibrated_bands(bands)
+        calibrated = enough_draws and default_bands
         licensed_inside: list[bool] = []
         for reading in readings:
             resolution = _resolve(
@@ -4767,30 +4781,40 @@ def _generated_outcome_test(
                 if plasmode
                 else "Your own outcome law is not this one."
             )
-        elif not calibrated:
+        elif not enough_draws:
             rung = "L1"
             sentences.append(
                 f"{len(values)} draws are below the calibrated minimum of "
-                f"{bands.minimum_draws}, so the readings state no verdict."
+                f"{DEFAULT_BAND_REPLICATES}, so the readings state no verdict."
             )
             resolved.add(sentences[-1])
             if licensed_plain:
                 evidence = (
-                    f"Its {len(values)} repeats are fewer than the {bands.minimum_draws} its "
-                    "simulation study needs, so it gives no pass or fail."
+                    f"Its {len(values)} repeats are fewer than the {DEFAULT_BAND_REPLICATES} "
+                    "its simulation study needs, so it gives no pass or fail."
                 )
             else:
                 # No study row covers this fit, so more repeats would not give a verdict either.
                 evidence = (
-                    f"Its {len(values)} repeats are fewer than the {bands.minimum_draws} a "
+                    f"Its {len(values)} repeats are fewer than the {DEFAULT_BAND_REPLICATES} a "
                     "verdict needs, and no simulation study backs a verdict for this kind of "
                     "fit at any count, so it gives no pass or fail."
                 )
             if licensed_plain:
                 withheld = (
                     f"its {len(values):,} repeats are fewer than the "
-                    f"{bands.minimum_draws:,} its study used"
+                    f"{DEFAULT_BAND_REPLICATES:,} its study used"
                 )
+            if licensed_plain and not default_bands:
+                sentences.append(_UNCALIBRATED_BANDS_SENTENCE)
+                resolved.add(sentences[-1])
+        elif licensed_plain and not default_bands:
+            # A study covers this fit, but only on the default bands.
+            rung = "L1"
+            sentences.append(_UNCALIBRATED_BANDS_SENTENCE)
+            resolved.add(sentences[-1])
+            evidence = "Its bands differ from the calibrated ones, so it gives no pass or fail."
+            withheld = "its bands differ from the calibrated ones"
         else:
             sentences.append(_interpretation.DESCRIPTIVE_SENTENCE)
             resolved.add(sentences[-1])

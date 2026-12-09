@@ -1061,7 +1061,7 @@ def reassignment_refusal(
         The record.
     """
     from ._learner_refusals import learner_tools_refusal
-    from ._readings import EquivalenceBands
+    from ._readings import BANDS_SUBCLASS_REFUSAL, DEFAULT_BAND_REPLICATES, EquivalenceBands
     from .refute import _MINIMUM_BAND_DRAWS
 
     chosen = ReassignmentLaw() if law is None else law
@@ -1189,15 +1189,14 @@ def reassignment_refusal(
     if type(bands) is not EquivalenceBands:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
-            "generated-outcome refutations require the exact registered EquivalenceBands "
-            "declaration",
+            BANDS_SUBCLASS_REFUSAL,
         )
     if draws < _MINIMUM_BAND_DRAWS:
         return Refusal(
             RefusalReason.INVALID_DECLARATION,
             f"reassignment was asked for {draws} draw(s); its equivalence intervals need at "
             f"least {_MINIMUM_BAND_DRAWS}. Raise n_replicates to at least "
-            f"{_MINIMUM_BAND_DRAWS} ({bands.minimum_draws} is the calibrated minimum)",
+            f"{_MINIMUM_BAND_DRAWS} ({DEFAULT_BAND_REPLICATES} is the calibrated minimum)",
         )
     return None
 

@@ -817,7 +817,7 @@ class TestRefusals:
             pass
 
         refusal = _refused(continuous, reassignment=CHEAP, outcome_bands=Bands())
-        assert "exact registered EquivalenceBands" in refusal.condition
+        assert "a subclass of EquivalenceBands is refused" in refusal.condition
 
 
 # --------------------------------------------------------------- T8 summary and verdicts
@@ -860,11 +860,12 @@ def _rows_at_ten(families: tuple[str, ...] = ("gaussian", "binomial")) -> tuple[
 
 @pytest.fixture
 def verdicts(monkeypatch: pytest.MonkeyPatch) -> EquivalenceBands:
-    """Reach the verdict path at ten draws: registry rows at R = 10, bands with that minimum."""
+    """Reach the verdict path at ten draws: registry rows at R = 10, a threshold of ten."""
     from cleverly.validation import _interpretation
 
     monkeypatch.setattr(_interpretation, "VERDICT_EVIDENCE", _rows_at_ten())
-    return EquivalenceBands(minimum_draws=10)
+    monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 10)
+    return EquivalenceBands()
 
 
 def _run(result: Any, bands: EquivalenceBands, law: Any = CHEAP, **options: Any) -> Any:
@@ -931,8 +932,9 @@ class TestVerdicts:
         assert FAIL_ONLY_SENTENCE not in text and "no pass or fail" not in text
 
     def test_a_covered_fit_below_the_bands_minimum_is_withheld(
-        self, continuous: Any, verdicts: EquivalenceBands
+        self, continuous: Any, verdicts: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         test = _run(continuous, EquivalenceBands())["reassignment"]
         assert test.passed is None and not test.fail_only and test.rung == "L1"
         assert test.withheld == "10 draws are below the calibrated minimum of 400"
@@ -968,6 +970,7 @@ class TestVerdicts:
         assert _reading_open(report) == ""
         assert _reading(report) == FAIL_ONLY_SENTENCE
         assert vocabulary.REFUTATION_READINGS["passed"] not in str(report.summary())
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         withheld = _run(continuous, EquivalenceBands())
         assert _reading_open(withheld) == ""
         assert _reading(withheld) == vocabulary.REFUTATION_READINGS["no_verdict_one"]
@@ -1035,6 +1038,7 @@ class TestVerdicts:
             "fail-only tests ['reassignment'] found no reading confidently outside its band; "
             "they never report a pass"
         )
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 400)
         withheld = _refute_item(_run(continuous, EquivalenceBands()), continuous)
         assert withheld.status is AssessmentStatus.COMPLETED
         assert withheld.detail == (
@@ -1043,6 +1047,7 @@ class TestVerdicts:
         )
         assert "descriptive" not in quiet.detail + withheld.detail
         monkeypatch.setattr(test_module, "band_readings", _outside)
+        monkeypatch.setattr(test_module, "DEFAULT_BAND_REPLICATES", 10)
         loud = _refute_item(_run(continuous, verdicts), continuous)
         assert loud.status is AssessmentStatus.FAILED
 

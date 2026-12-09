@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import FrozenInstanceError, dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -339,7 +340,7 @@ class TestGeneratedOutcomeRefusals:
             pass
 
         result = _eligible_result()
-        with pytest.raises(CapabilityError, match="exact registered EquivalenceBands"):
+        with pytest.raises(CapabilityError, match="a subclass of EquivalenceBands is refused"):
             refute(
                 result,
                 tests=("placebo", "dummy_outcome"),
@@ -955,6 +956,8 @@ def test_a_crossing_generated_reading_is_reported_not_shown_inside(
 
         return readings
 
+    # Calibrated at 10 draws, so the licence sentence prints too.
+    monkeypatch.setattr(module, "DEFAULT_BAND_REPLICATES", 10)
     for shift, place in ((0.0, "not shown inside"), (0.5, "outside")):
         monkeypatch.setattr(module, "band_readings", moved(shift))
         test = refute(
@@ -963,8 +966,6 @@ def test_a_crossing_generated_reading_is_reported_not_shown_inside(
             simulated_outcome=GaussianAdjustmentOutcome(),
             n_replicates=10,
             random_state=12,
-            # Calibrated at 10 draws, so the licence sentence prints too.
-            outcome_bands=EquivalenceBands(minimum_draws=10),
         )["simulated_outcome"]
         sentence = "the standard deviation of the draws) "
         assert sentence + ("is not shown inside" if shift == 0.0 else "lies outside") in (
@@ -972,3 +973,136 @@ def test_a_crossing_generated_reading_is_reported_not_shown_inside(
         ), test.scope_sentence
         first = test.detail.split("; ")[0]
         assert f"] {place} [" in first, test.detail
+
+
+# ----------------------------------------------- X173-F1/F2: only the default bands are calibrated
+
+
+def _inside_readings(module: Any) -> Any:
+    """``band_readings`` with every interval moved inside its band."""
+    real = module.band_readings
+
+    def readings(*args: Any, **kwargs: Any) -> Any:
+        return tuple(
+            replace(item, lower=item.estimate, upper=item.estimate, inside=True)
+            for item in real(*args, **kwargs)
+        )
+
+    return readings
+
+
+def _calibrated_run(
+    monkeypatch: pytest.MonkeyPatch, bands: EquivalenceBands, name: str = "simulated_outcome"
+) -> Any:
+    """A ten-draw run with the verdict threshold lowered to ten and every reading inside."""
+    import sys
+
+    module = sys.modules["cleverly.validation.refute"]
+    monkeypatch.setattr(module, "DEFAULT_BAND_REPLICATES", 10)
+    monkeypatch.setattr(module, "band_readings", _inside_readings(module))
+    options: dict[str, Any] = {"simulated_outcome": GaussianAdjustmentOutcome()}
+    if name == "plasmode":
+        options = {}
+    return refute(
+        _eligible_result(),
+        tests=(name,),
+        n_replicates=10,
+        random_state=12,
+        outcome_bands=bands,
+        **options,
+    )[name]
+
+
+#: Bands that differ from the defaults in one field each.
+_ONE_FIELD_CHANGES = {
+    "bias": {"bias": 0.25},
+    "se_ratio-low": {"se_ratio": (0.80, 1.15)},
+    "se_ratio-high": {"se_ratio": (0.85, 1.20)},
+    "coverage-low": {"coverage": (0.85, 0.99)},
+    "coverage-high": {"coverage": (0.88, 1.0)},
+}
+
+
+class TestCalibratedBands:
+    def test_the_threshold_is_four_hundred(self) -> None:
+        import sys
+
+        from cleverly.validation._readings import DEFAULT_BAND_REPLICATES
+
+        assert DEFAULT_BAND_REPLICATES == 400
+        assert sys.modules["cleverly.validation.refute"].DEFAULT_BAND_REPLICATES == 400
+        assert not hasattr(EquivalenceBands(), "minimum_draws")
+
+    @pytest.mark.parametrize("name", ["simulated_outcome", "dummy_outcome", "plasmode"])
+    def test_default_bands_at_the_threshold_give_a_verdict(
+        self, name: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        test = _calibrated_run(monkeypatch, EquivalenceBands(), name)
+        assert test.rung == "L2" and test.passed is True, test.scope_sentence
+
+    @pytest.mark.parametrize(
+        "bands",
+        [
+            EquivalenceBands(bias=50.0, se_ratio=(0.01, 100.0), coverage=(0.0, 1.0)),
+            EquivalenceBands(bias=0.05),
+        ],
+        ids=["loose", "strict"],
+    )
+    @pytest.mark.parametrize("name", ["simulated_outcome", "dummy_outcome", "plasmode"])
+    def test_other_bands_give_no_verdict(
+        self, name: str, bands: EquivalenceBands, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        test = _calibrated_run(monkeypatch, bands, name)
+        assert test.passed is None and test.rung == "L1", test.scope_sentence
+        assert "These bands differ from the calibrated ones" in test.scope_sentence
+        assert test.evidence == (
+            "Its bands differ from the calibrated ones, so it gives no pass or fail."
+        )
+        assert test.withheld == "its bands differ from the calibrated ones"
+        assert f"[{-bands.bias:g}, {bands.bias:g}]" in test.detail, test.detail
+
+    @pytest.mark.parametrize("change", list(_ONE_FIELD_CHANGES), ids=list(_ONE_FIELD_CHANGES))
+    def test_each_field_counts(self, change: str, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Deliberate-mutation control: a helper that compared fewer fields would let one of
+        # these one-field changes through to a verdict.
+        from cleverly.validation._readings import calibrated_bands
+
+        bands = EquivalenceBands(**_ONE_FIELD_CHANGES[change])
+        assert calibrated_bands(bands) is False
+        assert _calibrated_run(monkeypatch, bands).passed is None
+
+    def test_ten_default_band_draws_give_no_verdict(self) -> None:
+        test = refute(
+            _eligible_result(),
+            tests=("simulated_outcome",),
+            simulated_outcome=GaussianAdjustmentOutcome(),
+            n_replicates=10,
+            random_state=12,
+        )["simulated_outcome"]
+        assert test.passed is None and test.rung == "L1"
+        assert test.withheld == "its 10 repeats are fewer than the 400 its study used"
+
+    def test_equal_values_of_other_types_are_the_defaults(self) -> None:
+        from cleverly.validation._readings import calibrated_bands
+
+        bands = EquivalenceBands(bias=np.float64(0.2), se_ratio=[0.85, 1.15])  # type: ignore[arg-type]
+        assert bands.se_ratio == (0.85, 1.15) and type(bands.bias) is float
+        assert calibrated_bands(bands)
+
+    @pytest.mark.parametrize(
+        ("field", "value", "text"),
+        [
+            ("coverage", "ab", "pair of numbers"),
+            ("coverage", (1,), "pair of numbers"),
+            ("coverage", (0.0, 1.2), "inside [0, 1]"),
+            ("se_ratio", (0.9, float("nan")), "finite real numbers"),
+            ("se_ratio", (0.0, 1.0), "positive lower limit"),
+            ("se_ratio", (1.1, 0.9), "lower limit below its upper"),
+            ("bias", True, "finite real numbers"),
+            ("bias", -1.0, "positive half-width"),
+            ("bias", float("inf"), "finite real numbers"),
+        ],
+    )
+    def test_malformed_bands_are_refused_up_front(self, field: str, value: Any, text: str) -> None:
+        with pytest.raises(ValueError, match=re.escape(text)):
+            EquivalenceBands(**{field: value})

@@ -30,7 +30,13 @@ from scipy import stats
 from .._refusal import Refusal
 from ..exceptions import CapabilityError
 from ..utils.quantiles import beta_quantile
-from ._readings import BandReading, EquivalenceBands, band_readings
+from ._readings import (
+    DEFAULT_BAND_REPLICATES,
+    BandReading,
+    EquivalenceBands,
+    band_readings,
+    calibrated_bands,
+)
 from ._reassignment import (
     SCOPE_SENTENCE,
     FrozenReassignment,
@@ -61,9 +67,6 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
     {"bias": "bias_band", "se_ratio": "se_ratio_band", "coverage": "coverage_band"}
 )
 
-#: The bands the pilot calibrated. Other bands print their readings with no verdict, since a
-#: narrower band would raise the false-fail rate the pilot measured.
-PILOT_BANDS: Final = EquivalenceBands()
 
 #: The note of the bias and coverage readings when the fit's own propensity learner is tied
 #: with the chosen one (plan 2.4).
@@ -358,12 +361,9 @@ def reassignment_test(
             jitter_variance=terms.jitter_variance,
             jitter_seed=law_seed(root_seed, tag, _JITTER_STREAM),
         )
-        calibrated = len(values) >= int(bands.minimum_draws)
-        pilot_bands = (bands.bias, bands.se_ratio, bands.coverage) == (
-            PILOT_BANDS.bias,
-            PILOT_BANDS.se_ratio,
-            PILOT_BANDS.coverage,
-        )
+        # Read at call time, so a test may lower the threshold.
+        calibrated = len(values) >= DEFAULT_BAND_REPLICATES
+        pilot_bands = calibrated_bands(bands)
         marked: list[BandReading] = []
         licensed_any = False
         uncovered = ""
@@ -383,7 +383,7 @@ def reassignment_test(
             elif not calibrated:
                 why = (
                     f"{len(values):,} draws are below the calibrated minimum of "
-                    f"{int(bands.minimum_draws):,}"
+                    f"{DEFAULT_BAND_REPLICATES:,}"
                 )
             note = why
             if not why and selection.yours_tied and reading.name in ("bias", "coverage"):
