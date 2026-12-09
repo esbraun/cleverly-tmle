@@ -440,6 +440,10 @@ class CorrectionCheck:
 
     @property
     def passed(self) -> bool:
+        """Whether no row fails its identity bar and no solved row fails the correction bar.
+
+        True on an empty check: a fit that reports no corrections has nothing to fail.
+        """
         return not self.identity_failures() and not self.correction_failures()
 
     def __bool__(self) -> bool:
@@ -571,6 +575,18 @@ class CorrectionCheck:
         return "bound-active" if self.truncations_active else "theorem"
 
     def to_frame(self, data: Any = None) -> Any:
+        """Return one row per arm, draw and correction, in the fit's dataframe backend.
+
+        Parameters
+        ----------
+        data : Any, default None
+            A frame whose backend the result follows; ``None`` uses the fit's own backend.
+
+        Returns
+        -------
+        DataFrame
+            The rows' fields, with ``solved`` marking the rows :attr:`passed` judges.
+        """
         payload = {
             "draw": [row.draw for row in self.rows],
             "arm": [row.label for row in self.rows],

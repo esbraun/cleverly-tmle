@@ -140,7 +140,7 @@ readmission, prevents it.
 | How does the correction step stop, and which other fitting options exist? | `Targeting`, `ModelSpec` | [settings reference](settings.md); [theory](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate) |
 | How are intervals, bands, diagnostics and sensitivity analyses computed? | `Inference`; `result.diagnostics`, `result.sensitivity` | [results](results-assessment.md), [checks](assessment.md) and [sensitivity](sensitivity.md); [theory](../technical-reference/inference.md) |
 | My survey publishes replicate weight columns. Can the interval use them? | `replicates=ReplicateDesign(...)`, `Inference(replicate_variance=)` | [study design](data-design.md#replicate-weight-designs); [theory](../technical-reference/replicate-weights.md) |
-| How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `set_thread_limit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
+| How long will a fit take, and how do I make it faster or fit in memory? | `planned_fits`, `n_jobs`, `threads_per_fit`, `max_memory_bytes`, `RefutationCheckpoint` | [run time and memory](run-time-and-memory.md) |
 
 ### Weights learned without a treatment model
 

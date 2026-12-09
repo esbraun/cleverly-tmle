@@ -123,6 +123,7 @@ from .._support import (
     longitudinal_bound_reason,
     record_fit,
     regimen_kinds,
+    regimen_tilt_measures,
     replay_support,
     support_for,
 )
@@ -283,7 +284,12 @@ from .._summary import Detail, Summary, check_detail
 from ..interventions.learned import _unweighted_member
 from ..interventions.policy import Support as DeclaredSupport
 from ..interventions.policy import declares_fitted, tuned_maps
-from ..learners._fitting import estimator_type, seed_unset, supports_sample_weight
+from ..learners._fitting import (
+    only_classifies,
+    refuse_classifier_outcome,
+    seed_unset,
+    supports_sample_weight,
+)
 from ..learners._keeping import (
     DrawHandle,
     KeepingError,
@@ -294,6 +300,7 @@ from ..learners._keeping import (
     reopened,
 )
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     CrossFitPlan,
     Folds,
@@ -727,24 +734,6 @@ GFORMULA_MARKOV_REFUSAL = Refusal(
         "whose node models read the window."
     ),
 )
-
-
-def _only_classifies(learner: Any) -> bool:
-    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
-
-    Read with :func:`~cleverly.learners._fitting.estimator_type`, which also reads a learner
-    that implements the estimator protocol without subclassing scikit-learn's base class.  A
-    :class:`SuperLearner` declared ``task="classification"`` only classifies, and so does one
-    with no declared task whose every candidate is a classifier.
-    """
-    if isinstance(learner, SuperLearner):
-        if learner.task is not None:
-            return learner.task == "classification"
-        members = [
-            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
-        ]
-        return bool(members) and all(_only_classifies(member) for member in members)
-    return estimator_type(learner) == "classifier"
 
 
 GFORMULA_PSEUDO_REFUSAL = Refusal(
@@ -6133,6 +6122,7 @@ class _SequentialEstimator:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
         bootstrap_interval: BootstrapInterval = "percentile",
@@ -6174,6 +6164,7 @@ class _SequentialEstimator:
         self.random_state = random_state
         self.run_id = run_id
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.n_bootstrap = n_bootstrap
         self.bootstrap_resampling = bootstrap_resampling
         self.bootstrap_interval = bootstrap_interval
@@ -6464,6 +6455,7 @@ class _SequentialEstimator:
                 return jackknife_learner_refusal(f"the {role} learner {name}", route)
         return None
 
+    @carries_threads
     def _replicate_refit(
         self,
         data: LongitudinalData,
@@ -6586,6 +6578,7 @@ class _SequentialEstimator:
             return baseline_refusal(type(self).__name__)
         return self._replicate_configuration_refusal(replicates=True)
 
+    @carries_threads
     def _jackknife(
         self,
         data: LongitudinalData,
@@ -7013,6 +7006,27 @@ class _SequentialEstimator:
     #: Whether a fit regresses a pseudo-outcome before the horizon at all.
     _regresses_pseudo: ClassVar[bool] = True
 
+    def _refuse_classifier_outcome(self, data: LongitudinalData) -> None:
+        """Refuse, before any learner, a classifier as the regression of a non-binary outcome.
+
+        The last node regresses the outcome itself with ``outcome_learner``.  On an outcome
+        that is not binomial that is a conditional mean, and a classifier's ``predict`` returns
+        a class label, one per distinct outcome value: scikit-learn's classifiers fail on the
+        scaled outcome, and one that takes float labels (CatBoost's) fits a step function
+        without a word.  The parametric g-formula reads the same learner as its outcome model.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Raises
+        ------
+        CapabilityError
+            When ``outcome_learner`` only classifies and the outcome family is not binomial.
+        """
+        refuse_classifier_outcome(self.outcome_learner, data.family)
+
     def _refuse_classifier_pseudo(self, data: LongitudinalData) -> None:
         """Refuse, before any learner, a classifier left to regress the pseudo-outcomes.
 
@@ -7037,7 +7051,7 @@ class _SequentialEstimator:
             or self.pseudo_learner is not None
             or getattr(self, "joint_learner", None) is not None
             or learner is None
-            or not _only_classifies(learner)
+            or not only_classifies(learner)
             or not self._fits_pseudo_regression(data)
             # A pseudo-outcome is regressed at every node before the last one reported.
             or max(self._horizons(data)) < 2
@@ -7216,6 +7230,7 @@ class _SequentialEstimator:
 
     @records_fit
     @keeps_learners
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -7385,6 +7400,7 @@ class _SequentialEstimator:
         assert plans is not None
         # A bootstrap replicate carries its fit's label and never classifies.  The key reads
         # ``repeats``, so a repeated fit matches no row of a single-draw study.
+        tilt_measures = regimen_tilt_measures(regimens, prepared)
         classification = (
             classify_longitudinal_fit(
                 self,
@@ -7407,6 +7423,8 @@ class _SequentialEstimator:
                 ),
                 # Every plan of one fit shares its first cause (``resolve_separable``).
                 separable_first=separable[0].first + 1 if separable else None,
+                tilt_ratio=tilt_measures[0],
+                rr_delta=tilt_measures[1],
                 plans=plans,
             )
             if self._record_support
@@ -7900,6 +7918,7 @@ class _SequentialEstimator:
             stopping=getattr(self, "stopping", "relative"),
             pseudo_learner=self.pseudo_learner is not None,
         )
+        self._refuse_classifier_outcome(prepared)
         self._refuse_classifier_pseudo(prepared)
         reference = self._reference(regimens)
         # The declared support and the declared atoms of each continuous dose, and the
@@ -9494,6 +9513,7 @@ class _SequentialEstimator:
             hazard,
         )
 
+    @carries_threads
     def _attach_bootstrap(
         self,
         result: LongitudinalResult,
@@ -9940,6 +9960,7 @@ class _SequentialEstimator:
         template._frozen_seeds = None
         return template
 
+    @carries_threads
     def refit(
         self,
         data: LongitudinalData,
@@ -9978,6 +9999,7 @@ class _SequentialEstimator:
         )
         return estimator.fit(data)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: LongitudinalData,
@@ -9998,6 +10020,7 @@ class _SequentialEstimator:
         )
         return estimator._planned_fits(data, nominal=nominal)
 
+    @carries_threads
     def _refit_estimator(
         self,
         *,
@@ -10697,7 +10720,8 @@ class _SequentialEstimator:
             )
         if self.n_bootstrap:
             raise CapabilityError(
-                "target='fold_average' refuses the full-refit bootstrap (n_bootstrap=0). Each "
+                f"target='fold_average' refuses the full-refit bootstrap "
+                f"(n_bootstrap={self.n_bootstrap}). Each "
                 "resample refits every fold's map, so each draw has a different target.",
                 reason=RefusalReason.INFERENCE_GAP,
                 alternative=(
@@ -11040,6 +11064,11 @@ class LTMLE(_SequentialEstimator):
         Worker count for the parallel fan-out of the recursion.  With ``n_bootstrap > 0``
         the replicates run in parallel and each replicate fit runs with one worker, so
         there is one parallel layer.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11274,6 +11303,7 @@ class LTMLE(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11345,6 +11375,7 @@ class LTMLE(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11488,6 +11519,11 @@ class SDR(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11604,6 +11640,7 @@ class SDR(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11652,6 +11689,7 @@ class SDR(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11823,6 +11861,11 @@ class IPSI(_SequentialEstimator):
         An identifier of your own, recorded on :attr:`LongitudinalResult.provenance`.
     n_jobs : int
         Worker count for the parallel fan-out.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -11923,6 +11966,7 @@ class IPSI(_SequentialEstimator):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -11969,6 +12013,7 @@ class IPSI(_SequentialEstimator):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,
@@ -11980,6 +12025,7 @@ class IPSI(_SequentialEstimator):
         )
 
     @records_fit
+    @carries_threads
     def fit(self, data: Any, **kwargs: Any) -> LongitudinalResult:
         """Fit on a wide dataframe, or on an already-built :class:`LongitudinalData`.
 
@@ -12207,6 +12253,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         n_bootstrap: int = 0,
         bootstrap_resampling: Resampling = "auto",
@@ -12257,6 +12304,7 @@ class _Baseline(_SequentialEstimator, metaclass=ABCMeta):
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,

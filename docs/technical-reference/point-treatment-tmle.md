@@ -1811,7 +1811,7 @@ fit reuses the regime fluctuation and the fold-evaluated CV-TMLE. The table give
 | estimate | $\psi^*_n = (1/V) \sum_v \psi^*_{nv}$, where $\psi^*_{nv}$ is the mean of $\bar Q^*_{nv}(d_i, W_i)$ over the validation rows of fold $v$ | Montoya (2023b), Section 3.2 |
 | influence curve | $D_i = H_i\,(Y_i - \bar Q^*_{nv}(A_i, W_i)) + \bar Q^*_{nv}(d_i, W_i) - \psi^*_{nv}$, centred at each fold's own estimate | Montoya (2023b), Section 4.2 |
 | variance | $V^{-2} \sum_v n_v^{-2} \sum_{i \in v} D_i^2$ | JCI, Section 7.2, at equal folds |
-| interval | the Wald interval at the 0.975 normal quantile | Montoya (2023b), Section 4.2 |
+| interval | the Wald interval at the 0.975 normal quantile, formed on the logit scale for a binary outcome ([inference](inference.md), the range-logit rule) and on the identity scale otherwise | Montoya (2023b), Section 4.2 |
 
 "JCI" is van der Laan and Luedtke (2015). "Montoya (2023b)" is Montoya, van der Laan, Skeem and
 Petersen (2023), *International Journal of Biostatistics* 19(1):239–259. The
@@ -2822,7 +2822,7 @@ the other level as a fit of its own when it passes. `tests/unit/test_learned_rul
 | `LearnedRuleValue(intermediate=z)` beside `PointTreatment(intermediate=...)` | runs: the method layer fits the engine's level-$z$ result, the same numbers bit for bit. A learned-rule estimand without `intermediate=` on such a design, or with it on a design without one, refuses as a declaration error. `OptimalRuleValue(intermediate=z)` runs the same way |
 | the omitted-variable bound of every name of the fit | runs, with its limits. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$ |
 | `simulated_confounding` and the E-value | a method-layer fit (`LearnedRuleValue(intermediate=z)`) replays the rules frozen at the level, and `OptimalRuleValue(intermediate=z)` relearns them, with every cell holding $Z = z$; a treatment strength keeps the F15 refusal. An engine fit records no identification metadata for `simulated_confounding`. The E-value keeps its F27 row |
-| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
+| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. The replay holds each row's rule by position, so `freeze_learned_rule` records the fit's data fingerprint, and a replay on other data, such as the same rows in another order, raises `DataError` before any learner. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
 
 Each level's result records its rules under `result.extra["learned_rule"]`, whose
 `intermediate_name` and `intermediate_level` name the level, and whose summary line says that the
@@ -3347,6 +3347,17 @@ $$
 The denominator keeps the clever covariate bounded even when the observed propensity approaches
 zero, so this parameter does not need conventional treatment positivity.
 
+**Support label and the size of the tilt.** The bound on the clever covariate is the ratio of the
+largest level factor to the smallest, counting 1 for a level the declaration leaves alone
+($\max(\delta, 1/\delta)$ for a scalar $\delta$). The support key of a fit holds the largest
+such ratio over its tilts as `tilt_ratio`, and each incremental row holds the ratio its study
+measured: 2 for `T15`, `T23` and `T31.incremental` (factors 0.5 and 2), 4 for `T35` (the tilts
+`T_a` and `T_b`). A fit whose ratio exceeds its row's reads `experimental`, every estimate of the
+fit included, and the reason states both ratios (`option_covered` in `src/cleverly/_support.py`,
+`tests/unit/test_incremental_tilt_range_support.py`). Finite-sample behaviour at larger ratios is
+not measured: at weak overlap and $\delta = 1000$ an audit smoke run read coverage 0.875
+(X157-F3).
+
 **Categorical treatment.** A treatment with $K$ levels takes one factor $\delta_a>0$ for each level. The intervention
 draws the level from the exponential tilt of the observed mechanism:
 
@@ -3390,6 +3401,11 @@ $$
 At $K=2$ the middle term is Kennedy's $\delta\{Q(1,W)-Q(0,W)\}(A-g)/D_\delta^2$. The clever
 covariate $\delta_A/D_\delta$ lies in $[\min\delta/\max\delta,\ \max\delta/\min\delta]$, so it never
 divides by $g$. `IncrementalSupport.guaranteed` reports this interval.
+The fit reads the untruncated mechanism, so it applies no truncation and issues no truncation
+warning. Where $\hat g_b(W)=1$ for one level, $q_\delta=\hat g$ for every $\delta$ and the
+tilted mean is the natural course at that row. `IncrementalSupport.degenerate_share` reports the
+share of rows with $\max_b\hat g_b(W)\ge 1-10^{-6}$, and an estimated mechanism raises a
+`PositivityWarning` above 5%.
 
 **The remainder is exact.** Let $\hat m$ and $\hat D$ be the tilted mean and normaliser at the
 fitted nuisances, and $m_0$ and $D_0$ the values at the truth. Then
@@ -3415,7 +3431,7 @@ surface rule in [the architecture invariants](../architecture-invariants.md).
 
 **Evidence class.** The estimator is validated by Python property evidence: exact-law checks of
 the estimate, the curve and the remainder, deliberate-mutation controls, and the registered study
-[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count. A categorical fit outside
+[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count, for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
 those rows has the support label `experimental`. No external comparator exists for the categorical
 tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
 fits two tilts of a three-level schedule with parametric learners, in sample.

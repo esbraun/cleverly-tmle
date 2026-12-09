@@ -154,12 +154,14 @@ run.
 | --- | --- | --- | --- | --- |
 | `random_state` | `random_state` | `None` | point, over time, exact times, trial, dose curve, mediation | the seed of the folds, the learners and the resampling |
 | `run_id` | `run_id` | `None` | point, over time, exact times, trial, dose curve, mediation | a label of your own, stored with the result |
-| `n_jobs` | `n_jobs` | `1` | point, over time, exact times, dose curve | the most parallel jobs the fit starts |
+| `n_jobs` | `n_jobs` | `1` | point, over time, exact times, dose curve | how many model fits run at the same time |
+| `threads_per_fit` | `threads_per_fit` | `None` | point, over time, exact times, trial, dose curve, mediation | the threads each model fit may use inside its numerical libraries; `None` keeps the setting in force, by default each library's own count. [Use more cores](run-time-and-memory.md#use-more-cores) |
 | `max_memory_bytes` | `max_memory_bytes` | `None` | over time, exact times | the memory budget a fit checks before any model is fitted; `None` reads the free memory. It changes how a fit runs, never what it returns |
 | `keep_learners` | `keep_learners` | `False` | point, over time, trial, dose curve | keep each fold's fitted model on the result as `result.fitted_learners`. It changes what the result holds, never what it reports; [keep the fitted models](methods-learners.md#keep-the-fitted-models) |
 
-`n_jobs` does not set the threads each model uses inside a job;
-[`cleverly.learners.set_thread_limit`](../api/learners.md) does.
+`threads_per_fit=None` reads [`cleverly.learners.set_thread_limit`](../api/learners.md), whose
+default the environment variable `CLEVERLY_THREAD_LIMIT` sets, or an enclosing
+`thread_limit` block.
 
 ## Method options
 

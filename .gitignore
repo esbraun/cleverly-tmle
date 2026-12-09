@@ -29,3 +29,6 @@ docs/api/generated/
 # `tests/canonical/drtmle/README.md` sends a regeneration here, and the samples alone run to
 # hundreds of megabytes.
 .evidence-cache/
+
+# CatBoost writes its training log here when train_dir is not set
+catboost_info/

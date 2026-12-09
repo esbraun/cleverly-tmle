@@ -1670,6 +1670,11 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         A label for the run record.
     n_jobs : int, default=1
         Workers of the outcome learner.
+    threads_per_fit : int or None, default=None
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` keeps the setting in force:
+        :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     keep_learners : bool, default=False
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
@@ -1748,6 +1753,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         keep_learners: bool = False,
         survival_model: str = "hazard",
         targeting: str = "iterative",
@@ -1837,6 +1843,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             random_state=random_state,
             run_id=run_id,
             n_jobs=n_jobs,
+            threads_per_fit=threads_per_fit,
             keep_learners=keep_learners,
             n_bootstrap=n_bootstrap,
             bootstrap_resampling=bootstrap_resampling,

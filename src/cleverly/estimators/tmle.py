@@ -303,7 +303,11 @@ from ..interventions.base import (
     refuse_regime_densities,
     split_natural_course,
 )
-from ..interventions.incremental import refuse_continuous_tilt
+from ..interventions.incremental import (
+    DEGENERATE_WARN_SHARE,
+    _degenerate_share,
+    refuse_continuous_tilt,
+)
 from ..interventions.learned import (
     LEARNED_RULE_ARM_REMEDY,
     LEARNED_RULE_REMEDY,
@@ -351,6 +355,7 @@ from ..learners._keeping import (
     reopened,
 )
 from ..learners._keeping import draw as keeping_draw
+from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
     _POST_DRAW_REMEDY,
     CrossFitPlan,
@@ -873,7 +878,16 @@ def _check_tilt_treatment(policies: Sequence[object], data: CausalData) -> None:
     if not any(isinstance(item, RiskRatioTilt) for item in policies):
         return
     levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
-    if data.is_continuous_treatment or sorted(float(level) for level in levels) != [0.0, 1.0]:
+    try:
+        # A string label is not a code, even one that reads as a number ("0", "1").
+        coded = (
+            None
+            if any(isinstance(level, (str, bytes)) for level in levels)
+            else sorted(float(level) for level in levels)
+        )
+    except (TypeError, ValueError):
+        coded = None
+    if data.is_continuous_treatment or coded != [0.0, 1.0]:
         raise DataError(
             f"RiskRatioTilt sets a binary treatment coded 0 and 1, but {data.treatment_name} "
             + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
@@ -1106,10 +1120,10 @@ def score_verdict_support(
         return result, classification
     repeats = tuple(
         repeat
-        if repeat.projection is None
+        if repeat.estimates is None
         else replace(
             repeat,
-            projection=stamp_inference(repeat.projection, "influence_curve", None, updated),
+            estimates=stamp_inference(repeat.estimates, "influence_curve", None, updated),
         )
         for repeat in result.repeats
     )
@@ -1485,6 +1499,11 @@ class TMLE:
     random_state, n_jobs:
         Reproducibility and parallelism. ``n_jobs`` also runs the jackknife and replicate
         refits in parallel.
+    threads_per_fit:
+        Native threads each nuisance-model fit may use (its BLAS, OpenMP and torch pools), in
+        this process and in every job ``n_jobs`` starts. ``None`` (default) keeps the setting
+        in force: :func:`cleverly.learners.set_thread_limit`, or an enclosing
+        :func:`cleverly.learners.thread_limit` block.
     sampling_learner, phase_one_learner:
         The learners of a two-phase design (``phase_two=`` in :meth:`fit`): the classifier of
         the phase-two indicator on the phase-one columns, fitted on the cohort when no
@@ -1743,6 +1762,7 @@ class TMLE:
         random_state: int | None = None,
         run_id: str | None = None,
         n_jobs: int = 1,
+        threads_per_fit: int | None = None,
         cluster_variance: ClusterVariance = "influence_curve",
         replicate_variance: ReplicateRoute = "linearized",
         sampling_learner: Learner | None = None,
@@ -1845,6 +1865,7 @@ class TMLE:
         self.iterate = iterate
         self.random_state = random_state
         self.n_jobs = n_jobs
+        self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
@@ -2315,6 +2336,7 @@ class TMLE:
 
     @records_fit
     @keeps_learners
+    @carries_threads
     def fit(
         self,
         data: Any,
@@ -2513,6 +2535,7 @@ class TMLE:
         with continued_by(resolved):
             return resolved._fit_prepared(prepared)
 
+    @carries_threads
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
 
@@ -3501,6 +3524,7 @@ class TMLE:
             draws.append((folds, nuisance, seed))
         return scaler, tuple(draws)
 
+    @carries_threads
     def refit(
         self,
         data: CausalData,
@@ -3580,6 +3604,7 @@ class TMLE:
         )
         return estimator._fit_single(data, intermediate_value=intermediate_value)
 
+    @carries_threads
     def _planned_refit(
         self,
         data: CausalData,
@@ -3640,6 +3665,7 @@ class TMLE:
             )
         return builder.build(state)
 
+    @carries_threads
     def _refit_estimator(
         self,
         data: CausalData,
@@ -4763,6 +4789,7 @@ class TMLE:
 
         return result
 
+    @carries_threads
     def _jackknife(
         self,
         data: CausalData,
@@ -4851,6 +4878,7 @@ class TMLE:
             )
         return out
 
+    @carries_threads
     def _replicate_refit(
         self,
         data: CausalData,
@@ -7415,9 +7443,29 @@ class TMLE:
         # leverage.  Which cells are outside is `Propensity.truncate`'s rule rather than a
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
+        if (
+            nuisance.fits_treatment
+            and self._axis == "ipsi"
+            and nuisance.treatment_mechanism != "known"
+        ):
+            # An incremental fit reads the untruncated mechanism (X157-F8), so no unit's
+            # contribution is bounded. What can go wrong instead is a mechanism at 0 or 1,
+            # where every tilt is the identity and the estimate is the natural course.
+            degenerate = _degenerate_share(nuisance.propensity.values)
+            if degenerate > DEGENERATE_WARN_SHARE:
+                _warn(
+                    f"{degenerate:.1%} of units have an estimated treatment mechanism that "
+                    "puts all but 1e-6 of its probability on one level. At those units an "
+                    "incremental tilt barely moves the mechanism, so the estimate there is "
+                    "close to the natural course. Under true separation that is right; under "
+                    "an overfit treatment model it is an artefact of the fit. Inspect "
+                    "res.diagnostics.support() and the treatment model.",
+                    PositivityWarning,
+                    stacklevel=3,
+                )
         # Each target group is counted against the bound it applies: ``att`` and ``atc`` read
         # ``g_bounds_conditional``, every other group ``g_bounds`` (X177-F5).
-        if nuisance.fits_treatment:
+        elif nuisance.fits_treatment:
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
             sentences = []
             for pair, groups in self._positivity_bound_groups(data, config, estimands):

@@ -49,7 +49,9 @@ def test_full_continuous_msm_assessment_reaches_the_requested_surface() -> None:
     assert report.diagnostics["support"].status is AssessmentStatus.UNAVAILABLE
     item = report.sensitivity["simulated_confounding"]
     assert item.status is AssessmentStatus.COMPLETED
-    assert item._report is expected
+    # The cache returns a detached copy of the filed answer (X178), so compare content.
+    assert item._report == expected
+    assert item._report.to_frame().equals(expected.to_frame())
 
 
 def test_binary_msm_keeps_its_available_arm_support() -> None:

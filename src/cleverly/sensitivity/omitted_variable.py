@@ -175,13 +175,14 @@ from ..interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
     learned_rule_benchmark_refusal,
     natural_course_of,
     reports_optimal_rule,
     rule_inputs,
 )
+from ..learners._threads import carries_result_threads
 from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
@@ -1267,6 +1268,7 @@ def _mechanism_fingerprint(result: TMLEResult, mechanism_learner: Any) -> str | 
     return learner_fingerprint(mechanism_learner, int(result.data.n))
 
 
+@carries_result_threads
 def _full_mechanism(result: TMLEResult, repeat: RepeatFit, mechanism_learner: Any = None) -> Any:
     """The fit's treatment learner refitted on every mechanism covariate, on the draw's folds.
 
@@ -4221,7 +4223,8 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
     ------
     DataError
         If the request names no covariate, names one twice, names an indicator column,
-        or names a covariate the fit does not adjust for.
+        names a column dropped as a copy of another, or names a covariate the fit does not
+        adjust for.
     """
     names = tuple([covariates] if isinstance(covariates, str) else covariates)
     if not names:
@@ -4238,6 +4241,15 @@ def _benchmark_names(result: TMLEResult, covariates: Any) -> tuple[str, ...]:
             raise DataError(
                 f"{name!r} is an indicator column of the encoded covariate {sources[name]!r}. "
                 f"Name {sources[name]!r} to drop its whole encoded block"
+            )
+    kept = result.data.covariate_sources
+    twin_of = {name: kept.get(twin, twin) for name, twin in result.data.duplicate_covariates}
+    for name in names:
+        if name in twin_of:
+            raise DataError(
+                f"{name!r} was dropped at ingestion as an exact copy of {twin_of[name]!r}, so "
+                f"this fit never adjusted for it, and a refit without it is the same fit. Name "
+                f"{twin_of[name]!r} to drop the information both columns carry"
             )
     fitted = _benchmark_covariates(result.data)
     unknown = sorted(set(names).difference(fitted))
@@ -4633,7 +4645,7 @@ def _learned_rule_refit(
     """The short refit of a learned-rule fit, with its rules held fixed or relearned.
 
     A learned-rule fit refits with every fold rule of every split frozen on the fit's own
-    folds (``freeze_learned_rule(result, fold_rules=True)``), so the short model evaluates the
+    folds (``frozen_rules_in_place(result, fold_rules=True)``), so the short model evaluates the
     same rules, and the refit's fold rules must equal the fit's.  The value of the optimal rule
     relearns its rule on the short data, with an EP rule's modifiers reduced to the remaining
     covariates.  The known regimes declared beside the rule are evaluated on the short data
@@ -4655,7 +4667,7 @@ def _learned_rule_refit(
     if reports_optimal_rule(result):
         replay = _short_optimal_estimator(estimator, names)
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
-    replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
+    replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(
         short_data,
         intermediate_value=level,
@@ -4725,6 +4737,7 @@ def _sup_moments(result: TMLEResult, parameter: ArmParameter) -> tuple[_SupScale
     return scales[0], np.mean([scale.inverse for scale in scales], axis=0)
 
 
+@carries_result_threads
 def _uniform_benchmark(
     result: TMLEResult,
     short_result: TMLEResult,

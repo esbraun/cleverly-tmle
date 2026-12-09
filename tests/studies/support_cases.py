@@ -502,7 +502,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T03.binary",
             "fold-targeted-cvtmle",
-            "fold_evaluated_leg",
+            "binary",
             _ST + "fold_targeted_cvtmle.py:181",
             _tmle(cross_fit=True, n_folds=2, cv_evaluation=True),
             {"y": "binary"},
@@ -649,7 +649,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.logit_binary",
             "canonical-stratified-incremental-msm",
-            "stratified_l1_logit",
+            "interval_calibration/logit",
             _ST + "stratified_incremental_msm_properties.py:314",
             _msm(cross_fit=False),
             {"strata": True},
@@ -681,7 +681,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T16.natural_course",
             "canonical-stratified-incremental-msm",
-            "stratified_natural_course",
+            "interval_calibration/natural",
             _ST + "stratified_incremental_msm_properties.py:337",
             _tmle(cross_fit=True, n_folds=5, estimands=("ey_obs",)),
             {"strata": True, "delta": True},
@@ -958,7 +958,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T31.incremental",
             "known-treatment-mechanism",
-            "known_g__incremental",
+            "ey_ipsi__known_g__incremental",
             _ST + "canonical_known_mechanism.py:303",
             _tmle(cross_fit=False, incremental=[Incremental(2.0)]),
             {"known": True},
@@ -968,7 +968,7 @@ def _t_cases() -> tuple[RowCase, ...]:
         _case(
             "T32",
             "known-treatment-mechanism",
-            "known_g__cvtmle",
+            "ate__known_g__q_wrong__cv",
             _ST + "canonical_known_mechanism.py:303",
             _tmle(cross_fit=True, n_folds=5),
             {"known": True},

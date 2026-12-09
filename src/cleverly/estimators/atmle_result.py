@@ -38,6 +38,7 @@ from ..inference.results import (
     sole_estimate,
 )
 from ..learners._fitting import refuse_classifier_outcome
+from ..learners._threads import carried_threads
 from ..learners.crossfit import Folds, _fresh_seed
 from ..learners.super_learner import resolve_learner
 from ..provenance import Provenance, data_fingerprint, record
@@ -1089,22 +1090,23 @@ def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> Ad
     seed, family, learners, g_bounds = prefix.seed, prefix.family, prefix.learners, prefix.g_bounds
     checked = prefix.checked
     inner = kwargs["inner_folds"]
-    fit = _fit_checked(
-        checked,
-        outcome_learner=learners["outcome"],
-        treatment_learner=learners["treatment"],
-        source_learner=learners["trial membership"],
-        g_bounds=g_bounds,
-        missingness_learner=learners.get("missingness"),
-        basis=kwargs["basis"],
-        form=kwargs["form"],
-        population=estimand.population,
-        force_arm=kwargs["force_arm"],
-        inner_folds=inner,
-        random_state=seed,
-        outcome_family=family,
-        keep_learners=kwargs.get("keep_learners", False),
-    )
+    with carried_threads(kwargs["threads_per_fit"]):
+        fit = _fit_checked(
+            checked,
+            outcome_learner=learners["outcome"],
+            treatment_learner=learners["treatment"],
+            source_learner=learners["trial membership"],
+            g_bounds=g_bounds,
+            missingness_learner=learners.get("missingness"),
+            basis=kwargs["basis"],
+            form=kwargs["form"],
+            population=estimand.population,
+            force_arm=kwargs["force_arm"],
+            inner_folds=inner,
+            random_state=seed,
+            outcome_family=family,
+            keep_learners=kwargs.get("keep_learners", False),
+        )
     alpha = method.inference.alpha
     n = data.n
     estimate = ParameterEstimate(
@@ -1222,22 +1224,23 @@ def refit_trial_effect(
         outcome_family=family,
         covariate_names=data.covariate_names,
     )
-    fit = _fit_checked(
-        checked,
-        outcome_learner=roles["outcome"],
-        treatment_learner=roles["treatment"],
-        source_learner=roles["trial membership"],
-        g_bounds=result.g_bounds,
-        missingness_learner=roles.get("missingness"),
-        basis=kwargs["basis"],
-        form=kwargs["form"],
-        population=estimand.population,
-        force_arm=kwargs["force_arm"],
-        inner_folds=kwargs["inner_folds"],
-        random_state=seed,
-        outcome_family=family,
-        working_models=result.fit.working_models if frozen else None,
-    )
+    with carried_threads(kwargs["threads_per_fit"]):
+        fit = _fit_checked(
+            checked,
+            outcome_learner=roles["outcome"],
+            treatment_learner=roles["treatment"],
+            source_learner=roles["trial membership"],
+            g_bounds=result.g_bounds,
+            missingness_learner=roles.get("missingness"),
+            basis=kwargs["basis"],
+            form=kwargs["form"],
+            population=estimand.population,
+            force_arm=kwargs["force_arm"],
+            inner_folds=kwargs["inner_folds"],
+            random_state=seed,
+            outcome_family=family,
+            working_models=result.fit.working_models if frozen else None,
+        )
     original = result.estimates["ate"]
     estimate = replace(
         original,

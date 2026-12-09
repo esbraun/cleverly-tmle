@@ -1,5 +1,11 @@
 # Continuous-time survival TMLE
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the fix that owns the regeneration.
+
 This study validates `ContinuousSurvivalTMLE` in `cleverly.survival`, the one-step TMLE of
 Rytgaard and van der Laan (2024) for the absolute risks of competing causes in continuous time.
 The parameters are the risk $F_j(t)$ of each cause $j \in \{1, 2\}$ under each arm of a binary
@@ -130,6 +136,12 @@ most. The share of (unit, arm) pairs held still for a step because the step woul
 their survival below the floor averaged 0.14%.
 
 ## The `concrete` comparator phase
+
+**Rerun pending.** The `cleverly` rows of this phase (P1b, P2 and P3) predate the window fit, so
+they describe the earlier fit; the gated P1a parity reads the study's own Cox fit and does not move.
+The R rows need no rerun.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+tracks the regeneration.
 
 `tests/studies/continuous_survival_concrete.py` pairs `cleverly` with `concrete` 1.0.5, installed
 from the CRAN archive tarball checked against its SHA-256 (`tests/canonical/concrete/Dockerfile`),
