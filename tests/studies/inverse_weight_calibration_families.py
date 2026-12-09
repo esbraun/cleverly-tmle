@@ -190,6 +190,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("B-CS", SURVIVAL, BALANCE, "ties", 2_000, learner="oracle"),
         Group("B-F-CS", SURVIVAL, BALANCE, "ties", 1_000),
         Group("B-D-CS", SURVIVAL, BALANCE, "ties", 1_000, learner="propensity-drop"),
+        Group("R-CL", LONGITUDINAL, FIT, "ct_day", 400, learner="default", n=1000),
         Group("F-CL", LONGITUDINAL, FIT, "ct_day", 1_000, n=1_000),
         Group("D-CL-a", LONGITUDINAL, FIT, "ct_day", 1_000, learner="treatment-drop", n=1_000),
         Group("D-CL-c", LONGITUDINAL, FIT, "ct_day", 1_000, learner="censoring-drop", n=1_000),
@@ -456,7 +457,15 @@ def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
     from tests.studies import continuous_time_longitudinal as study
     from tests.studies import continuous_time_longitudinal_law as ct
 
+    from cleverly.survival import CoxHazard
+
     estimator = study.engine(tuple(ct.REGIMES))
+    if group.learner != "default":
+        # The correct parametric fits: main-terms logistic treatment on the default design's
+        # baseline interaction, main-terms Cox censoring. The study's default libraries are
+        # read as R-CL.
+        estimator.treatment_learner = ct.ByBaseline(ct.main_logistic())
+        estimator.censoring_library = (CoxHazard("main"),)
     if group.learner == "treatment-drop":
         estimator.treatment_learner = ct.wrong_mechanism()["treatment_learner"]
     elif group.learner == "censoring-drop":
@@ -813,6 +822,7 @@ def _cells() -> dict[str, Cell]:
         Cell("D-CS__any", iw, "D-CS", "any", READING),
         Cell("F-CL__any", iw, "F-CL", "any", CEILING, RULE_CEILING),
         Cell("F-CL__cumulative", iw, "F-CL", "cumulative", READING),
+        Cell("R-CL__any", iw, "R-CL", "any", READING),
         Cell("D-CL-a", iw, "D-CL-a", "treatment", FLOOR, DETECTION_FLOOR),
         Cell("D-CL-c", iw, "D-CL-c", "cumulative", FLOOR, DETECTION_FLOOR),
         Cell("F-AT__any", iw, "F-AT", "any", CEILING, RULE_CEILING),
