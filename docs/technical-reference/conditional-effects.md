@@ -1184,6 +1184,19 @@ bound of $D$ is at most 0.081, below $\log 1.25$, the cells are similar within $
 and the mutation control that sets the propensity to 0.5 fails as required
 ([comparison with hte3](method-evidence/ep-crr.md#comparison-with-hte3)).
 
+The [`ep-outcome-types` study](method-evidence/ep-outcome-types.md)
+(`tests/studies/ep_outcome_types.py`) carries `ep-cate`'s gates to the outcome types `ep-cate` did
+not draw, and passed all 21 gated cells and its 3 primary rows. On a binary outcome at the declared
+schedule, EP's mean log ISE ratio against the oracle at $n = 4{,}000$ is at most 0.004 on every law
+(upper bounds $-0.023$ to $0.0085$, against $\log 1.5$), and no growth bound from 1,000 to 4,000
+exceeds 0.0089. On a continuous outcome every fixed-size EP coefficient's standardized bias is
+below 0.03, with the spline learner and with the rescue learner. Both controls fail as declared:
+the T-learner on the offset learner reads 1.11 (lower bound 1.09), and the rescue learner's plug-in
+W3 slope reads 146 error SDs off its truth. The log ratio on a continuous outcome was declared and
+piloted but not run: the pilot read EP well above the oracle on the complex laws, which the
+diagnosis traced to the ensemble's slow outcome-regression rate through the log contrast's
+second-order term, not to a defect in the fit, so that composition stays `experimental`.
+
 The [`ep-assessment` study](method-evidence/ep-assessment.md) (`tests/studies/ep_assessment.py`)
 passed its three gated cells: the calibration slope reads 0.986 (99% interval 0.985 to 0.987),
 the stretched control 0.657, and the risk difference has the right sign in all 300 strong-law

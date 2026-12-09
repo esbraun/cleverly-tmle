@@ -1517,3 +1517,10 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The ep-outcome-types docstring edit (X159 registration, 2026-12-09)
+
+After the run, the module docstring of `tests/studies/ep_outcome_types.py` renamed the support
+table it cites from `EP_MEASURED_OUTCOME` to `EP_MEASURED`, the name the registration gave it.
+The edit is a docstring only: no cell, seed, fit or published byte moved, so the manifest's
+module hash keeps the bytes that ran.

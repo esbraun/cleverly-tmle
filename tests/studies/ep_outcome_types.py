@@ -1,7 +1,7 @@
 r"""Declaration and driver of the ``ep-outcome-types`` study (X159, plan rev 4).
 
 X159-F1 labelled three EP compositions ``experimental`` because no registered study drew their
-outcome type (``EP_MEASURED_OUTCOME`` in :mod:`cleverly.estimators.ep`).  This study draws
+outcome type (``EP_MEASURED`` in :mod:`cleverly.estimators.ep`).  This study draws
 each of them and carries the gates and controls of the study that measured the composition on
 the other outcome type, so a composition that passes here reads ``supported`` on the same claim:
 

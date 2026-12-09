@@ -855,8 +855,8 @@ def ep_status(
     """The support label of an EP curve and its reason (P1 plan 2.6).
 
     A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` on an outcome
-    type a study measured it on, and it departs from the measured composition in nothing.  Otherwise it reads ``experimental``,
-    with every reason that applies.
+    type a study measured it on, and it departs from the measured composition in nothing.
+    Otherwise it reads ``experimental``, with every reason that applies.
 
     Parameters
     ----------
