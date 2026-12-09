@@ -289,7 +289,10 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
             assert value == golden[key], key
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 class TestAGoldenCopy:
+    """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
+
     def test_a_supported_fit_is_unmarked(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]

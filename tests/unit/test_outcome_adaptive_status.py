@@ -298,7 +298,9 @@ class TestAPerArmFitOutsideTheResultWithholds:
 class TestTheOrdinaryTMLEKeepsItsInterval:
     """The control: the same frames and learners under ``TMLE`` keep all three accessors."""
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_same_frame_keeps_its_interval(self, case: str) -> None:
+        # The small in-sample frames have an arm under the sparse-arm floor (X151-F5).
         assert_keeps_inference(fit(TMLE, case))
 
 

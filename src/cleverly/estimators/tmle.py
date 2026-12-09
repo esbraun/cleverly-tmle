@@ -7703,6 +7703,9 @@ class TMLE:
         of the fit. The default, no condition, gives the plain classification.
 
         On data with ``replicates`` every estimate reads its linearized replicate variance.
+        The estimates come before the arm leverage correction and the sparse-arm label
+        (X151-F5), which the fit applies once it has combined its draws; a sweep applies them
+        to its combined estimates at the bounds it sweeps.
         """
         classification = self._retarget_classification(
             data,

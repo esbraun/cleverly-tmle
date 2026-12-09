@@ -1130,14 +1130,16 @@ def test_a_direct_key_sets_settings_off_the_studied_defaults_apart(
         assert classification.nearest == ("RZ01", ("options",))
 
 
+@pytest.mark.usefixtures("without_arm_leverage")
 def test_a_fixed_penalty_fit_reads_experimental() -> None:
     """A fit at a fixed penalty reads experimental and names the tuning (X155-F4).
 
     At ``penalty=5`` the probe's SE was two thirds of the cross-validated one, with no study
     of its coverage. The studied fit on the same law reads supported, so the label moves with
-    the setting alone.
+    the setting alone. Both fits run here without the arm leverage step (X151-F5), which labels
+    every direct Riesz fit ``sparse_arm_plugin`` because it exposes no arm count.
     """
-    (studied,) = _studied_fit().estimates.values()
+    (studied,) = _studied_fit.__wrapped__().estimates.values()
     assert (studied.support.label, studied.support.row) == ("supported", "RZ01")
     (estimate,) = _fit(_arm_law(400, 3)[0], representer=DirectRiesz(penalty=0.5)).estimates.values()
     assert estimate.support.label == "experimental"

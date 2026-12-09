@@ -118,7 +118,12 @@ def _check_fidelity(result: Any, text: str) -> None:
                 if shown == "normal":
                     assert value is None or math.isnan(float(value)), (name, shown)
                 elif value is not None and not math.isnan(float(value)):
-                    assert int(shown) == int(value), (name, shown)
+                    # The arm leverage correction caps a clustered reference (X151-F5); the
+                    # cell prints the capped df, whole or to one decimal.
+                    cap = record.get("leverage_df")
+                    known = cap is not None and not math.isnan(float(cap))
+                    capped = min(float(value), float(cap)) if known else float(value)
+                    assert _close(shown, capped), (name, shown, value, cap)
                 elif shown.endswith("+"):
                     # A skew-widened t at or above the shown ceiling prints its floor.
                     assert float(skewed) >= float(shown[:-1]), (name, shown)

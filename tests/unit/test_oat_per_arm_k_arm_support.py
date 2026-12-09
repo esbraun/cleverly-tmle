@@ -21,7 +21,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 import cleverly
-from cleverly.estimators import CTMLE, TMLE, _oat_stack
+from cleverly.estimators import CTMLE, TMLE, _arm_leverage, _oat_stack
 from cleverly.estimators import ctmle as ctmle_module
 from cleverly.estimators.ctmle import _held_estimates, per_arm_parametric_support
 from cleverly.exceptions import (
@@ -81,8 +81,13 @@ def _fit(
     roles: dict[str, Any] = {"weights": weights}
     if weights_estimated:
         roles["weights_estimated"] = True
-    with warnings.catch_warnings():
+    # The subject is the OAT row, so the fit runs with both arm support floors at zero: the
+    # smallest arm of the three-arm law sits on about 45 effective rows, under the in-sample
+    # sparse-arm floor (X151-F5). ``tests/unit/test_arm_leverage.py`` tests the floors.
+    with warnings.catch_warnings(), pytest.MonkeyPatch.context() as patch:
         warnings.simplefilter("ignore")
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
         return (
             CTMLE(**_options(**overrides))
             .fit(frame, outcome="Y", treatment="A", covariates=COVARIATES, **roles)

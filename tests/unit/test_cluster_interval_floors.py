@@ -42,7 +42,12 @@ from tests.unit._inference_status_support import longitudinal_learners as learne
 from tests.unit.test_longitudinal_cluster_status import one_node_panel
 from tests.unit.test_sequential_design import COLUMNS, panel
 
-pytestmark = pytest.mark.xdist_group("cluster_interval_floors")
+# The subject is the cluster floors, so the arm support floors are zero: a few-cluster in-sample
+# fit's arms sit under the sparse-arm floor (X151-F5), whose label would mask the one read here.
+pytestmark = [
+    pytest.mark.xdist_group("cluster_interval_floors"),
+    pytest.mark.usefixtures("without_sparse_arm_label"),
+]
 
 FEW = "few_cluster_plugin"
 #: The lowered floor of the witnesses: a count every family keeps labelled on its kind's default

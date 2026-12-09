@@ -209,7 +209,9 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     """
     reference = estimate._capped_reference()
     if reference is not None:
-        return Cell(reference, str(reference))
+        # A whole reference df prints as an integer; a leverage cap below it, to one decimal.
+        df = float(reference)
+        return Cell(reference, str(int(df)) if df.is_integer() else f"{df:.1f}")
     if (
         estimate.interval_scale == "skew_t"
         or estimate.curve_t_reference

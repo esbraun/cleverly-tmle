@@ -195,12 +195,18 @@ class TestTheBoundaries:
     def test_thirty_nine_clusters_give_thirty_seven(self) -> None:
         assert set(reference_dfs(fit_k(39)).values()) == {37}
 
-    def test_forty_clusters_keep_the_normal_reference_bit_for_bit(self) -> None:
+    def test_forty_clusters_read_only_the_leverage_cap(self) -> None:
+        # No few-cluster reference: the interval reads only the arm leverage cap (X151-F5).
         result = fit_k(40)
         for estimate in result.estimates.values():
             assert estimate.reference_df is None
-            assert estimate.ci == wald_ci(estimate.psi, estimate.std_error, 0.05)
+            assert estimate.leverage is not None
+            assert estimate.effective_df == estimate.leverage.df
+            assert estimate.ci == wald_ci(
+                estimate.psi, estimate.std_error, 0.05, df=estimate.effective_df
+            )
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_ten_clusters_give_eight(self) -> None:
         result = fit_k(10)
         assert result.inference_status == "influence_curve"
@@ -219,7 +225,7 @@ class TestTheBoundaries:
             influence_module, "cluster_reference_df", below_or_at("FEW_CLUSTER_THRESHOLD")
         )
         with pytest.raises(AssertionError):
-            self.test_forty_clusters_keep_the_normal_reference_bit_for_bit()
+            self.test_forty_clusters_read_only_the_leverage_cap()
 
 
 class TestThePositiveMassCount:
@@ -736,13 +742,19 @@ class TestAFortyClusterFoldEvaluatedFit:
         monkeypatch.setattr(
             _limits,
             "interval_reference",
-            lambda estimate, **options: real(replace(estimate, reference_df=None), **options),
+            lambda estimate, **options: real(
+                replace(estimate, reference_df=None, leverage=None), **options
+            ),
         )
         normal_bounds = omitted_variable_bounds(forty, "ate", cf_y=0.02, cf_d=0.02)
         ratio = (t_bounds.lower - t_bounds.ci_lower) / (
             normal_bounds.lower - normal_bounds.ci_lower
         )
-        assert ratio == pytest.approx(stats.t.ppf(0.95, 35) / stats.norm.ppf(0.95), rel=1e-10)
+        # The limit reads the t at the reference df, or at the arm leverage cap (X151-F5)
+        # where that is smaller.
+        df = forty["ate"].effective_df
+        assert df == min(35, forty["ate"].leverage.df)
+        assert ratio == pytest.approx(stats.t.ppf(0.95, df) / stats.norm.ppf(0.95), rel=1e-10)
 
 
 class TestTheSummaryNamesEachCount:
@@ -870,13 +882,17 @@ class TestTheConsumersReadTheReference:
         monkeypatch.setattr(
             _limits,
             "interval_reference",
-            lambda estimate, **options: real(replace(estimate, reference_df=None), **options),
+            lambda estimate, **options: real(
+                replace(estimate, reference_df=None, leverage=None), **options
+            ),
         )
         normal_bounds = omitted_variable_bounds(result, "ate", cf_y=0.02, cf_d=0.02)
         ratio = (t_bounds.lower - t_bounds.ci_lower) / (
             normal_bounds.lower - normal_bounds.ci_lower
         )
-        assert ratio == pytest.approx(stats.t.ppf(0.95, 10) / stats.norm.ppf(0.95), rel=1e-10)
+        df = result["ate"].effective_df
+        assert df == min(10, result["ate"].leverage.df)
+        assert ratio == pytest.approx(stats.t.ppf(0.95, df) / stats.norm.ppf(0.95), rel=1e-10)
 
     def test_the_wald_test(self, twelve: Any) -> None:
         test = twelve["ate"].wald_test(null=0.05)

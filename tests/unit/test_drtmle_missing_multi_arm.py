@@ -734,24 +734,36 @@ def banded_fit() -> Any:
     return _live_fit(simultaneous=True)
 
 
+def _multiplier(estimate) -> float:
+    """The arm leverage multiplier of ``estimate`` (X151-F5), 1 without one."""
+    return 1.0 if estimate.leverage is None else estimate.leverage.multiplier
+
+
 class TestW10TheJointStack:
     def test_the_covariance_is_the_sample_covariance_of_the_curves(self, banded_fit) -> None:
         names = [f"ey[{label}]" for label in law.CODES]
         curves = np.column_stack([banded_fit.estimates[name].influence_curve for name in names])
         n = banded_fit.data.n
         centred = curves - curves.mean(axis=0)
+        # The arm leverage correction (X151-F5) scales each row and column by sqrt(m).
+        root = np.sqrt([_multiplier(banded_fit.estimates[name]) for name in names])
         np.testing.assert_allclose(
-            banded_fit.covariance(names), centred.T @ centred / (n * (n - 1)), rtol=1e-10, atol=0
+            banded_fit.covariance(names) / np.outer(root, root),
+            centred.T @ centred / (n * (n - 1)),
+            rtol=1e-10,
+            atol=0,
         )
         assert abs(banded_fit.covariance(names)[0, 1]) > 0.0
 
     def test_the_contrast_reads_the_covariance(self, banded_fit) -> None:
         """Zeroing the off-diagonal moves the ATE's standard error by more than 1%."""
         ate = banded_fit.estimates["ate[low vs high]"]
-        covariance = banded_fit.covariance(["ey[low]", "ey[high]"])
+        names = ["ey[low]", "ey[high]"]
+        root = np.sqrt([_multiplier(banded_fit.estimates[name]) for name in names])
+        covariance = banded_fit.covariance(names) / np.outer(root, root)
         joint = np.sqrt(covariance[0, 0] + covariance[1, 1] - 2.0 * covariance[0, 1])
         independent = np.sqrt(covariance[0, 0] + covariance[1, 1])
-        assert ate.std_error == pytest.approx(joint, rel=1e-10)
+        assert ate.std_error == pytest.approx(joint * np.sqrt(_multiplier(ate)), rel=1e-10)
         assert abs(independent / joint - 1.0) > 0.01
 
     def test_the_band_covers_every_name_and_reads_the_log_scale(self, banded_fit) -> None:
