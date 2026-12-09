@@ -48,6 +48,8 @@ from cleverly.longitudinal.hazard import HazardState, _per_survivor
 from cleverly.longitudinal.pooled_hazards import StackedRows
 from cleverly.longitudinal.regimen import resolve_plans
 
+from ._hazard_walk_support import held_walk
+
 NODES = 5
 REGIMENS = {"never": 0, "always": 1}
 
@@ -340,20 +342,22 @@ def test_the_history_is_shared_and_read_only_inside_a_fit(
 # ---------------------------------------------------------------- the hazard walk
 
 
-def _old_post_init(self: HazardState) -> None:
+def _old_state_arrays(
+    logits: np.ndarray, full: Any, node_bounds: Any
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The pre-X137 ``HazardState.__post_init__``, one new array per expression."""
-    eta = np.asarray(self.logits, dtype=float)
+    eta = np.asarray(logits, dtype=float)
     expo = np.exp(eta)
     events = expo.sum(axis=-1)
-    if self.full is None:
+    if full is None:
         denominator = 1.0 + events
         none = 1.0 / denominator
     else:
-        held = hazard_module._per_unit(np.asarray(self.full, dtype=bool), 3)
+        held = hazard_module._per_unit(np.asarray(full, dtype=bool), 3)
         denominator = np.where(held, events, 1.0 + events)
         none = np.where(held, 0.0, 1.0 / denominator)
     hazards = expo / denominator[..., None]
-    bounds = self.node_bounds
+    bounds = node_bounds
     if bounds is not None and bounds.active:
         bounded = bounds.hazards(eta)
         hazards[:, bounds.bounded] = bounded
@@ -362,9 +366,7 @@ def _old_post_init(self: HazardState) -> None:
     survival = np.cumprod(none, axis=1)
     before = np.concatenate([np.ones_like(survival[:, :1]), survival[:, :-1]], axis=1)
     incidence = np.cumsum(before[..., None] * hazards, axis=1)
-    object.__setattr__(self, "hazards", hazards)
-    object.__setattr__(self, "survival", survival)
-    object.__setattr__(self, "incidence", incidence)
+    return hazards, survival, incidence
 
 
 def _old_direction(
@@ -417,18 +419,25 @@ def test_the_hazard_walk_is_the_old_walk(
 ) -> None:
     settings = {"survival_model": "hazard", "targeting": "one_step", "n_folds": folds}
     in_place = hazard_module.direction
+    state_arrays = hazard_module._state_arrays
 
     def read_only(state: HazardState, *args: Any) -> np.ndarray:
-        # The in-place direction writes only to buffers it made: with every state array
-        # read-only, a write to one raises here.
-        for name in ("logits", "hazards", "survival", "incidence"):
-            getattr(state, name).flags.writeable = False
+        # The in-place direction writes only to buffers it made: with the logits and every
+        # state array of every row block read-only, a write to one raises here.
+        state.logits.flags.writeable = False
         return in_place(state, *args)
+
+    def read_only_arrays(*args: Any) -> tuple[np.ndarray, ...]:
+        arrays = state_arrays(*args)
+        for array in arrays:
+            array.flags.writeable = False
+        return arrays
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(hazard_module, "direction", read_only)
+        patch.setattr(hazard_module, "_state_arrays", read_only_arrays)
         shipped = _fit(frames[causes], causes, **settings)
-    monkeypatch.setattr(HazardState, "__post_init__", _old_post_init)
+    monkeypatch.setattr(hazard_module, "_state_arrays", _old_state_arrays)
     monkeypatch.setattr(hazard_module, "direction", _old_direction)
     old = _fit(frames[causes], causes, **settings)
     _assert_same(shipped, old)
@@ -700,13 +709,9 @@ def test_a_hazard_state_reads_its_logits_only() -> None:
         frozen = source.copy(order="K")
         frozen.flags.writeable = False
         state = HazardState(frozen, held)
-        reference = HazardState.__new__(HazardState)
-        object.__setattr__(reference, "logits", source.copy(order="K"))
-        object.__setattr__(reference, "full", held)
-        object.__setattr__(reference, "node_bounds", None)
-        _old_post_init(reference)
-        for name in ("hazards", "survival", "incidence"):
-            got, want = getattr(state, name), getattr(reference, name)
+        reference = _old_state_arrays(source.copy(order="K"), held, None)
+        for name, want in zip(("hazards", "survival", "incidence"), reference, strict=True):
+            got = getattr(state, name)
             assert np.array_equal(got, want) and got.strides == want.strides, name
 
 
@@ -714,15 +719,64 @@ def test_a_hazard_state_holds_one_temporary() -> None:
     rng = np.random.default_rng(5)
     logits = rng.normal(size=(20_000, 10, 2, 1)) - 2.0
     cell = logits.nbytes
-    shipped = _traced_peak(lambda: HazardState(logits))
+    shipped = _traced_peak(lambda: HazardState(logits).incidence)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(HazardState, "__post_init__", _old_post_init)
-        old = _traced_peak(lambda: HazardState(logits))
+        patch.setattr(hazard_module, "_state_arrays", _old_state_arrays)
+        old = _traced_peak(lambda: HazardState(logits).incidence)
     # The state keeps hazards, survival and incidence (three cell-sized arrays with one cause);
     # building them holds one more (measured 4.0 cells).  The construction before X137 held
     # 9.0, the mutation control.
     assert shipped <= 4.5 * cell, shipped / cell
     assert old >= 4.5 * cell, old / cell
+
+
+def _walk_peak(walk: Any, block: int, monkeypatch: pytest.MonkeyPatch) -> float:
+    """The traced peak of four steps of ``walk`` in row blocks of ``block``, in cells.
+
+    A cell is one ``(n, T, L, J)`` float array, the size of the state's logits.
+    """
+    inputs = walk.inputs
+    monkeypatch.setattr(hazard_module, "_WALK_BLOCK", block)
+    shape = (inputs.n_regimens, inputs.n_causes, len(walk.horizons))
+    targets = tuple(("r", None, h) for h in range(int(np.prod(shape))))
+    seen: dict[str, Any] = {}
+
+    def run() -> None:
+        seen["fit"] = hazard_module.walk_curve(
+            walk.state,
+            inputs,
+            walk.horizons,
+            targets,  # type: ignore[arg-type]
+            step_size=0.5,
+            tol=1e-12,
+            max_steps=4,
+            warn=False,
+        )[1]
+
+    peak = _traced_peak(run)
+    assert seen["fit"].n_iter == 4
+    return peak / walk.state.logits.nbytes
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"causes": 1}, {"causes": 2}, {"causes": 2, "trimmed": True}],
+    ids=["one_cause", "competing", "trimmed"],
+)
+def test_the_hazard_walk_holds_logits_not_state_arrays(
+    monkeypatch: pytest.MonkeyPatch, settings: dict[str, Any]
+) -> None:
+    # The walk holds the current and the candidate logits and a step it moves the candidate
+    # into; every other array is a row block's or the size of the at-risk panel (measured
+    # 3.71, 3.37 and 3.37 cells).  The mutation control is one block of every row, the walk
+    # before X137 part 2c in all but its state arrays (measured 12.24, 9.45 and 10.08 cells;
+    # the unblocked walk at 55f03a8b held 14.57, 11.29 and 11.91).
+    walk = held_walk(3, n=20_000, times=6, regimens=2, horizons=(3, 6), **settings)
+    assert walk.inputs.n_causes == settings["causes"]
+    blocked = _walk_peak(walk, 1024, monkeypatch)
+    whole = _walk_peak(walk, 10**6, monkeypatch)
+    assert blocked <= 4.25, blocked
+    assert whole >= 4.25, whole
 
 
 # Keep the sequential module imported: the witnesses above patch the hazard module only, and
@@ -787,6 +841,9 @@ def test_a_moved_state_is_the_shipped_move_with_causes_and_bounded_nodes() -> No
         np.isneginf(state.logits), -np.inf, _shipped_clip_logits(shifted, bounds, bounded)
     )
     assert state.moved(delta, bounds).logits.tobytes() == expected.tobytes()
+    step = delta.copy()
+    moved = state.moved_into(step, bounds)
+    assert moved.logits is step and step.tobytes() == expected.tobytes()
 
 
 def test_held_factors_of_one_are_one_shared_read_only_vector(

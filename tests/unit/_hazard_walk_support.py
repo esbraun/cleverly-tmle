@@ -1,6 +1,6 @@
 """Fixtures and records of the node-wise hazard walk, for its golden witnesses (X137 part 2c).
 
-The walk computes its row-local arithmetic in row blocks (``hazard.WALK_BLOCK``).  Its golden
+The walk computes its row-local arithmetic in row blocks (``hazard._WALK_BLOCK``).  Its golden
 records were taken by :func:`golden_records` at ``55f03a8b``, before any walk function was
 blocked, and are stored in :data:`GOLDEN_PATH`.  Regenerate them only from that commit::
 
