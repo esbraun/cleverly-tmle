@@ -224,6 +224,22 @@ own curve, which carries both regimens' remainders. When a node misses its
 rule, a `score_unsolved` warning names each node over its threshold once for each stacked solve. A
 `LongitudinalResult` has no `score_check()`, so the summary note is its report.
 
+A targeting `TMLE` fit whose node walk leaves a score unsolved reads experimental and keeps its
+row. Under the default rule a row of `diagnostics.score_equations()` is unsolved when its
+relative score exceeds the report's tolerance, 0.001 (not the solver's `tol=`); under a declared
+rule, when its rule ratio exceeds one. The reason names the unsolved nodes, for example a
+`step_bound=` too short to finish within `max_iter`. One verdict covers every draw of a
+cross-fitted or repeated fit, and the band, the contrasts and the bootstrap interval carry it. A
+truncation replay keeps the verdict of the fit it replays.
+
+The label reads the score alone, so it can differ from the report's `passed`. A row passes the
+report only when its node also converged and its relative score is at most 0.001. A node that
+solved its score but stopped on another criterion (a separated cell, a step failure at a tiny
+residual) fails the report and keeps the label, because its fit is the targeted estimator. A fit
+that met its declared rule with a relative score above 0.001 fails the report and keeps the label
+too, as a point fit under a declared rule is judged by its rule ratio. `tests/unit/test_longitudinal_score_label.py` checks the bounded
+fit, the declared-rule exception on the `G55` law and a mutation that drops the verdict.
+
 `tests/unit/test_stopping_rule_longitudinal.py` computes the threshold and the ratio of every node
 by hand with `pandas`. It covers a single fold, cross-fitting, survival, competing risks, every
 repeated-outcome composition, a long panel, clusters and stacked MSM nodes. The crafted-node
@@ -1363,7 +1379,8 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | ignored settings | `step_size` is accepted and unused, as on point `TMLE` | `max_iter` |
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
-the failure class.
+the failure class. A walk that stops with a score unsolved reads experimental
+([targeting options at each node](#targeting-options-at-each-node)).
 
 The accepted $\Sigma$-norm trace of a walk never rises. The walk loss is the negative weighted
 log-likelihood at each unbounded node plus the quasi-binomial loss at each bounded node, as
@@ -2069,7 +2086,8 @@ summary prints the target and these shares.
 | two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
 | two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| more than two nodes, with every option at its default | experimental. The node count is part of the support key, so G47 does not cover it, and no study cell measures it yet. The construction at three and four nodes is checked below |
+| three nodes, with every option at its default | supported, row `G47.three_node` of the [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md) |
+| four or more nodes, with every option at its default | experimental. The node count is part of the support key, and no study cell measures four or more nodes. The construction at four nodes is checked below |
 | one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
 | a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source for these compositions was read, and no construction of them is checked |
 | `repeats` above 1 | refused (X11 (b2)). The median over draws estimates no defined parameter. Use `repeats=1` |
@@ -2229,7 +2247,7 @@ lists every case.
 | what a replicate refits | everything: the outer split, the treatment and censoring mechanisms, every backward regression and fluctuation for every regimen, cause and horizon, and the working-model projection. The replicate uses the same regimens, reference, horizons, bounds and learner specifications, with `simultaneous=False` |
 | the outer split | a replicate draws its split from the fit's own `random_state`, as the point-treatment bootstrap does. Two copies of one unit can fall in different folds |
 | what a replicate returns | the point estimate and the influence-curve standard error of every reported parameter. A refit that returns no standard error raises `TypeError` |
-| the fast path | an unclustered, unweighted, in-sample `LTMLE` or `SDR` fit of one end-of-study horizon uses `FrequencyReplicate` when every treatment and censoring factor is declared, every treatment node is categorical, and the outcome and pseudo-outcome learners declare `frequency_exact`. The replicate fits the distinct rows with the resample counts as weights. It reads the row index that `run_bootstrap` draws for the same seed. `tests/unit/test_bootstrap_fast_path.py` checks each draw and standard error against the materialized refit to $10^{-10}$. Any other fit refits the materialized resample |
+| the fast path | an unclustered, unweighted, in-sample `LTMLE` or `SDR` fit of one end-of-study horizon uses `FrequencyReplicate` when every treatment and censoring factor is declared, every treatment node is categorical, the fit has no `ratio_trim` and the relative stopping rule, and the outcome and pseudo-outcome learners declare `frequency_exact`. The replicate carries the fit's `step_bound`, `step_search` and `iterate`. Before the draws, the replicate of the identity resample must return every estimate of the fit, or the bootstrap refits instead. `planned_fits()` prices that check as one more replicate, and it prices the fast path, so after such a fallback the refits are not in its count. The replicate fits the distinct rows with the resample counts as weights. It reads the row index that `run_bootstrap` draws for the same seed. `tests/unit/test_bootstrap_fast_path.py` checks each draw and standard error against the materialized refit to $10^{-10}$. Any other fit refits the materialized resample |
 | the interval | `bootstrap_interval="percentile"` (default) takes `np.quantile` of the draws. `"bca"` reads bias-corrected and accelerated limits as order statistics, with the acceleration from each estimate's own influence curve. With `id=` the bootstrap resamples clusters, so the acceleration reads the cluster sums of the curve. A derived estimate reads its own curve on the scale of its draws, with a ratio's log and a decreasing `transform=` undone. A draw equal to the estimate counts for half in $z_0$. `"bca"` without `n_bootstrap` raises `ValueError` |
 | the band | with `simultaneous=True` and two or more estimates that supply inference, `result.bootstrap_band` holds the studentized sup-t band. Its critical value is the $\lceil (1-\alpha)(B+1) \rceil$-th order statistic of $\max_j \lvert\psi^*_{bj}-\hat\psi_j\rvert / SE^*_{bj}$. The multiplier band in `result.simultaneous` does not change. A `CausalStudy` result recomputes the band over the rows it reports, as [reporting a subset of a family](inference.md#reporting-a-subset-of-a-family) states, so a `RegimeContrast` fit's band holds its contrasts and none of the levels the engine built |
 | a failed replicate | it is dropped and counted in `n_failed`, and it is not drawn again. A resample that leaves a regimen with no followers fails |
@@ -3829,8 +3847,9 @@ because its call counted the replicates.
 `CausalStudy` passes `Runtime(max_memory_bytes=)`, or the `max_memory_bytes=` keyword of
 `estimate()`, to the estimator it builds, and guards at the default budget without it. The guard covers `LTMLE` with every outcome form and every survival model (the iterated mean, and
 the hazard fit with one treatment node, with a backward pass, with path fits and with separable
-arms), `SDR`, `IPSI`, and every route that builds them. It does not cover `SurvivalCTMLE` and
-`SurvivalDRTMLE`, whose memory is their own, the [sequential baselines](sequential-baselines.md),
+arms), `SDR`, `IPSI`, `SurvivalDRTMLE` ([its drift loop](#the-drift-correction-in-the-guard)),
+and every route that builds them. It does not cover `SurvivalCTMLE`, whose memory is its own, the
+[sequential baselines](sequential-baselines.md),
 `ParametricGFormula` or `StructuralNestedMean`. `CausalStudy.planned_fits` still counts the learner
 fits of the baselines and `ParametricGFormula` before they run
 (`tests/unit/test_planned_fits_longitudinal.py`). The guard predicts one call. A caller that runs guarded refits in
@@ -4057,6 +4076,60 @@ design with one decision, which it refuses, and hazard fits over several decisio
 so neither is calibrated. `tests/unit/test_longitudinal_memory_guard_pooled.py` counts the stacks
 each kind of pooled fit builds against the guard's phases, and holds a traced fit that the node-wise
 prediction misses and the pooled term covers.
+
+### The drift correction in the guard
+
+`SurvivalDRTMLE` fits the hazard nuisances as hazard `LTMLE` does, keeps them, and then runs the
+drift correction of Díaz (2019) for one arm and horizon after another, so the guard reads its
+nuisances as the `hazard_one_node` family and adds the drift loop as a separate phase (audit finding
+X168-F7). The arrays live when the loop starts are the panel and the kept nuisances, and the loop
+at the largest horizon $\tau$ holds the fixed products of eq. (9), stored packed in
+$\tau(\tau + 1)$ columns of $n$, its state, covariates and submodel arrays, and the arm's view:
+
+$$
+\text{drift} = c_0 + 8 n \left( p\, c_{w} + T c_{T} + p T c_{wT} \right) + 8 n \left( \tau (\tau + 1) + \tau c_{\tau} + T c_{\text{view}} \right).
+$$
+
+A draw peaks at the larger of the drift phase, the pooled phase of a pooled fit, and the node-wise
+draw. The loop runs in the parent after the fold workers return, and the fit takes one repeat and no
+bootstrap, so the worker term keeps the draw. The first constants solve the linear program over the
+bytes live at the loop's start and the others over the loop's own `tracemalloc` peak, as the pooled
+constants do, on X168-F7's grid (`rows/X168/fixes/F7/cal/grid.py`): `make_point_survival` with
+censoring, extra baseline columns and logistic learners, node hazards scaled by $6 / T$ from 20
+nodes on so units stay at risk, two arms and one worker:
+
+| constant | value |
+| --- | --- |
+| $c_0$, bytes | 32,116 |
+| $c_{w}$ | 0 |
+| $c_{T}$ | 19.2 |
+| $c_{wT}$ | 0.000101 |
+| $c_{\tau}$ | 10 |
+| $c_{\text{view}}$ | 25.2 |
+
+| range | value |
+| --- | --- |
+| units | 5,000 to 100,000 |
+| nodes | 4 to 40 |
+| largest horizon | 4 to 40 |
+| design columns $p$ | 5 to 101 |
+
+Every fitted cell reads 1.41 to 2.83 times its traced peak with the margin, and five held-out cells
+(50,000 units at 12 nodes, in sample, pooled hazards, two short horizons, no censoring) read 2.04 to
+2.41 (`drift/fit.out`). Without the drift term the same cells read 1.05 to 2.83: from 30 nodes on a
+narrow design the nuisances' draw covers the loop with little to spare, and at 500 units and 36
+nodes the draw alone, before the margin, reads 0.77 of the traced peak, so only the margin would
+cover the fit (the traced test below). A drift fit is inside the calibrated range when its
+units, nodes, largest horizon and columns are within the bounds above, which replace the family's node
+bound (so a drift fit with two or three nodes, below the loop's calibration, reads as an
+extrapolation), and every other field, folds included, is within the family's range. Above 20
+nodes the calibration measured only 5 design columns and 5,000 to 20,000 units, so a drift fit with
+more nodes than 20 is inside the range only within those bounds. The drift term
+sets the prediction only at long horizons on narrow designs; elsewhere the nuisances' draw does. On
+the pooled-hazards check cell the drift term reads about 4% under that cell's traced peak, which the
+pooled phase sets and the pooled term covers. `guard=()` is hazard `LTMLE` and predicts as it.
+`tests/unit/test_longitudinal_memory_guard_drift.py` replays the records and holds a traced fit
+where the drift loop sets the peak.
 
 ### The density route
 
