@@ -3,7 +3,16 @@
 The form of ``tests/canonical/continuous_time_longitudinal/regenerate.py``, for any study whose
 runner declares ``shard_keys(replicates, shard)`` (the ``(cell, replicate)`` keys of shard
 ``(i, k)``, every replicate ``r`` with ``r % k == i - 1`` of every cell) and
-``draw_and_fit(..., shard=)``.  ``continuous-survival-early-interval`` uses it.
+``draw_and_fit(..., shard=)``.  ``continuous-survival-early-interval``, ``continuous-time-survival``
+and both ``continuous-survival-bootstrap`` records use it.
+
+A study whose property phase costs a share of the run worth splitting declares two hooks in its
+property module: ``shard_checkpoints(shard)``, the checkpoint of every property key of shard
+``(i, k)`` (or of the run, for ``None``) under a checkpoint root, and ``fit_shard(shard,
+n_jobs=)``, which fits them.  A declared shard then fits its property keys after its primary
+keys, under the recording the driver's property phase opens, so the checkpoints sit where the
+merged run looks for them; a merge requires them too.  A smoke shard fits no property key, as a
+smoke run does not.
 
 ``--shard i/k`` fits shard ``i`` of ``k`` into its own ``--output``: the shard's checkpoints, its
 rows, its failure records, ``run.log`` and ``shard.json`` (the shard, its resume key and commit,
@@ -141,13 +150,27 @@ class PrimaryShards:
         """The scratch directory the shared driver keys by ``key``."""
         return driver.runs_root() / self.study.STUDY.slug / driver.digest(key)[:12]
 
-    def checkpoint_files(self, replicates: int, shard: tuple[int, int] | None) -> list[Path]:
-        """The checkpoint of every key of the run or of one shard, under a checkpoint root."""
+    @property
+    def sharded_properties(self) -> bool:
+        """Whether the property module splits its phase by shard (``shard_checkpoints``)."""
+        return hasattr(self.properties, "shard_checkpoints")
+
+    def checkpoint_files(
+        self, replicates: int, shard: tuple[int, int] | None, *, properties: bool = False
+    ) -> list[Path]:
+        """The checkpoint of every key of the run or of one shard, under a checkpoint root.
+
+        ``properties`` adds the property phase's keys when the property module splits its phase,
+        as a declared run's shards fit them.
+        """
         implementation = self.study.STUDY.implementation
-        return [
+        primary = [
             replication.checkpoint_file(implementation, PRIMARY_LABEL, cell, replicate)
             for cell, replicate in self.study.shard_keys(replicates, shard)
         ]
+        if properties and self.sharded_properties:
+            return [*primary, *self.properties.shard_checkpoints(shard)]
+        return primary
 
     # --------------------------------------------------------------------- arguments
 
@@ -220,7 +243,9 @@ class PrimaryShards:
                 )
             runs = list(written["runs"])
         output.mkdir(parents=True, exist_ok=True)
-        expected = self.checkpoint_files(known.replicates, shard)
+        # A smoke run skips the property phase, so a smoke shard fits no property key.
+        properties = known.declared and self.sharded_properties
+        expected = self.checkpoint_files(known.replicates, shard, properties=properties)
         record = {
             "slug": self.study.STUDY.slug,
             "shard": label,
@@ -254,6 +279,8 @@ class PrimaryShards:
             (output / SHARD_FAILURES).unlink(missing_ok=True)
             if result.failures is not None:
                 write_csv(result.failures, output / SHARD_FAILURES)
+            if properties:
+                self._property_shard(shard, known.jobs)
         runs.append({"started": started, "seconds": round(time.perf_counter() - clock, 1)})
         missing = [path for path in expected if not (output / SHARD_CHECKPOINTS / path).exists()]
         record.update(
@@ -263,6 +290,21 @@ class PrimaryShards:
         )
         _write_json(stamp, record)
         print(f"shard {label} wrote {output}; complete: {not missing}", flush=True)
+
+    def _property_shard(self, shard: tuple[int, int], jobs: int) -> None:
+        """Fit the shard's property keys as the driver's property phase would fit them.
+
+        The driver opens :func:`replication.recording` for the record's implementation around
+        its property phase, which names the checkpoints; the shard opens the same.  A recorded
+        failure is kept in its key's checkpoint, and the merged run publishes it.
+        """
+        with replication.recording(
+            self.study.STUDY.implementation, witness=self.properties.PROPERTY_WITNESS
+        ) as recorded:
+            self.properties.fit_shard(shard, n_jobs=jobs)
+        lost = recorded.failures
+        if lost is not None:
+            print(f"shard property phase recorded {len(lost)} failures", flush=True)
 
     # ------------------------------------------------------------------------ the merge
 
@@ -308,7 +350,7 @@ class PrimaryShards:
         held: dict[Path, Path] = {}
         for directory, record in zip(directories, records, strict=True):
             shard = (int(record["index"]), total)
-            for path in self.checkpoint_files(replicates, shard):
+            for path in self.checkpoint_files(replicates, shard, properties=declared):
                 source = directory / SHARD_CHECKPOINTS / path
                 if not source.exists():
                     out.append(
@@ -316,7 +358,7 @@ class PrimaryShards:
                     )
                     break
                 held[path] = source
-        every = self.checkpoint_files(replicates, None)
+        every = self.checkpoint_files(replicates, None, properties=declared)
         if not out and set(held) != set(every):
             out.append(f"the shards hold {len(held)} of the run's {len(every)} keys")
         return out
@@ -343,7 +385,7 @@ class PrimaryShards:
         )
         for record, directory in held:
             shard = (int(record["index"]), int(record["total"]))
-            for path in self.checkpoint_files(known.replicates, shard):
+            for path in self.checkpoint_files(known.replicates, shard, properties=known.declared):
                 target = root / path
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(directory / SHARD_CHECKPOINTS / path, target)
