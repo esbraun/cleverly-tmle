@@ -484,6 +484,8 @@ def reassignment_test(
         f"({frozen.reference_note}); {len(values):,} draws, truth {declared:.5g}."
     )
     sentences.append(law_sentence)
+    for name, reason in selection.skipped:
+        sentences.append(f"The selection skipped its default {name} member ({reason}).")
     sentences.append(SCOPE_SENTENCE)
     if failures:
         detail_parts.append(f"{len(failures):,} refit(s) failed")

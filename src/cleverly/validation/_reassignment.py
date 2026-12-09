@@ -69,6 +69,22 @@ GIVEN: Final = "propensity"
 #: The log loss clips a predicted probability to this distance from 0 and 1.
 _LOSS_CLIP: Final = 1e-6
 
+#: A default member whose dense expansion would pass this many bytes is skipped, unless four
+#: copies of the design are larger (X173-F5). The bound keeps the selection's peak inside the
+#: memory budget of eight designs.
+EXPANSION_FLOOR_BYTES: Final = 2**30
+
+#: The multiple of the design's bytes that an expansion may reach when it passes the floor.
+_EXPANSION_DESIGN_MULTIPLE: Final = 4
+
+#: The peak memory of a member's fit per byte of its expanded training fold: the spline member's
+#: ``LogisticRegressionCV`` slices the expanded matrix for its own folds and expands the test
+#: fold; the pairwise member holds the scaled and the expanded copy.
+_EXPANSION_PEAK: Final[dict[str, float]] = {"pairwise": 1.5, "spline": 2.0}
+
+#: Columns per encoded column of the default spline member (five knots, cubic).
+_SPLINE_COLUMNS: Final = 7
+
 #: The targets whose remainder and withheld variance are derived (plan 2.3): the parameter
 #: key's estimand and the kind of :class:`PointTarget` it takes.
 SHIPPED_TARGETS: Final[dict[str, str]] = {
@@ -128,8 +144,79 @@ def _spline_keywords() -> dict[str, Any]:
     }
 
 
+def _expanded_columns(name: str, k: int) -> int:
+    """The dense columns the default member ``name`` builds from ``k`` encoded columns."""
+    if name == "pairwise":
+        return k + k * (k - 1) // 2
+    return _SPLINE_COLUMNS * k
+
+
+def _expansion_text(columns: int, kind: str, rows: int) -> str:
+    return f"skipped: {columns:,} {kind} columns for {rows:,} training rows"
+
+
+def skipped_members(n: int, k: int, folds: int) -> dict[str, str]:
+    """The default expanding members too large to fit, each with its reason (X173-F5).
+
+    Parameters
+    ----------
+    n : int
+        The fit's rows.
+    k : int
+        The encoded mechanism columns.
+    folds : int
+        The selection's folds.
+
+    Returns
+    -------
+    dict
+        ``{name: reason}`` for each of ``"pairwise"`` and ``"spline"`` whose dense expansion
+        of one training fold, times its peak factor, passes ``max(4 x design bytes, 1 GiB)``.
+    """
+    rows = n - -(-n // max(int(folds), 1))
+    bound = max(_EXPANSION_DESIGN_MULTIPLE * n * k * 8, EXPANSION_FLOOR_BYTES)
+    kinds = {"pairwise": "interaction", "spline": "spline"}
+    skipped: dict[str, str] = {}
+    for name, peak in _EXPANSION_PEAK.items():
+        columns = _expanded_columns(name, k)
+        if rows * columns * 8 * peak > bound:
+            skipped[name] = _expansion_text(columns, kinds[name], rows)
+    return skipped
+
+
+def _user_expansion_note(name: str, learner: Any, n: int, k: int, folds: int) -> str | None:
+    """A note when a user member's recognized expansion step passes the memory bound."""
+    from sklearn.preprocessing import PolynomialFeatures, SplineTransformer
+
+    steps = [step for _, step in getattr(learner, "steps", ())]
+    width = k
+    for step in steps:
+        if isinstance(step, PolynomialFeatures):
+            from math import comb
+
+            degree = int(step.degree) if isinstance(step.degree, int) else int(step.degree[1])
+            if step.interaction_only:
+                width = sum(comb(width, d) for d in range(1, degree + 1))
+            else:
+                width = comb(width + degree, degree) - 1
+            width += int(bool(step.include_bias))
+        elif isinstance(step, SplineTransformer):
+            width *= int(step.n_knots) + int(step.degree) - 1 - (0 if step.include_bias else 1)
+    if width == k:
+        return None
+    rows = n - -(-n // max(int(folds), 1))
+    bound = max(_EXPANSION_DESIGN_MULTIPLE * n * k * 8, EXPANSION_FLOOR_BYTES)
+    if rows * width * 8 <= bound:
+        return None
+    return (
+        f"The reassignment candidate {name!r} expands {k:,} columns into {width:,} for "
+        f"{rows:,} training rows, about {rows * width * 8 / 2**30:,.1f} GiB per fold; only the "
+        "default library drops members this large."
+    )
+
+
 def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
-    """The default propensity library of plan 2.1, without the fit's own learner.
+    """The default propensity library, without the fit's own learner.
 
     Parameters
     ----------
@@ -142,6 +229,8 @@ def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
         ``(name, learner)`` pairs: main-terms logistic, pairwise-interaction logistic on
         standardized columns (``C = 100``), additive cubic splines with five knots into
         ``LogisticRegressionCV``, and gradient boosting with early stopping.
+        :meth:`ReassignmentLaw.fit` drops the pairwise and spline members when their
+        expansion would not fit in memory (:func:`skipped_members`).
     """
     from sklearn.ensemble import HistGradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression, LogisticRegressionCV
@@ -191,6 +280,9 @@ class PropensitySelection:
         mechanism, which the refits use as their propensity.
     clipped_share : float
         The share of rows whose generated propensity sits at the clip.
+    skipped : tuple of tuple
+        ``(name, reason)`` of each default member left out because its dense expansion would
+        not fit in memory; empty when every candidate ran.
     """
 
     names: tuple[str, ...]
@@ -199,6 +291,7 @@ class PropensitySelection:
     chosen: str
     yours_tied: bool
     clipped_share: float
+    skipped: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -263,8 +356,10 @@ class ReassignmentLaw:
         and the fit's own propensity learner. A classifier is cross-fitted alone; the fit's
         own learner is still cross-fitted and scored, so the blind note can apply.
     library : tuple of tuple or None
-        ``(name, classifier)`` pairs to select from. ``None`` is :func:`default_library`.
-        The fit's own learner joins as ``"yours"``.
+        ``(name, classifier)`` pairs to select from. ``None`` is :func:`default_library`,
+        less any member :func:`skipped_members` names for the fit's size; the selection
+        lists the skipped ones. A library you pass runs as given. The fit's own learner joins
+        as ``"yours"``.
     folds : int
         Stratified folds of the cross-fitted propensity and of the reference AIPW.
     effect : {"constant", "cate"} or 0.0
@@ -299,6 +394,74 @@ class ReassignmentLaw:
             return ((GIVEN, self.propensity),)
         return default_library(seed) if self.library is None else tuple(self.library)
 
+    def skipped(self, n: int, k: int) -> dict[str, str]:
+        """The default members this law leaves out at ``n`` rows and ``k`` encoded columns.
+
+        Parameters
+        ----------
+        n : int
+            The fit's rows.
+        k : int
+            The encoded mechanism columns.
+
+        Returns
+        -------
+        dict
+            ``{name: reason}``; empty for a library or propensity you passed.
+        """
+        if self.propensity is not None or self.library is not None:
+            return {}
+        return skipped_members(n, k, int(self.folds))
+
+    def candidates(self, seed: int, n: int, k: int) -> tuple[tuple[str, Any], ...]:
+        """The members the selection fits: :meth:`members` less :meth:`skipped`.
+
+        Parameters
+        ----------
+        seed : int
+            The law's seed.
+        n : int
+            The fit's rows.
+        k : int
+            The encoded mechanism columns.
+
+        Returns
+        -------
+        tuple of tuple
+            ``(name, learner)`` pairs.
+        """
+        skipped = self.skipped(n, k)
+        return tuple(member for member in self.members(seed) if member[0] not in skipped)
+
+    def preparation_notes(self, result: Any) -> tuple[str, ...]:
+        """Notes on candidates whose expansion would be large on ``result``.
+
+        Parameters
+        ----------
+        result : TMLEResult
+            The fit.
+
+        Returns
+        -------
+        tuple of str
+            One note per default member :meth:`skipped` drops, and one per member of a
+            library you passed whose ``PolynomialFeatures`` or ``SplineTransformer`` step
+            passes the same bound.
+        """
+        if getattr(result.data, "known_treatment", None) is not None:
+            return ()
+        n, k = _mechanism_shape(result.data)
+        notes = [
+            f"The reassignment selection drops its default {name!r} member ({reason})."
+            for name, reason in self.skipped(n, k).items()
+        ]
+        if self.library is not None or self.propensity is not None:
+            for name, learner in self.members(0):
+                note = _user_expansion_note(name, learner, n, k, int(self.folds))
+                if note is not None:
+                    notes.append(note)
+        return tuple(notes)
+
     def preparation_fits(self, result: Any) -> int:
         """The learner fits :meth:`fit` makes on ``result``: selection and reference.
 
@@ -313,7 +476,7 @@ class ReassignmentLaw:
             ``K`` per candidate and ``2 K`` for the reference.
         """
         known = getattr(result.data, "known_treatment", None) is not None
-        candidates = 0 if known else len(self.members(0)) + 1
+        candidates = 0 if known else len(self.candidates(0, *_mechanism_shape(result.data))) + 1
         return int(self.folds) * (candidates + 2)
 
     def fit(self, result: Any, *, seed: int = 0) -> FrozenReassignment:
@@ -356,15 +519,20 @@ class ReassignmentLaw:
                 clipped_share=0.0,
             )
         else:
+            x = np.asarray(data.mechanism_covariates, dtype=float)
+            n, k = _mechanism_shape(data)
             e, selection = select_propensity(
-                np.asarray(data.mechanism_covariates, dtype=float),
+                x,
                 arm,
-                self.members(seed),
+                self.candidates(seed, n, k),
                 _yours(result, seed),
                 folds=int(self.folds),
                 seed=seed,
                 bounds=bounds,
             )
+            skipped = self.skipped(n, k)
+            if skipped:
+                selection = replace(selection, skipped=tuple(skipped.items()))
         p0, p1, per_row, note = reference_means(
             np.asarray(data.covariates, dtype=float),
             arm,
@@ -406,6 +574,12 @@ class ReassignmentLaw:
             g_bounds=bounds,
             q_bounds=bounds_q,
         )
+
+
+def _mechanism_shape(data: Any) -> tuple[int, int]:
+    """The rows and encoded columns of the mechanism covariates the selection expands."""
+    shape = np.shape(data.mechanism_covariates)
+    return int(shape[0]), int(shape[1]) if len(shape) > 1 else 1
 
 
 def _g_bounds(result: Any) -> tuple[float, float]:

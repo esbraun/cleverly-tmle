@@ -4067,7 +4067,14 @@ from the fit's own rows
 Every row is kept once with its covariates `W_i` and observed outcome. A propensity `e` is
 cross-fitted on the real treatment over 10 stratified folds and chosen by out-of-fold log loss from
 main terms, pairwise interactions, splines, gradient boosting and the fit's own propensity learner
-(`"yours"`); it is clipped to the fit's recorded `g` bounds. A reference AIPW, with gradient
+(`"yours"`); it is clipped to the fit's recorded `g` bounds. The default library leaves out its
+pairwise and spline members when their dense expansion of one training fold, times a peak factor
+(1.5 for the interactions, 2 for the splines), would pass the larger of four times the covariate
+design and 1 GiB (`skipped_members`); at 100,000 rows and 355 encoded columns both are left out,
+and every scope the registered study covers keeps the whole library. The result names each skipped
+member, and `planned_refits` counts and notes the same skip. A library you pass is never trimmed;
+a `PolynomialFeatures` or `SplineTransformer` step in it that passes the same bound gets a note in
+`planned_refits`. A reference AIPW, with gradient
 boosting per arm (`ReassignmentLaw(reference_learner=)`) cross-fitted over the same folds, gives the
 imputed effect.
 
