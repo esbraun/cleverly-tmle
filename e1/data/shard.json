@@ -1,0 +1,42 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "7f92b9e292e14fbe27235650daef9f5495dbd4c7",
+ "index": 1,
+ "key": "040454be2d41ea962486b330217262308911a6bdd9e21acb115b23955a29ed47",
+ "keys": 7500,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+ },
+ "n": 1000,
+ "replicates": 6000,
+ "run_key": {
+  "declaration": "86767a98512318845a4514585d1efbdb371b690e9ca86e7f9ad62f73442c18e5",
+  "git": {
+   "clean": true,
+   "head": "7f92b9e292e14fbe27235650daef9f5495dbd4c7"
+  },
+  "n": 1000,
+  "replicates": 6000,
+  "scenario_n": {
+   "w3_base_4k": 4000,
+   "w4_rare_half_n": 500
+  },
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "1/4",
+ "slug": "continuous-survival-early-interval",
+ "total": 4
+}
