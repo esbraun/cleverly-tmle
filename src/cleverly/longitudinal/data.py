@@ -460,26 +460,26 @@ class _MixedLevels(tuple[object, ...]):
 
 
 def _refuse_unnamed_roles(**roles: Any) -> None:
-    """Refuse a role that names a column by anything but a string (X164-F4).
+    """Refuse a role name that is not a string where it would crash (X164-F4).
 
-    Each role is a name, a sequence of names, a sequence of sequences (vector treatment
-    nodes and ``time_varying=``), a mapping of cause to names, or a ``Repeated``.  A column
-    the roles do not name may have any label.
+    A single name (``outcome=``, ``id=``, ``weights=``, a held ``treatment=``), a node of
+    ``treatment=`` or ``censoring=``, and a ``Repeated`` column are read as strings or
+    vectors downstream, so a non-string name there would crash with a raw ``TypeError``.
+    ``baseline=`` and ``time_varying=`` are not passed here: their names reach
+    :func:`_missing_columns`, which refuses non-string names together with any missing
+    ones.  A column the roles do not name may have any label.
     """
-
-    def names(value: Any) -> list[Any]:
-        if value is None or isinstance(value, str):
-            return [] if value is None else [value]
-        if isinstance(value, Repeated):
-            return list(value.columns)
-        if isinstance(value, Mapping):
-            return [name for block in value.values() for name in names(block)]
-        if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
-            return [name for item in value for name in names(item)]
-        return [value]
-
     for role, value in roles.items():
-        unnamed = [name for name in names(value) if not isinstance(name, str)]
+        if isinstance(value, Repeated):
+            unnamed = [name for name in value.columns if not isinstance(name, str)]
+        elif isinstance(value, Sequence) and not isinstance(value, str):
+            # A node of a sequence role is a name or a vector of names; a bare non-string
+            # node is not iterable downstream.
+            unnamed = [node for node in value if not isinstance(node, (str, Sequence, Mapping))]
+        elif value is None or isinstance(value, (str, Mapping)):
+            unnamed = []
+        else:
+            unnamed = [value]
         if unnamed:
             raise DataError(
                 f"{role}= names the column {unnamed[0]!r}, which is not a string; the roles "
@@ -784,8 +784,6 @@ class LongitudinalData:
         _refuse_unnamed_roles(
             outcome=outcome,
             treatment=treatment,
-            baseline=baseline,
-            time_varying=time_varying,
             censoring=censoring,
             id=id,
             weights=weights,
