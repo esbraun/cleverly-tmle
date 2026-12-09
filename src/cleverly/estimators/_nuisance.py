@@ -1323,6 +1323,7 @@ def cross_fit_predictions(
 
 
 #: Rows per stacked prediction call of :func:`cross_fit_companion` (``stack_predictions``).
+_PREDICT_ROWS = 16_384
 _STACKED_ROWS = 200_000
 #: The key a fold worker returns its node matrix under (``node_designs``).
 _NODE_MATRIX = "\x00nodes"
@@ -1452,6 +1453,19 @@ def cross_fit_companion(
     def predict(model: Learner, matrix: FloatArray) -> FloatArray:
         if isinstance(model, ConstantFit):
             return _clip(np.full(matrix.shape[0], model.value, dtype=float), clip)
+        if (
+            isinstance(matrix, np.ndarray)
+            and not matrix.flags.writeable
+            and matrix.shape[0] > _PREDICT_ROWS
+        ):
+            # A shared read-only design is copied for the learner (``owned``); a block of rows
+            # at a time keeps that copy small rather than the design's size.
+            return np.concatenate(
+                [
+                    predict(model, matrix[first : first + _PREDICT_ROWS])
+                    for first in range(0, matrix.shape[0], _PREDICT_ROWS)
+                ]
+            )
         if classes is None:
             return _clip(predict_mean(model, matrix, task), clip)
         return _clip(predict_probabilities(model, matrix, classes), clip)

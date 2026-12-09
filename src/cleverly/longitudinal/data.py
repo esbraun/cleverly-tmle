@@ -3786,9 +3786,9 @@ class LongitudinalData:
         design those arms are all the node-1 decision, whose block every design with a
         non-empty arm range keeps (:meth:`window_arm_start`).
         """
-        columns = [self.window_covariates(time)]
-        columns.extend(self._arm_blocks(time, include_current=include_current, treatment=treatment))
-        return np.hstack(columns)
+        # Filled block by block rather than stacked from the shared covariate history, so a
+        # fit that reads only mechanism designs never holds that history beside them.
+        return self.history_rows(time, include_current=include_current, treatment=treatment)
 
     def _arm_blocks(
         self, time: int, *, include_current: bool, treatment: Any = None
@@ -3847,14 +3847,16 @@ class LongitudinalData:
         column = 0
         # Each covariate block is copied in row chunks and filled in place, so no ``n``-row
         # copy of a block is held beside ``out``.
-        positions = np.arange(self.n) if index is None else index
         for block in (self.baseline, *self.time_varying[start - 1 : time]):
             width = block.shape[1]
             if not width:
                 continue
             for first in range(0, size, _HISTORY_CHUNK):
                 view = out[first : first + _HISTORY_CHUNK, column : column + width]
-                view[...] = block[positions[first : first + _HISTORY_CHUNK]]
+                if index is None:
+                    view[...] = block[first : first + _HISTORY_CHUNK]
+                else:
+                    view[...] = block[index[first : first + _HISTORY_CHUNK]]
                 np.nan_to_num(view, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
             column += width
         for block in self._arm_blocks(time, include_current=include_current, treatment=treatment):
