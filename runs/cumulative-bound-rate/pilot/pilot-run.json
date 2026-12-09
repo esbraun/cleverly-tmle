@@ -1,0 +1,101 @@
+{
+  "stage": "pilot",
+  "bias_vs_ref": [
+    {
+      "estimand": "never5",
+      "delta": 0.0035843377968917886,
+      "mcse_pair": 0.004535755146482847,
+      "main_margin": 0.02,
+      "abs_bias_auto": 0.042888842790798236,
+      "abs_bias_ref": 0.046473180587690024,
+      "abs_bias_mcse": 0.05001082037615451
+    },
+    {
+      "estimand": "ate5",
+      "delta": 0.003329251739397014,
+      "mcse_pair": 0.00413968952790057,
+      "main_margin": 0.02,
+      "abs_bias_auto": 0.0347990578335057,
+      "abs_bias_ref": 0.03812830957290272,
+      "abs_bias_mcse": 0.050006816133146115
+    }
+  ],
+  "c1_shown": [
+    {
+      "estimand": "never5",
+      "share": 0.8075,
+      "inside": true
+    },
+    {
+      "estimand": "ate5",
+      "share": 0.74,
+      "inside": true
+    }
+  ],
+  "comparator": "ref",
+  "mcse_pair_scaled": {
+    "coverage": 0.0015831189671532589,
+    "se_ratio": 0.0021285406057402357,
+    "bias": 0.0020284513673660327
+  },
+  "multipliers": {
+    "coverage": 2.0,
+    "se_ratio": 2.0,
+    "bias": 2.0
+  },
+  "declared_multipliers": {
+    "coverage": 2.0,
+    "se_ratio": 2.0,
+    "bias": 2.0
+  },
+  "multipliers_match": true,
+  "stops": [
+    {
+      "rule": "se_ratio_auto_minus_ref",
+      "estimand": "never5",
+      "value": -0.00429939756975406,
+      "mcse": 0.004759561487303747,
+      "upper": 0.003530081076860604,
+      "line": -0.03,
+      "fired": false
+    },
+    {
+      "rule": "se_ratio_ref",
+      "estimand": "never5",
+      "value": 1.0316896191547413,
+      "mcse": 0.03580473543057419,
+      "upper": 1.0905884089380358,
+      "line": 0.97,
+      "fired": false
+    },
+    {
+      "rule": "se_ratio_auto_minus_ref",
+      "estimand": "ate5",
+      "value": -0.0009470182273212391,
+      "mcse": 0.0041363967829811865,
+      "upper": 0.0058573544806828125,
+      "line": -0.03,
+      "fired": false
+    },
+    {
+      "rule": "se_ratio_ref",
+      "estimand": "ate5",
+      "value": 1.0556148774177974,
+      "mcse": 0.04002655926272634,
+      "upper": 1.1214585674049822,
+      "line": 0.97,
+      "fired": false
+    }
+  ],
+  "stopped": false,
+  "proceed": true,
+  "smoke": false,
+  "keys": 400,
+  "fitted_keys": 400,
+  "failed_keys": 0,
+  "failed": [],
+  "jobs": 4,
+  "seconds": 401.0,
+  "head": "3c204177a6c1b78fe4140616bcd0f111270fbf24",
+  "clean": true
+}

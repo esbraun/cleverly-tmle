@@ -1,0 +1,42 @@
+{
+  "stage": "pilot_c4",
+  "comparator": "old",
+  "mcse_pair_scaled": {
+    "coverage": 0.0032697571182527065,
+    "se_ratio": 0.002180887054944982,
+    "bias": 0.03643762267175034
+  },
+  "multipliers": {
+    "coverage": 3.0,
+    "se_ratio": 2.0,
+    "bias": 3.0
+  },
+  "declared_multipliers": {
+    "coverage": 2.0,
+    "se_ratio": 2.0,
+    "bias": 2.0
+  },
+  "multipliers_match": false,
+  "stops": [
+    {
+      "rule": "c4_shown_coverage",
+      "estimand": "ate5",
+      "value": 1.0,
+      "mcse": 0.0,
+      "shown": 7,
+      "line": 0.935,
+      "fired": false
+    }
+  ],
+  "stopped": false,
+  "proceed": false,
+  "smoke": false,
+  "keys": 400,
+  "fitted_keys": 400,
+  "failed_keys": 0,
+  "failed": [],
+  "jobs": 4,
+  "seconds": 127.1,
+  "head": "3c204177a6c1b78fe4140616bcd0f111270fbf24",
+  "clean": true
+}
