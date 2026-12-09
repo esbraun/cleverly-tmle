@@ -1234,7 +1234,6 @@ PLAN_PATH = ROOT / "tests/canonical/underflow-rerun-plan.json"
 B1, B2 = BOOTSTRAP["b1"][0], BOOTSTRAP["b2"][0]
 #: ``slug -> (study module, properties module, kind)`` of every study the composite replaces.
 INSTALLED: dict[str, tuple[str, str, str]] = {
-    VARIANCE: ("continuous_survival_variance", "continuous_survival_variance_properties", "primary"),
     FUNCTIONALS: ("continuous_survival_functionals", "continuous_survival_functionals_properties",
                   "primary"),
     CONTINUOUS: ("continuous_survival", "continuous_survival_properties", "reported"),
