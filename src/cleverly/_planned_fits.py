@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import inspect
 import warnings
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -267,7 +267,7 @@ class PlannedFits:
     @property
     def member_core_hours(self) -> tuple[tuple[str, float], ...]:
         """``(member, hours)``: the point of :attr:`default_core_hours` by member, largest first."""
-        total: Counter[str] = Counter()
+        total: defaultdict[str, float] = defaultdict(float)
         for row in self.rows:
             for member, seconds in row.member_seconds:
                 total[member] += seconds / 3600.0
@@ -378,7 +378,7 @@ class Count:
         Default-library candidate fits left out of the price.
     extrapolated : bool
         Whether an already-priced fit was beyond the calibrated sizes.
-    member_seconds : Counter
+    member_seconds : dict
         Already-priced point seconds by default-library member.
     """
 
@@ -391,7 +391,7 @@ class Count:
     priced: tuple[float, float, float] = (0.0, 0.0, 0.0)
     unpriced: int = 0
     extrapolated: bool = False
-    member_seconds: Counter[str] = field(default_factory=Counter)
+    member_seconds: defaultdict[str, float] = field(default_factory=lambda: defaultdict(float))
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -751,7 +751,7 @@ def _size_into(count: Count, member: str, task: Task, rows: int, n_inner: int) -
 
 def _price(
     sizes: Counter[tuple[str, str, int]], widths: tuple[int, int]
-) -> tuple[tuple[float, float, float], int, bool, Counter[str]]:
+) -> tuple[tuple[float, float, float], int, bool, dict[str, float]]:
     """Price fit sizes at a width range: ``((point, low, high), unpriced, beyond, by member)``.
 
     The point prices each fit at the mean of the narrowest and widest design, the low end at
@@ -765,7 +765,7 @@ def _price(
     point = low = high = 0.0
     unpriced = 0
     beyond = False
-    members: Counter[str] = Counter()
+    members: defaultdict[str, float] = defaultdict(float)
     for (member, task, rows), fits in sizes.items():
         mid = core_seconds(member, task, rows, middle)
         if mid is None:
@@ -1248,7 +1248,7 @@ class PlanBuilder:
                 count.priced = row.core_seconds
             count.unpriced = row.unpriced_fits
             count.extrapolated = row.extrapolated
-            count.member_seconds = Counter(dict(row.member_seconds))
+            count.member_seconds = defaultdict(float, row.member_seconds)
             if row.why:
                 count.upper.append(row.why)
             low = row.fits if row.min_fits is None else row.min_fits
@@ -1313,14 +1313,15 @@ class PlanBuilder:
                 cv.setdefault(name, inner)
             upper = bool(entry.upper)
             core, unpriced, beyond = count.priced, count.unpriced, count.extrapolated
-            members = Counter(count.member_seconds)
+            members = defaultdict(float, count.member_seconds)
             if count.sizes:
                 role_width = width if widths is None else widths.get(entry.role, width)
                 if role_width is None:
                     unpriced += sum(count.sizes.values())
                 else:
                     priced, missing, far, by_member = _price(count.sizes, role_width)
-                    members.update(by_member)
+                    for member, seconds in by_member.items():
+                        members[member] += seconds
                     core = tuple(  # type: ignore[assignment]
                         mine + more for mine, more in zip(core, priced, strict=True)
                     )
