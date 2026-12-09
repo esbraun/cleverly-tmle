@@ -363,6 +363,37 @@ def test_regimens_on_one_arm_count_its_unconverged_fits_once_each() -> None:
     assert 0 < counts[0] < counts[1]
 
 
+def test_regimens_on_one_arm_read_the_score_of_the_walk_they_share() -> None:
+    """Two regimens on one arm share one targeting record, filed under the regimen that ran it;
+    the other regimen's score row reads those targets (X182-F10: the label reads the report
+    inside ``fit``, so a missing row would stop the fit)."""
+    frame = _frame(
+        600,
+        19,
+        3,
+        lambda w: 40.0 * w[:, 2],
+        lambda w, a, k: -0.6 + 0.5 * w[:, 0] - 0.5 * a,
+        lambda w, a, k: -2.0 + 0.4 * w[:, 1],
+    )
+    from tests.unit.test_survival_ctmle import _data
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = module.SurvivalCTMLE(
+            {"a1": 1, "b1": 1, "a0": 0},
+            reference="a0",
+            outcome_learner=Pick((0, 3), 4),
+            selection_folds=3,
+            random_state=0,
+        ).fit(_data(frame))
+    rows = result.diagnostics.score_equations().rows
+
+    def scores(regimen: str) -> list[tuple[Any, float]]:
+        return [(r.horizon, r.relative_score) for r in rows if r.regimen == regimen]
+
+    assert scores("b1") and scores("b1") == scores("a1")
+
+
 # ------------------------------------------------- the mechanisms equal the cached predictions
 
 

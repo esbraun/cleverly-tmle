@@ -1257,6 +1257,18 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
     # the row reports the factor whose relative score is larger.
     key = (fit.regimen.label, fit.cause, fit.horizon)
     indices = [i for i, entry in enumerate(record.targets) if tuple(entry[:3]) == key]
+    if not indices:
+        # A regimen that shares another's walk (``SurvivalCTMLE`` runs one search per arm,
+        # so two regimens on one arm hold the same record) reads the targets filed under the
+        # regimen that ran it, at its own cause and horizon.
+        owners = {entry[0] for entry in record.targets if tuple(entry[1:3]) == key[1:]}
+        if len(owners) != 1:
+            raise ValueError(
+                f"the targeting record of {fit.regimen.label!r} holds no target at cause "
+                f"{fit.cause!r} and horizon {fit.horizon} that one regimen owns"
+            )
+        key = (owners.pop(), fit.cause, fit.horizon)
+        indices = [i for i, entry in enumerate(record.targets) if tuple(entry[:3]) == key]
     scores = [abs(float(record.score[i])) for i in indices]
     relatives = [
         score / max(float(record.score_scale[i]), 1e-300)
