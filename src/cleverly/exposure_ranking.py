@@ -9,6 +9,7 @@ its own intervention and adjustment set, and no shared-nuisance shortcut is impl
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
@@ -21,7 +22,7 @@ from ._assessment_cache import AssessmentCache
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
 from ._support import Support
 from ._warnings import muted
-from .data.causal_data import CausalData
+from .data.causal_data import CausalData, _label_list
 from .estimators.base import TMLEResult
 from .estimators.tmle import TMLE
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason, refuse_inference
@@ -652,7 +653,7 @@ class ExposureRankingResult:
         The number of Gaussian draws of the step-down max-T, ``None`` under
         Benjamini-Hochberg.
     multiplier_seed : int or None
-        The seed of those draws, ``None`` under Benjamini-Hochberg.
+        The non-negative seed of those draws, ``None`` under Benjamini-Hochberg.
     backend : str or None
         Dataframe backend :meth:`to_frame` returns.
     kept_fits : mapping of str to TMLEResult
@@ -1112,6 +1113,47 @@ def _step_down(
     return np.asarray(np.minimum(np.maximum(adjusted, floor), 1.0), dtype=float)
 
 
+def _canonical_key(label: str) -> tuple[tuple[str | int, ...], str]:
+    """The sort key of a row label: its digit runs compared as numbers, then the label.
+
+    ``X2`` sorts before ``X10``. The label itself breaks a tie such as ``X01`` against ``X1``,
+    so distinct labels never tie. :func:`re.split` alternates text and digits from a text
+    piece, so the pieces of two keys compare with the same type at each place.
+    """
+    pieces = re.split(r"(\d+)", label)
+    return (
+        tuple(int(piece) if index % 2 else piece for index, piece in enumerate(pieces)),
+        label,
+    )
+
+
+def _canonical_step_down(
+    labels: Sequence[str],
+    pvalues: Sequence[float],
+    correlation: np.ndarray,
+    draws: int,
+    seed: int,
+) -> np.ndarray:
+    """Step-down max-T adjusted p-values, drawn in the sorted order of the row labels.
+
+    The null draws and the tie-breaks of the step-down read the rows sorted by
+    :func:`_canonical_key`, and the
+    adjusted p-values return in the given order, so the order of ``candidates=`` moves no
+    adjusted p-value. A Cholesky draw in the given order would hand the same normal vectors to
+    other rows under each permutation.
+    """
+    order = sorted(range(len(labels)), key=lambda index: _canonical_key(labels[index]))
+    canonical = [float(pvalues[index]) for index in order]
+    adjusted = _step_down(
+        _max_t_statistics(canonical),
+        canonical,
+        _null_draws(correlation[np.ix_(order, order)], draws, seed),
+    )
+    restored = np.empty(len(labels), dtype=float)
+    restored[order] = adjusted
+    return restored
+
+
 def _row_correlation(
     estimates: Sequence[ParameterEstimate], labels: Sequence[str], cluster: Any
 ) -> np.ndarray:
@@ -1168,6 +1210,11 @@ def _check_adjustment(
         if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
             raise TypeError(f"{name} must be an integer; got {value!r}")
     assert isinstance(multiplier_draws, (int, np.integer))
+    assert isinstance(multiplier_seed, (int, np.integer))
+    if multiplier_seed < 0:
+        # numpy's generator takes only a non-negative seed, and it is first read after the
+        # last fit.
+        raise ValueError(f"multiplier_seed must be a non-negative integer; got {multiplier_seed}")
     if multiplier_draws < MINIMUM_MULTIPLIER_DRAWS:
         raise ValueError(
             f"multiplier_draws must be at least {MINIMUM_MULTIPLIER_DRAWS:,}, where the Monte "
@@ -1234,10 +1281,12 @@ def _checked_candidates(
             "rank_exposures needs the original dataframe because each candidate "
             "takes a turn as treatment"
         )
-    candidate_names = tuple(candidates)
+    # A bare string names one column, as in every other role that takes several;
+    # ``tuple("X0")`` would split it into characters.
+    candidate_names = tuple(_label_list(candidates))
     if not candidate_names or len(set(candidate_names)) != len(candidate_names):
         raise ValueError("candidates must be a non-empty sequence of distinct column names")
-    base_covariates = tuple(dict.fromkeys(covariates))
+    base_covariates = tuple(dict.fromkeys(_label_list(covariates)))
     if outcome in candidate_names:
         raise DataError("the outcome cannot also be a candidate exposure")
     template = TMLE(estimands=estimand) if estimator is None else estimator
@@ -1265,6 +1314,26 @@ def _checked_candidates(
     if getattr(template, "keep_learners", False):
         refuse_keeping(LATER_RELEASE_REFUSAL.format(cls="rank_exposures"))
     frame_view = as_frame(data)
+    # Every candidate is checked as a candidate before the first preparation, which reads the
+    # other candidates as covariates and would report a later candidate's absence or missing
+    # values in the covariate role, with the covariate remedy.
+    absent = [name for name in candidate_names if name not in frame_view.columns]
+    if absent:
+        raise DataError(
+            f"candidate columns not found: {absent}; each candidate must be a column of data"
+        )
+    for candidate in candidate_names:
+        column = frame_view[candidate]
+        # A polars float column keeps NaN apart from null.
+        if has_nulls(frame_view, candidate) or (
+            column.dtype.is_float() and bool(column.is_nan().any())
+        ):
+            raise DataError(
+                f"candidate {candidate!r} has missing values. rank_exposures takes no "
+                "missing treatment: each candidate's refit reads the treatment law of every "
+                "row, which a missing treatment leaves unidentified. Drop those rows or "
+                "impute the candidate first."
+            )
 
     def engine() -> TMLE:
         # A fresh copy of the template for each use. A candidate treatment has no declared
@@ -1300,13 +1369,6 @@ def _checked_candidates(
             raise DataError(
                 f"candidate {candidate!r} has an empty adjustment set; cleverly's "
                 "point-treatment estimator requires at least one baseline covariate"
-            )
-        if candidate in frame_view.columns and has_nulls(frame_view, candidate):
-            raise DataError(
-                f"candidate {candidate!r} has missing values. rank_exposures takes no "
-                "missing treatment: each candidate's refit reads the treatment law of every "
-                "row, which a missing treatment leaves unidentified. Drop those rows or "
-                "impute the candidate first."
             )
         candidate_data = prepare(candidate, adjustment_set)
         # The outcome-scale refusal of every fit comes before the status, as the fold
@@ -1414,10 +1476,11 @@ def rank_exposures(
         Observed study data.
     outcome : str
         Outcome column.
-    candidates : sequence of str
-        Columns to fit as the treatment, one at a time.
-    covariates : sequence of str
-        Baseline adjustment columns, shared by every candidate.
+    candidates : str or sequence of str
+        Columns to fit as the treatment, one at a time. A single string names one column.
+    covariates : str or sequence of str
+        Baseline adjustment columns, shared by every candidate. A single string names one
+        column.
     estimand : str
         Alias targeted for each candidate.
     estimator : TMLE or None
@@ -1435,7 +1498,9 @@ def rank_exposures(
         adjusted p-value near 0.05 is about 0.002 at the default 10,000. Read only under
         ``"max_t"``.
     multiplier_seed : int
-        Seed of those draws. Read only under ``"max_t"``.
+        Non-negative seed of those draws, checked under either adjustment and read only
+        under ``"max_t"``. The draws follow the rows sorted by candidate and parameter, so
+        the order of ``candidates`` does not move the adjusted p-values.
     delta : str or None
         Outcome-observation indicator column.
     weights : str or None
@@ -1586,9 +1651,8 @@ def rank_exposures(
                 alternative=_MAX_T_ALTERNATIVE,
             )
         correlation = _row_correlation(estimates, labels, cluster)
-        statistics = _max_t_statistics(pvalues)
-        adjusted = _step_down(
-            statistics, pvalues, _null_draws(correlation, int(multiplier_draws), multiplier_seed)
+        adjusted = _canonical_step_down(
+            labels, pvalues, correlation, int(multiplier_draws), multiplier_seed
         )
     else:
         adjusted = _bh_adjust(pvalues)
@@ -1693,10 +1757,11 @@ def rank_exposures_plan(
         The original pandas or polars dataframe.
     outcome : str
         Outcome column.
-    candidates : sequence of str
-        Candidate exposures, each fitted in turn as the treatment.
-    covariates : sequence of str
-        Baseline covariates.
+    candidates : str or sequence of str
+        Candidate exposures, each fitted in turn as the treatment. A single string names
+        one column.
+    covariates : str or sequence of str
+        Baseline covariates. A single string names one column.
     estimand : str
         Target parameter stem fitted for each candidate.
     estimator : TMLE or None
