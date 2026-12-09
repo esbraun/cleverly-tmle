@@ -28,3 +28,12 @@ sha256 printed.csv: db0d69ab0d0533277568ed9734a2cf2e5ba6d651d04777a55d0b7132e450
 sha256 properties.csv: dcde95c4476f3b4803ce1ccbf53b2fdd1e0764ef17ccb52be2cae5cf78050ffb
 sha256 property-replicates.parquet: 5f2219438ac3a9321ba5ac7194b978457ded0bb59c8e05efdf9b9418f4945463
 sha256 manifest.json: 62553420dc24ccc9fd5f89f24e0fd340d4012ccadf5697f98156a33f98c29535
+
+targeted family regeneration (targeted_family_regeneration, stage C) at e04be98c3a37b85d6d26867bacc5223775a73ee5
+replaced keys: 600; witnesses: 81; replay misses: 0
+moved flags: {}
+changed verdicts: []
+sha256 printed.csv: db0d69ab0d0533277568ed9734a2cf2e5ba6d651d04777a55d0b7132e45056bf
+sha256 properties.csv: dcde95c4476f3b4803ce1ccbf53b2fdd1e0764ef17ccb52be2cae5cf78050ffb
+sha256 property-replicates.parquet: 5f2219438ac3a9321ba5ac7194b978457ded0bb59c8e05efdf9b9418f4945463
+sha256 manifest.json: 00dc9d3238c9d6273e14ed35e630f801c515c38931fca8d1dd928762b43677f4
