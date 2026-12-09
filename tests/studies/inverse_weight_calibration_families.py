@@ -83,6 +83,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import json
 import math
 import re
@@ -97,9 +98,16 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
+from cleverly.utils.quantiles import beta_quantile
+from tests.parallel import STUDY_JOBS
 from tests.studies import _inverse_weight_families_laws as laws
 from tests.studies import inverse_weight_calibration_families_pilot as pilot
+from tests.studies.evidence import replication
+from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed
 
 #: The family-wise error rate of a calibration family, and the level of one member's reading.
 LEVEL: Final[float] = 0.05
@@ -517,17 +525,195 @@ def read_balance(result: Any, group: Group, seed: int) -> dict[str, float]:
     }
 
 
-def key_record(group: Group, index: int, stream: str) -> dict[str, Any]:
-    """The per-fit record of one key: draw, fit, read."""
-    drawn = draw(group, index, stream)
+# ---- the members each oracle fit prints ---------------------------------------------------------
+
+#: The members of each oracle group, as ``inverse_weight_calibration`` names them (P0-C's
+#: ``med-S`` and ``cs-ties``, and the incremental smoke).
+MEMBERS: Final[Mapping[str, tuple[str, ...]]] = {
+    "O-S": (
+        "treatment[0]",
+        "treatment[1]",
+        "mediated_treatment[1]",
+        "mediated_intermediate[0, 0]",
+        "mediated_intermediate[0, 1]",
+        "mediated_intermediate[1, 0]",
+        "mediated_intermediate[1, 1]",
+        "compatibility[0]",
+    ),
+    "O-SI": (
+        "treatment tilt (delta 0.5)",
+        "mediated_treatment[0] (delta 0.5)",
+        "mediated_treatment[1] (delta 0.5)",
+        "treatment tilt (delta 2)",
+        "mediated_treatment[0] (delta 2)",
+        "mediated_treatment[1] (delta 2)",
+        "mediated_intermediate[0, 0]",
+        "mediated_intermediate[0, 1]",
+        "mediated_intermediate[1, 0]",
+        "mediated_intermediate[1, 1]",
+    ),
+    "O-CS": (
+        "propensity[control]",
+        "propensity[treated]",
+        "cumulative[control]",
+        "cumulative[treated]",
+    ),
+}
+
+
+def exact(member: str) -> bool:
+    """Whether a member's reference is exact on the oracle score: a label redrawn from a fixed
+    score (treatment, tilt, mediated treatment and intermediate, propensity); not the
+    compatibility member's chi-square sandwich, nor the cumulative member, whose earlier
+    weights the redraw holds fixed."""
+    return not member.startswith(("compatibility", "cumulative"))
+
+
+# ---- cells --------------------------------------------------------------------------------------
+
+CEILING: Final = "ceiling"
+FLOOR: Final = "floor"
+READING: Final = "reading"
+INVERSE_WEIGHT: Final = "inverse_weight"
+BALANCE_FAMILY: Final = "balance"
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One declared reading.
+
+    Parameters
+    ----------
+    name : str
+        The cell id.
+    family : str
+        :data:`INVERSE_WEIGHT` or :data:`BALANCE_FAMILY`.
+    group : str
+        The fit group it reads.
+    column : str
+        The per-fit record column it reads: 1 for a rejection or finding, 0 for none, ``nan``
+        when the fit cannot make the reading.
+    rule : str
+        :data:`CEILING`, :data:`FLOOR` or :data:`READING`.
+    bound : float or None
+        The ceiling or floor.
+    member : str or None
+        The member a per-member cell reads.
+    """
+
+    name: str
+    family: str
+    group: str
+    column: str
+    rule: str
+    bound: float | None = None
+    member: str | None = None
+
+    @property
+    def replicates(self) -> int:
+        return GROUPS[self.group].replicates
+
+    @property
+    def gated(self) -> bool:
+        return self.rule != READING
+
+
+def _cells() -> dict[str, Cell]:
+    iw, bal = INVERSE_WEIGHT, BALANCE_FAMILY
+    out: list[Cell] = []
+    for name, prefix in (("O-S", "S-S"), ("O-SI", "S-SI"), ("O-CS", "S-CS")):
+        out.append(Cell(f"{prefix}__any", iw, name, "any", CEILING, SIZE_CEILING))
+        out += [
+            Cell(f"{prefix}__{slug(m)}", iw, name, f"p05__{slug(m)}", CEILING, SIZE_CEILING, m)
+            for m in MEMBERS[name]
+        ]
+    out += [
+        Cell("F-S__any", iw, "F-S", "any", CEILING, RULE_CEILING),
+        Cell("M-S", iw, "F-S", "seam", FLOOR, DETECTION_FLOOR),
+        Cell("D-S-h", iw, "D-S-h", "mediated_treatment", FLOOR, DETECTION_FLOOR),
+        Cell("D-S-h__any", iw, "D-S-h", "any", READING),
+        Cell("D-S-r", iw, "D-S-r", "mediated_intermediate", FLOOR, DETECTION_FLOOR),
+        Cell("D-S-r__any", iw, "D-S-r", "any", READING),
+        Cell("D-S-c", iw, "D-S-c", "compatibility", FLOOR, DETECTION_FLOOR),
+        Cell("D-S-c__treatment", iw, "D-S-c", "treatment", READING),
+        Cell("F-SI__any", iw, "F-SI", "any", CEILING, RULE_CEILING),
+        Cell("M-CS-tie", iw, "O-CS", "seam", FLOOR, DETECTION_FLOOR),
+        Cell("F-CS__any", iw, "F-CS", "any", CEILING, RULE_CEILING),
+        Cell("D-CS", iw, "D-CS", "cumulative", FLOOR, DETECTION_FLOOR),
+        Cell("D-CS__any", iw, "D-CS", "any", READING),
+        Cell("F-CL__any", iw, "F-CL", "any", CEILING, RULE_CEILING),
+        Cell("F-CL__cumulative", iw, "F-CL", "cumulative", READING),
+        Cell("D-CL-a", iw, "D-CL-a", "treatment", FLOOR, DETECTION_FLOOR),
+        Cell("D-CL-c", iw, "D-CL-c", "cumulative", FLOOR, DETECTION_FLOOR),
+        Cell("F-AT__any", iw, "F-AT", "any", CEILING, RULE_CEILING),
+        Cell("F-AT-pooled__any", iw, "F-AT-pooled", "any", CEILING, RULE_CEILING),
+        Cell("F-AT-c__any", iw, "F-AT-c", "any", CEILING, RULE_CEILING),
+        Cell("D-AT-g", iw, "D-AT-g", "treatment", FLOOR, DETECTION_FLOOR),
+        Cell("D-AT-m", iw, "D-AT-m", "missingness", FLOOR, DETECTION_FLOOR),
+        Cell("F-EP__any", iw, "F-EP", "any", CEILING, RULE_CEILING),
+        Cell("B-CS", bal, "B-CS", "any", CEILING, SIZE_CEILING),
+        Cell("B-F-CS", bal, "B-F-CS", "any", CEILING, SIZE_CEILING),
+        Cell("B-D-CS", bal, "B-D-CS", "confounding", FLOOR, DETECTION_FLOOR),
+    ]
+    return {cell.name: cell for cell in out}
+
+
+CELLS: Final[Mapping[str, Cell]] = _cells()
+
+PROPERTY_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
+    family: tuple(name for name, cell in CELLS.items() if cell.family == family)
+    for family in (INVERSE_WEIGHT, BALANCE_FAMILY)
+}
+
+
+def cells_of(group: str) -> tuple[Cell, ...]:
+    """The cells that read one group's fits."""
+    return tuple(cell for cell in CELLS.values() if cell.group == group)
+
+
+def fits() -> int:
+    """The declared run's fits."""
+    return sum(group.replicates for group in GROUPS.values())
+
+
+#: Every per-fit record column.
+RECORD_COLUMNS: Final[tuple[str, ...]] = (
+    "group",
+    "law",
+    "replicate",
+    "stream",
+    "n",
+    "sample_seed",
+    "fit_seed",
+    "family",
+    "any",
+    *PREFIXES,
+    *sorted({f"p05__{slug(m)}" for members in MEMBERS.values() for m in members}),
+    "seam",
+    "confounding",
+    "seconds",
+)
+
+#: The named stream of each declared group. No other group, P0-C, a probe or a smoke reads one.
+STREAMS: Final[Mapping[str, str]] = {name: f"x132c-{name}" for name in GROUPS}
+SMOKE_STREAM: Final[str] = "x132c-smoke"
+
+
+def key_record(group: Group, index: int, stream: str, drawn: Any = None) -> dict[str, Any]:
+    """The per-fit record of one key: draw (unless given), fit, read."""
+    if drawn is None:
+        drawn = draw(group, index, stream)
     seed = fit_seed(stream, group.name, index)
-    record: dict[str, Any] = {
-        "group": group.name,
-        "replicate": index,
-        "stream": stream,
-        "sample_seed": sample_seed(stream, group.name, index),
-        "fit_seed": seed,
-    }
+    record: dict[str, Any] = dict.fromkeys(RECORD_COLUMNS, math.nan)
+    record.update(
+        group=group.name,
+        law=group.law,
+        replicate=index,
+        stream=stream,
+        n=group.n,
+        sample_seed=sample_seed(stream, group.name, index),
+        fit_seed=seed,
+    )
     start = time.perf_counter()
     result = fit(group, drawn, seed)
     with warnings.catch_warnings():
@@ -540,6 +726,325 @@ def key_record(group: Group, index: int, stream: str) -> dict[str, Any]:
                 record.update(read_seams(result, group, drawn, seed))
     record["seconds"] = time.perf_counter() - start
     return record
+
+
+# ---- the study record ---------------------------------------------------------------------------
+
+#: Why a declared run is refused, or ``""`` once the pre-run decisions are made.
+DECLARATION_PENDING: Final[str] = (
+    "the probes behind PILOT and the sizing have not run; the study design review is owed"
+)
+
+RESAMPLING_SEED: Final[int] = 2026120902
+PRIMARY_SCENARIO: Final[str] = "S"
+PRIMARY_ESTIMAND: Final[str] = "ide"
+PRIMARY_REPLICATES: Final[int] = 1_000
+PRIMARY_N: Final[int] = 2_000
+SCENARIOS: Final[Mapping[str, tuple[str, ...]]] = {PRIMARY_SCENARIO: (PRIMARY_ESTIMAND,)}
+SUBJECT: Final[str] = "cleverly-inverse-weight-calibration-families"
+#: The published table of every cell's count, rate, bound and verdict (:func:`gate_verdicts`).
+GATES_ARTIFACT: Final[str] = "gates.csv"
+
+STUDY = StudyRecord(
+    name="inverse-weight calibration of the remaining families",
+    slug="inverse-weight-calibration-families",
+    artifacts=ROOT / "tests" / "canonical" / "inverse_weight_calibration_families",
+    document="docs/technical-reference/method-evidence/inverse-weight-calibration-families.md",
+    anchor="inverse-weight-calibration-of-the-remaining-families",
+    scenarios=SCENARIOS,
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
+    seed=SEED,
+    resampling_seed=RESAMPLING_SEED,
+    margins=Margins(),
+    implementation=SUBJECT,
+    reference=None,
+    failure_bound={SUBJECT: 0.01},
+    modules=(
+        "tests/studies/inverse_weight_calibration_families.py",
+        "tests/studies/inverse_weight_calibration_families_properties.py",
+        "tests/studies/inverse_weight_calibration_families_pilot.py",
+        "tests/studies/_inverse_weight_families_laws.py",
+        "tests/studies/_inverse_weight_laws.py",
+        "tests/studies/_learner_assessment_families_laws.py",
+        "tests/studies/_mediation_static_law.py",
+        "tests/studies/_mediation_incremental_law.py",
+        "tests/studies/_atmle_laws.py",
+        "tests/studies/continuous_survival_law.py",
+        "tests/studies/continuous_time_longitudinal.py",
+        "tests/studies/continuous_time_longitudinal_law.py",
+        "tests/studies/evidence/properties.py",
+        "tests/studies/evidence/property_verdicts.py",
+        "tests/studies/evidence/schema.py",
+        "tests/studies/evidence/seeds.py",
+    ),
+    runner_module="tests.studies.inverse_weight_calibration_families",
+    properties_module="tests.studies.inverse_weight_calibration_families_properties",
+    property_cells=PROPERTY_CELLS,
+    property_artifacts=(GATES_ARTIFACT,),
+    publication_policy="gated",
+)
+
+CONFIGURATION: Final[Mapping[str, Any]] = {
+    "fit": "mediation (static, incremental), continuous-time survival and longitudinal, "
+    "adaptive TMLE and EP fits; oracle groups declare the law's mechanisms, learned groups fit "
+    "correctly specified learners, detection groups a declared misspecification",
+    "groups": {
+        name: {
+            "family": g.family,
+            "kind": g.kind,
+            "law": g.law,
+            "learner": g.learner,
+            "n": g.n,
+            "replicates": g.replicates,
+            "seams": g.seams,
+        }
+        for name, g in GROUPS.items()
+    },
+    "cells": {
+        name: {"group": c.group, "column": c.column, "rule": c.rule, "bound": c.bound}
+        for name, c in CELLS.items()
+    },
+    "gates": "one-sided 99% Clopper-Pearson",
+    "unreadable": "a rejection under a ceiling, none under a floor",
+    "streams": dict(STREAMS),
+}
+
+
+# ---- the primary phase --------------------------------------------------------------------------
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """One primary sample of law S from an explicit seed, with its quadrature truth."""
+    from tests.studies import _learner_assessment_families_laws as families
+    from tests.studies import _mediation_static_law as static
+
+    if scenario not in SCENARIOS:
+        raise KeyError(f"{STUDY.slug} has no scenario {scenario!r}")
+    frame = static.LAWS["S"].draw(n, seed % (2**32))
+    return frame, {PRIMARY_ESTIMAND: families.truth("oracle-M")}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Replication ``replicate`` of the primary scenario, from this study's seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def primary_rows(
+    frame: pd.DataFrame, truth_map: Mapping[str, float], scenario: str, replicate: int, seed: int
+) -> list[dict[str, Any]]:
+    """The interventional direct effect of one oracle mediation fit (O-S's fit) as a primary
+    row: a sanity row no verdict reads."""
+    result = fit(GROUPS["O-S"], frame, seed)
+    estimate = result[PRIMARY_ESTIMAND]
+    low, high = (float(value) for value in estimate.ci)
+    reference = float(truth_map[PRIMARY_ESTIMAND])
+    return [
+        {
+            "implementation": SUBJECT,
+            "scenario": scenario,
+            "replicate": replicate,
+            "n": len(frame),
+            "estimand": PRIMARY_ESTIMAND,
+            "truth": reference,
+            "estimate": float(estimate.psi),
+            "inference_estimate": float(estimate.psi),
+            "std_error": float(estimate.std_error),
+            "ci_lower": low,
+            "ci_upper": high,
+            "inference_scale": "identity",
+            "covered": int(low <= reference <= high),
+            "initial_estimate": float(estimate.psi),
+        }
+    ]
+
+
+def _primary_draw(key: tuple[str, int, int]) -> tuple[pd.DataFrame, dict[str, float]]:
+    scenario, index, n = key
+    return draw_scenario(scenario, n, index)
+
+
+def _primary_fit(
+    key: tuple[str, int, int], drawn: tuple[pd.DataFrame, dict[str, float]]
+) -> list[dict[str, Any]]:
+    scenario, index, _ = key
+    frame, truth_map = drawn
+    return primary_rows(frame, truth_map, scenario, index, replicate_seed(STUDY, scenario, index))
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
+    """Draw and fit every primary replication of the sanity row."""
+    outcomes = replication.fit_primary(
+        [(scenario, index, n) for scenario in STUDY.scenarios for index in range(replicates)],
+        _primary_fit,
+        draw=_primary_draw,
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=STUDY.implementation,
+        seed_of=lambda key: replicate_seed(STUDY, key[0], key[1]),
+    )
+    built = pd.DataFrame([row for records in outcomes.kept for row in records])
+    return replication.result(outcomes, built.loc[:, list(REPLICATE_COLUMNS)])
+
+
+# ---- the gates ----------------------------------------------------------------------------------
+
+
+def upper_bound(k: int | np.ndarray, r: int) -> Any:
+    """The one-sided 99% Clopper-Pearson upper bound (1 at ``k = R``)."""
+    k = np.asarray(k)
+    return np.where(k >= r, 1.0, beta_quantile(0.99, k + 1, r - k))
+
+
+def lower_bound(k: int | np.ndarray, r: int) -> Any:
+    """The one-sided 99% Clopper-Pearson lower bound (0 at ``k = 0``)."""
+    k = np.asarray(k)
+    return np.where(k <= 0, 0.0, beta_quantile(0.01, k, r - k + 1))
+
+
+def _ok(cell: Cell, k: Any, r: int) -> Any:
+    if cell.bound is None:
+        raise ValueError(f"{cell.name} is not a rate gate")
+    if cell.rule == CEILING:
+        return upper_bound(k, r) <= cell.bound
+    if cell.rule == FLOOR:
+        return lower_bound(k, r) >= cell.bound
+    raise ValueError(f"{cell.name} is not a rate gate")
+
+
+def passes(cell: Cell, k: int, r: int) -> bool:
+    """Whether ``k`` rejections of ``r`` pass a rate cell's gate."""
+    return bool(_ok(cell, k, r))
+
+
+@functools.lru_cache(maxsize=1024)
+def _passing(cell: Cell, replicates: int) -> tuple[int, int] | None:
+    """The first and last passing count of a rate cell at ``replicates``, or ``None``. The
+    passing counts are contiguous: each bound rises with ``k``."""
+    ok = np.asarray(_ok(cell, np.arange(replicates + 1), replicates))
+    passing = np.flatnonzero(ok)
+    if passing.size == 0:
+        return None
+    first, last = int(passing[0]), int(passing[-1])
+    if last - first + 1 != passing.size:
+        raise RuntimeError(f"{cell.name}: the passing counts are not contiguous")
+    return first, last
+
+
+def pass_probability(cell: Cell, rate: float, r: int | None = None) -> float:
+    """``P(gate passes)`` of a rate cell at a true rate, exact binomial over every count."""
+    replicates = cell.replicates if r is None else r
+    span = _passing(cell, replicates)
+    if span is None:
+        return 0.0
+    first, last = span
+    return float(
+        stats.binom.cdf(last, replicates, rate) - stats.binom.cdf(first - 1, replicates, rate)
+    )
+
+
+def predictive_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) -> float:
+    """A rate cell's pass probability averaged over the Jeffreys posterior ``Beta(k + 1/2,
+    n - k + 1/2)`` of its pilot count ``k`` of ``n``: the beta-binomial mass of its passing
+    counts (Part A's rule)."""
+    replicates = cell.replicates if r is None else r
+    span = _passing(cell, replicates)
+    if span is None:
+        return 0.0
+    first, last = span
+    law = stats.betabinom(replicates, k + 0.5, n - k + 0.5)
+    return float(law.cdf(last) - (law.cdf(first - 1) if first > 0 else 0.0))
+
+
+#: The theory limit on the size of a member exact on the oracle score at :data:`LEVEL`: a redraw
+#: p-value ``(1 + k) / (B + 1)`` counts ties against the finding, so its size is at most 0.05.
+EXACT_LIMIT: Final[float] = LEVEL
+#: The family-wise target: the product over every gated cell of its averaged pass probability.
+FAMILY_PASS: Final[float] = 0.95
+#: Counts are multiples of this; a gated group holds at least :data:`GATED_MINIMUM`.
+SIZING_STEP: Final[int] = 400
+GATED_MINIMUM: Final[int] = 1_000
+
+
+def exact_cell(cell: Cell) -> bool:
+    """Whether a cell's rate is at most ``LEVEL`` by construction: a per-member size cell exact
+    on the oracle score, or a randomization-band size cell (Bonferroni over exact bands)."""
+    group = GROUPS[cell.group]
+    if cell.rule != CEILING or not group.oracle:
+        return False
+    if group.kind == BALANCE:
+        return cell.column == "any"
+    return cell.member is not None and exact(cell.member)
+
+
+def conditioned_pass_probability(
+    cell: Cell, k: int, n: int, limit: float, r: int | None = None
+) -> float:
+    """A rate cell's pass probability averaged over the Jeffreys posterior of its pilot count
+    conditioned on the rate being at most ``limit`` (Gauss-Legendre over ``[0, limit]``)."""
+    replicates = cell.replicates if r is None else r
+    span = _passing(cell, replicates)
+    if span is None:
+        return 0.0
+    first, last = span
+    posterior = stats.beta(k + 0.5, n - k + 0.5)
+    nodes, weights = np.polynomial.legendre.leggauss(400)
+    rate = 0.5 * limit * (nodes + 1.0)
+    passes = stats.binom.cdf(last, replicates, rate) - stats.binom.cdf(first - 1, replicates, rate)
+    mass = 0.5 * limit * np.sum(weights * posterior.pdf(rate) * passes)
+    return float(mass / posterior.cdf(limit))
+
+
+def sizing_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) -> float:
+    """The pass probability the sizing reads for a gated cell with pilot count ``k`` of ``n``.
+
+    A cell exact by construction (:func:`exact_cell`) is read over its pilot's Jeffreys
+    posterior conditioned on the rate being at most :data:`EXACT_LIMIT`: the theory bounds the
+    rate, and the pilot says where below the bound it lies, with its error (study review B,
+    finding 3). Every other cell is read over the unconditioned posterior (Part A's rule)."""
+    if exact_cell(cell):
+        return conditioned_pass_probability(cell, k, n, EXACT_LIMIT, r)
+    return predictive_pass_probability(cell, k, n, r)
+
+
+#: Each gated cell's pilot count ``(k, n, source)``: P0-C's records (``p0c/``, the committed
+#: summary) and the probes on :data:`PROBE_STREAM` (``rows/X132/probe-C/``, plans).
+PILOT: Final[Mapping[str, tuple[int, int, str]]] = {}
+
+
+def counts(cell: Cell, values: np.ndarray) -> tuple[int, int]:
+    """``(k, R)`` of a rate cell: an unreadable fit counts on the unfavourable side."""
+    v = np.asarray(values, dtype=float)
+    missing = ~np.isfinite(v)
+    hits = (missing | (v == 1.0)) if cell.rule == CEILING else (~missing & (v == 1.0))
+    return int(hits.sum()), int(v.size)
+
+
+def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
+    """Each cell's count, rate, bounds and verdict from the run's per-fit records."""
+    out = []
+    for cell in CELLS.values():
+        rows = records.loc[records["group"] == cell.group]
+        if rows.empty:
+            continue
+        k, r = counts(cell, rows[cell.column].to_numpy())
+        out.append(
+            {
+                "cell": cell.name,
+                "group": cell.group,
+                "rule": cell.rule,
+                "replicates": r,
+                "rejections": k,
+                "rate": k / r,
+                "readable": int(np.isfinite(rows[cell.column].to_numpy(dtype=float)).sum()),
+                "low": float(lower_bound(k, r)),
+                "high": float(upper_bound(k, r)),
+                "verdict": "reading"
+                if cell.rule == READING
+                else ("pass" if passes(cell, k, r) else "red"),
+            }
+        )
+    return pd.DataFrame(out)
 
 
 # ---- the probe ----------------------------------------------------------------------------------
