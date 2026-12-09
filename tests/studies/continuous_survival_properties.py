@@ -35,7 +35,14 @@ shared controls are derived from its rows.
 fit the default libraries on the base law in the settings the record does not gate.
 ``positivity_4k`` fits them on Hage's S2 treatment law, :math:`\omega = (6, -1, 1)`, where a
 third of the units have a treatment probability below 0.025 or above 0.975; it is expected to
-under-cover.  All four publish as ``reported-cells.csv`` and ``reported-replicates.csv``.
+under-cover.  All four publish as ``reported-cells.csv`` and ``reported-replicates.csv``.  Their
+fits are checkpointed in the run's scratch, as the families' are.
+
+**A split run.** The reported cells and the families cost most of the run (the 4,000-unit fits
+take 60 to 170 seconds each, a primary fit about 5).  :func:`shard_checkpoints` and
+:func:`fit_shard` split them by replicate with the primary loop
+(``tests/canonical/primary_shards.py``): shard ``i`` of ``k`` fits every replicate ``r`` with
+``r % k == i - 1`` of every cell, and the merged run reuses every checkpoint.
 
 A replication that raises is never redrawn.
 """
@@ -43,18 +50,18 @@ A replication that raises is never redrawn.
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from cleverly.utils.parallel import map_parallel
 from cleverly.validation._failures import recordable
 from tests.parallel import STUDY_JOBS
 from tests.studies import continuous_survival as study
 from tests.studies import continuous_survival_law as law
-from tests.studies.evidence import property_verdicts
+from tests.studies.evidence import property_verdicts, replication
 from tests.studies.evidence.properties import REPLICATE_COLUMNS, replicate_row
 from tests.studies.evidence.property_verdicts import (
     apply_shared_verdicts,
@@ -108,6 +115,10 @@ REPORTED_CELLS: dict[str, tuple[str, int, int]] = {
 }
 CELLS_FILE = "reported-cells.csv"
 REPLICATES_FILE = "reported-replicates.csv"
+#: The checkpoint label of the reported cells' fits.
+REPORTED_LABEL = "reported"
+#: The checkpoint label of the two property families (:func:`fit_properties`'s default).
+PROPERTIES_LABEL = "properties"
 
 
 # ---------------------------------------------------------------------- the fits
@@ -237,10 +248,9 @@ FAILURE_BOUND = 0.01
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
 
-def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
-    """Fit every property replication; ``budget`` caps each cell for a smoke run."""
-    outcomes = fit_properties(
-        _keys(budget),
+def _fit_families(keys: list[_Key], n_jobs: int) -> list[Any]:
+    return fit_properties(
+        keys,
         _fit_key,
         cells_of=_cells_of,
         cell_of=_cell_of,
@@ -249,6 +259,11 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
         draw=_draw,
         derived=DERIVED_CELLS,
     )
+
+
+def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
+    """Fit every property replication; ``budget`` caps each cell for a smoke run."""
+    outcomes = _fit_families(_keys(budget), n_jobs)
     rows = pd.DataFrame([row for outcome in outcomes for row in outcome])
     rows = pd.concat(
         [
@@ -336,14 +351,52 @@ def _reported(cell: str, replicate: int) -> list[dict[str, Any]]:
     return rows
 
 
-def reported_rows(*, budget: int | None = None, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
-    """Every reported cell's replicate rows, in a fixed order."""
-    jobs = [
+def _reported_key(key: tuple[str, int], drawn: None) -> list[dict[str, Any]]:
+    del drawn
+    return _reported(*key)
+
+
+def _reported_keys(budget: int | None) -> list[tuple[str, int]]:
+    return [
         (cell, r)
         for cell, (_, _, count) in REPORTED_CELLS.items()
         for r in range(count if budget is None else min(budget, count))
     ]
-    outcomes = map_parallel(_reported, jobs, n_jobs=n_jobs)
+
+
+def _fit_reported(keys: list[tuple[str, int]], n_jobs: int) -> list[Any]:
+    """Each key's rows, checkpointed in the run's scratch under :data:`REPORTED_LABEL`.
+
+    :func:`_reported` records a recordable error in its rows and raises any other, so no key
+    leaves a failure record and the values are those of a plain parallel map.
+    """
+    return replication.fit_replicates(
+        keys,
+        _reported_key,
+        n_jobs=n_jobs,
+        label=REPORTED_LABEL,
+        implementation=STUDY.implementation,
+        cell_of=_first,
+        replicate_of=_second,
+        seed_of=_reported_seed_of,
+    ).fitted
+
+
+def _first(key: tuple[str, int]) -> str:
+    return key[0]
+
+
+def _second(key: tuple[str, int]) -> int:
+    return key[1]
+
+
+def _reported_seed_of(key: tuple[str, int]) -> int:
+    return reported_seed(*key)
+
+
+def reported_rows(*, budget: int | None = None, n_jobs: int = STUDY_JOBS) -> pd.DataFrame:
+    """Every reported cell's replicate rows, in a fixed order."""
+    outcomes = _fit_reported(_reported_keys(budget), n_jobs)
     rows = pd.DataFrame([row for rows in outcomes for row in rows])
     return rows.sort_values(["scenario", "replicate", "estimand"], ignore_index=True)
 
@@ -382,3 +435,47 @@ def generate_property_artifacts(
         generate_property_rows(n_jobs=n_jobs, budget=budget),
         {CELLS_FILE: summarize_cells(rows), REPLICATES_FILE: rows},
     )
+
+
+# -------------------------------------------------------------------- a split run
+
+
+def shard_checkpoints(shard: tuple[int, int] | None, *, budget: int | None = None) -> list[Path]:
+    """The checkpoint of every property and reported key of the run, or of one shard of it.
+
+    Each path is relative to a run's checkpoint root, under the record's implementation, as the
+    driver's property phase writes it (:func:`replication.checkpoint_file`).  Shard ``i`` of
+    ``k`` holds every replicate ``r`` with ``r % k == i - 1`` of every family cell and every
+    reported cell (:func:`replication.in_shard`); each key's seed is a function of the key, so
+    the split changes no row.
+    """
+    implementation = STUDY.implementation
+    return [
+        *(
+            replication.checkpoint_file(implementation, PROPERTIES_LABEL, _cell_of(key), key[2])
+            for key in _keys(budget)
+            if replication.in_shard(key[2], shard)
+        ),
+        *(
+            replication.checkpoint_file(implementation, REPORTED_LABEL, cell, replicate)
+            for cell, replicate in _reported_keys(budget)
+            if replication.in_shard(replicate, shard)
+        ),
+    ]
+
+
+def fit_shard(shard: tuple[int, int], *, n_jobs: int, budget: int | None = None) -> None:
+    """Fit one shard's property and reported keys into the run's checkpoints.
+
+    The keys are those of :func:`generate_property_artifacts`, each with its declared requested
+    count, so a merged run that finds every checkpoint fits nothing and writes the rows of an
+    unsplit run.  Call it inside :func:`replication.checkpoints` and
+    :func:`replication.recording` for the record's implementation, as the driver's property
+    phase runs (``tests/canonical/primary_shards.py``).
+    """
+    families = [key for key in _keys(budget) if replication.in_shard(key[2], shard)]
+    reported = [key for key in _reported_keys(budget) if replication.in_shard(key[1], shard)]
+    if families:
+        _fit_families(families, n_jobs)
+    if reported:
+        _fit_reported(reported, n_jobs)
