@@ -51,6 +51,12 @@ relative $J^{-1}$ for the delete-one-PSU types and $J^{-1/2}$ for the half-sampl
 the number of PSUs. This is the one-step expansion of the
 [cluster jackknife](inference.md#cluster-jackknife) with replicate weights in place of deletion.
 
+On an inverse-propensity estimate, the linearized variance takes the
+[arm leverage](inference.md#arm-leverage-correction) factor, because the curve misses the leverage
+of a sparse arm's rows. The refit already reads that leverage, so it takes only the cap on the
+degrees of freedom, and a refit estimate below the arm floor keeps its interval under the
+`sparse_arm_plugin` label.
+
 ### When to choose the refit
 
 When every nuisance is consistent, the stack's curve and the efficient curve agree in their
