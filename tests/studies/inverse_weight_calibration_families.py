@@ -37,8 +37,10 @@ D-S-r       S            ``r`` without ``M1, M2``                 D-S-r (the ``r
 D-S-c       S            ``g`` without ``W1``                     D-S-c (compatibility), D-S-g
 O-SI        S            incremental (odds x0.5, x2), oracle      S-SI
 F-SI        S            incremental, the registered learners     F-SI
-O-CS        ``ties``     the survival reading at the true         S-CS, M-CS-tie (event rows back
-            (2,000)      propensity and censoring retention       in the risk set, rebuilt)
+O-CS        ``ties``     the survival reading at the true         S-CS
+            (2,000)      propensity and censoring retention
+T-CS        ``coarse``   O-CS's reading on cells of 0.29          M-CS-tie (event rows back in the
+                                                                  risk set, rebuilt)
 F-CS        ``ties``     cross-fitted Cox hazards, main-terms     F-CS
                          Cox censoring, GLM propensity
 D-CS        ``ties``     the censoring model without ``A``        D-CS (cumulative)
@@ -181,7 +183,8 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="g-drop"),
         Group("O-SI", INCREMENTAL, ORACLE, "S", 2_000, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
-        Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle", seams=True),
+        Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle"),
+        Group("T-CS", SURVIVAL, ORACLE, "coarse", 1_000, learner="oracle", n=6000, seams=True),
         Group("F-CS", SURVIVAL, FIT, "ties", 1_000),
         Group("D-CS", SURVIVAL, FIT, "ties", 1_000, learner="censoring-drop"),
         Group("B-CS", SURVIVAL, BALANCE, "ties", 2_000, learner="oracle"),
@@ -752,7 +755,8 @@ def _cells() -> dict[str, Cell]:
         Cell("D-S-c", iw, "D-S-c", "compatibility", FLOOR, DETECTION_FLOOR),
         Cell("D-S-c__treatment", iw, "D-S-c", "treatment", READING),
         Cell("F-SI__any", iw, "F-SI", "any", CEILING, RULE_CEILING),
-        Cell("M-CS-tie", iw, "O-CS", "seam", FLOOR, DETECTION_FLOOR),
+        Cell("M-CS-tie", iw, "T-CS", "seam", FLOOR, DETECTION_FLOOR),
+        Cell("T-CS__any", iw, "T-CS", "any", READING),
         Cell("F-CS__any", iw, "F-CS", "any", CEILING, RULE_CEILING),
         Cell("D-CS", iw, "D-CS", "cumulative", FLOOR, DETECTION_FLOOR),
         Cell("D-CS__any", iw, "D-CS", "any", READING),

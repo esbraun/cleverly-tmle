@@ -29,7 +29,10 @@ treatment law whose 99th percentile of :math:`1/(\pi S_c)` at the last target ti
 in the median over draws at ``n = 4000`` (single draws range from about 43 to 87; plan C 5.2's
 above-cap row); ``"floor"`` mild censoring with the fit's floor binding on a few percent of the
 known rows (the band row); ``"censor"`` heavy censoring, where some known rows have a small
-:math:`S_c` above the floor (review C, MA1).
+:math:`S_c` above the floor (review C, MA1); ``"coarse"`` the base law on cells of width 0.29 (eight to the
+last target time) with doubled censoring, where a cell's censoring hazard is about 0.1, so a
+wrong tie rule moves the cumulative members (X132 Part C's tie seam; at the base law's cells
+the bias each event row adds is about its cell's hazard, 0.005, too small to see).
 """
 
 from __future__ import annotations
@@ -65,6 +68,8 @@ class SurvivalLaw:
     gamma_a: float
     #: A declared floor on :math:`\pi S_c` (``g_bounds``), else the default.
     floor: float | None = None
+    #: The width of its time cells.
+    cell: float = CELL
 
 
 SURVIVAL_LAWS: Final[dict[str, SurvivalLaw]] = {
@@ -74,13 +79,14 @@ SURVIVAL_LAWS: Final[dict[str, SurvivalLaw]] = {
         SurvivalLaw("heavy", -0.5, (3.0, -1.0, 1.8), 0.45, 0.7, 0.6),
         SurvivalLaw("floor", -0.5, (2.5, -1.0, 1.6), 0.50, 0.5, 0.5, floor=0.06),
         SurvivalLaw("censor", 0.0, (1.0, -1.0, 1.0), 0.60, 0.9, 0.6),
+        SurvivalLaw("coarse", 0.0, (1.0, -1.0, 1.0), 0.30, 0.5, 0.5, cell=0.29),
     )
 }
 
 
-def _cells(t: np.ndarray) -> np.ndarray:
+def _cells(t: np.ndarray, width: float = CELL) -> np.ndarray:
     """The cell index of each time, rounded up (a time in ``((j - 1) delta, j delta]``)."""
-    return np.ceil(np.round(np.asarray(t, dtype=float) / CELL, 9)).astype(np.int64)
+    return np.ceil(np.round(np.asarray(t, dtype=float) / width, 9)).astype(np.int64)
 
 
 def survival_draw(law: str, n: int, seed: int, *, tied: bool = True) -> dict[str, Any]:
@@ -104,15 +110,15 @@ def survival_draw(law: str, n: int, seed: int, *, tied: bool = True) -> dict[str
         h1, h2 = cs_law.rates(x1, x2, x3, float(arm))
         c = spec.c0 * np.exp(spec.gamma_x3 * x3 + spec.gamma_a * arm)
         h = h1 + h2
-        q = 1.0 - np.exp(-(h + c) * CELL)
+        q = 1.0 - np.exp(-(h + c) * spec.cell)
         lam[arm] = (c * q / (h + c)) / (1.0 - h * q / (h + c))
         hazards[arm] = (h1, h2, c)
     h1, h2, c = (np.where(a == 1, hazards[1][k], hazards[0][k]) for k in range(3))
     event_time = rng.exponential(1.0 / (h1 + h2))
     cause = np.where(rng.random(n) < h1 / (h1 + h2), 1, 2)
     censor_time = rng.exponential(1.0 / c)
-    t_cell = _cells(event_time)
-    c_cell = _cells(censor_time)
+    t_cell = _cells(event_time, spec.cell)
+    c_cell = _cells(censor_time, spec.cell)
     # The event comes first on a tie of cells (the engine's order), as it does in continuous
     # time when the event time is the smaller one; otherwise the earlier cell decides.
     event = (t_cell < c_cell) | ((t_cell == c_cell) & (event_time <= censor_time))
@@ -121,7 +127,7 @@ def survival_draw(law: str, n: int, seed: int, *, tied: bool = True) -> dict[str
         event = event_time <= censor_time
         time_ = np.minimum(event_time, censor_time)
     else:
-        time_ = cell * CELL
+        time_ = cell * spec.cell
     return {
         "law": law,
         "tied": tied,
@@ -144,10 +150,11 @@ def oracle_record(drawn: dict[str, Any], floor: float, *, cap: bool = True) -> S
     if not drawn["tied"]:
         raise ValueError("the oracle record needs the tied times")
     a, cell, event = drawn["arm"], drawn["cell"], drawn["event"]
+    width = SURVIVAL_LAWS[drawn["law"]].cell
     n = a.size
-    last = _cells(np.array([HORIZONS[-1]]))[0]
+    last = _cells(np.array([HORIZONS[-1]]), width)[0]
     grid_cells = np.unique(cell[cell <= last])
-    grid = grid_cells * CELL
+    grid = grid_cells * width
     keep = 1.0 - drawn["lam"]  # (n, 2)
     retention = np.stack([keep[:, arm, None] ** grid_cells[None, :] for arm in (0, 1)])
     recorder = StepRecorder(a, drawn["time"], event, grid, drawn["p1"], floor, HORIZONS[-1])
@@ -159,7 +166,7 @@ def oracle_record(drawn: dict[str, Any], floor: float, *, cap: bool = True) -> S
         from dataclasses import replace
 
         steps = replace(steps, omega=None, offsets=None)
-    targets = _cells(np.asarray(HORIZONS))
+    targets = _cells(np.asarray(HORIZONS), width)
     # Before a target time: the cells strictly before the target's own cell.
     before = np.stack([keep[:, arm, None] ** (targets[None, :] - 1) for arm in (0, 1)])
     own_cell = np.minimum(cell, last)
