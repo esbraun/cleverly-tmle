@@ -5573,9 +5573,8 @@ multiplicity adjustment counts rows. Before any fit, a `protocol=` that is not a
 (`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws and a negative
 `multiplier_seed`, under either adjustment (`ValueError`), data that
 is not a dataframe (`TypeError`), empty or repeated candidates (`ValueError`), and the outcome named
-as a candidate (`DataError`).
-
-A bare string names one candidate, and one covariate. The estimator's fold-policy and declaration refusals then run once. Every candidate is then checked
+as a candidate (`DataError`); a bare string names one candidate, or one covariate. The
+estimator's fold-policy and declaration refusals then run once. Every candidate is then checked
 for presence in the frame and for missing values, a polars `NaN` included, before the first
 preparation reads the other candidates as covariates, so the refusal names the candidate role
 (`DataError`). Each candidate in turn then meets the empty-adjustment refusal (`DataError`;
