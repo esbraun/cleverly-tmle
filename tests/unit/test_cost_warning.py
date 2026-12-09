@@ -395,6 +395,7 @@ def test_the_cores_follow_the_thread_settings(monkeypatch: pytest.MonkeyPatch) -
     assert _cost_check.fit_cores(Engine(2, None)) == 2
     assert _cost_check.fit_cores(Engine(2, 3)) == 6
     assert _cost_check.fit_cores(Engine(4, -1)) == 8
+    assert _cost_check.fit_cores(Engine(1, -2)) == 7
 
 
 def test_the_best_wall_follows_the_openmp_limit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -405,13 +406,19 @@ def test_the_best_wall_follows_the_openmp_limit(monkeypatch: pytest.MonkeyPatch)
         n_jobs = 2
 
     record: Any = SimpleNamespace(
-        member_core_hours=(("hist_gradient_boosting", 8.0), ("random_forest", 4.0))
+        member_core_hours=(("hist_gradient_boosting", 8.0), ("random_forest", 4.0)),
+        member_low_core_hours=(("hist_gradient_boosting", 0.8), ("random_forest", 2.0)),
     )
     best = _cost_check.best_wall_hours
     monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: cores)
     assert best(record, Engine(), 8) == pytest.approx(8.0 / 8 + 4.0 / 2)
     monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: 1)
     assert best(record, Engine(), 8) == pytest.approx(8.0 / 2 + 4.0 / 2)
+    # The low end spreads member by member, not by the total's low/point ratio.
+    assert best(record, Engine(), 8, end="low") == pytest.approx(0.8 / 2 + 2.0 / 2)
+    Engine.n_jobs = -2  # joblib: all cores but one
+    assert best(record, Engine(), 8) == pytest.approx(8.0 / 7 + 4.0 / 7)
+    Engine.n_jobs = 2
     Engine.threads_per_fit = 2  # type: ignore[assignment]
     assert best(record, Engine(), 8) == pytest.approx(12.0 / 8)
 
@@ -426,8 +433,11 @@ def test_the_wall_time_spans_the_cpu_range() -> None:
         extrapolated=False,
         unpriced_fits=0,
     )
-    _, wall, _ = cost_lines(plan, 4, best=1.5)
+    _, wall, _ = cost_lines(plan, 4, best=0.5)
     assert wall == f"{duration_text(0.5)} to {duration_text(9.0)}"
+    _, wall, _ = cost_lines(plan, 4)
+    assert wall == f"{duration_text(0.25)} to {duration_text(9.0)}"
+    assert duration_text(0.0) == "under 1 minute"
 
 
 def test_the_openmp_limit_is_read_from_the_runtime() -> None:

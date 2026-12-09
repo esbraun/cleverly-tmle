@@ -78,9 +78,10 @@ assumption, for a machine different from the one the candidates were timed on. A
 pass yourself is not priced, unless it is a `SuperLearner` left on the default library.
 
 Before it trains its first model, a fit that uses the default library makes the same estimate.
-It raises a `CostWarning` when the fit would take more than an hour even with every core it can
-use busy. With `threads_per_fit=None` that counts the forest and the lasso on one thread each,
-as they run. The warning states the cost and names cheaper options. It changes no number and is
+It raises a `CostWarning` when the estimate's point would take more than an hour even with every
+core the fit's settings let each learner use busy. With `threads_per_fit=None` that counts the
+forest and the lasso on one thread each, as they run, and gradient boosting on its OpenMP
+threads (`OMP_NUM_THREADS` caps them). The warning states the cost and names cheaper options. It changes no number and is
 not stored on the result, and
 `warnings.filterwarnings("ignore", category=cleverly.CostWarning)` silences it.
 

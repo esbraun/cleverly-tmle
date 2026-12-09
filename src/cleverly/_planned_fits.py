@@ -104,6 +104,9 @@ class PlannedFitRow:
         member, largest first.
     priced_fits : int
         The default-library candidate fits :attr:`core_seconds` prices.
+    member_low_seconds : tuple of tuple
+        ``(member, seconds)``: the low end of :attr:`core_seconds` by member, in the order of
+        :attr:`member_seconds`.
     """
 
     role: str
@@ -120,6 +123,7 @@ class PlannedFitRow:
     extrapolated: bool = False
     member_seconds: tuple[tuple[str, float], ...] = ()
     priced_fits: int = 0
+    member_low_seconds: tuple[tuple[str, float], ...] = ()
 
     def __repr__(self) -> str:
         from ._summary import short_repr
@@ -283,6 +287,15 @@ class PlannedFits:
                 total[member] += seconds / 3600.0
         return tuple(sorted(total.items(), key=lambda item: -item[1]))
 
+    @property
+    def member_low_core_hours(self) -> tuple[tuple[str, float], ...]:
+        """``(member, hours)``: the low end of :attr:`default_core_hours` by member."""
+        total: defaultdict[str, float] = defaultdict(float)
+        for row in self.rows:
+            for member, seconds in row.member_low_seconds:
+                total[member] += seconds / 3600.0
+        return tuple(total.items())
+
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the planned fits.
 
@@ -392,6 +405,8 @@ class Count:
         Already-priced point seconds by default-library member.
     priced_fits : int
         Default-library candidate fits already priced.
+    member_low_seconds : dict
+        Already-priced low-end seconds by default-library member.
     """
 
     fits: int = 0
@@ -405,6 +420,7 @@ class Count:
     extrapolated: bool = False
     member_seconds: defaultdict[str, float] = field(default_factory=lambda: defaultdict(float))
     priced_fits: int = 0
+    member_low_seconds: defaultdict[str, float] = field(default_factory=lambda: defaultdict(float))
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -435,6 +451,8 @@ class Count:
         self.extrapolated = self.extrapolated or other.extrapolated
         for member, seconds in other.member_seconds.items():
             self.member_seconds[member] += seconds * times
+        for member, seconds in other.member_low_seconds.items():
+            self.member_low_seconds[member] += seconds * times
         self.priced_fits += other.priced_fits * times
 
     def scaled(self, times: int) -> Count:
@@ -780,8 +798,10 @@ def _size_into(count: Count, member: str, task: Task, rows: int, n_inner: int) -
 
 def _price(
     sizes: Counter[tuple[str, str, int]], widths: tuple[int, int]
-) -> tuple[tuple[float, float, float], int, bool, dict[str, float]]:
-    """Price fit sizes at a width range: ``((point, low, high), unpriced, beyond, by member)``.
+) -> tuple[tuple[float, float, float], int, bool, dict[str, float], dict[str, float]]:
+    """Price fit sizes at a width range.
+
+    Returns ``((point, low, high), unpriced, beyond, point by member, low by member)``.
 
     The point prices each fit at the mean of the narrowest and widest design, the low end at
     the narrowest divided by :data:`~cleverly.learners._cost.SPREAD`, the high end at the
@@ -795,6 +815,7 @@ def _price(
     unpriced = 0
     beyond = False
     members: defaultdict[str, float] = defaultdict(float)
+    lows: defaultdict[str, float] = defaultdict(float)
     for (member, task, rows), fits in sizes.items():
         mid = core_seconds(member, task, rows, middle)
         if mid is None:
@@ -802,10 +823,12 @@ def _price(
             continue
         point += fits * mid
         members[member] += fits * mid
-        low += fits * cast("float", core_seconds(member, task, rows, narrow)) / SPREAD
+        least = fits * cast("float", core_seconds(member, task, rows, narrow)) / SPREAD
+        low += least
+        lows[member] += least
         high += fits * cast("float", core_seconds(member, task, rows, wide)) * SPREAD
         beyond = beyond or rows > CALIBRATED_ROWS or wide > CALIBRATED_WIDTH
-    return (point, low, high), unpriced, beyond, members
+    return (point, low, high), unpriced, beyond, members, lows
 
 
 def point_widths(data: Any) -> tuple[int, int]:
@@ -1279,6 +1302,7 @@ class PlanBuilder:
             count.unpriced = row.unpriced_fits
             count.extrapolated = row.extrapolated
             count.member_seconds = defaultdict(float, row.member_seconds)
+            count.member_low_seconds = defaultdict(float, row.member_low_seconds)
             count.priced_fits = row.priced_fits
             if row.why:
                 count.upper.append(row.why)
@@ -1345,15 +1369,18 @@ class PlanBuilder:
             upper = bool(entry.upper)
             core, unpriced, beyond = count.priced, count.unpriced, count.extrapolated
             members = defaultdict(float, count.member_seconds)
+            lows = defaultdict(float, count.member_low_seconds)
             priced_fits = count.priced_fits
             if count.sizes:
                 role_width = width if widths is None else widths.get(entry.role, width)
                 if role_width is None:
                     unpriced += sum(count.sizes.values())
                 else:
-                    priced, missing, far, by_member = _price(count.sizes, role_width)
+                    priced, missing, far, by_member, low_by = _price(count.sizes, role_width)
                     for member, seconds in by_member.items():
                         members[member] += seconds
+                    for member, seconds in low_by.items():
+                        lows[member] += seconds
                     core = tuple(  # type: ignore[assignment]
                         mine + more for mine, more in zip(core, priced, strict=True)
                     )
@@ -1379,6 +1406,9 @@ class PlanBuilder:
                     priced_fits=int(priced_fits),
                     member_seconds=tuple(
                         sorted(((m, float(v)) for m, v in members.items()), key=lambda i: -i[1])
+                    ),
+                    member_low_seconds=tuple(
+                        sorted(((m, float(lows[m])) for m in members), key=lambda i: -members[i[0]])
                     ),
                 )
             )

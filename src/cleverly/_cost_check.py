@@ -109,7 +109,7 @@ def fit_cores(estimator: Any) -> int:
         jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
     except Exception:
         jobs = 1
-    jobs = cpus if jobs < 0 else max(1, jobs)
+    jobs = max(1, cpus + 1 + jobs) if jobs < 0 else max(1, jobs)  # joblib: -k is cores+1-k
     return max(1, min(cpus, int(threads) * jobs))
 
 
@@ -169,7 +169,9 @@ def _holds_default(value: Any) -> bool:
     )
 
 
-def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
+def best_wall_hours(
+    record: PlannedFits, estimator: Any, cores: int, *, end: str = "point"
+) -> float:
     """The shortest wall time the priced fits can take on the fit's thread settings, in hours.
 
     At ``threads_per_fit=None`` gradient boosting uses its OpenMP threads (every core unless
@@ -185,6 +187,8 @@ def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
         The engine, read for ``threads_per_fit`` and ``n_jobs``.
     cores : int
         :func:`fit_cores` of the engine.
+    end : {"point", "low"}, default="point"
+        Which end of the CPU estimate to spread: its point or, member by member, its low end.
 
     Returns
     -------
@@ -198,10 +202,11 @@ def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
         jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
     except Exception:
         jobs = 1
-    jobs = cores if jobs < 0 else max(1, min(cores, jobs))
+    jobs = max(1, cores + 1 + jobs) if jobs < 0 else max(1, min(cores, jobs))
     boosting = min(cores, _openmp_threads(cores) * jobs) if single else cores
     total = 0.0
-    for member, hours in record.member_core_hours:
+    members = record.member_core_hours if end == "point" else record.member_low_core_hours
+    for member, hours in members:
         spread = boosting if member == "hist_gradient_boosting" else jobs if single else cores
         total += hours / spread
     return total
@@ -209,7 +214,8 @@ def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
 
 def _openmp_threads(cores: int) -> int:
     """The OpenMP threads gradient boosting may use in this process (``OMP_NUM_THREADS`` or a
-    ``threadpoolctl`` limit caps them), or ``cores`` when no OpenMP runtime is loaded."""
+    ``threadpoolctl`` limit caps them); with no OpenMP runtime loaded, ``OMP_NUM_THREADS`` or
+    ``cores``."""
     from threadpoolctl import threadpool_info
 
     counts = [
@@ -217,7 +223,14 @@ def _openmp_threads(cores: int) -> int:
         for pool in threadpool_info()
         if pool.get("user_api") == "openmp" and pool.get("num_threads")
     ]
-    return max(1, min(counts)) if counts else cores
+    if counts:
+        return max(1, min(counts))
+    import os
+
+    try:
+        return max(1, min(cores, int(os.environ["OMP_NUM_THREADS"].split(",")[0])))
+    except (KeyError, ValueError):
+        return cores
 
 
 def may_use_default(estimator: Any) -> bool:
@@ -302,12 +315,13 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     cores = fit_cores(estimator)
     best = best_wall_hours(record, estimator, cores)
     if best > LINE_HOURS:
+        shortest = best_wall_hours(record, estimator, cores, end="low")
         from . import _warnings
         from .exceptions import CostWarning
         from .learners._cost import warning_text
 
         _warnings.warn(
-            warning_text(record, cores, best),
+            warning_text(record, cores, shortest),
             CostWarning,
             stacklevel=_user_stacklevel(),
             record=False,
