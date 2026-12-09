@@ -44,25 +44,32 @@ Design:
   arm.  Every arm of a draw fits the same data (common random numbers).
 * **Bands.** A band ``[K', 2K')`` is read for each ``K' >= K`` at the candidate under test, and
   the boundary band ``[K/2, K)`` of the candidate chosen.  ``c`` is tuned per (law, record,
-  band) (:func:`tune_choice`) so that at least :data:`TUNE_LOWER_SHARE` of in-band draws lie in
-  the lower half ``[K', 1.5 K')`` while the in-band mass is largest.  ``k_eff`` is
-  ``(1/n1 + 1/n0)^-1``, strictly below the minority count (5 against 250 reads 4.90), so the
-  band ``[2.5, 5)`` holds minority counts 3 to 5 and K = 5 means a count of at least 6; read a
-  count table with that shift.
+  band) (:func:`tune_choice`) to the grid value with the largest admitted yield: in-band mass
+  times the share of in-band draws the lower-half admission keeps.  No lower-half share is
+  required of the tuning, so every unit some value reaches is tuned; an upper-heavy value pays
+  for the reps it skips through its yield.  ``k_eff`` is ``(1/n1 + 1/n0)^-1``, strictly below
+  the minority count (5 against 250 reads 4.90), so the band ``[2.5, 5)`` holds minority
+  counts 3 to 5 and K = 5 means a count of at least 6; read a count table with that shift.
 * **Kept fits** (:func:`kept_rows`).  A kept fit is a rep whose ``k_eff`` lies in its band and
-  whose arm returned an estimate.  A rep outside its band is credited to the declared band of
-  the same cell with the largest lower edge that contains it.  Every rep, own or credited, is
-  admitted in canonical order only if it keeps the cell's lower-half share at least
-  :data:`LOWER_SHARE`; the admission reads ``k_eff`` only, so it selects on no error.  Draws run
-  in lockstep rounds of :data:`CHUNK_DRAWS`, and a cell stops at the first round that brings it
-  :math:`R` kept fits (truncated to the first :math:`R` in canonical order) or at its draw cap
-  (:func:`draw_cap`); a capped cell is reported short and fails.
+  whose arm returned an estimate.  A rep of a family band (``[K, 2K)`` of some candidate) outside
+  its band is credited to the family band of the same cell with the largest lower edge that
+  contains it.  A boundary band's reps (``[2.5, 5)``, ``[3, 6)``, ``[4, 8)``) are never
+  credited, and no rep is credited to a boundary band, so adding a boundary band to a stage
+  leaves the family's kept fits unchanged.  Every rep, own or credited, is admitted in canonical
+  order only if it keeps the cell's lower-half share at least :data:`LOWER_SHARE`; the
+  admission reads ``k_eff`` only, so it selects on no error.  Draws run in lockstep rounds of
+  :data:`CHUNK_DRAWS`, and a cell stops at the first round that brings it :math:`R` kept fits
+  (truncated to the first :math:`R` in canonical order) or at its draw cap (:func:`draw_cap`); a
+  capped cell is reported short and fails.
 * **Refusals and failures.** Refusals are counted by kind (:func:`refusal_kind`).  The cell
   rule's and the training-fold check's refusals do not count against :data:`FAILURE_BOUND`; every
   other ``DataError`` (``data_error``, for example a singular information matrix), a fit with no
   finite estimate or interval (``no_estimate``) and a crash do, per cell over its own in-band
-  draws (:data:`FAILURE_STATUSES`), in every ``[K, 2K)`` band of a candidate.  A boundary band
-  below them (``[2.5, 5)``, ``[3, 6)``, ``[4, 8)``) reports its failures and is not gated:
+  draws (:data:`FAILURE_STATUSES`).  The bound enters the outcome of every family cell
+  (:func:`cell_status`), so K cannot be chosen while a cell of a band at or above it breaks the
+  bound; ``failures.json`` reports the worst share over the bands at or above the chosen K.
+  ``refusal_share`` (every status but ``ok``) is reported per cell, boundary cells included.  A
+  boundary band (``[2.5, 5)``, ``[3, 6)``, ``[4, 8)``) reports its failures and is not gated:
   there the shipped floor refuses the fit, and ``GLM`` refuses at separation in
   ``balanced``'s cell of about ten rows (about 5% of ``glm_k2`` fits at ``[2.5, 5)``,
   n = 500), so the boundary's coverage is read over the fits that return.  At
@@ -76,58 +83,108 @@ Design:
   ``mean(std_err) / SD`` with its bootstrap 99% interval, the interval-scale ratio
   ``mean(half width / t_df) / SD``, ``t``-reference coverage, bias over SD, and refusal,
   failure and crash counts.
-* **Rule** (:func:`cell_passes`, :func:`chosen_floor`, :func:`boundary_holds`).  A cell passes
-  when it is not short, its lower-half share is at least :data:`LOWER_SHARE`, and the exact 99%
-  interval of its shipped coverage lies inside the guide's band [0.92, 0.98]: two-sided, so
-  over-coverage fails as under-coverage does.  The Wald SE ratio is reported and gates nothing:
-  ``std_err`` is anti-conservative at small df by design and the skew-t interval makes up for
-  it.  :func:`se_gate` is the one place an interval-scale SE gate would be added.  K is the
-  smallest candidate whose ``[K', 2K')`` cells for every ``K' >= K`` all pass.  If K is 10 or
-  none passes, the plan returns to review (and K = 10 triggers the ``SP`` n = 500 rerun of
-  ``structural-nested-mean``).
+* **Rule** (:func:`cell_status`, :func:`chosen_floor`).  A family cell has three outcomes,
+  read from its shipped coverage at R kept fits against the guide's band [0.92, 0.98]:
+
+  - *pass* when the exact 99% interval lies inside the band (two-sided, so over-coverage fails
+    to pass as under-coverage does);
+  - *fail* when the point estimate lies outside the band, or the cell is short, or its failure
+    share exceeds :data:`FAILURE_BOUND`;
+  - *unresolved* otherwise.
+
+  The lower-half share is not read: the admission holds every cell at :data:`LOWER_SHARE`.  The
+  Wald SE ratio is reported and gates nothing: ``std_err`` is anti-conservative at small df by
+  design and the skew-t interval makes up for it.  :func:`se_gate` is the one place an
+  interval-scale SE gate would be added.  A band passes when its every cell passes, fails when
+  one fails or is missing, and is unresolved otherwise (:func:`band_status`).  Every unresolved
+  cell of a band above every failing band (:func:`decisive_unresolved`) gets one top-up of
+  :data:`TOPUP_KEPT` kept fits on the fresh stream :data:`TOPUP_SEED`, own draws only, and is
+  read again at ``R + TOPUP_KEPT`` on its primary and top-up fits pooled.  K is the smallest
+  candidate whose ``[K', 2K')`` bands for every ``K' >= K`` all pass, walking down from 10; K
+  never advances past an unresolved band, and a cell still unresolved after its top-up returns
+  the plan to review.  If K is 10 or none passes, the plan returns to review (and K = 10
+  triggers the ``SP`` n = 500 rerun of ``structural-nested-mean``).
+
+  A cell's chances by true coverage (:func:`cell_outcome_probabilities`), at R = 4,000 and a
+  top-up of 8,000, first read then final:
+
+  ========  =====  =====  ==========  ==========  ==========  ================
+  coverage  pass   fail   unresolved  final pass  final fail  final unresolved
+  ========  =====  =====  ==========  ==========  ==========  ================
+  0.910     0.000  0.987  0.013       0.000       1.000       0.000
+  0.915     0.000  0.866  0.134       0.000       0.985       0.015
+  0.920     0.005  0.485  0.510       0.009       0.640       0.351
+  0.925     0.078  0.110  0.812       0.303       0.118       0.579
+  0.930     0.417  0.007  0.576       0.940       0.007       0.054
+  0.935     0.855  0.000  0.145       1.000       0.000       0.000
+  0.940     0.991  0.000  0.009       1.000       0.000       0.000
+  0.950     1.000  0.000  0.000       1.000       0.000       0.000
+  0.970     0.927  0.000  0.073       1.000       0.000       0.000
+  0.975     0.320  0.016  0.664       0.873       0.016       0.111
+  0.980     0.004  0.485  0.511       0.008       0.640       0.352
+  ========  =====  =====  ==========  ==========  ==========  ================
+
+  At R = 2,800 the final pass is 0.903 at 0.93, 0.261 at 0.925 and 0.009 at 0.92.  The top-up is
+  a second look: it keeps the false pass at a true 0.92 at or under 0.009, but lifts it at
+  0.925 from about 0.08 (first read) to about 0.30.
 * **Boundary** (:func:`boundary_holds`).  Each ``[K/2, K)`` cell is screened at
-  :data:`BOUNDARY_KEPT` kept fits.  A screened cell that reads below nominal (the upper end of
-  its exact 99% coverage interval below 0.95) is confirmed on the fresh stream
-  :data:`BOUNDARY_CONFIRM_SEED` at :data:`BOUNDARY_CONFIRM_KEPT` kept fits, disjoint from the
-  screen, as the guide requires before an under-coverage reading is narrated; screened cells are
-  confirmed one generating unit at a time, lowest screened coverage first, until one confirms.
-  The boundary holds when a confirmation reads below nominal on its own draws.  The screen alone
-  would read a calibrated boundary below nominal by chance on some of 60 correlated cells with
-  chance up to about 0.17 (0.003 per cell, as if the 60 were independent); a confirmation does
-  so with chance under 0.005 per cell.  If the boundary does not hold, the plan returns to review.
+  :data:`BOUNDARY_KEPT` kept fits.  A screened cell reads below nominal when the upper end of its
+  exact 99% coverage interval is below 0.95.  Only the lowest such arm of each generating unit
+  is confirmed (:func:`confirm_order`), on the fresh stream :data:`BOUNDARY_CONFIRM_SEED` at
+  :data:`BOUNDARY_CONFIRM_KEPT` kept fits, disjoint from the screen, as the guide requires
+  before an under-coverage reading is narrated; units go one at a time, lowest screened
+  coverage first, until one confirms.  A confirmation is read at the Bonferroni level
+  :data:`BOUNDARY_CONFIRM_LEVEL` (``1 - 0.01/12``, over the 12 units of six laws and two
+  records), so the chance that any confirmation of a calibrated boundary reads below nominal is
+  at most 0.01 (about 0.0004 per unit at a true 0.95).  At 3,000 kept fits a cell of true
+  coverage 0.92 confirms with chance 0.9996, and one of 0.93 with 0.91.  Each confirmation
+  reports its refusal share and its upper bound with its refusals counted as misses and as hits
+  (:func:`refusal_bounds`).  If the boundary does not hold, the plan returns to review.
 * **Sizing** (:func:`sizing`).  The pilot reads :data:`PILOT_KEPT` kept fits of every
   ``[K', 2K')`` cell at K = 5.  The family is every cell the rule reads jointly
   (:func:`family_cells`, 240 at K = 5).  The per-cell pass probability is the coverage half's
-  (:func:`cell_pass_probability`).  The arm-pooled predictive rule pools each arm's pilot
-  coverage over its 48 cells (:func:`arm_pool`) and sizes the family at the smallest multiple of
-  400 kept fits whose predictive family-wise pass probability is at least 0.95; pooling keeps
-  one noisy cell from stopping the study.  When an arm's pooled predictive SD of coverage is at
-  least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated single cell at 400 kept
-  fits has 0.011 and a pooled arm about 0.0016, so the fallback does not fire on calibration) or
-  no size up to :data:`REPLICATE_CAP` reaches 0.95, the guide's fallback applies: every cell is
-  sized at target (coverage 0.95, family product at least 0.95; 2,800) and every cell whose
-  plug-in pass at that size is below 0.90 has its pilot extended to :data:`PILOT_EXTENSION` kept
-  fits, pooled with its pilot fits and drawn only for the named arms of the named units.
-* **Sizing caveats.** The designed false-pass chance (:func:`false_pass`) is per cell and is
-  stated at a true coverage of 0.92: about 0.005 at every R from 1,200.  It rises above 0.92: at
-  a true coverage of 0.925 it is about 0.025 at 1,200, 0.051 at 2,800 and 0.13 at 6,400.  A unit
-  no tuning value reaches with mass :data:`TUNE_MIN_MASS` draws nothing and its cells are short;
-  with :data:`TUNE_DRAWS` draws only the ``[3, 6)`` band of ``r04``, ``complement`` and
-  ``three_level`` at n = 500 (the boundary band of K = 6) went untuned, and the pilot refuses
-  fewer than 240 cells.
-  The draw cap (:func:`draw_cap`) reads the tuned mass, which is biased upward because the tuner
-  maximizes it, discounted by :data:`FOLD_LOSS` for the training-fold refusals near the floor at
-  ``n_folds = 2``; the realized mass per unit is written to ``units.csv``.
+  (:func:`cell_pass_probability`).  The pooled predictive rule pools each ``(arm, law)``'s pilot
+  coverage over its eight cells (two records times four bands, :func:`law_arm_pool`), averages
+  each cell's pass over the binomial noise of that pooled coverage (:func:`predictive_pass`),
+  and sizes the family at the smallest multiple of 400 kept fits whose product of per-cell
+  predictive passes is at least 0.95 (:func:`predictive_family_pass`).  A calibrated pilot sizes
+  at about 4,000; a pilot whose every arm holds one cell at 0.93 among 47 at 0.9525 does not size
+  at 2,800 or below (the design test checks it).  When the pilot is precise and no size up to
+  :data:`REPLICATE_CAP` reaches 0.95, the departure is confirmed: ``rule`` is ``review`` and the
+  plan returns to review.  When some ``(arm, law)``'s pooled predictive SD of coverage is at
+  least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated pooled group at 3,200
+  kept fits has about 0.004, so the fallback does not fire on calibration), the guide's fallback
+  applies: every cell is sized at target (coverage 0.95, family product at least 0.95; 2,800)
+  and every cell whose plug-in pass at that size is below 0.90 has its pilot extended to
+  :data:`PILOT_EXTENSION` kept fits, pooled with its pilot fits and drawn only for the named
+  arms of the named units.  ``sizing.json`` records the predictive family pass at the size and
+  the at-target family pass.
+* **Sizing caveats.** The designed false-pass chance of a first read (:func:`false_pass`) is per
+  cell and is stated at a true coverage of 0.92: about 0.005 at every R from 1,200.  It rises
+  above 0.92, and the top-up raises it further (see the rule's table).  A unit no tuning value
+  reaches with admitted mass :data:`TUNE_MIN_MASS` draws nothing and its cells are short, and
+  the pilot refuses fewer than 240 cells.  The draw cap (:func:`draw_cap`) reads the tuned mass,
+  which is biased upward because the tuner maximizes it, discounted by :data:`FOLD_LOSS` for the
+  training-fold refusals near the floor at ``n_folds = 2``; the realized mass per unit is
+  written to ``units.csv``.
+* **Thick-cell gate** (:func:`thick_readings`, :func:`thick_bias_limit`).  The design test fits
+  ``glm_k1`` and ``spline_k2`` on :data:`THICK_DRAWS` draws of each law at n = 200,000 and
+  reads the mean of ``z = (psi - truth) / std_err`` times ``sqrt(2000 / n)``: a bias that does
+  not vanish with n, in SDs of an n = 2,000 fit.  It fails when that reading exceeds 0.229 in
+  absolute value, the limit at which its 99% interval lies wholly beyond 0.1.  A mutation that
+  hides ``A1V`` from ``product``'s learners reads about 0.8 at the same settings and fails.
 
-Budget, from the smoke run's seconds per fit (:data:`SMOKE_SECONDS`) and the declared tuning's
-in-band masses (:func:`cpu_hours`): tuning about 0.3 CPU-h, the pilot about 7 CPU-h (about 37 if
-the fallback extends every cell), the primary about 51 CPU-h at R = 2,800, 74 at 4,000 and 118 at
-6,400, plus about 5 for the ``[2.5, 5)`` screen it always reads and 3 to 5 for any other boundary
-band screened.  A confirmed unit costs 0.06 to 0.5 CPU-h per screened arm at 3,000 kept fits (up
-to about 4 with all five arms).
+Budget, from the smoke run's seconds per fit (:data:`SMOKE_SECONDS`) and the tuning's yields
+(:func:`cpu_hours`; every one of the 84 units tuned): tuning about 0.3 CPU-h, the pilot about 7
+CPU-h (about 28 more if the fallback extends every cell), the primary about 50 CPU-h at
+R = 2,800, 71 at 4,000 and 114 at 6,400, plus about 4 for the ``[2.5, 5)`` screen it always
+reads and 3 to 4 for any other boundary band screened.  A top-up costs 0.14 to 2.3 CPU-h per
+unresolved cell at 8,000 kept fits (median 0.4; a unit's arms share their draws, so several arms
+of one unit cost less than their sum).  A confirmed unit costs 0.06 to 1.1 CPU-h at 3,000 kept
+fits of its one arm.
 
-Seed streams (:data:`STREAMS`) are distinct: tuning, pilot, extension, primary, confirmation,
-bootstrap and the design test never share a draw.  The driver is
+Seed streams (:data:`STREAMS`) are distinct: tuning, pilot, extension, primary, top-up,
+confirmation, bootstrap and the design testnever share a draw.  The driver is
 :mod:`tests.studies.snmm_cell_floor_run`; the design test is
 ``tests/unit/test_snmm_cell_floor_design.py``.
 """
@@ -180,12 +237,15 @@ BOUNDARY_CONFIRM_KEPT: Final[int] = 3_000
 REPLICATE_STEP: Final[int] = 400
 REPLICATE_FLOOR: Final[int] = 1_200
 REPLICATE_CAP: Final[int] = 12_000
+#: Kept fits of the one top-up of an unresolved family cell, drawn on :data:`TOPUP_SEED` and
+#: pooled with the cell's primary kept fits.
+TOPUP_KEPT: Final[int] = 8_000
 #: The family-wise pass probability the sizing must reach.
 FAMILY_PASS: Final[float] = 0.95
 #: The plug-in pass below which the fallback extends a cell's pilot.
 EXTEND_BELOW: Final[float] = 0.90
-#: The predictive SD of an arm's pooled coverage at which the fallback applies: a quarter of the
-#: coverage band's width.
+#: The predictive SD of a pooled ``(arm, law)`` coverage at which the fallback applies: a quarter
+#: of the coverage band's width.
 FALLBACK_SD: Final[float] = (MARGINS.calibration_coverage[1] - MARGINS.calibration_coverage[0]) / 4
 #: The true coverage at which the declaration states the designed false-pass chance.
 FALSE_PASS_COVERAGE: Final[float] = 0.92
@@ -195,29 +255,36 @@ BOUNDARY_COVERAGE: Final[float] = 0.90
 BOUNDARY_CONFIRM_COVERAGE: Final[float] = 0.92
 BOUNDARY_POWER: Final[float] = 0.90
 
+#: The three outcomes of a family cell (:func:`cell_status`).
+PASS: Final[str] = "pass"
+FAIL: Final[str] = "fail"
+UNRESOLVED: Final[str] = "unresolved"
+
 #: Draws per checkpoint chunk; every active generating unit draws one chunk per round.
 CHUNK_DRAWS: Final[int] = 20
 #: A cell's draw cap is this multiple of R over its expected kept fits per draw.
 CAP_SLACK: Final[float] = 2.0
 #: The share of in-band draws the cap assumes the training-fold check refuses near the floor.
 FOLD_LOSS: Final[float] = 0.25
-#: Tuning: draws per grid value, the lower-half share it targets, the least in-band mass.
+#: Tuning: draws per grid value, and the least admitted in-band mass a tuned unit must show.
 TUNE_DRAWS: Final[int] = 200
-TUNE_LOWER_SHARE: Final[float] = 0.55
 TUNE_MIN_MASS: Final[float] = 0.25
-#: The lower-half share every admission keeps, and a cell must show to be read.
+#: The lower-half share every admission keeps.
 LOWER_SHARE: Final[float] = 0.5
 
-#: The design test's thick-cell bias check: the record, the draws per law, the bias over SD it
-#: bounds, and each law's tuning value there (``k_eff`` far above every band).
-THICK_N: Final[int] = 2_000
-THICK_DRAWS: Final[int] = 80
+#: The design test's thick-cell bias gate: the record, the draws per law, the arms, the record
+#: whose SD the bias is read in, the bias it bounds in those units, and each law's tuning value
+#: (``balanced``'s is its cell's rows at :data:`THICK_REFERENCE_N`, scaled with n).
+THICK_N: Final[int] = 200_000
+THICK_DRAWS: Final[int] = 4
+THICK_ARMS: Final[tuple[str, ...]] = ("glm_k1", "spline_k2")
+THICK_REFERENCE_N: Final[int] = 2_000
 THICK_BIAS: Final[float] = 0.1
 THICK_CHOICE: Final[dict[str, float]] = {
     "r04": -1.0,
     "complement": 1.0,
     "three_level": -1.0,
-    "product": -1.0,
+    "product": -3.0,
     "additive": -1.0,
     "balanced": 300.0,
 }
@@ -230,6 +297,7 @@ PRIMARY_SEED: Final[int] = 2026120904
 BOOTSTRAP_SEED: Final[int] = 2026120905
 BOUNDARY_CONFIRM_SEED: Final[int] = 2026120906
 DESIGN_SEED: Final[int] = 2026120907
+TOPUP_SEED: Final[int] = 2026120908
 STREAMS: Final[dict[str, int]] = {
     "tune": TUNE_SEED,
     "pilot": PILOT_SEED,
@@ -238,6 +306,7 @@ STREAMS: Final[dict[str, int]] = {
     "bootstrap": BOOTSTRAP_SEED,
     "boundary_confirm": BOUNDARY_CONFIRM_SEED,
     "design": DESIGN_SEED,
+    "topup": TOPUP_SEED,
 }
 
 #: Seconds per fit measured by the driver's smoke run (n = 500 and 2,000), per arm.  The
@@ -501,6 +570,13 @@ def learners(kind: str) -> dict[str, Any]:
     }
 
 
+#: The generating units of a boundary band (one per law and record), and the level of a
+#: confirmation's interval: Bonferroni over those units, since confirmations go on unit by unit
+#: until one confirms and each unit confirms only its lowest screened arm.
+BOUNDARY_UNITS: Final[int] = len(LAWS) * len(RECORDS)
+BOUNDARY_CONFIRM_LEVEL: Final[float] = 1.0 - (1.0 - LEVEL) / BOUNDARY_UNITS
+
+
 # ---------------------------------------------------------------- family
 def family_cells(candidate: int) -> list[tuple[str, int, str, str]]:
     """Every ``(law, n, arm, band)`` cell the rule reads jointly at ``candidate``."""
@@ -665,34 +741,44 @@ def interval_scale_se(rows: pd.DataFrame) -> np.ndarray:
 def tune_choice(k_effs: Mapping[float, np.ndarray], band: Band) -> dict[str, float]:
     """The tuning value of one (law, record, band) from each grid value's ``k_eff`` draws.
 
-    Among the grid values whose in-band draws put at least :data:`TUNE_LOWER_SHARE` in the
-    lower half, the one with the largest in-band mass; ties go to the first.  A band no value
-    reaches with mass :data:`TUNE_MIN_MASS` is returned with ``ok = 0``.
+    The grid value with the largest admitted yield :func:`kept_per_draw` (the in-band mass times
+    the share the lower-half admission keeps); ties go to the first.  No lower-half share is
+    required: the admission (:func:`kept_rows`) holds every cell at :data:`LOWER_SHARE`, and the
+    yield already charges an upper-heavy value for the reps it skips.  A band no value reaches
+    with an admitted mass (mass times admitted share) of :data:`TUNE_MIN_MASS` is returned with
+    ``ok = 0``.
     """
-    best: dict[str, float] = {"c": math.nan, "mass": 0.0, "lower_share": math.nan, "ok": 0.0}
+    best: dict[str, float] = {"c": math.nan, "mass": 0.0, "lower_share": math.nan,
+                              "kept_per_draw": 0.0, "ok": 0.0}  # fmt: skip
     for value, draws in k_effs.items():
         draws = np.asarray(draws, dtype=float)
         inside = (draws >= band.low) & (draws < band.high)
-        mass = float(inside.mean())
         if not inside.any():
             continue
+        mass = float(inside.mean())
         low, high = band.lower_half
         share = float(((draws >= low) & (draws < high))[inside].mean())
-        if share >= TUNE_LOWER_SHARE and mass > best["mass"]:
-            best = {"c": float(value), "mass": mass, "lower_share": share, "ok": 0.0}
-    best["ok"] = float(best["mass"] >= TUNE_MIN_MASS)
+        yield_ = mass * _admitted(share) * (1.0 - FOLD_LOSS)
+        if yield_ > best["kept_per_draw"]:
+            best = {"c": float(value), "mass": mass, "lower_share": share,
+                    "kept_per_draw": yield_, "ok": 0.0}  # fmt: skip
+    best["ok"] = float(best["kept_per_draw"] >= TUNE_MIN_MASS * (1.0 - FOLD_LOSS))
     return best
+
+
+def _admitted(lower_share: float) -> float:
+    """The share of in-band draws the lower-half admission keeps, at an in-band lower share."""
+    return min(1.0, lower_share / LOWER_SHARE) if np.isfinite(lower_share) else 1.0
 
 
 def kept_per_draw(mass: float, lower_share: float = 1.0) -> float:
     """Expected kept fits per own draw of a unit, as the cap and the budget read it.
 
-    The tuned in-band mass, times the share the lower-half admission keeps (all of it when the
-    in-band lower-half share is at least :data:`LOWER_SHARE`, else twice that share), times
-    ``1 - FOLD_LOSS``.
+    The tuned in-band mass (at least :data:`TUNE_MIN_MASS`), times the share the lower-half
+    admission keeps (all of it when the in-band lower-half share is at least
+    :data:`LOWER_SHARE`, else twice that share), times ``1 - FOLD_LOSS``.
     """
-    admitted = min(1.0, lower_share / LOWER_SHARE) if np.isfinite(lower_share) else 1.0
-    return max(mass, TUNE_MIN_MASS) * admitted * (1.0 - FOLD_LOSS)
+    return max(mass, TUNE_MIN_MASS) * _admitted(lower_share) * (1.0 - FOLD_LOSS)
 
 
 def draw_cap(replicates: int, mass: float, lower_share: float = 1.0) -> int:
@@ -701,8 +787,17 @@ def draw_cap(replicates: int, mass: float, lower_share: float = 1.0) -> int:
 
 
 # ---------------------------------------------------------------- kept fits
+def is_family_band(band: Band) -> bool:
+    """Whether ``band`` is the ``[K, 2K)`` band of some candidate (else a boundary band only)."""
+    return band in {Band(float(k)) for k in CANDIDATES}
+
+
 def kept_rows(
-    rows: pd.DataFrame, bands: Mapping[str, int], *, through: int | None = None
+    rows: pd.DataFrame,
+    bands: Mapping[str, int],
+    *,
+    through: int | None = None,
+    credit: bool = True,
 ) -> pd.DataFrame:
     """The kept fits of every ``(law, n, arm, band)`` cell of a stage.
 
@@ -714,6 +809,11 @@ def kept_rows(
         The stage's bands by name, each with its target kept fits.
     through : int, optional
         Read only chunks up to this index.
+    credit : bool
+        Credit a rep outside its band to another band of the stage.  Only a family band's rep is
+        credited, and only to a family band: a boundary band's reps (``[2.5, 5)``, ``[3, 6)``,
+        ``[4, 8)``) stay out of every other cell, so adding a boundary band to a stage leaves the
+        family's kept fits unchanged, and a family rep below every family band is discarded.
 
     Returns
     -------
@@ -737,7 +837,9 @@ def kept_rows(
         if home.contains(k_eff[i]) and gen[i] in bands:
             own[i], receiving[i] = True, gen[i]
             continue
-        landing = [b for b in stage if b.contains(k_eff[i])]
+        if not (credit and is_family_band(home)):
+            continue
+        landing = [b for b in stage if b.contains(k_eff[i]) and is_family_band(b)]
         if landing:
             receiving[i] = landing[-1].name
     ok["band"], ok["credited"] = receiving, (~own).astype(int)
@@ -785,6 +887,7 @@ def cell_reading(group: pd.DataFrame, band: Band, *, seed: int) -> dict[str, Any
     credited = group.loc[group["credited"] == 1]
     return {
         "kept": kept,
+        "covered": covered,
         "coverage": covered / kept,
         "coverage_low": coverage.low,
         "coverage_high": coverage.high,
@@ -820,40 +923,106 @@ def se_gate(reading: Mapping[str, Any]) -> bool:
     return True
 
 
-def cell_passes(reading: Mapping[str, Any], target: int) -> bool:
-    """The guide's coverage rule, two-sided, and the cell is neither short nor off its shape.
+def cell_status(reading: Mapping[str, Any], target: int) -> str:
+    """The cell's outcome under the guide's coverage rule, two-sided: pass, fail or unresolved.
 
-    The exact 99% interval of the shipped coverage lies inside [0.92, 0.98], so under- and
-    over-coverage both fail; the cell holds its target kept fits and a lower-half share of at
-    least :data:`LOWER_SHARE`; and :func:`se_gate` passes.
+    * :data:`FAIL` when the cell is short of ``target`` kept fits, when its failure share
+      (``failure_share``, over its own in-band draws) exceeds :data:`FAILURE_BOUND`, or when its
+      shipped coverage point estimate lies outside [0.92, 0.98];
+    * :data:`PASS` when the exact 99% interval of its shipped coverage lies inside [0.92, 0.98]
+      (so under- and over-coverage both fail to pass) and :func:`se_gate` passes;
+    * :data:`UNRESOLVED` otherwise: the point estimate is inside the band and the interval
+      crosses an edge.  An unresolved cell is topped up once (:data:`TOPUP_KEPT`) and read again.
+
+    The lower-half share is not read: the admission (:func:`kept_rows`) holds every cell at
+    :data:`LOWER_SHARE` or above.
     """
     c_low, c_high = MARGINS.calibration_coverage
-    return bool(
-        reading["kept"] >= target
-        and reading["lower_share"] >= LOWER_SHARE
-        and c_low <= reading["coverage_low"]
-        and reading["coverage_high"] <= c_high
-        and se_gate(reading)
-    )
+    failure = float(reading.get("failure_share", 0.0))
+    if reading["kept"] < target or failure > FAILURE_BOUND:
+        return FAIL
+    if not c_low <= reading["coverage"] <= c_high:
+        return FAIL
+    if c_low <= reading["coverage_low"] and reading["coverage_high"] <= c_high and se_gate(reading):
+        return PASS
+    return UNRESOLVED
 
 
-def below_nominal(reading: Mapping[str, Any]) -> bool:
-    """A boundary reading below nominal: the exact 99% coverage interval's upper end < 0.95."""
-    return bool(reading["coverage_high"] < NOMINAL)
+def band_status(statuses: Iterable[str], cells: int, expected: int) -> str:
+    """A family band's outcome from its cells': fail if a cell fails or is missing, else
+    unresolved if a cell is unresolved, else pass."""
+    values = list(statuses)
+    if cells < expected or FAIL in values:
+        return FAIL
+    return UNRESOLVED if UNRESOLVED in values else PASS
 
 
-def chosen_floor(passed: Mapping[str, bool]) -> int | None:
+def chosen_floor(statuses: Mapping[str, str]) -> tuple[int | None, str | None]:
     """The smallest candidate whose ``[K', 2K')`` bands all pass for every ``K' >= K``.
 
-    ``passed`` maps a family band's name to whether every cell of it passed.
+    ``statuses`` maps a family band's name to its :func:`band_status`.  The walk goes down from
+    the largest candidate and stops at the first band that does not pass.  If that band is
+    unresolved, the floor is undetermined: the result is ``(None, band)``, and K never advances
+    on an unresolved cell.  Otherwise it is ``(floor, None)``, ``floor`` ``None`` when the
+    largest band fails.
     """
     chosen = None
     for candidate in reversed(CANDIDATES):
-        if passed.get(Band(float(candidate)).name, False):
-            chosen = candidate
-        else:
+        status = statuses.get(Band(float(candidate)).name, FAIL)
+        if status == UNRESOLVED:
+            return None, Band(float(candidate)).name
+        if status != PASS:
             break
-    return chosen
+        chosen = candidate
+    return chosen, None
+
+
+def decisive_unresolved(cells: pd.DataFrame, statuses: Mapping[str, str]) -> pd.DataFrame:
+    """The unresolved family cells whose outcome can move K: those of bands above every band
+    whose :func:`band_status` (in ``statuses``) is a fail."""
+    if not len(cells):
+        return cells
+    failing = [band_named(b).low for b, status in statuses.items() if status == FAIL]
+    family = cells["band"].map(lambda b: is_family_band(band_named(b)))
+    above = cells["band"].map(lambda b: band_named(b).low > max(failing, default=0.0))
+    return cells.loc[family & above & (cells["status"] == UNRESOLVED)]
+
+
+def cell_outcome_probabilities(replicates: int, topup: int, coverage: float) -> dict[str, float]:
+    """The exact chances of a cell's final outcome at a true ``coverage``.
+
+    The cell is read at ``replicates`` kept fits (:func:`cell_status`, not short, no failures);
+    an unresolved cell draws ``topup`` more and is read again on the pooled fits.  Returns the
+    first reading's ``pass``, ``fail`` and ``unresolved`` chances, and the final ``pass_final``,
+    ``fail_final`` and ``unresolved_final`` (the last returns the plan to review).
+    """
+
+    def statuses(kept: int) -> np.ndarray:
+        hits = np.arange(kept + 1)
+        out = np.empty(kept + 1, dtype=object)
+        for h in hits:
+            interval = clopper_pearson(int(h), kept, confidence_level=LEVEL)
+            reading = {"kept": kept, "coverage": h / kept, "coverage_low": interval.low,
+                       "coverage_high": interval.high}  # fmt: skip
+            out[h] = cell_status(reading, kept)
+        return out
+
+    first, second = statuses(replicates), statuses(replicates + topup)
+    p_first = binom.pmf(np.arange(replicates + 1), replicates, coverage)
+    shares = {s: float(p_first[first == s].sum()) for s in (PASS, FAIL, UNRESOLVED)}
+    pooled = np.convolve(
+        np.where(first == UNRESOLVED, p_first, 0.0),
+        binom.pmf(np.arange(topup + 1), topup, coverage),
+    )
+    final = {s: float(pooled[second == s].sum()) for s in (PASS, FAIL, UNRESOLVED)}
+    return {**shares, "pass_final": shares[PASS] + final[PASS],
+            "fail_final": shares[FAIL] + final[FAIL], "unresolved_final": final[UNRESOLVED]}  # fmt: skip
+
+
+def below_nominal(reading: Mapping[str, Any]) -> bool:
+    """A boundary screen reading below nominal: the exact 99% coverage interval's upper end <
+    0.95."""
+    return bool(reading["coverage_high"] < NOMINAL)
 
 
 def screened_below(boundary: pd.DataFrame) -> pd.DataFrame:
@@ -864,52 +1033,89 @@ def screened_below(boundary: pd.DataFrame) -> pd.DataFrame:
     return below.sort_values(["coverage_high", "law", "n", "arm"], kind="stable")
 
 
+def confirm_order(boundary: pd.DataFrame) -> pd.DataFrame:
+    """The cells to confirm: the lowest screened-below arm of each unit, lowest first."""
+    below = screened_below(boundary)
+    if not len(below):
+        return below
+    return below.drop_duplicates(["law", "n", "band"], keep="first")
+
+
+def confirmation_high(covered: int, kept: int) -> float:
+    """The upper end of a confirmation's coverage interval at :data:`BOUNDARY_CONFIRM_LEVEL`."""
+    return float(clopper_pearson(covered, kept, confidence_level=BOUNDARY_CONFIRM_LEVEL).high)
+
+
 def boundary_holds(confirmed: pd.DataFrame) -> bool:
-    """Some confirmation cell (fresh draws, :data:`BOUNDARY_CONFIRM_KEPT` kept fits) reads below
-    nominal."""
+    """Some full confirmation cell reads below nominal at :data:`BOUNDARY_CONFIRM_LEVEL`: the
+    upper end of its exact interval, at that Bonferroni level, lies below 0.95."""
     if not len(confirmed):
         return False
     full = confirmed.loc[confirmed["kept"] >= confirmed["target"]]
-    return bool(full.apply(below_nominal, axis=1).any()) if len(full) else False
+    highs = [confirmation_high(int(c), int(k)) for c, k in zip(full["covered"], full["kept"],
+                                                                strict=True)]  # fmt: skip
+    return any(high < NOMINAL for high in highs)
 
 
-def returns_to_review(floor: int | None, boundary: bool, failures_ok: bool = True) -> list[str]:
+def refusal_bounds(covered: int, kept: int, refused: int) -> dict[str, float]:
+    """A confirmation's upper coverage bound with its refusals counted as misses and as hits.
+
+    The kept fits exclude the refused draws; counting each refusal as a miss gives the lowest
+    coverage the cell could read, and as a hit the highest.
+    """
+    total = kept + refused
+    return {
+        "coverage_high_refusals_as_misses": confirmation_high(covered, total),
+        "coverage_high_refusals_as_hits": confirmation_high(covered + refused, total),
+    }
+
+
+def returns_to_review(
+    floor: int | None, boundary: bool, unresolved: str | None = None
+) -> list[str]:
     """Every reason the plan returns to review."""
     reasons = []
-    if floor is None:
+    if unresolved is not None:
+        reasons.append(f"a cell of band {unresolved} is unresolved after its top-up")
+    elif floor is None:
         reasons.append("no candidate passes")
     elif floor == CANDIDATES[-1]:
         reasons.append("K = 10: rerun SP n = 500 of structural-nested-mean")
     if floor is not None and not boundary:
         reasons.append("no [K/2, K) cell reads below nominal on its confirmation draws")
-    if not failures_ok:
-        reasons.append(f"a cell's failures exceed FAILURE_BOUND = {FAILURE_BOUND}")
     return reasons
 
 
-def failure_shares(rows: pd.DataFrame) -> pd.DataFrame:
-    """Per cell, the share of its own in-band draws whose status counts against the bound.
+def failure_shares(rows: pd.DataFrame, candidate: int | None = CANDIDATES[0]) -> pd.DataFrame:
+    """Per cell, the share of its own in-band draws that failed or were refused.
 
-    ``gated`` marks the cells the bound applies to: those of a ``[K, 2K)`` band of some
-    candidate.  A boundary band below every candidate's ``[K, 2K)`` is reported only.
+    ``failure_share`` counts the :data:`FAILURE_STATUSES`; ``refusal_share`` counts every status
+    but ``ok``.  ``gated`` marks the cells the failure bound applies to: those of the ``[K', 2K')``
+    bands with ``K' >= candidate`` (none when ``candidate`` is ``None``).  A boundary band is
+    reported only.
     """
+    columns = ["law", "n", "arm", "gen_band", "draws", "failures", "refused", "failure_share",
+               "refusal_share", "gated"]  # fmt: skip
     if not len(rows):
-        columns = ["law", "n", "arm", "gen_band", "draws", "failures", "share", "gated"]
         return pd.DataFrame(columns=columns)
     k_eff = rows["k_eff"].to_numpy(dtype=float)
     inside = np.array(
         [band_named(b).contains(k) for b, k in zip(rows["gen_band"], k_eff, strict=True)]
     )
-    own = rows.loc[inside].assign(failed=lambda f: f["status"].isin(FAILURE_STATUSES).astype(int))
+    own = rows.loc[inside].assign(
+        failed=lambda f: f["status"].isin(FAILURE_STATUSES).astype(int),
+        refused=lambda f: (f["status"] != "ok").astype(int),
+    )
     out = (
         own.groupby(["law", "n", "arm", "gen_band"])
-        .agg(draws=("failed", "size"), failures=("failed", "sum"))
+        .agg(draws=("failed", "size"), failures=("failed", "sum"), refused=("refused", "sum"))
         .reset_index()
     )
-    out["share"] = out["failures"] / out["draws"]
-    family = {Band(float(k)).name for k in CANDIDATES}
-    out["gated"] = out["gen_band"].isin(family)
-    return out
+    out["failure_share"] = out["failures"] / out["draws"]
+    out["refusal_share"] = out["refused"] / out["draws"]
+    gated = {b.name for b in family_bands(candidate)} if candidate is not None else set()
+    out["gated"] = out["gen_band"].isin(gated)
+    return out[columns]
 
 
 # ---------------------------------------------------------------- sizing
@@ -932,12 +1138,17 @@ def predictive_pass(replicates: int, coverage: float, kept: int) -> float:
     return float(np.sum(_WEIGHTS * [cell_pass_probability(replicates, v) for v in values]))
 
 
-def arm_pool(cells: pd.DataFrame) -> pd.DataFrame:
-    """Each arm's pilot coverage pooled over its cells, its kept fits, cells and predictive SD."""
-    covered = (cells["coverage"] * cells["kept"]).groupby(cells["arm"]).sum()
+def law_arm_pool(cells: pd.DataFrame) -> pd.DataFrame:
+    """Each ``(arm, law)``'s pilot coverage pooled over its cells (two records times four bands).
+
+    Returns the pooled kept fits, cells, coverage and the predictive SD of the coverage.
+    """
+    keys = [cells["arm"], cells["law"]]
+    covered = (cells["coverage"] * cells["kept"]).groupby(keys).sum()
     pooled = pd.DataFrame(
-        {"kept": cells.groupby("arm")["kept"].sum(), "cells": cells.groupby("arm").size()}
-    )
+        {"kept": cells.groupby(["arm", "law"])["kept"].sum(),
+         "cells": cells.groupby(["arm", "law"]).size()}
+    )  # fmt: skip
     pooled["coverage"] = covered / pooled["kept"]
     pooled["predictive_sd"] = np.sqrt(
         pooled["coverage"] * (1 - pooled["coverage"]) / pooled["kept"]
@@ -946,18 +1157,19 @@ def arm_pool(cells: pd.DataFrame) -> pd.DataFrame:
 
 
 def predictive_family_pass(cells: pd.DataFrame, replicates: int) -> float:
-    """The product over cells of each cell's predictive pass, at its arm's pooled coverage."""
+    """The product over cells of each cell's predictive pass, at its ``(arm, law)``'s pooled
+    coverage and kept fits (:func:`law_arm_pool`)."""
     log = 0.0
-    for _, arm in arm_pool(cells).iterrows():
-        p = predictive_pass(replicates, float(arm["coverage"]), int(arm["kept"]))
+    for _, group in law_arm_pool(cells).iterrows():
+        p = predictive_pass(replicates, float(group["coverage"]), int(group["kept"]))
         if p <= 0.0:
             return 0.0
-        log += int(arm["cells"]) * math.log(p)
+        log += int(group["cells"]) * math.log(p)
     return math.exp(log)
 
 
-def arm_pooled_replicates(cells: pd.DataFrame) -> int | None:
-    """The arm-pooled predictive rule: the smallest multiple of 400 with family pass >= 0.95."""
+def pooled_replicates(cells: pd.DataFrame) -> int | None:
+    """The pooled predictive rule: the smallest multiple of 400 with family pass >= 0.95."""
     for replicates in range(REPLICATE_FLOOR, REPLICATE_CAP + 1, REPLICATE_STEP):
         if predictive_family_pass(cells, replicates) >= FAMILY_PASS:
             return replicates
@@ -973,9 +1185,15 @@ def at_target_replicates(cells: int) -> int | None:
     return None
 
 
+def at_target_family_pass(replicates: int, cells: int) -> float:
+    """The family pass at ``replicates`` when every one of ``cells`` sits at coverage 0.95."""
+    return cell_pass_probability(replicates, NOMINAL) ** cells
+
+
 def fallback_applies(cells: pd.DataFrame) -> bool:
-    """Whether some arm's pooled predictive SD of coverage is at least :data:`FALLBACK_SD`."""
-    return bool((arm_pool(cells)["predictive_sd"] >= FALLBACK_SD).any())
+    """Whether some ``(arm, law)``'s pooled predictive SD of coverage is at least
+    :data:`FALLBACK_SD`: the pilot is too small to size on."""
+    return bool((law_arm_pool(cells)["predictive_sd"] >= FALLBACK_SD).any())
 
 
 def fallback_replicates(cells: pd.DataFrame) -> tuple[int | None, list[int]]:
@@ -996,19 +1214,32 @@ def fallback_replicates(cells: pd.DataFrame) -> tuple[int | None, list[int]]:
 
 
 def sizing(cells: pd.DataFrame) -> dict[str, Any]:
-    """The mechanical sizing of the primary from the pilot's cell readings."""
+    """The mechanical sizing of the primary from the pilot's cell readings.
+
+    ``rule`` is ``pooled`` (the pooled predictive rule sized it), ``fallback`` (some pooled
+    ``(arm, law)`` is too imprecise: at-target size, and the named cells' pilots are extended),
+    or ``review`` (the pilot is precise and no R up to :data:`REPLICATE_CAP` reaches the family
+    pass: a confirmed departure, which returns the plan to review; ``replicates`` is ``None``).
+    ``family_pass`` is the predictive family pass at the size (at the cap under ``review``),
+    and ``at_target_family_pass`` the family pass at the at-target size with every cell at 0.95.
+    """
+    family = len(family_cells(CANDIDATES[0]))
+    target = at_target_replicates(family)
+    at_target = {"at_target_replicates": target,
+                 "at_target_family_pass": at_target_family_pass(target or REPLICATE_CAP, family)}  # fmt: skip
     if cells.empty:
-        return {"rule": "none", "replicates": None, "extend": [], "family_pass": math.nan}
-    pooled = arm_pool(cells).reset_index().to_dict("records")
-    if not fallback_applies(cells):
-        replicates = arm_pooled_replicates(cells)
-        if replicates is not None:
-            return {"rule": "arm_pooled", "replicates": replicates, "extend": [],
-                    "family_pass": predictive_family_pass(cells, replicates),
-                    "arms": pooled}  # fmt: skip
-    replicates, extend = fallback_replicates(cells)
-    return {"rule": "fallback", "replicates": replicates, "extend": extend,
-            "family_pass": math.nan, "arms": pooled}  # fmt: skip
+        return {"rule": "none", "replicates": None, "extend": [], "family_pass": 0.0,
+                **at_target}  # fmt: skip
+    pooled = law_arm_pool(cells).reset_index().to_dict("records")
+    if fallback_applies(cells):
+        replicates, extend = fallback_replicates(cells)
+        rule = "fallback"
+    else:
+        replicates, extend = pooled_replicates(cells), []
+        rule = "pooled" if replicates is not None else "review"
+    family_pass = predictive_family_pass(cells, replicates or REPLICATE_CAP)
+    return {"rule": rule, "replicates": replicates, "extend": extend,
+            "family_pass": family_pass, **at_target, "groups": pooled}  # fmt: skip
 
 
 def false_pass(replicates: int, coverage: float = FALSE_PASS_COVERAGE) -> float:
@@ -1016,65 +1247,80 @@ def false_pass(replicates: int, coverage: float = FALSE_PASS_COVERAGE) -> float:
     return cell_pass_probability(replicates, coverage)
 
 
-def boundary_power(replicates: int, coverage: float) -> float:
-    """P(the exact 99% coverage interval's upper end < 0.95) at true ``coverage``."""
+def boundary_power(replicates: int, coverage: float, level: float = LEVEL) -> float:
+    """P(the exact ``level`` coverage interval's upper end < 0.95) at true ``coverage``."""
     hits = np.arange(replicates + 1)
     upper = np.array(
-        [clopper_pearson(int(h), replicates, confidence_level=LEVEL).high for h in hits]
+        [clopper_pearson(int(h), replicates, confidence_level=level).high for h in hits]
     )
     below = hits[upper < NOMINAL]
     return float(binom.cdf(below.max(), replicates, coverage)) if len(below) else 0.0
 
 
 # ---------------------------------------------------------------- thick-cell bias
-def thick_bias_limit(draws: int) -> float:
-    """The largest ``|bias| / SD`` reading consistent with :data:`THICK_BIAS` at ``draws``.
+def thick_value(law: str, n: int = THICK_N) -> float:
+    """A law's tuning value at its thick cell for record ``n``.
 
-    The check fails only when the reading's 99% interval lies wholly beyond the bound: the bound
-    plus ``z_{0.995} / sqrt(draws)``.
+    :data:`THICK_CHOICE`, with ``balanced``'s expected cell rows scaled from
+    :data:`THICK_REFERENCE_N` to ``n``, so its cell grows with n as every other law's does.
     """
-    return THICK_BIAS + float(norm.ppf(0.5 + LEVEL / 2.0)) / math.sqrt(draws)
+    value = THICK_CHOICE[law]
+    return value * n / THICK_REFERENCE_N if law == "balanced" else value
+
+
+def thick_bias_limit(draws: int = THICK_DRAWS, n: int = THICK_N) -> float:
+    """The largest thick-cell bias reading, in SD units at :data:`THICK_REFERENCE_N`, the gate
+    accepts.
+
+    The reading is the mean over ``draws`` of ``z = (psi - truth) / std_err`` at record ``n``,
+    times ``sqrt(THICK_REFERENCE_N / n)``.  A bias that does not vanish with n (a misspecified
+    learner's) is ``b`` SDs of an n = 2,000 fit, so ``z`` has mean ``b sqrt(n / 2000)`` and SD
+    about 1, and the reading has mean ``b`` and SD ``sqrt(2000 / n) / sqrt(draws)`` (0.05 at four
+    draws of 200,000).  The gate fails only when the reading's 99% interval lies wholly beyond
+    :data:`THICK_BIAS`: the limit is ``0.1 + z_{0.995} sqrt(2000 / n) / sqrt(draws)``, 0.229 at
+    the declared settings.
+    """
+    spread = math.sqrt(THICK_REFERENCE_N / n) / math.sqrt(draws)
+    return THICK_BIAS + float(norm.ppf(0.5 + LEVEL / 2.0)) * spread
 
 
 def thick_readings(
     law: str,
     draws: int = THICK_DRAWS,
     *,
-    arms: Sequence[Arm] = ARMS,
+    arms: Sequence[str] = THICK_ARMS,
     n: int = THICK_N,
     spec: Law | None = None,
-    value: float | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Bias over SD, shipped coverage and kept fits of each arm at the law's thick cell.
+    """The thick-cell bias reading of each arm (:func:`thick_bias_limit`), with its fits.
 
-    ``draws`` draws of the design stream at :data:`THICK_CHOICE` (or ``value``), every arm on
-    the same data.  ``spec`` replaces the law's fit arguments, for the mutation control.
+    ``draws`` draws of the design stream at :func:`thick_value`, every arm on the same data.
+    Folds do not change a learner class's asymptotic bias, so the gate fits one in-sample and
+    one cross-fitted class (:data:`THICK_ARMS`).  ``spec`` replaces the law's fit arguments, for
+    the mutation control.
     """
-    value = THICK_CHOICE[law] if value is None else value
-    estimates: dict[str, list[float]] = {arm.name: [] for arm in arms}
-    covered: dict[str, list[bool]] = {arm.name: [] for arm in arms}
+    value = thick_value(law, n)
+    chosen = [arm for arm in ARMS if arm.name in arms]
+    z: dict[str, list[float]] = {arm.name: [] for arm in chosen}
     k_effs = []
+    truth = LAWS[law].truth
     for draw in range(draws):
         data, fold_seed = draw_data("design", law, n, "thick", draw, value)
         k_effs.append(information(law, data))
-        for arm in arms:
+        for arm in chosen:
             reading = fit_arm(law, arm, data, fold_seed, spec=spec)
-            if reading["status"] != "ok":
-                continue
-            estimates[arm.name].append(reading["estimate"])
-            truth = LAWS[law].truth
-            covered[arm.name].append(reading["ci_lower"] <= truth <= reading["ci_upper"])
-    out = {}
-    for arm in arms:
-        values = np.asarray(estimates[arm.name])
-        sd = float(values.std(ddof=1)) if len(values) > 2 else math.nan
-        out[arm.name] = {
-            "kept": float(len(values)),
-            "bias_over_sd": float(values.mean() - LAWS[law].truth) / sd,
-            "coverage": float(np.mean(covered[arm.name])) if len(values) else math.nan,
+            if reading["status"] == "ok":
+                z[arm.name].append((reading["estimate"] - truth) / reading["std_error"])
+    scale = math.sqrt(THICK_REFERENCE_N / n)
+    return {
+        arm.name: {
+            "kept": float(len(z[arm.name])),
+            "mean_z": float(np.mean(z[arm.name])) if z[arm.name] else math.nan,
+            "bias_over_sd": float(np.mean(z[arm.name])) * scale if z[arm.name] else math.nan,
             "min_k_eff": float(min(k_effs)),
         }
-    return out
+        for arm in chosen
+    }
 
 
 # ---------------------------------------------------------------- budget
@@ -1085,21 +1331,21 @@ def draws_per_kept(mass: float, lower_share: float = 1.0) -> float:
 
 def cpu_hours(
     kept: Mapping[str, int],
-    masses: Iterable[tuple[str, int, str, float]],
+    units: Iterable[tuple[str, int, str, float, float]],
     arms: Sequence[str] | None = None,
 ) -> float:
-    """CPU hours of a stage: ``kept`` fits per band name, over each generating unit's mass.
+    """CPU hours of a stage: ``kept`` fits per band name, over each generating unit's yield.
 
-    ``masses`` lists ``(law, n, band, mass)``; every draw of a unit fits ``arms`` (all five by
-    default) and reads ``k_eff`` once.
+    ``units`` lists ``(law, n, band, mass, lower_share)``, as ``tuning.csv`` holds them; every
+    draw of a unit fits ``arms`` (all five by default) and reads ``k_eff`` once.
     """
     names = [arm.name for arm in ARMS] if arms is None else list(arms)
     seconds = 0.0
-    for _law, n, band, mass in masses:
+    for _law, n, band, mass, lower_share in units:
         if band not in kept:
             continue
         per_draw = SMOKE_KEFF_SECONDS + sum(SMOKE_SECONDS[(name, n)] for name in names)
-        seconds += kept[band] * draws_per_kept(mass) * per_draw
+        seconds += kept[band] * draws_per_kept(mass, lower_share) * per_draw
     return seconds / 3_600.0
 
 
