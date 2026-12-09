@@ -4090,14 +4090,17 @@ nodes on so units stay at risk, two arms and one worker:
 Every fitted cell reads 1.41 to 2.83 times its traced peak with the margin, and five held-out cells
 (50,000 units at 12 nodes, in sample, pooled hazards, two short horizons, no censoring) read 2.04 to
 2.41 (`drift/fit.out`). Without the drift term the same cells read 1.05 to 2.83: from 30 nodes on a
-narrow design the nuisances' draw covers the loop with little to spare, and below 1,000 units at 36
-nodes it misses it (the traced test below). A drift fit is inside the calibrated range when its
+narrow design the nuisances' draw covers the loop with little to spare, and at 500 units and 36
+nodes the draw alone, before the margin, reads 0.77 of the traced peak, so only the margin would
+cover the fit (the traced test below). A drift fit is inside the calibrated range when its
 units, nodes, largest horizon and columns are within the bounds above, which replace the family's node
 bound (so a drift fit with two or three nodes, below the loop's calibration, reads as an
-extrapolation), and every other field, folds included, is within the family's range. The drift term
+extrapolation), and every other field, folds included, is within the family's range. Above 20
+nodes the calibration measured only 5 design columns and 5,000 to 20,000 units, so a drift fit with
+more nodes than 20 is inside the range only within those bounds. The drift term
 sets the prediction only at long horizons on narrow designs; elsewhere the nuisances' draw does. On
-the pooled-hazards check cell the drift term reads about 4% under the loop's traced rise, which the
-draw and the margin cover. `guard=()` is hazard `LTMLE` and predicts as it.
+the pooled-hazards check cell the drift term reads about 4% under that cell's traced peak, which the
+pooled phase sets and the pooled term covers. `guard=()` is hazard `LTMLE` and predicts as it.
 `tests/unit/test_longitudinal_memory_guard_drift.py` replays the records and holds a traced fit
 where the drift loop sets the peak.
 

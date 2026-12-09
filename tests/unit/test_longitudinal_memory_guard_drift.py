@@ -9,7 +9,7 @@ refused ``max_memory_bytes=``. These tests hold:
 - that ``guard=()`` (hazard ``LTMLE``) and every other fit predict as before;
 - the max form of the whole call and the worker term;
 - a traced bound on a fit whose peak the drift loop sets, and the mutation that drops the
-  drift term and breaks it;
+  drift term and leaves the prediction before the margin short of the peak;
 - the in-range predicate, the preview and the refusal of a drift fit.
 """
 
@@ -90,6 +90,9 @@ def _drift(horizons: tuple[int, ...], **kw: Any) -> SurvivalDRTMLE:
 def test_the_installed_drift_literals_are_the_drift_records() -> None:
     assert generate.drift_constants() == _memory_guard.DRIFT
     assert generate.drift_range() == _memory_guard.DRIFT_RANGE
+    full, longer = generate.drift_long_range()
+    assert full == _memory_guard.DRIFT_FULL_NODES
+    assert longer == _memory_guard.DRIFT_LONG_RANGE
     assert min(_memory_guard.DRIFT.values()) >= 0.0
 
 
@@ -166,6 +169,18 @@ def test_the_drift_phase_composes_with_the_draw_and_the_pooled_stacks() -> None:
     largest = max(prediction.draw, prediction.pooled, prediction.drift)
     assert prediction.predicted == pytest.approx(
         _memory_guard.MARGIN * (largest + prediction.band + prediction.learner), rel=1e-9, abs=1
+    )
+
+
+def test_the_drift_term_sets_the_max_when_it_tops_the_pooled_stacks() -> None:
+    """A long narrow fit where drift > pooled > draw, so dropping drift from the max shows."""
+    counts = _counts(width=5, n_times=40, horizons=(40,), drift=40, pooled=((10, 40),))
+    prediction = _memory_guard.predict(counts)
+    assert prediction.drift > prediction.pooled > prediction.draw  # premise
+    assert prediction.predicted == pytest.approx(
+        _memory_guard.MARGIN * (prediction.drift + prediction.band + prediction.learner),
+        rel=1e-9,
+        abs=1,
     )
 
 
@@ -252,14 +267,32 @@ def test_the_drift_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_i
 
 def test_a_calibrated_drift_fit_carries_no_drift_clause() -> None:
     high = _memory_guard.DRIFT_RANGE["tau"][1]
-    counts = _counts(drift=high, n_times=high, horizons=(high,))
-    reason = _memory_guard.outside_range(counts)
-    assert reason is None or "drift correction" not in reason
+    counts = _counts(drift=high, n_times=high, horizons=(high,), width=5)
+    assert _memory_guard.outside_range(counts) is None
+
+
+def test_a_long_drift_fit_wider_than_the_long_arm_is_named() -> None:
+    """Above DRIFT_FULL_NODES nodes the calibration measured narrow designs only."""
+    nodes = _memory_guard.DRIFT_FULL_NODES + 10
+    wide = _counts(drift=nodes, n_times=nodes, horizons=(nodes,), width=101)
+    reason = _memory_guard.outside_range(wide)
+    assert reason is not None and "with the drift correction" in reason
+    many = _counts(drift=nodes, n_times=nodes, horizons=(nodes,), width=5, n=100_000)
+    reason = _memory_guard.outside_range(many)
+    assert reason is not None and "with the drift correction" in reason
+    at_full = _memory_guard.DRIFT_FULL_NODES
+    short = _counts(drift=at_full, n_times=at_full, horizons=(at_full,), width=101, n=100_000)
+    assert _memory_guard.outside_range(short) is None
+
+
+def test_a_unit_count_past_the_family_box_is_named_once() -> None:
+    reason = _memory_guard.outside_range(_counts(n=500, width=5))
+    assert reason is not None and reason.count("500 units") == 1
 
 
 def test_a_drift_fit_past_the_drift_box_is_named() -> None:
     top = _memory_guard.DRIFT_RANGE["tau"][1] + 10
-    reason = _memory_guard.outside_range(_counts(drift=top, n_times=top, horizons=(top,)))
+    reason = _memory_guard.outside_range(_counts(drift=top, n_times=top, horizons=(top,), width=5))
     assert reason is not None and f"horizon {top} with the drift correction" in reason
 
 

@@ -325,6 +325,23 @@ def drift_range() -> dict[str, tuple[int, int]]:
     }
 
 
+def drift_long_range() -> tuple[int, dict[str, tuple[int, int]]]:
+    """The node count the drift grid reached at every design width, and the box beyond it.
+
+    Up to the first count, the drift calibration measured its whole range of units and columns;
+    above it, only the cells of the long-horizon arm, whose units and columns bound a drift fit
+    with more nodes than that.
+    """
+    fitted = [row["counts"] for row in drift_cells() if not drift_checked(row["case"])]
+    widest = max(int(c["width"]) for c in fitted)
+    full = max(int(c["n_times"]) for c in fitted if int(c["width"]) == widest)
+    longer = [c for c in fitted if int(c["n_times"]) > full]
+    return full, {
+        field: (min(int(c[field]) for c in longer), max(int(c[field]) for c in longer))
+        for field in ("n", "width")
+    }
+
+
 def drift_table() -> str:
     """The reference's table of the drift constants and the drift range."""
     constants = drift_constants()
@@ -467,6 +484,8 @@ def literal() -> str:
         f"POOLED_RANGE: dict[str, tuple[int, int]] = {pooled_range()[1]!r}",
         f"DRIFT: dict[str, float] = {drift_constants()!r}",
         f"DRIFT_RANGE: dict[str, tuple[int, int]] = {drift_range()!r}",
+        f"DRIFT_FULL_NODES = {drift_long_range()[0]}",
+        f"DRIFT_LONG_RANGE: dict[str, tuple[int, int]] = {drift_long_range()[1]!r}",
     ]
     return "\n".join(lines)
 

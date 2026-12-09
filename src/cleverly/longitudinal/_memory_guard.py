@@ -323,6 +323,8 @@ RANGE_FIELDS: dict[str, Callable[[FitCounts], int]] = {
 #     arrays live when the loop starts, and ``tau`` per horizon node and ``view`` per node for
 #     the loop's own (:func:`drift_bytes`).
 # DRIFT_RANGE: ``(low, high)`` of each drift field over the drift calibration's fitted cells.
+# DRIFT_FULL_NODES: the largest node count the drift calibration measured at every design width.
+# DRIFT_LONG_RANGE: ``(low, high)`` of units and columns over the drift cells with more nodes.
 CONSTANTS: dict[str, dict[str, float]] = {
     "hazard_backward": {
         "FRT": 2.269589843748443,
@@ -1161,6 +1163,8 @@ DRIFT_RANGE: dict[str, tuple[int, int]] = {
     "tau": (4, 40),
     "width": (5, 101),
 }
+DRIFT_FULL_NODES = 20
+DRIFT_LONG_RANGE: dict[str, tuple[int, int]] = {"n": (5000, 20000), "width": (5, 5)}
 
 
 def share(family: str, folds: int) -> tuple[float, float]:
@@ -1541,7 +1545,8 @@ def outside_range(counts: FitCounts) -> str | None:
     :data:`POOLED_RANGE` within its bounds, besides the family's own range.  A drift fit
     (:class:`~cleverly.longitudinal.SurvivalDRTMLE`, X168-F7) reads its node count against
     :data:`DRIFT_RANGE` in place of the family's, and its units, columns and largest horizon
-    against :data:`DRIFT_RANGE` too.
+    against :data:`DRIFT_RANGE` too; above :data:`DRIFT_FULL_NODES` nodes, its units and
+    columns against :data:`DRIFT_LONG_RANGE`.
 
     Parameters
     ----------
@@ -1575,12 +1580,19 @@ def outside_range(counts: FitCounts) -> str | None:
             phrase = ", ".join(_FIELD_NAMES[name](values[name]) for name in pooled_out)
             reasons.append(f"{phrase} with hazard_pooling='pooled'")
     if counts.drift:
+        # Units and columns the family's own bounds already refuse are named once, there.
+        family = {**FITTED[counts.family], "T": DRIFT_RANGE["T"]}
+        drift_bounds = dict(DRIFT_RANGE)
+        if values["T"] > DRIFT_FULL_NODES:
+            # Beyond DRIFT_FULL_NODES the calibration measured only its long-horizon arm.
+            drift_bounds.update(DRIFT_LONG_RANGE)
         drift_values = {name: values[name] for name in ("n", "T", "width")}
         drift_values["tau"] = counts.drift
         drift_out = [
             name
-            for name, (low, high) in DRIFT_RANGE.items()
+            for name, (low, high) in drift_bounds.items()
             if not low <= drift_values[name] <= high
+            and (name == "tau" or family[name][0] <= drift_values[name] <= family[name][1])
         ]
         if drift_out:
             phrase = ", ".join(
