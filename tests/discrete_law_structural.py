@@ -25,8 +25,10 @@ so the effect of the first treatment is the direct effect plus the effect throug
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -136,6 +138,21 @@ def frame(law: Law) -> pd.DataFrame:
     table = pd.DataFrame(rows)
     assert abs(table["p"].sum() - 1.0) < 1e-12
     return table
+
+
+@contextmanager
+def population_fit() -> Iterator[None]:
+    """Fit an enumerated table with the structural fit's cell information floor off.
+
+    The floor reads Kish effective counts.  On a table weighted by its exact probabilities those
+    count the paths of a cell, not draws, so a cell of a few unequal paths reads below the floor
+    though the table is the population.  The floor's private hook turns it off; the cell rule and
+    the training-fold check still run.
+    """
+    from cleverly.longitudinal import structural
+
+    with mock.patch.object(structural, "_ENFORCE_CELL_FLOOR", False):
+        yield
 
 
 def expectation(law: Law, fixed: dict[str, float]) -> float:

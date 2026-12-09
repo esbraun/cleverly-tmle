@@ -281,16 +281,17 @@ def population_limit(name: str) -> dict[str, float]:
         n_folds=1,
         simultaneous=False,
     )
-    result = estimator.fit(
-        table,
-        outcome="Y",
-        treatment=law.treatments,
-        baseline=law.baseline,
-        time_varying=law.time_varying,
-        weights="p",
-        family="gaussian",
-        continuous_treatment=list(law.doses),
-    )
+    with finite.population_fit():
+        result = estimator.fit(
+            table,
+            outcome="Y",
+            treatment=law.treatments,
+            baseline=law.baseline,
+            time_varying=law.time_varying,
+            weights="p",
+            family="gaussian",
+            continuous_treatment=list(law.doses),
+        )
     return {key: float(result[key].psi) for key in result}
 
 
