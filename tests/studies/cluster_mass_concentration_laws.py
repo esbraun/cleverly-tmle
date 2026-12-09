@@ -90,7 +90,7 @@ def _lq(a: Any, W: np.ndarray) -> np.ndarray:
 
 # ----------------------------------------------------------------------------------- designs
 def _giant(share: float) -> np.ndarray:
-    k = int(round(N * share))
+    k = round(N * share)
     return np.r_[k, np.ones(N - k, int)]
 
 
@@ -111,8 +111,8 @@ def sizes(design: str, rng: np.random.Generator) -> np.ndarray:
     if design == "tenlarge":  # 10 clusters of 5%, 100 of 10 rows
         return np.r_[np.full(10, N // 20), np.full(100, N // 200)]
     if design.startswith("equal") and "x" in design:  # equal12x15: 12 clusters of 15 rows
-        J, m = design[5:].split("x")
-        return np.full(int(J), int(m))
+        J_text, m_text = design[5:].split("x")
+        return np.full(int(J_text), int(m_text))
     if design == "equal201":  # 201 x 10 rows: exactly equal
         return np.full(201, 10)
     if design.startswith("equal"):
@@ -389,7 +389,7 @@ def fit_ltmle(frame: pd.DataFrame, J: int) -> Any:
     from cleverly.longitudinal import LTMLE
     from tests.studies import few_cluster_floor_ltmle as fl
 
-    settings = {
+    settings: dict[str, Any] = {
         "reference": fl.REFERENCE,
         "outcome_learner": fl.floor.ParametricQuasiBinomialGLM(numerical_separation=True),
         "pseudo_learner": fl.floor.ParametricQuasiBinomialGLM(numerical_separation=True),
