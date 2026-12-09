@@ -181,7 +181,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("D-S-h", MEDIATION, FIT, "S", 1_000, learner="h-sharp"),
         Group("D-S-r", MEDIATION, FIT, "S", 1_000, learner="r-sharp"),
         Group("D-S-g", MEDIATION, FIT, "S", 1_000, learner="g-sharp"),
-        Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="h-dropW"),
+        Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="h-dropW", n=4_000),
         Group("O-SI", INCREMENTAL, ORACLE, "S", 2_000, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
         Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle"),
@@ -194,7 +194,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("R-CL", LONGITUDINAL, FIT, "ct_day", 400, learner="default", n=1000),
         Group("F-CL", LONGITUDINAL, FIT, "ct_day", 1_000, n=1_000),
         Group("D-CL-a", LONGITUDINAL, FIT, "ct_day", 1_000, learner="treatment-drop", n=1_000),
-        Group("D-CL-c", LONGITUDINAL, FIT, "ct_day", 1_000, learner="censoring-drop", n=1_000),
+        Group("D-CL-c", LONGITUDINAL, FIT, "ct_day", 1_000, learner="censoring-sharp4", n=1_000),
         Group("F-AT", ATMLE, FIT, "a5", 1_000),
         Group("F-AT-pooled", ATMLE, FIT, "a5", 1_000, learner="pooled-form"),
         Group("F-AT-c", ATMLE, FIT, "a4", 1_000),
@@ -212,6 +212,7 @@ CANDIDATES: Final[Mapping[str, Group]] = {
     for group in (
         Group("P-CL-a", LONGITUDINAL, FIT, "ct_day", 0, learner="treatment-sharp", n=1_000),
         Group("P-CL-c", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp", n=1_000),
+        Group("P-CL-c4", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp4", n=1_000),
     )
 }
 
@@ -464,8 +465,9 @@ def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         estimator.censoring_library = (ct.CoxWithout("main", 0),)  # column 0 is A(s_k)
     elif group.learner == "treatment-sharp":
         estimator.treatment_learner = Sharpened(ct.ByBaseline(ct.main_logistic()), SHARPEN)
-    elif group.learner == "censoring-sharp":
-        estimator.censoring_library = (CoxScaled(SHARPEN),)
+    elif group.learner.startswith("censoring-sharp"):
+        factor = float(group.learner.removeprefix("censoring-sharp") or SHARPEN)
+        estimator.censoring_library = (CoxScaled(factor),)
     estimator.random_state = int(seed)
     return study.fit_with(frame, estimator)
 
