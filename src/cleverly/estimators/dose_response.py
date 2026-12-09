@@ -24,6 +24,7 @@ from typing import Any, ClassVar, Final, Literal, get_args
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked
 from .._inference_status import STATUS_RECORDS
 from .._planned_fits import PlanBuilder, PlannedFits, point_widths
 from .._summary import Detail, Summary, check_detail
@@ -1427,6 +1428,7 @@ class DoseResponseTMLE:
     @keeps_learners
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,

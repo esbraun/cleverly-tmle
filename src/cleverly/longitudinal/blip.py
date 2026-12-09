@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
+from .._cost_check import cost_checked
 from .._inference_status import InferenceStatus, precedent_status
 from .._summary import Detail, Summary, check_detail
 from .._support import (
@@ -980,6 +981,7 @@ class BlipProjection:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,

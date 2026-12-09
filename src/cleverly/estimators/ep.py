@@ -50,6 +50,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.special import expit, logit
 
+from .._cost_check import cost_checked
 from .._support import truncation_reason
 from .._typing import FloatArray, IntArray
 from .._warnings import attach
@@ -1807,6 +1808,7 @@ class EPEstimator:
 
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(self, data: CausalData) -> EPFit:
         """Fit the nuisances, choose or read the size, debias and fit the final stage.
 

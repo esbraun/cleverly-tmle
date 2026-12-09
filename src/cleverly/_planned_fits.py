@@ -99,6 +99,9 @@ class PlannedFitRow:
         a role whose design width the engine does not report.
     extrapolated : bool
         Whether a priced fit is beyond the calibrated rows or width.
+    member_seconds : tuple of tuple
+        ``(member, seconds)``: the point estimate of :attr:`core_seconds` by default-library
+        member, largest first.
     """
 
     role: str
@@ -113,6 +116,7 @@ class PlannedFitRow:
     core_seconds: tuple[float, float, float] | None = None
     unpriced_fits: int = 0
     extrapolated: bool = False
+    member_seconds: tuple[tuple[str, float], ...] = ()
 
     def __repr__(self) -> str:
         from ._summary import short_repr
@@ -171,6 +175,10 @@ class PlannedFits:
     total_candidate_fits : int
     exact : bool
     min_fits : int
+    default_core_hours : tuple of float or None
+    unpriced_fits : int
+    extrapolated : bool
+    member_core_hours : tuple of tuple
 
     See Also
     --------
@@ -251,6 +259,20 @@ class PlannedFits:
         """Default-library candidate fits that :attr:`default_core_hours` leaves out."""
         return sum(row.unpriced_fits for row in self.rows)
 
+    @property
+    def extrapolated(self) -> bool:
+        """Whether a priced fit is beyond the rows or width the cost model was checked at."""
+        return any(row.extrapolated for row in self.rows)
+
+    @property
+    def member_core_hours(self) -> tuple[tuple[str, float], ...]:
+        """``(member, hours)``: the point of :attr:`default_core_hours` by member, largest first."""
+        total: Counter[str] = Counter()
+        for row in self.rows:
+            for member, seconds in row.member_seconds:
+                total[member] += seconds / 3600.0
+        return tuple(sorted(total.items(), key=lambda item: -item[1]))
+
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Summary:
         """Return the printed table of the planned fits.
 
@@ -281,7 +303,9 @@ class PlannedFits:
         -------
         dataframe
             Columns ``role``, ``scope``, ``learner``, ``fits``, ``candidate_fits``,
-            ``bound``, ``min_fits`` and ``why``.
+            ``bound``, ``min_fits``, ``why``, and ``core_seconds``, ``core_seconds_low`` and
+            ``core_seconds_high``: the row's priced default-library CPU seconds
+            (:attr:`PlannedFitRow.core_seconds`), missing where nothing is priced.
         """
         from .utils.frames import frame_from_dict
 
@@ -295,6 +319,15 @@ class PlannedFits:
                 "bound": [row.bound for row in self.rows],
                 "min_fits": [row.min_fits for row in self.rows],
                 "why": [row.why for row in self.rows],
+                **{
+                    name: [
+                        None if row.core_seconds is None else row.core_seconds[i]
+                        for row in self.rows
+                    ]
+                    for i, name in enumerate(
+                        ("core_seconds", "core_seconds_low", "core_seconds_high")
+                    )
+                },
             },
             backend=backend if backend is not None else self.backend,
         )
@@ -345,6 +378,8 @@ class Count:
         Default-library candidate fits left out of the price.
     extrapolated : bool
         Whether an already-priced fit was beyond the calibrated sizes.
+    member_seconds : Counter
+        Already-priced point seconds by default-library member.
     """
 
     fits: int = 0
@@ -356,6 +391,7 @@ class Count:
     priced: tuple[float, float, float] = (0.0, 0.0, 0.0)
     unpriced: int = 0
     extrapolated: bool = False
+    member_seconds: Counter[str] = field(default_factory=Counter)
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -384,6 +420,8 @@ class Count:
         )
         self.unpriced += other.unpriced * times
         self.extrapolated = self.extrapolated or other.extrapolated
+        for member, seconds in other.member_seconds.items():
+            self.member_seconds[member] += seconds * times
 
     def scaled(self, times: int) -> Count:
         """A copy with every count multiplied by ``times``.
@@ -713,8 +751,8 @@ def _size_into(count: Count, member: str, task: Task, rows: int, n_inner: int) -
 
 def _price(
     sizes: Counter[tuple[str, str, int]], widths: tuple[int, int]
-) -> tuple[tuple[float, float, float], int, bool]:
-    """Price fit sizes at a design width range: ``((point, low, high), unpriced, beyond)``.
+) -> tuple[tuple[float, float, float], int, bool, Counter[str]]:
+    """Price fit sizes at a width range: ``((point, low, high), unpriced, beyond, by member)``.
 
     The point prices each fit at the mean of the narrowest and widest design, the low end at
     the narrowest divided by :data:`~cleverly.learners._cost.SPREAD`, the high end at the
@@ -726,17 +764,19 @@ def _price(
     middle = (narrow + wide) / 2.0
     point = low = high = 0.0
     unpriced = 0
-    beyond = wide > CALIBRATED_WIDTH
+    beyond = False
+    members: Counter[str] = Counter()
     for (member, task, rows), fits in sizes.items():
         mid = core_seconds(member, task, rows, middle)
         if mid is None:
             unpriced += fits
             continue
         point += fits * mid
+        members[member] += fits * mid
         low += fits * cast("float", core_seconds(member, task, rows, narrow)) / SPREAD
         high += fits * cast("float", core_seconds(member, task, rows, wide)) * SPREAD
-        beyond = beyond or rows > CALIBRATED_ROWS
-    return (point, low, high), unpriced, beyond
+        beyond = beyond or rows > CALIBRATED_ROWS or wide > CALIBRATED_WIDTH
+    return (point, low, high), unpriced, beyond, members
 
 
 def point_widths(data: Any) -> tuple[int, int]:
@@ -1208,6 +1248,7 @@ class PlanBuilder:
                 count.priced = row.core_seconds
             count.unpriced = row.unpriced_fits
             count.extrapolated = row.extrapolated
+            count.member_seconds = Counter(dict(row.member_seconds))
             if row.why:
                 count.upper.append(row.why)
             low = row.fits if row.min_fits is None else row.min_fits
@@ -1272,12 +1313,14 @@ class PlanBuilder:
                 cv.setdefault(name, inner)
             upper = bool(entry.upper)
             core, unpriced, beyond = count.priced, count.unpriced, count.extrapolated
+            members = Counter(count.member_seconds)
             if count.sizes:
                 role_width = width if widths is None else widths.get(entry.role, width)
                 if role_width is None:
                     unpriced += sum(count.sizes.values())
                 else:
-                    priced, missing, far = _price(count.sizes, role_width)
+                    priced, missing, far, by_member = _price(count.sizes, role_width)
+                    members.update(by_member)
                     core = tuple(  # type: ignore[assignment]
                         mine + more for mine, more in zip(core, priced, strict=True)
                     )
@@ -1299,6 +1342,9 @@ class PlanBuilder:
                     core_seconds=core if core[0] > 0.0 else None,
                     unpriced_fits=int(unpriced),
                     extrapolated=bool(beyond and core[0] > 0.0),
+                    member_seconds=tuple(
+                        sorted(((m, float(v)) for m, v in members.items()), key=lambda i: -i[1])
+                    ),
                 )
             )
         return PlannedFits(

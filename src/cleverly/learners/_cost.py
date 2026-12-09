@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 #: The default library's members, by the names :func:`default_library` gives them.
 DEFAULT_MEMBERS: tuple[str, ...] = ("hist_gradient_boosting", "random_forest", "lasso")
@@ -96,3 +97,143 @@ def core_seconds(member: str, task: str, rows: float, width: float) -> float | N
     """
     model = COSTS.get((member, task))
     return None if model is None else model.seconds(rows, width)
+
+
+#: How the stated cost reads each default-library member.
+MEMBER_WORDS: dict[str, str] = {
+    "hist_gradient_boosting": "histogram gradient boosting",
+    "random_forest": "random forest",
+    "lasso": "lasso",
+}
+
+
+def duration_text(hours: float) -> str:
+    """A duration in plain words: minutes under an hour, else hours, else days.
+
+    Parameters
+    ----------
+    hours : float
+        The duration.
+
+    Returns
+    -------
+    str
+        Such as ``"40 minutes"``, ``"3.2 hours"`` or ``"2.5 days"``.
+    """
+    if hours < 1.0:
+        minutes = max(1, round(hours * 60))
+        return f"{minutes} minute{'s' if minutes > 1 else ''}"
+    if hours < 48.0:
+        return f"{hours:.2g} hours" if hours < 10.0 else f"{hours:.0f} hours"
+    return f"{hours / 24.0:.2g} days" if hours < 240.0 else f"{hours / 24.0:.0f} days"
+
+
+def core_hours_text(point: float, low: float, high: float) -> str:
+    """A CPU-time estimate and its range in one unit (``"about 12 core-hours (4 to 36)"``).
+
+    Parameters
+    ----------
+    point : float
+        The estimate, single-thread CPU hours.
+    low : float
+        The low end of its range.
+    high : float
+        The high end of its range.
+
+    Returns
+    -------
+    str
+        Core-minutes when the point is under an hour, else core-hours, two significant figures.
+    """
+    scale, unit = (60.0, "core-minutes") if point < 1.0 else (1.0, "core-hours")
+
+    def fig(value: float) -> str:
+        return f"{float(f'{value * scale:.2g}'):g}"
+
+    return f"about {fig(point)} {unit} ({fig(low)} to {fig(high)})"
+
+
+def cost_lines(plan: Any, cores: int) -> tuple[str, str, tuple[str, ...]]:
+    """The stated cost of a record's default-library fits: CPU, wall time and notes.
+
+    Parameters
+    ----------
+    plan : PlannedFits
+        A record whose :attr:`~cleverly.PlannedFits.default_core_hours` is set.
+    cores : int
+        The cores the fit may keep busy.
+
+    Returns
+    -------
+    tuple
+        ``(cpu, wall, notes)``: the core-hours text, the wall-time text and the sentences on
+        what the estimate covers.
+    """
+    point, low, high = plan.default_core_hours
+    cpu = core_hours_text(point, low, high)
+    wall = f"{duration_text(point / max(1, cores))} to {duration_text(point)}"
+    notes = [
+        f"The wall time runs from every one of {cores} cores busy to one thread, at the CPU "
+        "time's point estimate.",
+        "The CPU time is an estimate for planning from a cost model of the default learner "
+        "library's own members, not a measurement. Its range allows for the model's error "
+        "and, as an assumption, for other hardware.",
+        "At threads_per_fit=None the random forest and the lasso fit on one thread, so the "
+        "wall time sits near its one-thread end. threads_per_fit and n_jobs use more cores "
+        "and change no number.",
+    ]
+    members = plan.member_core_hours
+    if members and point > 0.0:
+        member, hours = members[0]
+        notes.append(
+            f"{MEMBER_WORDS.get(member, member).capitalize()} is about "
+            f"{100.0 * hours / point:.0f}% of the estimate."
+        )
+    if plan.extrapolated:
+        notes.append(
+            f"Some fits are larger than the cost model was checked at ({CALIBRATED_ROWS:,} "
+            f"training rows, {CALIBRATED_WIDTH} columns), so the estimate is extrapolated."
+        )
+    if plan.unpriced_fits:
+        notes.append(
+            f"{plan.unpriced_fits:,} default-library candidate fits have no price and are left out."
+        )
+    notes.append("Prediction time and any learner you pass are not priced.")
+    return cpu, wall, tuple(notes)
+
+
+def warning_text(plan: Any, cores: int) -> str:
+    """The :class:`~cleverly.exceptions.CostWarning` message for a record over the line.
+
+    Parameters
+    ----------
+    plan : PlannedFits
+        The fit's record.
+    cores : int
+        The cores the fit may keep busy.
+
+    Returns
+    -------
+    str
+        The message.
+    """
+    cpu, wall, _ = cost_lines(plan, cores)
+    point = plan.default_core_hours[0]
+    members = plan.member_core_hours
+    lead = ""
+    if members and point > 0.0:
+        member, hours = members[0]
+        lead = (
+            f" {MEMBER_WORDS.get(member, member).capitalize()} is about "
+            f"{100.0 * hours / point:.0f}% of it."
+        )
+    extrapolated = " (extrapolated beyond the sizes the estimate was checked at)"
+    return (
+        f"The default learner library's {plan.total_candidate_fits:,} planned candidate fits "
+        f"are estimated at {cpu}{extrapolated if plan.extrapolated else ''}: a wall time of "
+        f"{wall}, from all {cores} cores busy to one thread.{lead} Cheaper options: threads_per_fit= and n_jobs= use more cores and "
+        "change no number; a SuperLearner whose library leaves out the random forest; or one "
+        "gradient-boosting learner of your choice (CatBoost, LightGBM, or scikit-learn's "
+        "HistGradientBoostingClassifier or Regressor). Price a choice with planned_fits() "
+        "before fitting. Fewer folds also cost less, but change the analysis."
+    )

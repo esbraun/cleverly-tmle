@@ -55,6 +55,7 @@ from typing import Any, ClassVar, Final, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_widths
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
@@ -991,6 +992,7 @@ class MediationTMLE:
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(self, data: MediationData) -> MediationResult:
         """Fit the three blocks and their effects.
 

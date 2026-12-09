@@ -92,6 +92,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
 
+from .._cost_check import cost_checked
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
@@ -2324,6 +2325,7 @@ class TMLE:
     @records_fit
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -2523,6 +2525,7 @@ class TMLE:
             return resolved._fit_prepared(prepared)
 
     @carries_threads
+    @cost_checked("_planned_fit_levels")
     def _fit_levels(self, data: CausalData, levels: Sequence[float]) -> TMLEResultSet:
         """:meth:`fit` on prepared data with an intermediate, at the levels ``levels`` only.
 

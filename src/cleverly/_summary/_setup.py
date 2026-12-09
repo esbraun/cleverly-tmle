@@ -1428,6 +1428,13 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         ),
         (vocabulary.PLANNED_FOLDS, vocabulary.PLANNED_FOLDS_TEXT[plan.folds]),
     ]
+    cost_notes: tuple[str, ...] = ()
+    if plan.default_core_hours is not None:
+        from ..learners._cost import cost_lines
+        from ..utils.parallel import available_cpus
+
+        cpu, wall, cost_notes = cost_lines(plan, available_cpus())
+        header += [(vocabulary.PLANNED_COST, cpu), (vocabulary.PLANNED_WALL, wall)]
     rows = []
     for row in plan.rows:
         exact = row.bound == "exact"
@@ -1463,6 +1470,8 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
         ),
     ]
     sections = []
+    if cost_notes:
+        sections.append(SummarySection(vocabulary.SECTION_PLANNED_COST, cost_notes))
     if detail == "full":
         sections.append(
             SummarySection(

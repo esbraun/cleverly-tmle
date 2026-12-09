@@ -38,6 +38,7 @@ import numpy as np
 from scipy import stats
 
 from .._assessment_cache import AssessmentCache
+from .._cost_check import cost_checked
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -1213,6 +1214,7 @@ class StructuralNestedMean:
     @records_fit
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,

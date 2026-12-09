@@ -83,6 +83,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -7238,6 +7239,7 @@ class _SequentialEstimator:
     @records_fit
     @keeps_learners
     @carries_threads
+    @cost_checked()
     def fit(
         self,
         data: Any,
@@ -12032,6 +12034,7 @@ class IPSI(_SequentialEstimator):
 
     @records_fit
     @carries_threads
+    @cost_checked()
     def fit(self, data: Any, **kwargs: Any) -> LongitudinalResult:
         """Fit on a wide dataframe, or on an already-built :class:`LongitudinalData`.
 
