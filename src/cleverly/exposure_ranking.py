@@ -1505,4 +1505,4 @@ def rank_exposures_plan(
                 f"The candidates differ in {factor} ({listed}), so it is not listed as one "
                 "multiplier; each candidate's rows include its own."
             )
-    return builder.build(first.folds)
+    return builder.build(first.folds, threads=dict(first.threads))

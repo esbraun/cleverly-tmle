@@ -71,7 +71,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
-from .._cost_check import cost_checked, nested
+from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import InferenceStatus, precedent_status
 from .._summary import Detail, Summary, check_detail
 from .._support import (
@@ -1729,7 +1729,7 @@ class BlipProjection:
 
     def _plan_prepared(self, prepared: LongitudinalData, *, nominal: bool) -> PlannedFits:
         """The record of :meth:`_planned_fits` on a prepared panel."""
-        from .._planned_fits import FitCounter, PlanBuilder, history_widths
+        from .._planned_fits import FitCounter, PlanBuilder, history_shapes
         from .._summary._learners import learner_name
         from ._prefix import plan_prefix_retention, plan_target_prefix
 
@@ -1843,7 +1843,7 @@ class BlipProjection:
                     ),
                     min_fits=0,
                 )
-        return builder.build(fold_state, width=history_widths(prepared))
+        return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _provenance(self, data: LongitudinalData, folds: Folds) -> Provenance:
         return provenance_build(

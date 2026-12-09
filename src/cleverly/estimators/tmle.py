@@ -92,7 +92,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
 
-from .._cost_check import cost_checked, nested
+from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
@@ -105,7 +105,7 @@ from .._inference_status import (
     estimand_interval_floor,
     supplies_inference,
 )
-from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits, point_widths
+from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
 from .._ratio_route import (
     REQUESTED,
     RatioRoute,
@@ -2705,7 +2705,7 @@ class TMLE:
         state = engine._plan_fold_state()
         engine._plan_deferred(data, builder)
         engine._plan_single(data, builder, state, intermediate_value)
-        return builder.build(state, width=point_widths(data))
+        return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
 
     def _plan_prepared(self, data: CausalData, levels: Sequence[float] = (0.0, 1.0)) -> PlannedFits:
         """The record of :meth:`_planned_fits` on prepared data, at the levels ``levels``."""
@@ -2714,7 +2714,7 @@ class TMLE:
         self._plan_deferred(data, builder)
         if not data.has_intermediate:
             self._plan_single(data, builder, state, None)
-            return builder.build(state, width=point_widths(data))
+            return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         levels = tuple(float(level) for level in levels)
         estimands = self._intermediate_preflight(data, levels)
         self._plan_in_sample_tuners(data, builder)
@@ -2724,7 +2724,7 @@ class TMLE:
             # them per level (:meth:`_shares_nuisances_across_levels`).
             for level in levels:
                 self._plan_single(data, builder, state, level)
-            return builder.build(state, width=point_widths(data))
+            return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
         draws = self._repeat_draws(data, estimands)
         self._plan_multipliers(data, draws, builder)
@@ -2742,7 +2742,7 @@ class TMLE:
                 self._plan_bootstrap(data, draws, flags, builder, config=config, level=level)
             self._plan_replicate_refit(data, draws, flags, builder, config=config, level=level)
             self._plan_jackknife(data, draws, flags, builder, config=config, level=level)
-        return builder.build(state, width=point_widths(data))
+        return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
 
     def _plan_single(
         self,
@@ -3667,7 +3667,7 @@ class TMLE:
             engine._plan_bootstrap(
                 data, draws, flags, builder, config=config, level=intermediate_value
             )
-        return builder.build(state, width=point_widths(data))
+        return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
 
     @carries_threads
     def _refit_estimator(

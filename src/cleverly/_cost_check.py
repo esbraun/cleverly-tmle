@@ -169,46 +169,81 @@ def _holds_default(value: Any) -> bool:
     )
 
 
+def _jobs(estimator: Any, cpus: int) -> int:
+    """The fits ``n_jobs`` runs at once, capped by ``cpus`` (joblib: ``-k`` is cores + 1 - k)."""
+    from .utils.parallel import resolve_n_jobs
+
+    try:
+        jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
+    except Exception:
+        jobs = 1
+    return max(1, cpus + 1 + jobs) if jobs < 0 else max(1, min(cpus, jobs))
+
+
+def fit_threads(estimator: Any) -> dict[str, int]:
+    """The native threads each default-library member's fits run on.
+
+    With ``threads_per_fit`` set, every member fits on that many (the forest and the lasso
+    as their ``n_jobs``, gradient boosting as its OpenMP threads).  At ``None``, gradient
+    boosting takes its OpenMP threads, capped at the machine's share of each of the ``n_jobs``
+    fits run at once (joblib's cap in a worker), and the forest and the lasso fit on one.
+
+    Parameters
+    ----------
+    estimator : object
+        The engine, read for ``threads_per_fit`` and ``n_jobs``.
+
+    Returns
+    -------
+    dict
+        ``member -> threads`` for every default-library member.
+    """
+    from .learners._cost import DEFAULT_MEMBERS
+    from .utils.parallel import available_cpus
+
+    threads = _setting(estimator, "threads_per_fit")
+    if threads is not None:
+        return dict.fromkeys(DEFAULT_MEMBERS, max(1, int(threads)))
+    cpus = available_cpus()
+    jobs = _jobs(estimator, cpus)
+    boosting = min(_openmp_threads(cpus), max(1, cpus // jobs))
+    return {
+        member: boosting if member == "hist_gradient_boosting" else 1 for member in DEFAULT_MEMBERS
+    }
+
+
 def best_wall_hours(
     record: PlannedFits, estimator: Any, cores: int, *, end: str = "point"
 ) -> float:
     """The shortest wall time the priced fits can take on the fit's thread settings, in hours.
 
-    At ``threads_per_fit=None`` gradient boosting uses its OpenMP threads (every core unless
-    ``OMP_NUM_THREADS`` or a ``threadpoolctl`` limit caps them) in each of the fits ``n_jobs``
-    runs at once, and the random forest and the lasso fit on one thread each, so they spread
-    only over those fits; with ``threads_per_fit`` set, every member spreads over ``cores``.
+    Each member's fits take their modelled wall time on the threads the record priced them
+    at (:attr:`~cleverly._planned_fits.PlannedFits.threads`), and as many of them run at once
+    as ``n_jobs`` starts and the cores hold at that many threads each.
 
     Parameters
     ----------
     record : PlannedFits
         The priced record.
     estimator : object
-        The engine, read for ``threads_per_fit`` and ``n_jobs``.
+        The engine, read for ``n_jobs``.
     cores : int
         :func:`fit_cores` of the engine.
     end : {"point", "low"}, default="point"
-        Which end of the CPU estimate to spread: its point or, member by member, its low end.
+        Which end of the estimate: its point or, member by member, its low end.
 
     Returns
     -------
     float
-        Hours, assuming every core the members can use is busy.
+        Hours, assuming every fit that can run at once does.
     """
-    from .utils.parallel import resolve_n_jobs
-
-    single = _setting(estimator, "threads_per_fit") is None
-    try:
-        jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
-    except Exception:
-        jobs = 1
-    jobs = max(1, cores + 1 + jobs) if jobs < 0 else max(1, min(cores, jobs))
-    boosting = min(cores, _openmp_threads(cores) * jobs) if single else cores
+    jobs = _jobs(estimator, cores)
+    threads = dict(record.threads)
     total = 0.0
-    members = record.member_core_hours if end == "point" else record.member_low_core_hours
-    for member, hours in members:
-        spread = boosting if member == "hist_gradient_boosting" else jobs if single else cores
-        total += hours / spread
+    for member, price in record.member_hours:
+        k = max(1, threads.get(member, 1))
+        concurrency = max(1, min(jobs, cores // k))
+        total += (price.wall if end == "point" else price.wall_low) / concurrency
     return total
 
 

@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.special import expit, logit
 
-from .._cost_check import cost_checked, nested
+from .._cost_check import cost_checked, fit_threads, nested
 from .._support import truncation_reason
 from .._typing import FloatArray, IntArray
 from .._warnings import attach
@@ -1871,7 +1871,7 @@ class EPEstimator:
         PlannedFits
             The record.
         """
-        from .._planned_fits import Count, PlanBuilder, count_learner, point_widths
+        from .._planned_fits import Count, PlanBuilder, count_learner, point_shapes
         from .._summary._learners import learner_name
         from .tmle import TMLE
 
@@ -1953,7 +1953,7 @@ class EPEstimator:
             curves(data.n, 1),
             upper=why,
         )
-        return builder.build(outer.folds, width=point_widths(data))
+        return builder.build(outer.folds, shape=point_shapes(data), threads=fit_threads(self))
 
     @nested
     def refit(self, data: CausalData, *, random_state: int | None = None) -> EPFit:

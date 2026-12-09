@@ -83,7 +83,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._cost_check import cost_checked, nested
+from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -107,7 +107,7 @@ from .._planned_fits import (
     PlanBuilder,
     PlannedFits,
     count_learner,
-    history_widths,
+    history_shapes,
 )
 from .._ratio_route import (
     REQUESTED,
@@ -8482,7 +8482,7 @@ class _SequentialEstimator:
             self._plan_jackknife(state, plans, unresolved, builder)
         if state.memory is not None:
             builder.note(_memory_guard.preview_note(state.memory))
-        return builder.build(fold_state, width=history_widths(prepared))
+        return builder.build(fold_state, shape=history_shapes(prepared), threads=fit_threads(self))
 
     def _plan_replicate_refit(
         self,

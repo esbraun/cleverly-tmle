@@ -1064,8 +1064,14 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         0,
     )
     # Every learner reads the covariates, plus the treatment and trial indicators at most.
-    covariates = int(np.shape(prefix.checked.w)[1])
-    return builder.build(state, width=(max(1, covariates), covariates + 2))
+    from .._cost_check import fit_threads
+    from ..learners._cost import add_shapes, design_shape
+
+    narrow = design_shape(prefix.checked.w)
+    if sum(narrow) == 0:
+        narrow = (1.0, 0.0, 0.0)
+    wide = add_shapes(narrow, (2.0, 0.0, 0.0))
+    return builder.build(state, shape=(narrow, wide), threads=fit_threads(method))
 
 
 @cost_checked_call(lambda **arguments: plan_trial_effect(**arguments), engine="method")
