@@ -837,7 +837,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     ) -> Callable[[str, dict[str, Any]], InverseWeightTest]:
         d, s, w, c = bernoulli(indicator, score, rows, weights)
         moved = np.asarray(clipped, dtype=bool)[rows]
-        f = None if unit_fold is None or role != "estimated" else unit_fold[rows]
+        f = None if unit_fold is None or role == "declared" else unit_fold[rows]
 
         def build(name: str, options: dict[str, Any]) -> InverseWeightTest:
             test = member(
@@ -932,7 +932,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                     unit=every[present],
                     cluster=None if cluster is None else cluster[present],
                     clipped=np.zeros(int(present.sum()), dtype=bool),
-                ).in_folds(unit_fold if role == "estimated" else None)
+                ).in_folds(None if role == "declared" else unit_fold)
 
                 def build_tilt(
                     name: str,
@@ -1381,7 +1381,7 @@ def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
                 clipped=clipped[rows],
                 omission=omission,
                 floor=floor,
-                fold=None if unit_fold is None or role != "estimated" else unit_fold[rows],
+                fold=None if unit_fold is None or role == "declared" else unit_fold[rows],
                 **options,
             )
             return replace(test, node=node)

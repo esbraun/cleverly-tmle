@@ -87,7 +87,6 @@ __all__ = [
     "IW_TAG",
     "IW_TOO_FEW",
     "IW_WEIGHTED",
-    "NO_REDRAW_MECHANISMS",
     "InverseWeightCalibration",
     "InverseWeightTest",
     "Spec",
@@ -682,9 +681,10 @@ def fold_key(value: FloatArray, fold: IntArray | None) -> FloatArray:
     Ranking out-of-fold scores across folds sorts rows whose covariates tie by their folds'
     training fits, which move against each fold's own labels (a fold's held-out mean leaves
     the other folds' training sums); within a fold the score is a fixed function of the
-    covariates, so the bins read no label of the rows they hold beyond the fold's make-up
-    (folds stratified by treatment fix each fold's arm counts, a weak, first-order conservative
-    tie). With discrete covariates the
+    covariates, so the bins read no label of the rows they hold. Each fold's moment still moves
+    against the other folds' through their training fits, which makes the pooled member
+    conservative and costs some power on fits whose covariates are all discrete. With discrete
+    covariates the
     pooled ranking flagged about 30 percent of correct logistic fits at 0.05 in simulation,
     the within-fold ranking 4.5 percent. Ties within a fold share a rank, so they never split.
 
@@ -1333,10 +1333,6 @@ def weight_finding(test: InverseWeightTest, level: float) -> str:
 #: ``draws``, ``seed``, ``work_rows``), as :func:`member` does.
 Spec = Callable[..., "InverseWeightTest"]
 
-#: Members referred to their own chi-square reference, which redraw nothing and so add no
-#: work to the redraw cap.
-NO_REDRAW_MECHANISMS: Final = frozenset({"compatibility"})
-
 
 def members(
     result: TMLEResult,
@@ -1622,9 +1618,7 @@ def assemble(
         else sum(
             test.work if test.work is not None else sum(group.n for group in test.groups)
             for test in eligible
-            if test.groups
-            and test.omission != IW_FEW_CLUSTERS
-            and test.mechanism not in NO_REDRAW_MECHANISMS
+            if test.groups and test.omission != IW_FEW_CLUSTERS
         )
     )
     reference: Reference | None = None

@@ -385,3 +385,43 @@ def test_a_cross_fitted_fit_cuts_its_groups_within_folds(monkeypatch: pytest.Mon
     reading = inverse_weight_calibration(result)
     assert reading.evaluation != "in_sample"
     assert seen and all(seen)
+    monkeypatch.setattr(iw, "fold_key", original)
+    # Alignment: the propensity member is the member on the record's own folds, and the same
+    # member on folds shifted by one row is not.
+    arm = np.asarray(result.record.arm, dtype=float)
+    p1 = np.asarray(result.record.p1, dtype=float)
+    test = reading.tests[1]
+
+    def rebuilt(fold: Any) -> Any:
+        return iw.member(
+            test.name,
+            "propensity",
+            test.level,
+            "estimated",
+            (arm == 1).astype(float),
+            p1,
+            np.ones(arm.size),
+            None,
+            bound=test.bound,
+            clipped=p1 < test.bound[0],
+            fold=fold,
+            family=reading.family_size,
+            seed=reading.seed,
+            draws=0,
+        )
+
+    assert [g.n for g in rebuilt(steps.fold).groups] == [g.n for g in test.groups]
+    assert rebuilt(steps.fold).statistic == pytest.approx(test.statistic, rel=1e-12)
+    assert rebuilt(np.roll(steps.fold, 1)).statistic != pytest.approx(test.statistic, rel=1e-9)
+
+
+def test_each_value_bins_on_its_own_folds_edges() -> None:
+    """``fold_bins``, which every recorder pass and both cumulative members read: a value
+    takes its own fold's bin, not fold 0's (the mutation)."""
+    from cleverly.survival._censoring_steps import fold_bins
+
+    edges = np.array([[0.0, 1.0, np.inf], [0.5, 1.5, np.inf]])
+    logs = np.array([0.7, 0.7, 1.2, 1.2])
+    fold = np.array([0, 1, 0, 1])
+    np.testing.assert_array_equal(fold_bins(edges, fold, logs), [1, 1, 2, 1])
+    assert not np.array_equal(fold_bins(edges[[0, 0]], fold, logs), [1, 1, 2, 1])

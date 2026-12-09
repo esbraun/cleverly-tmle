@@ -37,7 +37,14 @@ from typing import Final
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
-from ._censoring_steps import _HIST_BINS, PAIR_CAP, STEP_BINS, _equal_count_edges, _hist_index
+from ._censoring_steps import (
+    _HIST_BINS,
+    PAIR_CAP,
+    STEP_BINS,
+    _equal_count_edges,
+    _hist_index,
+    fold_bins,
+)
 
 __all__ = ["RunRecorder", "StepRuns", "step_runs_bytes"]
 
@@ -408,7 +415,7 @@ class RunRecorder:
         value = omega[rows, cols]
         prior = before[rows, cols]
         label = np.where(zero[rows, cols], 0.0, 1.0)
-        bins = _fold_bins(self.edges, self.fold[units[rows]], np.log(value))
+        bins = fold_bins(self.edges, self.fold[units[rows]], np.log(value))
         flat = units[rows] * G + bins
         keys, inverse = np.unique(flat, return_inverse=True)
 
@@ -458,7 +465,7 @@ class RunRecorder:
             follow = np.empty(0, dtype=bool)
         if unit.size:
             reached = before / pi
-            bins = _fold_bins(self.edges, self.fold[unit], np.log(reached))
+            bins = fold_bins(self.edges, self.fold[unit], np.log(reached))
             c = np.minimum(pi, 1.0 - pi)
             self.expected[:, 0] += np.bincount(bins, weights=before * c, minlength=G)
             self.expected[:, 1] += np.bincount(bins, weights=before**2 * c, minlength=G)
@@ -499,12 +506,3 @@ class RunRecorder:
             max_hazard=self.max_hazard,
             floor=self.floor,
         )
-
-
-def _fold_bins(edges: FloatArray, fold: IntArray, logs: FloatArray) -> IntArray:
-    """Each value's bin on its own fold's ``edges`` row (right-closed)."""
-    bins = np.empty(np.shape(logs), dtype=np.int64)
-    for f in range(edges.shape[0]):
-        here = fold == f
-        bins[here] = np.searchsorted(edges[f], logs[here], side="left")
-    return bins

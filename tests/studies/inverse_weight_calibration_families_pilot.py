@@ -650,6 +650,8 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
             for name in _names(med, "members")
         }
         recorded["med-S family sizes"] = sorted({p["family"] for p in med})
+        # P0-C's historical decision: the library no longer has the sandwich; the member was
+        # retested as h calibration on the ratio redraw (Eric, 2026-12-09; declared-C 1.1).
         decisions["compatibility reference"] = (
             "chi_square_sandwich" if verdicts and all(verdicts) else "numbers only"
         )

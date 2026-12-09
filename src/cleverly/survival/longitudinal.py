@@ -1928,6 +1928,7 @@ class _Fit:
             stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
             regimes=len(est._regimes),
             step_pairs=self._segment_cells(visits_kept),
+            folds=est.n_folds if est.cross_fit else 1,
         )
         check_longitudinal_memory(memory.streamed, est.max_memory_bytes)
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)

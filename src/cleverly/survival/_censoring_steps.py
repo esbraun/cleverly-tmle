@@ -401,9 +401,8 @@ class StepRecorder:
         fold = np.broadcast_to(self.fold[lo:hi, None], kept.shape)
         bins = np.empty(kept.shape, dtype=np.int64)
         for a in (0, 1):
-            for f in range(self.F):
-                mask = (arm == a) & (fold == f)
-                bins[mask] = np.searchsorted(self.edges[a, f], logs[mask], side="left")
+            mask = arm == a
+            bins[mask] = fold_bins(self.edges[a], fold[mask], logs[mask])
         label = np.ones(kept.shape)
         rows = np.arange(b)
         censored = self.censored[lo:hi] & (self.last_index[lo:hi] >= 0)
@@ -472,6 +471,30 @@ class StepRecorder:
             max_hazard=self.max_hazard,
             floor=self.floor,
         )
+
+
+def fold_bins(edges: FloatArray, fold: IntArray, logs: FloatArray) -> IntArray:
+    """Each value's right-closed bin on its own fold's row of ``edges``.
+
+    Parameters
+    ----------
+    edges : ndarray
+        ``(F, STEP_BINS - 1)`` one fold's edges per row.
+    fold : ndarray
+        Each value's fold code, ``0`` to ``F - 1``.
+    logs : ndarray
+        The values, :math:`\\log \\Omega`.
+
+    Returns
+    -------
+    ndarray
+        Each value's bin.
+    """
+    bins = np.empty(np.shape(logs), dtype=np.int64)
+    for f in range(edges.shape[0]):
+        here = fold == f
+        bins[here] = np.searchsorted(edges[f], logs[here], side="left")
+    return bins
 
 
 def _hist_index(values: FloatArray) -> IntArray:

@@ -25,6 +25,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from .._typing import BoolArray, FloatArray, IntArray
+from ..survival._censoring_steps import fold_bins
 from ._weight_calibration import (
     IW_FLOOR,
     IW_IN_SAMPLE,
@@ -193,11 +194,7 @@ def steps_member(
     # own fold's edges.
     positive = pi > 0.0
     log_weight = -np.log(np.where(positive, pi, 1.0))
-    fold = np.asarray(steps.fold, dtype=np.int64)
-    treat_bin = np.empty(A.size, dtype=np.int64)
-    for f in range(steps.edges.shape[1]):
-        here = fold == f
-        treat_bin[here] = np.searchsorted(steps.edges[arm, f], log_weight[here], side="left")
+    treat_bin = fold_bins(steps.edges[arm], np.asarray(steps.fold, dtype=np.int64), log_weight)
     c_treat = np.minimum(pi, 1.0 - pi)
     effective = steps.expected[arm, :, 0] + np.bincount(
         treat_bin[positive], weights=c_treat[positive], minlength=G

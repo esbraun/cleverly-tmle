@@ -53,6 +53,7 @@ from ..exceptions import MethodConfigurationError
 from ..inference.multiplier import _BLOCK_BYTES
 from ..utils.memory import available_memory
 from ._censoring_steps import (
+    _HIST_BINS,
     censoring_omega_bytes,
     censoring_steps_bytes,
     censoring_steps_work_bytes,
@@ -928,6 +929,7 @@ def longitudinal_memory(
     stratified: bool = False,
     regimes: int = 1,
     step_pairs: int | None = None,
+    folds: int = 1,
 ) -> LongitudinalMemory:
     """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
@@ -982,6 +984,9 @@ def longitudinal_memory(
     step_pairs : int or None
         The grid cells of every segment, which bound one regime's censoring steps; ``None``
         stores none.
+    folds : int
+        Cross-fitting folds: the step recorder keeps one histogram of :math:`\\log \\Omega`
+        per fold while it runs.
 
     Returns
     -------
@@ -1009,6 +1014,8 @@ def longitudinal_memory(
     R = max(1, int(regimes))
     # Every regime's inverse-weight steps (X132 plan C 2.4), kept for the record.
     steps = R * step_runs_bytes(int(units) // R, int(visits), step_pairs, sum(rows))
+    # One regime's recorder at a time holds a histogram per fold.
+    steps += F8 * max(1, int(folds)) * _HIST_BINS
     standing = light + unit_rows + FIXED + steps
     nuisance = (
         nuisance_bytes(

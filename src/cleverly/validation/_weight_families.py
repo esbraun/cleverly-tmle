@@ -234,8 +234,8 @@ def atmle_weight_reading(
 #: The compatibility member's reference (plan C 2.1).
 IW_COMPATIBILITY: Final = (
     "The h-g compatibility member tests h at the control arm on groups of the treatment "
-    "model's score, weighted by 1/g there: its moment is the gap between h averaged over the "
-    "mediators and g, less g's own residual moment on those groups, so with g's member it "
+    "model's score, weighted by 1/g there: summed over its rows, its moment is g's own residual "
+    "moment less the gap between h averaged over the mediators and g, so with g's member it "
     "tests their compatibility; the gap itself has no reference that holds on fitted models."
 )
 

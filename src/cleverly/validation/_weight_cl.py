@@ -26,6 +26,7 @@ import numpy as np
 from scipy.stats import chi2
 
 from .._typing import FloatArray, IntArray
+from ..survival._censoring_steps import fold_bins
 from ._weight_calibration import (
     IW_FLOOR,
     IW_IN_SAMPLE,
@@ -119,12 +120,7 @@ def runs_member(
     unit_fold = np.asarray(runs.fold, dtype=np.int64)[
         np.asarray(runs.decision_unit, dtype=np.int64)
     ]
-    logs = np.log(reached)
-    decision_bin = np.empty(logs.size, dtype=np.int64)
-    for f in range(runs.edges.shape[0]):
-        here = unit_fold == f
-        decision_bin[here] = np.searchsorted(runs.edges[f], logs[here], side="left")
-    decision_bin = np.minimum(decision_bin, G - 1)
+    decision_bin = np.minimum(fold_bins(runs.edges, unit_fold, np.log(reached)), G - 1)
     decision_group = group_of[decision_bin] if before.size else np.empty(0, dtype=np.int64)
     pairs = runs.count
     pair_total = int(pairs.sum()) + int(before.size)
