@@ -66,7 +66,8 @@ def test_reads_the_panel() -> None:
 
 
 def test_refuses_column_names_that_are_not_strings() -> None:
-    """Integer column names are refused by name, not with a raw lookup error (X164-F4)."""
+    """A role naming a column by an integer is refused by name, not with a raw TypeError
+    (X164-F4); an unused integer-named column is left alone."""
     frame = panel()
     index = {name: position for position, name in enumerate(frame.columns)}
     renamed = frame.rename(columns=index)
@@ -77,7 +78,9 @@ def test_refuses_column_names_that_are_not_strings() -> None:
         "time_varying": [[], [index["L2"]]],
         "censoring": [index["C1"], index["C2"]],
     }
-    with pytest.raises(DataError, match=r"not strings, such as 0; .*astype\(str\)"):
+    with pytest.raises(
+        DataError, match=r"outcome= names the column 6, which is not a string; .*astype\(str\)"
+    ):
         LongitudinalData.from_frame(renamed, **columns)
     restored = renamed.copy()
     restored.columns = restored.columns.astype(str)
@@ -92,6 +95,9 @@ def test_refuses_column_names_that_are_not_strings() -> None:
         for key, value in columns.items()
     }
     assert LongitudinalData.from_frame(restored, **named).n_times == 2
+    with pytest.raises(DataError, match=r"treatment= names the column 1,"):
+        build(frame, treatment=[1, "A2"])
+    assert build(frame.assign(**{"0": 0.0}).rename(columns={"0": 0})).n_times == 2
 
 
 def test_masks_line_up_with_the_recursion() -> None:

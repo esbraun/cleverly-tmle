@@ -459,6 +459,35 @@ class _MixedLevels(tuple[object, ...]):
         return hash((_MixedLevels, self.node, self.time))
 
 
+def _refuse_unnamed_roles(**roles: Any) -> None:
+    """Refuse a role that names a column by anything but a string (X164-F4).
+
+    Each role is a name, a sequence of names, a sequence of sequences (vector treatment
+    nodes and ``time_varying=``), a mapping of cause to names, or a ``Repeated``.  A column
+    the roles do not name may have any label.
+    """
+
+    def names(value: Any) -> list[Any]:
+        if value is None or isinstance(value, str):
+            return [] if value is None else [value]
+        if isinstance(value, Repeated):
+            return list(value.columns)
+        if isinstance(value, Mapping):
+            return [name for block in value.values() for name in names(block)]
+        if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+            return [name for item in value for name in names(item)]
+        return [value]
+
+    for role, value in roles.items():
+        unnamed = [name for name in names(value) if not isinstance(name, str)]
+        if unnamed:
+            raise DataError(
+                f"{role}= names the column {unnamed[0]!r}, which is not a string; the roles "
+                "name columns by string. Rename the frame's columns to strings first, for "
+                "example with frame.columns = frame.columns.astype(str), and pass the new names"
+            )
+
+
 @dataclass(frozen=True)
 class LongitudinalData:
     """Validated inputs for a longitudinal estimator.
@@ -752,13 +781,16 @@ class LongitudinalData:
             continuous_treatment = tuple(str(name) for name in continuous_treatment)
         frame = as_frame(data)
         columns = list(frame.columns)
-        unnamed = [name for name in columns if not isinstance(name, str)]
-        if unnamed:
-            raise DataError(
-                f"the frame has column name(s) that are not strings, such as {unnamed[0]!r}; "
-                "the roles name columns by string. Rename them first, for example with "
-                "frame.columns = frame.columns.astype(str)"
-            )
+        _refuse_unnamed_roles(
+            outcome=outcome,
+            treatment=treatment,
+            baseline=baseline,
+            time_varying=time_varying,
+            censoring=censoring,
+            id=id,
+            weights=weights,
+            continuous_treatment=continuous_treatment,
+        )
 
         held = isinstance(treatment, str)
         components: list[tuple[str, ...]] = []
