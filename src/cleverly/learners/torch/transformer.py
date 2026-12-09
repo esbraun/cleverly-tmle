@@ -55,7 +55,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from sklearn.base import BaseEstimator
+from sklearn.base import BaseEstimator, clone
 
 from ...utils.random import note_fresh_entropy
 from ._core import (
@@ -530,9 +530,26 @@ class TDTransformer(BaseEstimator):
     d_ff : int, default=64
         Hidden width of each block's MLP.
     alpha : float, default=1.0
-        Weight of the treatment loss.
+        Weight of the treatment loss.  The source's ``0.1`` raised the treatment head's error
+        (0.072 to 0.113 on roadmap X94's S-c law) without lowering the sequential means'.
     beta : float, default=1.0
         Weight of the censoring loss.
+    td_lambda : float, default=0.0
+        Weight of the unit's own later outcomes in each sequential mean's training target, in
+        ``[0, 1]``.  ``0`` is the source's one-step temporal-difference target
+        :math:`Y_t + (1 - Y_t) \\hat V_{t+1}`.  Above ``0`` the target is the
+        :math:`\\lambda`-return :math:`Y_t + (1 - Y_t) B_{t+1}`, where
+        :math:`B_{t+1} = \\lambda Z^\\lambda_{t+1} + (1 - \\lambda) \\hat V_{t+1}` on a unit that
+        still follows the regimen, uncensored, at node :math:`t + 1` and
+        :math:`B_{t+1} = \\hat V_{t+1}` on one that does not; ``1`` reads the unit's observed
+        outcomes until it leaves the regimen or is censored.  Every value gives a target whose
+        conditional mean is the sequential mean when the later heads are exact.  The default
+        keeps the source's construction.
+    n_networks : int, default=1
+        Networks trained per fit, each from its own seed, whose head logits are averaged
+        before the sigmoid.  Every member trains on the same units with the same validation
+        split; member ``0`` uses the fit's seed, so ``1`` is a single network.  The cost grows
+        in proportion.
     lr : float, default=1e-3
         AdamW learning rate.
     weight_decay : float, default=1e-4
@@ -542,7 +559,9 @@ class TDTransformer(BaseEstimator):
     max_epochs : int, default=300
         Epoch cap.
     patience : int, default=20
-        Epochs without a validation improvement before stopping.
+        Epochs without a validation improvement before stopping.  The canonical code trains a
+        fixed number of epochs; on roadmap X94's S-c law that overfit (treatment-head error
+        0.072 to 0.182), so early stopping stays.
     validation_fraction : float, default=0.2
         Share of the training units held for early stopping; ``0`` holds none.
     random_state : int, numpy Generator or None, default=None
@@ -592,6 +611,10 @@ class TDTransformer(BaseEstimator):
         Epochs run.
     best_epoch_ : int or None
         The epoch whose weights were kept.
+    members_ : tuple of TDTransformer
+        The networks beyond member ``0`` when ``n_networks > 1``, each fitted; empty otherwise.
+        The attributes above (``state_``, ``training_record``, ...) are member ``0``'s;
+        :meth:`predict_heads` and :meth:`build_module` average every member's logits.
     optimizer_state_ : dict
         Only with ``keep_optimizer_state=True``: the optimizer's ``state_dict`` at the kept
         epoch, as tensors (needs PyTorch).
@@ -617,6 +640,8 @@ class TDTransformer(BaseEstimator):
         d_ff: int = 64,
         alpha: float = 1.0,
         beta: float = 1.0,
+        td_lambda: float = 0.0,
+        n_networks: int = 1,
         lr: float = 1e-3,
         weight_decay: float = 1e-4,
         batch_size: int = 64,
@@ -640,6 +665,8 @@ class TDTransformer(BaseEstimator):
         self.d_ff = d_ff
         self.alpha = alpha
         self.beta = beta
+        self.td_lambda = td_lambda
+        self.n_networks = n_networks
         self.lr = lr
         self.weight_decay = weight_decay
         self.batch_size = batch_size
@@ -657,6 +684,35 @@ class TDTransformer(BaseEstimator):
         self.keep_optimizer_state = keep_optimizer_state
         self.predict_batch_size = predict_batch_size
 
+    @classmethod
+    def full_path_ensemble(cls, **params: Any) -> TDTransformer:
+        """The network with full-path targets and five seeded members per fold.
+
+        ``td_lambda=1.0`` trains each node's sequential-mean head on the observed path until the
+        unit leaves the regimen, and ``n_networks=5`` averages five networks' logits.  Pair it
+        with ``LTMLE(joint_initial="stack")``, which combines it with a recursion on held-out
+        risk.  The defaults of :class:`TDTransformer` are the canonical Deep LTMLE network.
+
+        Parameters
+        ----------
+        **params : object
+            Any other :class:`TDTransformer` keyword; ``td_lambda`` and ``n_networks`` may be
+            overridden too.
+
+        Returns
+        -------
+        TDTransformer
+            The unfitted network.
+
+        Examples
+        --------
+        >>> from cleverly.learners.torch import TDTransformer
+        >>> network = TDTransformer.full_path_ensemble(max_epochs=50)
+        >>> network.td_lambda, network.n_networks
+        (1.0, 5)
+        """
+        return cls(**{"td_lambda": 1.0, "n_networks": 5, **params})
+
     # ------------------------------------------------------------------ fitting
 
     def _check_settings(self) -> None:
@@ -671,11 +727,13 @@ class TDTransformer(BaseEstimator):
             raise ValueError(
                 f"validation_fraction must lie in [0, 1); got {self.validation_fraction}"
             )
-        for name in ("batch_size", "max_epochs", "patience", "n_layers", "d_ff"):
+        for name in ("batch_size", "max_epochs", "patience", "n_layers", "d_ff", "n_networks"):
             if int(getattr(self, name)) < 1:
                 raise ValueError(f"{name} must be at least 1; got {getattr(self, name)}")
         if float(self.alpha) < 0.0 or float(self.beta) < 0.0:
             raise ValueError("alpha and beta must be non-negative")
+        if not 0.0 <= float(self.td_lambda) <= 1.0:
+            raise ValueError(f"td_lambda must lie in [0, 1]; got {self.td_lambda}")
 
     def _build(self, torch: Any, spec: JointSpec, generator: Any) -> Any:
         if self.module is None:
@@ -748,7 +806,7 @@ class TDTransformer(BaseEstimator):
             raise ValueError("an end-of-study outcome has the one horizon T")
         unit_weights = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         seed = _joint_seed(self.random_state)
-        rng = np.random.default_rng(seed)
+        rng = np.random.default_rng(getattr(self, "_split_seed", seed))
         self.centre_, self.scale_ = _token_scale(tokens, unit_weights)
         train_rows, validation_rows = validation_split(
             n, float(self.validation_fraction), rng, weights=unit_weights
@@ -827,7 +885,7 @@ class TDTransformer(BaseEstimator):
             # the numbers that enter the estimate are the ones a stored or pickled learner
             # gives: state outside `state_dict()` (a non-persistent buffer, a reference the
             # factory kept) does not reach them.
-            module = self.build_module()
+            module = self._member_module()
             probe_units = _probe_units(torch, tokens, masks, generator)
             causality_probe(torch, module, self, tokens, arms, probe_units, generator)
         self._module = module
@@ -835,7 +893,32 @@ class TDTransformer(BaseEstimator):
         self.n_epochs_ = None if record is None else record.n_epochs
         self.best_epoch_ = None if record is None else record.best_epoch
         self._optimizer_state = None if kept is None else kept[0]
+        self.members_ = self._fit_members(seed, tokens, masks, regimens, horizons, weights)
         return self
+
+    def _fit_members(
+        self,
+        seed: int,
+        tokens: PanelTokens,
+        masks: np.ndarray,
+        regimens: np.ndarray,
+        horizons: Sequence[int],
+        weights: np.ndarray | None,
+    ) -> tuple[TDTransformer, ...]:
+        """Members ``1 .. n_networks - 1``: the same settings, seeds spawned from ``seed``, and
+        member ``0``'s validation split."""
+        count = int(self.n_networks)
+        if count == 1:
+            return ()
+        spawned = np.random.SeedSequence(seed).spawn(count)
+        members = []
+        for child in spawned[1:]:
+            member = clone(self).set_params(
+                n_networks=1, random_state=int(child.generate_state(1)[0]) % (2**31 - 1)
+            )
+            member._split_seed = seed
+            members.append(member.fit_panel(tokens, masks, regimens, horizons, weights))
+        return tuple(members)
 
     def _fit_tensors(
         self, torch: Any, tokens: PanelTokens, masks: np.ndarray, arms: np.ndarray
@@ -902,6 +985,7 @@ class TDTransformer(BaseEstimator):
         l_at = torch.as_tensor([covariate_position(t) for t in times])
         a_at = torch.as_tensor([treatment_position(t) for t in times])
         alpha, beta = float(self.alpha), float(self.beta)
+        lam = float(self.td_lambda)
         bce = torch.nn.functional.binary_cross_entropy_with_logits
 
         def loss(module: Any, batch: Sequence[Any]) -> Any:
@@ -919,17 +1003,15 @@ class TDTransformer(BaseEstimator):
                     )
                     later = torch.sigmoid(passed.q[:, c_at, r, :])  # (b, T, K)
                 for h, horizon in enumerate(horizons):
+                    targets = (
+                        one_step_targets(later[:, :, h], event, final, horizon, survival)
+                        if lam == 0.0
+                        else lambda_targets(
+                            later[:, :, h], event, final, followers[:, r], horizon, survival, lam
+                        )
+                    )
                     for t in range(1, horizon + 1):
-                        if t == horizon:
-                            target = event[:, t - 1] if survival else final
-                        else:
-                            value = later[:, t, h]
-                            target = (
-                                event[:, t - 1] + (1.0 - event[:, t - 1]) * value
-                                if survival
-                                else value
-                            )
-                        term = bce(q_observed[:, t - 1, r, h], target, reduction="none")
+                        term = bce(q_observed[:, t - 1, r, h], targets[t - 1], reduction="none")
                         total = total + torch.where(followers[:, r, t - 1], term, 0.0)
             if alpha:
                 term = bce(heads.treatment[:, l_at], treatment, reduction="none")
@@ -1041,13 +1123,23 @@ class TDTransformer(BaseEstimator):
     def build_module(self) -> Any:
         """A new ``torch.nn.Module`` holding the fitted weights, in ``eval()`` mode.
 
-        Each call builds a new object, so changing it does not change the learner.
+        Each call builds a new object, so changing it does not change the learner.  On an
+        ensemble (``n_networks > 1``) the module holds every member and returns the mean of
+        their logits, as :meth:`predict_heads` does.
 
         Returns
         -------
         torch.nn.Module
-            The factory's module with ``state_`` loaded.
+            The factory's module with ``state_`` loaded, or the members' mean.
         """
+        members = getattr(self, "members_", ())
+        if not members:
+            return self._member_module()
+        torch = require_torch(type(self).__name__)
+        return _mean_heads(torch, [self._member_module(), *(m._member_module() for m in members)])
+
+    def _member_module(self) -> Any:
+        """This network's own module, without its ensemble members."""
         torch = require_torch(type(self).__name__)
         self._check_fitted()
         with user_random(torch, self._fit_seed, active=self.module is not None):
@@ -1064,7 +1156,7 @@ class TDTransformer(BaseEstimator):
 
     def _fitted_module(self) -> Any:
         if getattr(self, "_module", None) is None:
-            self._module = self.build_module()
+            self._module = self._member_module()
         return self._module
 
     def predict_heads(self, tokens: PanelTokens, *, regimen_pass: Any = None) -> JointHeads:
@@ -1112,7 +1204,18 @@ class TDTransformer(BaseEstimator):
             empty = np.zeros((0, self.spec_.n_tokens))
             shape = (0, self.spec_.n_tokens, self.spec_.n_regimens, self.spec_.n_horizons)
             return JointHeads(np.zeros(shape), empty, empty.copy())
-        return JointHeads(joined("q"), joined("treatment"), joined("censoring"), joined("hidden"))
+        heads = JointHeads(joined("q"), joined("treatment"), joined("censoring"), joined("hidden"))
+        members = getattr(self, "members_", ())
+        if not members:
+            return heads
+        # The ensemble's heads are the members' mean logits; a member's hidden state is its
+        # own representation, so the ensemble reports none.
+        everyone = [heads, *(m.predict_heads(tokens, regimen_pass=regimen_pass) for m in members)]
+        return JointHeads(
+            np.mean([h.q for h in everyone], axis=0),
+            np.mean([h.treatment for h in everyone], axis=0),
+            np.mean([h.censoring for h in everyone], axis=0),
+        )
 
     def predict_panel(
         self, tokens: PanelTokens, regimens: np.ndarray, horizons: Sequence[int]
@@ -1198,6 +1301,85 @@ class TDTransformer(BaseEstimator):
 
 
 # ---------------------------------------------------------------------------- helpers
+
+
+def one_step_targets(later: Any, event: Any, final: Any, horizon: int, survival: bool) -> list[Any]:
+    """The source's one-step temporal-difference targets of nodes ``1 .. horizon``.
+
+    ``later`` is ``(b, T)``: the detached regimen-pass head of each node.  Node ``horizon``'s
+    target is :math:`Y_k` (``final`` on an end-of-study outcome); node ``t < horizon``'s is
+    :math:`Y_t + (1 - Y_t) \\hat V_{t+1}` on a survival outcome and :math:`\\hat V_{t+1}` otherwise.
+    """
+    targets = []
+    for t in range(1, horizon + 1):
+        if t == horizon:
+            targets.append(event[:, t - 1] if survival else final)
+        else:
+            value = later[:, t]
+            targets.append(event[:, t - 1] + (1.0 - event[:, t - 1]) * value if survival else value)
+    return targets
+
+
+def lambda_targets(
+    later: Any,
+    event: Any,
+    final: Any,
+    followers: Any,
+    horizon: int,
+    survival: bool,
+    lam: float,
+) -> list[Any]:
+    """The :math:`\\lambda`-return targets of nodes ``1 .. horizon`` (``td_lambda``).
+
+    ``later`` is ``(b, T)``, the detached regimen-pass heads; ``followers`` is ``(b, T)``,
+    whether each unit followed the regimen through each node, was still observed after it and,
+    on a survival outcome, had no event before it.  From the horizon backwards,
+    :math:`B_{t+1}` is :math:`\\lambda Z_{t+1} + (1 - \\lambda) \\hat V_{t+1}` on a follower of node
+    :math:`t + 1` and :math:`\\hat V_{t+1}` otherwise, and :math:`Z_t = Y_t + (1 - Y_t) B_{t+1}`
+    on a survival outcome (:math:`B_{t+1}` otherwise).  Every branch is a ``where``, never a
+    product with an indicator, because a position masked after an event or censoring can hold
+    any value, NaN included.
+    """
+    targets: list[Any] = [None] * horizon
+    carried = event[:, horizon - 1] if survival else final
+    targets[horizon - 1] = carried
+    for t in range(horizon - 1, 0, -1):
+        value = later[:, t]
+        follows = followers[:, t]
+        blended = lam * carried + (1.0 - lam) * value
+        bootstrap = blended.where(follows, value)
+        if survival:
+            had_event = event[:, t - 1] > 0.5
+            carried = bootstrap.where(~had_event, event[:, t - 1])
+        else:
+            carried = bootstrap
+        targets[t - 1] = carried
+    # A non-follower's target is never read (the loss term is masked), but a NaN there would
+    # still poison the masked term's gradient, so the unread values are made finite.  A
+    # follower's target is left as computed, so a defect that reaches it is not hidden.
+    return [
+        target.where(followers[:, t], target.nan_to_num(nan=0.0, posinf=1.0, neginf=0.0))
+        for t, target in enumerate(targets)
+    ]
+
+
+def _mean_heads(torch: Any, modules: list[Any]) -> Any:
+    """A module that runs every member and returns the mean of their logits."""
+
+    class MeanHeads(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.members = torch.nn.ModuleList(modules)
+
+        def forward(self, batch: Any) -> JointHeads:
+            heads = [member(batch) for member in self.members]
+            return JointHeads(
+                q=torch.stack([h.q for h in heads]).mean(dim=0),
+                treatment=torch.stack([h.treatment for h in heads]).mean(dim=0),
+                censoring=torch.stack([h.censoring for h in heads]).mean(dim=0),
+            )
+
+    return MeanHeads().eval()
 
 
 def _joint_seed(random_state: Any) -> int:

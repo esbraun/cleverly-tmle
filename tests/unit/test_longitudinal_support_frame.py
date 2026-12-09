@@ -33,7 +33,15 @@ from cleverly.datasets import OFFER_WEEKS, make_longitudinal, make_sequential_of
 from cleverly.learners import GLM
 
 LOGGED = {"none": "p_none", "discount": "p_discount", "shipping": "p_shipping"}
-COMMON = {"regimen", "time", "n_followed", "max_weight", "effective_n", "share_truncated"}
+COMMON = {
+    "regimen",
+    "time",
+    "n_followed",
+    "max_weight",
+    "effective_n",
+    "share_truncated",
+    "share_at_risk_below_bound",
+}
 TARGETING = {"epsilon", "converged"}
 SDR_COLUMNS = {
     "target_outside",

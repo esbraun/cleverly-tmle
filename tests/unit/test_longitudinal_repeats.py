@@ -1614,9 +1614,15 @@ KEYWORDS: dict[str, tuple[str, str, str | None]] = {
     "random_state": _witness("test_none_seed_draws_fresh_concrete_seeds"),
     "run_id": _witness(EACH_DRAW, "settings"),
     "n_jobs": _witness(EACH_DRAW, "settings"),
+    "threads_per_fit": _witness(EACH_DRAW, "settings"),
     "joint_learner": (
         "tests.unit.test_joint_seam",
         "test_each_draw_of_a_repeated_fit_trains_its_own_networks",
+        None,
+    ),
+    "joint_initial": (
+        "tests.unit.test_joint_stack",
+        "test_each_draw_of_a_repeated_stacked_fit_stacks_on_its_own_folds",
         None,
     ),
     "keep_learners": (

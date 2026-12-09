@@ -79,9 +79,19 @@ def result(frame: pd.DataFrame) -> Any:
 # ---------------------------------------------------------------------- T-e5
 
 
-def test_reduces_to_the_baseline_engine() -> None:
-    """T-e5 (ii): with no visit, the initial fits and the targeted risks match the baseline."""
-    frame = simulate_ct(300, 3, visits=False)
+@pytest.mark.parametrize("end", [30.0, 20.0])
+def test_reduces_to_the_baseline_engine(end: float) -> None:
+    """T-e5 (ii): with no visit, the initial fits and the targeted risks match the baseline.
+
+    Both engines fit on the window up to the last target time, 20: at ``end`` 30 follow-up runs
+    past it, and at ``end`` 20 the end of follow-up puts a mass of censorings at it, which
+    neither censoring fit reads (Fix-21).
+    """
+    frame = simulate_ct(300, 3, end=end, visits=False)
+    if end == 20.0:
+        assert np.any((frame["stop"] == 20.0) & (frame["event"] == 0))
+    else:
+        assert np.any(frame["stop"] > 20.0)
     data = ContinuousLongitudinalData.from_frame(
         frame,
         id="id",
@@ -1336,3 +1346,66 @@ def test_kept_blocks_and_threads_do_not_change_a_bit(
             monkeypatch.setattr(stream, "LADDER", 4)
             short[resident] = _fit(frame, n_jobs=1, **{**settings, "max_iter": 1}).to_frame()
         pd.testing.assert_frame_equal(short[0], short[None], check_exact=True)
+
+
+# ---------------------------------------------------------------------- the fitting window
+
+
+def _window_law(n: int = 4000, seed: int = 1, end: float = 30.0) -> pd.DataFrame:
+    """Censoring proportional in L (coefficient 0.6) on all follow-up, ended at ``end``."""
+    rng = np.random.default_rng(seed)
+    L = rng.normal(size=n)
+    A = (rng.random(n) < 0.5).astype(float)
+    death = rng.exponential(1 / (0.02 * np.exp(0.3 * A)), n)
+    censor = rng.exponential(1 / (0.02 * np.exp(0.6 * L)), n)
+    time = np.minimum.reduce([death, censor, np.full(n, end)])
+    return pd.DataFrame(
+        {
+            "id": np.arange(n),
+            "start": 0.0,
+            "stop": time,
+            "event": np.where(time == death, 1, 0),
+            "A": A,
+            "W": rng.normal(size=n),
+            "L": L,
+        }
+    )
+
+
+def _censoring_slope(time: np.ndarray, censored: np.ndarray, L: np.ndarray) -> float:
+    """A main-terms Cox fit of the censoring hazard on L alone, read as its coefficient."""
+    model = CoxHazard("main").fit(L[:, None], time, censored.astype(float))
+    return float(np.diff(model.linear_predictor(np.array([[0.0], [1.0]])))[0])
+
+
+@pytest.mark.parametrize("horizon", [15.0, 30.0])
+def test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time(
+    horizon: float,
+) -> None:
+    """Fix-21: the end of follow-up at day 30 is no censoring the fit reads.
+
+    At ``horizon`` 15 follow-up runs past the last target time; at 30 the end of follow-up
+    puts a mass of censorings at it. Either way the censoring fit stops short of it and reads
+    the proportional coefficient 0.6 (X131 Part C P0).
+    """
+    frame = _window_law()
+    L = frame["L"].to_numpy()
+    time = frame["stop"].to_numpy()
+    censored = frame["event"].to_numpy() == 0
+    # Witness: the law has the feature, a mass of censorings at day 30, and a fit that reads
+    # it (through all follow-up, or cut at day 30 with the mass kept) bends to about 0.3.
+    assert np.mean(censored & (time == 30.0)) > 0.2
+    assert _censoring_slope(time, censored, L) < 0.42
+    if horizon == 30.0:
+        # The inclusive cut: the window to day 30 with the censorings at it kept.
+        assert _censoring_slope(time, censored & (time <= horizon), L) < 0.42
+    columns = {**CT_COLUMNS, "baseline": ["W"], "time_varying": ["L"]}
+    unit = np.zeros((2, 6))
+    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k], L one apart
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = ContinuousLongitudinalTMLE(
+            [horizon], regimes=REGIMES, reference="never", cross_fit=False, max_iter=0, **COX
+        ).fit(frame, **columns)
+    slope = float(np.diff(fit.record.censoring.model.linear_predictor(unit))[0])
+    assert slope == pytest.approx(0.6, abs=0.12)

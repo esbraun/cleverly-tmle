@@ -549,6 +549,12 @@ invariant above states that rule for every saved object.
 that operation must then declare itself non-deterministic from a saved result rather than entering
 the persistent cache silently.
 
+A key is exact or the answer is not filed (`_assessment_cache.exact_key`): an argument keys by its
+content, never by a `repr` that can elide it, and a function or class keys by an importable name
+outside `__main__`. A returned answer is a copy of the filed one, sharing only the fit's own
+objects (fitted learners, estimators, data containers and results), so editing its values never
+reaches the filed answer.
+
 The cache (`AssessmentCache`) keeps every answer unless its `max_bytes` budget is set. Under a
 budget it may drop only an answer it can recompute bit for bit: a request whose resolved row is a
 `summarize` or `retarget` declared deterministic from saved artifacts, `validate`,
@@ -633,7 +639,8 @@ that the call refuses reads `unavailable`.
 An ambiguous default estimand is a deferral on both facades. Several operations default to
 `estimand="ate"` and answer for one parameter. A fit that reports several eligible parameters and
 no bare `ate` leaves that choice to the caller. A fit that reports no eligible parameter stays
-`unavailable`, because no argument makes a missing derivation run. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
+`unavailable`, because no argument makes a missing derivation run. `tipping_gamma()` defaults to
+`None` and resolves it inside the call by the same rule. `marginal_bounds()` defaults to `None`, which it resolves to the fit's reported parameter, and defers on the same rule. It can bound an arm parameter the fit did not report, so a fit with no eligible reported parameter defers rather than reads `unavailable`.
 
 One eligible parameter is the case each facade answers for itself. A facade that substitutes that
 name runs the row under it. A facade that substitutes nothing defers the row, because the
@@ -977,15 +984,20 @@ across arms and explicitly arm-specific assumptions.
 
 ## Parallelism and performance
 
-Nuisance fits are single-threaded by default so parallelism occurs across folds and learner
-candidates. Callers can change the process-level limit through the public learner controls. Do not
-add nested native threading without an end-to-end measurement and an oversubscription plan. Nested
-model parallelism oversubscribes small fits, and repeatedly constructing the thread-pool controller
-can itself be a material cost.
-*Reconsider when* a measured workload benefits from giving one model the machine; callers can
-already opt out with `set_thread_limit(None)`.
+The user sets both factors of a fit's concurrency: how many nuisance fits run at once (`n_jobs`)
+and the native threads each fit may use (`threads_per_fit`, a `thread_limit` block, or the process
+default of `set_thread_limit`, which starts from `CLEVERLY_THREAD_LIMIT`). The library assumes
+neither. `None` adds no limit of the library's own: a worker process keeps joblib's per-worker cap
+and a thread task gets the same share (`utils/parallel.py`), so the default never oversubscribes
+the machine. An estimator's `threads_per_fit=None` inherits the setting in force and never clears
+it. The default library's forests and cross-validated penalties fit at an integer setting and
+predict at their own `n_jobs`; a user's learner keeps its own thread arguments. Results are
+bitwise invariant across `n_jobs` only at an integer setting
+(`tests/unit/test_threads_per_fit.py`). Do not copy the parent's pool sizes into workers:
+`n_jobs` processes each at the machine's count oversubscribe it many times over.
 
-Concurrency is `outer × inner × threads-per-fit`; the third factor is pinned to one, and the split
+Concurrency is `outer × inner × threads-per-fit`. The test harness pins the third factor to one
+(`tests/__init__.py` sets `CLEVERLY_THREAD_LIMIT=1`), and the split
 of the first two belongs to the test tier. The fast tier consists of thousands of short tests, so
 xdist balances it and inner `n_jobs` remains one.
 

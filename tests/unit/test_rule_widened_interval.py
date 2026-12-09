@@ -669,8 +669,8 @@ class TestInheritanceSites:
 
     @staticmethod
     def repeated_contrast() -> ParameterEstimate:
-        # A point fit refuses a contrast of median-combined repeats; a longitudinal one
-        # computes it in every draw and combines the draws by the median rule.
+        # A longitudinal fit computes the contrast in every draw and combines the draws by the
+        # median rule, as a repeated point fit now does too (X148-F7).
         from cleverly.longitudinal import LTMLE
         from tests.studies import canonical_point_survival_curve as curve
 

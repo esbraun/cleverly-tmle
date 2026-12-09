@@ -143,6 +143,155 @@ def constants() -> dict[str, dict[str, float]]:
     return dict(json.loads((HERE / "constants.json").read_text()))
 
 
+#: The pooled-phase records (X168-F6, refitted by X137 part 1 on stacks built by index), from
+#: plans ``rows/X137/cal/grid_x137.py`` (X168-F6's grid with high-at-risk sets) and
+#: ``rows/X137/cal/fit5.py``: ``cells.jsonl``
+#: (one row per cell), ``fit.out`` and ``constants.json``.
+POOLED_DIR = HERE / "pooled"
+
+
+def pooled_checked(case: dict[str, Any]) -> bool:
+    """Whether a pooled cell is a held-out check cell rather than a fitted one."""
+    return bool(case["n"] == 50000 or case["separable"] or case["eliminate"])
+
+
+def pooled_cells() -> list[dict[str, Any]]:
+    """Every pooled record of ``pooled/cells.jsonl``."""
+    return [cast(dict[str, Any], row) for row in _jsonl(POOLED_DIR / "cells.jsonl")]
+
+
+def pooled_constants() -> dict[str, dict[str, float]]:
+    """The pooled constants per group (``default`` and ``sdr``): ``c0``, ``stack``, ``rows`` and
+    ``design`` (``pooled/constants.json``)."""
+    raw = json.loads((POOLED_DIR / "constants.json").read_text())
+    return {
+        group: {
+            "c0": values["c0"],
+            "stack": values["c_stack"],
+            "rows": values["c_rows"],
+            "design": values["c_design"],
+        }
+        for group, values in raw.items()
+    }
+
+
+def pooled_range() -> tuple[tuple[str, ...], dict[str, tuple[int, int]]]:
+    """The pooled families and the bounds of each pooled field over the fitted cells."""
+    fitted = [row["counts"] for row in pooled_cells() if not pooled_checked(row["case"])]
+    names = {
+        "n": "n",
+        "T": "n_times",
+        "width": "width",
+        "folds": "folds",
+        "plans": "plans",
+        "causes": "causes",
+    }
+    bounds = {
+        field: (min(int(c[key]) for c in fitted), max(int(c[key]) for c in fitted))
+        for field, key in names.items()
+    }
+    return tuple(sorted({str(c["family"]) for c in fitted})), bounds
+
+
+def pooled_table() -> str:
+    """The reference's table of the pooled constants and the pooled range."""
+    constants = pooled_constants()
+    families, bounds = pooled_range()
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "width": "design columns $p$",
+        "folds": "folds",
+        "plans": "plans",
+        "causes": "causes",
+    }
+    rows = [
+        "| quantity | `ltmle`, `hazard_one_node` | `sdr` |",
+        "| --- | --- | --- |",
+        f"| $c_0$, bytes | {_number(constants['default']['c0'])} | {_number(constants['sdr']['c0'])} |",
+        f"| $c_{{\\text{{stack}}}}$ | {_number(constants['default']['stack'])} | {_number(constants['sdr']['stack'])} |",
+        f"| $c_{{\\text{{rows}}}}$ | {_number(constants['default']['rows'])} | {_number(constants['sdr']['rows'])} |",
+        f"| $c_{{\\text{{design}}}}$ | {_number(constants['default']['design'])} | {_number(constants['sdr']['design'])} |",
+        "",
+        "| range | value |",
+        "| --- | --- |",
+        f"| families | {', '.join(f'`{f}`' for f in families)} |",
+    ]
+    rows += [f"| {names[field]} | {_span(low, high)} |" for field, (low, high) in bounds.items()]
+    return "\n".join(rows)
+
+
+def pooled_counts(row: dict[str, Any]) -> Any:
+    """A pooled record's guard counts, with the pooled phases the installed guard counts.
+
+    The records ran before the pooled count existed, so the phases are rebuilt from the cell:
+    censoring on, causes eliminated as the cell declares, and one separable plan (never
+    stacked) on a separable cell.
+    """
+    from types import SimpleNamespace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    raw = dict(row["counts"])
+    raw["horizons"] = tuple(raw["horizons"])
+    case = row["case"]
+    raw["pooled"] = guard.pooled_phases(
+        SimpleNamespace(
+            hazard_pooling="pooled",
+            survival_model="hazard" if case["est"] == "hz" else "iterated_mean",
+        ),
+        SimpleNamespace(
+            n_times=raw["n_times"],
+            censoring_names=("C",),
+            known_mechanisms=None,
+            eliminated=("death",) if case["eliminate"] else (),
+        ),
+        plans=raw["plans"] - (1 if case["separable"] else 0),
+        levels=raw["levels"],
+    )
+    return guard.FitCounts(**raw)
+
+
+def pooled_readings() -> dict[str, Any]:
+    """The pooled section's quoted readings, from ``pooled/cells.jsonl`` and the installed guard.
+
+    Each cell's ratio is the margined prediction over its traced peak, with the pooled phases
+    the installed guard counts (``after``) and without them (``before``).
+    """
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    ratios: dict[str, list[float]] = {"fitted": [], "checked": [], "before": []}
+    largest: tuple[float, float] = (0.0, 0.0)
+    for row in pooled_cells():
+        case = row["case"]
+        counts = pooled_counts(row)
+        peak = float(row["peak"])
+        ratios["checked" if pooled_checked(case) else "fitted"].append(
+            guard.predicted_bytes(counts) / peak
+        )
+        node = guard.predicted_bytes(replace(counts, pooled=()))
+        ratios["before"].append(node / peak)
+        if peak > largest[0]:
+            largest = (peak, float(node))
+    return {
+        **{key: (min(values), max(values)) for key, values in ratios.items()},
+        "largest": largest,
+    }
+
+
+def pooled_phrases() -> tuple[str, ...]:
+    """The sentences of the reference's pooled section that quote :func:`pooled_readings`."""
+    r = pooled_readings()
+    return (
+        f"Every fitted cell reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times its traced peak",
+        f"read {_two(r['checked'][0])} to {_two(r['checked'][1])}",
+        f"Before this term a pooled fit read {_two(r['before'][0])} to {_two(r['before'][1])} of its peak",
+        f"traced {r['largest'][0] / 1e9:.1f} GB against a {r['largest'][1] / 1e9:.1f} GB prediction",
+    )
+
+
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
     """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())
@@ -213,6 +362,9 @@ def literal() -> str:
         f"WORKER_SHARE: dict[str, tuple[tuple[int, float, float], ...]] = {share!r}",
         f"FITTED: dict[str, dict[str, tuple[int, int]]] = {fitted!r}",
         f"EXTENSIONS: dict[str, tuple[tuple[tuple[str, ...], dict[str, int]], ...]] = {boxes!r}",
+        f"POOLED: dict[str, dict[str, float]] = {pooled_constants()!r}",
+        f"POOLED_FAMILIES: tuple[str, ...] = {pooled_range()[0]!r}",
+        f"POOLED_RANGE: dict[str, tuple[int, int]] = {pooled_range()[1]!r}",
     ]
     return "\n".join(lines)
 
@@ -686,6 +838,8 @@ def main() -> None:
     print(ranges_table())
     print()
     print(extensions_table())
+    print()
+    print(pooled_table())
 
 
 if __name__ == "__main__":

@@ -159,6 +159,7 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "random_state": 3,
         "run_id": "label",
         "n_jobs": 2,
+        "threads_per_fit": 2,
         "max_memory_bytes": 10**9,
         "keep_learners": True,
     },

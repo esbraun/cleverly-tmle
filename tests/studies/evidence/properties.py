@@ -612,7 +612,15 @@ def small_sample_columns(
     curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
     rows = curve != 0.0
     carrying = int(rows.sum())
-    count = kish_count(curve, rows=rows, centered=estimate.covariance_rule == "centered")
+    # The terms the estimate's own df reads: centred under the centred rule, uncentred under
+    # the second-moment and fold-evaluated rules, centred once over all rows under the
+    # fold-centred form (X148-F7).
+    terms = estimate._carrying_curve()
+    count = (
+        kish_count(curve, rows=rows, centered=estimate.covariance_rule == "centered")
+        if terms is None
+        else kish_count(terms[0], rows=terms[1], centered=terms[2])
+    )
     effective = declared.effective_df
     return {
         "df": math.inf if effective is None else float(effective),

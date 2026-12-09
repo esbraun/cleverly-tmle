@@ -9,8 +9,9 @@ estimator code never branches on learner type.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
 import numpy as np
@@ -19,10 +20,10 @@ from sklearn.pipeline import Pipeline
 
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import MethodConfigurationError
+from ..exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from ..utils.random import note_learner_fit
 from ._keeping import file_fit, inside_learner
-from ._threads import thread_limit
+from ._threads import get_thread_limit, thread_limit
 
 __all__ = [
     "Task",
@@ -85,6 +86,89 @@ def estimator_type(learner: Any) -> Literal["classifier", "regressor"] | None:
         if declared in ("classifier", "regressor"):
             return declared
         return "classifier" if hasattr(learner, "predict_proba") else "regressor"
+
+
+def only_classifies(learner: Any) -> bool:
+    """Whether ``learner`` can only fit class labels: a classifier, or an ensemble of them.
+
+    A learner with a ``task`` attribute is read from it: ``"classification"`` only classifies,
+    and any other declared task does not.  A :class:`~cleverly.learners.SuperLearner` with no
+    declared task only classifies when every candidate does.  Any other learner is read with
+    :func:`estimator_type`, which also reads a learner that implements the estimator protocol
+    without subclassing scikit-learn's base class.
+
+    Parameters
+    ----------
+    learner : object
+        The learner.
+
+    Returns
+    -------
+    bool
+        Whether the learner only classifies.
+    """
+    from .super_learner import SuperLearner
+
+    task = getattr(learner, "task", None)
+    if task is not None:
+        return task == "classification"
+    if isinstance(learner, SuperLearner):
+        members = [
+            member[1] if isinstance(member, tuple) else member for member in (learner.library or ())
+        ]
+        return bool(members) and all(only_classifies(member) for member in members)
+    return estimator_type(learner) == "classifier"
+
+
+def refuse_classifier_outcome(learner: Any, family: str, *, slot: str = "outcome_learner") -> None:
+    """Refuse a learner that only classifies as the regression of a non-binomial outcome.
+
+    An outcome of another family is regressed, and the regression reads the learner's
+    ``predict``.  A classifier fitted on such an outcome learns one class per distinct value,
+    so ``predict`` returns a class label rather than a conditional mean, and the fit would read
+    a step function as its outcome regression without a word (X156-F6).  scikit-learn's
+    classifiers fail on a target with non-integer values, but not on a few-valued integer
+    target or a binary outcome declared ``"gaussian"``, and a learner that takes float labels
+    (CatBoost's classifier) fits one class per value whatever the values.  A
+    :class:`~cleverly.learners.SuperLearner` whose every candidate is a classifier is refused
+    with them (:func:`only_classifies`).  A learner that declares neither type (``GLM``, a
+    ``SuperLearner`` with a regressor among its candidates) serves either task and passes.
+
+    Parameters
+    ----------
+    learner : object or None
+        The learner passed for the slot; ``None`` (the default library) passes.
+    family : str
+        The outcome family of the prepared data.
+    slot : str, default="outcome_learner"
+        The argument the learner was passed as, named in the refusal.
+
+    Raises
+    ------
+    CapabilityError
+        With reason ``invalid_declaration``, when ``learner`` only classifies.
+    """
+    if learner is None or family == "binomial" or not only_classifies(learner):
+        return
+    name = type(learner).__name__
+    ensemble = getattr(learner, "task", None) is None and estimator_type(learner) != "classifier"
+    raise CapabilityError(
+        f"{slot}={name} "
+        + ("holds only classifiers" if ensemble else "is a classifier")
+        + f", but the outcome family is {family!r}, so its regression needs a conditional mean. "
+        "A classifier's predict() returns a class label, one per distinct outcome value.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            (
+                "Pass regressors as the ensemble's candidates, or a SuperLearner over "
+                "regression learners with task='regression'. "
+                if ensemble
+                else f"Pass a regressor as {slot}=, such as LinearRegression() or "
+                "CatBoostRegressor(). "
+            )
+            + "For a 0/1 outcome declared gaussian, declare its family as 'binomial' instead."
+        ),
+    )
 
 
 def clone_learner(estimator: Learner) -> Learner:
@@ -485,6 +569,42 @@ def _warn_ungrouped(message: str) -> None:
     _warn(message, UngroupedResamplingWarning, stacklevel=3)
 
 
+@contextlib.contextmanager
+def _following(model: Learner, follow: bool) -> Iterator[None]:
+    """Fit ``model``'s ``n_jobs`` at the thread setting, and restore its own values after."""
+    limit = get_thread_limit() if follow else None
+    own = (
+        {}
+        if limit is None or not hasattr(model, "get_params")
+        else {
+            key: value
+            for key, value in model.get_params(deep=True).items()
+            if key == "n_jobs" or key.endswith("__n_jobs")
+        }
+    )
+    if own:
+        model.set_params(**dict.fromkeys(own, limit))
+    try:
+        yield
+    finally:
+        if own:
+            model.set_params(**own)
+
+
+def owned(x: Any) -> Any:
+    """``x``, or a copy of it when it is a read-only array, for a learner to read.
+
+    A learner may write to its input (centring or scaling ``X`` in place), and a design
+    shared inside a fit (:meth:`~cleverly.longitudinal.data.LongitudinalData.covariate_history`)
+    is read-only, so a learner gets a copy of a read-only array that lasts the call.  The copy
+    keeps the array's memory order (``order="K"``), on which a learner's last bits can depend.
+    A writable array passes through unchanged.
+    """
+    if isinstance(x, np.ndarray) and not x.flags.writeable:
+        return np.array(x, copy=True, order="K")
+    return x
+
+
 def fit_learner(
     estimator: Learner,
     x: FloatArray,
@@ -496,6 +616,7 @@ def fit_learner(
     copy: bool = True,
     warn_unweighted: bool = True,
     check_groups: bool = True,
+    follow_threads: bool = False,
 ) -> Learner:
     """Fit ``estimator``, routing weights and cluster codes to wherever they belong.
 
@@ -517,6 +638,13 @@ def fit_learner(
     ``fit`` names it (:func:`accepts_units`), a pipeline's final step included, and is dropped
     for every other learner, so a fit that passes it is unchanged unless such a learner sits
     in the pipeline.
+
+    ``follow_threads`` marks a candidate of the default library (a
+    :class:`~cleverly.learners.SuperLearner` passes it): under an integer thread setting
+    (:func:`~cleverly.learners.get_thread_limit`), each ``n_jobs`` inside it (the forests' and
+    the cross-validated penalties') takes that count for the fit and gets its own value back
+    before anything predicts, since a forest that predicts on several threads sums its trees
+    in completion order. Fitting at any ``n_jobs`` gives the same model.
     """
     note_learner_fit()
     checked = groups is not None and check_groups
@@ -550,8 +678,8 @@ def fit_learner(
                 stacklevel=2,
             )
 
-    with thread_limit(), inside_learner():
-        model.fit(x, y, **params)
+    with thread_limit(), inside_learner(), _following(model, follow_threads):
+        model.fit(owned(x), y, **params)
     file_fit(model)
     # A wrapper can hold a Super Learner the walk cannot see (an attribute set outside its
     # constructor) and hide the groups from it: the fitted ensemble records that.
@@ -578,7 +706,7 @@ def predict_mean(estimator: Learner, x: FloatArray, task: Task) -> FloatArray:
     instead of raising, which keeps a cross-fit from failing outright on rare
     outcomes.
     """
-    matrix = np.asarray(x, dtype=float)
+    matrix = owned(np.asarray(x, dtype=float))
     if task == "regression":
         with thread_limit():
             return np.asarray(estimator.predict(matrix), dtype=float).reshape(-1)
@@ -618,11 +746,15 @@ def predict_probabilities(
     see the arms in a different order, or not to see one at all, must still line up
     with the arm whose clever-covariate column it will divide.
 
-    **Two arms delegate to :func:`predict_mean` and take the complement.**  That is
-    not an optimisation, it is what keeps a binary fit bit-for-bit unchanged: the
+    **Two arms coded 0 and 1 delegate to :func:`predict_mean` and take the
+    complement.**  That is not an optimisation, it is what keeps a binary fit
+    bit-for-bit unchanged: the
     clever covariate has always been built from ``g1`` and ``1 - g1``, and reading
     ``predict_proba``'s own zero column instead would differ in the last bit and move
-    every influence curve with it.
+    every influence curve with it.  Any other two classes, such as the two atoms of a
+    dose density or two levels of a categorical covariate seen on the fit rows, are read
+    from ``classes_`` like more arms are: :func:`predict_mean` reads the class equal to
+    1, which is the first of the classes ``(1, 2)``, not the second.
 
     A degenerate fold -- one whose training rows held a single arm -- yields ``1`` for
     that arm and ``0`` for the others, so the row still sums to one and the missing
@@ -641,11 +773,11 @@ def predict_probabilities(
     if wanted.size < 2:
         raise ValueError(f"need at least two classes to predict over; got {wanted.tolist()}")
 
-    if wanted.size == 2:
+    if wanted.size == 2 and wanted[0] == 0.0 and wanted[1] == 1.0:
         positive = predict_mean(estimator, x, "classification")
         return np.column_stack([1.0 - positive, positive])
 
-    matrix = np.asarray(x, dtype=float)
+    matrix = owned(np.asarray(x, dtype=float))
     if not hasattr(estimator, "predict_proba"):
         raise TypeError(
             f"{type(estimator).__name__} has no predict_proba, so it cannot model a "

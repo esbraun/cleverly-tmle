@@ -16776,10 +16776,10 @@ _SCC_LAWS = {
     "O1": "law C, read on the true curves (no fit)",
     "O2": "law Cc, read on the true curves (no fit)",
     "O3": "law Ch, read on the true curves (no fit)",
-    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "D1": "law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted "
     "with a proportional-hazards event model",
     "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
-    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "D3": "law CW (the censoring coefficient of L2 changes sign at a knot inside the window), "
     "fitted with a proportional-hazards censoring model",
     "D4": "law NPHc, NPH with a competing cause",
     "D5": "law INTc, INT with a competing cause",
@@ -17471,6 +17471,113 @@ for _iwl_cell, (_iwl_group, _iwl_what, _iwl_rule) in _IWL_CELLS.items():
         f"{_IWL_LAWS[_iwl_law]}, {_iwl_fit}: {_iwl_what}",
         _iwl_rule,
     )
+
+#: ``deep-ltmle-stack`` (X94 part D): the stacked Deep LTMLE initial,
+#: ``LTMLE(joint_learner=TDTransformer.full_path_ensemble(), joint_initial="stack")``, on the
+#: censored five-node survival law of ``tests/studies/deep_ltmle_crossfit.py``. The arms and cell
+#: kinds are those of ``tests/studies/deep_ltmle_stack.py`` and
+#: ``tests/studies/deep_ltmle_stack_properties.py``, restated here.
+_DLS_SLUG = "deep-ltmle-stack"
+IMPLEMENTATIONS["cleverly-deep-ltmle-stack"] = (
+    "`cleverly` cross-fitted `LTMLE` with the stacked Deep LTMLE initial: the five-member "
+    "full-path `TDTransformer` ensemble's sequential means blended at each node, on held-out "
+    "risk, with a degree-2 quasibinomial recursion on (W, L_t), the mechanism from the network's "
+    "heads, five outer folds"
+)
+STUDY_SCENARIOS[(_DLS_SLUG, "deep_ltmle_stack_survival")] = (
+    "censored five-node survival law with three uniform baseline covariates, a normal "
+    "time-varying covariate, a binary treatment that reads its last value, and an event at "
+    "each node, n = 2,000"
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DLS_SLUG, f"risk_regimen[{_dls_regimen} @ t={_dls_horizon}]"): (
+            f"the risk of the event by node {_dls_horizon} under {_dls_words}"
+        )
+        for _dls_horizon in (3, 5)
+        for _dls_regimen, _dls_words in (
+            ("always", "treatment at every node"),
+            ("never", "no treatment at any node"),
+        )
+    }
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DLS_SLUG, f"ate_regimen[always vs never @ t={_dls_horizon}]"): (
+            f"the difference of the always-treat and never-treat risks by node {_dls_horizon}"
+        )
+        for _dls_horizon in (3, 5)
+    }
+)
+PROPERTIES["standardized_bias"] = (
+    "the estimate's bias, in empirical standard deviations, lies inside the declared margin"
+)
+_DLS_TARGETS = {
+    "risk_always_t3": "the always-treat risk by node 3",
+    "risk_never_t3": "the never-treat risk by node 3",
+    "ate_t3": "the risk difference by node 3",
+    "risk_always_t5": "the always-treat risk by node 5",
+    "risk_never_t5": "the never-treat risk by node 5",
+    "ate_t5": "the risk difference by node 5",
+}
+_DLS_BAND = "SE ratio and coverage intervals both inside their calibration bands"
+_DLS_READING = "reported with no verdict"
+_DLS_KINDS = {
+    "stacked_initial": (
+        "the shipped stacked fit (JS): the full-path ensemble, the stack with the degree-2 "
+        "recursion on (W, L_t), and the mechanism from the network's heads",
+        _DLS_BAND,
+    ),
+    "stacked_declared": (
+        "the stacked fit with the true treatment and retention probabilities declared (KS), so "
+        "the remainder is zero whatever the initial",
+        _DLS_BAND,
+    ),
+    "network_initial": ("the network's initial alone, with no stack (JI)", _DLS_READING),
+    "recursion_only": (
+        "the stack with the network's weight fixed at 0, the recursion alone with the network's "
+        "mechanism (JS0)",
+        _DLS_READING,
+    ),
+    "main_terms_library": (
+        "the stack with a main-terms quasibinomial recursion on the whole history (JSm)",
+        _DLS_READING,
+    ),
+    "previous_node_library": (
+        "the stack with the degree-2 recursion on (W, L_t-1, L_t), outside the law's Markov set "
+        "(JSn)",
+        _DLS_READING,
+    ),
+}
+_DLS_CONTROLS = {
+    "shifted_read_control": "control: node t + 1's stacked initial read as node t's (XS1)",
+    "worse_candidate_control": (
+        "control: each node's weight forced to the candidate of larger held-out risk (XS2)"
+    ),
+    "one_step_target_control": (
+        "control: each weight chosen against the network's own one-step target (XS3)"
+    ),
+}
+for _dls_target, _dls_target_words in _DLS_TARGETS.items():
+    for _dls_kind, (_dls_tested, _dls_rule) in _DLS_KINDS.items():
+        STUDY_CELLS[_DLS_SLUG, "interval_calibration", f"{_dls_target}__{_dls_kind}"] = (
+            f"{_dls_target_words}: {_dls_tested}",
+            _dls_rule,
+        )
+    for _dls_kind, _dls_tested in _DLS_CONTROLS.items():
+        STUDY_CELLS[_DLS_SLUG, "interval_calibration", f"{_dls_target}__{_dls_kind}"] = (
+            f"{_dls_target_words}: {_dls_tested}",
+            (
+                "the coverage interval's upper end must lie below the calibration band"
+                if _dls_kind == "shifted_read_control"
+                else "reported with no verdict; the design test gates its paired shift"
+            ),
+        )
+    for _dls_kind in ("stacked_initial", "stacked_declared"):
+        STUDY_CELLS[_DLS_SLUG, "standardized_bias", f"{_dls_target}__{_dls_kind}"] = (
+            f"{_dls_target_words}: {_DLS_KINDS[_dls_kind][0]}",
+            "bias interval inside the equivalence margin of 0.25 empirical SDs",
+        )
 
 #: ``learner-assessment-longitudinal`` (X130 Part C): the history test of each binary node
 #: mechanism, the sequential-regression slopes, the per-node coverage and balance checks of a

@@ -45,7 +45,8 @@ import numpy as np
 from .._typing import FloatArray, IntArray
 from .._warnings import merge, recording
 from ..exceptions import DataError
-from ..utils.parallel import map_parallel
+from ..learners._threads import carried_threads, get_thread_limit
+from ..utils.parallel import map_parallel, thread_share
 from . import _targeting as T
 
 _LOG = logging.getLogger(__name__)
@@ -118,13 +119,17 @@ def for_blocks(
             commit(k, work(k))
         return
     base = contextvars.copy_context()
+    # The blocks keep the caller's thread setting. With none set, each of the n_jobs block
+    # threads takes its share of the cores, since a fresh thread's OpenMP pool starts at every
+    # core and n_jobs of them would oversubscribe the machine.
+    share = thread_share(n_jobs) if get_thread_limit() is None else None
 
     def run(k: int) -> tuple[bool, Any, tuple[Any, ...]]:
         # The block runs in the caller's context, so its package warnings would reach the
         # caller's recorder from several threads at once; a recorder of its own keeps them,
         # and they are merged in block order below.
         def recorded() -> tuple[bool, Any, tuple[Any, ...]]:
-            with recording() as records:
+            with recording() as records, carried_threads(share):
                 try:
                     value = work(k)
                 except Exception as error:  # raised in block order below
@@ -144,6 +149,8 @@ def for_blocks(
             # Threads always: the blocks write into the walk's shared arrays, so a process
             # backend set around the fit (joblib.parallel_config) must not take them.
             require="sharedmem",
+            # Each block runs in a copy of the caller's context and takes its setting above.
+            hand_threads=False,
         )
         for k, (ok, value, records) in enumerate(outcomes, start):
             merge(records)

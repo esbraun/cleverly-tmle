@@ -1,5 +1,11 @@
 # Continuous-time survival with one and three causes
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the fix that owns the regeneration.
+
 This study validates `ContinuousSurvivalTMLE` with a number of causes other than two: one event
 type, where the risk is $1 - S(t)$, and three competing causes. The registered
 [continuous-time survival study](continuous-time-survival.md) measures the same default fit with

@@ -1556,6 +1556,8 @@ _BIAS_GATED = frozenset(
         "ratio_necessity",
         "rule_necessity",
         "selector_necessity",
+        # ``deep-ltmle-stack`` (X94 part D): the stacked and true-mechanism arms' bias rows.
+        "standardized_bias",
         "stratum_targeting_necessity",
         "survival_recursion_necessity",
         "targeting_necessity",

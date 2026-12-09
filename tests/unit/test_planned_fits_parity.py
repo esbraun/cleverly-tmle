@@ -18,6 +18,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import importlib
+import re
 import sys
 import types
 import warnings
@@ -45,7 +46,7 @@ from cleverly import (
 )
 from cleverly.datasets import make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.interventions import FittedPolicy, Shift, SupportBoundary
 from cleverly.longitudinal import DynamicRegimen
 from tests import law_q_point as lawp
@@ -230,8 +231,28 @@ def _trial_estimate(g_bounds: Any) -> Any:
     ("g_bounds", "fragment"),
     [
         ((0.9, 0.1), "g_bounds pair must satisfy 0 < lower < upper < 1"),
-        (0.6, "scalar g_bounds must lie in (0, 0.5)"),
         ("nope", "g_bounds must be 'auto', a float, or a pair"),
+    ],
+)
+def test_a_malformed_g_bounds_refuses_when_the_method_is_built(
+    g_bounds: Any, fragment: str
+) -> None:
+    """A value no engine reads refuses at ``Targeting`` construction (X150-F1).
+
+    Neither the preview nor the fit starts, and the refusal is the fit's own
+    ``resolve_g_bounds`` sentence.
+    """
+    with pytest.raises(MethodConfigurationError, match=re.escape(fragment)) as raised:
+        _trial_request(g_bounds)
+    assert "resolve_g_bounds" in support.raised_in(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("g_bounds", "fragment"),
+    [
+        # A scalar in [0.5, 1) is a valid cumulative longitudinal bound, so only the point
+        # engine refuses it, in the fit's pre-learner prefix.
+        (0.6, "scalar g_bounds must lie in (0, 0.5)"),
     ],
 )
 def test_the_trial_preview_refuses_bad_g_bounds_as_the_fit_does(
@@ -307,14 +328,15 @@ def _trial_direct() -> Any:
     """The trial route's fit function, called directly, refused for its ``g_bounds``."""
     from cleverly.estimators.atmle_result import fit_trial_effect
 
-    effect, method = _trial_request((0.9, 0.1))
+    # 0.6 passes ``Targeting`` (a valid cumulative bound) and is refused by the point rule.
+    effect, method = _trial_request(0.6)
     return fit_trial_effect(effect, effect._trial_method(method))
 
 
 @pytest.mark.parametrize(
     ("drop", "build", "fragment"),
     [
-        (frozenset({"fit_trial_effect"}), _trial_direct, "g_bounds pair"),
+        (frozenset({"fit_trial_effect"}), _trial_direct, "scalar g_bounds"),
         (
             frozenset({"TMLE.fit", "TMLE._fit_single"}),
             _drtmle_fold_refusal,
@@ -400,9 +422,11 @@ _REFUSING = frozenset(
 
 
 #: Functions that build a ``Refusal`` only as a group-A condition of the support label, which
-#: never stops a fit, so a preview has nothing of theirs to run (X182-F5).
+#: never stops a fit, so a preview has nothing of theirs to run (X182-F5, X156-F8, X150-F6).
 #: :func:`test_the_condition_builders_never_refuse` pins each one.
-_CONDITION_BUILDERS = frozenset({"_with_truncation"})
+_CONDITION_BUILDERS = frozenset(
+    {"_with_nuisance_floor", "_with_policy_maps", "_with_truncation", "with_score_condition"}
+)
 
 
 def _refuses(code: types.CodeType) -> bool:

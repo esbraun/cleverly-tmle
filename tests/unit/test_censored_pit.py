@@ -111,10 +111,12 @@ def _law(tie_censored: bool = False) -> dict[str, np.ndarray]:
     return {key: np.asarray(value) for key, value in columns.items()}
 
 
-def _masses(law: dict[str, np.ndarray], curve: str, mutation: Any = None) -> np.ndarray:
+def _masses(
+    law: dict[str, np.ndarray], curve: str, mutation: Any = None, last: float | None = None
+) -> np.ndarray:
     before, through = (law["S-"], law["S"]) if curve == "survival" else (law["G-"], law["G"])
     reading = _pit.pit_reading(
-        before, through, law["time"], law["status"], CUT, curve, B, _mutation=mutation
+        before, through, law["time"], law["status"], CUT, curve, B, last=last, _mutation=mutation
     )
     return reading.masses
 
@@ -161,6 +163,56 @@ def test_each_mutation_moves_a_bin_mean(
 ) -> None:
     masses = _masses(_law(tie_censored), curve, mutation)
     assert np.abs(masses - 1.0 / B).max() > 1e-3, label
+
+
+@pytest.mark.parametrize("curve", ["survival", "censoring"])
+def test_the_reading_coarsened_at_the_last_time_is_exact_on_the_finite_law(curve: str) -> None:
+    """Fix-21: the censoring fit stops short of the last time, so the censoring run reads every
+    row at or past it at G(last-), a censoring at it included; the survival run is unchanged.
+
+    The law's atom of C at the cut is the nonzero witness: reading those rows through the cut,
+    G(last), as the fit no longer models, moves a bin mean.
+    """
+    np.testing.assert_allclose(_masses(_law(), curve, last=CUT), 1.0 / B, rtol=0.0, atol=1e-12)
+    if curve == "censoring":
+        moved = _masses(_law(), curve, "past_before", last=CUT)
+        assert np.abs(moved - 1.0 / B).max() > 1e-3
+
+
+def test_a_curve_flat_at_the_last_time_needs_the_coarsened_reading() -> None:
+    """Fix-21: the window's censoring fit has no jump at the last time, G(last) = G(last-).
+
+    On that curve the old reading, which counts a censoring at the cut as an occurrence on a
+    zero-width interval, moves a bin mean; the coarsened reading stays exact.
+    """
+    law = _law()
+    flat = np.where(law["time"] >= CUT, law["G-"], law["G"])
+
+    def masses(last: float | None) -> np.ndarray:
+        reading = _pit.pit_reading(
+            law["G-"], flat, law["time"], law["status"], CUT, "censoring", B, last=last
+        )
+        return reading.masses
+
+    np.testing.assert_allclose(masses(CUT), 1.0 / B, rtol=0.0, atol=1e-12)
+    assert np.abs(masses(None) - 1.0 / B).max() > 1e-3
+
+
+def test_a_censoring_at_the_last_time_is_no_observed_occurrence() -> None:
+    law = _law()
+    at_cut = (law["time"] == CUT) & (law["status"] == 0)
+    old = _pit.pit_reading(law["G-"], law["G"], law["time"], law["status"], CUT, "censoring", B)
+    new = _pit.pit_reading(
+        law["G-"], law["G"], law["time"], law["status"], CUT, "censoring", B, last=CUT
+    )
+    assert old.observed - new.observed == int(at_cut.sum()) > 0
+    survival = [
+        _pit.pit_reading(
+            law["S-"], law["S"], law["time"], law["status"], CUT, "survival", B, last=v
+        )
+        for v in (None, CUT)
+    ]
+    assert survival[0].observed == survival[1].observed
 
 
 def test_an_unknown_mutation_is_refused() -> None:
@@ -525,7 +577,8 @@ def test_a_cross_fitted_fit_reports_both_readings(crossfit: Any) -> None:
     time, event = np.asarray(data.time), np.asarray(data.event)
     inside = time <= crossfit.record.grid_end
     assert survival.events == int((inside & (event > 0)).sum())
-    assert censoring.events == int((inside & (event == 0)).sum())
+    # The censoring run observes the censorings before the last time, 2.0 (Fix-21).
+    assert censoring.events == int((inside & (time < 2.0) & (event == 0)).sum())
     assert censoring.censored_share == pytest.approx(1 - censoring.events / crossfit.n)
     for reading in report.calibration:
         assert reading.bins == B and len(reading.masses) == B
@@ -754,9 +807,14 @@ def test_the_configuration_records_the_reading(crossfit: Any) -> None:
     data = crossfit.data
     time, event = np.asarray(data.time), np.asarray(data.event)
     inside = time <= crossfit.record.grid_end
+    last = max(crossfit.horizons)
+    # The lattice puts censorings at the last time: the censoring run does not observe them,
+    # since the censoring fit stops short of it (Fix-21), and its burden axis leaves them out.
+    assert np.any((time == last) & (event == 0))
+    windows = {"survival": inside, "censoring": inside & (time < last)}
     for curve, occurred in (("survival", event > 0), ("censoring", event == 0)):
         fit = censored_pit_configuration(crossfit, curve)
-        assert fit.observed_share == pytest.approx((occurred & inside).mean())
+        assert fit.observed_share == pytest.approx((occurred & windows[curve]).mean())
         assert fit.estimand_kind == "continuous:censored_pit"
         assert (fit.method, fit.outcome_family, fit.treatment_kind) == (
             "ContinuousSurvivalTMLE",

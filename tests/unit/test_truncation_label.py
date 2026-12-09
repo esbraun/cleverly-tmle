@@ -25,8 +25,12 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._support import (
+    NUISANCE_FLOOR_ALTERNATIVE,
+    NUISANCE_FLOOR_OPENING,
     TRUNCATION_OPENING,
+    is_nuisance_floor_condition,
     is_truncation_condition,
+    nuisance_floor_reason,
     registered_rows,
     truncation_reason,
 )
@@ -324,6 +328,8 @@ class TestOtherLabels:
             "scale": "difference",
             "mode": "schedule",
             "target": "curve",
+            "outcome": "continuous",
+            "measured_rule": True,
             "declared_learner": False,
             "weighted": False,
             "clustered": False,
@@ -392,6 +398,169 @@ class TestOtherLabels:
                 warnings.simplefilter("ignore")
                 relabelled = sweep.fit_mediation_interventional()
         assert {e.support.label for e in relabelled.estimates.values()} == {"experimental"}
+
+
+def _missing_frame(n: int = 2000) -> pd.DataFrame:
+    rng = np.random.default_rng(0)
+    w = rng.normal(size=n)
+    a = rng.binomial(1, expit(0.5 * w))
+    y = rng.binomial(1, expit(0.5 * a + w)).astype(float)
+    # P(observed) spans about (0.05, 0.99), so a floor of 0.3 binds on a tenth of the rows.
+    observed = rng.binomial(1, expit(1.0 + 1.5 * w))
+    return pd.DataFrame({"W": w, "A": a, "Y": np.where(observed == 1, y, np.nan), "D": observed})
+
+
+def _missing_fit(
+    nuisance_bound: float = 0.01, *, frame: pd.DataFrame | None = None, **settings: Any
+) -> Any:
+    frame = _missing_frame() if frame is None else frame
+    fit_kwargs = settings.pop("fit_kwargs", {})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            TMLE(
+                outcome_learner=_glm(),
+                treatment_learner=_glm(),
+                missingness_learner=_glm(),
+                nuisance_bound=nuisance_bound,
+                random_state=0,
+                **{"estimands": ("ate",), "cross_fit": False, **settings},
+            )
+            .fit(frame, outcome="Y", treatment="A", delta="D", **fit_kwargs)
+            .single()
+        )
+
+
+def _floored(result: Any) -> list[int]:
+    return [
+        e.support.reason.count(NUISANCE_FLOOR_OPENING + "outcome")
+        for e in result.estimates.values()
+    ]
+
+
+class TestNuisanceFloor:
+    """A ``nuisance_bound`` above the studied floor 0.01 makes a fit experimental (X182-F7)."""
+
+    @pytest.mark.parametrize(("cross_fit", "row"), [(False, "T25"), (True, "T26.binary")])
+    def test_a_raised_floor_reads_experimental_and_keeps_its_row(
+        self, cross_fit: bool, row: str
+    ) -> None:
+        for floor in (0.01, 0.005):
+            covered = _missing_fit(floor, cross_fit=cross_fit)
+            assert {e.support.label for e in covered.estimates.values()} == {"supported"}
+            assert {e.support.row for e in covered.estimates.values()} == {row}
+        for floor in (0.1, 0.3):
+            raised = _missing_fit(floor, cross_fit=cross_fit)
+            assert {e.support.label for e in raised.estimates.values()} == {"experimental"}
+            assert {e.support.row for e in raised.estimates.values()} == {row}
+            assert _floored(raised) == [1]
+            conditions = raised.config.support_conditions
+            assert [is_nuisance_floor_condition(c) for c in conditions] == [True]
+            assert conditions[0].roadmap is None
+            assert conditions[0].alternative == NUISANCE_FLOOR_ALTERNATIVE
+
+    def test_a_complete_fit_is_not_floored(self) -> None:
+        result = _fit(estimands=("ate",), nuisance_bound=0.3)
+        assert {e.support.label for e in result.estimates.values()} == {"supported"}
+        assert not any(is_nuisance_floor_condition(c) for c in result.config.support_conditions)
+
+    def test_the_natural_course_reads_the_floor(self) -> None:
+        result = _missing_fit(0.3, estimands=("ey_obs",))
+        assert {e.support.row for e in result.estimates.values()} != {None}
+        assert set(_floored(result)) == {1}
+
+    def test_a_declared_treatment_mechanism_still_reads_the_floor(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from dataclasses import replace
+
+        frame = _missing_frame()
+        declared = {"treatment_probabilities": expit(0.5 * frame["W"]).to_numpy()}
+        settings = {"frame": frame, "fit_kwargs": {**declared, "covariates": ["W"]}}
+        # No registered row covers the fit, so a row with the fit's key stands in.
+        key = _missing_fit(0.3, **settings).config.support_key
+        proto = next(row for row in registered_rows() if row.id == "T25")
+        monkeypatch.setattr(_support, "registered_rows", lambda: (replace(proto, key=key),))
+        conditions = _missing_fit(0.3, **settings).config.support_conditions
+        assert [is_nuisance_floor_condition(c) for c in conditions] == [True]
+        conditions = _missing_fit(0.01, **settings).config.support_conditions
+        assert conditions == ()
+
+    def test_both_conditions_read_once_each_with_their_own_advice(self) -> None:
+        result = _missing_fit(0.3, g_bounds=0.3)
+        conditions = result.config.support_conditions
+        assert sorted(is_truncation_condition(c) for c in conditions) == [False, True]
+        assert sorted(is_nuisance_floor_condition(c) for c in conditions) == [False, True]
+        advice = {c.alternative for c in conditions}
+        assert advice == {_support.TRUNCATION_ALTERNATIVE, NUISANCE_FLOOR_ALTERNATIVE}
+        reason = result.estimates["ate"].support.reason
+        assert reason.count(TRUNCATION_OPENING) == 1 and _floored(result) == [1]
+
+    def test_a_retarget_with_the_saved_conditions_reads_one_sentence(self) -> None:
+        raised = _missing_fit(0.3)
+        estimator = TMLE(
+            outcome_learner=_glm(),
+            treatment_learner=_glm(),
+            missingness_learner=_glm(),
+            nuisance_bound=0.3,
+            cross_fit=False,
+        )
+        kwargs = {"estimands": ("ate",), "conditions": raised.config.support_conditions}
+        estimates, _ = estimator.retarget(raised.data, raised.nuisance, **kwargs)
+        assert estimates["ate"].support.reason.count(NUISANCE_FLOOR_OPENING) == 1
+        lowered, _ = estimator.retarget(raised.data, raised.nuisance, nuisance_bound=0.01, **kwargs)
+        assert NUISANCE_FLOOR_OPENING + "outcome" not in lowered["ate"].support.reason
+
+    def test_the_mechanism_sweep_labels_each_floor_by_its_own(self) -> None:
+        for fitted_floor in (0.01, 0.3):
+            fitted = _missing_fit(fitted_floor)
+            frame = fitted.diagnostics.truncation_curve([0.3, 0.01], mechanism=True).to_frame()
+            for bound, label, reason in zip(
+                frame["bound"], frame["support"], frame["support_reason"], strict=True
+            ):
+                if np.isclose(bound, 0.3):
+                    assert label == "experimental"
+                    assert NUISANCE_FLOOR_OPENING + "outcome" in reason
+                else:
+                    # The frame leaves the label of a supported row empty.
+                    assert isinstance(label, float) and np.isnan(label), reason
+
+    def test_drtmle_and_a_missing_treatment_read_the_floor(self) -> None:
+        from cleverly.estimators import DRTMLE
+
+        frame = _missing_frame()
+        settings = {"outcome_learner": _glm(), "treatment_learner": _glm()}
+        settings["missingness_learner"] = _glm()
+        settings["reduced_outcome_learner"] = LinearRegression()
+        settings["reduced_mechanism_residual_learner"] = LinearRegression()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fits = {
+                floor: DRTMLE(**settings, nuisance_bound=floor, estimands=("ate",), cross_fit=False)
+                .fit(frame, outcome="Y", treatment="A", delta="D")
+                .single()
+                for floor in (0.01, 0.3)
+            }
+        assert {e.support.label for e in fits[0.01].estimates.values()} == {"supported"}
+        assert set(_floored(fits[0.3])) == {1}
+        # A missing treatment adds its own mechanism to the sentence.
+        frame["DA"] = 1
+        frame.loc[frame.index[::17], ["A", "DA"]] = [np.nan, 0]
+        fit_kwargs = {"fit_kwargs": {"treatment_delta": "DA"}}
+        reason = _missing_fit(0.3, frame=frame, **fit_kwargs).estimates["ate"].support.reason
+        assert "treatment missingness mechanism are bounded below" in reason
+
+    def test_the_deliberate_mutation_drops_the_label(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(_support, "nuisance_floor_reason", lambda *args, **kwargs: None)
+        result = _missing_fit(0.3)
+        assert {e.support.label for e in result.estimates.values()} == {"supported"}
+
+    def test_the_floor_rule(self) -> None:
+        mechanisms = ["outcome missingness mechanism"]
+        assert nuisance_floor_reason(0.01 * (1 + 1e-12), mechanisms) is None
+        assert nuisance_floor_reason(0.3, []) is None
+        both = nuisance_floor_reason(0.3, [*mechanisms, "intermediate mechanism"])
+        assert both is not None and " are bounded below at nuisance_bound=0.3" in both
 
 
 LONGITUDINAL_COLUMNS = {

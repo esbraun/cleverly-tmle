@@ -126,6 +126,24 @@ def test_the_study_fit_reproduces_the_engine(form: str, population: str) -> None
     assert low < estimate.psi < high
 
 
+def test_plot_draws_the_forest_of_the_trial_effect(result: AdaptiveTMLEResult) -> None:
+    """``plot()`` is the forest plot that ``TMLEResult.plot`` draws, with the trial effect's row."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    from cleverly.plotting import forest
+
+    fig = result.plot()
+    labels = [text.get_text() for text in fig.axes[0].get_yticklabels()]
+    reference = forest(result)
+    assert labels == [text.get_text() for text in reference.axes[0].get_yticklabels()]
+    assert labels == list(result.keys())
+    plt.close(fig)
+    plt.close(reference)
+
+
 def test_the_force_arm_field_reaches_the_engine_and_the_summary() -> None:
     """``AdaptiveTMLEMethod(force_arm=True)`` is the engine's ``force_arm=True``."""
     frame = _frame(seed=3)
@@ -581,3 +599,30 @@ def test_the_working_model_columns_carry_the_adjustment_column_names() -> None:
         c for model in fitted.working_models for c in model.effect_columns + model.bias_columns
     }
     assert not any(c.startswith("x0") or c.startswith("x1") for c in columns)
+
+
+def test_the_cv_form_reads_its_folds_centred(result: AdaptiveTMLEResult) -> None:
+    """``form="cv"``: the fold-centred form of the fold-evaluated rule (X148-F7).
+
+    The variance is the mean of the folds' centred variances over ``n``, so a contrast of the
+    estimate reads the same. The small-sample df keeps the reading it shipped with, centred
+    once over all rows (X148-F11 tracks the within-fold reading).
+    """
+    from cleverly.inference import satterthwaite_df
+    from cleverly.inference.cluster import fold_evaluated_variance
+
+    estimate = result.estimate
+    partition = estimate.partition
+    assert estimate.covariance_rule == "fold_evaluated"
+    assert partition is not None and partition.form == "fold_centered"
+    curve = np.asarray(estimate.influence_curve, dtype=float)
+    assert fold_evaluated_variance(curve, partition) == pytest.approx(estimate.variance, rel=1e-12)
+    doubled = result.contrast(lambda p: 2.0 * p[0], ["ate"], gradient=lambda p: np.array([2.0]))
+    assert doubled.variance == pytest.approx(4.0 * estimate.variance, rel=1e-12)
+    rows = curve != 0.0
+    assert estimate.small_sample_df == satterthwaite_df(curve, rows=rows, centered=True)
+    # The witness: the uncentred reading of the rows form is another number here, because the
+    # folds' means are not zero.
+    assert satterthwaite_df(curve, rows=rows, centered=False) != pytest.approx(
+        estimate.small_sample_df, rel=1e-6
+    )

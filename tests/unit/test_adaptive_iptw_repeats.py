@@ -654,42 +654,32 @@ class TestTheBandPreflight:
 # ================================================================ 6. the joint refusals
 
 
-class TestTheJointRefusals:
-    """A repeated AdaptiveIPTW fit refuses what a repeated TMLE fit refuses, with its text."""
+class TestTheJointObjects:
+    """A repeated AdaptiveIPTW fit forms joint objects from its draws, as a repeated TMLE does.
 
-    @pytest.fixture(scope="class")
-    def tmle_repeated(self, pd_frame: pd.DataFrame) -> Any:
-        return _quiet(
-            TMLE(
-                outcome_learner=LogisticRegression(max_iter=1000),
-                treatment_learner=LogisticRegression(max_iter=1000),
-                estimands=["ey0", "ey1", "ate"],
-                simultaneous=False,
-                n_folds=3,
-                repeats=3,
-                random_state=0,
-            ),
-            pd_frame,
-            **COLUMNS,
-        )
+    X148-F7: ``covariance()`` takes the matrix median rule, so its diagonal is each reported
+    variance; ``contrast()`` and ``ratio()`` take the median of the draws' own values.
+    """
 
-    @pytest.mark.parametrize(
-        ("call", "names"),
-        [
-            ("covariance", (["ey0", "ey1"],)),
-            ("contrast", ("ey1", "ey0")),
-            ("ratio", ("ey1", "ey0")),
-        ],
-    )
-    def test_each_joint_object_is_refused_with_the_inherited_text(
-        self, odd: Any, tmle_repeated: Any, call: str, names: tuple[Any, ...]
-    ) -> None:
-        with pytest.raises(CapabilityError) as ours:
-            getattr(odd, call)(*names)
-        with pytest.raises(CapabilityError) as theirs:
-            getattr(tmle_repeated, call)(*names)
-        assert ours.value.refusal == theirs.value.refusal
-        assert ours.value.refusal.roadmap is None
+    def test_the_covariance_diagonal_is_each_reported_variance(self, odd: Any) -> None:
+        names = ["ey0", "ey1"]
+        matrix = odd.covariance(names)
+        for k, name in enumerate(names):
+            assert matrix[k, k] == pytest.approx(odd[name].variance, rel=1e-12)
+        assert matrix[0, 1] == matrix[1, 0]
+
+    def test_a_contrast_and_a_ratio_are_the_medians_of_the_draws(self, odd: Any) -> None:
+        draws = [repeat.psi for repeat in odd.repeats]
+        differences = [draw["ey1"] - draw["ey0"] for draw in draws]
+        ratios = [draw["ey1"] / draw["ey0"] for draw in draws]
+        difference = odd.contrast(
+            lambda p: p[1] - p[0], ["ey0", "ey1"], gradient=lambda p: np.array([-1.0, 1.0])
+        ).psi
+        ratio = odd.ratio("ey1", "ey0").psi
+        assert difference == pytest.approx(_median_by_hand(differences), rel=1e-12)
+        assert ratio == pytest.approx(_median_by_hand(ratios), rel=1e-9)
+        # The witness: the function of the medians is another number on these draws.
+        assert abs(difference - (odd["ey1"].psi - odd["ey0"].psi)) > 1e-9
 
 
 # ======================================================================= 7. the record
