@@ -13464,6 +13464,8 @@ def _replicates_the_fit(replicate: FrequencyReplicate, result: LongitudinalResul
         warnings.simplefilter("ignore")
         try:
             identity = replicate(np.arange(n))
+        except KeepingError:
+            raise  # a defect in cleverly, never a failed replicate
         except Exception:  # A replicate that fails here takes the refit.
             return False
     for name, (value, _) in identity.items():

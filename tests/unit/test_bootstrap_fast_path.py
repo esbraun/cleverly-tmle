@@ -542,8 +542,19 @@ class TestSettingsTheReplicateMustReproduce:
     ) -> None:
         # The identity check runs no draw of the fit, so it keeps no learner and must not
         # trip the keeping frame of the main fit.
+        calls: list[str] = []
+        original = longitudinal_estimator.run_index_bootstrap
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            calls.append("fast")
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(longitudinal_estimator, "run_index_bootstrap", spy)
         for name in ("LTMLE", "SDR"):
+            calls.clear()
             kept = _fit(monkeypatch, name, 2, n_bootstrap=2, keep_learners=True)
+            assert calls == ["fast"], "the identity check sent the bootstrap to the refit"
+            assert kept.result.fitted_learners is not None
             plain = _fit(monkeypatch, name, 2, n_bootstrap=2)
             assert kept.replicate is not None
             for key in plain.result.bootstrap.draws:
