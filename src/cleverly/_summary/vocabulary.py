@@ -658,10 +658,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "not the sample as drawn. result.data.weight_report() describes the weights."
         ),
         "t_reference": (
-            "A row based on fewer than {threshold} clusters with positive weight mass, in "
-            "the fit or in its stratum, or averaged over cross-fitting folds, takes its "
-            "interval and p-value from a t distribution with the degrees of freedom in the df "
-            "column, which widens them; a row marked "
+            "A row based on fewer than {threshold} effective clusters, in the fit or in its "
+            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "from a t distribution with the degrees of freedom in the df column, which widens "
+            "them. The effective count is the number of clusters with positive weight mass "
+            "when their masses are equal, and fewer when the mass is concentrated in some of "
+            "them. A row marked "
             "normal uses the normal distribution. The full summary gives the rule and its "
             "sources."
         ),
@@ -3769,6 +3771,16 @@ SUPPORT_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 EVERY_ROW: Final = "every row"
+
+#: The sentence a summary adds, after a cluster-count status's reason, for the estimates whose
+#: effective number of clusters falls below their clusters (X151-F1). Two decimals, so a count
+#: just below 3 never prints as 3.0.
+CLUSTERS_CONCENTRATED: Final = (
+    "{names} {verb} {count} clusters, but their mass is concentrated: the effective number of "
+    "clusters is {effective:.2f}."
+)
+#: The same sentence for estimates whose effective count equals their clusters.
+CLUSTERS_EFFECTIVE: Final = "{names} {verb} {effective:.2f} effective clusters."
 SECTION_HOW_TO_READ: Final = "How to read"
 
 #: The notes of the structural, g-formula and overlap summaries (X89 T2).

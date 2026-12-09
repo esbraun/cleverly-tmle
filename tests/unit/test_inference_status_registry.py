@@ -353,7 +353,8 @@ class TestTheFewClusterThreshold:
         assert "the floor holds for that contrast alone" in reason
         assert "below it a measured count fails or no study measures it" in reason
         assert (
-            f"fewer than {t_floor} clusters" in STATUS_RECORDS["no_cluster_variance_plugin"].reason
+            f"fewer than {t_floor} effective clusters"
+            in STATUS_RECORDS["no_cluster_variance_plugin"].reason
         )
         assert f"fewer than {threshold}" in _inference_status.T_REFERENCE_NOTE
         assert f"fewer than {threshold}" in _inference_status.NO_T_REFERENCE_BANDS

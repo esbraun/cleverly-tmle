@@ -8,6 +8,14 @@ status: the declared moves of an estimate without an entry, or derived after the
 40 (plan 1.3). A measured estimate (the ATE, a binary fit's arm means, and on the measured
 ``LTMLE`` designs the always and never means and their contrast) reads exactly what it read.
 
+X151-F1 (the effective cluster count) adds three moves, each to a stricter label and each
+admitted only where the current estimate's own reading explains it (:func:`explained_move`):
+to ``few_cluster_plugin`` where its effective count rounds below the floor that status reads, or
+its dominance condition fails; to ``few_cluster_estimand_plugin`` where the count reaches the
+family floor and rounds below the estimate's own floor; to ``no_cluster_variance_plugin`` where
+the count is below 3. The snapshot stays the pre-X54 (l) output: re-recording it on the current
+code would compare the code with itself (implementation review 1, the ruling on option 2).
+
 The test is PR 1's equivalence, so it runs on PR 1's tables (:func:`pr_one_tables`). The floors
 the studies registered after it (``few-cluster-point-estimands``, X54 (l) S-l1) move estimates by
 their measurement; ``test_few_cluster_point_estimands_design`` holds those tables to the committed
@@ -17,7 +25,10 @@ record.
 from __future__ import annotations
 
 import json
+import math
 import warnings
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -25,8 +36,10 @@ import pytest
 from cleverly import _inference_status
 from cleverly._inference_status import (
     FEW_CLUSTER_ESTIMAND_STATUS,
+    MINIMUM_T_REFERENCE_CLUSTERS,
     UNMEASURED_ESTIMAND_STATUS,
 )
+from cleverly.inference.cluster import EffectiveClusters, rounded_clusters
 from tests.unit import _estimand_floor_snapshot as snapshot
 
 pytestmark = pytest.mark.xdist_group("estimand_floor_snapshot")
@@ -101,25 +114,188 @@ def test_the_snapshot_covers_every_configuration() -> None:
     assert set(RECORDED) == set(_entries())
 
 
+#: The statuses an estimate may leave for a stricter one its own effective count explains.
+COUNT_MOVABLE = frozenset({"influence_curve", FEW_CLUSTER_ESTIMAND_STATUS})
+#: The inputs a derived estimate of the snapshot reads; its count is their fewest (X54 (l)).
+DERIVED_INPUTS = (
+    ("ey1", "ey0"),
+    ("ey_regimen[always]", "ey_regimen[never]"),
+)
+
+
+class Reading:
+    """What the current fit read for one estimate: its own count, floors and dominance."""
+
+    def __init__(
+        self, effective: float, family_floor: int, own_floor: int, concentrated: bool
+    ) -> None:
+        self.effective = effective
+        self.family_floor = family_floor
+        self.own_floor = own_floor
+        self.concentrated = concentrated
+
+
+def explained_move(old: str, status: str, reading: Reading | None) -> bool:
+    """Whether the estimate's own effective count, or its dominance condition, explains a move.
+
+    Each admitted move goes to a stricter label; no floor value changes. ``few_cluster_plugin``
+    reads the family floor, or the estimate's own floor where that is lower;
+    ``few_cluster_estimand_plugin`` the estimate's own floor above the family floor.
+    """
+    if reading is None or old not in COUNT_MOVABLE:
+        return False
+    rounded = rounded_clusters(reading.effective)
+    if status == "no_cluster_variance_plugin":
+        return reading.effective < MINIMUM_T_REFERENCE_CLUSTERS
+    if status == "few_cluster_plugin":
+        floor = min(reading.family_floor, reading.own_floor)
+        return rounded < floor or reading.concentrated
+    if status == FEW_CLUSTER_ESTIMAND_STATUS:
+        return (
+            old == "influence_curve"
+            and reading.family_floor <= rounded < reading.own_floor
+            and not reading.concentrated
+        )
+    return False
+
+
+@contextmanager
+def _readings() -> Iterator[dict[str, Reading]]:
+    """Collect each estimate's own reading from the fits one configuration runs.
+
+    The snapshot module keeps only the status strings, so this wraps its ``_statuses`` to read
+    each estimate's effective count and floors, and the dominance property to see which counts
+    the status code found concentrated.
+    """
+    out: dict[str, Reading] = {}
+    estimates: dict[str, Any] = {}
+    concentrated: list[tuple[float, bool]] = []
+    statuses = snapshot._statuses
+    dominance = EffectiveClusters.concentrated
+
+    def recorded(result: Any) -> dict[str, str]:
+        estimates.update(result.estimates)
+        return statuses(result)
+
+    def observed(self: EffectiveClusters) -> bool:
+        value = bool(dominance.fget(self))  # type: ignore[attr-defined]
+        concentrated.append((float(self.effective), value))
+        return value
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(snapshot, "_statuses", recorded)
+    monkeypatch.setattr(EffectiveClusters, "concentrated", property(observed))
+    try:
+        yield out
+    finally:
+        monkeypatch.undo()
+    out.update(_readings_of(estimates, concentrated))
+
+
+def _readings_of(
+    estimates: Mapping[str, Any], concentrated: list[tuple[float, bool]]
+) -> dict[str, Reading]:
+    floors = _inference_status.CLUSTER_INTERVAL_FLOORS
+    out: dict[str, Reading] = {}
+    for name, estimate in estimates.items():
+        family = estimate.floor_family
+        if estimate.effective_clusters is None or family not in floors:
+            continue
+        effective = float(estimate.effective_clusters)
+        out[str(name)] = Reading(
+            effective,
+            floors[family],
+            floors[family] if estimate.estimand_floor is None else estimate.estimand_floor,
+            any(value and math.isclose(k, effective) for k, value in concentrated),
+        )
+    for inputs in DERIVED_INPUTS:
+        read = [out[key] for key in inputs if key in out]
+        if len(read) == len(inputs):
+            fewest = min(read, key=lambda item: item.effective)
+            out["derived ratio"] = out["derived log ratio"] = Reading(
+                fewest.effective,
+                fewest.family_floor,
+                40,
+                any(item.concentrated for item in read),
+            )
+    return out
+
+
+def _check(
+    configuration: str,
+    clusters: int,
+    before: Mapping[str, str],
+    now: Mapping[str, str],
+    readings: Mapping[str, Reading],
+) -> None:
+    measured = MEASURED.get(configuration, frozenset())
+    point = not configuration.startswith("ltmle")
+    assert set(now) == set(before), (configuration, clusters)
+    for name, status in now.items():
+        old = before[name]
+        where = (configuration, clusters, name, old, status)
+        if status == old or explained_move(old, status, readings.get(name)):
+            continue
+        arm_mean = point and name in POINT_MEASURED
+        assert not arm_mean and name not in measured, where
+        assert old in MOVABLE and status == UNMEASURED_ESTIMAND_STATUS, where
+
+
 @pytest.mark.parametrize("configuration", sorted(RECORDED))
 def test_no_floor_falls(configuration: str) -> None:
     entry, counts = _entries()[configuration]
-    measured = MEASURED.get(configuration, frozenset())
-    point = not configuration.startswith("ltmle")
     for clusters in counts:
         before = RECORDED[configuration][str(clusters)]
-        with warnings.catch_warnings():
+        with warnings.catch_warnings(), _readings() as readings:
             warnings.simplefilter("ignore")
             try:
                 now = entry(clusters)
             except Exception as error:  # a refusal is the reading
                 now = {"REFUSED": type(error).__name__}
-        assert set(now) == set(before), (configuration, clusters)
-        for name, status in now.items():
-            old = before[name]
-            where = (configuration, clusters, name, old, status)
-            if status == old:
-                continue
-            arm_mean = point and name in POINT_MEASURED
-            assert not arm_mean and name not in measured, where
-            assert old in MOVABLE and status == UNMEASURED_ESTIMAND_STATUS, where
+        _check(configuration, clusters, before, now, readings)
+
+
+class TestTheCountAdmitsOnlyWhatItExplains:
+    """Mutant controls of :func:`explained_move` (implementation review 1, option 2)."""
+
+    def test_a_move_below_the_floor_is_admitted(self) -> None:
+        reading = Reading(7.31, family_floor=8, own_floor=8, concentrated=False)
+        assert explained_move("influence_curve", "few_cluster_plugin", reading)
+
+    def test_a_move_at_the_floor_fails(self) -> None:
+        """K = 7.6 rounds to 8, the floor: the count does not explain the label."""
+        reading = Reading(7.6, family_floor=8, own_floor=8, concentrated=False)
+        assert not explained_move("influence_curve", "few_cluster_plugin", reading)
+        with pytest.raises(AssertionError):
+            _check(
+                "drtmle_known | strata",
+                8,
+                {"ate": "influence_curve"},
+                {"ate": "few_cluster_plugin"},
+                {"ate": reading},
+            )
+
+    def test_the_dominance_condition_explains_a_move_at_the_floor(self) -> None:
+        reading = Reading(7.6, family_floor=8, own_floor=8, concentrated=True)
+        assert explained_move("influence_curve", "few_cluster_plugin", reading)
+
+    def test_a_withhold_needs_a_count_below_three(self) -> None:
+        assert explained_move(
+            "influence_curve", "no_cluster_variance_plugin", Reading(2.9, 6, 6, False)
+        )
+        assert not explained_move(
+            "influence_curve", "no_cluster_variance_plugin", Reading(3.0, 6, 6, False)
+        )
+
+    def test_an_estimand_floor_move_reads_the_own_floor(self) -> None:
+        reading = Reading(12.7, family_floor=8, own_floor=15, concentrated=False)
+        assert explained_move("influence_curve", FEW_CLUSTER_ESTIMAND_STATUS, reading)
+        assert not explained_move(
+            "influence_curve", FEW_CLUSTER_ESTIMAND_STATUS, Reading(14.6, 8, 15, False)
+        )
+
+    def test_a_lighter_move_is_never_admitted(self) -> None:
+        reading = Reading(5.0, family_floor=8, own_floor=8, concentrated=True)
+        assert not explained_move("few_cluster_plugin", "influence_curve", reading)
+        assert not explained_move("few_cluster_plugin", FEW_CLUSTER_ESTIMAND_STATUS, reading)
+        assert not explained_move("influence_curve", "few_cluster_plugin", None)

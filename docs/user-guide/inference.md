@@ -202,7 +202,8 @@ clusters. The summary says that no registered study covers the configuration. Th
 when the few-cluster studies are regenerated on the effective count.
 
 Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
-clusters the fit reports no interval. A floor under 40 holds only for an estimate that a
+effective clusters the fit reports no interval. The note under the table then gives the estimate's
+effective count, such as 2.32 effective clusters among 3. A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.

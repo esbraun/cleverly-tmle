@@ -33,6 +33,34 @@ def _names(names: list[str]) -> str:
     return ", ".join(names)
 
 
+#: The statuses a summary follows with each estimate's own effective cluster count, the number
+#: the status read (X151-F1).
+_CLUSTER_COUNT_STATUSES = frozenset({"no_cluster_variance_plugin", "few_cluster_plugin"})
+
+
+def _cluster_counts(names: list[str], estimates: Mapping[str, Any]) -> str:
+    """The effective cluster count each named estimate's status read, one sentence per count.
+
+    Empty when no named estimate records a count (an unclustered or replicate fit).
+    """
+    groups: dict[tuple[float, int], list[str]] = {}
+    for name in names:
+        effective = getattr(estimates[name], "effective_clusters", None)
+        if effective is not None:
+            key = (round(float(effective), 2), int(estimates[name].n_clusters))
+            groups.setdefault(key, []).append(name)
+    sentences = []
+    for (effective, count), group in groups.items():
+        verb = "reads" if len(group) == 1 else "read"
+        template = (
+            vocabulary.CLUSTERS_CONCENTRATED if effective < count else vocabulary.CLUSTERS_EFFECTIVE
+        )
+        sentences.append(
+            template.format(names=_names(group), verb=verb, count=count, effective=effective)
+        )
+    return "".join(f" {sentence}" for sentence in sentences)
+
+
 def _spread_label(status: str) -> str:
     """The label of the diagnostic spread an estimate with this status prints."""
     return vocabulary.SPREAD_LABELS[spread_name("std_err", cast("InferenceStatus", status))]
@@ -330,13 +358,16 @@ def estimates_table(
         sentences = []
         for status, names in withheld.items():
             record = status_record(status)
+            reason = record.plain_reason
+            if status in _CLUSTER_COUNT_STATUSES:
+                reason += _cluster_counts(names, estimates)
             label = vocabulary.SPREAD_LABELS[
                 spread_name("std_err", cast("InferenceStatus", status))
             ]
             if whole_diagnostic:
                 sentences.append(
                     vocabulary.NOTE_TEXTS["no_inference"].format(
-                        names=_names(names), reason=record.plain_reason, label=label
+                        names=_names(names), reason=reason, label=label
                     )
                 )
             else:
@@ -347,7 +378,7 @@ def estimates_table(
                 sentences.append(
                     vocabulary.NOTE_TEXTS["no_inference_row"].format(
                         names=_names(names),
-                        reason=record.plain_reason,
+                        reason=reason,
                         label=label,
                         spreads=listed,
                     )
@@ -365,7 +396,10 @@ def estimates_table(
                 generic.append(name)
         for status, names in shown.items():
             if status not in ESTIMAND_FLOOR_STATUSES:
-                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}")
+                counts = (
+                    _cluster_counts(names, estimates) if status in _CLUSTER_COUNT_STATUSES else ""
+                )
+                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
                 continue
             # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}

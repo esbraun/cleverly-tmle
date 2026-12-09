@@ -1304,29 +1304,36 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "no_cluster_variance_plugin": StatusRecord(
             plain_reason=(
-                f"The fit reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters with positive "
-                "weight mass, in the whole fit or in one reported stratum, which is too few for "
-                "any cluster-based standard error."
+                f"The estimate reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} effective "
+                "clusters, in the whole fit or in one reported stratum: its clusters with "
+                "positive weight mass are too few, or their mass is concentrated in too few of "
+                "them. A cluster-robust variance needs at least "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} effective clusters, so no interval is reported."
             ),
             reason=(
-                "A clustered fit reports no confidence interval, no p-value and no standard "
-                f"error when it reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters with "
-                "positive weight mass, in the fit or in one reported baseline stratum. A Student "
-                "t reference with J - 2 degrees of freedom needs at least one degree of "
-                "freedom, and at 1 or 2 clusters no independent-cluster argument applies. The "
-                "point estimate stands. The plug-in standard error of the reported curve "
-                "remains as a diagnostic under plugin_std_error and plugin_interval. F28 in "
-                "docs/roadmap.md holds fits below 3 clusters."
+                "A clustered estimate reports no confidence interval, no p-value and no "
+                f"standard error when it reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} "
+                "effective clusters over the rows, arms and centring mass it reads, in the fit "
+                "or in one reported baseline stratum. The effective count is the number of "
+                "clusters with positive weight mass at equal cluster masses, and fewer when the "
+                "mass is concentrated in some clusters or an arm's rows in few of them "
+                "(docs/technical-reference/inference.md, The effective number of clusters). A "
+                "Student t reference with K - 2 degrees of freedom needs at least one degree of "
+                f"freedom, and below {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters no "
+                "independent-cluster argument applies. The point estimate stands. The plug-in "
+                "standard error of the reported curve remains as a diagnostic under "
+                "plugin_std_error and plugin_interval. F28 in docs/roadmap.md holds estimates "
+                f"below {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters."
             ),
             assessment_note=(
                 "the reported curve is a no-cluster-variance diagnostic: no confidence "
-                "interval or p-value is available for a fit with fewer than "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters, and F28 in the roadmap is the "
-                "condition that reopens it"
+                "interval or p-value is available for an estimate that reads fewer than "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} effective clusters, and F28 in the roadmap is "
+                "the condition that reopens it"
             ),
             bootstrap_note=(
-                "a diagnostic; no result validates the bootstrap of a clustered fit with fewer "
-                f"than {MINIMUM_T_REFERENCE_CLUSTERS} clusters"
+                "a diagnostic; no result validates the bootstrap of a clustered estimate that "
+                f"reads fewer than {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters"
             ),
             diagnostic_noun="no-cluster-variance plug-in diagnostic",
             reopened_by="F28",

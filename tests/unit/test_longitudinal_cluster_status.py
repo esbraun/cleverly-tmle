@@ -789,6 +789,22 @@ class TestAnEstimateReadsItsOwnCount:
         with pytest.raises(ValueError, match="effective clusters"):
             self._restamped(self._arm(2), floor=4)
 
+    def test_the_summary_states_the_effective_count_that_withheld(self) -> None:
+        """The withheld reason names the estimate's own effective count, not a label count.
+
+        The fit has 3 equal clusters, so "fewer than 3 clusters with positive weight mass"
+        (the text before X151-F1's plan section 5) states a false reason: the estimates are
+        withheld at 2.32 effective clusters on their own arms.
+        """
+        result = fit_concentrated_followers()
+        effective = result.estimates["ey_regimen[always]"].effective_clusters
+        assert effective is not None and 2 < effective < 3
+        text = result.summary().note("no_inference").text
+        assert "fewer than 3 clusters with positive weight mass" not in text
+        assert "fewer than 3 effective clusters" in text
+        assert f"the effective number of clusters is {effective:.2f}" in text
+        assert "ey_regimen[always], ate_regimen[always vs never] read 3 clusters" in text
+
 
 class TestTheMutationsFailTheWitness:
     """Each wrong rule, or a stamp in the wrong place, fails the check its surface passes."""
