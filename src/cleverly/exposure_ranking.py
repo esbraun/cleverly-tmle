@@ -22,9 +22,10 @@ from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_infe
 from ._support import Support
 from ._warnings import muted
 from .data.causal_data import CausalData
-from .estimators.base import TMLEResult
+from .estimators.base import TMLEResult, fit_effective_clusters
 from .estimators.tmle import TMLE
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason, refuse_inference
+from .inference.cluster import rounded_clusters
 from .inference.influence import ParameterEstimate, support_column
 from .inference.results import estimate_covariance, reported_status
 from .learners._keeping import LATER_RELEASE_REFUSAL, refuse_keeping
@@ -880,8 +881,8 @@ ESTIMATED_WEIGHTS_REFUSAL: Final[str] = (
 #: Why the step-down max-T refuses few clusters.
 FEW_CLUSTER_REFUSAL: Final[str] = (
     "adjustment='max_t' rests on a Gaussian limit in the number of independent units, and "
-    "with {clusters} clusters, fewer than {floor}, each row's test reads a Student t "
-    "reference, which has no Gaussian joint law to draw from."
+    "with {effective:.1f} effective clusters of {clusters}, fewer than {floor}, each row's test "
+    "reads a Student t reference, which has no Gaussian joint law to draw from."
 )
 
 _MAX_T_ALTERNATIVE: Final[str] = "Pass adjustment='bh' (experimental)."
@@ -985,7 +986,7 @@ def _checked_candidates(
             treatment_kind="discrete",
         )
 
-    clusters: int | None = None
+    clusters: tuple[float, int] | None = None
     for candidate in candidate_names:
         chosen = [name for name in base_covariates if name != candidate]
         if adjust_for_other_candidates:
@@ -1012,8 +1013,12 @@ def _checked_candidates(
             engine()._inference_status(candidate_data),
             operation="rank_exposures()",
         )
-        if id is not None:
-            clusters = candidate_data.n_clusters
+        if id is not None and candidate_data.cluster is not None:
+            # The fewest effective clusters over the candidates (the count the reference reads),
+            # with the positive-mass count for the text.
+            effective = fit_effective_clusters(candidate_data)
+            if clusters is None or effective.effective < clusters[0]:
+                clusters = (effective.effective, effective.count)
         yield _Candidate(candidate, adjustment_set, candidate_data, engine(), prepare)
         del candidate_data
     if adjustment != "max_t":
@@ -1024,9 +1029,11 @@ def _checked_candidates(
             reason=RefusalReason.INFERENCE_GAP,
             alternative="Pass known weights, or adjustment='bh' (experimental).",
         )
-    if clusters is not None and clusters < FEW_CLUSTER_THRESHOLD:
+    if clusters is not None and rounded_clusters(clusters[0]) < FEW_CLUSTER_THRESHOLD:
         raise CapabilityError(
-            FEW_CLUSTER_REFUSAL.format(clusters=clusters, floor=FEW_CLUSTER_THRESHOLD),
+            FEW_CLUSTER_REFUSAL.format(
+                effective=clusters[0], clusters=clusters[1], floor=FEW_CLUSTER_THRESHOLD
+            ),
             reason=RefusalReason.INFERENCE_GAP,
             alternative=_MAX_T_ALTERNATIVE,
         )

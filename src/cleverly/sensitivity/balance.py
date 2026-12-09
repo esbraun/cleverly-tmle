@@ -978,8 +978,8 @@ def _band_omission(
     from ..validation._weight_calibration import (
         IW_FEW_CLUSTERS,
         IW_IN_SAMPLE,
-        IW_MIN_CLUSTERS,
         IW_SELECTED,
+        few_effective_clusters,
     )
     from ..validation._weight_refusals import weight_tools_refusal
 
@@ -993,7 +993,7 @@ def _band_omission(
         return IW_IN_SAMPLE
     if not bool(getattr(propensity, "simplex", True)) or not lay.on_simplex():
         return NOT_ON_SIMPLEX
-    if cluster is not None and np.unique(cluster).size < IW_MIN_CLUSTERS:
+    if cluster is not None and few_effective_clusters(cluster, _fit_weights(result)):
         return IW_FEW_CLUSTERS
     if draws == 0:
         return NO_DRAWS
@@ -1248,3 +1248,11 @@ def _over_time(result: Any) -> bool:
     from ..survival.result import ContinuousSurvivalResult
 
     return isinstance(result, (LongitudinalResult, ContinuousSurvivalResult))
+
+
+def _fit_weights(result: Any) -> Any:
+    """The fit's row weights, ``None`` when unweighted or not recorded."""
+    data = getattr(result, "data", None)
+    if data is None or not getattr(data, "is_weighted", False):
+        return None
+    return data.weights

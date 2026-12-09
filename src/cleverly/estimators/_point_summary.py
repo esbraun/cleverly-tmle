@@ -53,6 +53,7 @@ from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
     cluster_sizes,
     cluster_weight_mass,
+    clusters_text,
     fewest_clusters,
     positive_mass_clause,
     unequal_cluster_sizes,
@@ -399,8 +400,10 @@ def _header(
     left.append((vocabulary.METHOD, facts.method))
     if data.cluster is not None:
         # The count the few-cluster rules read: a cluster with zero weight mass adds nothing.
-        clusters = count_text(int(np.unique(data.cluster).size)) + positive_mass_clause(
-            data.cluster, data.weights if data.is_weighted else None
+        clusters = (
+            count_text(int(np.unique(data.cluster).size))
+            + positive_mass_clause(data.cluster, data.weights if data.is_weighted else None)
+            + _effective_clause(data)
         )
         left.append((vocabulary.CLUSTERS, clusters))
         if data.has_strata:
@@ -1062,8 +1065,10 @@ def _settings(result: TMLEResult, clipping: _Clipping) -> SummarySection:
         assert data.cluster is not None
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
-                    data.cluster, weights=data.weights if data.is_weighted else None
+                clusters=clusters_text(
+                    data.cluster,
+                    weights=data.weights if data.is_weighted else None,
+                    arms=_arms(data),
                 ),
                 stratum=""
                 if data.strata is None
@@ -1324,3 +1329,20 @@ def point_repr(result: TMLEResult) -> str:
     if any(e.support.label == vocabulary.EXPERIMENTAL for _, e in items):
         facts.append(("", vocabulary.EXPERIMENTAL))
     return short_repr(type(result).__name__, facts)
+
+
+def _effective_clause(data: Any) -> str:
+    """``", effective K"`` when the fit's effective cluster count is below its positive-mass one."""
+    from .base import fit_effective_clusters
+
+    effective = fit_effective_clusters(data)
+    if effective.effective >= effective.count:
+        return ""
+    return f", effective {effective.effective:.1f}"
+
+
+def _arms(data: Any) -> Any:
+    """The fit's treatment arm indicators, or ``None`` (:func:`~.base.treatment_arms`)."""
+    from .base import treatment_arms
+
+    return treatment_arms(data) or None

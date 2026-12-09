@@ -88,7 +88,13 @@ from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference.delta import Transform
-from ..inference.influence import ParameterEstimate, Scale, family_of, make_estimate
+from ..inference.influence import (
+    ParameterEstimate,
+    Scale,
+    family_of,
+    make_estimate,
+    restamp_cluster_reference,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -122,6 +128,7 @@ from .estimator import (
     DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
+    _cluster_reference,
     _fit_key,
     _index,
     _reference_df,
@@ -1475,7 +1482,11 @@ class BlipProjection:
                         outcome_family=family_of(data),
                         rule_widened=False,
                     )
-        return estimates
+        return restamp_cluster_reference(
+            estimates,
+            _cluster_reference(data),
+            lambda own, own_df: support_for(classification, own, own_df),
+        )
 
     def _bands(
         self,

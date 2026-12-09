@@ -623,7 +623,7 @@ def interval_floor(key: SupportKey) -> int:
 
 
 def _dependence(clusters: int | None, floor: int) -> str:
-    """The dependence tier of a fit that reads ``clusters`` positive-mass clusters."""
+    """The dependence tier of a fit that reads ``clusters`` effective clusters, rounded."""
     if clusters is None:
         return "iid"
     if clusters >= FEW_CLUSTER_THRESHOLD:
@@ -650,7 +650,7 @@ def _with_dependence(key: SupportKey, data: Any) -> SupportKey:
             else "replicate_below_floor"
         )
         return replace(key, dependence=tier)
-    return replace(key, dependence=_dependence(_positive_mass_clusters(data), interval_floor(key)))
+    return replace(key, dependence=_dependence(_effective_cluster_count(data), interval_floor(key)))
 
 
 def replicate_below_floor(key: SupportKey, reference_df: float | None) -> bool:
@@ -759,14 +759,28 @@ def unbalanced_psu_folds(estimator: Any, data: Any) -> bool:
     return False
 
 
-def _positive_mass_clusters(data: Any) -> int | None:
-    """The fewest positive-mass clusters one estimate reads, or ``None`` without clusters."""
+def _effective_cluster_count(data: Any) -> int | None:
+    """``floor(K + 0.5)`` of the fewest effective clusters one estimate reads, ``None`` unclustered.
+
+    The design-only count the fit's status reads
+    (:func:`~cleverly.inference.cluster.effective_clusters`): the conservative reading over the
+    baseline strata, with the treatment arms of a point fit with an arm-coded treatment.
+    """
     cluster = getattr(data, "cluster", None)
     if cluster is None:
         return None
-    from .inference.cluster import fewest_clusters
+    from .data.causal_data import CausalData
+    from .inference.cluster import effective_clusters
 
-    return int(fewest_clusters(cluster, getattr(data, "strata", None), data.weights))
+    arms = None
+    if isinstance(data, CausalData):
+        from .estimators.base import treatment_arms
+
+        arms = treatment_arms(data) or None
+    weights = data.weights if getattr(data, "is_weighted", True) else None
+    return effective_clusters(
+        cluster, weights=weights, strata=getattr(data, "strata", None), arms=arms
+    ).rounded
 
 
 def _weighting(data: Any) -> str:

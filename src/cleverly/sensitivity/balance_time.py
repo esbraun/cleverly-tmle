@@ -1749,7 +1749,11 @@ def _band_omissions(
     result: Any, exposures: Sequence[_Exposure]
 ) -> tuple[str | None, dict[int, str]]:
     """Why the whole call, or each exposure, carries no band (X132 plan B sec. 2.7)."""
-    from ..validation._weight_calibration import IW_FEW_CLUSTERS, IW_MIN_CLUSTERS, IW_SELECTED
+    from ..validation._weight_calibration import (
+        IW_FEW_CLUSTERS,
+        IW_SELECTED,
+        few_effective_clusters,
+    )
     from ..validation._weight_longitudinal import IW_LONGITUDINAL_IN_SAMPLE
     from ..validation._weight_refusals import weight_tools_refusal
     from .balance import WORKING_MECHANISM
@@ -1760,7 +1764,8 @@ def _band_omissions(
     if getattr(result, "selection", None) is not None:
         return f"{IW_SELECTED}, and {WORKING_MECHANISM}", {}
     cluster = result.data.cluster
-    if cluster is not None and np.unique(np.asarray(cluster)).size < IW_MIN_CLUSTERS:
+    weights = result.data.weights if getattr(result.data, "is_weighted", False) else None
+    if cluster is not None and few_effective_clusters(cluster, weights):
         return IW_FEW_CLUSTERS, {}
     mechanism = result.mechanism
     folds = getattr(result, "folds", None)

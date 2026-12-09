@@ -24,7 +24,7 @@ from .._summary import (
 from .._summary._estimates import estimates_table, plain_support_reason
 from .._summary._learners import is_parametric, learner_name
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
-from ..inference.cluster import fewest_clusters
+from ..inference.cluster import clusters_text
 from ._summary import _covariates, _time_points, estimates_repr, population_facts
 
 if TYPE_CHECKING:
@@ -214,7 +214,7 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
     if t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
+                clusters=clusters_text(
                     data.cluster, weights=data.weights if data.is_weighted else None
                 ),
                 stratum="",

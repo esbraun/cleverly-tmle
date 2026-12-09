@@ -90,6 +90,7 @@ __all__ = [
     "WeightGroup",
     "default_draws",
     "draw_plan",
+    "few_effective_clusters",
     "forced_seconds",
     "groups",
     "inverse_weight_calibration",
@@ -154,6 +155,32 @@ _LARGE_CALL_RATE: float | None = 0.0128
 #: Clusters below which a clustered member is omitted: the within-cluster term of the
 #: variance has at most ``C - 1`` effective degrees of freedom.
 IW_MIN_CLUSTERS: Final = 40
+
+
+def few_effective_clusters(cluster: Any, weights: Any = None) -> bool:
+    """Whether a clustered member reads fewer effective clusters than :data:`IW_MIN_CLUSTERS`.
+
+    ``floor(K + 0.5)`` of :func:`~cleverly.inference.cluster.effective_clusters`: a
+    cluster-robust statistic on the normal reference needs the clusters' mass spread, not only
+    their number.
+
+    Parameters
+    ----------
+    cluster : array-like
+        The cluster label of each row.
+    weights : array-like or None, default=None
+        The weight of each row, or ``None`` for one per row.
+
+    Returns
+    -------
+    bool
+        Whether the band is withheld for few clusters.
+    """
+    from ..inference.cluster import effective_clusters
+
+    w = None if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    return effective_clusters(np.asarray(cluster).reshape(-1), weights=w).rounded < IW_MIN_CLUSTERS
+
 
 #: Eigenvalues of a clustered null covariance below this share of the largest are dropped
 #: from the rank, and one below minus this share makes the covariance not PSD.
@@ -1070,7 +1097,7 @@ def member(
     code = codes[formed]
     clusters = None if cluster is None else np.asarray(cluster)
     reason = omission
-    if reason is None and clusters is not None and np.unique(clusters).size < IW_MIN_CLUSTERS:
+    if reason is None and clusters is not None and few_effective_clusters(clusters, w):
         reason = IW_FEW_CLUSTERS
     if reason is None and rows.size == 0:
         reason = IW_TOO_FEW

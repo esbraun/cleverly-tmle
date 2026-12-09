@@ -207,7 +207,7 @@ from .._support import UNCLASSIFIED, Support, combine_support
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import CapabilityError, Refusal, RefusalReason, refuse_inference
 from ..utils.random import note_fresh_entropy
-from .cluster import cluster_sums
+from .cluster import band_scores
 from .delta import Transform
 from .influence import ParameterEstimate, kish_count, with_precedent_status
 
@@ -215,8 +215,9 @@ from .influence import ParameterEstimate, kish_count, with_precedent_status
 T_REFERENCE_BAND_REFUSAL = Refusal(
     RefusalReason.INFERENCE_GAP,
     "simultaneous_bands() has no joint result for an estimate with a Student t reference. "
-    f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} clusters with positive weight "
-    "mass, or it is averaged over cross-fitting folds, and no source read here gives a "
+    f"The estimate reads fewer than {FEW_CLUSTER_THRESHOLD} effective clusters (the count "
+    "of clusters with positive weight mass, corrected for how unevenly the mass is spread), "
+    "or it is averaged over cross-fitting folds, and no source read here gives a "
     "simultaneous band calibrated to a t reference.",
     alternative="Report the pointwise intervals, which use the t reference.",
     roadmap="F28",
@@ -653,6 +654,7 @@ def multiplier_critical_value(
     n_replicates: int,
     kind: MultiplierKind,
     random_state: int | None = None,
+    centring: FloatArray | None = None,
 ) -> float:
     """The ``1 - alpha`` quantile of the max-t statistic.
 
@@ -676,6 +678,11 @@ def multiplier_critical_value(
     random_state : int or None
         Seed for those draws.
 
+    centring : ndarray or None, default=None
+        ``(n,)`` or ``(n, k)`` centring mass of the rows with ``cluster``: the multiplier
+        draws the cluster terms of the delete-one-cluster variance
+        (:func:`~cleverly.inference.cluster.band_scores`), so a band reads the variance its
+        members report. ``None`` reads one per row.
     Returns
     -------
     float
@@ -706,8 +713,11 @@ def multiplier_critical_value(
 
         return float(stats.norm.ppf(1.0 - alpha / 2.0))
 
-    scores = cluster_sums(ic, cluster) if cluster is not None else ic
-    centred = scores - scores.mean(axis=0, keepdims=True)
+    centred = (
+        band_scores(ic, cluster, centring)
+        if cluster is not None
+        else ic - ic.mean(axis=0, keepdims=True)
+    )
     usable = np.isfinite(se) & (se > 0)
     if not usable.any():
         return float("nan")
@@ -724,6 +734,17 @@ def multiplier_critical_value(
             centred, se, usable, n=n, n_replicates=n_replicates, kind=kind, rng=rng
         )
     return _floored(float(np.quantile(statistics, 1.0 - alpha)), alpha)
+
+
+def _band_centring(items: Sequence[tuple[str, ParameterEstimate]]) -> FloatArray | None:
+    """The ``(n, k)`` centring masses of a band's members, ``None`` when all read one per row."""
+    own = [estimate.centring for _, estimate in items]
+    if all(item is None for item in own):
+        return None
+    n = items[0][1].influence_curve.shape[0]
+    return np.column_stack(
+        [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
+    )
 
 
 def _floored(critical: float, alpha: float) -> float:
@@ -928,6 +949,7 @@ def simultaneous_bands(
             band_reference=band_reference,
         )
     _check_cluster_codes(items, cluster)
+    centring = _band_centring(items)
     critical = multiplier_critical_value(
         ic,
         se,
@@ -937,6 +959,7 @@ def simultaneous_bands(
         n_replicates=n_replicates,
         kind=kind,
         random_state=random_state,
+        centring=centring,
     )
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
@@ -1103,13 +1126,17 @@ def _replicate_bands(
 
 
 def t_critical_values(
-    critical: float, influence_curves: FloatArray, cluster: IntArray | None = None
+    critical: float,
+    influence_curves: FloatArray,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> tuple[FloatArray, FloatArray]:
     r"""Each estimate's degrees of freedom and critical value under ``band_reference="t"``.
 
     Column :math:`j` reads :math:`\nu_j = \max(K_j, 5)`, where :math:`K_j` is the Kish count
-    :math:`(\sum_i d_{ij}^2)^2 / \sum_i d_{ij}^4` of the centred column (of the centred cluster
-    sums when ``cluster`` is given, the units the multiplier draws). Its critical value is
+    :math:`(\sum_i d_{ij}^2)^2 / \sum_i d_{ij}^4` of the centred column (of the cluster terms
+    of the delete-one-cluster variance when ``cluster`` is given, the units the multiplier
+    draws). Its critical value is
     :math:`c_j = F^{-1}_{t,\nu_j}(\Phi(c))`: the two-sided tail :math:`2(1 - \Phi(c))` on its
     own Student t reference, so :math:`c_j \ge c`. A zero column has :math:`\nu_j = \infty`
     and :math:`c_j = c` exactly.
@@ -1123,6 +1150,9 @@ def t_critical_values(
         Kish count does not change when a column is rescaled.
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes.
+    centring : ndarray or None, default=None
+        ``(n,)`` or ``(n, k)`` centring mass with ``cluster``, as in
+        :func:`multiplier_critical_value`.
 
     Returns
     -------
@@ -1141,7 +1171,7 @@ def t_critical_values(
     ic = np.asarray(influence_curves, dtype=float)
     if ic.ndim != 2:
         raise ValueError(f"expected an (n, m) influence-curve matrix; got shape {ic.shape}")
-    scores = cluster_sums(ic, cluster) if cluster is not None else ic
+    scores = band_scores(ic, cluster, centring) if cluster is not None else ic
     nus = np.array(
         [max(kish_count(scores[:, j]), BAND_DF_FLOOR) for j in range(scores.shape[1])],
         dtype=float,
@@ -1178,7 +1208,7 @@ def _t_bands(
     support: Support = UNCLASSIFIED,
 ) -> SimultaneousBands:
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
-    nus, values = t_critical_values(critical, ic, cluster)
+    nus, values = t_critical_values(critical, ic, cluster, _band_centring(items))
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
     for item, value in zip(items, values, strict=True):
@@ -1660,6 +1690,7 @@ def median_bands(
                 n_replicates=n_replicates,
                 kind=kind,
                 random_state=random_state,
+                centring=_band_centring(draw_items),
             )
         )
     critical = float(np.median(critical_values))

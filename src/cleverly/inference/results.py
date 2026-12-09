@@ -35,6 +35,7 @@ from .cluster import (
     FoldPartition,
     fold_evaluated_covariance,
     influence_covariance,
+    rounded_clusters,
     stacked_second_moment_covariance,
 )
 from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
@@ -280,7 +281,8 @@ def derived_floor(
 
     No study measured a function of a fit's estimates that the fit did not report, so a derived
     estimate has no floor of its own (X54 (l)). When any input carries a floor family and the
-    fewest clusters an input read is below 40, the derived estimate takes
+    fewest effective clusters an input read rounds below 40 (``floor(K + 0.5)``), the derived
+    estimate takes
     :data:`~cleverly._inference_status.UNMEASURED_ESTIMAND_STATUS` beside ``status``, through
     :func:`~cleverly._inference_status.precedent_status`, so a withheld input status still wins.
     Its floor is 40 and its reason :data:`DERIVED_FLOOR_REASON`.
@@ -302,16 +304,16 @@ def derived_floor(
         family).
     """
     floored = [estimates[key] for key in names if estimates[key].floor_family is not None]
-    counts = [item.floor_count for item in floored if item.floor_count is not None]
+    counts = [item.effective_clusters for item in floored if item.effective_clusters is not None]
     if not floored or not counts:
         return status, {}
     fewest = min(counts)
     fields: dict[str, Any] = {
         "floor_family": floored[0].floor_family,
-        "floor_count": fewest,
+        "effective_clusters": fewest,
         "estimand_floor": FEW_CLUSTER_THRESHOLD,
     }
-    if fewest >= FEW_CLUSTER_THRESHOLD:
+    if rounded_clusters(fewest) >= FEW_CLUSTER_THRESHOLD:
         return status, fields
     derived = precedent_status((status, UNMEASURED_ESTIMAND_STATUS))
     if derived == UNMEASURED_ESTIMAND_STATUS:
@@ -721,7 +723,36 @@ def estimate_covariance(
         return fold_evaluated_covariance(
             curves, shared_partition(estimates, chosen, rule, cluster=cluster)
         )
-    return influence_covariance(curves, cluster=cluster)
+    return influence_covariance(
+        curves, cluster=cluster, centring=_centrings(estimates, chosen, curves.shape[0])
+    )
+
+
+def _centrings(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str], n: int
+) -> FloatArray | None:
+    """The ``(n, k)`` centring masses of the chosen estimates, or ``None`` for one per row."""
+    own = [estimates[name].centring for name in chosen]
+    if all(item is None for item in own):
+        return None
+    return np.column_stack(
+        [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
+    )
+
+
+def _shared_centring(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
+) -> FloatArray | None:
+    """The centring mass a derived estimate's clustered variance reads: its inputs' first.
+
+    The inputs of one fit share the weights; an ATT among them is centred on the treated
+    weights, and a function of it with another estimate reads the first input's mass, a
+    convention.
+    """
+    for name in chosen:
+        if estimates[name].centring is not None:
+            return estimates[name].centring
+    return None
 
 
 def smooth_contrast(
@@ -817,6 +848,7 @@ def smooth_contrast(
         log_psi=log_psi,
         covariance_rule=rule,
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
+        centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
@@ -971,6 +1003,7 @@ def transform_estimate(
         log_psi=estimate.log_psi,
         covariance_rule=estimate.covariance_rule,
         partition=estimate.partition,
+        centring=estimate.centring,
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,
@@ -1576,6 +1609,7 @@ def ratio_contrast(
         log_psi=log_psi,
         covariance_rule=rule,
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
+        centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support((estimates[key].support for key in chosen), kind="derived"),

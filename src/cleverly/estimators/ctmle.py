@@ -6059,7 +6059,9 @@ def logistic_plugin(result: TMLEResult) -> dict[str, LogisticPlugin]:
         if corrected and projection is not None:
             term1 = (design * pieces[name][:, None]).mean(axis=0)
             curve = curve + projection @ term1
-        variance = influence_variance(curve, data.cluster)
+        variance = influence_variance(
+            curve, data.cluster, centring=data.weights if data.is_weighted else None
+        )
         std_error = float(np.sqrt(variance)) if np.isfinite(variance) else float("nan")
         out[name] = LogisticPlugin(
             name=name,

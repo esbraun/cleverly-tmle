@@ -37,6 +37,7 @@ import numpy as np
 from .._inference_status import (
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
+    DOMINANCE_INFLATION,
     FEW_CLUSTER_ESTIMAND_STATUS,
     FEW_CLUSTER_THRESHOLD,
     MINIMUM_T_REFERENCE_CLUSTERS,
@@ -45,21 +46,30 @@ from .._inference_status import (
 from .._typing import BoolArray, FloatArray, IntArray
 
 __all__ = [
+    "ARM_TEST_LEVEL",
+    "DOMINANCE_INFLATION",
     "WEIGHT_MASS_RTOL",
+    "WITHIN_TEST_LEVEL",
+    "EffectiveClusters",
     "FoldPartition",
+    "band_scores",
     "cluster_inference_status",
     "cluster_reference_df",
     "cluster_sizes",
     "cluster_sums",
     "cluster_weight_mass",
+    "clusters_text",
     "cross_validated_variance",
+    "effective_clusters",
     "fewest_clusters",
     "fold_evaluated_covariance",
     "fold_evaluated_reference_df",
     "fold_evaluated_variance",
     "follow_share",
+    "influence_covariance",
     "influence_variance",
     "positive_mass_clause",
+    "rounded_clusters",
     "smallest_training_clusters",
     "stacked_second_moment_covariance",
     "stacked_second_moment_variance",
@@ -138,11 +148,77 @@ def cluster_sums(influence_curve: FloatArray, cluster: IntArray) -> FloatArray:
     )
 
 
+def _centring_shares(cluster: IntArray, centring: FloatArray | None, n_clusters: int) -> FloatArray:
+    """Each cluster's share of the centring mass, in the order of :func:`cluster_sums`.
+
+    ``centring`` is the per-row mass the estimate's curve is centred on: the observation
+    weights, or the treated weights for the ATT. ``None`` reads one per row, the centring of an
+    unweighted mean. A total of zero gives equal shares.
+    """
+    codes = np.asarray(cluster).reshape(-1)
+    if centring is None:
+        mass = np.ones(codes.size, dtype=float)
+    else:
+        mass = np.asarray(centring, dtype=float).reshape(-1)
+        if mass.size != codes.size:
+            raise ValueError(
+                f"centring has {mass.size} entries but cluster has {codes.size} entries"
+            )
+    totals = cluster_sums(mass, codes)
+    if totals.shape[0] != n_clusters:  # pragma: no cover - cluster_sums fixes the order
+        raise RuntimeError("centring and curve cluster counts disagree")
+    whole = float(totals.sum())
+    if whole <= 0.0:
+        return np.full(n_clusters, 1.0 / n_clusters)
+    return np.asarray(totals / whole, dtype=float)
+
+
+def _equal_shares(shares: FloatArray) -> bool:
+    """Whether every cluster holds the same centring share, within :data:`WEIGHT_MASS_RTOL`."""
+    return bool(float(np.ptp(shares)) <= WEIGHT_MASS_RTOL * float(np.max(np.abs(shares))))
+
+
+def _leveraged_sums(sums: FloatArray, shares: FloatArray) -> FloatArray:
+    r"""The re-centred cluster sums divided by one minus their leverage, :math:`T_g`.
+
+    :math:`T_g = (S_g - s_g \sum_h S_h) / (1 - s_g)`. A cluster that holds the whole
+    centring mass has no delete-one estimate, and its term is ``nan``.
+    """
+    total = sums.sum(axis=0)
+    share = shares if sums.ndim == 1 else shares[:, None]
+    centred = sums - share * total
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.asarray(
+            np.where(share < 1.0 - 1e-12, centred / (1.0 - share), np.nan), dtype=float
+        )
+
+
 def influence_variance(
     influence_curve: FloatArray,
     cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> float:
-    """Variance of an estimator from its influence curve.
+    r"""Variance of an estimator from its influence curve.
+
+    With independent rows this is :math:`\widehat{\mathrm{var}}(\mathrm{IC};\,
+    \mathrm{ddof}=1)/n`. With clusters it is the delete-one-cluster jackknife of the
+    linearised estimate (CV3 of MacKinnon, Nielsen and Webb (2023), eq. 18):
+
+    .. math::
+
+        \widehat{\mathrm{Var}}(\hat\psi) = \frac{J-1}{J}\sum_{g=1}^{J}
+        \Bigl(\frac{S_g - s_g\sum_h S_h}{1 - s_g}\Bigr)^2 \Big/ n^2,
+
+    where :math:`S_g` sums the curve over cluster :math:`g` and :math:`s_g` is the cluster's
+    share of the centring mass. For a ratio of cluster totals with the curve held fixed the
+    delete-one estimate is exactly :math:`\hat\psi_{(g)} - \hat\psi = -\tilde S_g / (M
+    (1 - s_g))`, so this is that jackknife. The re-centring
+    :math:`S_g - s_g\sum_h S_h` makes it exact on a curve that does not sum to zero. When
+    every cluster holds the same share it equals the de-meaned
+    :math:`J\,\widehat{\mathrm{var}}(S_g;\,\mathrm{ddof}=1)/n^2`, which is computed directly
+    there. Under independent rows of equal variance the de-meaned form is short by
+    :math:`1 - 2\sum_g s_g t_g + \sum_g s_g^2` relative to :math:`J/(J-1)` (``t`` the variance
+    shares), and this form is not: its expectation is at least the truth.
 
     Parameters
     ----------
@@ -150,11 +226,16 @@ def influence_variance(
         ``(n,)`` influence curve.
     cluster : ndarray or None
         ``(n,)`` cluster codes. ``None`` treats the rows as independent.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass of each row: the observation weights, the treated weights for
+        the ATT, the reference arm's weights for the ATC. ``None`` reads one per row, the
+        centring of an unweighted estimate. Ignored without ``cluster``.
 
     Returns
     -------
     float
-        Variance of the estimator on the inference scale.
+        Variance of the estimator on the inference scale. ``nan`` when one cluster holds the
+        whole centring mass, where no delete-one-cluster estimate exists.
     """
     ic = np.asarray(influence_curve, dtype=float).reshape(-1)
     n = ic.shape[0]
@@ -168,7 +249,11 @@ def influence_variance(
     n_clusters = sums.shape[0]
     if n_clusters < 2:
         raise ValueError("need at least 2 clusters to estimate a cluster-robust variance")
-    return float(n_clusters * np.var(sums, ddof=1) / n**2)
+    shares = _centring_shares(cluster, centring, n_clusters)
+    if _equal_shares(shares):
+        return float(n_clusters * np.var(sums, ddof=1) / n**2)
+    leveraged = _leveraged_sums(sums, shares)
+    return float((n_clusters - 1) / n_clusters * np.sum(leveraged**2) / n**2)
 
 
 def cross_validated_variance(
@@ -499,12 +584,16 @@ def fold_evaluated_variance(
 def influence_covariance(
     influence_curves: FloatArray,
     cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> FloatArray:
-    """Covariance matrix across several estimands' influence curves.
+    r"""Covariance matrix across several estimands' influence curves.
 
     Needed for the delta method on a function of estimands and for simultaneous
     confidence bands, both of which depend on how the estimands covary rather
-    than only on their individual variances.
+    than only on their individual variances. With clusters, entry :math:`(j, k)` is
+    :math:`\frac{J-1}{J}\sum_g T_{gj} T_{gk} / n^2` with :math:`T_{gj}` column :math:`j`'s
+    re-centred cluster sum over one minus its centring share, so each diagonal entry is
+    :func:`influence_variance` of that column with its own centring.
 
     Parameters
     ----------
@@ -512,6 +601,9 @@ def influence_covariance(
         ``(n, k)`` influence curves, one column per estimand.
     cluster : ndarray or None
         ``(n,)`` cluster codes. ``None`` treats the rows as independent.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass of each row, shared by every column, or ``(n, k)``, one column
+        per estimand, as in :func:`influence_variance`. ``None`` reads one per row.
 
     Returns
     -------
@@ -521,15 +613,69 @@ def influence_covariance(
     ic = np.asarray(influence_curves, dtype=float)
     if ic.ndim != 2:
         raise ValueError(f"expected an (n, m) matrix of influence curves; got shape {ic.shape}")
-    n = ic.shape[0]
+    n, k = ic.shape
     if cluster is None:
-        return np.asarray(np.cov(ic, rowvar=False, ddof=1) / n, dtype=float).reshape(
-            ic.shape[1], ic.shape[1]
-        )
+        return np.asarray(np.cov(ic, rowvar=False, ddof=1) / n, dtype=float).reshape(k, k)
     sums = cluster_sums(ic, cluster)
     n_clusters = sums.shape[0]
-    covariance = np.cov(sums, rowvar=False, ddof=1).reshape(ic.shape[1], ic.shape[1])
-    return np.asarray(n_clusters * covariance / n**2, dtype=float)
+    mass = None if centring is None else np.asarray(centring, dtype=float)
+    if mass is None or mass.ndim == 1:
+        columns = [_centring_shares(cluster, mass, n_clusters)] * k
+    else:
+        if mass.shape != ic.shape:
+            raise ValueError(
+                f"centring has shape {mass.shape}; expected ({n},) or the curves' {ic.shape}"
+            )
+        columns = [_centring_shares(cluster, mass[:, j], n_clusters) for j in range(k)]
+    if all(_equal_shares(shares) for shares in columns):
+        covariance = np.cov(sums, rowvar=False, ddof=1).reshape(k, k)
+        return np.asarray(n_clusters * covariance / n**2, dtype=float)
+    leveraged = np.column_stack([_leveraged_sums(sums[:, j], columns[j]) for j in range(k)])
+    return np.asarray(
+        (n_clusters - 1) / n_clusters * (leveraged.T @ leveraged) / n**2, dtype=float
+    ).reshape(k, k)
+
+
+def band_scores(
+    influence_curves: FloatArray,
+    cluster: IntArray,
+    centring: FloatArray | None = None,
+) -> FloatArray:
+    r"""The per-cluster terms a multiplier band draws, on the delete-one-cluster variance.
+
+    Column :math:`j` holds :math:`\frac{J-1}{J} T_{gj}`, with :math:`T_{gj}` the re-centred
+    cluster sum over one minus its centring share (:func:`influence_variance`). Their sum of
+    squares over :math:`n^2`, times :math:`J/(J-1)`, is that variance, so a band's draws read
+    the variance its members report. When every cluster holds the same share this is the
+    de-meaned cluster sum, the band's terms before effective counts.
+
+    Parameters
+    ----------
+    influence_curves : ndarray
+        ``(n, k)`` influence curves.
+    cluster : ndarray of int
+        ``(n,)`` cluster codes.
+    centring : ndarray or None, default=None
+        ``(n,)`` or ``(n, k)`` centring mass, as in :func:`influence_covariance`.
+
+    Returns
+    -------
+    ndarray
+        ``(J, k)`` the per-cluster terms.
+    """
+    ic = np.asarray(influence_curves, dtype=float)
+    sums = cluster_sums(ic, cluster)
+    n_clusters, k = sums.shape
+    mass = None if centring is None else np.asarray(centring, dtype=float)
+    columns = []
+    for j in range(k):
+        own = mass if mass is None or mass.ndim == 1 else mass[:, j]
+        shares = _centring_shares(cluster, own, n_clusters)
+        if _equal_shares(shares):
+            columns.append(sums[:, j] - sums[:, j].mean())
+        else:
+            columns.append((n_clusters - 1) / n_clusters * _leveraged_sums(sums[:, j], shares))
+    return np.column_stack(columns)
 
 
 def cluster_sizes(cluster: IntArray) -> IntArray:
@@ -811,43 +957,486 @@ def smallest_training_clusters(
     return min(counts)
 
 
-def cluster_inference_status(
-    cluster: IntArray | None,
-    *,
-    strata: IntArray | None = None,
-    weights: FloatArray | None = None,
-    minimum: int | None = None,
-) -> InferenceStatus:
-    r"""The inference status the fit's cluster labels, strata, and weights determine.
+#: The level of the gate that reads the arm count: a chi-square test of equal arm shares over
+#: the clusters of two or more rows (a convention).
+ARM_TEST_LEVEL: Final[float] = 0.001
 
-    ``"no_cluster_variance_plugin"`` when one reported estimate reads fewer distinct clusters
-    with positive weight mass than
-    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`: a Student t reference
-    with :math:`J - 2` degrees of freedom has none left. ``"few_cluster_plugin"`` from that
-    count to one below the fit's interval floor, ``minimum``: the fit shows a labelled interval
-    on the t reference. That is the whole fit, or, with baseline
-    strata, any one stratum: :func:`fewest_clusters` gives the count. The fit takes one status,
-    so the stratum with the fewest clusters decides it for every estimate. A fold-evaluated
-    ``TMLE`` also takes ``"few_cluster_plugin"`` when :func:`smallest_training_clusters` is
-    below :data:`~cleverly._inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS`, which the
-    estimator checks once its folds exist. Otherwise
-    ``"influence_curve"``, in sample or cross-fitted, at equal or unequal cluster sizes. Below
-    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters an estimate takes a
-    Student t reference, which :func:`cluster_reference_df` gives.
+#: The level of the within-cluster correlation test of the curve that lets the random-effects
+#: count lower the reference df (a convention).
+WITHIN_TEST_LEVEL: Final[float] = 0.001
 
-    The cluster sizes do not enter. The variance sums the curve within each cluster, and
-    the curve already holds the term :math:`-\hat\psi` on every row. The cluster total is
-    then :math:`A_j - N_j\hat\psi`, the delta-method curve of the ratio of the mean
-    cluster total to the mean cluster size, which is the row-weighted mean.
+
+@dataclass(frozen=True)
+class EffectiveClusters:
+    r"""How many clusters one clustered estimate effectively reads.
+
+    :func:`effective_clusters` builds it. The status reads :attr:`effective` and
+    :attr:`inflation` only, never the curve; the reference reads :attr:`df_count`.
 
     Parameters
     ----------
-    cluster : ndarray of int or None
-        The cluster label of each row, or ``None`` for an unclustered fit.
-    strata : ndarray of int or None, default None
+    count : int
+        :math:`J`, the clusters with positive weight mass the estimate reads.
+    effective : float
+        :math:`K`, the design-only effective number of clusters: Carter, Schnepel and
+        Steigerwald's :math:`G^*(0) = (\sum_g q_g)^2 / \sum_g q_g^2` on
+        :math:`q_g = \sum_{i \in g} w_i^2`, or the arm count where the arm gate fires.
+        :math:`K \le J`, with equality at equal cluster masses.
+    df_count : float
+        :math:`K_{df}`, the count the reference reads: :math:`\min(K, K_{\rho})` where the
+        within-cluster test rejects, else :math:`K`.
+    largest_share : float
+        The largest cluster's share of the centring mass.
+    inflation : float
+        :math:`I`, the delete-one-cluster variance's expectation relative to the truth under
+        independent rows whose variance is proportional to :math:`w_i^2`, square-rooted.
+        1 at equal masses.
+    within_p : float
+        The p-value of the within-cluster correlation test of the curve, ``nan`` when no
+        curve was read.
+    """
+
+    count: int
+    effective: float
+    df_count: float
+    largest_share: float
+    inflation: float
+    within_p: float
+
+    @property
+    def rounded(self) -> int:
+        """``floor(effective + 0.5)``, the count the floors and the reference switch read."""
+        return rounded_clusters(self.effective)
+
+    @property
+    def rounded_df(self) -> int:
+        """``floor(df_count + 0.5)``."""
+        return rounded_clusters(self.df_count)
+
+    @property
+    def concentrated(self) -> bool:
+        """Whether the dominance condition fails: :attr:`inflation` above 1.07."""
+        return not self.inflation <= DOMINANCE_INFLATION
+
+    def combine(self, other: EffectiveClusters) -> EffectiveClusters:
+        """The conservative reading of two row sets: each count's minimum, the largest share."""
+        return EffectiveClusters(
+            count=min(self.count, other.count),
+            effective=min(self.effective, other.effective),
+            df_count=min(self.df_count, other.df_count),
+            largest_share=max(self.largest_share, other.largest_share),
+            inflation=max(self.inflation, other.inflation),
+            within_p=float(np.nanmin([self.within_p, other.within_p]))
+            if np.isfinite(self.within_p) or np.isfinite(other.within_p)
+            else float("nan"),
+        )
+
+
+def rounded_clusters(count: float) -> int:
+    """``floor(count + 0.5)``; Python's ``round`` would round half to even.
+
+    Parameters
+    ----------
+    count : float
+        An effective number of clusters.
+
+    Returns
+    -------
+    int
+        The rounded count, ``-1`` for a count that is not finite.
+    """
+    value = float(count)
+    if not np.isfinite(value):
+        return -1
+    return int(np.floor(value + 0.5))
+
+
+def _kish(values: FloatArray) -> float:
+    """``(sum g)^2 / sum g^2`` over the positive entries; ``nan`` with none."""
+    positive = values[values > 0.0]
+    if positive.size == 0:
+        return float("nan")
+    return float(positive.sum() ** 2 / np.sum(positive**2))
+
+
+def _satterthwaite_count(gamma: FloatArray, shares: FloatArray, scale: FloatArray) -> float:
+    r"""The Bell-McCaffrey df of :math:`\sum_g a_g \tilde S_g^2` in closed form.
+
+    ``gamma`` holds the working variances of the cluster totals, ``shares`` the centring
+    shares and ``scale`` the per-cluster weights :math:`a_g` of the variance. The moments are
+    those of the re-centred totals :math:`S_g - s_g \sum_h S_h` under independent normal
+    totals: :math:`E = \sum_g a_g B_{gg}` and :math:`F = \sum_{g,h} a_g a_h B_{gh}^2`, with
+    :math:`B_{gh} = \delta_{gh}\gamma_g - s_h\gamma_g - s_g\gamma_h + V s_g s_h`, in
+    :math:`O(J)`. At equal shares and equal ``gamma`` the result is exactly :math:`J - 1`.
+    """
+    total = float(gamma.sum())
+    cross = -2.0 * shares * gamma + total * shares * shares
+    first = float(np.sum(scale * (gamma + cross)))
+    sav = float(np.sum(scale * shares * gamma))
+    sas2 = float(np.sum(scale * shares * shares))
+    sav2 = float(np.sum(scale * gamma * gamma))
+    second = (
+        float(np.sum(scale * scale * (gamma * gamma + 2.0 * gamma * cross)))
+        + 2.0 * sav2 * sas2
+        + total * total * sas2**2
+        + 2.0 * sav**2
+        - 4.0 * total * sav * sas2
+    )
+    if not second > 0.0:
+        return float("nan")
+    return first * first / second
+
+
+def _curve_icc(curve: FloatArray, codes: IntArray, rows: FloatArray) -> float:
+    """The one-way ANOVA intraclass correlation of the curve, truncated at 0."""
+    n_clusters = rows.size
+    n = float(rows.sum())
+    if n_clusters < 2 or n - n_clusters < 1:
+        return 0.0
+    totals = np.bincount(codes, weights=curve, minlength=n_clusters)
+    grand = float(curve.mean())
+    between = float(np.sum(rows * (totals / rows - grand) ** 2)) / (n_clusters - 1)
+    within = float(np.sum(curve**2) - np.sum(totals**2 / rows)) / (n - n_clusters)
+    size = (n - float(np.sum(rows**2)) / n) / (n_clusters - 1)
+    denominator = between + (size - 1.0) * within
+    if not denominator > 0.0:
+        return 0.0
+    return float(max(0.0, (between - within) / denominator))
+
+
+def _arm_count(arm: BoolArray, weights: FloatArray, codes: IntArray, rows: FloatArray) -> float:
+    """The debiased Kish count of one arm's cluster masses (the Welch bound as a count).
+
+    Each cluster's squared arm mass loses the part a Bernoulli draw of the arm inside the
+    cluster would add, so a design whose rows take the arm independently of the cluster reads
+    about the cluster count.
+    """
+    n_clusters = rows.size
+    mass = np.bincount(codes, weights=weights * arm, minlength=n_clusters)
+    count = np.bincount(codes, weights=arm.astype(float), minlength=n_clusters)
+    squares = mass**2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        correction = np.where(
+            rows > 1,
+            count * (rows - count) / np.maximum(rows - 1, 1) * (mass / np.maximum(count, 1)) ** 2,
+            0.0,
+        )
+    squares = squares - correction
+    if not float(squares.sum()) > 0.0:
+        return float("inf")
+    return float(mass.sum() ** 2 / squares.sum())
+
+
+def _arms_vary_by_cluster(arms: Sequence[BoolArray], codes: IntArray, rows: FloatArray) -> bool:
+    """Whether treatment assignment varies by cluster, the gate of the arm count.
+
+    True when fewer than two clusters hold two or more rows (no test is possible), or when a
+    chi-square test of equal arm shares over those clusters rejects at
+    :data:`ARM_TEST_LEVEL`. Arms that partition the rows take one test on the ``J x L`` table
+    of arm shares; overlapping indicators (a regimen's follow indicator at each node) are tested
+    one at a time, and any rejection fires the gate.
+    """
+    from scipy import stats
+
+    n_clusters = rows.size
+    multi = rows >= 2
+    if int(multi.sum()) < 2:
+        return True
+    stacked = np.column_stack([np.asarray(arm, dtype=float) for arm in arms])
+    partition = bool(np.all(stacked.sum(axis=1) == 1.0))
+    tables = [stacked] if partition else [np.column_stack([col, 1.0 - col]) for col in stacked.T]
+    sizes = rows[multi].astype(float)
+    for table in tables:
+        counts = np.column_stack(
+            [np.bincount(codes, weights=col, minlength=n_clusters)[multi] for col in table.T]
+        )
+        share = counts.sum(axis=0) / sizes.sum()
+        keep = share > 0.0
+        if int(keep.sum()) < 2:
+            continue
+        expected = sizes[:, None] * share[None, keep]
+        statistic = float(np.sum((counts[:, keep] - expected) ** 2 / expected))
+        degrees = (int(multi.sum()) - 1) * (int(keep.sum()) - 1)
+        if float(stats.chi2.sf(statistic, degrees)) < ARM_TEST_LEVEL:
+            return True
+    return False
+
+
+def _within_test(
+    sums: FloatArray, squares: FloatArray, shares: FloatArray, rows: FloatArray
+) -> float:
+    r"""The p-value of the within-cluster correlation test of the curve.
+
+    Over the clusters of two or more rows, :math:`T = \sum_g \tilde S_g^2` against
+    :math:`\sum_g e_g \chi^2_1` with :math:`e_g = Q_g (1 - 2 s_g) + s_g^2 \sum_h Q_h`, the
+    expectation of :math:`\tilde S_g^2` under independent rows (:math:`Q_g` the cluster's
+    sum of squared curve values), referred by Satterthwaite to :math:`c\,\chi^2_\nu`.
+    Singletons carry no information on within-cluster correlation and do not enter. With no
+    cluster of two or more rows the test cannot reject: 1.
+    """
+    from scipy import stats
+
+    multi = rows >= 2
+    expected = (squares * (1.0 - 2.0 * shares) + shares * shares * squares.sum())[multi]
+    statistic = float(np.sum(sums[multi] ** 2))
+    if not multi.any() or not float(expected.sum()) > 0.0:
+        return 1.0
+    scale = float(np.sum(expected**2) / expected.sum())
+    degrees = float(expected.sum() ** 2 / np.sum(expected**2))
+    return float(stats.chi2.sf(statistic / scale, degrees))
+
+
+def _snap(count: float, ceiling: float) -> float:
+    """``min(count, ceiling)``, with a count within rounding of the ceiling read as it.
+
+    At equal masses every count is exactly the cluster count in exact arithmetic; summing in
+    floating point leaves it a few units in the last place short, which would move
+    ``floor(K + 0.5)`` and the df off the equal-mass values.
+    """
+    if not np.isfinite(count) or count >= ceiling * (1.0 - 1e-9):
+        return ceiling
+    return float(count)
+
+
+def _integral(count: float) -> float:
+    """``count``, read as the nearest whole number when it is within rounding of one."""
+    nearest = float(np.round(count)) if np.isfinite(count) else count
+    if np.isfinite(count) and abs(count - nearest) <= 1e-9 * max(1.0, abs(count)):
+        return nearest
+    return float(count)
+
+
+def _effective_on(
+    codes: IntArray,
+    weights: FloatArray,
+    centring: FloatArray,
+    curve: FloatArray | None,
+    arms: Sequence[BoolArray] | None,
+) -> EffectiveClusters:
+    """:func:`effective_clusters` on rows already restricted to positive weight mass."""
+    n_clusters = int(codes.max()) + 1
+    rows = np.bincount(codes, minlength=n_clusters).astype(float)
+    mass = np.bincount(codes, weights=weights, minlength=n_clusters)
+    squares_w = np.bincount(codes, weights=weights * weights, minlength=n_clusters)
+    centring_mass = np.bincount(codes, weights=centring, minlength=n_clusters)
+    total = float(centring_mass.sum())
+    shares = centring_mass / total if total > 0.0 else np.full(n_clusters, 1.0 / n_clusters)
+    largest = float(shares.max())
+    effective = _snap(_kish(squares_w), float(n_clusters))
+    if arms and _arms_vary_by_cluster(arms, codes, rows):
+        effective = min(effective, *(_arm_count(arm, weights, codes, rows) for arm in arms))
+    leverage_ok = bool(np.all(shares < 1.0 - 1e-12))
+    if leverage_ok and n_clusters >= 2:
+        variance_shares = squares_w / squares_w.sum()
+        inflation = float(
+            np.sqrt(
+                (n_clusters - 1)
+                / n_clusters
+                * np.sum(
+                    (variance_shares * (1.0 - 2.0 * shares) + shares * shares) / (1.0 - shares) ** 2
+                )
+            )
+        )
+    else:
+        inflation = float("inf")
+    if not np.isfinite(effective) or n_clusters < 2:
+        effective = float(min(n_clusters, 1))
+    df_count = effective
+    within_p = float("nan")
+    if curve is not None and n_clusters >= 2:
+        sums = np.bincount(codes, weights=curve, minlength=n_clusters)
+        sums = sums - shares * sums.sum()
+        squares = np.bincount(codes, weights=curve * curve, minlength=n_clusters)
+        within_p = _within_test(sums, squares, shares, rows)
+        if within_p < WITHIN_TEST_LEVEL and leverage_ok:
+            rho = _curve_icc(curve, codes, rows)
+            gamma = squares_w + rho * (mass**2 - squares_w)
+            scale = (n_clusters - 1) / n_clusters / (1.0 - shares) ** 2
+            correlated = _satterthwaite_count(gamma, shares, scale) + 1.0
+            if np.isfinite(correlated):
+                df_count = _snap(correlated, effective)
+    return EffectiveClusters(
+        count=n_clusters,
+        effective=_integral(effective),
+        df_count=_integral(df_count),
+        largest_share=largest,
+        inflation=inflation,
+        within_p=within_p,
+    )
+
+
+def effective_clusters(
+    cluster: IntArray,
+    *,
+    weights: FloatArray | None = None,
+    rows: BoolArray | None = None,
+    strata: IntArray | None = None,
+    centring: FloatArray | None = None,
+    curve: FloatArray | None = None,
+    arms: Sequence[BoolArray] | None = None,
+) -> EffectiveClusters:
+    r"""The effective number of clusters one clustered estimate reads.
+
+    Over the clusters with positive weight mass among ``rows``:
+
+    - :math:`K` is :math:`G^*(0) = (\sum_g q_g)^2 / \sum_g q_g^2` with
+      :math:`q_g = \sum_{i \in g} w_i^2` (Carter, Schnepel and Steigerwald (2017), eq. 5 with
+      the within-cluster correlation set to 0), the Satterthwaite df of the cluster-robust
+      variance under independent rows whose variance is proportional to :math:`w_i^2`. Where
+      treatment assignment varies by cluster (a chi-square test of equal arm shares over the
+      clusters of two or more rows rejects at :data:`ARM_TEST_LEVEL`, or fewer than two such
+      clusters exist), :math:`K` is at most each arm's debiased Kish count of its cluster
+      masses, the Welch bound :math:`\min(J_1, J_0)` as a count. Design only.
+    - :math:`I` is the delete-one-cluster variance's expectation relative to the truth under
+      that working model, square-rooted:
+      :math:`I^2 = \frac{J-1}{J}\sum_g (t_g (1 - 2 s_g) + s_g^2)/(1 - s_g)^2`, with
+      :math:`t_g` the cluster's share of :math:`\sum w^2` and :math:`s_g` its share of the
+      centring mass. 1 at equal masses.
+    - :math:`K_{df}` is :math:`\min(K, K_\rho)` where the within-cluster test of ``curve``
+      rejects at :data:`WITHIN_TEST_LEVEL`, else :math:`K`. :math:`K_\rho` is the
+      Bell-McCaffrey df of the variance plus one under Imbens and Kolesar's random-effects
+      working model, :math:`\gamma_g = q_g + \hat\rho (m_g^2 - q_g)` with :math:`m_g` the
+      cluster's weight mass and :math:`\hat\rho` the curve's one-way ANOVA ICC truncated at 0.
+
+    With ``strata`` the result is the conservative reading over the whole fit and each
+    stratum, as :func:`fewest_clusters` takes the fewest: each count's minimum and the largest
+    inflation.
+
+    Parameters
+    ----------
+    cluster : ndarray of int
+        The cluster label of each row.
+    weights : ndarray of float or None, default=None
+        The observation weight of each row. ``None`` reads one per row.
+    rows : ndarray of bool or None, default=None
+        The rows the estimate reads, such as one baseline stratum. ``None`` reads all.
+    strata : ndarray of int or None, default=None
         The baseline stratum code of each row, or ``None`` for a fit without strata.
-    weights : ndarray of float or None, default None
-        The observation weight of each row, or ``None`` for an unweighted fit.
+    centring : ndarray of float or None, default=None
+        The centring mass of each row: the weights, the treated weights for the ATT, the
+        reference arm's weights for the ATC. ``None`` reads the weights.
+    curve : ndarray of float or None, default=None
+        The estimate's influence curve, which only :attr:`EffectiveClusters.df_count` and
+        :attr:`EffectiveClusters.within_p` read. ``None`` reads the design alone.
+    arms : sequence of ndarray of bool or None, default=None
+        The arm indicators of the estimate's family: each treatment level, or a regimen's
+        follow indicator at each node. ``None`` reads no arms (continuous exposures and
+        working-model coefficients).
+
+    Returns
+    -------
+    EffectiveClusters
+        The counts, the largest share, the inflation and the test's p-value.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import effective_clusters
+    >>> equal = effective_clusters(np.repeat(np.arange(20), 5))
+    >>> equal.count, equal.effective, equal.inflation
+    (20, 20.0, 1.0)
+    >>> giant = effective_clusters(np.concatenate([np.zeros(1000, int), np.arange(1, 1001)]))
+    >>> round(giant.effective, 1), giant.rounded
+    (4.0, 4)
+    """
+    labels = np.asarray(cluster).reshape(-1)
+    n = labels.size
+    w = np.ones(n) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    c = w if centring is None else np.asarray(centring, dtype=float).reshape(-1)
+    keep = w > 0.0
+    if rows is not None:
+        keep = keep & np.asarray(rows, dtype=bool).reshape(-1)
+    arm_list = None if arms is None else [np.asarray(arm, dtype=bool).reshape(-1) for arm in arms]
+    ic = None if curve is None else np.asarray(curve, dtype=float).reshape(-1)
+
+    def on(selected: BoolArray) -> EffectiveClusters:
+        if not selected.any():
+            return EffectiveClusters(0, 0.0, 0.0, 1.0, float("inf"), float("nan"))
+        _, codes = np.unique(labels[selected], return_inverse=True)
+        return _effective_on(
+            codes.reshape(-1).astype(np.int64),
+            w[selected],
+            c[selected],
+            None if ic is None else ic[selected],
+            None if arm_list is None else [arm[selected] for arm in arm_list],
+        )
+
+    result = on(keep)
+    if strata is not None:
+        levels = np.asarray(strata).reshape(-1)
+        for level in np.unique(levels):
+            result = result.combine(on(keep & (levels == level)))
+    return result
+
+
+def clusters_text(
+    cluster: IntArray,
+    weights: FloatArray | None = None,
+    strata: IntArray | None = None,
+    arms: Sequence[BoolArray] | None = None,
+) -> str:
+    """The positive-mass cluster count a summary prints, with the effective count when it differs.
+
+    Parameters
+    ----------
+    cluster : ndarray of int
+        The cluster label of each row.
+    weights : ndarray of float or None, default=None
+        The observation weight of each row.
+    strata : ndarray of int or None, default=None
+        The baseline stratum code of each row; the fewest over the strata is printed.
+    arms : sequence of ndarray of bool or None, default=None
+        The arm indicators the effective count reads (:func:`effective_clusters`).
+
+    Returns
+    -------
+    str
+        ``"J"``, or ``"J (effective K)"`` with ``K`` to one decimal when the masses differ.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import clusters_text
+    >>> clusters_text(np.repeat(np.arange(12), 3))
+    '12'
+    >>> clusters_text(np.concatenate([np.zeros(30, int), np.arange(1, 31)]))
+    '31 (effective 3.9)'
+    """
+    count = fewest_clusters(cluster, strata, weights)
+    effective = effective_clusters(cluster, weights=weights, strata=strata, arms=arms)
+    if effective.effective >= count:
+        return str(count)
+    return f"{count} (effective {effective.effective:.1f})"
+
+
+def cluster_inference_status(
+    effective: EffectiveClusters | None,
+    *,
+    minimum: int | None = None,
+) -> InferenceStatus:
+    r"""The inference status an estimate's effective cluster count determines.
+
+    ``"no_cluster_variance_plugin"`` when :math:`K`, the effective number of clusters
+    (:func:`effective_clusters`), is below
+    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`. ``"few_cluster_plugin"``
+    when ``floor(K + 0.5)`` is below the fit's interval floor, ``minimum``, or when the
+    dominance condition fails (the inflation :math:`I` above :data:`DOMINANCE_INFLATION`):
+    the fit shows a labelled interval on the t reference of :func:`cluster_reference_df`.
+    Otherwise ``"influence_curve"``. The floors were measured on counts at equal cluster
+    sizes, where :math:`K = J`; comparing ``floor(K + 0.5)`` with them is a convention. The
+    status never reads the curve's own correlation test: :math:`K` and :math:`I` are design
+    quantities, so a label cannot select the draws whose variance happens to be small.
+
+    A fold-evaluated ``TMLE`` also takes ``"few_cluster_plugin"`` when
+    :func:`smallest_training_clusters` is below
+    :data:`~cleverly._inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS`, which the estimator
+    checks once its folds exist.
+
+    Parameters
+    ----------
+    effective : EffectiveClusters or None
+        The estimate's effective cluster counts, the conservative reading over its strata, or
+        ``None`` for an unclustered fit.
     minimum : int or None, default None
         The fit's interval floor, which each estimator reads from its floor family
         (:func:`~cleverly._inference_status.cluster_interval_floor`). ``None`` reads
@@ -861,37 +1450,32 @@ def cluster_inference_status(
     Examples
     --------
     >>> import numpy as np
-    >>> from cleverly.inference.cluster import cluster_inference_status
-    >>> cluster_inference_status(np.repeat(np.arange(10), 3))
+    >>> from cleverly.inference.cluster import cluster_inference_status, effective_clusters
+    >>> cluster_inference_status(effective_clusters(np.repeat(np.arange(10), 3)))
     'influence_curve'
-    >>> cluster_inference_status(np.repeat(np.arange(9), 3))
+    >>> cluster_inference_status(effective_clusters(np.repeat(np.arange(9), 3)))
     'few_cluster_plugin'
-    >>> cluster_inference_status(np.repeat(np.arange(9), 3), minimum=6)
+    >>> cluster_inference_status(effective_clusters(np.repeat(np.arange(9), 3)), minimum=6)
     'influence_curve'
-    >>> cluster_inference_status(np.repeat(np.arange(2), 3))
+    >>> cluster_inference_status(effective_clusters(np.repeat(np.arange(2), 3)))
     'no_cluster_variance_plugin'
-    >>> equal = np.repeat(np.arange(40), 10)
-    >>> cluster_inference_status(equal, strata=(equal < 3).astype(int))
+    >>> giant = np.concatenate([np.zeros(300, int), np.arange(1, 701)])
+    >>> cluster_inference_status(effective_clusters(giant))
     'few_cluster_plugin'
-    >>> cluster_inference_status(equal, strata=(equal < 2).astype(int))
-    'no_cluster_variance_plugin'
     """
-    if cluster is None:
+    if effective is None:
         return "influence_curve"
     floor = DEFAULT_POINT_INTERVAL_CLUSTERS if minimum is None else minimum
-    fewest = fewest_clusters(cluster, strata, weights)
-    if fewest < MINIMUM_T_REFERENCE_CLUSTERS:
+    if not effective.effective >= MINIMUM_T_REFERENCE_CLUSTERS:
         return "no_cluster_variance_plugin"
-    if fewest < floor:
+    if effective.rounded < floor or effective.concentrated:
         return "few_cluster_plugin"
     return "influence_curve"
 
 
 def unmeasured_estimand_status(
     status: InferenceStatus,
-    cluster: IntArray | None,
-    strata: IntArray | None = None,
-    weights: FloatArray | None = None,
+    effective: EffectiveClusters | None,
     *,
     longitudinal: bool = False,
     floor: int | None = None,
@@ -904,22 +1488,18 @@ def unmeasured_estimand_status(
     (:data:`~cleverly._inference_status.MEASURED_CONTRASTS`). Every other estimate takes its own
     floor (:func:`~cleverly._inference_status.estimand_interval_floor`), which the caller passes
     as ``floor`` with the status ``below`` it. When the fit's status is ``"influence_curve"`` and
-    the fit reads fewer positive-mass clusters than that floor, in total or in one baseline
-    stratum (:func:`fewest_clusters`), such an estimate takes ``below``, a parameter status that
-    shows its interval under the experimental label. Any other fit status stands: a labelled
-    or withheld fit status already says more. At or above the floor this returns ``status``
-    unchanged.
+    ``floor(K + 0.5)`` of the estimate's effective cluster count (:func:`effective_clusters`)
+    is below that floor, or its dominance condition fails, such an estimate takes ``below``, a
+    parameter status that shows its interval under the experimental label. Any other fit
+    status stands: a labelled or withheld fit status already says more. At or above the floor
+    this returns ``status`` unchanged.
 
     Parameters
     ----------
     status : str
         The fit's status, read at its family's floor.
-    cluster : ndarray of int or None
-        The cluster label of each row, or ``None`` for an unclustered fit.
-    strata : ndarray of int or None, default None
-        The baseline stratum code of each row, or ``None`` for a fit without strata.
-    weights : ndarray of float or None, default None
-        The observation weight of each row, or ``None`` for an unweighted fit.
+    effective : EffectiveClusters or None
+        The estimate's effective cluster counts, or ``None`` for an unclustered fit.
     longitudinal : bool, default False
         Whether the fit is longitudinal, which picks the default floor.
     floor : int or None, default None
@@ -937,15 +1517,21 @@ def unmeasured_estimand_status(
     Examples
     --------
     >>> import numpy as np
-    >>> from cleverly.inference.cluster import unmeasured_estimand_status
-    >>> unmeasured_estimand_status("influence_curve", np.repeat(np.arange(8), 3))
+    >>> from cleverly.inference.cluster import effective_clusters, unmeasured_estimand_status
+    >>> unmeasured_estimand_status(
+    ...     "influence_curve", effective_clusters(np.repeat(np.arange(8), 3))
+    ... )
     'few_cluster_estimand_plugin'
-    >>> unmeasured_estimand_status("influence_curve", np.repeat(np.arange(10), 3))
+    >>> unmeasured_estimand_status(
+    ...     "influence_curve", effective_clusters(np.repeat(np.arange(10), 3))
+    ... )
     'influence_curve'
-    >>> unmeasured_estimand_status("few_cluster_plugin", np.repeat(np.arange(5), 3))
+    >>> unmeasured_estimand_status(
+    ...     "few_cluster_plugin", effective_clusters(np.repeat(np.arange(5), 3))
+    ... )
     'few_cluster_plugin'
     """
-    if cluster is None or status != "influence_curve":
+    if effective is None or status != "influence_curve":
         return status
     if floor is None:
         floor = (
@@ -953,7 +1539,7 @@ def unmeasured_estimand_status(
             if longitudinal
             else DEFAULT_POINT_INTERVAL_CLUSTERS
         )
-    default = cluster_inference_status(cluster, strata=strata, weights=weights, minimum=floor)
+    default = cluster_inference_status(effective, minimum=floor)
     return below if default == "few_cluster_plugin" else status
 
 
@@ -1010,62 +1596,55 @@ def follow_share(
     return float(np.sum(w * product) / total)
 
 
-def cluster_reference_df(
-    cluster: IntArray,
-    weights: FloatArray | None = None,
-    rows: BoolArray | None = None,
-) -> int | None:
-    """The degrees of freedom of the Student t reference of one clustered estimate.
+def cluster_reference_df(effective: EffectiveClusters) -> float | None:
+    r"""The degrees of freedom of the Student t reference of one clustered estimate.
 
-    ``J - 2``, where ``J`` counts the clusters with positive weight mass among ``rows``,
-    when ``J`` is below :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD`.
-    ``None``, the normal reference, at that count and above. Nugent et al. (2024),
-    Section 2.2, last paragraph, give the rule. Only a fit that shows an interval reads it,
-    and its status guarantees ``J`` of at least
-    :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`.
+    :math:`\max(K_{df} - 2, 1)` when ``floor(K + 0.5)`` or ``floor(K_df + 0.5)`` is below
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD`, and ``None``, the normal
+    reference, when both reach it (:func:`effective_clusters` gives both counts). At equal
+    cluster masses :math:`K_{df} = K = J` whatever the curve, and this is Nugent et al.
+    (2024), Section 2.2's :math:`J - 2`. Reading a count as a Satterthwaite df plus one and
+    the reference as that df minus one is a convention carried from :math:`J - 2`; the floor
+    of 1 is another. A df in :math:`[1, 2)` gives a heavy-tailed t: it arises where one
+    dominant cluster carries a correlated curve, and the interval is wide for that reason.
+    Only a fit that shows an interval reads it, and its status guarantees :math:`K` of at
+    least :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS`.
 
     Parameters
     ----------
-    cluster : ndarray of int
-        The cluster label of each row.
-    weights : ndarray of float or None, default None
-        The observation weight of each row. ``None`` counts every cluster.
-    rows : ndarray of bool or None, default None
-        The rows the estimate reads, such as one baseline stratum. ``None`` reads all.
+    effective : EffectiveClusters
+        The estimate's effective cluster counts, read with its curve.
 
     Returns
     -------
-    int or None
-        The degrees of freedom, or ``None`` for the normal reference.
+    float or None
+        The degrees of freedom, an ``int`` when integral, or ``None`` for the normal
+        reference.
 
     Examples
     --------
     >>> import numpy as np
-    >>> from cleverly.inference.cluster import cluster_reference_df
-    >>> cluster = np.repeat(np.arange(12), 3)
-    >>> cluster_reference_df(cluster)
+    >>> from cleverly.inference.cluster import cluster_reference_df, effective_clusters
+    >>> cluster_reference_df(effective_clusters(np.repeat(np.arange(12), 3)))
     10
-    >>> cluster_reference_df(cluster, rows=cluster < 10)
-    8
-    >>> cluster_reference_df(np.repeat(np.arange(5), 3))
-    3
-    >>> cluster_reference_df(np.repeat(np.arange(40), 3)) is None
+    >>> cluster_reference_df(effective_clusters(np.repeat(np.arange(40), 3))) is None
     True
     """
-    labels = np.asarray(cluster).reshape(-1)
-    keep = np.ones(labels.size, dtype=bool) if rows is None else np.asarray(rows, dtype=bool)
-    if weights is not None:
-        keep = keep & (np.asarray(weights, dtype=float).reshape(-1) > 0.0)
-    count = int(np.unique(labels[keep]).size)
-    if count >= FEW_CLUSTER_THRESHOLD:
+    if effective.rounded >= FEW_CLUSTER_THRESHOLD and effective.rounded_df >= FEW_CLUSTER_THRESHOLD:
         return None
-    if count < MINIMUM_T_REFERENCE_CLUSTERS:
+    if not effective.effective >= MINIMUM_T_REFERENCE_CLUSTERS:
         raise ValueError(
-            f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} clusters with "
-            f"positive weight mass; these rows hold {count}. Only a fit whose status shows an "
-            "interval reads the reference"
+            f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} effective "
+            f"clusters; these rows hold {effective.effective:.1f}. Only a fit whose status "
+            "shows an interval reads the reference"
         )
-    return count - 2
+    return _df_value(max(effective.df_count - 2.0, 1.0))
+
+
+def _df_value(df: float) -> float:
+    """``df`` as an ``int`` when it is integral, so an equal-mass count prints as before."""
+    value = float(df)
+    return int(value) if value.is_integer() else value
 
 
 def fold_evaluated_reference_df(
@@ -1073,7 +1652,8 @@ def fold_evaluated_reference_df(
     validation_folds: int,
     weights: FloatArray | None = None,
     rows: BoolArray | None = None,
-) -> int:
+    effective: EffectiveClusters | None = None,
+) -> float:
     r"""The degrees of freedom of the Student t reference of one fold-evaluated estimate.
 
     :math:`J - V`, where :math:`J` counts the clusters with positive weight mass among
@@ -1083,6 +1663,9 @@ def fold_evaluated_reference_df(
     the normal one-way model with equal folds the studentised estimate is exactly
     :math:`t_{J - V}`; otherwise the count is an approximation. With :math:`V` fixed,
     :math:`t_{J - V}` tends to the normal as :math:`J` grows, so the rule needs no cutoff.
+    With ``effective``, the reference also reads the effective counts: it is
+    :math:`\min(J - V, \max(K_{df} - 2, 1))` when ``floor(K + 0.5)`` or
+    ``floor(K_df + 0.5)`` is below 40. At equal masses that is :math:`J - V`.
 
     Parameters
     ----------
@@ -1094,11 +1677,14 @@ def fold_evaluated_reference_df(
         The observation weight of each row. ``None`` counts every cluster.
     rows : ndarray of bool or None, default None
         The rows the estimate reads, such as one baseline stratum. ``None`` reads all.
+    effective : EffectiveClusters or None, default None
+        The estimate's effective cluster counts (:func:`effective_clusters`). ``None`` reads
+        the structural count alone.
 
     Returns
     -------
-    int
-        The degrees of freedom :math:`J - V`.
+    float
+        The degrees of freedom.
 
     Raises
     ------
@@ -1137,4 +1723,8 @@ def fold_evaluated_reference_df(
             f"clusters with positive weight mass; these rows hold {df + folds}. A fit refuses "
             "a validation fold with fewer than two such clusters"
         )
+    if effective is not None and (
+        effective.rounded < FEW_CLUSTER_THRESHOLD or effective.rounded_df < FEW_CLUSTER_THRESHOLD
+    ):
+        return _df_value(min(df, max(effective.df_count - 2.0, 1.0)))
     return df

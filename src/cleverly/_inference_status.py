@@ -114,6 +114,7 @@ InferenceStatus = Literal[
     "jackknife_refit_plugin",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
+    "concentrated_psu_plugin",
     "low_dose_support_plugin",
     "working_model_projection",
     "constant_arm_cell_plugin",
@@ -154,6 +155,13 @@ DEFAULT_POINT_INTERVAL_CLUSTERS: Final[int] = 10
 MINIMUM_FOLD_TRAINING_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(
     {"estimated": 4, "known": 4}
 )
+
+#: The dominance condition: a clustered estimate whose working-model inflation ``I`` of the
+#: delete-one-cluster variance exceeds this reads ``"few_cluster_plugin"`` at any cluster count
+#: (:func:`cleverly.inference.cluster.effective_clusters`). One cluster of share ``s`` among
+#: singletons gives ``I^2 = s/(1-s) + 1 - s``, so the bound holds exactly when ``s <= 0.315``.
+#: A convention: the upper edge of the calibration band.
+DOMINANCE_INFLATION: Final[float] = 1.07
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``
@@ -831,15 +839,20 @@ _STACKED_COUNTS = ADAPTIVE_MEASURED_COUNTS["point"]
 _LTMLE_COUNTS = ADAPTIVE_MEASURED_COUNTS["longitudinal"]
 
 #: The paragraph a result summary prints under a table whose estimates use a t reference.
-#: ``{clusters}`` is the positive-mass cluster count of the fit, and ``{stratum}`` is
+#: ``{clusters}`` is the positive-mass cluster count of the fit, followed by its effective count
+#: when the two differ (:func:`cleverly.inference.cluster.clusters_text`), and ``{stratum}`` is
 #: :data:`T_REFERENCE_STRATUM` on a fit with strata and empty otherwise.
 T_REFERENCE_NOTE: Final[str] = (
     "An estimate based on fewer than "
-    f"{FEW_CLUSTER_THRESHOLD} clusters with positive weight mass reports its interval and "
-    "p-value on a Student t reference with J - 2 degrees of freedom, where J is that cluster "
-    "count (Nugent et al. (2024), Section 2.2); an estimate averaged over V cross-fitting "
-    "folds takes J - V at every cluster count. The fit has {clusters} clusters with positive "
-    "weight "
+    f"{FEW_CLUSTER_THRESHOLD} effective clusters reports its interval and p-value on a "
+    "Student t reference with K - 2 degrees of freedom, where K is the effective number of "
+    "clusters: the count of clusters with positive weight mass at equal cluster masses, and "
+    "fewer when the mass is concentrated in some clusters or the treated rows in few of them "
+    "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
+    "influence curve is correlated within clusters and a few clusters carry its variance, the "
+    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate "
+    "averaged over V cross-fitting folds takes J - V at every cluster count, or less below 40 "
+    "effective clusters. The fit has {clusters} clusters with positive weight "
     "mass{stratum}. The df "
     "column gives each estimate's degrees of freedom, and 'normal' marks the normal "
     "reference. The validation evidence for few clusters uses parametric models for the "
@@ -870,7 +883,7 @@ NO_SIMULTANEOUS_BANDS: Final[str] = (
 #: carries a Student t reference.
 NO_T_REFERENCE_BANDS: Final[str] = (
     "No simultaneous bands: an estimate of this fit uses a t reference, because it is based on "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} clusters with positive weight mass or because it is "
+    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters or because it is "
     "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
     "reference, so the fit reports one-at-a-time intervals only."
 )
@@ -1319,20 +1332,27 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "few_cluster_plugin": StatusRecord(
             plain_reason=(
-                f"With {MINIMUM_T_REFERENCE_CLUSTERS} clusters up to one below the fit's "
-                f"interval floor ({floor_table()}) the interval uses a t distribution with "
-                "the degrees of freedom in the df column, and no validation study supports "
-                "intervals at so few clusters for this fit, so cleverly marks it experimental. "
+                f"With {MINIMUM_T_REFERENCE_CLUSTERS} effective clusters up to one below the "
+                f"fit's interval floor ({floor_table()}), or with one cluster holding so much "
+                "of the weight mass that its variance is seen through one draw, the interval "
+                "uses a t distribution with the degrees of freedom in the df column, and no "
+                "validation study supports intervals at such a design for this fit, so "
+                "cleverly marks it experimental. "
                 "A fold-evaluated fit takes the same mark when the clusters outside one "
                 "validation fold, which fit that fold's models, number fewer than "
                 f"{min(MINIMUM_FOLD_TRAINING_CLUSTERS.values())}."
             ),
             reason=(
-                "A clustered fit that reads from "
-                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters with positive weight mass up to one "
-                "below its interval floor, in the fit or in one reported baseline stratum, "
-                "reports its interval and p-value on a Student t reference with J - 2 degrees "
-                "of freedom, as Nugent et al. (2024), Section 2.2, last paragraph, recommend. "
+                "A clustered fit whose effective number of clusters K "
+                "(cleverly.inference.cluster.effective_clusters: Carter, Schnepel and "
+                "Steigerwald's G*(0) on the summed squared weights, or the treated arm's "
+                "count where assignment varies by cluster) rounds, as floor(K + 0.5), to "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} up to one below its interval floor, in the "
+                "fit or in one reported baseline stratum, or in which one cluster holds so "
+                "much of the mass that the delete-one-cluster variance's inflation I exceeds "
+                f"{DOMINANCE_INFLATION}, reports its interval and p-value on a Student t "
+                "reference with max(Kdf - 2, 1) degrees of freedom, Nugent et al. (2024), "
+                "Section 2.2's J - 2 carried to the effective count. "
                 f"The floors by fit are: {floor_table()}. Each measured fit's floor is the "
                 "smallest count from which every count the registered few-cluster-floor-tmle, "
                 "few-cluster-floor-stacked or few-cluster-floor-cross-fitted-ltmle study "
@@ -1364,8 +1384,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The interval uses a Student t reference with J - 2 degrees of freedom, and no "
-                "registered study supports a clustered interval of this fit below its floor "
+                "The interval uses a Student t reference with max(Kdf - 2, 1) degrees of "
+                "freedom, and no registered study supports a clustered interval of this fit "
+                "below its floor in effective clusters, or with one cluster this dominant "
                 f"({floor_table()}), or a fold-evaluated interval whose smallest training "
                 "complement holds fewer than MINIMUM_FOLD_TRAINING_CLUSTERS. F28 in "
                 "docs/roadmap.md records the measured limits."
@@ -1660,6 +1681,44 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "degrees of freedom."
             ),
             code=RefusalReason.INFERENCE_GAP,
+        ),
+        "concentrated_psu_plugin": StatusRecord(
+            plain_reason=(
+                "The replicate design's PSUs hold unequal weight mass, and the PSUs that carry "
+                "this estimate amount to fewer effective PSUs than the default interval floor "
+                "of the fit's kind, so cleverly marks the interval experimental. The interval "
+                "keeps the replicate variance and the design's degrees of freedom."
+            ),
+            reason=(
+                "A replicate-weight fit keeps R survey's replicate variance and design degrees "
+                "of freedom, and labels an estimate experimental when the PSU groups holding "
+                "its non-zero curve rows differ in weight mass and their effective number "
+                "(cleverly.inference.cluster.effective_clusters, rounded as floor(K + 0.5)) is "
+                "below the default floor of the fit's kind "
+                f"({DEFAULT_POINT_INTERVAL_CLUSTERS} for a point fit, "
+                f"{DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS} for a longitudinal one). No "
+                "replicate study measured a floor on concentrated PSU mass, and equal-mass "
+                "designs never take the label. F28 in docs/roadmap.md records the measured "
+                "limits."
+            ),
+            assessment_note=(
+                "the reported interval is experimental: the PSUs that carry it hold "
+                "concentrated weight mass, and no replicate study measured such a design"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap of a replicate design with "
+                "concentrated PSU mass"
+            ),
+            diagnostic_noun="concentrated-PSU replicate interval",
+            reopened_by="F28",
+            alternative=NO_ALTERNATIVE,
+            interval="shown",
+            shown_reason=(
+                "The PSUs that carry the estimate hold concentrated weight mass, fewer "
+                "effective PSUs than the default interval floor of the fit's kind, and no "
+                "replicate study measured such a design. F28 in docs/roadmap.md records the "
+                "measured limits."
+            ),
         ),
         "constant_arm_cell_plugin": StatusRecord(
             plain_reason=(

@@ -82,6 +82,7 @@ from ..inference.influence import (
     family_of,
     has_t_reference,
     make_estimate,
+    restamp_cluster_reference,
     satterthwaite_df,
 )
 from ..inference.multiplier import (
@@ -130,7 +131,13 @@ from ._blip_features import (
     _reads_covariate,
 )
 from .data import LongitudinalData, Repeated
-from .estimator import LTMLE, _reference_df, refuse_unsupported
+from .estimator import (
+    LTMLE,
+    _cluster_reference,
+    _effective,
+    _reference_df,
+    refuse_unsupported,
+)
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -1873,6 +1880,11 @@ class StructuralNestedMean:
                 name = f"ate_regimen[{regimen.label} vs {reference.label}]"
                 estimates[name] = build(name, value - base_value, curve - base_curve, "difference")
                 kinds[name] = "contrast"
+        estimates = restamp_cluster_reference(
+            estimates,
+            _cluster_reference(data),
+            lambda own, own_df: support_for(classification, own, own_df),
+        )
         return estimates, kinds
 
     def _bands(
@@ -1973,8 +1985,7 @@ def _status(data: LongitudinalData, folds: Folds, *, parametric: bool) -> Infere
     ``estimated_weight_plugin``, and few clusters take ``few_cluster_plugin``.
     """
     cluster = cluster_inference_status(
-        data.cluster,
-        weights=data.weights if data.is_weighted else None,
+        _effective(data),
         minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     )
     adaptive = (

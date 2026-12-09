@@ -51,7 +51,7 @@ statement of :math:`\Psi(P_w)`.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
@@ -84,8 +84,10 @@ from ..msm import link_for, solve_projection
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
+    EffectiveClusters,
     FoldPartition,
     cluster_reference_df,
+    effective_clusters,
     fold_evaluated_reference_df,
     fold_evaluated_variance,
     influence_variance,
@@ -654,19 +656,25 @@ class WaldTest:
 
 @dataclass(frozen=True)
 class ClusterReference:
-    r"""The rows each estimate of a clustered report reads, for its Student t reference.
+    r"""The rows, arms and centring each estimate of a clustered report reads.
 
     A builder records which rows an estimate reads, and the stamp turns that record into
-    degrees of freedom. An estimate named in :attr:`stratum_of` reads the rows of its
-    baseline stratum. Every other estimate reads every row.
+    the estimate's variance and degrees of freedom. An estimate named in :attr:`stratum_of`
+    reads the rows of its baseline stratum. Every other estimate reads every row.
+
+    The variance is the delete-one-cluster jackknife of
+    :func:`~cleverly.inference.influence_variance` on the estimate's centring mass: the
+    weights, or the mass in :attr:`centring_of`. The reference is
+    :func:`~cleverly.inference.cluster.cluster_reference_df` of the estimate's effective
+    cluster counts (:func:`~cleverly.inference.cluster.effective_clusters`), read with its
+    curve and the fit's :attr:`arms`.
 
     An estimate named in :attr:`fold_evaluated` carries the fold-evaluated variance of
     :func:`~cleverly.inference.cross_validated_variance`. That variance centres the cluster
     totals inside each of the :attr:`validation_folds` folds, so such an estimate takes
-    :math:`J - V`, the pooled within-group count, at every cluster count
-    (:func:`~cleverly.inference.cluster.fold_evaluated_reference_df`). Every other estimate
-    takes :func:`~cleverly.inference.cluster.cluster_reference_df`. The count is exact under
-    the normal one-way model with equal folds, and not for heterogeneous cluster variances.
+    :math:`J - V`, the pooled within-group count
+    (:func:`~cleverly.inference.cluster.fold_evaluated_reference_df`), and the smaller
+    :math:`\max(K_{df} - 2, 1)` below 40 effective clusters.
 
     Parameters
     ----------
@@ -682,6 +690,13 @@ class ClusterReference:
         The names whose variance is the fold-evaluated one.
     validation_folds : int, default=0
         The number of validation folds that variance averages over.
+    arms : tuple of ndarray of bool, default=()
+        The arm indicators of the fit's estimand family, which the effective count reads
+        (:func:`~cleverly.inference.cluster.effective_clusters`). Empty for a family with no
+        arms.
+    centring_of : mapping of str to ndarray, default={}
+        The centring mass of each estimate whose curve is not centred on the weights, keyed
+        by estimate name: the treated weights of an ATT, the reference arm's of an ATC.
     """
 
     cluster: IntArray
@@ -690,6 +705,8 @@ class ClusterReference:
     stratum_of: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
     fold_evaluated: frozenset[str] = frozenset()
     validation_folds: int = 0
+    arms: tuple[BoolArray, ...] = ()
+    centring_of: Mapping[str, FloatArray] = field(default_factory=lambda: MappingProxyType({}))
 
     def with_fold_evaluated(self, names: Iterable[str], validation_folds: int) -> ClusterReference:
         r"""This record with ``names`` read as fold-evaluated estimates over that many folds.
@@ -710,8 +727,15 @@ class ClusterReference:
             self, fold_evaluated=frozenset(names), validation_folds=int(validation_folds)
         )
 
-    def reference_df(self, name: str) -> int | None:
-        """The degrees of freedom of the estimate called ``name``.
+    def _rows(self, name: str) -> BoolArray | None:
+        code = self.stratum_of.get(name)
+        if code is None:
+            return None
+        assert self.strata is not None
+        return np.asarray(self.strata == code, dtype=bool)
+
+    def centring(self, name: str) -> FloatArray | None:
+        """The centring mass of the estimate called ``name``, ``None`` for one per row.
 
         Parameters
         ----------
@@ -720,22 +744,173 @@ class ClusterReference:
 
         Returns
         -------
-        int or None
+        ndarray or None
+            :attr:`centring_of` for that name, else the weights.
+        """
+        own = self.centring_of.get(name)
+        return self.weights if own is None else own
+
+    def effective(self, name: str, curve: FloatArray | None = None) -> EffectiveClusters:
+        """The effective cluster counts of the estimate called ``name``.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+        curve : ndarray or None, default=None
+            The estimate's influence curve, which the df count reads. ``None`` reads the
+            design alone.
+
+        Returns
+        -------
+        EffectiveClusters
+            :func:`~cleverly.inference.cluster.effective_clusters` over the rows it reads.
+        """
+        return effective_clusters(
+            self.cluster,
+            weights=self.weights,
+            rows=self._rows(name),
+            centring=self.centring_of.get(name),
+            curve=curve,
+            arms=self.arms or None,
+        )
+
+    def variance(self, name: str, curve: FloatArray) -> float:
+        """The cluster-robust variance of the estimate called ``name``.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+        curve : ndarray
+            The estimate's influence curve over every row.
+
+        Returns
+        -------
+        float
+            :func:`~cleverly.inference.influence_variance` on its centring mass.
+        """
+        return influence_variance(curve, self.cluster, centring=self.centring(name))
+
+    def reference_df(self, name: str, curve: FloatArray | None = None) -> float | None:
+        """The degrees of freedom of the estimate called ``name``.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+        curve : ndarray or None, default=None
+            The estimate's influence curve, which the df count reads. ``None`` reads the
+            design alone.
+
+        Returns
+        -------
+        float or None
             :func:`~cleverly.inference.cluster.fold_evaluated_reference_df` for a
             fold-evaluated estimate, and
             :func:`~cleverly.inference.cluster.cluster_reference_df` otherwise, over the rows
             the estimate reads.
         """
-        code = self.stratum_of.get(name)
-        rows = None
-        if code is not None:
-            assert self.strata is not None
-            rows = self.strata == code
+        rows = self._rows(name)
+        effective = self.effective(name, curve)
         if name in self.fold_evaluated:
             return fold_evaluated_reference_df(
-                self.cluster, self.validation_folds, self.weights, rows=rows
+                self.cluster, self.validation_folds, self.weights, rows=rows, effective=effective
             )
-        return cluster_reference_df(self.cluster, self.weights, rows=rows)
+        return cluster_reference_df(effective)
+
+
+def _restamped_variance(estimate: ParameterEstimate, reference: ClusterReference) -> float | None:
+    """The cluster-robust variance a stamp gives an estimate whose centring is not one per row.
+
+    ``None`` keeps the stored variance: an estimate whose variance is not the plain centred
+    curve variance (a node, jackknife, replicate, policy or switched record, or another rule),
+    and one whose centring is one per row, which its builder already used.
+    """
+    if (
+        estimate.covariance_rule != "centered"
+        or estimate.node is not None
+        or estimate.jackknife is not None
+        or estimate.replicate is not None
+        or estimate.policy is not None
+        or estimate.switched is not None
+    ):
+        return None
+    if reference.centring(estimate.name) is None:
+        return None
+    curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+    if curve.size != np.asarray(reference.cluster).size:
+        return None
+    return reference.variance(estimate.name, curve)
+
+
+def _restamped_variances(
+    estimate: ParameterEstimate, reference: ClusterReference
+) -> dict[str, Any]:
+    """The variance, centring and components changes :func:`_restamped_variance` gives."""
+    variance = _restamped_variance(estimate, reference)
+    if variance is None:
+        return {}
+    changes: dict[str, Any] = {"variance": variance, "centring": reference.centring(estimate.name)}
+    if estimate.components is not None:
+        parts = []
+        for part in estimate.components:
+            own = _restamped_variance(part, reference)
+            parts.append(
+                part
+                if own is None
+                else replace(part, variance=own, centring=reference.centring(part.name))
+            )
+        changes["components"] = tuple(parts)
+    return changes
+
+
+def restamp_cluster_reference(
+    estimates: Mapping[str, ParameterEstimate],
+    reference: ClusterReference | None,
+    support_of: Callable[[InferenceStatus, float | None], Support] | None = None,
+) -> dict[str, ParameterEstimate]:
+    """Give each clustered estimate that shows an interval the variance and df its curve reads.
+
+    The part of :func:`stamp_inference` that a builder with its own statuses applies: an
+    estimate whose status supplies inference takes the variance of
+    :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per
+    row) and the degrees of freedom of :meth:`ClusterReference.reference_df` read with its
+    curve. Every other estimate, and every estimate when ``reference`` is ``None``, is
+    returned as built.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report, keyed by estimand.
+    reference : ClusterReference or None
+        The rows, arms and centring each estimate reads, or ``None`` on an unclustered fit.
+    support_of : callable or None, default=None
+        ``(status, reference_df) -> Support``, the support of an estimate whose df moved.
+        ``None`` keeps the support as built.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        ``estimates`` in the same order.
+    """
+    if reference is None:
+        return dict(estimates)
+    out: dict[str, ParameterEstimate] = {}
+    for name, estimate in estimates.items():
+        if not supplies_inference(estimate.inference):
+            out[name] = estimate
+            continue
+        changes: dict[str, Any] = {}
+        changes.update(_restamped_variances(estimate, reference))
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        own_rows = curve.size == np.asarray(reference.cluster).size
+        df = reference.reference_df(name, curve if own_rows else None)
+        changes["reference_df"] = df
+        if support_of is not None:
+            changes["support"] = support_of(estimate.inference, df)
+        out[name] = replace(estimate, **changes)
+    return out
 
 
 def stamp_inference(
@@ -776,7 +951,10 @@ def stamp_inference(
     Returns
     -------
     dict of str to ParameterEstimate
-        ``estimates`` in the same order. Every array and number is unchanged.
+        ``estimates`` in the same order. Every array and number is unchanged, except the
+        variance of a clustered centred-curve estimate whose centring is not one per row,
+        which ``reference`` recomputes on its centring mass
+        (:meth:`ClusterReference.variance`).
     """
     stamped: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
@@ -788,7 +966,10 @@ def stamp_inference(
         if is_labelled(own) and estimate.inference == "influence_curve":
             changes["inference"] = own
         if reference is not None:
-            changes["reference_df"] = reference.reference_df(name)
+            changes.update(_restamped_variances(estimate, reference))
+            curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+            own_rows = curve.size == np.asarray(reference.cluster).size
+            changes["reference_df"] = reference.reference_df(name, curve if own_rows else None)
         stamped[name] = replace(estimate, **changes) if changes else estimate
     if classification is None:
         return stamped
@@ -1231,10 +1412,11 @@ class ParameterEstimate:
         The few-cluster floor family of the fit that reported the estimate
         (:data:`~cleverly._inference_status.CLUSTER_INTERVAL_FLOORS`), or of the inputs of a
         derived estimate. ``None`` outside every family.
-    floor_count : int or None
-        The positive-mass cluster count the estimate's status compared with its floor: the
-        fewest in one baseline stratum for a stratified fit
-        (:func:`~cleverly.inference.cluster.fewest_clusters`). ``None`` for an unclustered fit.
+    effective_clusters : float or None
+        The effective number of clusters the estimate's status compared with its floor
+        (:func:`~cleverly.inference.cluster.effective_clusters`), the conservative reading over
+        the baseline strata of a stratified fit; the floor reads ``floor(K + 0.5)``. ``None``
+        for an unclustered fit.
     estimand_floor : int or None
         The estimate's own interval floor
         (:func:`~cleverly._inference_status.estimand_interval_floor`); ``None`` for a family's
@@ -1255,6 +1437,10 @@ class ParameterEstimate:
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
         estimates.
+    centring : ndarray or None
+        On a clustered estimate, the ``(n,)`` centring mass its cluster-robust variance reads
+        (:func:`~cleverly.inference.influence_variance`): the weights, or the treated weights
+        of an ATT. ``None`` reads one per row.
 
     Attributes
     ----------
@@ -1364,11 +1550,12 @@ class ParameterEstimate:
     range_interval: bool = False
     switched: SwitchedVariance | None = None
     floor_family: str | None = None
-    floor_count: int | None = None
+    effective_clusters: float | None = None
     estimand_floor: int | None = None
     floor_reason: str | None = None
     curve_t_reference: bool = False
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
+    centring: FloatArray | None = field(default=None, compare=False, repr=False)
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
 
@@ -2900,6 +3087,7 @@ def make_estimate(
     replicates: ReplicateWeights | None = None,
     refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
     partition: FoldPartition | None = None,
+    centring: FloatArray | None = None,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
 
@@ -3012,6 +3200,10 @@ def make_estimate(
     partition : FoldPartition or None, default=None
         The validation partition of a ``"fold_evaluated"`` estimate, needed on a clustered fit
         and under the fold-centred form, and carried on the estimate. Only that rule takes it.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass of each row, which the clustered variance's leverage reads
+        (:func:`~cleverly.inference.influence_variance`): the weights, the treated weights of
+        an ATT. ``None`` reads one per row.
 
     Returns
     -------
@@ -3056,7 +3248,7 @@ def make_estimate(
                 f"{len(jackknife.names)} estimates"
             )
         jackknife_record = JackknifeVariance(
-            jackknife, lam, influence_variance(ic, cluster), tuple(jackknife_failed)
+            jackknife, lam, influence_variance(ic, cluster, centring), tuple(jackknife_failed)
         )
     if covariance_rule == "switched" and predictable_variance is None:
         # A copy of a switched estimate that does not carry its predictable variation.
@@ -3096,7 +3288,7 @@ def make_estimate(
                 f"node_gradient has {weights.size} entries and the loadings have "
                 f"{len(node.levels)} levels"
             )
-        supplement = NodeVariance(node, weights, influence_variance(ic, cluster))
+        supplement = NodeVariance(node, weights, influence_variance(ic, cluster, centring))
         variance = supplement.variance
     elif covariance_rule == "policy_weighted" or policy is not None or gradient is not None:
         record = _policy_record(ic, covariance_rule, cluster, policy, gradient)
@@ -3110,7 +3302,7 @@ def make_estimate(
             raise ValueError(FOLD_PARTITION_REFUSAL)
         variance = fold_evaluated_variance(ic, partition)
     elif covariance_rule == "centered":
-        variance = influence_variance(ic, cluster)
+        variance = influence_variance(ic, cluster, centring)
     else:
         raise ValueError(
             "covariance_rule must be 'centered', 'second_moment', 'policy_weighted', "
@@ -3133,7 +3325,7 @@ def make_estimate(
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="linearized",
-                influence_variance=influence_variance(ic, cluster),
+                influence_variance=influence_variance(ic, cluster, centring),
                 df=df,
             )
             variance = replicate_variance(ic, replicates) + node_part
@@ -3148,7 +3340,7 @@ def make_estimate(
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="refit",
-                influence_variance=influence_variance(ic, cluster),
+                influence_variance=influence_variance(ic, cluster, centring),
                 df=float("nan") if reference_df is None else float(reference_df),
                 covariance=covariance,
                 gradient=lam,
@@ -3186,6 +3378,7 @@ def make_estimate(
         curve_t_reference=curve_t_reference,
         switched=switched,
         partition=partition,
+        centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
     )
 
 

@@ -107,7 +107,7 @@ from ._strata import (
     embed_stratum_curve,
     stratum_probabilities,
 )
-from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
+from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands, treatment_arms
 from .composite import composite_state, composite_view
 from .reduced import _reduced_column
 from .tmle import TMLE, _in_report_order, _is_natural_course
@@ -1809,6 +1809,7 @@ class AdaptiveIPTW(TMLE):
                 weights=data.weights if data.is_weighted else None,
                 strata=data.strata,
                 stratum_of=stratum_of,
+                arms=treatment_arms(data),
             )
         )
         ordered = stamp_inference(

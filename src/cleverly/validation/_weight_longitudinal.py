@@ -50,7 +50,6 @@ from ._weight_calibration import (
     _TIE_TOLERANCE,
     IW_FEW_CLUSTERS,
     IW_FLOOR,
-    IW_MIN_CLUSTERS,
     IW_NOT_PSD,
     IW_SELECTED,
     IW_TOO_FEW,
@@ -63,6 +62,7 @@ from ._weight_calibration import (
     _alpha,
     _wald,
     draw_plan,
+    few_effective_clusters,
     forced_seconds,
     iw_cannot_show,
     iw_stream,
@@ -431,7 +431,7 @@ def ratio_member(
     code = codes[formed]
     clusters = None if rows.cluster is None else np.asarray(rows.cluster)
     reason = omission
-    if reason is None and clusters is not None and np.unique(clusters).size < IW_MIN_CLUSTERS:
+    if reason is None and clusters is not None and few_effective_clusters(clusters, rows.weights):
         reason = IW_FEW_CLUSTERS
     if reason is None and keep.size == 0:
         reason = IW_TOO_FEW

@@ -35,7 +35,7 @@ from .._support import (
     resolved_policy_maps,
     without_truncation,
 )
-from .._typing import FloatArray, ParameterAxis
+from .._typing import BoolArray, FloatArray, ParameterAxis
 from .._warnings import FitWarning
 from ..data.causal_data import CausalData
 from ..exceptions import (
@@ -48,7 +48,8 @@ from ..exceptions import (
 from ..fluctuation.iterative import Fluctuation
 from ..inference.bootstrap import BootstrapResult
 from ..inference.cluster import (
-    fewest_clusters,
+    EffectiveClusters,
+    effective_clusters,
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
@@ -2214,18 +2215,59 @@ def _is_intercept(column: FloatArray) -> bool:
     return bool(np.all(np.asarray(column, dtype=float) == 1.0))
 
 
-def positive_mass_clusters(data: CausalData) -> int:
-    """The number of clusters with positive weight mass in the whole fit.
+def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
+    """The arm indicators the effective cluster count of a point fit reads.
+
+    One indicator per observed treatment code for an arm-coded treatment, the binary and
+    multi-arm point families; none for a continuous or vector treatment, whose effective count
+    falls back to the weight count alone (:func:`~cleverly.inference.cluster.effective_clusters`).
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+
+    Returns
+    -------
+    tuple of ndarray of bool
+        One ``(n,)`` indicator per level, or the empty tuple.
+    """
+    if data.is_vector_treatment or data.is_continuous_treatment:
+        return ()
+    treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
+    return tuple(treatment == code for code in np.unique(treatment[np.isfinite(treatment)]))
+
+
+def fit_effective_clusters(
+    data: CausalData,
+    *,
+    centring: FloatArray | None = None,
+    arms: bool = True,
+) -> EffectiveClusters:
+    """The design-only effective cluster count of a clustered point fit.
+
+    The conservative reading over the whole fit and each baseline stratum, on the fit's
+    weights and treatment arms (:func:`treatment_arms`).
 
     Parameters
     ----------
     data : CausalData
         Data with declared clusters.
+    centring : ndarray or None, default=None
+        The centring mass of the estimate, ``None`` for the weights.
+    arms : bool, default=True
+        Whether the count reads the treatment arms.
 
     Returns
     -------
-    int
-        The count the few-cluster rules read for a marginal estimate.
+    EffectiveClusters
+        The counts the status reads.
     """
     assert data.cluster is not None
-    return fewest_clusters(data.cluster, weights=data.weights if data.is_weighted else None)
+    return effective_clusters(
+        data.cluster,
+        weights=data.weights if data.is_weighted else None,
+        strata=data.strata,
+        centring=centring,
+        arms=(treatment_arms(data) or None) if arms else None,
+    )

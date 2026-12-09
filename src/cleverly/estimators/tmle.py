@@ -212,6 +212,7 @@ from ..fluctuation.submodel import (
 )
 from ..inference.bootstrap import Resampling, run_bootstrap
 from ..inference.cluster import (
+    EffectiveClusters,
     FoldPartition,
     cluster_inference_status,
     cross_validated_variance,
@@ -441,7 +442,9 @@ from .base import (
     TMLEConfig,
     TMLEResult,
     TMLEResultSet,
+    fit_effective_clusters,
     resolve_estimands,
+    treatment_arms,
 )
 from .composite import (
     composite_state,
@@ -1554,17 +1557,15 @@ class TMLE:
         -------
         str
             One of :data:`~cleverly.inference.influence.InferenceStatus`.
-            :func:`~cleverly.inference.cluster.cluster_inference_status` reads the cluster
-            labels. It gives ``"influence_curve"`` on an unclustered fit, and
-            ``"few_cluster_plugin"`` on a fit with fewer clusters with positive weight mass,
-            in total or in one baseline stratum, than the fit's interval floor
-            (:meth:`_cluster_interval_floor`). The cluster sizes do not enter, in sample or
-            cross-fitted.
+            :func:`~cleverly.inference.cluster.cluster_inference_status` reads the effective
+            cluster count (:func:`~cleverly.estimators.base.fit_effective_clusters`). It gives
+            ``"influence_curve"`` on an unclustered fit, and ``"few_cluster_plugin"`` on a fit
+            whose effective count, in total or in one baseline stratum, rounds below the
+            fit's interval floor (:meth:`_cluster_interval_floor`), or where one cluster holds
+            so much of the mass that the dominance condition fails.
         """
         return cluster_inference_status(
-            data.cluster,
-            strata=data.strata,
-            weights=data.weights if data.is_weighted else None,
+            None if data.cluster is None else fit_effective_clusters(data),
             minimum=self._cluster_interval_floor(data),
         )
 
@@ -4531,6 +4532,7 @@ class TMLE:
                     estimates,
                     data.replicates,
                     support_of=lambda status, df: support_for(classification, status, df),
+                    weights=np.asarray(data.weights, dtype=float),
                 )
             per_repeat.append(estimates)
             repeats.append(
@@ -4947,6 +4949,7 @@ class TMLE:
             rw,
             support_of=lambda status, df: support_for(classification, status, df),
             floor=REPLICATE_DF_FLOOR if self._assessment_method == "tmle" else None,
+            weights=np.asarray(data.weights, dtype=float),
         )
         failed = sorted(
             {
@@ -7617,6 +7620,7 @@ class TMLE:
                 estimates,
                 data.replicates,
                 support_of=lambda status, df: support_for(classification, status, df),
+                weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
         return estimates, fluctuations
@@ -8011,6 +8015,8 @@ class TMLE:
                 weights=prepared.weights if prepared.is_weighted else None,
                 strata=prepared.strata,
                 stratum_of=stratum_of,
+                arms=treatment_arms(prepared),
+                centring_of=_conditional_centring(self, prepared, estimates),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference
@@ -8033,6 +8039,19 @@ class TMLE:
             )
         )
         floor_records: dict[str, tuple[int, str | None]] = {}
+        effective_records: dict[str, EffectiveClusters] = {}
+
+        def effective_of(name: str) -> EffectiveClusters | None:
+            # The design-only count of one estimate: the fit's, with the estimate's own
+            # centring mass for an ATT or ATC (its dominance condition reads that mass).
+            if prepared.cluster is None:
+                return None
+            if name not in effective_records:
+                centring = (
+                    None if cluster_reference is None else cluster_reference.centring_of.get(name)
+                )
+                effective_records[name] = fit_effective_clusters(prepared, centring=centring)
+            return effective_records[name]
 
         def estimand_status(name: str) -> InferenceStatus:
             if name == MEASURED_POINT_ESTIMAND:
@@ -8054,9 +8073,7 @@ class TMLE:
             floor_records[name] = (floor, why)
             return unmeasured_estimand_status(
                 status,
-                prepared.cluster,
-                strata=prepared.strata,
-                weights=prepared.weights if prepared.is_weighted else None,
+                effective_of(name),
                 floor=floor,
                 below=below,
             )
@@ -8072,6 +8089,7 @@ class TMLE:
             family,
             prepared,
             floor_records,
+            effective_of,
         )
         detail = (
             CVTargeting(
@@ -9597,27 +9615,53 @@ def _with_floors(
     family: str | None,
     data: CausalData,
     floors: Mapping[str, tuple[int, str | None]],
+    effective_of: Callable[[str], EffectiveClusters | None],
 ) -> dict[str, ParameterEstimate]:
     """Each estimate with its floor family, the count its status compared, its floor and reason.
 
     A clustered fit records them on every estimate it reports (X54 (l)): the result's
-    ``estimand_floors`` and every derived estimate read them there.
+    ``estimand_floors`` and every derived estimate read them there. The count is the
+    estimate's effective number of clusters, the conservative reading over its strata.
     """
     if data.cluster is None:
         return dict(estimates)
-    count = fewest_clusters(
-        data.cluster, strata=data.strata, weights=data.weights if data.is_weighted else None
-    )
     out = {}
     for name, estimate in estimates.items():
         floor, reason = floors.get(name, (None, None))
+        effective = effective_of(name)
         out[name] = replace(
             estimate,
             floor_family=family,
-            floor_count=count,
+            effective_clusters=None if effective is None else effective.effective,
             estimand_floor=floor if family is not None else None,
             floor_reason=reason,
         )
+    return out
+
+
+def _conditional_centring(
+    estimator: Any, data: CausalData, estimates: Mapping[str, ParameterEstimate]
+) -> dict[str, FloatArray]:
+    """The centring mass of each ATT and ATC of a clustered point fit, keyed by name.
+
+    An ATT's curve is centred on the treated weights and an ATC's on the reference arm's, so
+    the variance's leverage and the dominance condition read that mass. On more than two arms
+    the treated mass is every non-reference arm's, a convention: such an estimate is
+    experimental on a clustered fit.
+    """
+    if data.is_vector_treatment or data.is_continuous_treatment:
+        return {}
+    reference = getattr(estimator, "reference", None)
+    treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
+    weights = np.asarray(data.weights, dtype=float).reshape(-1)
+    code = 0.0 if reference is None else float(reference)
+    out: dict[str, FloatArray] = {}
+    for name in estimates:
+        stem = parameter_stem(name)
+        if stem == "att":
+            out[name] = weights * (treatment != code)
+        elif stem == "atc":
+            out[name] = weights * (treatment == code)
     return out
 
 

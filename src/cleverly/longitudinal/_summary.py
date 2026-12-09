@@ -52,7 +52,7 @@ from ..estimators._point_summary import (
     _study,
     _warning_notes,
 )
-from ..inference.cluster import fewest_clusters, positive_mass_clause
+from ..inference.cluster import clusters_text, positive_mass_clause
 from ..inference.cluster_jackknife import jackknife_summary_line
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
 from ..inference.replicate import replicate_reference_note, replicate_summary_line
@@ -1178,7 +1178,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     elif t_reference and data.cluster is not None:
         lines.append(
             T_REFERENCE_NOTE.format(
-                clusters=fewest_clusters(
+                clusters=clusters_text(
                     data.cluster, weights=data.weights if data.is_weighted else None
                 ),
                 stratum="",
