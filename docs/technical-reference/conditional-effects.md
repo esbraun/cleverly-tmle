@@ -215,8 +215,9 @@ pointwise control whose joint coverage fell below 0.95. That band reads `support
 keys, and any other multiplier kind, draw count or key reads `experimental`.
 
 `heterogeneity_test()` tests $\beta_j = 0$ for every term except the intercept, a Wald
-chi-square on as many degrees of freedom $q$. A clustered fit with $J < 40$ clusters, whose
-coefficients read $t$ on $\nu = J - 2$ degrees of freedom, reads the statistic $T$ by the
+chi-square on as many degrees of freedom $q$. A clustered fit below 40 effective clusters, whose
+coefficients read $t$ on $\nu$ degrees of freedom ($J - 2$ at equal cluster masses,
+[the effective number of clusters](inference.md#the-effective-number-of-clusters)), reads the statistic $T$ by the
 Hotelling law instead: $T(\nu - q + 1)/(\nu q)$ against $F(q, \nu - q + 1)$, the square of
 that $t$ at $q = 1$. A basis with $q > \nu$ has no such reference and is refused, and so is a
 joint covariance of rank below $q$, as when the outcome is constant within each arm. The test is
@@ -569,8 +570,9 @@ covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
 `assess_score` inherits all three from its ATE fit, without a study. A clustered assessment
-follows the library's few-cluster rule: with fewer than 40 clusters the interval takes a $t$
-reference on $J - 2$ degrees of freedom, from 3 to 9 clusters it is labelled
+follows the library's few-cluster rule: with fewer than 40 effective clusters the interval takes a
+$t$ reference on $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal masses), from 3 to 9
+effective clusters it is labelled
 `few_cluster_plugin`, and below 3 only the point estimate is reported.
 
 ## Missing treatments

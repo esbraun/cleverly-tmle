@@ -88,7 +88,9 @@ study = CausalStudy(
   weight, a clustered fit reports a Student t interval with the cluster count minus 2 degrees of
   freedom. When a few clusters hold most of the weight, or most of one treatment arm, these rules
   count the effective number of clusters instead, which is smaller, so the interval is wider and
-  the label stricter ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below the fit's floor the interval carries the `experimental` label, and below 3
+  the label stricter ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
+
+  Below the fit's floor the interval carries the `experimental` label, and below 3
   clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given
   once and 20 for fits over time. It differs only for the estimates a simulation study measured at
   few clusters for that kind of fit: the treatment effect, which can hold from fewer clusters, and

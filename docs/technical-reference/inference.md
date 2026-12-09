@@ -528,7 +528,9 @@ With independent clusters, $v_j=\operatorname{Var}(A_j)$, $V=\sum_j v_j$ and $t_
 centring bias is exact: $E\,\hat S_j^2=v_j(1-2s_j)+s_j^2V$. At equal shares the sum is
 $V(m-1)/m$, so the classical factor $m/(m-1)$ is exact there and only there. A large cluster
 removes most of its own variance through the centring: with one cluster holding half the mass the
-classical SE is about 0.87 of the truth. The variance above divides each re-centred total by
+classical SE is about 0.87 of the truth.
+
+The variance above divides each re-centred total by
 $1-s_j$. For a ratio of cluster totals with the curve held fixed, the delete-one-cluster estimate
 is exactly $-\hat S_j/(M(1-s_j))$, so the variance is the CV3 jackknife of MacKinnon, Nielsen and
 Webb (2023, eq. 18) on the linearised ratio. Its expectation under independent rows is at least

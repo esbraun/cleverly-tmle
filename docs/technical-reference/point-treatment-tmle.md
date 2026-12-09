@@ -608,8 +608,9 @@ These requests with `strata=` refuse before any learner:
 `cluster=` changes the independent unit for covariance and fold construction, and it does not
 change the estimand. The estimand is the row-weighted mean $\mu_I$ of Wang, Park, Small and Li
 (2024), Section 2, at equal or unequal cluster sizes. Pass `weights` equal to one over the
-cluster size to estimate the cluster-average mean $\mu_C$. Below 40 clusters with positive weight
-mass the interval uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
+cluster size to estimate the cluster-average mean $\mu_C$. Below 40 effective clusters
+([the effective number of clusters](inference.md#the-effective-number-of-clusters)) the interval
+uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
 cluster count, and below 3 clusters the fit withholds the interval ([clusters](inference.md#clusters)).
 `cv_evaluation=True` refuses a clustered fit without a learned rule, before any learner, when the
 clusters differ in a requested estimand's denominator mass: the total weight, or the row count

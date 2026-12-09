@@ -278,7 +278,8 @@ non-TMLE fit (the [inverse-weight refusals](#inverse-weight-calibration)), an in
 mechanism (`IW_IN_SAMPLE`), a collaborative C-TMLE working mechanism (`IW_SELECTED`; the working
 mechanism is not meant to balance the covariates it left out), a direct `riesz_tmle` fit (the
 redirect to its representer report), a mechanism whose rows do not sum to one, fewer than 40
-clusters, and `draws=0`. Pass the `CovariateBalance` itself to `plotting.balance` so the figure
+effective clusters ([the effective number of clusters](inference.md#the-effective-number-of-clusters)),
+and `draws=0`. Pass the `CovariateBalance` itself to `plotting.balance` so the figure
 draws that table's bands, with its seed.
 
 **Over time.** On a discrete-time fit, `covariate_balance` returns a `BalanceOverTime` whose
@@ -3460,8 +3461,9 @@ unchanged asymptotically. The interval of Imbens and Manski (2004) for the param
 narrower and is not shipped.
 
 **Reference distribution.** A clustered fit below the few-cluster threshold replaces $z$ with
-the fit's own reference, the Student $t$ quantile with $J - 2$ degrees of
-freedom over the clusters the bounded parameter reads (`reference_df` on the result). That is
+the fit's own reference, the Student $t$ quantile with $\max(K_{df} - 2, 1)$ degrees of
+freedom over the clusters the bounded parameter reads (`reference_df` on the result), $J - 2$ at
+equal cluster masses. That is
 the rule of the fit's own clustered interval, except on a fold-evaluated fit, whose estimate reads
 $J - V$ while the bounds pool the cluster variance and keep $J - 2$. Those clustered limits stay
 descriptive.
