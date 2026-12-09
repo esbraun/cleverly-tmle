@@ -106,6 +106,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from typing import Any, Literal, NamedTuple
 
 import numpy as np
@@ -368,6 +369,11 @@ _DIFFERENCE = 1e-6
 
 #: The shortest one-step step before the walk gives up, as in ``solve_one_step``.
 _MIN_STEP = 1e-14
+
+#: Rows per block of the walk's row-local arithmetic (X137 part 2c).  Each block's state
+#: arrays and temporaries are this many rows, and every cross-unit reduction runs once on a
+#: full per-row array, so the results do not depend on it.
+_WALK_BLOCK = 65_536
 
 #: The walk-loss tolerance of the walk.  A finite Euler step carries an :math:`O(dx^2)` term,
 #: so the accepted walk loss is non-increasing only to within it.
@@ -780,6 +786,53 @@ class HazardInputs:
             total[:, j] = np.bincount(ids, weights=flat[:, j], minlength=size)
         return np.asarray(total[self.prefix], dtype=float)
 
+    def block(self, start: int, stop: int) -> HazardInputs:
+        """The inputs of rows ``start`` to ``stop``, every per-unit array sliced.
+
+        The cell arrays ``empty``, ``full`` and ``excluded`` are shared by every unit and
+        kept whole.  The flat ``prefix`` ids are rebased onto the block's own ``(n, T, U)``
+        slots: a prefix class lies within one unit, so every id stays in the block and the
+        sums of :meth:`prefix_sum` add the same terms in the same order.
+
+        Parameters
+        ----------
+        start : int
+            The first row.
+        stop : int
+            One past the last row.
+
+        Returns
+        -------
+        HazardInputs
+            The inputs of the rows.
+        """
+
+        def rows(array: Any) -> Any:
+            return None if array is None else array[start:stop]
+
+        prefix = self.prefix
+        if prefix is not None:
+            per_unit = int(prefix.shape[1] * prefix.shape[2])
+            prefix = prefix[start:stop] - start * per_unit
+            assert prefix.size == 0 or (
+                int(prefix.min()) >= 0 and int(prefix.max()) < (stop - start) * per_unit
+            ), "a prefix class spans two units"
+        return replace(
+            self,
+            at_risk=self.at_risk[start:stop],
+            events=self.events[start:stop],
+            observed=self.observed[start:stop],
+            inverse=self.inverse[start:stop],
+            q=self.q[:, start:stop],
+            weights=self.weights[start:stop],
+            loss_weight=rows(self.loss_weight),
+            cells=rows(self.cells),
+            prefix=prefix,
+            observed_match=rows(self.observed_match),
+            observed_cells=rows(self.observed_cells),
+            weight=None if self.weight is None else self.weight[:, start:stop],
+        )
+
     def path_weight(self) -> FloatArray:
         r"""``(R, n, T)`` :math:`\sum_{u:\, \bar u_k = \bar A_k} q_r(u) / (\bar g \bar c)_k(u)`.
 
@@ -1037,9 +1090,79 @@ def softmax_logits(hazards: FloatArray, high: float, full: BoolArray | None = No
     return np.asarray(np.where((spent & (largest > 0.0))[..., None], topped, eta), dtype=float)
 
 
+def _row_blocks(n: int) -> list[tuple[int, int]]:
+    """``(start, stop)`` of each row block of ``n`` rows, :data:`_WALK_BLOCK` rows at most."""
+    size = max(int(_WALK_BLOCK), 1)
+    return [(start, min(start + size, n)) for start in range(0, n, size)]
+
+
+def _state_arrays(
+    logits: FloatArray, full: BoolArray | None, node_bounds: HazardBounds | None
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """The hazards, survival and incidence of :class:`HazardState` from its fields.
+
+    Every operation is element-wise, a sum over the causes, or a running product or sum
+    along the nodes, so the arrays of a row slice of ``logits`` are that slice of the
+    arrays of the whole, bit for bit.
+    """
+    eta = np.asarray(logits, dtype=float)
+    # The arrays are reused in place where the shipped expressions made a new one, so a
+    # state holds its four arrays and at most one temporary of their size.
+    expo = np.exp(eta)
+    events = expo.sum(axis=-1)
+    if full is None:
+        denominator = np.add(events, 1.0, out=events)
+        none = 1.0 / denominator
+    else:
+        held = _per_unit(np.asarray(full, dtype=bool), 3)
+        denominator = np.where(held, events, 1.0 + events)
+        none = np.where(held, 0.0, 1.0 / denominator)
+    if eta.flags.c_contiguous:
+        # Every operand is C-ordered, so the quotient written over ``expo`` has the layout
+        # of the new array the shipped expression made.
+        hazards = np.divide(expo, denominator[..., None], out=expo)
+    else:
+        hazards = expo / denominator[..., None]
+    del expo, denominator, events
+    if node_bounds is not None and node_bounds.active:
+        bounded = node_bounds.hazards(eta)
+        hazards[:, node_bounds.bounded] = bounded
+        none = np.array(none, dtype=float)
+        none[:, node_bounds.bounded] = 1.0 - bounded.sum(axis=-1)
+    survival = np.cumprod(none, axis=1)
+    del none
+    before = np.empty_like(survival)
+    before[:, :1] = 1.0
+    before[:, 1:] = survival[:, :-1]
+    # A running sum of non-negative terms, so every unit's incidence is non-decreasing
+    # over the nodes in floating point.
+    incidence = np.multiply(before[..., None], hazards)
+    del before
+    np.cumsum(incidence, axis=1, out=incidence)
+    return hazards, survival, incidence
+
+
+def _levels_of(mixtures: FloatArray, weights: FloatArray) -> FloatArray:
+    """``(R, J, T)`` the weighted mean over the units of ``(R, J, n, T)`` mixtures.
+
+    One reduction per regimen and cause, over an ``(n, T)`` array in one order shared by
+    every horizon, which keeps a curve non-decreasing in floating point.
+    """
+    out = np.empty((mixtures.shape[0], mixtures.shape[1], mixtures.shape[3]))
+    for r in range(mixtures.shape[0]):
+        for j in range(mixtures.shape[1]):
+            out[r, j] = np.average(mixtures[r, j], axis=0, weights=weights)
+    return out
+
+
 @dataclass(frozen=True)
 class HazardState:
     """One set of hazards, held as clipped softmax logits.
+
+    The state holds its logits alone.  ``hazards``, ``survival`` and ``incidence`` are
+    computed from them on first read and kept.  The walk reads none of them: it reads the
+    arrays of one row block at a time through :meth:`block`, so a state it walks past holds
+    only its logits (X137 part 2c).
 
     Parameters
     ----------
@@ -1048,60 +1171,80 @@ class HazardState:
         :func:`clip_logits`.
     full : BoolArray or None
         ``(T, L)`` cells whose no-event probability :math:`\\lambda_0` is held at exactly
-        zero.  The logits there split the event among the causes,
-        :math:`\\lambda_l = e^{\\eta_l} / \\sum_m e^{\\eta_m}`, so a common constant added
-        to them leaves the split unchanged.
+        zero, or ``(n, T, L)`` on a slot state.  The logits there split the event among the
+        causes, :math:`\\lambda_l = e^{\\eta_l} / \\sum_m e^{\\eta_m}`, so a common
+        constant added to them leaves the split unchanged.
     node_bounds : HazardBounds or None
         The bounded nodes.  There ``logits`` holds
         :math:`\\theta_j = \\operatorname{logit}((\\lambda_j - l_j) / s_j)` for every cause.
+
+    Attributes
+    ----------
+    hazards : FloatArray
+    survival : FloatArray
+    incidence : FloatArray
     """
 
     logits: FloatArray
     full: BoolArray | None = None
     node_bounds: HazardBounds | None = None
-    hazards: FloatArray = field(init=False, repr=False)
-    survival: FloatArray = field(init=False, repr=False)
-    incidence: FloatArray = field(init=False, repr=False)
 
-    def __post_init__(self) -> None:
-        eta = np.asarray(self.logits, dtype=float)
-        # The arrays are reused in place where the shipped expressions made a new one, so a
-        # state holds its four arrays and at most one temporary of their size.
-        expo = np.exp(eta)
-        events = expo.sum(axis=-1)
-        if self.full is None:
-            denominator = np.add(events, 1.0, out=events)
-            none = 1.0 / denominator
-        else:
-            held = _per_unit(np.asarray(self.full, dtype=bool), 3)
-            denominator = np.where(held, events, 1.0 + events)
-            none = np.where(held, 0.0, 1.0 / denominator)
-        if eta.flags.c_contiguous:
-            # Every operand is C-ordered, so the quotient written over ``expo`` has the layout
-            # of the new array the shipped expression made.
-            hazards = np.divide(expo, denominator[..., None], out=expo)
-        else:
-            hazards = expo / denominator[..., None]
-        del expo, denominator, events
-        bounds = self.node_bounds
-        if bounds is not None and bounds.active:
-            bounded = bounds.hazards(eta)
-            hazards[:, bounds.bounded] = bounded
-            none = np.array(none, dtype=float)
-            none[:, bounds.bounded] = 1.0 - bounded.sum(axis=-1)
-        survival = np.cumprod(none, axis=1)
-        del none
-        before = np.empty_like(survival)
-        before[:, :1] = 1.0
-        before[:, 1:] = survival[:, :-1]
-        # A running sum of non-negative terms, so every unit's incidence is non-decreasing
-        # over the nodes in floating point.
-        incidence = np.multiply(before[..., None], hazards)
-        del before
-        np.cumsum(incidence, axis=1, out=incidence)
-        object.__setattr__(self, "hazards", hazards)
-        object.__setattr__(self, "survival", survival)
-        object.__setattr__(self, "incidence", incidence)
+    def _arrays(self) -> tuple[FloatArray, FloatArray, FloatArray]:
+        """The three state arrays, computed once and kept in the instance."""
+        kept = self.__dict__
+        if "incidence" not in kept:
+            hazards, survival, incidence = _state_arrays(self.logits, self.full, self.node_bounds)
+            # The frozen dataclass forbids attribute assignment; the cache is the instance
+            # dictionary that ``cached_property`` reads, so the three arrays fill together.
+            kept.setdefault("hazards", hazards)
+            kept.setdefault("survival", survival)
+            kept.setdefault("incidence", incidence)
+        return kept["hazards"], kept["survival"], kept["incidence"]
+
+    @cached_property
+    def hazards(self) -> FloatArray:
+        """``(n, T, L, J)`` :math:`\\lambda_l`, the hazard of each cause."""
+        return self._arrays()[0]
+
+    @cached_property
+    def survival(self) -> FloatArray:
+        """``(n, T, L)`` :math:`S(k)`, the probability of no event through node ``k``."""
+        return self._arrays()[1]
+
+    @cached_property
+    def incidence(self) -> FloatArray:
+        """``(n, T, L, J)`` :math:`F_j(k)`, the cumulative incidence of each cause."""
+        return self._arrays()[2]
+
+    def block(self, start: int, stop: int) -> HazardState:
+        """The state of rows ``start`` to ``stop``, its arrays computed apart.
+
+        The arrays are those :func:`_state_arrays` gives on the slice of the logits, which
+        are the slice of the whole state's arrays bit for bit.  A per-unit ``full`` of a slot
+        state is sliced with the rows, and a shared ``(T, L)`` one is kept whole.  When this
+        state already holds its arrays, the block reads slices of them.
+
+        Parameters
+        ----------
+        start : int
+            The first row.
+        stop : int
+            One past the last row.
+
+        Returns
+        -------
+        HazardState
+            The state of the rows.
+        """
+        full = self.full
+        if full is not None and np.ndim(full) == 3:
+            full = full[start:stop]
+        part = HazardState(self.logits[start:stop], full, self.node_bounds)
+        kept = self.__dict__
+        if "incidence" in kept:
+            for name in ("hazards", "survival", "incidence"):
+                part.__dict__[name] = kept[name][start:stop]
+        return part
 
     @classmethod
     def from_hazards(
@@ -1149,11 +1292,22 @@ class HazardState:
         all-cause hazard of one.  The bounded nodes stay bounded: ``delta`` there is the
         step on :math:`\\theta_j`, which :func:`direction` has scaled by :math:`s_j`.
         """
-        node_bounds = self.node_bounds
-        bounded = node_bounds.bounded if node_bounds is not None and node_bounds.active else None
         # In place on the one new array, element for element the shipped
         # ``np.where(isneginf(logits), -inf, clip_logits(logits + delta))`` (X137 part 2b).
-        logits = np.add(self.logits, delta)
+        return self._settled(np.add(self.logits, delta), bounds)
+
+    def moved_into(self, delta: FloatArray, bounds: tuple[float, float]) -> HazardState:
+        """:meth:`moved`, with the new logits written over ``delta``, which the caller owns.
+
+        Element for element the logits of :meth:`moved`, so the walk holds one candidate
+        array, not a step and a candidate (X137 part 2c).
+        """
+        return self._settled(np.add(self.logits, delta, out=delta), bounds)
+
+    def _settled(self, logits: FloatArray, bounds: tuple[float, float]) -> HazardState:
+        """The state of moved ``logits``, clipped in place, the held zeros put back."""
+        node_bounds = self.node_bounds
+        bounded = node_bounds.bounded if node_bounds is not None and node_bounds.active else None
         _clip_logits_into(logits, logits, bounds, bounded)
         logits[np.isneginf(self.logits)] = -np.inf
         return HazardState(logits, self.full, self.node_bounds)
@@ -1164,18 +1318,31 @@ class HazardState:
         One reduction per regimen and cause, over an ``(n, T)`` array in one order shared by
         every horizon, which keeps a curve non-decreasing in floating point.
         """
-        out = np.empty((q.shape[0], self.incidence.shape[3], self.incidence.shape[1]))
-        for r in range(q.shape[0]):
-            for j in range(self.incidence.shape[3]):
-                out[r, j] = np.average(self.mixture(q[r], j), axis=0, weights=weights)
-        return out
+        return _levels_of(self.mixtures(q), weights)
 
     def mixture(self, q: FloatArray, cause: int) -> FloatArray:
         """``(n, T)`` :math:`\\sum_a q(a \\mid W) F_j(\\cdot \\mid a, W)`, summed in level order."""
-        total = q[:, 0, None] * self.incidence[:, :, 0, cause]
-        for level in range(1, q.shape[1]):
-            total = total + q[:, level, None] * self.incidence[:, :, level, cause]
-        return np.asarray(total, dtype=float)
+        return self._mixtures(q[None], (cause,))[0, 0]
+
+    def mixtures(self, q: FloatArray) -> FloatArray:
+        """``(R, J, n, T)`` :meth:`mixture` of every regimen of ``(R, n, L)`` ``q`` and cause."""
+        return self._mixtures(q, tuple(range(self.logits.shape[-1])))
+
+    def _mixtures(self, q: FloatArray, causes: tuple[int, ...]) -> FloatArray:
+        """The mixtures of ``causes``, read one row block of the incidence at a time."""
+        n, n_times = self.logits.shape[:2]
+        out = np.empty((q.shape[0], len(causes), n, n_times))
+        for start, stop in _row_blocks(n):
+            incidence = self.block(start, stop).incidence
+            for r in range(q.shape[0]):
+                weight = q[r, start:stop]
+                for c, cause in enumerate(causes):
+                    # The shipped running sum in level order, into the regimen's rows.
+                    total = out[r, c, start:stop]
+                    np.multiply(weight[:, 0, None], incidence[:, :, 0, cause], out=total)
+                    for level in range(1, q.shape[2]):
+                        total += weight[:, level, None] * incidence[:, :, level, cause]
+        return out
 
 
 @dataclass(frozen=True)
@@ -1318,7 +1485,10 @@ def level_plans(data: LongitudinalData) -> tuple[Plan, ...]:
     out = []
     for code, level in enumerate(data.treatment_levels[0]):
         regimen = Regimen(level_label(code), (level,) * data.n_decisions)
-        out.append(Plan(regimen, np.full((data.n, data.n_times), float(code))))
+        # Read-only and owned, so a recipe keeps the arm without a copy (X137 part 2c).
+        values = np.full((data.n, data.n_times), float(code))
+        values.setflags(write=False)
+        out.append(Plan(regimen, values))
     return tuple(out)
 
 
@@ -1821,7 +1991,10 @@ def hazard_inputs(
         The targeting inputs.
     """
     at_risk, events = event_indicators(data)
-    inverse = np.stack([1.0 / np.asarray(c, dtype=float) for c in cumulative], axis=2)
+    # Each level's reciprocal is written into its slice, with no per-level temporary.
+    inverse = np.empty((data.n, data.n_times, len(cumulative)))
+    for level, column in enumerate(cumulative):
+        np.divide(1.0, np.asarray(column, dtype=float), out=inverse[:, :, level])
     weights = np.asarray(data.weights, dtype=float)
     if is_multinode(data):
         return _path_inputs(
@@ -2697,6 +2870,16 @@ def _score_terms(
     return terms, scale
 
 
+def _terms_buffer(shape: tuple[int, ...], memory: tuple[int, ...]) -> FloatArray:
+    """An empty ``(R, J, H, n)`` array whose axes lie in memory in the order ``memory``.
+
+    The score terms keep the memory order the shipped expressions gave them: ``scores``
+    reduces over the unit axis, and the order a reduction adds in follows the layout.
+    """
+    held = np.empty(tuple(shape[axis] for axis in memory))
+    return np.asarray(held.transpose(tuple(int(axis) for axis in np.argsort(memory))))
+
+
 def _score_parts(
     state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
@@ -2705,14 +2888,48 @@ def _score_parts(
     The third array is ``(R, J, H, n)``: the term of each unit in the mean that gives the
     scale, which a working-model fit sums over the cells with weights of its own.
 
+    The terms and rows of each row block of :data:`_WALK_BLOCK` units are computed apart,
+    from that block's state arrays, so no array of the state's size is held (X137 part 2c).
+    Every operation in a block is row-local, and the scale is one mean over the full rows.
+    """
+    multinode = inputs.multinode
+    part = _path_score_block if multinode else _score_block
+    # The memory order of the shipped terms: (H, n, R, J) on a held design, and
+    # (R, H, n, J) on a trimmed one and on a design with several treatment nodes.
+    memory = (0, 2, 3, 1) if multinode or inputs.weight is not None else (2, 3, 0, 1)
+    shape = (inputs.n_regimens, inputs.n_causes, len(horizons), inputs.n)
+    terms = _terms_buffer(shape, memory)
+    rows = np.empty(shape)
+    for start, stop in _row_blocks(inputs.n):
+        terms[..., start:stop], rows[..., start:stop] = part(
+            state.block(start, stop), inputs.block(start, stop), horizons
+        )
+    # Each mean runs over an (R, n) row in the memory order of the shipped row.  On a held
+    # design that row follows the q or trimmed weight gathered at the observed level, which
+    # puts the units first in memory; a weighted walk's q of ones is C-ordered.
+    if multinode or (inputs.weight is None and inputs.weighted):
+        row = np.empty(shape[::3])
+    else:
+        row = np.empty(shape[::3][::-1]).T
+    scale = np.empty(shape[:3])
+    for h in range(len(horizons)):
+        for j in range(inputs.n_causes):
+            row[...] = rows[:, j, h]
+            scale[:, j, h] = row.mean(axis=1)
+    return terms, scale, rows
+
+
+def _score_block(
+    state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
+) -> tuple[FloatArray, FloatArray]:
+    """The score terms and scale rows of :func:`_score_parts` on a held design.
+
     The score term of target ``(r, j, t)`` is
     :math:`q_r(A) \\sum_{k \\le t} \\frac{R_k}{g G_k}[\\mathrm{res}_j(k) -
     \\frac{F_j(t) - F_j(k)}{S(k)} \\sum_l \\mathrm{res}_l(k)]`, read through two running
     sums over the nodes.  On a trimmed fit :math:`q_r(A) / (g G_k)` is the trimmed weight
     :attr:`HazardInputs.weight` at the observed level.
     """
-    if inputs.multinode:
-        return _path_score_parts(state, inputs, horizons)
     obs = _observed(state, inputs)
     ratio = _per_survivor(obs.total, obs.survival)
     index = [t - 1 for t in horizons]
@@ -2739,7 +2956,6 @@ def _score_parts(
     # The scale: sum_l |h_l| = q / (g G) (|1 - c| + (J - 1)|c|) on the rows at risk.
     n_causes = inputs.n_causes
     weight = np.abs(inputs.weights)
-    scale = np.empty((inputs.n_regimens, n_causes, len(horizons)))
     rows = np.empty((inputs.n_regimens, n_causes, len(horizons), inputs.n))
     mask = inputs.at_risk
     for h, t in enumerate(horizons):
@@ -2756,14 +2972,13 @@ def _score_parts(
                 scored = (mask & nodes[None, :])[None]
                 row = weight[None, :] * np.where(scored, trimmed * size[None], 0.0).sum(axis=2)
             rows[:, j, h] = row
-            scale[:, j, h] = row.mean(axis=1)
-    return terms, scale, rows
+    return terms, rows
 
 
-def _path_score_parts(
+def _path_score_block(
     state: HazardState, inputs: HazardInputs, horizons: Sequence[int]
-) -> tuple[FloatArray, FloatArray, FloatArray]:
-    r""":func:`_score_parts` on a design with a treatment at several nodes (X70 part (a)).
+) -> tuple[FloatArray, FloatArray]:
+    r""":func:`_score_block` on a design with a treatment at several nodes (X70 part (a)).
 
     The score term of target ``(r, j, t)`` is
     :math:`\sum_{k \le t} R_k \sum_{u:\, \bar u_k = \bar A_k} \frac{q_r(u)}{(\bar g
@@ -2803,7 +3018,6 @@ def _path_score_parts(
         terms = np.stack([np.einsum("nujh->jhn", unweighted(w)) for w in by_regimen])
     n_causes = inputs.n_causes
     weight = np.abs(inputs.weights)
-    scale = np.empty((inputs.n_regimens, n_causes, len(horizons)))
     rows = np.empty((inputs.n_regimens, n_causes, len(horizons), inputs.n))
     for h, t in enumerate(horizons):
         nodes = (np.arange(inputs.n_times) < t)[None, :, None]
@@ -2818,8 +3032,7 @@ def _path_score_parts(
                     [np.where(nodes, w * size, 0.0).sum(axis=(1, 2)) for w in by_regimen]
                 )
             rows[:, j, h] = row
-            scale[:, j, h] = row.mean(axis=1)
-    return np.asarray(terms, dtype=float), scale, rows
+    return np.asarray(terms, dtype=float), rows
 
 
 def scores(
@@ -2868,12 +3081,16 @@ def influence(
     """
     terms, _ = _score_terms(state, inputs, horizons)
     index = [t - 1 for t in horizons]
-    levels = state.levels(inputs.q, inputs.weights)[:, :, index]
+    # One pass over the row blocks gives every mixture, which the levels and the plug-ins
+    # both read, so the state's incidence is never held whole.
+    mixtures = state.mixtures(inputs.q)
+    levels = _levels_of(mixtures, inputs.weights)[:, :, index]
     curves = np.empty_like(terms)
     for r in range(inputs.n_regimens):
         for j in range(inputs.n_causes):
-            plug = state.mixture(inputs.q[r], j)[:, index].T  # (H, n)
+            plug = mixtures[r, j][:, index].T  # (H, n)
             curves[r, j] = terms[r, j] + plug - levels[r, j][:, None]
+    del mixtures
     return levels, curves * inputs.weights
 
 
@@ -2910,15 +3127,37 @@ def direction(
     # A shared coefficient is a unit axis of length one, which broadcasts over the units
     # with the same arithmetic as the per-unit array.
     per_unit = coefficients if coefficients.ndim == 4 else coefficients[None]
+    # The step is written one row block at a time, so the state arrays and the buffers
+    # below are of a block's size (X137 part 2c).
+    step = np.empty_like(state.logits)
+    for start, stop in _row_blocks(state.logits.shape[0]):
+        rows = per_unit if per_unit.shape[0] == 1 else per_unit[start:stop]
+        step[start:stop] = _direction_block(state, inputs, horizons, rows, start, stop)
+    return step
+
+
+def _direction_block(
+    state: HazardState,
+    inputs: HazardInputs,
+    horizons: Sequence[int],
+    per_unit: FloatArray,
+    start: int,
+    stop: int,
+) -> FloatArray:
+    """:func:`direction` at rows ``start`` to ``stop``, from that block's state arrays.
+
+    ``per_unit`` is the block's ``(n, R, J, H)`` coefficients, or a shared ``(1, R, J, H)``.
+    """
     _, n_regimens, n_causes, _ = per_unit.shape
     by_node = np.zeros((per_unit.shape[0], n_regimens, n_causes, inputs.n_times))
     for h, t in enumerate(horizons):
         by_node[..., t - 1] += per_unit[..., h]
     # Sums over t >= k: a reversed running sum over the nodes.
     tail = np.flip(np.cumsum(np.flip(by_node, axis=3), axis=3), axis=3)
-    incidence, survival = state.incidence, state.survival
-    out = np.zeros_like(state.logits)
-    inner = np.empty_like(state.logits)
+    block = state.block(start, stop)
+    incidence, survival = block.incidence, block.survival
+    out = np.zeros_like(block.logits)
+    inner = np.empty_like(block.logits)
     # Each expression below is the shipped one, evaluated into a reused buffer, so the step is
     # the same bits with at most two temporaries of a cause's size alive.
     for r in range(n_regimens):
@@ -2940,19 +3179,21 @@ def direction(
             out += inner
         elif inputs.weight is not None:
             # A trimmed fit's weight is one array per regimen, with no common inverse factor.
-            np.multiply(inputs.weight[r][..., None], inner, out=inner)
+            np.multiply(inputs.weight[r][start:stop][..., None], inner, out=inner)
             out += inner
         else:
-            np.multiply(inputs.q[r][:, None, :, None], inner, out=inner)
+            np.multiply(inputs.q[r][start:stop][:, None, :, None], inner, out=inner)
             out += inner
+    del inner, incidence, survival, block
     if inputs.weighted or inputs.weight is not None:
         step = out
     else:
-        step = np.asarray(inputs.inverse[..., None] * out, dtype=float)
+        step = np.asarray(inputs.inverse[start:stop][..., None] * out, dtype=float)
     if inputs.multinode:
         # One hazard function sits in every slot whose prefix through the node is the same,
-        # so each copy moves by the sum over those slots (plan 2.4).
-        step = inputs.prefix_sum(step)
+        # so each copy moves by the sum over those slots (plan 2.4).  A prefix class lies
+        # within one unit, so the block's sums are the whole's.
+        step = inputs.block(start, stop).prefix_sum(step)
     bounds = state.node_bounds
     if bounds is not None and bounds.active:
         step = step * bounds.scale[None, :, None, :]
@@ -3038,6 +3279,14 @@ def _walk_terms(state: HazardState, inputs: HazardInputs) -> FloatArray:
     The multinomial term at an unbounded node and the quasi-binomial term of
     :func:`_quasi_terms` at a bounded one, before the weights and the risk set.
     """
+    terms = np.empty(inputs.at_risk.shape)
+    for start, stop in _row_blocks(inputs.n):
+        terms[start:stop] = _walk_terms_block(state.block(start, stop), inputs.block(start, stop))
+    return terms
+
+
+def _walk_terms_block(state: HazardState, inputs: HazardInputs) -> FloatArray:
+    """:func:`_walk_terms` of one row block, from the block's state and inputs."""
     hazards = inputs.at_observed(state.hazards)
     none = 1.0 - hazards.sum(axis=-1)
     terms = xlogy(inputs.events, hazards).sum(axis=-1) + xlogy(
@@ -3955,9 +4204,12 @@ def walk_curve(
             assert metric is not None
             gamma = np.linalg.solve(metric, score.reshape(-1)).reshape(score.shape) / norm
             coefficients = combination.coefficients(gamma)
+        # The candidate's logits are written over the step, so the walk holds the state's
+        # logits and one candidate array.  A rejected candidate is rebuilt from a new
+        # step, as every pass of the loop computes one (X137 part 2c).
         step = direction(state, inputs, horizons, coefficients)
         step *= dx
-        candidate = state.moved(step, bounds)
+        candidate = state.moved_into(step, bounds)
         del step
         candidate_score, candidate_scale = _walk_scores(candidate, inputs, horizons, combination)
         candidate_norm = _metric_norm(candidate_score, sigma, metric)
@@ -4150,7 +4402,7 @@ def target_regimens(
     data: LongitudinalData,
     plans: Sequence[Plan],
     initial: InitialHazards,
-    cumulative: Sequence[FloatArray],
+    cumulative: list[FloatArray],
     observed_cumulative: tuple[FloatArray, FloatArray],
     *,
     horizons: Sequence[int],
@@ -4180,8 +4432,10 @@ def target_regimens(
         The regimens' plans, in report order.
     initial : InitialHazards
         The initial hazards from :func:`fit_hazards`.
-    cumulative : sequence of FloatArray
-        One ``(n, T)`` bounded :math:`g G_k` per treatment level.
+    cumulative : list of FloatArray
+        One ``(n, T)`` bounded :math:`g G_k` per treatment level.  The list is handed over:
+        it is emptied once the targeting inputs are built, so a caller that holds no other
+        reference has the columns released before the walk.
     observed_cumulative : tuple of FloatArray
         The unbounded and bounded ``(n, T)`` :math:`g G_k` at each unit's observed level,
         for the diagnostics.
@@ -4221,6 +4475,8 @@ def target_regimens(
         ``(regimen, cause, horizon)``, regimen-outer, then cause, then horizon.
     """
     inputs = hazard_inputs(data, plans, cumulative, alpha=alpha, node_bounds=node_bounds)
+    # The inputs hold the reciprocals; nothing below reads the columns (X137 part 2c).
+    cumulative.clear()
     if trimmed is not None:
         inputs = replace(inputs, weight=trimmed.weight)
     if inputs.multinode:
