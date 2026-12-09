@@ -171,7 +171,9 @@ def core_hours_text(point: float, low: float, high: float) -> str:
     return f"about {fig(point)} {unit} ({fig(low)} to {fig(high)})"
 
 
-def cost_lines(plan: Any, cores: int | None) -> tuple[str, str | None, tuple[str, ...]]:
+def cost_lines(
+    plan: Any, cores: int | None, best: float | None = None
+) -> tuple[str, str | None, tuple[str, ...]]:
     """The stated cost of a record's default-library fits: CPU, wall time and notes.
 
     Parameters
@@ -181,6 +183,9 @@ def cost_lines(plan: Any, cores: int | None) -> tuple[str, str | None, tuple[str
     cores : int or None
         The cores the fit may keep busy, or ``None`` for a record read on its own, whose text
         must not depend on the machine reading it.
+    best : float or None, default=None
+        The shortest wall time on the fit's thread settings, in hours
+        (:func:`cleverly._cost_check.best_wall_hours`); ``None`` divides by ``cores``.
 
     Returns
     -------
@@ -190,11 +195,9 @@ def cost_lines(plan: Any, cores: int | None) -> tuple[str, str | None, tuple[str
     """
     point, low, high = plan.default_core_hours
     cpu = core_hours_text(point, low, high)
-    wall = (
-        None
-        if cores is None
-        else f"{duration_text(point / max(1, cores))} to {duration_text(point)}"
-    )
+    if best is None and cores is not None:
+        best = point / max(1, cores)
+    wall = None if best is None else f"{duration_text(best)} to {duration_text(point)}"
     notes = [
         "On k busy cores the wall time is at best the CPU time divided by k, and at worst the "
         "CPU time itself, on one thread.",
@@ -221,11 +224,14 @@ def cost_lines(plan: Any, cores: int | None) -> tuple[str, str | None, tuple[str
         notes.append(
             f"{plan.unpriced_fits:,} default-library candidate fits have no price and are left out."
         )
-    notes.append("Prediction time and any learner you pass are not priced.")
+    notes.append(
+        "Prediction time is left out of the estimate, and so is any learner you pass other "
+        "than a SuperLearner on the default library."
+    )
     return cpu, wall, tuple(notes)
 
 
-def warning_text(plan: Any, cores: int) -> str:
+def warning_text(plan: Any, cores: int, best: float | None = None) -> str:
     """The :class:`~cleverly.exceptions.CostWarning` message for a record over the line.
 
     Parameters
@@ -234,13 +240,15 @@ def warning_text(plan: Any, cores: int) -> str:
         The fit's record.
     cores : int
         The cores the fit may keep busy.
+    best : float or None, default=None
+        The shortest wall time on the fit's thread settings, in hours.
 
     Returns
     -------
     str
         The message.
     """
-    cpu, wall, _ = cost_lines(plan, cores)
+    cpu, wall, _ = cost_lines(plan, cores, best)
     point = plan.default_core_hours[0]
     members = plan.member_core_hours
     lead = ""
@@ -254,7 +262,9 @@ def warning_text(plan: Any, cores: int) -> str:
     return (
         f"The default learner library's {plan.priced_fits:,} planned candidate fits "
         f"are estimated at {cpu}{extrapolated if plan.extrapolated else ''}: a wall time of "
-        f"{wall}, from all {cores} cores busy to one thread.{lead} Cheaper options: "
+        f"{wall} (the shortest with the {cores} cores its settings can use busy, the "
+        f"longest on one thread).{lead} "
+        "Cheaper options: "
         "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "
         "whose library leaves out the random forest; or one "
         "gradient-boosting learner of your choice (CatBoost, LightGBM, or scikit-learn's "

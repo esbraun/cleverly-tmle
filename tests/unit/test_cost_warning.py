@@ -11,6 +11,7 @@ learner and keeps the default library from ever fitting here.
 from __future__ import annotations
 
 import warnings
+from collections import Counter
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -23,6 +24,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly
 import cleverly.datasets
 from cleverly import _cost_check
+from cleverly._summary.vocabulary import PLANNED_COST, SECTION_PLANNED_COST
 from cleverly.learners import _cost, _fitting
 from cleverly.learners._cost import MemberCost
 
@@ -298,8 +300,8 @@ def test_the_record_states_the_cost() -> None:
     )
     plan = study.planned_fits(ATE(), random_state=0, q_bounds=(-20.0, 20.0))
     text = str(plan.summary())
-    assert "Default learners' CPU" in text
-    assert "What the time estimate covers" in text
+    assert f"{PLANNED_COST}:" in text
+    assert SECTION_PLANNED_COST in text
     frame = plan.to_frame()
     assert (frame["core_seconds_low"] < frame["core_seconds"]).all()
     assert plan.member_core_hours[0][1] > 0.0
@@ -554,3 +556,34 @@ def test_the_check_changes_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
         )
     assert [w.message for w in checked.fit_warnings] == [w.message for w in plain.fit_warnings]
     np.testing.assert_array_equal(checked_state, plain_state)
+
+
+@pytest.mark.usefixtures("warn_always")
+@pytest.mark.parametrize("name", ["ipsi_super_fit", "ep_inner_tmle"])
+def test_the_check_adds_one_preview_per_outermost_fit(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.estimators import TMLE
+    from cleverly.estimators.ep import EPEstimator
+    from cleverly.longitudinal import IPSI
+    from cleverly.longitudinal.estimator import _SequentialEstimator
+
+    calls: Counter[str] = Counter()
+    for owner in (TMLE, EPEstimator, IPSI, _SequentialEstimator):
+        original = vars(owner)["_planned_fits"]
+
+        def counted(
+            self: Any, *args: Any, _o: Any = original, _n: str = owner.__name__, **kw: Any
+        ) -> Any:
+            calls[_n] += 1
+            return _o(self, *args, **kw)
+
+        monkeypatch.setattr(owner, "_planned_fits", counted)
+    NESTING_ROUTES[name]()
+    # One preview of the outermost fit, which itself reads its base engine's preview once;
+    # the nested fits (IPSI's super().fit, EP's inner TMLE fits) preview nothing more.
+    expected = {
+        "ipsi_super_fit": {"IPSI": 1, "_SequentialEstimator": 1},
+        "ep_inner_tmle": {"EPEstimator": 1, "TMLE": 1},
+    }
+    assert dict(calls) == expected[name]

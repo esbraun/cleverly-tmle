@@ -169,10 +169,48 @@ def _holds_default(value: Any) -> bool:
     )
 
 
+def best_wall_hours(record: PlannedFits, estimator: Any, cores: int) -> float:
+    """The shortest wall time the priced fits can take on the fit's thread settings, in hours.
+
+    Gradient boosting uses every core.  At ``threads_per_fit=None`` the random forest and the
+    lasso fit on one thread each, so they spread only over the fits ``n_jobs`` runs at once;
+    with ``threads_per_fit`` set, every member spreads over ``cores``.
+
+    Parameters
+    ----------
+    record : PlannedFits
+        The priced record.
+    estimator : object
+        The engine, read for ``threads_per_fit`` and ``n_jobs``.
+    cores : int
+        :func:`fit_cores` of the engine.
+
+    Returns
+    -------
+    float
+        Hours, assuming every core the members can use is busy.
+    """
+    from .utils.parallel import resolve_n_jobs
+
+    single = _setting(estimator, "threads_per_fit") is None
+    try:
+        jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
+    except Exception:
+        jobs = 1
+    jobs = cores if jobs < 0 else max(1, min(cores, jobs))
+    total = 0.0
+    for member, hours in record.member_core_hours:
+        spread = jobs if single and member != "hist_gradient_boosting" else cores
+        total += hours / spread
+    return total
+
+
 def may_use_default(estimator: Any) -> bool:
     """Whether a learner slot of ``estimator`` is left to, or set to, the default library.
 
-    A cheap screen that spares fits with every learner given their plan step.  It reads every
+    A cheap screen that spares a fit its plan step when no learner slot can reach the default
+    library; an engine with optional slots left at ``None`` (TMLE's missingness or sampling
+    learners) always runs it, at a few milliseconds.  It reads every
     attribute named ``*learner``, also inside a settings mapping or dataclass (EP keeps its
     nuisance learners in one, a method in its model spec), and looks inside wrappers such as a
     screened learner or a pipeline.  A slot that is
@@ -191,7 +229,9 @@ def _user_stacklevel() -> int:
     package = os.path.dirname(os.path.abspath(__file__))
     frame = sys._getframe(1)
     level = 1
-    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(
+        package + os.sep
+    ):
         frame = frame.f_back  # type: ignore[assignment]
         level += 1
     return level
@@ -200,7 +240,8 @@ def _user_stacklevel() -> int:
 def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     """The plan step's record, with warnings silenced and global random states restored.
 
-    A refusal or data error the plan step raises gives ``None``: the fit runs the same checks
+    A refusal or data error (a :class:`~cleverly.exceptions.CleverlyError`) the plan step
+    raises gives ``None``: the fit runs the same checks
     and raises its own error, so the check never refuses.  Any other error is a fault in the
     count or the price and propagates.
     """
@@ -213,7 +254,7 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     try:
         with suppressed(Warning), marked():
             return plan()
-    except (CleverlyError, ValueError):
+    except CleverlyError:
         return None
     finally:
         np.random.set_state(numpy_state)  # noqa: NPY002
@@ -244,13 +285,14 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     if record is None or record.default_core_hours is None:
         return record
     cores = fit_cores(estimator)
-    if record.default_core_hours[0] / cores > LINE_HOURS:
+    best = best_wall_hours(record, estimator, cores)
+    if best > LINE_HOURS:
         from . import _warnings
         from .exceptions import CostWarning
         from .learners._cost import warning_text
 
         _warnings.warn(
-            warning_text(record, cores),
+            warning_text(record, cores, best),
             CostWarning,
             stacklevel=_user_stacklevel(),
             record=False,

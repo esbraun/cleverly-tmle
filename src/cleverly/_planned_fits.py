@@ -246,8 +246,9 @@ class PlannedFits:
         """``(point, low, high)`` single-thread CPU hours of the default library's fits.
 
         The sum of the rows' :attr:`PlannedFitRow.core_seconds`, or ``None`` when no row is
-        priced.  The default learner library's own candidates only: a learner you pass is not
-        priced.  On ``k`` busy cores the wall time is at best this divided by ``k``.
+        priced.  The default learner library's own candidates only: a learner you pass is left
+        out, unless it is a ``SuperLearner`` on the default library.  On ``k`` busy cores the
+        wall time is at best this divided by ``k``.
         """
         costs = [row.core_seconds for row in self.rows if row.core_seconds is not None]
         if not costs:
@@ -474,6 +475,24 @@ def _final_step(learner: Learner) -> Learner:
     return learner
 
 
+_TAKES_CV: dict[type, bool] = {}
+
+
+def _takes_cv(kind: type) -> bool:
+    """Whether an estimator class has a ``cv`` parameter (read once per class: a long panel's
+    plan step reads it thousands of times, and ``get_params`` dominated it)."""
+    known = _TAKES_CV.get(kind)
+    if known is not None:
+        return known
+    names = getattr(kind, "_get_param_names", None)
+    try:
+        takes = names is not None and "cv" in names()
+    except (AttributeError, TypeError, RuntimeError):  # pragma: no cover - not an estimator
+        takes = False
+    _TAKES_CV[kind] = takes
+    return takes
+
+
 def internal_cv(learner: Learner) -> int | None:
     """The internal fold count of a candidate's final step, or ``None`` if it has none.
 
@@ -489,13 +508,9 @@ def internal_cv(learner: Learner) -> int | None:
         or ``None`` for an estimator with no ``cv`` parameter or an iterable of splits.
     """
     final = _final_step(learner)
-    try:
-        params = final.get_params(deep=False)
-    except (AttributeError, TypeError):  # pragma: no cover - not an estimator
+    if not _takes_cv(type(final)):
         return None
-    if "cv" not in params:
-        return None
-    cv = params["cv"]
+    cv = getattr(final, "cv", None)
     if cv is None:
         return SKLEARN_DEFAULT_CV
     if isinstance(cv, (int, np.integer)):
@@ -701,11 +716,7 @@ def _count_super_learner(
             if default:
                 _size_into(count, entry_name, task, y.size, n_inner)
             if label not in count.internal_cv:
-                count.internal_cv[label] = (
-                    _default_internal_cv(entry_name, estimator)
-                    if default
-                    else internal_cv(estimator)
-                )
+                count.internal_cv[label] = internal_cv(estimator)
             if _is_meta(_final_step(estimator)):
                 count.notes.add(META_NOTE.format(name=type(_final_step(estimator)).__name__))
             continue
@@ -748,18 +759,6 @@ def _count_super_learner(
             name=None,
             seed=own_seed,
         )
-
-
-#: :func:`internal_cv` of each default-library member, by name and class: the members' settings
-#: are fixed, and reading them through ``get_params`` dominated a long panel's plan step.
-_DEFAULT_CV: dict[tuple[str, type], int | None] = {}
-
-
-def _default_internal_cv(name: str, estimator: Learner) -> int | None:
-    key = (name, type(estimator))
-    if key not in _DEFAULT_CV:
-        _DEFAULT_CV[key] = internal_cv(estimator)
-    return _DEFAULT_CV[key]
 
 
 def _size_into(count: Count, member: str, task: Task, rows: int, n_inner: int) -> None:

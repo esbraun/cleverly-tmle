@@ -5647,7 +5647,7 @@ PLANNED_UNPREVIEWED_LEAD: Final = (
 PLANNED_NO_NOTES: Final = (
     "The correction step that follows the model fits fits no learner and is not counted."
 )
-PLANNED_COST: Final = "Default learners' CPU"
+PLANNED_COST: Final = "Default CPU"
 SECTION_PLANNED_COST: Final = "What the time estimate covers"
 # ----------------------------------------------------------------- planned refits (X106 G2)
 
