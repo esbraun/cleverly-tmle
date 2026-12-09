@@ -4466,7 +4466,7 @@ class BackdoorMeanContrast:
     effect_modification : EffectModification or None
         The declared projection of a conditional contrast, resolved to one basis.
     intermediate : float or None
-        Fixed intermediate level for a controlled direct effect.
+        The 0/1 code of the fixed intermediate level for a controlled direct effect.
     longitudinal : bool
         Whether the functional uses sequential identification.
     missingness : str or None

@@ -358,7 +358,11 @@ class SimulatedConfoundingResult:
         cell holds the treatment and flips the intermediate in the latent tail, so the
         latent confounds the intermediate and the outcome.
     intermediate_value : float or None
-        The intermediate level the controlled direct effect fixes, else ``None``.
+        The 0/1 code of the intermediate level the controlled direct effect fixes, else
+        ``None``.
+    intermediate_label : str or None
+        The fixed level as a value of the intermediate column, for display, else ``None``.
+        It differs from ``intermediate_value`` on a column not coded 0/1.
     bounded_outcome_law : {"logit", "normal_score"} or None
         The outcome law on a Gaussian fit whose estimator declares ``q_bounds``, else
         ``None``.  Every outcome either law moves lands inside the bounds.
@@ -452,8 +456,6 @@ class SimulatedConfoundingResult:
     observation_reads: tuple[str, ...] | None = None
     intermediate_name: str | None = None
     intermediate_value: float | None = None
-    #: The held level as a value of the intermediate column, for display;
-    #: ``intermediate_value`` is its 0/1 code.
     intermediate_label: str | None = None
     bounded_outcome_law: Literal["logit", "normal_score"] | None = None
     outcome_bounds: tuple[float, float] | None = None
