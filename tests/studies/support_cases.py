@@ -4105,6 +4105,26 @@ def _deep_ltmle_stack_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _clustered_in_sample_cases() -> tuple[RowCase, ...]:
+    """The case of ``clustered-in-sample-tmle`` (X182-F8): ``T12``.
+
+    It runs the study's own fit, all five estimands, on a draw of 40 clusters of the primary
+    law: the threshold count, where the interval takes the normal reference.
+    """
+    module = "clustered_in_sample_tmle"
+    return (
+        _observed(
+            "T12",
+            "clustered-in-sample-tmle",
+            "few_cluster_reference",
+            f"{module}.py:324",
+            module,
+            lambda study: study.draw(study.PRIMARY_LAW, study.PRIMARY_CLUSTERS, 0),
+            lambda study, frame: study.fit_result(frame),
+        ),
+    )
+
+
 def _riesz_cases() -> tuple[RowCase, ...]:
     """The Riesz rows ``RZ01`` to ``RZ05`` (R1 plan 6.4).
 
@@ -4240,4 +4260,5 @@ CASES: tuple[RowCase, ...] = (
     *_x76_isotonic_cases(),
     *_riesz_cases(),
     *_deep_ltmle_stack_cases(),
+    *_clustered_in_sample_cases(),
 )

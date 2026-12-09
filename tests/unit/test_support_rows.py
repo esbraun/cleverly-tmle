@@ -881,6 +881,75 @@ class TestTheoryAndOptions:
         assert "g_bounds" not in OPTION_ALLOWLIST
 
 
+class TestTheClusteredInSampleRowAtTheThreshold:
+    """X182-F8: an in-sample clustered fit keeps its label across the 40-cluster threshold.
+
+    At 40 clusters the fit reads the normal reference, key ``dependence="clustered"``, and row
+    ``T12`` (``clustered-in-sample-tmle``) covers it with every ``P1`` and ``P2`` estimand. At 39
+    it reads t with 37 degrees of freedom, and ``T11.in_sample`` covers its ``P1`` estimands;
+    ``T11`` is ``P1`` only, so the same fit with ``rr`` and ``or`` stays experimental there. The
+    mutation control removes ``T12`` and requires the 40-cluster fit to read experimental, so the
+    label at 40 is ``T12``'s alone.
+    """
+
+    ESTIMANDS = ("ate", "ey1", "ey0", "rr", "or")
+
+    @staticmethod
+    def fit(clusters: int, estimands: tuple[str, ...]) -> Any:
+        from sklearn.linear_model import LogisticRegression
+
+        from cleverly.estimators import TMLE
+        from cleverly.learners import GLM
+
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
+                treatment_learner=GLM(family="binomial"),
+                cross_fit=False,
+                estimands=estimands,
+                simultaneous=False,
+            )
+            .fit(
+                frame(n=10 * clusters, clusters=clusters),
+                outcome="Y",
+                treatment="A",
+                covariates=["W1", "W2"],
+                id="cluster",
+            )
+            .single()
+        )
+
+    def test_forty_clusters_read_supported_by_t12(self) -> None:
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T12"), name
+            assert result[name].reference_df is None, name
+
+    def test_thirty_nine_clusters_read_supported_by_t11_in_sample(self) -> None:
+        result = self.fit(39, ("ate", "ey1", "ey0"))
+        for name in ("ate", "ey1", "ey0"):
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T11.in_sample"), name
+            assert result[name].reference_df == 37, name
+        ratios = self.fit(39, self.ESTIMANDS)
+        assert {ratios[name].support.label for name in self.ESTIMANDS} == {"experimental"}
+
+    def test_mutation_without_t12_forty_clusters_read_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly import _support
+
+        rows = tuple(row for row in _support.registered_rows() if row.id != "T12")
+        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert support.label == "experimental", name
+            assert support.row is None, name
+            assert "dependence" in support.reason, name
+
+
 def test_the_counts() -> None:
     kinds = Counter(row.id[0] for row in ALL_ROWS)
     assert kinds["T"] > 0 and kinds["D"] > 0 and kinds["C"] > 0 and kinds["G"] > 0

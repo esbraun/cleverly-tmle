@@ -73,11 +73,27 @@ def test_the_declared_record() -> None:
     assert min(study.CLUSTER_COUNTS) == FEW_CLUSTER_THRESHOLD == 40
 
 
-def test_the_seeds_are_no_registered_study_s() -> None:
+def test_the_seeds_are_no_other_registered_study_s() -> None:
     own = {study.STUDY.seed, study.STUDY.resampling_seed}
-    for record in registered():
-        assert record.slug != study.STUDY.slug
+    records = registered()
+    assert [record.slug for record in records].count(study.STUDY.slug) == 1
+    for record in records:
+        if record.slug == study.STUDY.slug:
+            assert record is study.STUDY
+            continue
         assert not own & {record.seed, record.resampling_seed}, record.slug
+
+
+def test_the_descriptions_mirror_the_declared_grid() -> None:
+    """``descriptions`` cannot import the study, so its mirrored constants are pinned here."""
+    from tests.studies.evidence import descriptions
+
+    assert descriptions._CIS_COUNTS == study.CLUSTER_COUNTS
+    assert descriptions._CIS_BAND_COUNTS == study.BAND_COUNTS
+    assert tuple(descriptions._CIS_LAWS) == study.LAWS
+    assert tuple(descriptions._CIS_TAGS) == tuple(study.TAGS.values())
+    assert tuple(descriptions._CIS_ARMS) == tuple(arm for arm, _ in study.ARMS)
+    assert (study.STUDY.slug, study.SCENARIO) in descriptions.STUDY_SCENARIOS
 
 
 def test_the_declared_and_smoke_streams_differ() -> None:

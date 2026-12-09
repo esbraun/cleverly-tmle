@@ -502,6 +502,41 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "fold_evaluated": ("fold_evaluated",),
         },
     )
+    # X182-F8: the in-sample clustered fit at 40 or more clusters reads the normal reference
+    # (``dependence="clustered"``), the case past ``T11.in_sample``'s t(J - 2) reference.
+    rows.append(
+        point_row(
+            "T12",
+            ["clustered-in-sample-tmle"],
+            families=("P1", "P2"),
+            splitting=("in_sample",),
+            dependence="clustered",
+            cells=["few_cluster_reference"],
+            limits=[
+                "Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal "
+                "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
+                "estimated GLM propensity.",
+                "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
+                "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "Informative unequal sizes, 40 and 60 clusters: normal-reference coverage from "
+                "0.932 (ey0, 40 clusters), SE ratio from 0.973 (ey0, 40 clusters); the "
+                "calibration band is gated at 100 clusters only.",
+                "Cluster-randomized, 40 and 60 clusters: normal-reference coverage from 0.924 "
+                "(ey0, 40 clusters), SE ratio from 0.955 (ey0, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "No observed cluster-level covariate: the only cluster-level input of the laws is "
+                "a hidden latent.",
+                "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
+                "dominant cluster or heavy-tailed sizes are not measured.",
+                "Binary outcome, no weights, an estimated GLM propensity; a declared mechanism is "
+                "not measured.",
+                "Cluster-randomized assignment measured only at treatment probability 1/2 with "
+                "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
+                "measured.",
+            ],
+        )
+    )
     rows.append(
         point_row(
             "T13",

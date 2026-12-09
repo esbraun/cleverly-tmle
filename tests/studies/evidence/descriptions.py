@@ -2159,6 +2159,9 @@ IMPLEMENTATIONS: dict[str, str] = {
     "cleverly-clustered-unequal-cvtmle": (
         "`cleverly` clustered point-treatment CV-TMLE at unequal cluster sizes"
     ),
+    "cleverly-clustered-in-sample-tmle": (
+        "`cleverly` clustered in-sample TMLE on the normal reference"
+    ),
     "cleverly-cross-fitted-categorical-ltmle": "`cleverly` cross-fitted categorical LTMLE",
     "cleverly-cross-fitted-ltmle-msm": "`cleverly` cross-fitted longitudinal MSM projection",
     "cleverly-mtp-ltmle": "`cleverly` LTMLE under modified treatment policies",
@@ -17855,5 +17858,72 @@ STUDY_CELLS.update(
             )
             for name in _LAL_WITNESSES
         },
+    }
+)
+
+#: ``clustered-in-sample-tmle`` (X182-F8): the in-sample clustered TMLE on the normal reference
+#: at 40 to 100 clusters. Mirrored from ``tests/studies/clustered_in_sample_tmle.py`` (a cell is
+#: ``tmle_in_sample-{tag}__{law}__j{J}__{arm}``), which this module cannot import;
+#: ``tests/unit/test_clustered_in_sample_design.py`` pins the two equal.
+_CIS_SLUG = "clustered-in-sample-tmle"
+_CIS_COUNTS = (40, 60, 100)
+_CIS_BAND_COUNTS = (100,)
+STUDY_SCENARIOS[(_CIS_SLUG, "unequal_informative_j40")] = (
+    "40 clusters of size uniform on 2 to 18, the size in the outcome, an in-sample TMLE with a "
+    "main-terms logistic outcome and an estimated GLM propensity, the shipped report on the "
+    "normal reference"
+)
+_CIS_LAWS = {
+    "equal10_arms": "clusters of 10 rows, both arms carrying the cluster latent",
+    "unequal_informative": "clusters of size uniform on 2 to 18, the size in the outcome",
+    "unequal_crt": (
+        "clusters of size uniform on 2 to 18, the size in the outcome, each cluster treated whole "
+        "with probability 1/2"
+    ),
+}
+_CIS_TAGS = {
+    "ate": "the ATE",
+    "ey1": "the treated-arm mean",
+    "ey0": "the untreated-arm mean",
+    "log_rr": "the log risk ratio",
+    "log_or": "the log odds ratio",
+}
+_CIS_POSITIVE = "exact coverage lower bound clears the floor, bias inside the margin"
+_CIS_ARMS = {
+    "normal_reference": (
+        "the reported interval, the cluster-robust standard error on the normal reference"
+    ),
+    "iid_normal_control": "the same point and normal quantile with the IID row standard error",
+    "t_reference": "the same point and standard error on t with J - 2 degrees of freedom",
+}
+
+
+def _cis_required(arm: str, clusters: int) -> str:
+    if arm == "normal_reference":
+        if clusters in _CIS_BAND_COUNTS:
+            return (
+                f"{_CIS_POSITIVE}, and the 99% SE-ratio interval inside 0.93 to 1.07 and the "
+                "exact 99% coverage interval inside 0.92 to 0.98"
+            )
+        return f"{_CIS_POSITIVE}; the calibration band is reported only"
+    if arm == "iid_normal_control":
+        return (
+            "the paired ratio of mean IID SE to mean cluster SE on the same fits has its upper "
+            "endpoint below 0.80, and the paired normal_reference arm's SE-ratio upper endpoint "
+            "is at most 1.20"
+        )
+    return _DIAGNOSTIC_REQUIRED
+
+
+STUDY_CELLS.update(
+    {
+        (_CIS_SLUG, "few_cluster_reference", f"tmle_in_sample-{tag}__{law}__j{clusters}__{arm}"): (
+            f"in-sample TMLE, {tag_words}, {clusters} {law_words}: {arm_words}",
+            _cis_required(arm, clusters),
+        )
+        for tag, tag_words in _CIS_TAGS.items()
+        for law, law_words in _CIS_LAWS.items()
+        for clusters in _CIS_COUNTS
+        for arm, arm_words in _CIS_ARMS.items()
     }
 )

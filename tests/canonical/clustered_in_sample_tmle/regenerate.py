@@ -8,10 +8,9 @@ and :mod:`tests.studies.clustered_in_sample_properties`, fixed before any run an
 ``tests/unit/test_clustered_in_sample_design.py``. The properties module states the gated rule,
 the reported calibration reading and the declared red-cell readings.
 
-**State: declared, not registered.** The record is not yet in
-:func:`tests.studies.evidence.registry.registered`. The registration change adds it, the study
-page, its descriptions and the support row, after the declared run's artifacts are committed
-here.
+**State: registered.** The declared run at ``0778311f`` is committed here (``7dfa56c2``): all
+135 property cells and the three primary rows, none failed and none red. Support row ``T12``
+cites it.
 
 A smoke passes ``--property-smoke N --output <scratch>``. It draws ``N`` replicates of every
 ``(law, J)`` on the ``smoke`` stream and two primary replicates on ``smoke_primary``, none of

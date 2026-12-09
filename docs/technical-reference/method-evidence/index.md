@@ -94,6 +94,7 @@ stacked-point-treatment-cv-tmle
 
 clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
+clustered-in-sample-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners

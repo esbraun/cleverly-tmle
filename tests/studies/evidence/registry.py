@@ -798,6 +798,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
+    from tests.studies.clustered_in_sample_tmle import STUDY as CLUSTERED_IN_SAMPLE_TMLE
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
@@ -942,6 +943,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_CLUSTERED_TMLE,
         CLUSTERED_UNEQUAL_CVTMLE,
         CLUSTERED_FEW_CLUSTER_TMLE,
+        CLUSTERED_IN_SAMPLE_TMLE,
         CLUSTERED_CROSSFIT_LTMLE,
         FEW_CLUSTER_CROSSFIT_LTMLE,
         FOLD_EVALUATED_CVTMLE,

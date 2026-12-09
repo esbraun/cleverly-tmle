@@ -788,7 +788,10 @@ for the measured contrast, and [`few-cluster-arm-means`](method-evidence/few-clu
 and [`few-cluster-arm-means-cross-fitted-ltmle`](method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md)
 for the two arm means, and
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) for every other
-point-treatment estimate kind, which also raised three point ATE floors to 9.
+point-treatment estimate kind, which also raised three point ATE floors to 9. From 40 clusters,
+where the interval takes the normal reference, the
+[in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` at 40,
+60 and 100 clusters, for the arm means, the ATE and both ratios.
 
 ## What this table says is missing
 
