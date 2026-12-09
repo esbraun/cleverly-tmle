@@ -3161,12 +3161,17 @@ class RegimeContrast:
         object.__setattr__(self, "restricted_horizons", _restricted_times(self.restricted_horizons))
 
 
-def _check_learned_rule_level(owner: str, level: float | None) -> None:
-    """Refuse a held level of the intermediate other than ``None``, ``0.0`` or ``1.0``."""
-    if level is not None and level not in (0.0, 1.0):
+def _check_learned_rule_level(owner: str, level: Any) -> None:
+    """Refuse a held level of the intermediate that cannot be one value of a column.
+
+    Which values the column takes is known only once the data is read, so identification
+    maps the level onto its code and refuses a value the column does not take
+    (:meth:`cleverly.data.causal_data.CausalData.intermediate_code`).
+    """
+    if level is not None and (isinstance(level, (list, tuple, set, dict)) or np.ndim(level) > 0):
         raise DataError(
-            f"{owner}(intermediate=...) holds a binary intermediate at 0.0 or 1.0, or takes "
-            f"None for a design without one; got {level!r}"
+            f"{owner}(intermediate=...) holds a binary intermediate at one of its two values, "
+            f"or takes None for a design without one; got {level!r}"
         )
 
 
@@ -3199,9 +3204,10 @@ class LearnedRuleValue:
     ----------
     rule : LearnedRule
         The rule class, and the label the reported parameter carries.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held.
-        Required on a design with an intermediate and refused on one without.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held: ``0``
+        or ``1`` on a 0/1 column, the value itself on any other coding. Required on a design
+        with an intermediate and refused on one without.
 
     See Also
     --------
@@ -3220,7 +3226,7 @@ class LearnedRuleValue:
     """
 
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ey_learned_rule", init=False)
     definition: str = field(
         default=(
@@ -3241,7 +3247,8 @@ class LearnedRuleValue:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3280,8 +3287,9 @@ class OptimalRuleValue:
     rule : LearnedRule
         The rule class whose fold rules estimate the optimal rule, and the label the
         reported parameter carries.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held: the
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held (``0`` or
+        ``1`` on a 0/1 column, the value itself on any other coding): the
         target is :math:`E_0\\bar Q_0(d^z_0(W), z, W)` with
         :math:`d^z_0(w) = \\arg\\max_a \\bar Q_0(a, z, w)`.  Required on a design with an
         intermediate and refused on one without.
@@ -3300,7 +3308,7 @@ class OptimalRuleValue:
     """
 
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ey_optimal_rule", init=False)
     definition: str = field(
         default=(
@@ -3321,7 +3329,8 @@ class OptimalRuleValue:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3391,9 +3400,10 @@ class LearnedRuleContrast:
         The comparators, at least one, as a tuple such as ``(0, NaturalCourse())``.
     rule : LearnedRule
         The rule class, and the label the reported parameters carry.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held in the
-        rule's value and in every known regime.  The natural course refuses it.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held in the
+        rule's value and in every known regime (``0`` or ``1`` on a 0/1 column).  The natural
+        course refuses it.
 
     See Also
     --------
@@ -3413,7 +3423,7 @@ class LearnedRuleContrast:
 
     against: Any
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ate_learned_rule", init=False)
     definition: str = field(
         default=(
@@ -3435,7 +3445,8 @@ class LearnedRuleContrast:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -3463,9 +3474,9 @@ class OptimalRuleContrast:
     rule : LearnedRule
         The rule class whose fold rules estimate the optimal rule, and the label the
         reported parameters carry.
-    intermediate : float or None
-        The level, ``0.0`` or ``1.0``, at which a declared binary intermediate is held.  The
-        natural course refuses it.
+    intermediate : Any
+        The value of the declared binary intermediate's column at which it is held (``0`` or
+        ``1`` on a 0/1 column).  The natural course refuses it.
 
     See Also
     --------
@@ -3482,7 +3493,7 @@ class OptimalRuleContrast:
 
     against: Any
     rule: LearnedRule = field(default_factory=LearnedRule)
-    intermediate: float | None = None
+    intermediate: Any = None
     name: str = field(default="ate_optimal_rule", init=False)
     definition: str = field(
         default="value of the optimal rule minus the value of each comparator",
@@ -3501,7 +3512,8 @@ class OptimalRuleContrast:
             object.__setattr__(
                 self,
                 "definition",
-                f"{self.definition}, with the intermediate held at {self.intermediate:g}",
+                f"{self.definition}, with the intermediate held at "
+                f"{_level_text(self.intermediate)}",
             )
 
 
@@ -4500,6 +4512,19 @@ class BackdoorMeanContrast:
     intermediate_level: Any = None
 
     @property
+    def intermediate_text(self) -> str:
+        """Return the held intermediate level as display text, in the column's own values.
+
+        ``intermediate_level`` is the value the estimand declared; a record built without
+        it falls back to the 0/1 code. Empty when no level is held.
+        """
+        if self.intermediate is None:
+            return ""
+        if self.intermediate_level is not None:
+            return _level_text(self.intermediate_level)
+        return f"{self.intermediate:g}"
+
+    @property
     def reference_arm(self) -> Any:
         """Return the arm this functional's contrasts are taken against.
 
@@ -4569,7 +4594,7 @@ class BackdoorMeanContrast:
             conditions = [f"{self.treatment}={arm}"]
             if self.intermediate is not None:
                 name = self.intermediate_name or "Z"
-                conditions.append(f"{name}={self.intermediate:g}")
+                conditions.append(f"{name}={self.intermediate_text}")
             if self.treatment_missingness is not None:
                 conditions.append(f"{self.treatment_missingness}=1")
             if self.missingness is not None:
@@ -6760,7 +6785,7 @@ class ExplicitAdjustmentProvider:
                         natural_course_intermediate_refusal(
                             str(design.intermediate or "Z"),
                             holder=(
-                                f"{type(actual).__name__}(intermediate={actual.intermediate:g})"
+                                f"{type(actual).__name__}(intermediate={actual.intermediate!r})"
                             ),
                             level=actual.intermediate,
                         )
@@ -6858,7 +6883,7 @@ class ExplicitAdjustmentProvider:
         ):
             if design.intermediate is None:
                 raise CapabilityError(
-                    f"{type(actual).__name__}(intermediate={actual.intermediate:g}) holds an "
+                    f"{type(actual).__name__}(intermediate={actual.intermediate!r}) holds an "
                     "intermediate at a level, and this design declares none",
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
@@ -6873,8 +6898,9 @@ class ExplicitAdjustmentProvider:
                     "of rules per level, from the outcome regression at (a, z)",
                     reason=RefusalReason.INVALID_DECLARATION,
                     alternative=(
-                        f"Request {type(actual).__name__}(intermediate=0.0) or "
-                        f"{type(actual).__name__}(intermediate=1.0)."
+                        f"Request {type(actual).__name__}"
+                        f"(intermediate={data.intermediate_levels[0]!r}) or "
+                        f"{type(actual).__name__}(intermediate={data.intermediate_levels[1]!r})."
                     ),
                 )
         elif design.intermediate is not None:

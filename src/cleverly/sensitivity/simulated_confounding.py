@@ -452,6 +452,9 @@ class SimulatedConfoundingResult:
     observation_reads: tuple[str, ...] | None = None
     intermediate_name: str | None = None
     intermediate_value: float | None = None
+    #: The held level as a value of the intermediate column, for display;
+    #: ``intermediate_value`` is its 0/1 code.
+    intermediate_label: str | None = None
     bounded_outcome_law: Literal["logit", "normal_score"] | None = None
     outcome_bounds: tuple[float, float] | None = None
     bounded_share: float | None = None
@@ -520,8 +523,15 @@ class SimulatedConfoundingResult:
             return ""
         return (
             f"; every rule holds the intermediate at {self.intermediate_name} = "
-            f"{self.intermediate_value:g}"
+            f"{self.intermediate_text}"
         )
+
+    @property
+    def intermediate_text(self) -> str:
+        """The held intermediate level as display text: the column value, else the code."""
+        if self.intermediate_label is not None:
+            return self.intermediate_label
+        return f"{self.intermediate_value:g}"
 
     def _population_conditions(self) -> tuple[str, ...]:
         """The lines of :meth:`population_lines` that only some surfaces print."""
@@ -616,7 +626,7 @@ class SimulatedConfoundingResult:
             + (
                 (
                     f"intermediate: {self.intermediate_name} held at "
-                    f"{self.intermediate_value:g} by the target; every cell holds the treatment "
+                    f"{self.intermediate_text} by the target; every cell holds the treatment "
                     "and flips the intermediate in the latent tail",
                 )
                 if self.intermediate_name is not None and self.intermediate_value is not None
@@ -2464,6 +2474,11 @@ def simulated_confounding(
         observation_reads=request.observation_reads,
         intermediate_name=result.data.intermediate_name if carries_intermediate else None,
         intermediate_value=result.intermediate_value,
+        intermediate_label=(
+            result.data.intermediate_label(result.intermediate_value)
+            if carries_intermediate and result.intermediate_value is not None
+            else None
+        ),
         bounded_outcome_law=request.bounded_outcome_law,
         outcome_bounds=request.outcome_bounds,
         bounded_share=_bounded_share(data, request),

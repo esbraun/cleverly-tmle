@@ -1520,6 +1520,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if self.intermediate_value is not None:
             # The column's own value, which the reader declared, not the engine's 0/1 code.
             level = self.data.intermediate_levels[round(self.intermediate_value)]
+            if isinstance(level, (int, float, np.integer, np.floating)) and not isinstance(
+                level, (bool, np.bool_)
+            ):
+                level = float(level)
             payload["intermediate"] = [level] * len(rows)
         if self.config.treatment_mechanism == "known":
             # Only on a fit that divided by a declared mechanism, so an ordinary frame

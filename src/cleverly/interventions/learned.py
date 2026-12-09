@@ -1194,6 +1194,9 @@ class LearnedRuleRecord:
         The level ``z`` at which this result holds the intermediate, or ``None``.  Each
         fold's rule is the plug-in rule of the fold's outcome regression at
         :math:`(a, z)`: the best treatment given :math:`Z = z`, one rule per level.
+    intermediate_label : str or None
+        The held level as a value of the intermediate column, for display.
+        ``intermediate_level`` is its 0/1 code; the two differ on a column not coded 0/1.
     weighted : bool
         Whether the fit took observation weights (``weights=``), so that its target is the
         value on the population the weights describe.
@@ -1223,6 +1226,7 @@ class LearnedRuleRecord:
     estimand: str = "ey_learned_rule"
     intermediate_name: str | None = None
     intermediate_level: float | None = None
+    intermediate_label: str | None = None
     weighted: bool = False
     strata: tuple[str, ...] = ()
     known_regimes: tuple[str, ...] = ()
@@ -1284,12 +1288,18 @@ class LearnedRuleRecord:
             return self._describe_in_sample() + self._describe_level()
         return self._describe_scheme() + self._describe_level()
 
+    def _level_text(self) -> str:
+        """The held level as display text: the column value, else its 0/1 code."""
+        if self.intermediate_label is not None:
+            return self.intermediate_label
+        return f"{self.intermediate_level:g}"
+
     def _describe_level(self) -> str:
         """The sentence of a controlled-direct-effect fit's level (X11 (j)), or ``""``."""
         if self.intermediate_level is None:
             return ""
         name = self.intermediate_name or "Z"
-        level = f"{name} = {self.intermediate_level:g}"
+        level = f"{name} = {self._level_text()}"
         if self._frozen():
             return (
                 f" Every rule holds the intermediate at {level}, where the original fit "
@@ -1460,7 +1470,7 @@ class LearnedRuleRecord:
         best = "the arm with the best mean outcome for each unit"
         if self.intermediate_level is not None:
             name = self.intermediate_name or "Z"
-            level = f"{name} = {self.intermediate_level:g}"
+            level = f"{name} = {self._level_text()}"
             best = (
                 f"the arm with the best mean outcome for each unit with the intermediate held "
                 f"at {level}, the best treatment given {level} and not the best pair of "
@@ -2014,6 +2024,7 @@ def learned_rule_record(
     estimand: str = "ey_learned_rule",
     intermediate_name: str | None = None,
     intermediate_level: float | None = None,
+    intermediate_label: str | None = None,
     weighted: bool = False,
     strata: Sequence[str] = (),
     known_regimes: Sequence[str] = (),
@@ -2036,6 +2047,8 @@ def learned_rule_record(
         The intermediate column of a controlled-direct-effect fit, or ``None``.
     intermediate_level : float or None
         The level of the intermediate the result holds, or ``None`` (X11 (j)).
+    intermediate_label : str or None
+        The held level as a value of the intermediate column, for display.
     weighted : bool
         Whether the fit took observation weights.
     strata : sequence of str
@@ -2061,6 +2074,7 @@ def learned_rule_record(
         estimand=estimand,
         intermediate_name=intermediate_name if intermediate_level is not None else None,
         intermediate_level=None if intermediate_level is None else float(intermediate_level),
+        intermediate_label=intermediate_label if intermediate_level is not None else None,
         weighted=bool(weighted),
         strata=tuple(str(name) for name in strata),
         known_regimes=tuple(str(name) for name in known_regimes),
@@ -2140,7 +2154,7 @@ def has_comparator(estimator: Any) -> bool:
 
 
 def natural_course_intermediate_refusal(
-    intermediate_name: str, *, holder: str, level: float | None = None
+    intermediate_name: str, *, holder: str, level: Any = None
 ) -> Refusal:
     """The refusal of a natural course beside a learned rule that holds an intermediate.
 
@@ -2163,7 +2177,13 @@ def natural_course_intermediate_refusal(
     Refusal
         A ``different_estimand`` record.
     """
-    held = "at each level z" if level is None else f"at {level:g}"
+    held = (
+        "at each level z"
+        if level is None
+        else f"at {level:g}"
+        if isinstance(level, (int, float))
+        else f"at {level}"
+    )
     return Refusal(
         RefusalReason.DIFFERENT_ESTIMAND,
         f"{holder} holds {intermediate_name} {held} in the learned rule's value, and "

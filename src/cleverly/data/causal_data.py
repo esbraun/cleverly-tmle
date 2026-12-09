@@ -1295,10 +1295,10 @@ class CausalData:
             if _same_level(level, value):
                 return float(code)
         name = self.intermediate_name or "Z"
+        low, high = (_level_repr(value) for value in self.intermediate_levels)
         raise DataError(
-            f"the intermediate {name} takes the values {_level_text(self.intermediate_levels[0])} "
-            f"and {_level_text(self.intermediate_levels[1])}, and the requested level "
-            f"{level!r} is neither. Hold it at one of those two values"
+            f"the intermediate {name} takes the values {low} and {high}, and the requested "
+            f"level {level!r} is neither. Hold it at one of those two values"
         )
 
     def intermediate_label(self, code: float) -> str:
@@ -3328,3 +3328,10 @@ def _level_text(value: Any) -> str:
     if isinstance(value, (int, float, np.integer, np.floating)):
         return f"{float(value):g}"
     return str(value)
+
+
+def _level_repr(value: Any) -> str:
+    """An intermediate value as a message names it: numbers in ``g`` format, else quoted."""
+    if isinstance(value, (bool, np.bool_, int, float, np.integer, np.floating)):
+        return _level_text(value)
+    return repr(str(value))

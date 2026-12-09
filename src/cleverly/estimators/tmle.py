@@ -4620,6 +4620,11 @@ class TMLE:
                     estimand=stem,
                     intermediate_name=data.intermediate_name,
                     intermediate_level=intermediate_value,
+                    intermediate_label=(
+                        None
+                        if intermediate_value is None or not data.has_intermediate
+                        else data.intermediate_label(intermediate_value)
+                    ),
                     weighted=data.is_weighted,
                     strata=data.strata_names,
                     known_regimes=[str(item.name) for item in self.interventions],

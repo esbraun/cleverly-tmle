@@ -13,9 +13,10 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
-from cleverly import ATE, CausalStudy, ControlledDirectEffect, PointTreatment
+from cleverly import ATE, CausalStudy, ControlledDirectEffect, LearnedRuleValue, PointTreatment
 from cleverly.data.causal_data import CausalData
 from cleverly.exceptions import DataError
+from cleverly.interventions import LearnedRule
 
 COVARIATES = ("w0", "w1", "w2")
 
@@ -53,6 +54,8 @@ CODINGS = {
     "one-two": (lambda z: z + 1, (1, 2)),
     "strings": (lambda z: np.where(z == 1, "yes", "no"), ("no", "yes")),
     "booleans": (lambda z: z.astype(bool), (False, True)),
+    # Sorted the other way from the 0/1 coding: the value held where Z = 0 sorts last.
+    "reversed strings": (lambda z: np.where(z == 1, "a", "b"), ("b", "a")),
 }
 
 
@@ -70,12 +73,23 @@ def coded_fits(frame: pd.DataFrame) -> dict[float, float]:
 def test_each_level_holds_its_own_value(
     frame: pd.DataFrame, coded_fits: dict[float, float], coding: str
 ) -> None:
+    # ``levels`` lists the value standing for the original Z = 0, then Z = 1.
     recode, levels = CODINGS[coding]
     recoded = frame.assign(Z=recode(frame["Z"].to_numpy()))
-    for code, level in enumerate(levels):
+    reversed_order = sorted(levels, key=str) != [str(level) for level in levels] and not all(
+        isinstance(level, (bool, int)) for level in levels
+    )
+    for original, level in enumerate(levels):
         result = _fit(recoded, level)
-        assert result.to_frame()["psi"].iloc[0] == coded_fits[float(code)]
-        assert result.intermediate_value == float(code)
+        psi = float(result.to_frame()["psi"].iloc[0])
+        if reversed_order:
+            # The codes flip against the 0/1 column, so the learners see 1 - Z: the same
+            # model up to the solver's tolerance, not bit for bit.
+            assert psi == pytest.approx(coded_fits[float(original)], abs=1e-3)
+            assert result.intermediate_value == float(1 - original)
+        else:
+            assert psi == coded_fits[float(original)]
+            assert result.intermediate_value == float(original)
         assert result.to_frame()["intermediate"].iloc[0] == level
 
 
@@ -99,10 +113,47 @@ def test_a_value_the_column_does_not_take_is_refused(
         assert str(value) in str(raised.value)
 
 
-def test_summary_names_the_column_value(frame: pd.DataFrame) -> None:
-    text = str(_fit(frame.assign(Z=frame["Z"] + 1), 2).summary(detail="full"))
-    assert "Z = 2" in text or "at 2" in text
-    assert "Z = 1 " not in text
+def test_every_summary_names_the_column_value(frame: pd.DataFrame) -> None:
+    # Holding the 1/2 column at 1 is code 0: no display may leak the code.
+    study = CausalStudy(
+        frame.assign(Z=frame["Z"] + 1),
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=COVARIATES, intermediate="Z"),
+    )
+    effect = study.identify(ControlledDirectEffect(intermediate=1, contrast=ATE()))
+    texts = [
+        str(effect.summary()),
+        str(_fit(frame.assign(Z=frame["Z"] + 1), 1).summary(detail="full")),
+    ]
+    for text in texts:
+        assert "Z = 1" in text or "Z=1" in text or "held at 1" in text
+        for leak in ("Z = 0", "Z=0", "held at 0", "Z = 2", "Z=2"):
+            assert leak not in text
+
+
+def test_a_learned_rule_holds_the_named_value(frame: pd.DataFrame) -> None:
+    learner = LogisticRegression(max_iter=500)
+
+    def value(data: pd.DataFrame, level: object) -> float:
+        study = CausalStudy(
+            data,
+            design=PointTreatment(
+                outcome="Y", treatment="A", adjustment=COVARIATES, intermediate="Z"
+            ),
+        )
+        result = study.identify(LearnedRuleValue(rule=LearnedRule(), intermediate=level)).estimate(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            intermediate_learner=learner,
+            n_folds=2,
+            random_state=0,
+        )
+        return float(result.to_frame()["psi"].iloc[0])
+
+    recoded = frame.assign(Z=frame["Z"] + 1)
+    assert value(recoded, 2) == value(frame, 1.0)
+    assert value(recoded, 1) == value(frame, 0.0)
+    with pytest.raises(DataError, match="takes the values 1 and 2"):
+        value(recoded, 0.0)
 
 
 def test_identity_map_mutation_fails(
