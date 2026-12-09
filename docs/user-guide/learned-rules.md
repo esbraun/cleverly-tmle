@@ -267,8 +267,8 @@ as `intermediate=2` or `intermediate="yes"`. The `TMLE` estimator gives both val
 `TMLE(learned_rule=LearnedRule()).fit(..., intermediate="Z")` returns one result per value $z$,
 the same numbers as the study fit.
 
-Each result estimates the average outcome if everyone followed the rule learned for
-$Z = z$ with $Z$ set to $z$. That rule is the best treatment for a unit given $Z = z$, not the best
+Each result estimates the average outcome if everyone followed the rule learned for $Z = z$
+with $Z$ set to $z$. That rule is the best treatment for a unit given $Z = z$, not the best
 choice of treatment and intermediate together. An
 [intermediate study](../technical-reference/method-evidence/learned-rule-intermediate.md) measured
 this with 2,000 rows, ten folds and correct logistic models for the outcome, the treatment and the
