@@ -23,8 +23,9 @@ Every cell is at n = 3,200 with ten folds: 9,600 fits.
 
 ## The support row
 
-The study joins row `G47.three_node` (`SUPPORT_ROWS` in the study module) if every declared verdict passes.
-A low-side calibration red with no defect found withdraws `wald` from G47.three_node, which keeps `point`.
+The study joins row `G47.three_node` (`SUPPORT_ROWS` in the study module) if every declared verdict
+passes. A low-side calibration red with no defect found withdraws `wald` from G47.three_node, which
+keeps `point`.
 
 ## Run
 

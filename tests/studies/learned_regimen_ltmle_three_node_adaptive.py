@@ -73,14 +73,14 @@ HARNESS_COLUMNS = (*law.HARNESS_COLUMNS, *law.WEIGHT_ERROR_COLUMNS)
 
 #: The support row this study joins, declared before any run.
 #:
-#: ``learned``: row ``G47.three_node``, whose key the parent study's fits and these share. This study is added
-#: to its evidence, and its cell to its cells, if, and only if, these verdicts pass as declared:
-#: the primary performance tests (bias leg, coverage floor, SE sanity) and the
-#: ``interval_calibration`` verdicts, the positive and both controls. A red cell is diagnosed
-#: before any route is chosen. With no defect found it is published red under ``reporting`` with
-#: an owner row, and G47.three_node is narrowed: its limits then say that coverage was measured only with
-#: correct parametric treatment and censoring models and fails with the adaptive sieve, and
-#: ``wald`` is withdrawn from the row (a row may not key on a learner).
+#: ``learned``: row ``G47.three_node``, whose key the parent study's fits and these share. This
+#: study is added to its evidence, and its cell to its cells, if, and only if, these verdicts pass
+#: as declared: the primary performance tests (bias leg, coverage floor, SE sanity) and the
+#: ``interval_calibration`` verdicts, the positive and both controls. A red cell is diagnosed before
+#: any route is chosen. With no defect found it is published red under ``reporting`` with an owner
+#: row, and G47.three_node is narrowed: its limits then say that coverage was measured only with
+#: correct parametric treatment and censoring models and fails with the adaptive sieve, and ``wald``
+#: is withdrawn from the row (a row may not key on a learner).
 SUPPORT_ROWS = {
     "learned": {
         "row": "G47.three_node",
