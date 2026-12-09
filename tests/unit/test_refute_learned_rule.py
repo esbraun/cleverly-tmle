@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 from cleverly import CausalStudy, LearnedRuleValue, PointTreatment
+from cleverly.exceptions import DataError
 from cleverly.interventions import learned
 from cleverly.interventions.learned import FrozenLearnedRule
 from cleverly.validation import refute
@@ -159,3 +160,43 @@ def test_bootstrap_refits_carry_a_duplicated_units_rule_twice(
     monkeypatch.setattr(learned, "frozen_rule_replay", _relearn)
     relearned = refute(result, estimand=support.NAME, tests=(name,), n_replicates=4, **options)
     assert relearned.tests[0].values != pytest.approx(test.values, abs=1e-6)
+
+
+class TestAFrozenRuleBindsToItsData:
+    """X161-F5: a frozen rule holds each row's rule by position, so a replay on other data refuses.
+
+    The same rows in another order would give each row another row's rule and a wrong value
+    under the fit's own label; the fingerprint that ``freeze_learned_rule`` records catches it
+    before any learner.
+    """
+
+    @staticmethod
+    def _replay(frame: Any, *, fold_rules: bool = False) -> Any:
+        result = _fit()
+        rule = learned.freeze_learned_rule(result, fold_rules=fold_rules)
+        replay = learned.frozen_rule_replay(result.estimator, rule)
+        replay.outcome_learner = support.outcome_learner()
+        replay.treatment_learner = support.treatment_learner()
+        return replay.fit(frame, outcome="Y", treatment="A", covariates=list(support.COVARIATES))
+
+    @pytest.mark.parametrize("fold_rules", [False, True])
+    def test_the_replay_on_the_fit_s_own_frame_reproduces_it(self, fold_rules: bool) -> None:
+        replay = self._replay(support.law_frame(n=403), fold_rules=fold_rules).single()
+        assert replay[support.NAME].psi == _fit()[support.NAME].psi
+
+    @pytest.mark.parametrize("order", ["reversed", "shuffled"])
+    @pytest.mark.parametrize("fold_rules", [False, True])
+    def test_a_replay_on_reordered_rows_refuses(self, order: str, fold_rules: bool) -> None:
+        frame = support.law_frame(n=403)
+        frame = (
+            frame.iloc[::-1] if order == "reversed" else frame.sample(frac=1.0, random_state=1)
+        ).reset_index(drop=True)
+        with pytest.raises(DataError, match="by row position"):
+            self._replay(frame, fold_rules=fold_rules)
+
+    def test_the_rule_of_selected_rows_and_the_in_place_rule_bind_to_no_data(self) -> None:
+        result = _fit()
+        bound = learned.freeze_learned_rule(result)
+        assert bound.source_fingerprint is not None
+        assert bound.rows(np.arange(10)).source_fingerprint is None
+        assert learned.frozen_rules_in_place(result).source_fingerprint is None

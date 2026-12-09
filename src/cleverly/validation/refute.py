@@ -1755,9 +1755,9 @@ def _frozen_rule(result: Any) -> FrozenLearnedRule | None:
     A refit that changes no covariate value holds these rules fixed, so it estimates the
     value of the fit's own rules and not of rules relearned on the refit data (X82 part F4).
     """
-    from ..interventions.learned import freeze_learned_rule
+    from ..interventions.learned import frozen_rules_in_place
 
-    return freeze_learned_rule(result) if _is_learned_rule_fit(result) else None
+    return frozen_rules_in_place(result) if _is_learned_rule_fit(result) else None
 
 
 def _is_learned_rule_level(result: Any, estimand: str) -> bool:
