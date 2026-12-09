@@ -71,9 +71,23 @@ class MemberCost:
         return math.exp(self.log_c + self.a * lr + self.b * lw + self.ab * lr * lw)
 
 
-#: (member, task) -> its model.  Filled from the X138 calibration (p02); a pair missing here is
-#: counted with no price.
-COSTS: dict[tuple[str, str], MemberCost] = {}
+#: (member, task) -> its model, fitted on the X138 calibration grid (p02: 5k to 30k rows,
+#: widths 12 to 355, one thread, a 4-core cloud machine) by the form with the smaller
+#: leave-one-out error, and accepted on held-out fits at 90k rows within a factor of 1.5
+#: (p03; two regression members by the declared fallback form, checked on the reserve fit).
+#: A pair missing here is counted with no price.
+COSTS: dict[tuple[str, str], MemberCost] = {
+    ("hist_gradient_boosting", "classification"): MemberCost(
+        log_c=-7.428225, a=0.438254, b=0.352247, ab=0.050266
+    ),
+    ("hist_gradient_boosting", "regression"): MemberCost(
+        log_c=-7.244510, a=0.398212, b=0.299098, ab=0.059019
+    ),
+    ("lasso", "classification"): MemberCost(log_c=-15.195038, a=1.295263, b=1.646310, ab=-0.073455),
+    ("lasso", "regression"): MemberCost(log_c=-7.139050, a=0.282006, b=-0.293139, ab=0.098794),
+    ("random_forest", "classification"): MemberCost(log_c=-10.975623, a=1.212744, b=0.334409),
+    ("random_forest", "regression"): MemberCost(log_c=-11.544011, a=1.255135, b=0.759610),
+}
 
 
 def core_seconds(member: str, task: str, rows: float, width: float) -> float | None:
@@ -144,8 +158,11 @@ def core_hours_text(point: float, low: float, high: float) -> str:
     Returns
     -------
     str
-        Core-minutes when the point is under an hour, else core-hours, two significant figures.
+        Core-minutes when the point is under an hour, else core-hours, two significant figures;
+        ``"under 1 core-minute"`` below that.
     """
+    if point * 60.0 < 1.0:
+        return "under 1 core-minute"
     scale, unit = (60.0, "core-minutes") if point < 1.0 else (1.0, "core-hours")
 
     def fig(value: float) -> str:
