@@ -447,6 +447,10 @@ class LongitudinalScoreRow:
 
     ``draw`` is the one-based draw of the cross-fitting split on a fit with ``repeats > 1``,
     whose report holds one row per node and draw.  ``None`` on a fit with one draw.
+
+    ``rule_ratio`` is, under a declared stopping rule (``scaled_var``, ``sample_size``), the
+    largest score over the threshold the walk stopped at; the rule is met when it is at most
+    one.  ``None`` under ``stopping="relative"``.
     """
 
     regimen: str | None
@@ -462,6 +466,7 @@ class LongitudinalScoreRow:
     n_iter: int
     failure: str | None
     draw: int | None = None
+    rule_ratio: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1193,6 +1198,7 @@ def _msm_score_rows(
                         int(fluctuation.n_iter),
                         fluctuation.failure,
                         draw,
+                        getattr(fluctuation, "rule_ratio", None),
                     )
                 )
     return rows
@@ -1229,6 +1235,7 @@ def _hazard_msm_score_rows(
                 int(record.n_iter),
                 record.failure,
                 draw,
+                getattr(record, "rule_ratio", None),
             )
         )
     return rows
@@ -1280,6 +1287,7 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
         converged and relative <= tolerance,
         int(record.n_iter),
         record.failure,
+        rule_ratio=getattr(record, "rule_ratio", None),
     )
 
 
@@ -1370,6 +1378,7 @@ def _score_rows(
                     int(fluctuation.n_iter),
                     fluctuation.failure,
                     draw,
+                    getattr(fluctuation, "rule_ratio", None),
                 )
             )
     return rows

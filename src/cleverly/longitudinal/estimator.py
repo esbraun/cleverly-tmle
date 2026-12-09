@@ -5700,21 +5700,24 @@ def _with_score_verdict(
     if updated == classification:
         return classification, repeats, unprojected
 
+    def restamped(estimate: ParameterEstimate, *, policy: bool) -> ParameterEstimate:
+        # A contrast's components carry their own labels, which the report reads too.
+        components = estimate.components
+        if components is not None:
+            components = (
+                restamped(components[0], policy=policy),
+                restamped(components[1], policy=policy),
+            )
+        return replace(
+            estimate,
+            support=_support_of(updated, estimate.inference, estimate.reference_df, policy=policy),
+            components=components,
+        )
+
     def stamp(
         items: Mapping[str, ParameterEstimate], *, policy: bool
     ) -> dict[str, ParameterEstimate]:
-        return {
-            name: replace(
-                estimate,
-                support=_support_of(
-                    updated,
-                    estimate.inference,
-                    estimate.reference_df,
-                    policy=policy,
-                ),
-            )
-            for name, estimate in items.items()
-        }
+        return {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
 
     repeats = tuple(
         replace(repeat, estimates=stamp(repeat.estimates, policy=policy)) for repeat in repeats

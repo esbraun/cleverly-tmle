@@ -13,12 +13,14 @@ from __future__ import annotations
 import importlib
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 import cleverly
-from cleverly._support import SCORE_OPENING
+from cleverly import _support
+from cleverly._support import SCORE_OPENING, longitudinal_score_reason
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE
 from tests import discrete_law_longitudinal_horizon as law
@@ -33,12 +35,14 @@ BOUND = 1e-4
 def fit(**settings: Any) -> Any:
     model = LTMLE(
         plans.regimens(("low", "high"), K, M),
-        reference="low",
-        random_state=7,
-        n_folds=1,
-        outcome_learner=GLM(),
-        pseudo_learner=GLM(),
-        **settings,
+        **{
+            "reference": "low",
+            "random_state": 7,
+            "n_folds": 1,
+            "outcome_learner": GLM(),
+            "pseudo_learner": GLM(),
+            **settings,
+        },
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -119,3 +123,84 @@ def test_a_method_without_targeting_steps_is_left_alone() -> None:
         sentinel, "sdr", None, None, None, (), None, policy=False
     )
     assert out == (sentinel, (), None)
+
+
+def test_contrast_components_carry_the_verdict(bounded: Any) -> None:
+    for estimate in bounded.estimates.values():
+        for component in estimate.components or ():
+            assert component.support.label == "experimental"
+            assert SCORE_OPENING in component.support.reason
+
+
+def test_the_verdict_reads_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The median over draws takes the first draw's record, so the verdict must see them all.
+    seen: list[set[Any]] = []
+    real = estimator_module.longitudinal_score_reason
+
+    def spy(check: Any) -> Any:
+        seen.append({row.draw for row in check.rows})
+        return real(check)
+
+    monkeypatch.setattr(estimator_module, "longitudinal_score_reason", spy)
+    fit(n_folds=2, repeats=2)
+    assert seen == [{1, 2}]
+
+
+def row(**fields: Any) -> Any:
+    base = {
+        "regimen": "low",
+        "time": 3,
+        "cause": None,
+        "horizon": None,
+        "component": None,
+        "draw": None,
+        "converged": True,
+        "relative_score": 0.0,
+        "rule_ratio": None,
+    }
+    return SimpleNamespace(**{**base, **fields})
+
+
+def report(*rows: Any) -> Any:
+    return SimpleNamespace(rows=rows, tolerance=1e-3)
+
+
+def test_a_row_is_read_by_its_score_alone() -> None:
+    # A node that stopped on another criterion with its score solved (a separated cell, a
+    # drift loop) is the targeted fit, as X150-F6 reads a point fit.
+    assert longitudinal_score_reason(report(row(converged=False, relative_score=2e-5))) is None
+    assert longitudinal_score_reason(report(row(relative_score=2e-3))) is not None
+    # Under a declared rule the row answers to its own threshold, not to the tolerance.
+    met = row(relative_score=1.2e-3, rule_ratio=0.96)
+    assert longitudinal_score_reason(report(met)) is None
+    missed = longitudinal_score_reason(report(row(relative_score=1e-5, rule_ratio=1.4)))
+    assert missed is not None and "1.4 times its declared rule's threshold" in missed
+
+
+def test_a_fit_that_met_its_declared_rule_keeps_its_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # G55's L4 law: on this draw the walk met its scaled_var rule (ratio 0.96) with a relative
+    # score of 1.24e-3, above the relative tolerance.  Read against the tolerance, it would
+    # flip; the mutation below shows the rule branch is what keeps it.
+    from tests.studies import _option_stopping_laws as laws
+
+    frame, _ = laws.draw_l4(2000, 1002)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = laws.fit_l4(frame, stopping="scaled_var")
+    rows = result.diagnostics.score_equations().rows
+    assert max(r.relative_score for r in rows) > 1e-3
+    assert max(r.rule_ratio for r in rows) <= 1.0
+    assert (result.to_frame()["support"] == "supported").all()
+
+    relative_only = _support._unsolved_row
+
+    def mutated(score_row: Any, tolerance: float) -> bool:
+        return relative_only(SimpleNamespace(**{**vars(score_row), "rule_ratio": None}), tolerance)
+
+    monkeypatch.setattr(_support, "_unsolved_row", mutated)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        flipped = laws.fit_l4(frame, stopping="scaled_var")
+    assert (flipped.to_frame()["support"] == "experimental").all()
