@@ -25,16 +25,18 @@ The two estimands are :data:`~tests.studies._cumulative_bound_rate_law.NEVER` an
 cell   law        n        arms              role                                   R (is / 5f)
 =====  =========  =======  ================  =====================================  =============
 C1     law5       32,000   auto, old, ref    in-sample gated: absolute, auto vs     2000 / 2000
+                                             ref; controls; 5-fold trend
+C2     law5       128,000  auto, ref         in-sample gated: absolute, bias vs     2000 / 500
                                              ref; 5-fold trend
-C2     law5       128,000  auto, ref         in-sample gated: absolute; 5-fold      2000 / 500
-                                             trend
 C4     law5       8,000    auto, old, ref    in-sample gated: auto vs old           3000 / 3000
-                                             (non-inferior), shown-fit coverage
+                                             (non-inferior), shown-fit coverage,
+                                             the old control
 C5     law5       2,000    auto, ref         reported                               2000 / 2000
 C6     law5_nv    8,000    auto, old, ref    the near-violation floor               1000 / 1000
 C7     law5_nv    32,000   auto, old, ref    the near-violation floor               1000 / 1000
-I      both       all      auto, old         identity: auto equals old where every  (free)
-                                             scored fitted cumulative g >= 0.01
+I      both       all      auto, old         identity: auto equals old on every     (free)
+                                             (regimen, horizon) fit whose scored
+                                             fitted cumulative g are all >= 0.01
 =====  =========  =======  ================  =====================================  =============
 
 A key is one draw of a cell and one fold setting; it fits every arm and both estimators on that
@@ -45,39 +47,51 @@ by every fit of a key, so the 5-fold arms split the same folds.
 **Gates** (:func:`gate_table`, published as :data:`GATES_ARTIFACT`), on the in-sample groups:
 
 * absolute (C1, C2; ``auto``; each estimator and estimand): coverage at least
-  :data:`COVERAGE_LINE`; the SE ratio (mean SE over the Monte Carlo SD) inside
-  :data:`SE_RATIO_BAND`; the one-sided 95% upper bound :math:`|b| + 1.645/\sqrt{R}` of the
-  standardized bias :math:`b` at most :data:`BIAS_LINE`;
-* relative (C1 against ``ref``, C4 against ``old``): for each metric,
+  :data:`COVERAGE_LINE` and the SE ratio (mean SE over the Monte Carlo SD) inside
+  :data:`SE_RATIO_BAND`.  The absolute standardized bias is a reading only: the unbounded
+  reference carries a finite-sample TMLE bias of about 0.08 SD at 32,000, which no bound causes;
+* relative (:data:`RELATIVE_GATED`: C1 against ``ref`` on every metric, C2 against ``ref`` on the
+  bias, C4 against ``old`` on every metric):
   :math:`\Delta \ge -\max(m \cdot \mathrm{MCSE}_\mathrm{pair}, \eta)` with :data:`ETA` and
   :data:`RELATIVE_MULTIPLIER` ``m``; :math:`\Delta` is ``auto`` minus the comparator for coverage
   and the SE ratio, and the comparator's absolute standardized bias minus ``auto``'s for the bias,
   so a positive :math:`\Delta` always favours ``auto``;
+* controls (:data:`CONTROLS`; each estimator and estimand): ``old`` fails the SE-ratio line at C1
+  and at C4, and ``ref`` passes the coverage and SE-ratio lines at C1.  A control that does not
+  behave as declared is red: the design then cannot show the failure the fix addresses;
 * the near-violation floor (C6, C7; ``auto``; each estimator and estimand): among the fits that
   show an interval, coverage at least :data:`FLOOR_COVERAGE` and the SE ratio at least
   :data:`FLOOR_SE_RATIO`, or the status withholds the interval on at least :data:`FLOOR_WITHHELD`
-  of the fits;
+  of the fits.  Under ``law5_nv`` T1 withholds almost every ``auto`` and ``old`` fit, so the floor
+  reads the status, not the rate; the plug-in readings of every arm there are published;
 * shown-fit coverage (C4; ``auto``; each estimator and estimand): the coverage of the fits that
   show an interval at least :data:`SHOWN_COVERAGE`;
-* identity (every group with ``old``; each estimator): a key whose fitted cumulative
-  probabilities on the scored rows are all at least 0.01 gives ``auto`` and ``old`` the same
-  estimate and plug-in SE, bit for bit, on both estimands.
+* identity (every group with ``old``; each estimator): every (regimen, horizon) level, and every
+  contrast at a horizon whose two regimens qualify, whose fitted cumulative probabilities on the
+  scored rows are all at least 0.01 gives ``auto`` and ``old`` the same estimate and plug-in SE,
+  bit for bit (:func:`identity_counts`); red too when fewer than :data:`IDENTITY_MIN_FITS` fits
+  apply;
+* trigger (every in-sample group but C5; each estimator): no withheld status that T1, T2 or a
+  withheld level (``inherited``, a contrast through ``precedent_status``) does not explain.
 
 :math:`\mathrm{MCSE}_\mathrm{pair}` is the standard deviation, over the paired replicates, of the
 difference of the two arms' per-replicate linearizations of the metric, over :math:`\sqrt{R}`: the
 discordance for coverage, and the delta-method terms of a ratio of a mean to a standard deviation
 for the SE ratio and the standardized bias.  Every other reading (the 5-fold groups, C2's
-relative, C4's absolute and ``ref`` readings, C5, the other arms of C6 and C7) is published with
-its MCSE and gates nothing.  Coverage and the SE ratio read the interval and SE each fit computes
-(the plug-in ones under the withheld status, which equal the shown ones otherwise); the floor and
-the shown-fit coverage read only the fits that show an interval.
+coverage and SE ratio against ``ref``, C4's absolute and ``ref`` readings, C5, the other arms of
+C6 and C7) is published with its MCSE and gates nothing.  Coverage and the SE ratio read the
+interval and SE each fit computes (the plug-in ones under the withheld status, which equal the
+shown ones otherwise); the floor and the shown-fit coverage read only the fits that show an
+interval.
 
 **Readings** (:func:`reading_table`, published as :data:`READINGS_ARTIFACT`): the clipped share
 and the smallest fitted cumulative probability at both bounds, the 99th percentile of
 :math:`|\hat\psi - \psi_0| / \mathrm{sd}`, the largest weight, the RMSE ratio ``auto`` over
-``old`` with a paired-bootstrap 95% interval, and the status calibration of C4 to C7: coverage by
-clipped-share bin (:data:`CLIP_BINS`) and by the IC-Kish flag, and the :math:`\tau_\mathrm{clip}`
-reading.
+``old`` with a paired-bootstrap 95% interval, and the status calibration of every group and arm:
+coverage by clipped-share bin (:data:`CLIP_BINS`) and by the IC-Kish flag, and the
+:math:`\tau_\mathrm{clip}` reading.  C1 ``auto``'s shown share is read against
+:data:`C1_SHOWN_BAND`: T2 fires on the IC-Kish flag at 32,000, where plug-in coverage is nominal,
+so a withheld share there is a conservatism the docs state.
 
 **The run** (``tests/canonical/cumulative_bound_rate/regenerate.py``, a
 :class:`~tests.canonical.sharded_run.ShardedRun`).  The primary phase is a sanity row:
@@ -125,13 +139,33 @@ FOLDS: Final[Mapping[str, int]] = {"is": 1, "cf": 5}
 
 COVERAGE_LINE: Final[float] = 0.935
 SE_RATIO_BAND: Final[tuple[float, float]] = (0.955, 1.07)
-BIAS_LINE: Final[float] = 0.10
-BIAS_Z: Final[float] = 1.645
 #: The relative tolerance ``eta`` of each metric.
 ETA: Final[Mapping[str, float]] = {"coverage": 0.005, "se_ratio": 0.01, "bias": 0.02}
-#: The MCSE multiplier of each relative metric: 2, or 3 where the pilot's MCSE_pair exceeds
-#: ``eta / 2`` (the declared rule; :func:`tests.studies.cumulative_bound_rate_pilot.multipliers`).
+#: The MCSE multiplier of each relative metric: 2, or 3 where the pilot's MCSE_pair, scaled to
+#: the declared run's replicates, exceeds ``eta / 2`` (the declared rule;
+#: :func:`tests.studies.cumulative_bound_rate_pilot.multiplier_rule`).
 RELATIVE_MULTIPLIER: Final[Mapping[str, float]] = {"coverage": 2.0, "se_ratio": 2.0, "bias": 2.0}
+#: The relative lines each gated (cell, comparator) reads.  C1 gates every metric against
+#: ``ref``; C2 gates only the bias against ``ref`` (its coverage and SE ratio are gated
+#: absolutely); C4 gates every metric against ``old``.
+RELATIVE_GATED: Final[Mapping[tuple[str, str], tuple[str, ...]]] = {
+    ("c1", "ref"): ("coverage", "se_ratio", "bias"),
+    ("c2", "ref"): ("bias",),
+    ("c4", "old"): ("coverage", "se_ratio", "bias"),
+}
+#: The declared controls, by (cell, arm): ``fails_se`` when the arm's SE ratio must fall below
+#: :data:`SE_RATIO_BAND`, ``passes`` when its coverage and SE ratio must meet the absolute lines.
+CONTROLS: Final[Mapping[tuple[str, str], str]] = {
+    ("c1", "old"): "fails_se",
+    ("c1", "ref"): "passes",
+    ("c4", "old"): "fails_se",
+}
+#: The fewest applicable (regimen, horizon) fits the identity gate of a group and estimator must
+#: read; below it the gate is vacuous and red.
+IDENTITY_MIN_FITS: Final[int] = 100
+#: The share of C1 ``auto`` fits expected to show an interval (a reading, from 80 off-stream
+#: probe fits: never 0.76, contrast 0.68; T2 fires on the IC-Kish flag at 32,000).
+C1_SHOWN_BAND: Final[tuple[float, float]] = (0.55, 0.90)
 FLOOR_COVERAGE: Final[float] = 0.925
 FLOOR_SE_RATIO: Final[float] = 0.90
 FLOOR_WITHHELD: Final[float] = 0.90
@@ -150,6 +184,8 @@ BOOTSTRAP: Final[int] = 2000
 ABSOLUTE: Final = "absolute"
 RELATIVE: Final = "relative"
 FLOOR: Final = "floor"
+CONTROL: Final = "control"
+TRIGGER: Final = "trigger"
 SHOWN: Final = "shown_coverage"
 IDENTITY: Final = "identity"
 FAMILY: Final = "cumulative_bound_rate"
@@ -315,7 +351,11 @@ def sample_seed(stream: str, cell: str, index: int) -> int:
 
 
 def fit_seed(stream: str, cell: str, index: int) -> int:
-    """The ``random_state`` of every fit of a key (its folds): a separate 32-bit stream."""
+    """The ``random_state`` of every fit of a key (its folds): a separate 32-bit stream.
+
+    Across the ~16,000 declared, pilot and smoke keys two keys share a fit seed with probability
+    about 3% (the birthday bound at :math:`2^{32}`); that is harmless, since their draws differ.
+    """
     return stream_seed(STUDY, "fit", stream, cell, index)
 
 
@@ -338,9 +378,12 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
     "lines": {
         "coverage": COVERAGE_LINE,
         "se_ratio": list(SE_RATIO_BAND),
-        "bias": BIAS_LINE,
         "eta": dict(ETA),
         "multiplier": dict(RELATIVE_MULTIPLIER),
+        "relative": {f"{c}:{a}": list(m) for (c, a), m in RELATIVE_GATED.items()},
+        "controls": {f"{c}:{a}": v for (c, a), v in CONTROLS.items()},
+        "identity_min_fits": IDENTITY_MIN_FITS,
+        "c1_shown_band": list(C1_SHOWN_BAND),
         "floor": [FLOOR_COVERAGE, FLOOR_SE_RATIO, FLOOR_WITHHELD],
         "shown_coverage": SHOWN_COVERAGE,
     },
@@ -371,8 +414,10 @@ def _estimator(name: str) -> Any:
     return {"ltmle": LTMLE, "sdr": SDR}[name]
 
 
-def fit(estimator: str, frame: pd.DataFrame, arm: str, n_folds: int, seed: int) -> Any:
-    """One fit of the default stack under ``arm``."""
+def fit(
+    estimator: str, frame: pd.DataFrame, arm: str, n_folds: int, seed: int, *, bound: Any = None
+) -> Any:
+    """One fit of the default stack under ``arm`` (or under ``bound``, when one is given)."""
     from sklearn.linear_model import LinearRegression, LogisticRegression
 
     from cleverly import Repeated
@@ -389,7 +434,7 @@ def fit(estimator: str, frame: pd.DataFrame, arm: str, n_folds: int, seed: int) 
             censoring_learner=LogisticRegression(max_iter=1000),
             random_state=seed,
             simultaneous=False,
-            g_bounds=ARMS[arm],
+            g_bounds=ARMS[arm] if bound is None else bound,
         ).fit(frame, outcome=Repeated(law.outcome_columns()), **law.roles())
 
 
@@ -444,6 +489,10 @@ def estimate_records(result: Any) -> dict[str, dict[str, Any]]:
         name: regimen_record(result.fits[f"{name} @ t={law.HORIZON}"]) for name in law.REGIMENS
     }
     report = {row.name: row for row in influence_report(result.estimates).rows}
+    levels = {
+        name: str(result.estimates[f"ey_regimen[{name} @ t={law.HORIZON}]"].inference)
+        for name in law.REGIMENS
+    }
     auto = result.config.g_bounds_spec == "auto"
     lower = float(result.config.g_bounds[0])
     out: dict[str, dict[str, Any]] = {}
@@ -459,7 +508,11 @@ def estimate_records(result: Any) -> dict[str, dict[str, Any]]:
         t2 = (not t1) and auto and any(r["admits"] for r in reads) and vrs > KISH_THRESHOLD
         trigger = "T1" if t1 else "T2" if t2 else ""
         if status == TRUNCATED_CUMULATIVE_STATUS and not trigger:
-            trigger = "unexplained"
+            # A contrast takes a level's withheld status through ``precedent_status``.
+            inherited = estimand != law.NEVER and any(
+                levels[name] == TRUNCATED_CUMULATIVE_STATUS for name in _READS[estimand]
+            )
+            trigger = "inherited" if inherited else "unexplained"
         out[estimand] = {
             "psi": float(e.psi),
             "se_plugin": float(e.plugin_std_error),
@@ -510,9 +563,34 @@ RECORD_COLUMNS: Final[tuple[str, ...]] = (
     "clip01_never",
     "min_g_always",
     "min_g_never",
-    "identity_applies",
-    "identity_holds",
+    "identity_fits",
+    "identity_broken",
 )
+
+
+def identity_counts(auto: Any, old: Any) -> tuple[int, int]:
+    """``(applicable, broken)``: the identity on every (regimen, horizon) fit of one key.
+
+    A fit is applicable when every fitted cumulative probability on its scored rows is at least
+    :data:`IDENTITY_FLOOR` (read on ``auto``'s fit: the mechanism's fit does not depend on the
+    bound), and broken when ``auto`` and ``old`` then differ, bit for bit, in its level's
+    estimate or plug-in SE.  A contrast at a horizon is applicable when both its regimens' fits
+    are, and is read the same way.
+    """
+    applicable = broken = 0
+    clear: dict[tuple[str, int], bool] = {}
+    for label, regimen_fit in auto.fits.items():
+        name, horizon = label.split(" @ t=")
+        clear[name, int(horizon)] = regimen_record(regimen_fit)["min_g"] >= IDENTITY_FLOOR
+    names = [f"ey_regimen[{name} @ t={t}]" for (name, t), ok in clear.items() if ok]
+    for t in sorted({t for _, t in clear}):
+        if all(clear.get((name, t), False) for name in law.REGIMENS):
+            names.append(f"ate_regimen[always vs {law.REFERENCE} @ t={t}]")
+    for name in names:
+        a, o = auto.estimates[name], old.estimates[name]
+        applicable += 1
+        broken += int(a.psi != o.psi or a.plugin_std_error != o.plugin_std_error)
+    return applicable, broken
 
 
 def key_rows(
@@ -523,41 +601,35 @@ def key_rows(
     *,
     estimators: Sequence[str] = ESTIMATORS,
     arms: Sequence[str] | None = None,
+    bounds: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Every fit of one key: one record per estimator, arm and estimand.
 
-    The identity reads the ``auto`` and ``old`` fits of an estimator: it applies when every
-    scored fitted cumulative probability of both regimens is at least :data:`IDENTITY_FLOOR`
-    (the same under both arms, since the bound does not enter the mechanism's fit), and holds
-    when both estimands' estimates and plug-in SEs are equal.
+    The identity reads the ``auto`` and ``old`` fits of an estimator, per (regimen, horizon)
+    fit (:func:`identity_counts`); every row of the estimator carries the key's two counts.
+    ``arms`` overrides the group's arms, and ``bounds`` the bound an arm passes (a
+    deliberate-mutation control).
     """
     truths = law.truths()
     seed = fit_seed(stream, group.cell, index)
     out: list[dict[str, Any]] = []
     for estimator in estimators:
         by_arm: dict[str, dict[str, dict[str, Any]]] = {}
+        results: dict[str, Any] = {}
         for arm in arms or group.spec.arms:
             start = time.perf_counter()
-            result = fit(estimator, frame, arm, group.n_folds, seed)
+            result = fit(estimator, frame, arm, group.n_folds, seed, bound=(bounds or {}).get(arm))
             records = estimate_records(result)
             seconds = time.perf_counter() - start
             for record in records.values():
                 record["seconds"] = seconds
             by_arm[arm] = records
-        applies = holds = math.nan
-        if "auto" in by_arm and "old" in by_arm:
-            floor = min(
-                by_arm["auto"][law.CONTRAST]["min_g_always"],
-                by_arm["auto"][law.CONTRAST]["min_g_never"],
-            )
-            applies = float(floor >= IDENTITY_FLOOR)
-            holds = float(
-                all(
-                    by_arm["auto"][e]["psi"] == by_arm["old"][e]["psi"]
-                    and by_arm["auto"][e]["se_plugin"] == by_arm["old"][e]["se_plugin"]
-                    for e in law.ESTIMANDS
-                )
-            )
+            if arm in ("auto", "old"):
+                results[arm] = result
+        applicable = broken = math.nan
+        if len(results) == 2:
+            applicable, broken = identity_counts(results["auto"], results["old"])
+        del results
         for arm, records in by_arm.items():
             for estimand, record in records.items():
                 out.append(
@@ -571,8 +643,8 @@ def key_rows(
                         "replicate": index,
                         "n": len(frame),
                         "seed": seed,
-                        "identity_applies": applies,
-                        "identity_holds": holds,
+                        "identity_fits": applicable,
+                        "identity_broken": broken,
                     }
                 )
     return out
@@ -776,8 +848,21 @@ def _verdict(gated: bool, ok: bool, *, trend: bool = False) -> str:
 
 
 def _absolute_gates(
-    rows: pd.DataFrame, group: Group, estimator: str, tag: str, arm: str, gated: bool
+    rows: pd.DataFrame,
+    group: Group,
+    estimator: str,
+    tag: str,
+    arm: str,
+    gated: bool,
+    *,
+    kind: str = ABSOLUTE,
 ) -> list[dict[str, Any]]:
+    """Coverage and the SE ratio against the absolute lines; the standardized bias, a reading.
+
+    The bias is never gated absolutely: the unbounded reference itself carries a finite-sample
+    TMLE bias of about 0.08 SD at 32,000 (q05), so an absolute line tests the wrong thing.  It is
+    gated relative to ``ref`` (:data:`RELATIVE_GATED`).
+    """
     frame = _arm_frame(rows, group.name, estimator, tag, arm)
     if len(frame) < 2:
         return []
@@ -786,7 +871,7 @@ def _absolute_gates(
     cell = cell_name(group.name, estimator, tag, arm)
     trend = group.folds == "cf"
     common = {
-        "kind": ABSOLUTE,
+        "kind": kind,
         "group": group.name,
         "estimator": estimator,
         "estimand": tag,
@@ -795,7 +880,6 @@ def _absolute_gates(
         "cells": cell,
     }
     cov, ratio, bias = found["coverage"], found["se_ratio"], found["bias"]
-    bias_upper = bias.value + BIAS_Z / math.sqrt(r)
     return [
         _gate(
             gate=f"{cell}:coverage",
@@ -821,11 +905,46 @@ def _absolute_gates(
             gate=f"{cell}:bias",
             metric="bias",
             value=bias.value,
-            mcse=bias_upper,
-            line=f"|b| + {BIAS_Z}/sqrt(R) <= {BIAS_LINE} (mcse column: the bound)",
-            verdict=_verdict(gated, bias_upper <= BIAS_LINE, trend=trend),
+            mcse=bias.mcse,
+            line="reading: |b| (gated only relative to ref)",
+            verdict=_verdict(False, True, trend=trend),
             **common,
         ),
+    ]
+
+
+def _control_gates(
+    rows: pd.DataFrame, group: Group, estimator: str, tag: str, arm: str, expect: str
+) -> list[dict[str, Any]]:
+    """A declared control: ``old`` must fail the SE-ratio line, ``ref`` must pass both lines.
+
+    A control that does not behave as declared is red: the design then cannot show the failure
+    the fix addresses, and the run is not used for the claim.
+    """
+    if expect == "passes":
+        found = _absolute_gates(rows, group, estimator, tag, arm, True, kind=CONTROL)
+        return [g | {"gate": f"{g['gate']}:control"} for g in found if g["metric"] != "bias"]
+    frame = _arm_frame(rows, group.name, estimator, tag, arm)
+    if len(frame) < 2:
+        return []
+    ratio = metrics(frame)["se_ratio"]
+    cell = cell_name(group.name, estimator, tag, arm)
+    return [
+        _gate(
+            gate=f"{cell}:se_ratio:control",
+            kind=CONTROL,
+            group=group.name,
+            estimator=estimator,
+            estimand=tag,
+            arm=arm,
+            metric="se_ratio",
+            replicates=len(frame),
+            value=ratio.value,
+            mcse=ratio.mcse,
+            line=f"< {SE_RATIO_BAND[0]} (the control fails the SE-ratio line)",
+            verdict=_verdict(True, ratio.value < SE_RATIO_BAND[0]),
+            cells=cell,
+        )
     ]
 
 
@@ -841,6 +960,7 @@ def _relative_gates(
     mine, theirs = metrics(subject), metrics(other)
     out = []
     for name in ETA:
+        gated_metric = gated and name in RELATIVE_GATED.get((group.cell, comparator), ())
         delta, mcse = relative(name, mine[name], theirs[name])
         margin = relative_margin(name, mcse)
         out.append(
@@ -857,7 +977,7 @@ def _relative_gates(
                 value=delta,
                 mcse=mcse,
                 line=f">= -{margin:.6g} (max({RELATIVE_MULTIPLIER[name]:g} MCSE_pair, {ETA[name]}))",
-                verdict=_verdict(gated, delta >= -margin, trend=group.folds == "cf"),
+                verdict=_verdict(gated_metric, delta >= -margin, trend=group.folds == "cf"),
                 cells=";".join(
                     cell_name(group.name, estimator, tag, arm) for arm in (SUBJECT_ARM, comparator)
                 ),
@@ -948,32 +1068,75 @@ def _shown_gate(
 
 
 def _identity_gate(rows: pd.DataFrame, group: Group, estimator: str) -> list[dict[str, Any]]:
+    """The identity over every applicable (regimen, horizon) fit of the group's keys.
+
+    Red when a fit breaks it, and red when fewer than :data:`IDENTITY_MIN_FITS` fits apply: a
+    gate that read nothing would pass vacuously.
+    """
     cells = [
         cell_name(group.name, estimator, tag, arm) for tag in ESTIMANDS for arm in ("auto", "old")
     ]
     frame = rows.loc[rows["cell"] == cells[0]]
     if frame.empty:
         return []
-    applies = frame["record_identity_applies"].astype(float) == 1.0
-    broken = int((frame.loc[applies, "record_identity_holds"].astype(float) != 1.0).sum())
+    # Every row of a key and estimator carries the key's two counts; read one cell's.
+    fits = int(np.nansum(frame["record_identity_fits"].astype(float)))
+    broken = int(np.nansum(frame["record_identity_broken"].astype(float)))
     return [
         _gate(
             gate=f"{group.name}__{estimator}:identity",
             kind=IDENTITY,
             group=group.name,
             estimator=estimator,
-            estimand="both",
+            estimand="every level and contrast at every horizon",
             arm="auto",
             comparator="old",
             metric="identity",
-            replicates=int(applies.sum()),
+            replicates=fits,
             value=float(broken),
             mcse=math.nan,
-            line="0 keys with every scored fitted cumulative g >= 0.01 and auto != old",
-            verdict=_verdict(True, broken == 0),
+            line=(
+                "0 applicable fits (every scored fitted cumulative g >= 0.01) with auto != old, "
+                f"over at least {IDENTITY_MIN_FITS} applicable fits (replicates column)"
+            ),
+            verdict=_verdict(True, broken == 0 and fits >= IDENTITY_MIN_FITS),
             cells=";".join(cells),
         )
     ]
+
+
+def _trigger_gate(
+    rows: pd.DataFrame, group: Group, estimator: str, gated: bool
+) -> list[dict[str, Any]]:
+    """No withheld status the trigger reconstruction cannot explain (T1, T2 or inherited)."""
+    cells = [
+        cell_name(group.name, estimator, tag, arm) for tag in ESTIMANDS for arm in group.spec.arms
+    ]
+    frame = rows.loc[rows["cell"].isin(cells)]
+    if frame.empty:
+        return []
+    unexplained = int((frame["record_trigger"].fillna("") == "unexplained").sum())
+    return [
+        _gate(
+            gate=f"{group.name}__{estimator}:trigger",
+            kind=TRIGGER,
+            group=group.name,
+            estimator=estimator,
+            estimand="both",
+            arm="all",
+            metric="unexplained",
+            replicates=len(frame),
+            value=float(unexplained),
+            mcse=math.nan,
+            line="0 withheld fits that neither T1, T2 nor a withheld level explains",
+            verdict=_verdict(gated, unexplained == 0, trend=group.folds == "cf"),
+            cells=";".join(cells),
+        )
+    ]
+
+
+def _trigger_gated(group: Group) -> bool:
+    return group.folds == "is" and group.spec.role != "reported"
 
 
 def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
@@ -987,8 +1150,11 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
                 for arm in spec.arms:
                     absolute = insample and arm == SUBJECT_ARM and group.cell in ("c1", "c2")
                     out += _absolute_gates(rows, group, estimator, tag, arm, absolute)
+                    expect = CONTROLS.get((group.cell, arm))
+                    if insample and expect:
+                        out += _control_gates(rows, group, estimator, tag, arm, expect)
                 for comparator in (a for a in spec.arms if a != SUBJECT_ARM):
-                    gated = insample and (group.cell, comparator) in (("c1", "ref"), ("c4", "old"))
+                    gated = insample and (group.cell, comparator) in RELATIVE_GATED
                     out += _relative_gates(rows, group, estimator, tag, comparator, gated)
                 if spec.role == "floor":
                     for arm in spec.arms:
@@ -999,6 +1165,7 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
                     out += _shown_gate(rows, group, estimator, tag, SUBJECT_ARM, gated)
             if "old" in spec.arms:
                 out += _identity_gate(rows, group, estimator)
+            out += _trigger_gate(rows, group, estimator, _trigger_gated(group))
     return pd.DataFrame(out)
 
 
@@ -1021,10 +1188,20 @@ def gated_cells() -> dict[str, tuple[str, ...]]:
                 subject = cell_name(group.name, estimator, tag, SUBJECT_ARM)
                 if insample and group.cell in ("c1", "c2", "c4", "c6", "c7"):
                     add(subject)
-                if insample and group.cell == "c1":
-                    add(subject, cell_name(group.name, estimator, tag, "ref"))
-                if insample and group.cell == "c4":
-                    add(subject, cell_name(group.name, estimator, tag, "old"))
+                for cell, comparator in RELATIVE_GATED:
+                    if insample and group.cell == cell:
+                        add(subject, cell_name(group.name, estimator, tag, comparator))
+                for cell, arm in CONTROLS:
+                    if insample and group.cell == cell:
+                        add(cell_name(group.name, estimator, tag, arm))
+            if _trigger_gated(group):
+                add(
+                    *(
+                        cell_name(group.name, estimator, tag, arm)
+                        for tag in ESTIMANDS
+                        for arm in group.spec.arms
+                    )
+                )
             if "old" in group.spec.arms:
                 add(
                     *(
@@ -1081,7 +1258,13 @@ def _rmse_ratio(
 
 
 def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
-    """The reported readings: mechanism, tails, weights, RMSE ratio and status calibration."""
+    """The reported readings: mechanism, tails, weights, RMSE ratio and status calibration.
+
+    The calibration (coverage by clipped-share bin and by the IC-Kish flag, of the plug-in
+    interval every fit computes, shown or not) is read on every group and arm, so C1 and C2,
+    where plug-in coverage is nominal, show whether the status over-withholds; C1 ``auto``'s
+    shown share is set against the declared :data:`C1_SHOWN_BAND`.
+    """
     out: list[dict[str, Any]] = []
     for group in GROUPS.values():
         for estimator in ESTIMATORS:
@@ -1152,8 +1335,20 @@ def reading_table(rows: pd.DataFrame) -> pd.DataFrame:
                             for k, v in sorted(triggers.items())
                         ),
                     ]
-                    if group.cell in ("c4", "c5", "c6", "c7"):
-                        out += _calibration(frame, arm_at)
+                    out += _calibration(frame, arm_at)
+                    if group.cell == "c1" and arm == SUBJECT_ARM:
+                        share = float(shown.mean())
+                        low, high = C1_SHOWN_BAND
+                        out.append(
+                            _reading(
+                                reading="shown_share_vs_expected",
+                                stratum="inside" if low <= share <= high else "outside",
+                                value=share,
+                                low=low,
+                                high=high,
+                                **arm_at,
+                            )
+                        )
                 if "old" in group.spec.arms:
                     subject, other = paired(
                         _arm_frame(rows, group.name, estimator, tag, SUBJECT_ARM),

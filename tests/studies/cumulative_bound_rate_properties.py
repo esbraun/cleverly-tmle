@@ -35,7 +35,7 @@ from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
 from tests.studies.evidence.replication import fit_properties
 
-#: A gate reads paired metrics across cells and an exact identity; a lost fit has no candidate
+#: A gate reads paired metrics across cells, controls and an exact identity; a lost fit has no candidate
 #: value the study can defend, so a positive row that lost one is red (``unaccountable_clause``).
 FAILURE_BOUND = 0.0
 #: The draw-level statistic the accounting reports for each lost key.
@@ -253,7 +253,8 @@ def differential_cells() -> tuple[str, ...]:
 
 def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
     """The per-fit side columns of a synthetic row of ``spec``: every fit shows its interval,
-    nothing clips, and the identity does not apply, so the gates read only the estimates."""
+    nothing clips, nothing is withheld, and ten fits per key meet the identity and keep it, so
+    the gates read only the estimates."""
     group, estimator, tag, arm = spec.cell.split("__")
     bound = resolve_cumulative_g_bounds(study.ARMS[arm], spec.n)[0]
     record: dict[str, Any] = {
@@ -273,8 +274,8 @@ def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
         "kish": float(spec.n),
         "bound": bound,
         "max_weight": 1.0 / 0.05,
-        "identity_applies": 0.0,
-        "identity_holds": float("nan"),
+        "identity_fits": 10.0,
+        "identity_broken": 0.0,
     }
     for name in study.RECORD_COLUMNS:
         record.setdefault(name, 0.05 if name.startswith("min_g") else 0.0)
@@ -291,9 +292,10 @@ def _reads(ctx: Any, row: pd.Series) -> list[tuple[str, str]]:
 
 
 def _rules() -> tuple[pf.FamilyRule, ...]:
-    # Not accountable: each gate reads a paired metric across arms, a floor over the fits that
-    # show an interval, or an exact identity, and a lost fit has no candidate value the study can
-    # defend, so a positive row whose cells lost one is red at any bound.
+    # Not accountable: each gate reads a paired metric across arms, a control's metric, a floor
+    # over the fits that show an interval, an exact identity or a trigger count, and a lost fit
+    # has no candidate value the study can defend, so a positive row whose cells lost one is red
+    # at any bound.
     return (
         pf.FamilyRule(
             families=frozenset({study.FAMILY}),
@@ -301,8 +303,9 @@ def _rules() -> tuple[pf.FamilyRule, ...]:
             clauses=(
                 pf.unaccountable_clause(
                     "the declared gates of cumulative-bound-rate on the cell",
-                    statistic="absolute and paired-relative metric lines, the near-violation "
-                    "floor, shown-fit coverage and an exact identity",
+                    statistic="absolute and paired-relative metric lines, the declared "
+                    "controls, the near-violation floor, shown-fit coverage, an exact identity "
+                    "and the trigger reconstruction",
                     read=_verdict_read,
                     applies=pf.roles("positive"),
                     reads=_reads,
