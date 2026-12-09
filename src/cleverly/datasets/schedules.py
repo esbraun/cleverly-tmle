@@ -134,8 +134,8 @@ def _tilt_factors(factors: Mapping[str, float]) -> FloatArray:
     if unknown:
         raise ValueError(f"unknown schedule levels {sorted(unknown)}; use {SCHEDULE_LEVELS}")
     values = np.array([float(factors.get(level, 1.0)) for level in SCHEDULE_LEVELS])
-    if np.any(values <= 0.0):
-        raise ValueError("every odds factor must be positive")
+    if not np.all(np.isfinite(values)) or np.any(values <= 0.0):
+        raise ValueError(f"every odds factor must be finite and positive; got {dict(factors)!r}")
     return values
 
 

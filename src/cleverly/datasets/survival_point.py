@@ -435,6 +435,12 @@ def make_point_survival(
     ['W1', 'W2', 'A', 'time', 'event']
     >>> round(truth["risk_regimen[arm1 @ t=3]"], 4)
     0.2596
+
+    A continuous event time censors at the default grid times ``0.5, 1, 2`` for three nodes:
+
+    >>> frame, _ = make_point_survival(n=200, seed=0, n_times=3, continuous_event_time=True)
+    >>> [float(t) for t in sorted(frame.loc[frame["event"] == 0, "time"].unique())]
+    [0.5, 1.0, 2.0]
     """
     _check_options(arms=arms, causes=causes, n_times=n_times, dose=dose, grid=grid)
     n = check_size(n)

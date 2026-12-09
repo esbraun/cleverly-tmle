@@ -377,9 +377,7 @@ class DGP:
         latent = rng.normal(size=(n, self.n_latent))
         if self.cluster_size is None:
             return latent, None
-        size = int(self.cluster_size)
-        if size < 2:
-            raise ValueError(f"cluster_size must be at least 2; got {size}")
+        size = check_cluster_size(self.cluster_size, optional=False)
         cluster = np.repeat(np.arange((n + size - 1) // size), size)[:n].astype(float)
         # The final latent variable is shared within a cluster, which is what creates
         # the within-cluster correlation the cluster-robust variance must absorb.
@@ -1926,6 +1924,10 @@ class ShiftDGP:
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
             raise ValueError(f"policies must have distinct names; repeated: {repeated}")
+        for delta, cap, name in policies:
+            check_finite(**{f"delta of policy {name!r}": delta})
+            if cap is not None:
+                check_finite(**{f"cap of policy {name!r}": cap})
         uniform = _sobol_uniform(self.n_latent + 1, _TRUTH_POINTS)
         latent = np.asarray(stats.norm.ppf(uniform[:, : self.n_latent]), dtype=float)
         center = np.asarray(self.dose_mean(latent), dtype=float)

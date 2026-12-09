@@ -28,16 +28,20 @@ from cleverly.datasets import (
     point_survival_truth,
     pricing_truth,
     survival_truth,
+    synthetic,
     team_readmission_truth,
 )
 from cleverly.datasets.synthetic import shift_dgp
 
 # Generators whose first argument is the sample size ``n``.
-_SIZED = sorted(
-    name
-    for name in dir(datasets)
-    if name.startswith("make_") and name not in {"make_team_readmission", "make_biased_sample"}
-)
+_SIZED = [
+    *sorted(
+        name
+        for name in dir(datasets)
+        if name.startswith("make_") and name not in {"make_team_readmission", "make_biased_sample"}
+    ),
+    "navigation_data",
+]
 
 
 @pytest.mark.parametrize("name", _SIZED)
@@ -165,3 +169,30 @@ def test_capped_shift_truth_matches_the_closed_form() -> None:
 def test_the_clustered_law_refuses_no_clusters() -> None:
     with pytest.raises(ValueError, match="cluster_size must be an integer >= 2; got None"):
         datasets.make_clustered(100, seed=1, cluster_size=None)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf])
+@pytest.mark.parametrize(
+    ("call", "argument"),
+    [
+        (lambda bad: synthetic.multi_arm_dgp(effect=bad), "effect"),
+        (lambda bad: synthetic.nonlinear_bounded_dgp(concentration=bad), "concentration"),
+        (lambda bad: synthetic.missing_outcome_bounded_dgp(concentration=bad), "concentration"),
+        (lambda bad: synthetic.biased_sampling_dgp(heterogeneity=bad), "heterogeneity"),
+        (lambda bad: shift_dgp(curvature=bad), "curvature"),
+        (
+            lambda bad: make_shift_dose(100, seed=1, policies=((bad, None, "up"),)),
+            "delta of policy",
+        ),
+        (lambda bad: make_shift_dose(100, seed=1, policies=((0.5, bad, "up"),)), "cap of policy"),
+    ],
+)
+def test_more_parameters_refuse_non_finite_values(call, argument: str, bad: float) -> None:
+    with pytest.raises(ValueError, match=f"{argument}.* must be a finite number"):
+        call(bad)
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, 0.0])
+def test_contact_schedule_tilts_refuse_non_finite_factors(bad: float) -> None:
+    with pytest.raises(ValueError, match="every odds factor must be finite and positive"):
+        datasets.make_contact_schedules(100, seed=1, tilts={"high": {"high": bad}})
