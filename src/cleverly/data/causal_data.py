@@ -360,7 +360,12 @@ class RowDesign:
         ndarray
             ``(stop - start, width)`` float matrix, equal to ``rows(None)[start:stop]``.
         """
-        blocks = [self.treatment[start:stop], self.covariates[start:stop]]
+        treatment = self.treatment[start:stop]
+        if treatment.strides[0] == 0:
+            # As in ``rows(None)``: a broadcast block is materialized first, so the stacked
+            # block takes the memory order the whole design has.
+            treatment = np.array(treatment, order="C")
+        blocks = [treatment, self.covariates[start:stop]]
         if isinstance(self.level, np.ndarray):
             blocks.append(self.level[start:stop].reshape(-1, 1))
         elif self.level is not None:

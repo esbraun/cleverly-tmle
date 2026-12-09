@@ -1375,8 +1375,9 @@ def cross_fit_companion(
     fold ``k`` held out, so the weights are the held-out counts and sum to ``n``.  Equal
     weights are the same thing only when the split is balanced, which it is not in general.
 
-    A companion design may be one matrix, used for every fold, or one matrix **per fold** --
-    see :data:`CompanionDesign`.
+    A companion design may be one matrix, used for every fold, one matrix **per fold** (a
+    list or tuple), or a row source every fold predicts a block of rows at a time -- see
+    :data:`CompanionDesign`.
 
     ``only``, when given, names the folds to fit (see :func:`cross_fit_predictions`).  The
     rows of the other folds come back ``NaN``, and the companion stack holds the fitted
@@ -1686,12 +1687,13 @@ def _companion_predictions(
     """``model``'s predictions at a companion design: the design itself, this fold's entry,
     or a row source built and predicted one chunk of rows at a time.
 
-    Each row's prediction is the same either way; the chunks only bound how much of the
-    design exists at once (X161-F1).
+    Each row's prediction is the same either way, up to the last bits a BLAS kernel can move
+    with the block's size; the chunks only bound how much of the design exists at once
+    (X161-F1).
     """
     if isinstance(design, np.ndarray):
         return predict(model, design)
-    if not hasattr(design, "rows"):
+    if isinstance(design, (list, tuple)):
         return predict(model, np.asarray(design[fold], dtype=float))
     source: RowSource = design  # type: ignore[assignment]
     n, width = source.shape
@@ -2252,12 +2254,7 @@ def _fit_outcome_by_arm(
         if fold_plug_in_rules:
             # The prediction designs themselves, not a second copy of each (X161-F1).
             companion_designs = {
-                _rule_design_key(level): (
-                    predict_designs[f"z@{level}"]
-                    if f"z@{level}" in predict_designs
-                    else design_at(level)
-                )
-                for level in rule_levels
+                _rule_design_key(level): predict_designs[f"z@{level}"] for level in rule_levels
             }
             if best_slab is not None:
                 reduce = functools.partial(

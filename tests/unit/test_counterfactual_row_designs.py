@@ -997,21 +997,76 @@ def test_rule_designs_predicted_in_chunks_move_no_number(
         return block(self, start, stop)
 
     with monkeypatch.context() as patch:
-        # Chunks of 4 to 8 rows, so no chunk ends at a fold or the last row.
-        patch.setattr(_nuisance, "_COMPANION_CHUNK_CELLS", 33)
+        # Blocks of 7 or 9 rows: 600 rows leave a shorter last block.
+        patch.setattr(_nuisance, "_COMPANION_CHUNK_CELLS", 37)
         patch.setattr(RowDesign, "block", counting)
         chunked = _fingerprint(fit())
-    assert blocks and max(blocks) < 10
+    assert blocks and max(blocks) < 10 and min(blocks) < max(blocks)
     assert len(reference) > 4
     assert [key for key in reference if reference[key] != chunked[key]] == []
 
 
-@pytest.mark.parametrize("case", list(_row_cases()), ids=lambda case: case[0])
-def test_a_row_block_is_the_full_designs_rows(
-    case: tuple[str, CausalData, Any, float | None],
+class _Rows:
+    """A row source without ``block``: the gathered-rows fallback."""
+
+    def __init__(self, matrix: np.ndarray) -> None:
+        self.matrix = matrix
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self.matrix.shape  # type: ignore[return-value]
+
+    def rows(self, index: Any = None) -> np.ndarray:
+        return self.matrix if index is None else self.matrix[index]
+
+
+@pytest.mark.parametrize("columns", [1, 3])
+@pytest.mark.parametrize("source", ["row design", "fallback"])
+def test_a_chunked_companion_predicts_every_row_once_in_order(
+    source: str, columns: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, data, value, level = case
-    full = data.counterfactual_design(value, intermediate_value=level)
-    lazy = data.counterfactual_rows(value, intermediate_value=level)
-    for start, stop in ((0, data.n), (0, 7), (5, 301), (data.n - 3, data.n)):
-        assert np.array_equal(lazy.block(start, stop), full[start:stop])
+    """Each row's prediction comes back once, in row order, through a short last block."""
+    n = 103
+    covariates = np.asfortranarray(np.arange(n, dtype=float).reshape(-1, 1) * np.ones((1, 4)))
+    design: Any = (
+        RowDesign(np.broadcast_to(np.ones((1, 2)), (n, 2)), covariates, None)
+        if source == "row design"
+        else _Rows(np.hstack([np.ones((n, 2)), covariates]))
+    )
+    monkeypatch.setattr(_nuisance, "_COMPANION_CHUNK_CELLS", 6 * 10)  # blocks of 10 rows
+
+    def predict(model: Any, matrix: np.ndarray) -> np.ndarray:
+        ids = matrix[:, 2]
+        return ids if columns == 1 else np.column_stack([ids] * columns)
+
+    out = _nuisance._companion_predictions(predict, None, design, 0)
+    expected = np.arange(n, dtype=float)
+    assert np.array_equal(out if columns == 1 else out[:, 0], expected)
+    assert out.shape == ((n,) if columns == 1 else (n, columns))
+
+
+def _block_cases() -> Iterator[tuple[str, Any, Any]]:
+    for name, data, value, level in _row_cases():
+        yield (
+            name,
+            data.counterfactual_design(value, intermediate_value=level),
+            data.counterfactual_rows(value, intermediate_value=level),
+        )
+    frame = _frame()
+    frame["Z"] = np.random.default_rng(9).binomial(1, 0.4, len(frame)).astype(float)
+    data = CausalData.from_frame(
+        frame, outcome="Y", treatment="A", covariates=_covariates(frame), intermediate="Z"
+    )
+    observed = data.observed_rows(include_intermediate=True)
+    yield "observed, intermediate", observed.rows(None), observed
+
+
+@pytest.mark.parametrize("case", list(_block_cases()), ids=lambda case: case[0])
+def test_a_row_block_is_the_full_designs_rows(case: tuple[str, Any, Any]) -> None:
+    """A block has the whole design's values and memory order, which a learner's BLAS reads."""
+    _, full, lazy = case
+    n = full.shape[0]
+    for start, stop in ((0, n), (0, 7), (5, 301), (n - 3, n)):
+        built = lazy.block(start, stop)
+        assert np.array_equal(built, full[start:stop])
+        assert _layout(built) == _layout(np.array(full[start:stop], order="K"))
