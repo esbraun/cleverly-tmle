@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 
 import cleverly.estimators._nuisance as nuisance_module
 from cleverly.dose_response import density_breaks
@@ -460,6 +460,14 @@ class _NeverFit(ClassifierMixin, BaseEstimator):
         raise AssertionError("never fitted")
 
 
+class _NeverFitRegressor(RegressorMixin, BaseEstimator):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> _NeverFitRegressor:
+        raise AssertionError("a learner was fitted before the memory refusal")
+
+    def predict(self, X: Any) -> np.ndarray:
+        raise AssertionError("never fitted")
+
+
 def test_the_memory_guard_refuses_before_any_learner(monkeypatch: pytest.MonkeyPatch) -> None:
     import cleverly.utils.memory as memory_module
     from cleverly import CausalStudy, MSMProjection
@@ -469,7 +477,7 @@ def test_the_memory_guard_refuses_before_any_learner(monkeypatch: pytest.MonkeyP
     frame, design = _probe_frame(300)
     study = CausalStudy(frame, design=design)
     projection = MSMProjection(MSM.linear(doses=(-1.0, 1.0)))
-    options = {"outcome_learner": _NeverFit(), "treatment_learner": _NeverFit()}
+    options = {"outcome_learner": _NeverFitRegressor(), "treatment_learner": _NeverFit()}
     with pytest.raises(MethodConfigurationError, match="quadrature doses") as raised:
         study.estimate(projection, q_bounds=(-20.0, 20.0), random_state=0, **options)
     assert "nodes_per_piece" in str(raised.value)
@@ -505,7 +513,7 @@ def test_the_memory_guard_counts_every_draw_and_each_parallel_replicate() -> Non
         refuse_continuous_msm_memory(model, data, None, budget=budget, concurrent_replicates=2)
     # The fit passes its repeats to the guard before any learner.
     study = CausalStudy(frame, design=design)
-    options = {"outcome_learner": _NeverFit(), "treatment_learner": _NeverFit()}
+    options = {"outcome_learner": _NeverFitRegressor(), "treatment_learner": _NeverFit()}
     with pytest.raises(MethodConfigurationError, match="3 copies held at once"):
         study.planned_fits(
             MSMProjection(model),
