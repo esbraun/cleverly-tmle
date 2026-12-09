@@ -95,11 +95,24 @@ $$
 $$
 
 The intervention mean uses the targeted arm mean. With complete outcomes, the natural-course mean
-uses the empirical distribution. PAF is undefined when the observed outcome risk is zero. The
-complete-data construction follows Díaz Muñoz and van der Laan (2012). Hubbard and van der Laan
-(2008), Equation (2), give the two transforms. The missing-outcome natural-course construction is
-stated below, and [PAR and PAF with missing outcomes](#par-and-paf-with-missing-outcomes) gives the
-attributable stack.
+uses the empirical distribution: the estimate is the weighted mean of $Y$, and its influence curve
+is $w\{Y-\hat\psi\}$. The complete-data construction follows Díaz Muñoz and van der Laan (2012).
+Hubbard and van der Laan (2008), Equation (2), give the two transforms. The missing-outcome
+natural-course construction is stated below, and
+[PAR and PAF with missing outcomes](#par-and-paf-with-missing-outcomes) gives the attributable
+stack.
+
+A TMLE fit whose only target is the complete-outcome natural-course mean reads the observed law
+alone. It fits no outcome regression and no treatment mechanism, and `planned_fits()` counts no
+learner fit. Beside an arm target, or with missing outcomes, the mean is reported from a fit that
+runs the nuisances the other targets need. A diagnostic that reads a nuisance (`support()`,
+`truncation_curve()`, `learners()`) does not apply to the learner-free fit and raises
+`CapabilityError`.
+
+PAF is undefined when the observed outcome risk is zero, and raises `DataError` there. A binary
+outcome with one value on every row the outcome regression is fitted on raises `DataError` before
+any learner, because there is no regression to learn. The learner-free natural-course mean of such
+an outcome reports the constant, with its interval withheld at the boundary.
 
 The [population-impact example](../examples/population-impact.ipynb) fits the natural-course mean,
 PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effect below in sample.

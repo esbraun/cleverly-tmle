@@ -180,6 +180,11 @@ class TMLEConfig:
     #: did estimate and truncate ``g`` -- and those fits must still print the bound they
     #: applied.
     fits_treatment: bool = True
+    #: Whether an outcome regression was fitted.  ``False`` for an AdaptiveIPTW fit and
+    #: for a fit whose only estimand reads the observed law alone (the complete-outcome
+    #: natural-course mean), which runs no learner; the summary then names no outcome
+    #: model and no out-of-fold predictions.
+    fits_outcome: bool = True
     #: ``"known"`` when the fit divided by a mechanism the data declares known
     #: (:attr:`~cleverly.data.CausalData.known_treatment`), else ``"estimated"``.  Recorded
     #: so a result read back from disk says which one its interval rests on.

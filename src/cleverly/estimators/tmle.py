@@ -525,6 +525,42 @@ def _is_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
     return data.has_missing_outcome and tuple(estimands) == (NATURAL_COURSE_TARGET,)
 
 
+def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bool:
+    """Whether every requested estimand is a functional of the observed law alone.
+
+    The complete-outcome natural-course mean :math:`E[Y]` is the weighted empirical mean
+    of ``Y``, and its influence curve :math:`w (Y - \\psi)` reads no nuisance
+    (:attr:`~cleverly.targets.TargetContext.observed_mean`). Such a fit runs no learner:
+    :meth:`TMLE._nuisances` skips the outcome regression and the treatment mechanism,
+    the targeting step solves no fluctuation, and the planned fits count none. The
+    missing-outcome natural course reads a response mechanism and keeps
+    :func:`_is_natural_course`; a missing treatment or an intermediate adds a factor; and
+    a sampling design rebuilds its curves from the nuisances, so none of them is on this
+    route.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data, read for its observation masks, intermediate and design.
+    estimands : tuple of str
+        The resolved estimand names.
+
+    Returns
+    -------
+    bool
+        True when the only target is the natural-course mean and the outcome and the
+        treatment are recorded on every row, with no intermediate and no sampling design.
+    """
+    return (
+        tuple(estimands) == (NATURAL_COURSE_TARGET,)
+        and not data.has_missing_outcome
+        and not data.has_missing_treatment
+        and not data.has_intermediate
+        and data.two_phase is None
+        and data.case_control is None
+    )
+
+
 def _claim_names(
     produced: Mapping[str, ParameterEstimate],
     claimed: Mapping[str, ParameterEstimate],
@@ -2780,12 +2816,33 @@ class TMLE:
         )
         self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
+    def _fits_no_learner(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Whether this fit reads the observed law alone and its nuisances skip every learner.
+
+        :func:`_reads_observed_law_only` holds the composition; the plan flags say whether
+        this estimator's :meth:`_nuisances` skips both the outcome regression and the
+        treatment mechanism there. A variant that fits them anyway (an
+        :class:`~cleverly.estimators.iptw.AdaptiveIPTW` treatment mechanism, a
+        collaborative or doubly-robust fit) is not such a fit.
+        """
+        flags = self._plan_flags(data, estimands)
+        return (
+            _reads_observed_law_only(data, tuple(estimands))
+            and not flags.get("fit_outcome", True)
+            and not flags.get("fit_treatment", True)
+        )
+
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
 
         A variant that overrides :meth:`_nuisances` overrides this with the flags it passes.
         """
-        return {"fit_treatment": not _is_natural_course(data, tuple(estimands))}
+        estimands = tuple(estimands)
+        observed_law = _reads_observed_law_only(data, estimands)
+        return {
+            "fit_treatment": not (_is_natural_course(data, estimands) or observed_law),
+            "fit_outcome": not observed_law,
+        }
 
     def _plan_extras(
         self,
@@ -6183,7 +6240,9 @@ class TMLE:
         chosen inside that fold. A single-fold draw is skipped because it trains on every
         row.
         """
-        if any(draw.is_single for draw in folds):
+        if any(draw.is_single for draw in folds) or self._fits_no_learner(data, estimands):
+            # A fit that reads the observed law alone fits no learner, so no training
+            # complement owes it anything.
             return
         # The arm-indexed stacked contract and the natural-course mean each run their own
         # preflight and name their own contract, so this general one does not follow them
@@ -6861,7 +6920,50 @@ class TMLE:
             refuse_empty_stratum_folds(data, folds)
         self._preflight_missing_outcome_folds(data, estimands, folds)
         self._preflight_training_support(data, estimands, folds)
+        self._refuse_constant_binary_outcome(data, estimands)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_constant_binary_outcome(self, data: CausalData, estimands: Sequence[str]) -> None:
+        """Refuse a binary outcome with one value on every row the outcome learner fits.
+
+        Such a sample has no outcome regression to learn: a classifier needs two classes,
+        and a learner that accepts one class returns the constant without the fit having
+        estimated anything. The cross-fitted preflights refuse the same sample under their
+        own contracts, because every training complement would hold one value; this check
+        states it for every draw, the in-sample fit included, before any learner. A fit
+        that fits no outcome regression (the complete-outcome natural-course mean,
+        ``AdaptiveIPTW``) is not refused: the natural-course mean of a constant outcome is
+        that constant.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+
+        Raises
+        ------
+        DataError
+            If the outcome is binary and takes one value on the rows its learner fits.
+        """
+        if data.family != "binomial" or not self._plan_flags(data, estimands).get(
+            "fit_outcome", True
+        ):
+            return
+        rows = np.asarray(data.observed, dtype=bool) & (np.asarray(data.weights) > 0.0)
+        if data.has_missing_treatment:
+            rows &= np.asarray(data.treatment_recorded, dtype=bool)
+        values = np.unique(np.asarray(data.outcome, dtype=float)[rows])
+        if values.size != 1:
+            return
+        raise DataError(
+            f"the binary outcome {data.outcome_name!r} is {values[0]:g} on every row the "
+            "outcome regression is fitted on, so there is no outcome regression to learn: a "
+            "classifier needs both outcome values. Collect observations with outcome "
+            f"{1.0 - values[0]:g}. Only the natural-course mean NaturalCourseMean() of a "
+            "complete outcome fits no outcome regression; it reports the constant."
+        )
 
     def _preflight_cluster_validation_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
         """Refuse a fold-wise split with fewer than two positive-mass clusters in a fold.
@@ -7282,6 +7384,7 @@ class TMLE:
         held fixed across draws that were supposed to be independent.
         """
         natural_course = _is_natural_course(data, config.estimands)
+        observed_law = _reads_observed_law_only(data, config.estimands)
         return (
             self._fit_nuisances(
                 data,
@@ -7289,7 +7392,8 @@ class TMLE:
                 scaler,
                 intermediate_value,
                 seed=seed,
-                fit_treatment=not natural_course,
+                fit_treatment=not (natural_course or observed_law),
+                fit_outcome=not observed_law,
             ),
             {},
         )
@@ -7339,10 +7443,15 @@ class TMLE:
                 )
                 if present
             ),
-            fits_treatment=not _is_natural_course(data, estimands),
+            fits_treatment=not (
+                _is_natural_course(data, estimands) or self._fits_no_learner(data, estimands)
+            ),
+            fits_outcome=self._plan_flags(data, estimands).get("fit_outcome", True),
             treatment_mechanism=(
                 "known"
-                if divides_by_declaration(data) and not _is_natural_course(data, estimands)
+                if divides_by_declaration(data)
+                and not _is_natural_course(data, estimands)
+                and not self._fits_no_learner(data, estimands)
                 else "estimated"
             ),
             continuous_treatment=_has_no_arms(data),
@@ -7696,6 +7805,20 @@ class TMLE:
                 reason=RefusalReason.API_REDIRECTION,
                 alternative=f"{route}.",
             )
+        if (
+            not nuisance.fits_outcome
+            and not nuisance.fits_treatment
+            and not data.has_missing_outcome
+            and not _reads_observed_law_only(data, requested)
+        ):
+            raise CapabilityError(
+                f"retarget cannot report {list(requested)} from this fit's nuisances: the fit "
+                "reported the complete-outcome natural-course mean ey_obs alone, which reads "
+                "the observed law, so it fitted no outcome regression and no treatment "
+                "mechanism for another target to read.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=f"Fit the estimator with estimands={tuple(requested)!r}.",
+            )
         # A known-regime target of a learned-rule fit without ``interventions=`` would
         # report nothing; it refuses as the constructor refuses it (X11 (c)).
         contrast = learned_rule_retarget_refusal(self, requested)
@@ -7762,8 +7885,45 @@ class TMLE:
         )
 
         joint = _is_joint_natural_course(data, requested)
+        # The complete-outcome natural-course mean reads the observed law alone: no
+        # nuisance was fitted, so no fluctuation is solved and none is reported.
+        observed_law = _reads_observed_law_only(data, requested) and not nuisance.fits_outcome
+        if observed_law:
+            pooled = self._observed_law_estimates(data, nuisance, requested, level, reference)
+            pooled_report.update(pooled)
+            if self.cv_evaluation and validation_indices:
+                indices = validation_indices
+                per_fold = [
+                    self._observed_law_estimates(
+                        data, nuisance, requested, level, reference, index=index
+                    )
+                    for index in indices
+                ]
+                fold_evaluated = _carry_cell_status(
+                    _average_over_folds(
+                        per_fold,
+                        tuple(pooled),
+                        indices,
+                        n=data.n,
+                        cluster=data.cluster,
+                        alpha=level,
+                    ),
+                    pooled,
+                )
+                fold_evaluated_report.update(fold_evaluated)
+                fold_estimates.update(
+                    {
+                        name: tuple(values[name].psi for values in per_fold)
+                        for name in fold_evaluated
+                    }
+                )
+                estimates.update(fold_evaluated)
+            else:
+                estimates.update(pooled)
         groups: list[TargetGroup] = (
-            ["natural_course"]
+            []
+            if observed_law
+            else ["natural_course"]
             if _is_natural_course(data, requested)
             else ["natural_course", *self._groups(requested, data)]
             if joint
@@ -8095,6 +8255,55 @@ class TMLE:
             else None
         )
         return ordered, fluctuations, detail
+
+    def _observed_law_estimates(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        requested: Sequence[str],
+        alpha_sig: float,
+        reference: float,
+        index: IntArray | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """The estimates of a fit that reads the observed law alone, on ``index``'s rows.
+
+        :func:`_reads_observed_law_only` holds the composition: the complete-outcome
+        natural-course mean, whose estimate and influence curve
+        (:attr:`~cleverly.targets.TargetContext.observed_mean`) read the outcome and the
+        weights only. No nuisance was fitted, so the estimates are built through
+        :meth:`_estimates_for` from a submodel with no clever covariate and a fluctuation
+        that moved nothing; neither is reported, and every inference status, bound and
+        cell check is the one the ``mean`` group applies.
+        """
+        n = data.n
+        empty = np.zeros((n, 0), dtype=float)
+        submodel = Submodel(
+            empty,
+            {float(arm): empty for arm in data.arm_codes},
+            (),
+            "mean",
+        )
+        fluctuation = Fluctuation(
+            epsilon=np.zeros(0, dtype=float),
+            targeted=nuisance.outcome,
+            score=np.zeros(0, dtype=float),
+            converged=True,
+            n_iter=0,
+            trace=(),
+            method="linear",
+            names=(),
+        )
+        return self._estimates_for(
+            data,
+            nuisance,
+            "mean",
+            submodel,
+            fluctuation,
+            requested,
+            alpha_sig,
+            reference,
+            index=index,
+        )
 
     def _fold_estimates(
         self,
@@ -9064,7 +9273,9 @@ class TMLE:
                 codes,
                 np.asarray(treatment),
                 keep,
-                targeted.levels,
+                # An unfitted regression (the observed-law route) has no levels; its
+                # estimates read no arm, so the arm codes stand in.
+                targeted.levels if nuisance.fits_outcome else tuple(sorted(data.arm_codes)),
                 discrete=data.treatment_kind == "discrete",
                 regimes=regimes,
                 incremental=incremental,

@@ -761,7 +761,11 @@ def covariate_balance(
     >>> over_time.average(over="history", diagnostic="feedback")["covariate"].tolist()
     ['L2']
     """
-    from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
+    from ..targets.population_intervention import (
+        NATURAL_COURSE_SUPPORT_REFUSAL,
+        OBSERVED_LAW_NUISANCE_REFUSAL,
+        is_observed_law_fit,
+    )
 
     refuse_augmented_trial(result, "covariate_balance", "report")
     _refuse_sequential(result)
@@ -786,6 +790,8 @@ def covariate_balance(
             result, threshold=float(threshold), draws=draws, random_state=random_state
         )
     direct = getattr(result.nuisance, "riesz", None) is not None
+    if is_observed_law_fit(result):
+        raise CapabilityError.from_refusal(OBSERVED_LAW_NUISANCE_REFUSAL)
     if not direct and not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     data = result.data

@@ -121,7 +121,7 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
     config = result.config
     outcome_model: str | None = None
     treatment_model: str | None = None
-    if iptw is None and specs is not None:
+    if iptw is None and specs is not None and config.fits_outcome:
         outcome_model = learner_name(specs["outcome"])
     if config.treatment_mechanism == "known":
         treatment_model = vocabulary.KNOWN_MECHANISM
@@ -379,7 +379,9 @@ def _rows_fact(result: TMLEResult) -> str:
 
 def _folds_fact(result: TMLEResult) -> str:
     config = result.config
-    if not config.cross_fit:
+    if not config.cross_fit or not (config.fits_outcome or config.fits_treatment):
+        # A fit that ran no learner (the complete-outcome natural-course mean) has no
+        # out-of-fold prediction.
         return "no"
     # The repeated_splits note says how the repeats combine.
     return f"{config.n_folds} folds"
