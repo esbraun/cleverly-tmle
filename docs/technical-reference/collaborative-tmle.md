@@ -574,7 +574,8 @@ cross-fits $\hat Q_2$ over 10 folds; set `CrossFitting(enabled=False)` for the p
 resolves to `"hazard"` and `False` here. An explicit `"iterated_mean"` or `True` reaches the
 engine and is refused. A hazard clipped at $10^{-12}$ inside the loss is counted in
 `result.selection[...].clipped`. A held cell already keeps every validation hazard away from zero,
-so the clip is a backstop. The default cumulative bound `g_bounds=(0.01, 1.0)` applies, while the
+so the clip is a backstop. The default cumulative bound `g_bounds="auto"` applies, as in
+[`LTMLE`](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm), while the
 paper truncated nothing.
 
 Each selection record also counts the search's work. `target_solves` holds the hazard targeting

@@ -2555,9 +2555,9 @@ class LongitudinalData:
         """Kish effective sample size of the observation weights, ``(sum w)^2 / sum w^2``.
 
         The same diagnostic quantity, for the same reason, as
-        :attr:`cleverly.data.CausalData.effective_n`.  It does not tune longitudinal
-        ``g_bounds``: LTMLE has no automatic bound-selection procedure and its default is
-        the fixed cumulative pair ``(0.01, 1.0)``.
+        :attr:`cleverly.data.CausalData.effective_n`.  A longitudinal estimator with
+        ``g_bounds="auto"`` resolves its cumulative bound at this size
+        (:func:`cleverly.utils.bounds.resolve_cumulative_g_bounds`).
         """
         return effective_sample_size(self.weights)
 

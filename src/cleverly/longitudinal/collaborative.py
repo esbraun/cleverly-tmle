@@ -75,7 +75,6 @@ from ..utils.bounds import bound
 from ._fit_cache import frozen
 from .data import LongitudinalData
 from .estimator import (
-    DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
     _fit_key,
@@ -1645,8 +1644,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         fitted out of fold.
     learner_folds : int, default=5
         The internal folds of a Super Learner outcome learner.
-    g_bounds : float or tuple of float, default=(0.01, 1.0)
-        The bound of each cumulative mechanism product, as on hazard ``LTMLE``.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The bound of each cumulative mechanism product, resolved as on hazard ``LTMLE``.
     alpha : float, default=0.9995
         The probability bound of every hazard.
     alpha_sig : float, default=0.05
@@ -1741,7 +1740,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         outcome_learner: Learner | None = None,
         n_folds: int = 1,
         learner_folds: int = 5,
-        g_bounds: Any = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: Any = "auto",
         alpha: float = 0.9995,
         alpha_sig: float = 0.05,
         max_iter: int = 20,

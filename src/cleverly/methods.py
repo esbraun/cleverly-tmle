@@ -81,7 +81,6 @@ __all__ = [
     "BASELINE_POINT_REFUSAL",
     "BASELINE_POLICY_VARIANCE_REFUSAL",
     "BASELINE_RATIO_TRIM_REFUSAL",
-    "DEFAULT_LONGITUDINAL_G_BOUNDS",
     "DOSE_RESPONSE_FIELDS",
     "DOSE_RESPONSE_FOLD_FIELDS",
     "DOSE_RESPONSE_FOLD_REFUSAL",
@@ -127,11 +126,6 @@ __all__ = [
     "sdr_no_fluctuation_refusal",
 ]
 
-
-#: What ``g_bounds="auto"`` resolves to on the sequential engine.  It restates that engine's own
-#: signature default rather than importing it, because importing ``cleverly.estimators`` here
-#: would invert this module's place in the dependency order.
-DEFAULT_LONGITUDINAL_G_BOUNDS = (0.01, 1.0)
 
 #: Why the SDR estimator refuses a fluctuation setting. The setting has no meaning on an
 #: estimator with no fluctuation, so the code is the one :data:`IPSI_NO_FLUCTUATION` takes.
@@ -821,7 +815,10 @@ class Targeting:
     algorithm : {"iterative", "one_step"}, default="iterative"
         Targeting algorithm.
     g_bounds : {"auto"}, float, or tuple of float, default="auto"
-        Treatment or cumulative-mechanism bounds.
+        Treatment or cumulative-mechanism bounds. On a point fit ``"auto"`` is the
+        sample-size rule of :func:`~cleverly.utils.bounds.resolve_g_bounds`; on a
+        longitudinal fit it is that rate capped at ``0.01``
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`).
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome. ``None`` widens the observed range by
         ten percent, which reads every observed outcome, so a cross-fitted fit of a
@@ -1950,10 +1947,6 @@ class TMLEMethod:
                     # The policy-weighted fit defines each variance as a maximum, which is
                     # not a covariance, so it has no band to build.
                     common["simultaneous"] = False
-            # Longitudinal cumulative bounds have a fixed-pair contract. ``auto`` is a
-            # point-treatment policy and has no sequential meaning.
-            if common["g_bounds"] == "auto":
-                common["g_bounds"] = DEFAULT_LONGITUDINAL_G_BOUNDS
             common["ratio_trim"] = targeting.ratio_trim
             common["hazard_pooling"] = models.hazard_pooling
             return common

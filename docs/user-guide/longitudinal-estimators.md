@@ -419,7 +419,7 @@ covariate law, because it models no covariate.
 
 ## Weight trimming, shorter histories, and node bounds
 
-Four settings change how `LTMLE` and `SDR` fit their models. None of them changes the quantity
+Five settings change how `LTMLE` and `SDR` fit their models. None of them changes the quantity
 being estimated.
 
 `ratio_trim=q` caps each node's weight at the `q` quantile of all the node weights, the rule of
@@ -452,6 +452,14 @@ hazard fit on 100,000 people, 20 time points and 100 covariates allocated about 
 GB before the rows were built this way, and about 2.4 GB when nearly everyone stays at risk to the
 last time point. The memory check before the fit counts them
 ([pooled hazards in the guard](../technical-reference/longitudinal-tmle.md#pooled-hazards-in-the-guard)).
+
+`LTMLE(g_bounds=...)` sets the lower bound on each cumulative treatment and censoring probability.
+The default `"auto"` resolves once per fit to 0.01, or to a smaller value from about 3,700 effective
+rows, and the settings line prints the pair it chose. An `LTMLE` or `SDR` estimate whose bound clips
+many rows, or whose admitted weights rest on a few rows, reports no interval under the status
+`truncated_cumulative_plugin`.
+[Finite-sample choices](../technical-reference/longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm)
+states the rule and both triggers.
 
 `LTMLE(node_bounds={t: (lower, upper)})` declares the known range of the outcome regression at chosen
 nodes, keyed by grid time. Through a study, pass `Targeting(node_bounds=...)`. The node's

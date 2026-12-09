@@ -117,13 +117,39 @@ instead. `preflight_mechanism_support` runs once, over every node, before the fi
 checks the first node at any level count under cross-fitting, and a later node from three levels
 up.
 
-`g_bounds` defaults to the explicit fixed pair `(0.01, 1.0)`, matching R `ltmle`. It is a
-**heuristic convention**. It is not an automatic procedure and not a derived rate. It does not
-depend on the row count, the effective sample size, the fitted probabilities, or the follow-up
-depth. A cumulative path probability shrinks with depth, so falling below `0.01` does not by itself
-prove a node-level positivity failure. Clipping can also replace every scored row and make the
-clever covariate constant. `res.diagnostics.support().to_frame()["share_truncated"]` reports the
-effect per regimen and node.
+`g_bounds` defaults to `"auto"`, which resolves once per fit to the lower-only pair
+$(\min(0.01,\, 5/(\sqrt{n}\log n)),\ 1)$, with $n$ the Kish effective sample size of the whole
+data, before any fold split. The rate is the point-treatment default of R `tmle` 2.1.1, which
+Gruber et al. (2022) study for marginal point-treatment effects; its use on a cumulative path
+probability is this package's extrapolation. The two terms cross at an effective size of 3,702.8,
+so up to 3,702 `"auto"` is exactly R `ltmle`'s `gbounds = c(0.01, 1)` on the cumulative
+probability, and above it no R comparator exists. The settings line prints the rule and the pair,
+for example `auto -> [0.008, 1]`, and every later use (`refit`, the bootstrap replicates, the
+truncation curve's fitted entry, derived contrasts) reads that resolved pair, never the rule.
+`result.config.g_bounds` holds the resolved pair and `result.config.g_bounds_spec` holds `"auto"`
+or the pair passed.
+
+The shrinking bound removes the truncation bias and the omitted term
+$(1 - g/g_b)(Q^* - Q_0)$ on the clipped rows only under **strict cumulative positivity**: once the
+bound plus the error of the fitted mechanism falls below the smallest cumulative probability with
+positive mass. A law with no such floor stays in the binding regime at any realistic $n$, and the
+weights the bound admits grow with $n$. The rule makes no interval doubly robust: under a wrong
+outcome regression the plug-in curve is valid only if the mechanism converges fast enough, which
+the rule does not ensure. Its constant 5 was set for single-time propensities, and whether it
+should depend on the number of nodes has no theory either way. A cumulative probability falling
+below the bound does not by itself prove a node-level positivity failure, and clipping can replace
+every scored row and make the clever covariate constant.
+`res.diagnostics.support().to_frame()["share_truncated"]` reports the effect per regimen and node.
+
+An `LTMLE` or `SDR` estimate takes the withheld status `"truncated_cumulative_plugin"` when the
+resolved bound clips more than 5% of a scored node's rows of a regimen it reads, under any bound,
+or when, under `"auto"`, the regimen admits a cumulative probability below 0.01 and a few rows
+carry the influence curve (relative SD of the variance above 0.125). The estimate then reports no
+interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
+contrast takes the status when either regimen does. [Inference status](inference.md) holds the
+record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
+bound-selection rule that carries interval theory. An MSM fit, `SurvivalDRTMLE` and
+`SurvivalCTMLE` do not read this status.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
@@ -133,11 +159,14 @@ The column `share_at_risk_below_bound` reads
 every unit at risk at the node instead, as the point family's positivity check reads every unit.
 That is a unit observed at the node that followed the plan through the node before. It reports
 the share of them whose node factor is below a threshold: the probability of the plan's own arm,
-or of staying uncensored after it, whichever share is larger. The threshold is the larger of the
-lower `g_bounds` limit and $5/(\sqrt{n}\log n)$, the automatic bound the point family's warning
-reads, with $n$ the Kish effective sample size, the number of units when the weights are
-constant. Neither factor is divided out of the cumulative product, so an exact zero is counted.
-A depth-driven cumulative below the bound does not raise it.
+or of staying uncensored after it, whichever share is larger. Neither factor is divided out of the
+cumulative product, so an exact zero is counted. A depth-driven cumulative below the bound does not
+raise it.
+
+The threshold is the larger of a lower limit and $5/(\sqrt{n}\log n)$, the automatic bound the
+point family's warning reads, with $n$ the Kish effective sample size, the number of units when the
+weights are constant. The lower limit is 0.01 under `g_bounds="auto"`, so the warning does not
+loosen as the bound shrinks, and the explicit lower limit otherwise.
 
 The automatic term matters for a penalized logistic fit, which floors a separated arm's
 probability just above the fixed 0.01: about 0.012 for scikit-learn's default on a
@@ -152,7 +181,7 @@ on a hazard fit and on a fit with no backward recursion, which the check does no
 A bound narrower than `(0.01, 1.0)` makes a fit experimental when its cumulative product holds an estimated
 factor that the bound reaches: no longitudinal study ran a narrower bound, and a bound inside the
 range of the true cumulative probability leaves a first-order remainder that the interval does not
-include. A bound at least as wide, such as a lower bound below `0.01`, keeps the label. `SequentialGComputation` and `ParametricGFormula`,
+include. A bound at least as wide, such as a lower bound below `0.01` or any pair `"auto"` resolves to, keeps the label. `SequentialGComputation` and `ParametricGFormula`,
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 

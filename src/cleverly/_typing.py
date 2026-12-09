@@ -162,7 +162,6 @@ ParameterAxis = Literal[
 GBounds = Literal["auto"] | float | tuple[float, float]
 
 #: Bounds on an estimated cumulative longitudinal treatment-and-censoring
-#: probability.  There is deliberately no ``"auto"`` member: cleverly has no
-#: data-adaptive or depth-adaptive rule for choosing this bound.  LTMLE's package
-#: default is an explicit fixed pair, recorded in :mod:`cleverly.utils.bounds`.
-CumulativeGBounds = float | tuple[float, float]
+#: probability: ``"auto"`` for the sample-size rate capped at ``0.01``, a lower-only
+#: float, or an explicit pair (:func:`cleverly.utils.bounds.resolve_cumulative_g_bounds`).
+CumulativeGBounds = float | tuple[float, float] | Literal["auto"]

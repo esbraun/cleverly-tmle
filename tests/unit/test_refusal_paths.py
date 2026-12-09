@@ -593,7 +593,7 @@ class TestTheLongitudinalWrappersKeepTheInnerCode:
         assert len(result.diagnostics.truncation_curve([0.2])) > 0
         inner = _inner()
 
-        def refuse(bound: Any) -> Any:
+        def refuse(bound: Any, n: float | None = None) -> Any:
             raise CapabilityError.from_refusal(inner)
 
         monkeypatch.setattr(longitudinal_estimator, "resolve_cumulative_g_bounds", refuse)

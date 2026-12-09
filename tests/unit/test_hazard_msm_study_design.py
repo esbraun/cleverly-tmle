@@ -21,7 +21,7 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 
 from cleverly.datasets import point_survival_truth
 from cleverly.longitudinal import LTMLE
-from cleverly.utils.bounds import DEFAULT_LTMLE_G_BOUNDS
+from cleverly.utils.bounds import CUMULATIVE_BOUND_CAP
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import canonical_hazard_msm as study
 from tests.studies import hazard_msm_law as law
@@ -169,7 +169,7 @@ class TestTheTruths:
             assert self._smallest(current) > 0.1
         overlap = self._smallest(law.OVERLAP)
         assert overlap == pytest.approx(0.0458, abs=1e-4)
-        assert overlap > 4.0 * DEFAULT_LTMLE_G_BOUNDS[0]
+        assert overlap > 4.0 * CUMULATIVE_BOUND_CAP
 
     def test_the_overlap_law_shares_the_survival_hazard(self) -> None:
         assert law.OVERLAP.hazards == law.SURVIVAL.hazards

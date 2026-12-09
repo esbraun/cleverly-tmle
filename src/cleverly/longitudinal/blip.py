@@ -82,7 +82,7 @@ from .._support import (
     record_fit,
     support_for,
 )
-from .._typing import BoolArray, FloatArray, Learner
+from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
@@ -114,12 +114,11 @@ from ..learners.super_learner import resolve_learner
 from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
 from ._blip_features import _Node, _parse_blip_features, _phi
 from ._prefix import PrefixFit, PrefixRetention, fit_prefix_retention, target_prefix
 from .data import LongitudinalData, Repeated
 from .estimator import (
-    DEFAULT_LTMLE_G_BOUNDS,
     LTMLE,
     LongitudinalResult,
     _fit_key,
@@ -802,8 +801,12 @@ class BlipProjection:
         fits in sample.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
-    g_bounds : tuple of float, default=(0.01, 1.0)
-        The bounds of each cumulative treatment-and-censoring probability.
+    g_bounds : "auto", float or tuple of float, default="auto"
+        The bounds of each cumulative treatment-and-censoring probability. ``"auto"``
+        resolves once, at the Kish effective size of the sampling weights (the projection
+        weights do not enter), to ``(min(0.01, 5 / (sqrt(n) log n)), 1)``
+        (:func:`~cleverly.utils.bounds.resolve_cumulative_g_bounds`); every node's inner fit
+        and a refit use that pair.
     q_bounds : tuple of float or None, default=None
         The known support of a continuous outcome.
     alpha : float, default=0.9995
@@ -879,6 +882,9 @@ class BlipProjection:
     _frozen_folds: Folds | None = None
     #: The seed of a refit's split and default learners, in place of ``random_state``.
     _frozen_seed: int | None = None
+    #: The cumulative bound a parent fit resolved ``g_bounds="auto"`` to, which a refit
+    #: keeps instead of resolving at its own effective size.
+    _frozen_g_bounds: tuple[float, float] | None = None
     #: Run the pre-node stage at every node after the first, censored before it or not.
     _prefix_always: bool = False
 
@@ -898,7 +904,7 @@ class BlipProjection:
         competing_learner: Learner | None = None,
         n_folds: int = 10,
         learner_folds: int = 5,
-        g_bounds: tuple[float, float] = DEFAULT_LTMLE_G_BOUNDS,
+        g_bounds: CumulativeGBounds = "auto",
         q_bounds: tuple[float, float] | None = None,
         alpha: float = 0.9995,
         max_iter: int = 20,
@@ -1089,6 +1095,7 @@ class BlipProjection:
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
         check_integrity(folds, cluster=prepared.cluster)
+        g_bounds = self._cumulative_bounds(prepared)
         prefixed = self._prefixed(prepared, nodes)
         classification = classify_blip_fit(
             self,
@@ -1111,7 +1118,7 @@ class BlipProjection:
                     random_state=fit_seed,
                     fallback=self.treatment_learner,
                 ),
-                g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+                g_bounds=g_bounds,
                 n_jobs=self.n_jobs,
                 competing_learner=resolve_learner(
                     self.competing_learner,
@@ -1153,7 +1160,7 @@ class BlipProjection:
             references=references,
             weights_kind=self.weights_kind,
             n_folds=folds.n_folds,
-            g_bounds=tuple(self.g_bounds),  # type: ignore[arg-type]
+            g_bounds=g_bounds,
             q_bounds=self.q_bounds,
             alpha_sig=self.alpha_sig,
             family=prepared.family,
@@ -1173,7 +1180,7 @@ class BlipProjection:
             retention=retention,
             provenance=self._provenance(prepared, folds),
             simultaneous=self._bands(estimates, prepared, status, classification),
-            estimator=self._template(),
+            estimator=self._template(g_bounds),
             label=BLIP_LABEL,
         )
         record_fit(classification, result, source="BlipProjection.fit")
@@ -1380,6 +1387,8 @@ class BlipProjection:
         )
         inner._frozen_folds = (restricted,)
         inner._frozen_seeds = (seed,)
+        # The sub-panel is smaller than the panel: "auto" resolves at the panel's size.
+        inner._frozen_g_bounds = self._cumulative_bounds(data)
         inner._fold_first = True
         inner._record_support = False
         return inner, sub
@@ -1510,12 +1519,23 @@ class BlipProjection:
             ),
         )
 
-    def _template(self) -> BlipProjection:
-        """The settings a result keeps: a copy that holds no frozen split or seed."""
+    def _template(self, g_bounds: tuple[float, float]) -> BlipProjection:
+        """The settings a result keeps: no frozen split or seed, and the resolved bound."""
         template = copy.copy(self)
         template._frozen_folds = None
         template._frozen_seed = None
+        template._frozen_g_bounds = g_bounds
         return template
+
+    def _cumulative_bounds(self, data: LongitudinalData) -> tuple[float, float]:
+        """The cumulative bound pair this projection fits ``data`` with.
+
+        ``"auto"`` resolves at the Kish effective size of ``data``'s sampling weights, unless
+        a parent fit froze its pair; an explicit bound is validated as given.
+        """
+        if self._frozen_g_bounds is not None and isinstance(self.g_bounds, str):
+            return self._frozen_g_bounds
+        return resolve_cumulative_g_bounds(self.g_bounds, data.effective_n)
 
     def _fit_seed(self) -> int:
         """The seed of the split and of the default learners of one fit."""

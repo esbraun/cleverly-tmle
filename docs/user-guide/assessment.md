@@ -660,7 +660,8 @@ node. Call `regimes.diagnostics.support()` for leverage and truncation by stage.
 `share_at_risk_below_bound` reads every unit still following a plan at a time point, not only those
 who took the plan's treatment there. It gives the share whose predicted chance of the plan's
 treatment, or of staying in the study, is below a small threshold: the fit's lower limit (0.01
-by default) or, when larger, the limit a single-decision fit would use. Above 5%
+under the default, even where the default limit itself is smaller) or, when larger, the limit a
+single-decision fit would use. Above 5%
 the fit warns with `PositivityWarning` and the `overlap` row asks for attention, because the
 estimate then leans on the outcome model for units the data hardly cover.
 

@@ -18,7 +18,7 @@ import pandas as pd
 import tests.discrete_law_longitudinal as law
 import tests.discrete_law_longitudinal_incremental as incremental
 from cleverly.longitudinal import IPSI, LTMLE, SDR, DynamicRegimen
-from cleverly.longitudinal.estimator import DEFAULT_LTMLE_G_BOUNDS, LongitudinalConfig
+from cleverly.longitudinal.estimator import LongitudinalConfig
 from cleverly.longitudinal.regimen import describe_plan
 from cleverly.msm import MSM
 from tests.discrete_law_longitudinal import CellMeans
@@ -680,7 +680,8 @@ def describe_config(self: LongitudinalConfig, *, contrast: bool) -> list[str]:
         + (
             " (package default, an R ltmle-compatible heuristic; "
             "inspect the truncation diagnostics)"
-            if self.g_bounds == DEFAULT_LTMLE_G_BOUNDS
+            # The package default at 300df99, which the golden records were written under.
+            if self.g_bounds == (0.01, 1.0)
             else ""
         ),
     ]
