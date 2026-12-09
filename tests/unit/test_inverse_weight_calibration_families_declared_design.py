@@ -239,13 +239,10 @@ def test_every_gated_cell_has_a_pilot_count() -> None:
 
 
 def test_the_p0c_counts_are_p0cs() -> None:
-    """The counts the sizing reads from P0-C equal its committed summary's."""
+    """The counts the sizing reads from P0-C equal its committed summary's (survival only: P0-C's
+    mediation family held the compatibility member the families now replace)."""
     summary = json.loads(P0C.read_text(encoding="utf-8"))
     gates = summary["gates"]
-    assert study.PILOT["S-S__any"][:2] == (
-        gates["med-S family-wise"]["rejections"],
-        gates["med-S family-wise"]["replicates"],
-    )
     assert study.PILOT["S-CS__any"][:2] == (
         gates["cs-ties family-wise"]["rejections"],
         gates["cs-ties family-wise"]["replicates"],
@@ -257,10 +254,7 @@ def test_the_exact_cells_are_the_oracle_redraw_members_and_the_bands() -> None:
     assert "B-CS" in exact
     members = exact - {"B-CS"}
     assert members and all(name.startswith("S-") for name in members)
-    assert not any(
-        "cumulative" in name or "compatibility" in name or name.endswith("__any")
-        for name in members
-    )
+    assert not any("cumulative" in name or name.endswith("__any") for name in members)
 
 
 def test_the_family_wise_pass_probability_averaged_over_the_pilot_is_095() -> None:

@@ -735,10 +735,10 @@ MEMBERS: Final[Mapping[str, tuple[str, ...]]] = {
 
 def exact(member: str) -> bool:
     """Whether a member's reference is exact on the oracle score: a label redrawn from a fixed
-    score (treatment, tilt, mediated treatment and intermediate, propensity); not the
-    compatibility member's chi-square sandwich, nor the cumulative member, whose earlier
-    weights the redraw holds fixed."""
-    return not member.startswith(("compatibility", "cumulative"))
+    score (treatment, tilt, mediated treatment and intermediate, propensity, and the
+    compatibility member, which redraws ``A`` from ``h``); not the cumulative member, whose
+    earlier weights the redraw holds fixed."""
+    return not member.startswith("cumulative")
 
 
 # ---- cells --------------------------------------------------------------------------------------
