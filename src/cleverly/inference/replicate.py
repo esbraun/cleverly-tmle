@@ -56,6 +56,7 @@ from .._inference_status import (
     REPLICATE_DF_FLOOR,
     REPLICATE_REFIT_FLOOR_STATUS,
     REPLICATE_REFIT_STATUS,
+    SPARSE_ARM_STATUS,
     precedent_status,
     supplies_inference,
 )
@@ -918,7 +919,9 @@ def refit_withheld(status: str) -> bool:
     The jackknife's rule (:func:`~cleverly.inference.cluster_jackknife.refit_withheld`): a
     parameter status other than ``"out_of_range_plugin"`` and the estimand-floor statuses
     ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``, which a refit on
-    the PSU groups takes from their count and which only label a shown interval.
+    the PSU groups takes from their count and which only label a shown interval, and
+    ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm counts and which
+    also only labels a shown interval.
 
     Parameters
     ----------
@@ -934,6 +937,7 @@ def refit_withheld(status: str) -> bool:
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
         and status not in ESTIMAND_FLOOR_STATUSES
+        and status != SPARSE_ARM_STATUS
     )
 
 

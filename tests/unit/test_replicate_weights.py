@@ -63,7 +63,7 @@ from cleverly.inference.replicate import (
     replicate_variance,
     uncentred_estimates,
 )
-from cleverly.inference.results import median_covariance
+from cleverly.inference.results import leverage_scaled, median_covariance
 from cleverly.learners.crossfit import psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
@@ -201,6 +201,12 @@ def _fit(estimator: TMLE, data: CausalData) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return estimator.fit(data).single()
+
+
+def _multiplier(estimate: Any) -> float:
+    """The arm leverage factor (X151-F5) the estimate's stored variance carries, or 1."""
+    record = estimate.leverage
+    return 1.0 if record is None or not record.scales_variance else record.multiplier
 
 
 def _relative(a: float, b: float) -> float:
@@ -979,7 +985,7 @@ def test_t10_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any])
         mine, theirs = replicate[name], clustered[name]
         assert mine.psi == theirs.psi
         # The cluster fit's variance reads the PSUs' weight shares; JK1 reads equal shares.
-        expected = _equal_share_variance(theirs.influence_curve, psu)
+        expected = _equal_share_variance(theirs.influence_curve, psu) * _multiplier(mine)
         assert mine.variance == pytest.approx(expected, rel=1e-10)
         assert mine.variance_source == "replicate"
         assert mine.reference_df == 6
@@ -1004,11 +1010,15 @@ def test_t11_linearity_delta_method_and_band(jk1_fits: tuple[Any, Any]) -> None:
     names = ["ey1", "ey0", "ate"]
     curves = np.column_stack([replicate[name].influence_curve for name in names])
     sigma = replicate_covariance(curves, rw)
-    np.testing.assert_allclose(replicate.covariance(names), sigma, rtol=1e-12)
+    np.testing.assert_allclose(
+        replicate.covariance(names), leverage_scaled(sigma, replicate.estimates, names), rtol=1e-12
+    )
     units = replicate_band_units(curves, rw)
     np.testing.assert_allclose(units.T @ units, sigma, rtol=1e-12, atol=1e-18)
     rr = replicate["rr"]
-    assert rr.variance == pytest.approx(replicate_variance(rr.influence_curve, rw), rel=1e-12)
+    assert rr.variance == pytest.approx(
+        replicate_variance(rr.influence_curve, rw) * _multiplier(rr), rel=1e-12
+    )
     assert (
         _relative(replicate_variance(rr.influence_curve * rr.psi, rw), rr.variance) > MUTATION_FLOOR
     )
@@ -1089,8 +1099,13 @@ def test_t11b_the_marginal_bound_se_is_the_replicate_variance_of_its_curve(
     lower, upper = spy.curves[0], spy.curves[1]
     _apart(lower, brr_point)
     rw = brr_point.data.replicates
-    assert row.lower_std_error == pytest.approx(np.sqrt(replicate_variance(lower, rw)), rel=1e-12)
-    assert row.upper_std_error == pytest.approx(np.sqrt(replicate_variance(upper, rw)), rel=1e-12)
+    # The bound carries the reported estimate's arm leverage factor, so gamma = 1 reproduces
+    # its interval.
+    factor = _multiplier(brr_point["ate"])
+    lower_se = np.sqrt(replicate_variance(lower, rw) * factor)
+    upper_se = np.sqrt(replicate_variance(upper, rw) * factor)
+    assert row.lower_std_error == pytest.approx(lower_se, rel=1e-12)
+    assert row.upper_std_error == pytest.approx(upper_se, rel=1e-12)
     monkeypatch.setattr(marginal, "variance_operator", _Spy(cluster_only=True))
     mutated = marginal.marginal_sensitivity_bounds(brr_point, [1.5], estimand="ate").rows[0]
     assert _relative(mutated.lower_std_error, row.lower_std_error) > 0.02
@@ -1548,7 +1563,7 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     draws = [repeat.estimates for repeat in result.repeats]
     np.testing.assert_allclose(
         result.covariance(["ey1", "ey0"]),
-        median_covariance(draws, ["ey1", "ey0"]),
+        leverage_scaled(median_covariance(draws, ["ey1", "ey0"]), result.estimates, ["ey1", "ey0"]),
         rtol=1e-12,
     )
     assert result.covariance(["ey1"])[0, 0] == result["ey1"].variance
@@ -2097,7 +2112,9 @@ def test_t11_ratio_of_two_means_reads_the_replicate_covariance() -> None:
     gradient = np.array([1.0 / result["ey1"].psi, -1.0 / result["ey0"].psi])
     assert ratio.variance_source == "replicate"
     assert ratio.reference_df == 16
-    assert ratio.std_error == pytest.approx(float(np.sqrt(gradient @ sigma @ gradient)), rel=1e-10)
+    # The ratio takes the arm leverage factor at the smaller of its two arms' counts.
+    expected = float(np.sqrt(gradient @ sigma @ gradient * _multiplier(ratio)))
+    assert ratio.std_error == pytest.approx(expected, rel=1e-10)
     # The mutation: the PSU cluster variance of the same curve is another number.
     clustered = np.sqrt(influence_variance(ratio.influence_curve, frame["psu"].to_numpy()))
     assert _relative(float(clustered), ratio.std_error) > MUTATION_FLOOR

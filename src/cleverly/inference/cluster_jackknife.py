@@ -56,6 +56,7 @@ from .._inference_status import (
     JACKKNIFE_REFIT_STATUS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
     supplies_inference,
 )
 from .._refusal import Refusal, RefusalReason
@@ -627,7 +628,8 @@ def refit_withheld(status: str) -> bool:
     takes, says nothing about the point value, and an estimate on or outside its range keeps
     a finite value, so neither counts. Nor does the cluster-count parameter status
     ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``, which only label a
-    shown interval.
+    shown interval, or ``"sparse_arm_plugin"``, which a refit on fewer rows takes from its arm
+    counts and which only labels a shown interval too.
 
     Parameters
     ----------
@@ -638,12 +640,14 @@ def refit_withheld(status: str) -> bool:
     -------
     bool
         ``True`` for a parameter status other than ``"out_of_range_plugin"``,
-        ``"few_cluster_estimand_plugin"`` and ``"unmeasured_estimand_plugin"``.
+        ``"few_cluster_estimand_plugin"``, ``"unmeasured_estimand_plugin"`` and
+        ``"sparse_arm_plugin"``.
     """
     return (
         status in PARAMETER_STATUSES
         and status != OUT_OF_RANGE_STATUS
         and status not in ESTIMAND_FLOOR_STATUSES
+        and status != SPARSE_ARM_STATUS
     )
 
 

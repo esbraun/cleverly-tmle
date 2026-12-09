@@ -39,7 +39,6 @@ from cleverly.estimators._arm_leverage import (
     with_arm_leverage,
 )
 from cleverly.estimators._nuisance import Propensity
-from cleverly.exceptions import DataWarning
 from cleverly.inference import make_estimate
 from cleverly.inference.influence import (
     LeverageCorrection,
@@ -593,26 +592,25 @@ def test_a_jackknife_fit_keeps_its_variance_and_takes_the_cap() -> None:
         outcome_learner=LogisticRegression(max_iter=1000),
         cluster_variance="jackknife",
     )
-    with pytest.warns(DataWarning, match="jackknife_refit_plugin"):
-        result = estimator.fit(
-            _known_frame(seed=4), outcome="y", treatment="a", covariates=["x"], id="g", **KNOWN
-        ).single()
+    result = estimator.fit(
+        _known_frame(seed=4), outcome="y", treatment="a", covariates=["x"], id="g", **KNOWN
+    ).single()
     frame = result.to_frame().set_index("estimand")
     for estimate in result.estimates.values():
+        # The leave-one-cluster-out refits take the sparse-arm label from their own counts,
+        # which does not withhold their values, so every jackknife variance stands.
         assert estimate.jackknife is not None
-        if estimate.leverage is None:
-            # A withheld jackknife status keeps the estimate as it was.
-            assert not estimate.supplies_inference
-            # The rule itself, on the same refit record under a shown status.
-            shown = replace(estimate, inference="influence_curve")
-            record = apply_leverage(shown, LeverageCorrection(10.0, 10.0, 1.0))
-            assert record.variance == shown.variance
-            assert record.leverage is not None and not record.leverage.scales_variance
-            continue
+        assert estimate.supplies_inference
+        assert estimate.leverage is not None
         assert estimate.leverage.scales_variance is False
         assert estimate.effective_df is not None
         assert estimate.effective_df <= estimate.leverage.df
         assert frame.loc[estimate.name, "leverage_multiplier"] == 1.0
+    # The rule itself: the refit record keeps its variance under the correction.
+    shown = replace(result.estimates["ate"], leverage=None)
+    record = apply_leverage(shown, LeverageCorrection(10.0, 10.0, 1.0))
+    assert record.variance == shown.variance
+    assert record.leverage is not None and not record.leverage.scales_variance
 
 
 def test_a_riesz_fit_takes_the_label_without_a_count() -> None:
@@ -648,3 +646,15 @@ def test_the_band_scales_each_half_width_and_keeps_its_critical_value(
         assert estimate.std_error / plain.estimates[name].std_error == pytest.approx(
             math.sqrt(estimate.leverage.multiplier), rel=1e-12
         )
+
+
+def test_a_sparse_arm_refit_keeps_its_value_in_the_jackknife_and_the_replicate_refit() -> None:
+    """A refit on fewer rows takes the label from its own arm counts; the label only shows an
+    interval, so the refit's value still enters the jackknife and the replicate variance.
+    Mutation control: a parameter status that does say the value is not the estimator's still
+    withholds."""
+    from cleverly.inference import cluster_jackknife, replicate
+
+    for rule in (cluster_jackknife.refit_withheld, replicate.refit_withheld):
+        assert not rule(SPARSE_ARM_STATUS)
+        assert rule("constant_arm_cell_plugin")
