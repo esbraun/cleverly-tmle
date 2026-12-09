@@ -264,12 +264,14 @@ still for that step and tries the step again; the pair moves on the next step. T
 
 ## Inference
 
-**Rerun pending.** The coverage, standard-error ratios and floors this section quotes come from runs
-of the [variance](method-evidence/continuous-survival-variance.md),
+The switched-variance study was rerun on the window fit of [Initial fits](#initial-fits), and the
+figures this section quotes from it are current.
+
+**Rerun pending.** The coverage, standard-error ratios and floors this section quotes from the
 [early-interval](method-evidence/continuous-survival-early-interval.md),
 [bootstrap](method-evidence/continuous-survival-bootstrap.md) and
-[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies that
-predate the window fit of [Initial fits](#initial-fits). Each regeneration is tracked in
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies
+come from runs that predate that window fit. Each regeneration is tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
@@ -358,7 +360,7 @@ decided on five fresh laws that the switched variance stays the default; the flo
 stated under [evidence](#evidence). The registered study's record regenerated under the switched
 default reads, at the first quartile, an SE ratio of 0.997 and coverage 0.932 for treated cause 2,
 and SE ratios 0.990 to 1.038 and coverage 0.932 to 0.961 over the six targets (`early-time.csv`).
-The first quartile still reads experimental, because 8 of the 30 first-quartile rows of the
+The first quartile still reads experimental, because 9 of the 30 first-quartile rows of the
 switched-variance study fail its calibration rule.
 
 With `simultaneous=True` the fit adds a sup-t band over every risk and risk difference. The record
@@ -995,9 +997,9 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 ## Evidence
 
-**Rerun pending.** Every study this section names ran before the window fit of
-[Initial fits](#initial-fits): the [main](method-evidence/continuous-time-survival.md),
-[variance](method-evidence/continuous-survival-variance.md),
+**Rerun pending.** Every study this section names except the switched-variance study, which has
+been rerun, ran before the window fit of [Initial fits](#initial-fits): the
+[main](method-evidence/continuous-time-survival.md),
 [causes](method-evidence/continuous-survival-causes.md),
 [functionals](method-evidence/continuous-survival-functionals.md),
 [bootstrap](method-evidence/continuous-survival-bootstrap.md) and

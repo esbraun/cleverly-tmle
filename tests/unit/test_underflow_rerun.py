@@ -102,10 +102,10 @@ def test_the_composite_gate_refuses_each_mutation(mutate: Any) -> None:
 
 def test_a_moved_carried_row_changes_the_receipt() -> None:
     """The carried-rows digest the evidence test compares moves with one row by 1e-12."""
-    entry = json.loads(underflow.PLAN_PATH.read_bytes())["studies"][underflow.VARIANCE]
+    entry = json.loads(underflow.PLAN_PATH.read_bytes())["studies"][underflow.FUNCTIONALS]
     from tests.studies.evidence.registry import registered
 
-    record = next(r for r in registered() if r.slug == underflow.VARIANCE)
+    record = next(r for r in registered() if r.slug == underflow.FUNCTIONALS)
     rows = underflow.read_row_file(entry["kind"], record.artifacts / entry["row_file"])
     assert (
         underflow.carried_digest(entry["kind"], rows, entry["keys"])
