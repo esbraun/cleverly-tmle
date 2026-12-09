@@ -3845,7 +3845,7 @@ def _fit_node_regression(
         _check_arm_node(data, plan, time, horizon)
     levels = range(plan.policy_at(time).shape[1] if policy_node else 0)
     continuous_node = policy_node and data.node_kind(time) != "categorical"
-    predict_designs = (
+    predict_designs: dict[str, Design] = (
         {f"arm_{code}": outcome_design(data, plan, time, arm=code) for code in levels}
         if policy_node
         else {"history": design}

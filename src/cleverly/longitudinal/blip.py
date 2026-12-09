@@ -63,10 +63,11 @@ from __future__ import annotations
 
 import copy
 import warnings
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
 
 import numpy as np
 
@@ -1146,9 +1147,10 @@ class BlipProjection:
                 else None
             )
             pieces.append(_read_node(node, prepared, rows, fit, phi, weight, kappa, stage))
-            import os
-            if os.environ.get("P3_DROP"):
-                object.__setattr__(fit, "data", None)
+            # The sub-panel's baseline is a full-history design; the result rebuilds it on
+            # access, so only one node's is alive while the next node fits.
+            node_fits[-1] = _slim(fit)
+            del fit, stage
         status = precedent_status(tuple(fit.inference_status for fit in node_fits))
         estimates = self._estimates(prepared, nodes, pieces, status, classification)
         config = BlipConfig(
@@ -1169,7 +1171,7 @@ class BlipProjection:
             data=prepared,
             config=config,
             folds=folds,
-            node_fits=tuple(node_fits),
+            node_fits=NodeFits(prepared, tuple(node.time for node in nodes), tuple(node_fits)),
             coefficients=tuple(piece.beta for piece in pieces),
             reference_projection=tuple(piece.alpha for piece in pieces),
             prefix_fits=tuple(piece.prefix for piece in pieces),
@@ -1920,6 +1922,70 @@ def _rows_at(data: LongitudinalData, time: int) -> BoolArray:
 # ------------------------------------------------------------------------ the result
 
 
+def _slim(fit: LongitudinalResult) -> LongitudinalResult:
+    """``fit`` without its sub-panel, which :class:`NodeFits` rebuilds on access."""
+    slim = copy.copy(fit)
+    object.__setattr__(slim, "data", None)
+    return slim
+
+
+@dataclass(frozen=True)
+class NodeFits(Sequence["LongitudinalResult"]):
+    """The node fits of a blip result, each with its sub-panel rebuilt when it is read.
+
+    A node's sub-panel (:meth:`~cleverly.longitudinal.LongitudinalData.from_node`) holds the
+    node's full-history design as its baseline, so holding every node's panel costs about one
+    design per node.  The fits are kept without it, and a read rebuilds it from the parent
+    panel, a pure function of it, bit for bit the panel the node fitted.  A rebuilt fit is
+    held weakly, so repeated reads of a fit the caller holds do not rebuild it.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The parent panel.
+    times : tuple of int
+        Each fit's node, counted from one.
+    slim : tuple of LongitudinalResult
+        The fits without their sub-panels.
+    """
+
+    data: LongitudinalData
+    times: tuple[int, ...]
+    slim: tuple[LongitudinalResult, ...]
+    _rebuilt: weakref.WeakValueDictionary[int, LongitudinalResult] = field(
+        default_factory=weakref.WeakValueDictionary, init=False, repr=False, compare=False
+    )
+
+    def __len__(self) -> int:
+        return len(self.slim)
+
+    @overload
+    def __getitem__(self, index: int) -> LongitudinalResult: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[LongitudinalResult, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Any:
+        if isinstance(index, slice):
+            return tuple(self[k] for k in range(len(self))[index])
+        k = range(len(self))[index]
+        fit = self._rebuilt.get(k)
+        if fit is None:
+            fit = copy.copy(self.slim[k])
+            object.__setattr__(fit, "data", self.data.from_node(self.times[k])[0])
+            self._rebuilt[k] = fit
+        return fit
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = dict(self.__dict__)
+        del state["_rebuilt"]
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        object.__setattr__(self, "_rebuilt", weakref.WeakValueDictionary())
+
+
 @dataclass(frozen=True)
 class BlipProjectionResult:
     """The projection coefficients of each declared node's blip, with their joint covariance.
@@ -1939,8 +2005,10 @@ class BlipProjectionResult:
         The settings of the fit.
     folds : Folds
         The realized outer split, shared by every node.
-    node_fits : tuple of LongitudinalResult
-        Each declared node's working-model fit on its sub-panel, in node order.
+    node_fits : NodeFits
+        Each declared node's working-model fit on its sub-panel, in node order.  A sequence
+        that rebuilds a fit's sub-panel when the fit is read, so the result never holds
+        every node's panel at once.
     coefficients : tuple of ndarray
         Each node's ``(p_t, S_t (J_t - 1))`` coefficients: one row per feature and one column
         per slot and non-reference level, slot-major (:attr:`BlipNode.slots`; one slot on an
@@ -1982,7 +2050,7 @@ class BlipProjectionResult:
     data: LongitudinalData
     config: BlipConfig
     folds: Folds
-    node_fits: tuple[LongitudinalResult, ...]
+    node_fits: NodeFits
     coefficients: tuple[FloatArray, ...]
     reference_projection: tuple[FloatArray, ...]
     provenance: Provenance
