@@ -752,6 +752,13 @@ class LongitudinalData:
             continuous_treatment = tuple(str(name) for name in continuous_treatment)
         frame = as_frame(data)
         columns = list(frame.columns)
+        unnamed = [name for name in columns if not isinstance(name, str)]
+        if unnamed:
+            raise DataError(
+                f"the frame has column name(s) that are not strings, such as {unnamed[0]!r}; "
+                "the roles name columns by string. Rename them first, for example with "
+                "frame.columns = frame.columns.astype(str)"
+            )
 
         held = isinstance(treatment, str)
         components: list[tuple[str, ...]] = []

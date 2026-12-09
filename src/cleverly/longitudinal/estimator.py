@@ -631,7 +631,8 @@ def _policy_variance_design_conflicts(
         ("separable", separable),
         ("tuned", tuned),
         ("cluster", data.cluster is not None),
-        ("survival", data.is_survival or data.is_repeated),
+        ("survival", data.is_survival),
+        ("repeated", data.is_repeated),
         ("censoring", bool(data.censoring_names)),
         ("weights", data.is_weighted),
         ("held", data.treatment_held),
@@ -659,8 +660,12 @@ POLICY_VARIANCE_REFUSALS: Mapping[str, Refusal] = MappingProxyType(
             "a cluster-level policy-weighted variance is not derived."
         ),
         "survival": _policy_variance_refusal(
-            "the hazard recursion has no policy-weighted variance here. It applies to an "
-            "end-of-study outcome."
+            "a survival curve, from a survival panel or the hazard recursion, has no "
+            "policy-weighted variance here. It applies to an end-of-study outcome."
+        ),
+        "repeated": _policy_variance_refusal(
+            "a repeated-outcome curve has no policy-weighted variance here. It applies to "
+            "an end-of-study outcome."
         ),
         "simultaneous": _policy_variance_refusal(
             "a band needs a joint covariance matrix, and the option defines variances of "

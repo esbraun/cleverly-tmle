@@ -65,6 +65,35 @@ def test_reads_the_panel() -> None:
     assert data.has_censoring
 
 
+def test_refuses_column_names_that_are_not_strings() -> None:
+    """Integer column names are refused by name, not with a raw lookup error (X164-F4)."""
+    frame = panel()
+    index = {name: position for position, name in enumerate(frame.columns)}
+    renamed = frame.rename(columns=index)
+    columns = {
+        "outcome": index["Y"],
+        "treatment": [index["A1"], index["A2"]],
+        "baseline": [index["W1"]],
+        "time_varying": [[], [index["L2"]]],
+        "censoring": [index["C1"], index["C2"]],
+    }
+    with pytest.raises(DataError, match=r"not strings, such as 0; .*astype\(str\)"):
+        LongitudinalData.from_frame(renamed, **columns)
+    restored = renamed.copy()
+    restored.columns = restored.columns.astype(str)
+    named = {
+        key: (
+            str(value)
+            if isinstance(value, int)
+            else [[str(c) for c in block] for block in value]
+            if key == "time_varying"
+            else [str(c) for c in value]
+        )
+        for key, value in columns.items()
+    }
+    assert LongitudinalData.from_frame(restored, **named).n_times == 2
+
+
 def test_masks_line_up_with_the_recursion() -> None:
     """``at_risk(t)`` at one node is the set the *previous* node is fitted on.
 
