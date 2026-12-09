@@ -217,7 +217,7 @@ def test_readers_of_the_learner_free_fit(tmp_path: Any) -> None:
     assert result.diagnostics.score_equations().passed
     assert result.validate() is not None
     assert result.assess() is not None
-    for operation in ("support", "truncation_curve", "learners"):
+    for operation in ("support", "truncation_curve", "learners", "nuisance_models"):
         with pytest.raises(CapabilityError, match="reads the observed law alone"):
             getattr(result.diagnostics, operation)()
     with pytest.raises(CapabilityError, match="fitted no outcome regression"):
@@ -288,3 +288,125 @@ def test_zero_score_with_zero_threshold_is_solved() -> None:
     assert "above its threshold, which is zero" in reason
     finite = SimpleNamespace(name="ate", kind="fluctuation", passed=False, score=4.0, threshold=1.0)
     assert "4 times its threshold" in str(score_reason(SimpleNamespace(rows=(finite,))))
+
+
+def _stratified_frame() -> pd.DataFrame:
+    frame = _frame()
+    frame["s"] = np.random.default_rng(31).binomial(1, 0.5, size=len(frame))
+    return frame
+
+
+def _fit_stratified(learner: Any, estimands: tuple[str, ...]) -> Any:
+    return (
+        TMLE(
+            outcome_learner=learner,
+            treatment_learner=learner,
+            estimands=estimands,
+            simultaneous=True,
+            random_state=1,
+        )
+        .fit(
+            _stratified_frame(),
+            outcome="Y",
+            treatment="A",
+            covariates=[*COVARIATES, "s"],
+            strata=["s"],
+        )
+        .single()
+    )
+
+
+def test_stratified_natural_course_keeps_its_stratum_rows() -> None:
+    """Baseline strata add per-stratum estimates and a band, so the fit stays on the learner route.
+
+    Mutation control for the strata condition of ``_reads_observed_law_only``: without it
+    the fit drops ``ey_obs[s=0]``, ``ey_obs[s=1]`` and the simultaneous band silently.
+    """
+    with pytest.raises(AssertionError, match="was fitted"):
+        _fit_stratified(Tripwire(), ("ey_obs",))
+    alone = _fit_stratified(LogisticRegression(), ("ey_obs",)).to_frame().set_index("estimand")
+    assert {"ey_obs", "ey_obs[s=0]", "ey_obs[s=1]"} <= set(alone.index)
+    joint = _fit_stratified(LogisticRegression(), ("ey_obs", "ey")).to_frame().set_index("estimand")
+    for name in ("ey_obs[s=0]", "ey_obs[s=1]"):
+        assert alone.loc[name, "psi"] == pytest.approx(joint.loc[name, "psi"], abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["intermediate", "missing_treatment", "two_phase", "case_control"],
+)
+def test_other_natural_course_compositions_never_reach_the_learner_free_route(case: str) -> None:
+    """Each composition the gate excludes is refused by name before any learner runs.
+
+    The gate's own conditions guard the route if one of these refusals is lifted; until
+    then the refusal, not a learner-free estimate, is the contract.
+    """
+    frame = _frame()
+    rng = np.random.default_rng(5)
+    options: dict[str, Any] = {}
+    if case == "intermediate":
+        frame["Z"] = rng.binomial(1, 0.5, size=len(frame))
+        options["intermediate"] = "Z"
+    elif case == "missing_treatment":
+        frame["R"] = rng.binomial(1, 0.9, size=len(frame))
+        frame.loc[frame["R"] == 0, "A"] = np.nan
+        options["treatment_delta"] = "R"
+    elif case == "two_phase":
+        frame["P2"] = rng.binomial(1, 0.7, size=len(frame))
+        frame["pi"] = 0.7
+        options.update(phase_two="P2", sampling_probability="pi")
+    else:
+        options["case_control"] = cleverly.CaseControl(prevalence=0.5)
+    estimator = TMLE(
+        outcome_learner=Tripwire(),
+        treatment_learner=Tripwire(),
+        missingness_learner=Tripwire(),
+        estimands=("ey_obs",),
+        cross_fit=False,
+        random_state=1,
+    )
+    with pytest.raises(CapabilityError):
+        estimator.fit(frame, outcome="Y", treatment="A", covariates=list(COVARIATES), **options)
+
+
+def test_learner_free_summary_has_no_folds_or_repeat_note() -> None:
+    text = str(_fit(_frame(), Tripwire(), repeats=3).summary())
+    assert "Out-of-fold predictions:            no" in text
+    assert "random splits" not in text
+
+
+def test_adaptive_iptw_missing_outcome_natural_course_still_reports_its_folds() -> None:
+    """Control for the folds fact: a fit that skips only the outcome regression has folds."""
+    from cleverly.estimators import AdaptiveIPTW
+
+    frame = _frame()
+    rng = np.random.default_rng(7)
+    frame["D"] = rng.binomial(1, 0.8, size=len(frame))
+    frame.loc[frame["D"] == 0, "Y"] = np.nan
+    result = (
+        AdaptiveIPTW(
+            treatment_learner=LogisticRegression(),
+            missingness_learner=LogisticRegression(),
+            estimands=("ey_obs",),
+            random_state=1,
+        )
+        .fit(frame, outcome="Y", treatment="A", covariates=list(COVARIATES), delta="D")
+        .single()
+    )
+    assert not result.config.fits_no_learner
+    assert f"{result.config.n_folds} folds" in str(result.summary())
+
+
+def test_learner_free_fit_has_no_nuisance_model_report() -> None:
+    result = _fit(_frame(), Tripwire())
+    with pytest.raises(CapabilityError, match="reads the observed law alone"):
+        result.diagnostics.nuisance_models()
+
+
+def test_an_infinite_score_against_a_positive_threshold_is_not_called_a_zero_threshold() -> None:
+    row = SimpleNamespace(
+        name="mean", kind="fluctuation", passed=False, score=np.inf, threshold=1.0
+    )
+    reason = str(score_reason(SimpleNamespace(rows=(row,))))
+    assert "which is zero" not in reason
+    assert "not finite" in reason

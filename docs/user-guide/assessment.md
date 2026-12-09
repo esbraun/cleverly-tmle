@@ -212,8 +212,10 @@ run once you supply a choice or pass one of the two flags above, and its `next_s
 the call. `not_applicable` means the check has no meaning for this question, such as a
 missing-outcome analysis on complete data, and `unavailable` that the check has meaning but cannot
 run on this fit. A fit of the plain outcome mean alone (`NaturalCourseMean()` with every outcome
-recorded) is the weighted average of the outcome and fits no model, so the overlap check, the
-weight-cap curve and the learner checks are `not_applicable` there.
+recorded, no strata) is the weighted average of the outcome and fits no model, so the overlap
+check, the nuisance-model report, the weight-cap curve and the learner checks are
+`not_applicable` there. The marginal sensitivity bounds are `unavailable`, because they bound an
+arm mean and this fit reports none.
 
 A check that reads one estimate needs to know which. On a fit with several estimates and no average
 treatment effect named `ate`, such as a fit with three treatment groups, it defers and asks for

@@ -379,7 +379,7 @@ def _rows_fact(result: TMLEResult) -> str:
 
 def _folds_fact(result: TMLEResult) -> str:
     config = result.config
-    if not config.cross_fit or not (config.fits_outcome or config.fits_treatment):
+    if not config.cross_fit or config.fits_no_learner:
         # A fit that ran no learner (the complete-outcome natural-course mean) has no
         # out-of-fold prediction.
         return "no"
@@ -775,7 +775,8 @@ def _fit_notes(
         elif result.data.case_control is not None:
             text = vocabulary.WEIGHTED_POPULATION_DESIGN["case_control"]
         notes.append(note("weighted_population", text))
-    if result.n_repeats > 1:
+    if result.n_repeats > 1 and not config.fits_no_learner:
+        # A fit that ran no learner splits nothing into folds, so its repeats agree.
         if result.config.parameter_axis != "learned_rule":
             text = "repeated_splits"
         elif getattr(result.estimator, "interventions", ()):

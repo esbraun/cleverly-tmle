@@ -2934,10 +2934,11 @@ class NaturalCourseMean:
 
     With complete outcomes this is the empirical mean of ``Y``. It reads the observed
     law alone, so it estimates no nuisance and makes no exchangeability assumption. A
-    TMLE fit of this target alone runs no learner: ``planned_fits()`` counts none, the
-    estimate is the weighted mean of ``Y`` and its influence curve is ``w (Y - psi)``.
-    The diagnostics that read a nuisance (``support()``, ``truncation_curve()`` and
-    ``learners()``) do not apply to it. Requested beside an arm target, the same mean is
+    TMLE fit of this target alone, without baseline strata, runs no learner:
+    ``planned_fits()`` counts none, the estimate is the weighted mean of ``Y`` and its
+    influence curve is ``w (Y - psi)``. The diagnostics that read a nuisance
+    (``support()``, ``truncation_curve()``, ``learners()`` and ``nuisance_models()``) do
+    not apply to it. Requested beside an arm target, the same mean is
     reported from a fit that does run the learners its other targets need.
 
     When some outcome is actually missing and ``missingness=`` is declared, the same

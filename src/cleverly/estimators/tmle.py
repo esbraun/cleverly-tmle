@@ -535,8 +535,8 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
     the targeting step solves no fluctuation, and the planned fits count none. The
     missing-outcome natural course reads a response mechanism and keeps
     :func:`_is_natural_course`; a missing treatment or an intermediate adds a factor; and
-    a sampling design rebuilds its curves from the nuisances, so none of them is on this
-    route.
+    a sampling design rebuilds its curves from the nuisances, and baseline strata add
+    per-stratum estimates and a simultaneous band, so none of them is on this route.
 
     Parameters
     ----------
@@ -549,7 +549,8 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
     -------
     bool
         True when the only target is the natural-course mean and the outcome and the
-        treatment are recorded on every row, with no intermediate and no sampling design.
+        treatment are recorded on every row, with no intermediate, no sampling design and
+        no baseline strata.
     """
     return (
         tuple(estimands) == (NATURAL_COURSE_TARGET,)
@@ -558,6 +559,7 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
         and not data.has_intermediate
         and data.two_phase is None
         and data.case_control is None
+        and not data.has_strata
     )
 
 
@@ -7447,6 +7449,7 @@ class TMLE:
                 _is_natural_course(data, estimands) or self._fits_no_learner(data, estimands)
             ),
             fits_outcome=self._plan_flags(data, estimands).get("fit_outcome", True),
+            fits_no_learner=self._fits_no_learner(data, estimands),
             treatment_mechanism=(
                 "known"
                 if divides_by_declaration(data)

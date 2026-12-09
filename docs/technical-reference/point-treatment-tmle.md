@@ -102,12 +102,13 @@ natural-course construction is stated below, and
 [PAR and PAF with missing outcomes](#par-and-paf-with-missing-outcomes) gives the attributable
 stack.
 
-A TMLE fit whose only target is the complete-outcome natural-course mean reads the observed law
-alone. It fits no outcome regression and no treatment mechanism, and `planned_fits()` counts no
-learner fit. Beside an arm target, or with missing outcomes, the mean is reported from a fit that
-runs the nuisances the other targets need. A diagnostic that reads a nuisance (`support()`,
-`truncation_curve()`, `learners()`) does not apply to the learner-free fit and raises
-`CapabilityError`.
+A TMLE fit whose only target is the complete-outcome natural-course mean, with no baseline
+strata, reads the observed law alone. It fits no outcome regression and no treatment mechanism,
+and `planned_fits()` counts no learner fit. Beside an arm target, with missing outcomes, or with
+baseline strata (whose per-stratum means and simultaneous band take the stratified route), the
+mean is reported from a fit that runs the nuisances the other targets need. A diagnostic that
+reads a nuisance (`support()`, `truncation_curve()`, `learners()`, `nuisance_models()`) does not
+apply to the learner-free fit and raises `CapabilityError`.
 
 PAF is undefined when the observed outcome risk is zero, and raises `DataError` there. A binary
 outcome with one value on every row the outcome regression is fitted on raises `DataError` before

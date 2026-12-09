@@ -185,6 +185,10 @@ class TMLEConfig:
     #: natural-course mean), which runs no learner; the summary then names no outcome
     #: model and no out-of-fold predictions.
     fits_outcome: bool = True
+    #: Whether the fit ran no learner at all (the complete-outcome natural-course mean,
+    #: which reads the observed law alone).  The summary then reports no folds; a fit
+    #: that skips only some nuisances (AdaptiveIPTW's missingness model) still has them.
+    fits_no_learner: bool = False
     #: ``"known"`` when the fit divided by a mechanism the data declares known
     #: (:attr:`~cleverly.data.CausalData.known_treatment`), else ``"estimated"``.  Recorded
     #: so a result read back from disk says which one its interval rests on.

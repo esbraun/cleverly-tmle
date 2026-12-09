@@ -1661,7 +1661,7 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
                 status=AssessmentStatus.NOT_APPLICABLE,
                 refusal=OBSERVED_LAW_NUISANCE_REFUSAL,
             )
-            if row.operation in ("support", "truncation_curve")
+            if row.operation in ("support", "truncation_curve", "nuisance_models")
             else row
             for row in rows
         )

@@ -3388,14 +3388,16 @@ def score_reason(check: Any) -> str | None:
     names = [str(row.name) for row in failed]
     shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     largest = max(ratios)
-    size = (
-        f"{largest:.3g} times its threshold"
-        if math.isfinite(largest)
-        else (
+    if math.isfinite(largest):
+        size = f"{largest:.3g} times its threshold"
+    elif any(float(row.threshold) == 0.0 for row in failed):
+        size = (
             "above its threshold, which is zero because the standard error it is scaled "
             "from is zero"
         )
-    )
+    else:
+        # An infinite or undefined score against a positive threshold.
+        size = "not finite, so it cannot meet its threshold"
     return (
         f"{SCORE_OPENING}{shown}: the largest score is {size}. The estimate is "
         f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
