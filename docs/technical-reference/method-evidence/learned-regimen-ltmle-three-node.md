@@ -106,7 +106,7 @@ draws. Each control fails as declared.
 
 The support row was declared before the run. It needed the primary bias leg, coverage floor and
 SE sanity, every `interval_calibration`, `conservative_coverage`, `targeting_necessity` and
-`fold_locality` verdict to pass. They did, so the registered row `G66` covers the learned
+`fold_locality` verdict to pass. They did, so the registered row `G47.three_node` covers the learned
 regimen at three nodes under the cross-fitted censored fit with every option at its default.
 Four or more nodes match no row and read experimental. The compositions that read experimental
 or refuse at two nodes do so at three as well.
