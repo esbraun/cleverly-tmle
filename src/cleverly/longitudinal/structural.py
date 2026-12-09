@@ -67,6 +67,7 @@ from ..estimators._nuisance import cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     DataError,
+    PositivityWarning,
     Refusal,
     RefusalReason,
 )
@@ -853,6 +854,12 @@ class StructuralDiagnostics:
         non-reference level given the history, the centring of the g-estimating equation
         that :attr:`extreme_share` reads.  The reference level's probability is one minus
         the row sum.  A dose node holds an ``(n, 0)`` array.
+    identification_ratio : tuple of ndarray
+        For each node, one ratio per coefficient, in the order of the node's coefficients:
+        the weighted mean squared out-of-fold residual of the coefficient's column of the
+        g-estimating equation over the feature's second moment times the coding's marginal
+        variance.  Near 1 when the history barely predicts the treatment, near 0 when it
+        determines it on the feature's rows; below ``positivity_margin`` the fit warns.
     """
 
     smallest_eigenvalue: tuple[float, ...]
@@ -860,6 +867,7 @@ class StructuralDiagnostics:
     n_constant_fits: int
     learner_diagnostics: tuple[Any, ...] = ()
     class_probabilities: tuple[FloatArray, ...] = ()
+    identification_ratio: tuple[FloatArray, ...] = ()
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The smallest eigenvalue and the share of extreme probabilities at each time.
@@ -1042,7 +1050,9 @@ class StructuralNestedMean:
         The inner folds of a default Super Learner.
     positivity_margin : float, default=0.01
         The distance from 0 or 1 that the diagnostic share of extreme class probabilities
-        counts.  It truncates nothing.
+        counts, and the floor of the identification ratio below which the fit warns that a
+        coefficient is weakly identified.  It truncates nothing.  A feature whose rows never
+        take some level of its node is refused before any learner.
     min_eigenvalue : float, default=1e-8
         The floor of the smallest standardized eigenvalue of each diagonal Jacobian block.
         A smaller block raises.
@@ -1304,6 +1314,7 @@ class StructuralNestedMean:
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)
         reference = self._reference(regimens)
         self._refuse_reference_dose(prepared)
+        _refuse_unsupported_levels(prepared, nodes)
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
         check_integrity(folds, cluster=prepared.cluster)
@@ -1328,6 +1339,8 @@ class StructuralNestedMean:
             nuisances = _fit_nuisances(prepared, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(prepared, nodes, nuisances)
         eigenvalues = self._check_positivity(nodes, stage, prepared)
+        ratios = _identification_ratios(nodes, stage, prepared)
+        _warn_weak_identification(nodes, ratios, self.positivity_margin)
         solution = _solve(stage, prepared.weights)
         status = _status(
             prepared,
@@ -1345,6 +1358,7 @@ class StructuralNestedMean:
             n_constant_fits=nuisances.n_constant,
             learner_diagnostics=tuple(nuisances.diagnostics),
             class_probabilities=tuple(nuisances.own[node.time - 1] for node in nodes),
+            identification_ratio=ratios,
         )
         estimates, kinds = self._estimates(
             prepared, nodes, regimens, reference, stage, solution, status, classification
@@ -1982,6 +1996,93 @@ def _status(data: LongitudinalData, folds: Folds, *, parametric: bool) -> Infere
     )
     weighted = "estimated_weight_plugin" if data.weight_spec.estimated else "influence_curve"
     return precedent_status((cluster, adaptive, weighted))
+
+
+
+def _level_text(data: LongitudinalData, time: int, code: int) -> str:
+    return str(_level_labels(data, time)[code])
+
+
+def _refuse_unsupported_levels(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
+    """Refuse a blip coefficient whose feature's rows never take some level of the node.
+
+    Among the rows where a feature of node ``t`` is nonzero (and the weight positive), every
+    level of the node's treatment, the reference included, must occur, or the treatment is
+    determined there and the coefficient of that feature is not identified (X165-F1).  The
+    standardized eigenvalue of :meth:`StructuralNestedMean._check_positivity` cannot see this:
+    standardizing removes the scale of a column whose residual vanishes on its support.  The
+    count needs no learner, so it runs before the first nuisance fit.  A dose node has no
+    levels to count; the identification ratio's warning covers it.
+    """
+    w = np.asarray(data.weights, dtype=float)
+    for node in nodes:
+        if node.continuous:
+            continue
+        codes = np.asarray(data.node_codes(node.time), dtype=float)
+        present = np.asarray(data.node_present(node.time), dtype=bool) & (w > 0.0)
+        for feature in node.features:
+            rows = present & (_product(data, feature.factors) != 0.0)
+            seen = set(np.unique(codes[rows]).astype(int).tolist())
+            missing = [code for code in range(node.n_levels) if code not in seen]
+            if not missing:
+                continue
+            where = (
+                "no row"
+                if not feature.factors
+                else f"no row with {feature.name} != 0"
+            )
+            levels = ", ".join(_level_text(data, node.time, code) for code in missing)
+            raise _invalid(
+                f"at node {node.time} ({node.treatment}) {where} takes the level(s) {levels}, "
+                f"so the treatment is determined where the blip feature {feature.name!r} is "
+                "nonzero and its coefficients are not identified (positivity fails on the "
+                "feature's rows).",
+                alternative="Drop the feature, merge treatment levels, or check positivity.",
+            )
+
+
+def _identification_ratios(
+    nodes: Sequence[_Node], stage: _Stage, data: LongitudinalData
+) -> tuple[FloatArray, ...]:
+    """Return the scale-free identification ratio of each coefficient of each node."""
+    w = np.asarray(data.weights, dtype=float)
+    total = float(w.sum())
+    out = []
+    for node in nodes:
+        own = stage.z_res[(node.time, node.time)]
+        phi = _phi(data, node)
+        coding = _coding(data, node.time)
+        mean_c = (w @ coding) / total
+        var_c = (w @ (coding - mean_c) ** 2) / total
+        second_phi = (w @ phi**2) / total
+        numerator = (w @ own**2) / total
+        denominator = np.kron(second_phi, var_c)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.where(denominator > 0.0, numerator / denominator, np.nan)
+        out.append(ratio)
+    return tuple(out)
+
+
+def _warn_weak_identification(
+    nodes: Sequence[_Node], ratios: Sequence[FloatArray], margin: float
+) -> None:
+    weak = []
+    for node, ratio in zip(nodes, ratios, strict=True):
+        for k, feature in enumerate(node.features):
+            for l, level in enumerate(node.levels):
+                value = ratio[k * node.d + l]
+                if np.isfinite(value) and value < margin:
+                    weak.append(f"node {node.time} {feature.name} at {level} ({value:.2g})")
+    if weak:
+        _warn(
+            "the history nearly determines the treatment where these blip features are "
+            f"nonzero: {'; '.join(weak)}. Each ratio of the out-of-fold treatment residual to "
+            f"the treatment's own variance is below positivity_margin={margin:g}, so these "
+            "coefficients are weakly identified and their intervals can cover less often than "
+            "stated. Check positivity on the feature's rows, or drop the feature.",
+            PositivityWarning,
+            stacklevel=3,
+        )
 
 
 def _warn_statuses(estimates: Mapping[str, ParameterEstimate]) -> None:

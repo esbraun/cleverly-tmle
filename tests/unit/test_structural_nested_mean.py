@@ -1366,3 +1366,124 @@ def test_simulated_confounding_refuses_with_the_row_the_facade_declares() -> Non
         simulated_confounding(result, grid=grid)
     assert str(refusal.value) == row.refusal.message()
     assert "package defect" not in str(refusal.value)
+
+
+# --------------------------------------------------------------- identification on a feature (X165-F1)
+
+
+def _once_on(levels: int, *, keep_reference: bool = False, n: int = 2_000) -> pd.DataFrame:
+    """Two nodes; once node 1 is treated, node 2's treatment is determined on A1's rows.
+
+    ``levels=2``: A2 = 1 when A1 = 1.  ``levels=3``: A2 = 2 when A1 = 1, or, with
+    ``keep_reference``, A2 in {1, 2} when A1 = 1, so only the reference level 0 is absent there
+    (the direction psi_{1,A1} + psi_{2,A1} is not identified, and every column of the block still
+    varies).
+    """
+    rng = np.random.default_rng(7)
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a1 + rng.normal(size=n)
+    free = rng.integers(0, levels, n)
+    if levels == 2:
+        a2 = np.where(a1 == 1, 1, free)
+    elif keep_reference:
+        a2 = np.where(a1 == 1, 1 + rng.integers(0, 2, n), free)
+    else:
+        a2 = np.where(a1 == 1, 2, free)
+    y = w + l2 + a1 + 0.5 * (a2 > 0) + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+_ONCE_ON = {"outcome": "Y", "treatment": ["A1", "A2"], "baseline": ["W"], "time_varying": [[], ["L2"]]}
+
+
+@pytest.mark.parametrize(("levels", "keep_reference"), [(2, False), (3, False), (3, True)])
+@pytest.mark.parametrize("n_folds", [1, 5])
+def test_f1_a_feature_whose_rows_miss_a_level_is_refused_before_any_learner(
+    levels: int, keep_reference: bool, n_folds: int
+) -> None:
+    """The count refuses where the standardized eigenvalue passes, with no learner fitted.
+
+    The learners raise if called, so the refusal comes before the first nuisance fit (a ``GLM``
+    used to fail on separation instead, and an adaptive learner to fit and read ``supported``).
+    """
+
+    class Unfit:
+        def fit(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("a learner was fitted before the refusal")
+
+        def predict(self, *args: Any) -> Any:
+            raise AssertionError("a learner was used before the refusal")
+
+    class UnfitClassifier(Unfit):
+        def predict_proba(self, *args: Any) -> Any:
+            raise AssertionError("a learner was used before the refusal")
+
+    frame = _once_on(levels, keep_reference=keep_reference)
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=Unfit(),
+            treatment_learner=UnfitClassifier(),
+            n_folds=n_folds,
+        ).fit(frame, family="gaussian", **_ONCE_ON),
+    )
+    assert "no row with A1 != 0 takes the level(s) 0" in str(error)
+
+
+def test_f1_the_intercept_alone_on_such_a_design_still_fits() -> None:
+    """Witness of scope: node 2's intercept has rows at every level (the A1 = 0 rows)."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=2,
+            random_state=0,
+        ).fit(
+            _once_on(2), family="gaussian", **_ONCE_ON
+        )
+    assert np.isfinite(result["blip[A2:1:intercept]"].psi)
+
+
+def test_f1_the_standardized_eigenvalue_is_blind_to_the_case_the_count_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deliberate-mutation control: without the count, the shipped eigenvalue floor passes.
+
+    The A1 column of node 2's block carries almost no residual on its rows, yet the block,
+    standardized to unit diagonal, reads an eigenvalue near 1.  The identification ratio reads
+    the scale the standardization removes.
+    """
+    frame = _once_on(2)
+    monkeypatch.setattr(module, "_refuse_unsupported_levels", lambda data, nodes: None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        from sklearn.linear_model import LinearRegression, LogisticRegression
+
+        result = StructuralNestedMean(
+            blip_features={2: ["A1"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=5,
+            random_state=0,
+        ).fit(frame, family="gaussian", **_ONCE_ON)
+    record = result.structural_diagnostics
+    assert record.smallest_eigenvalue[1] > 0.9
+    ratio = record.identification_ratio[1]
+    assert ratio[1] < 1e-2 < ratio[0]
+    assert any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)
+
+
+def test_f1_the_ratio_reads_near_one_and_does_not_warn_with_overlap() -> None:
+    frame = _simulated()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = StructuralNestedMean(REGIMENS, **GLMS).fit(frame, **SIM)
+    assert all(np.nanmin(r) > 0.3 for r in result.structural_diagnostics.identification_ratio)
+    assert not any(
+        issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught
+    )
