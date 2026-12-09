@@ -45,7 +45,7 @@
           "replicates.parquet": "b2ab9673b9b038461ae6b4b56a84617c4ffc623773721426a5e59f50fb5027a5",
           "summary.csv": "b7f1fa4b4991a90ff2889e35f41fdec924cf115fee502bfea9010eefe97d0c92"
         },
-        "carried_property_rows_sha256": "7d4414472da8980d6533e60ebe71ef24deaff0fb098c6dd8c6b0bd44abf3f525",
+        "carried_property_rows_sha256": "4ce8537c3456f13675d8ce7acbbb3191772056e6a1341360fd29eb3b208bc915",
         "commit": "89582b3b2acb6f4167c9b6960ee8563b3969b618",
         "generated_with": {
           "reference": null,
@@ -141,17 +141,13 @@
       "printed": {
         "moving": [
           "c_m1_slope_rate_hdrop",
-          "c_m1_pseudo",
-          "c_s1_slope_rate_gdrop"
+          "c_m1_pseudo"
         ],
         "recomputed": [
           "c_m1_slope_rate_hdrop",
           "c_m1_h_error",
           "c_m1_pseudo",
           "c_m1_ok_count",
-          "c_s1_slope_rate_gdrop",
-          "c_s1_errors",
-          "c_s1_ok_count",
           "labels",
           "family",
           "rules"
@@ -159,40 +155,30 @@
       },
       "selection": {
         "by_cell": {
-          "history/P-gSL-CS": 200,
-          "history/P-gdrop-CS": 200,
           "history/P-hSL": 200,
           "history/P-hdrop": 200,
-          "history/P-ok-CS": 200,
           "history/P-ok-M": 200
         },
-        "keys": 1200,
-        "keys_sha256": "2ffb32fc9c06f54d81d965022dc3b20cc2385a7398b5557fcb5806739f4dbe1e",
+        "keys": 600,
+        "keys_sha256": "df7a641d4b4c829a5463a0113ee7228c00211d23fbd4ac65bd7d1c9519081fcc",
         "moved_cells": [
-          "P-gSL-CS__slope",
-          "P-gdrop-CS__slope",
           "P-hSL__slope",
           "P-hdrop__slope",
-          "P-ok-CS__slope",
           "P-ok-M__slope"
         ],
-        "reason": "X132 Part C adds the inverse-weight members to the mediation and continuous-time survival calibration families; laws S's and CS's slope flags read its critical value"
+        "reason": "X132 Part C adds the inverse-weight members to the mediation calibration family; law S's slope flags read its critical value (law CS, on Fix-21's reruns-pending ledger, is regenerated in full on Part C's code instead)"
       },
       "witnesses": {
         "by_cell": {
           "direct/P-bSL@2000": 2,
           "direct/P-bslow@2000": 2,
-          "direct/P-gSL-CS@1000": 2,
           "direct/P-gSL-L1@1000": 2,
-          "direct/P-gdrop-CS@1000": 2,
           "direct/P-gdrop-L1@1000": 2,
           "direct/P-hSL@2000": 2,
           "direct/P-hdrop@2000": 2,
           "direct/P-ins-M@2000": 2,
-          "direct/P-ok-CS@1000": 2,
           "direct/P-ok-L1@1000": 2,
           "drift/P-bslow": 1,
-          "drift/P-ok-CS": 1,
           "drift/P-ok-M": 1,
           "history/P-gSL-L1": 10,
           "history/P-gdrop-L1": 10,
@@ -200,14 +186,12 @@
           "history_small/P-hdrop": 10,
           "ladder/P-bSL": 1,
           "ladder/P-ins-M": 1,
-          "ladder/P-ok-CS": 1,
           "ladder/P-ok-M": 1,
-          "oracle/oracle-CS": 10,
           "oracle/oracle-L1": 10,
           "oracle/oracle-M": 10
         },
-        "keys": 99,
-        "keys_sha256": "7ebcf975d86b668f526081856ca7ff08a3007254de2c5b799818e74e069b701d"
+        "keys": 81,
+        "keys_sha256": "8a9b3c81a56e2291c09171059e0d94e8d627de97e0d030e2a71e49c484ce8c71"
       }
     }
   }

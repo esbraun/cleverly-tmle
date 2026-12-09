@@ -18,8 +18,9 @@ pins by digest, and keeps stage B's record and sidecar beside its own.
 include the slope rule, on a fit whose family grew. Stage B: ``learner-assessment-longitudinal``,
 every ``history`` and ``slope`` key (5,400); ``learner-assessment-families``, the ``history``
 keys of law L1 (C-P1, 600), the point fits whose family grew in X132 Part A. Stage C:
-``learner-assessment-families``, the ``history`` keys of laws S (C-M1) and CS (C-S1), 1,200,
-whose mediation and continuous-time survival families grew in X132 Part C. A key is replaced
+``learner-assessment-families``, the ``history`` keys of law S (C-M1), 600, whose mediation
+family grew in X132 Part C; law CS, which Fix-21's window fit moved, is regenerated in full on
+Part C's code instead and gives stage C no witnesses. A key is replaced
 whole: every row it writes is refitted, and only its moved cells (:attr:`Spec.moved`) may differ
 from the committed row.
 
@@ -235,7 +236,14 @@ _SPECS_B: Mapping[str, Spec] = {
 }
 
 
-_S_CS = ("P-ok-M", "P-hSL", "P-hdrop", "P-ok-CS", "P-gSL-CS", "P-gdrop-CS")
+_S = ("P-ok-M", "P-hSL", "P-hdrop")
+
+
+def _families_witnesses_c(kind: str, pipeline: str) -> int:
+    """Stage C's witnesses: law CS's keys are left out, as Fix-21's window fit moved every
+    continuous-time fit and law CS's full regeneration (on Part C's code) replaces them."""
+    return 0 if "-CS" in pipeline else _families_witnesses(kind, pipeline)
+
 
 _SPECS_C: Mapping[str, Spec] = {
     spec.slug: spec
@@ -246,31 +254,27 @@ _SPECS_C: Mapping[str, Spec] = {
             properties="tests.studies.learner_assessment_families_properties",
             directory="tests/canonical/learner_assessment_families",
             reason=(
-                "X132 Part C adds the inverse-weight members to the mediation and "
-                "continuous-time survival calibration families; laws S's and CS's slope flags "
-                "read its critical value"
+                "X132 Part C adds the inverse-weight members to the mediation calibration "
+                "family; law S's slope flags read its critical value (law CS, on Fix-21's "
+                "reruns-pending ledger, is regenerated in full on Part C's code instead)"
             ),
-            selected=lambda kind, pipeline: kind == "history" and pipeline in _S_CS,
-            moved=lambda cell: cell in {f"{p}__slope" for p in _S_CS},
-            witnesses=_families_witnesses,
+            selected=lambda kind, pipeline: kind == "history" and pipeline in _S,
+            moved=lambda cell: cell in {f"{p}__slope" for p in _S},
+            witnesses=_families_witnesses_c,
             recomputed=(
                 "c_m1_slope_rate_hdrop",
                 "c_m1_h_error",
                 "c_m1_pseudo",
                 "c_m1_ok_count",
-                "c_s1_slope_rate_gdrop",
-                "c_s1_errors",
-                "c_s1_ok_count",
                 "labels",
                 "family",
                 "rules",
             ),
             # The pseudo-regression slopes' flag rates read the same critical value; every
-            # committed S and CS slope flag is 0, and a flag can only clear, so none moves.
-            moving=("c_m1_slope_rate_hdrop", "c_m1_pseudo", "c_s1_slope_rate_gdrop"),
+            # committed S slope flag is 0, and a flag can only clear, so none moves.
+            moving=("c_m1_slope_rate_hdrop", "c_m1_pseudo"),
             replayed=(
                 *(("c_m1_ratio", p) for p in ("P-ok-M", "P-hSL", "P-hdrop")),
-                *(("c_s1_ratio", p) for p in ("P-ok-CS", "P-gSL-CS", "P-gdrop-CS")),
                 ("c_m2_se_ratio", "P-ok-M (C-M1's fits)"),
             ),
         ),

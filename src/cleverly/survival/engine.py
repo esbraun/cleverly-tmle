@@ -1643,7 +1643,7 @@ class ContinuousSurvivalTMLE:
         # by the retention just before each time), so the censoring fit stops short of it.
         # Read through, an administrative end of follow-up would enter the censoring fit as a
         # mass of censorings at one time and bend a proportional hazards fit on the window.
-        last = max((*self.horizons, *self.restricted_horizons))
+        last = self._last_target()
         beyond = last < T
         fit_time = np.minimum(T, last)
         censor_time = np.where(beyond, last, np.where(D > 0, T - shift, T))
