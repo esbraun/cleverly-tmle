@@ -93,9 +93,10 @@ def icc(ic: np.ndarray, cl: np.ndarray, m: np.ndarray) -> float:
 def _arm_kish(arm: np.ndarray, w: np.ndarray, cl: np.ndarray, m: np.ndarray, J: int) -> float:
     na = np.bincount(cl, w * arm, minlength=J)
     cnt = np.bincount(cl, arm.astype(float), minlength=J)
-    corr = np.where(m > 1, cnt * (m - cnt) / np.maximum(m - 1, 1), 0.0) * (
-        na / np.maximum(cnt, 1)
-    ) ** 2
+    corr = (
+        np.where(m > 1, cnt * (m - cnt) / np.maximum(m - 1, 1), 0.0)
+        * (na / np.maximum(cnt, 1)) ** 2
+    )
     sq = na**2 - corr
     return float(na.sum() ** 2 / sq.sum()) if sq.sum() > 0 else math.inf
 
