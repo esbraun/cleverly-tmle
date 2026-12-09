@@ -7,7 +7,7 @@ the frequency :math:`c_i`.  This module computes that fit directly: no resample 
 materialized, and every quantity that does not depend on the counts is computed once.
 
 The replicate equals a materialized refit (``run_bootstrap`` on
-:meth:`~cleverly.longitudinal.LongitudinalData.subset`) to rounding.  The six cases where a
+:meth:`~cleverly.longitudinal.LongitudinalData.subset`) to rounding.  The seven cases where a
 frequency-weighted fit could differ from a materialized one are handled as follows.
 
 =====================================  ==========================================================
@@ -41,6 +41,12 @@ data-dependent transforms              the outcome scaler is recomputed from the
                                        in the replicate.  A continuous or mixed treatment node,
                                        whose density bins at quantiles of the sample, takes
                                        the materialized refit
+fit settings                           a ``ratio_trim`` fit, whose threshold is a quantile of
+                                       each resample's own ratios, and a stopping rule other
+                                       than the relative one take the materialized refit.  The
+                                       step rules reach each node's fluctuation.  The replicate
+                                       of the identity resample must return the fit's own
+                                       estimates before any draw, or the refit runs instead
 resample draw                          the replicate reads the row index that
                                        :func:`~cleverly.inference.bootstrap.run_bootstrap`
                                        draws for the same seed, and counts it through the
@@ -303,7 +309,9 @@ class FrequencyReplicate:
     q_bounds : tuple of float or None
         The declared outcome bounds of a continuous outcome.
     targeting : dict
-        The fluctuation settings ``alpha``, ``max_iter`` and ``tol`` of a targeted fit.
+        The fluctuation settings of a targeted fit: ``alpha``, ``max_iter``, ``tol`` and the
+        step rules ``step_bound``, ``step_search`` and ``iterate``.  The fast path runs under
+        the relative stopping rule only.
     """
 
     data: LongitudinalData
@@ -591,6 +599,9 @@ class FrequencyReplicate:
                 max_iter=self.targeting["max_iter"],
                 tol=self.targeting["tol"],
                 arms=by_arm,
+                step_bound=self.targeting.get("step_bound"),
+                step_search=self.targeting.get("step_search", True),
+                iterate=self.targeting.get("iterate", "last"),
             )
             targeted = fluctuation.targeted.arms[_REGIMEN_ARM]
             if node.policy is None:

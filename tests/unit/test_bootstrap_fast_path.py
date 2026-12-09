@@ -2,7 +2,7 @@
 
 Each witness compares :class:`~cleverly.longitudinal.frequency.FrequencyReplicate` with a full
 refit of the resample that :func:`~cleverly.inference.bootstrap.run_bootstrap` materializes,
-on the same row index.  Each mutation control breaks one of the six cases in the module
+on the same row index.  Each mutation control breaks one of the seven cases in the module
 docstring and must break the equality.
 """
 
@@ -211,7 +211,7 @@ class TestTheSameRowIndex:
 
 
 class TestEachCase:
-    """The witnesses and mutation controls for the six cases of the module docstring."""
+    """The witnesses and mutation controls for the seven cases of the module docstring."""
 
     def test_a_constant_node_in_the_resample_takes_the_constant_path(
         self, monkeypatch: pytest.MonkeyPatch
@@ -473,3 +473,66 @@ class TestEligibility:
         assert merged.shape[0] == 3
         assert sorted(weight.tolist()) == [3.0, 3.0, 4.0]
         assert response.shape == (3,)
+
+
+class TestSettingsTheReplicateMustReproduce:
+    """X164-F1 and X164-F3: a fit setting that changes the estimate reaches the replicate."""
+
+    def test_a_ratio_trim_fit_takes_the_materialized_refit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The trim threshold is a quantile of each resample's own ratios.
+        for name in ("LTMLE", "SDR"):
+            fitted = _fit(monkeypatch, name, 2, ratio_trim=0.9)
+            assert fitted.replicate is None
+            assert fitted.result.bootstrap is not None
+
+    def test_a_binding_step_bound_replicates_the_refit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # step_bound=1e-4 binds: the walk stops at the iteration cap, so the bounded fit's
+        # estimate differs from the unbounded one by about 0.03.
+        fast = _fit(monkeypatch, "LTMLE", 2, n_bootstrap=3, step_bound=1e-4)
+        slow = _fit(monkeypatch, "LTMLE", 2, fast=False, n_bootstrap=3, step_bound=1e-4)
+        free = _fit(monkeypatch, "LTMLE", 2, n_bootstrap=0)
+        assert fast.replicate is not None
+        gaps = [
+            abs(fast.result.estimates[k].psi - free.result.estimates[k].psi)
+            for k in fast.result.estimates
+        ]
+        assert max(gaps) > 1e-2, "the step bound must bind for this witness"
+        identity = fast.replicate(np.arange(fast.result.data.n))
+        for name, (value, _) in identity.items():
+            assert value == pytest.approx(fast.result.estimates[name].psi, abs=EXACT)
+        a, b = fast.result.bootstrap, slow.result.bootstrap
+        for name in a.draws:
+            np.testing.assert_allclose(a.draws[name], b.draws[name], rtol=0, atol=EXACT)
+
+    def test_a_replicate_that_misses_a_setting_falls_back_to_the_refit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Mutation control: a replicate that drops the step bound returns the unbounded
+        # estimate at the identity resample, and the identity check sends the bootstrap to
+        # the refit, so the draws still equal the materialized ones.
+        original = frequency._fluctuate_node
+
+        def unbounded(*args: Any, **kwargs: Any) -> Any:
+            kwargs["step_bound"] = None
+            return original(*args, **kwargs)
+
+        slow = _fit(monkeypatch, "LTMLE", 2, fast=False, n_bootstrap=3, step_bound=1e-4)
+        with monkeypatch.context() as patch:
+            patch.setattr(frequency, "_fluctuate_node", unbounded)
+            mutated = _fit(monkeypatch, "LTMLE", 2, n_bootstrap=3, step_bound=1e-4)
+            assert mutated.replicate is not None
+            identity = mutated.replicate(np.arange(mutated.result.data.n))
+        assert (
+            max(
+                abs(value - mutated.result.estimates[name].psi)
+                for name, (value, _) in identity.items()
+            )
+            > 1e-2
+        )
+        a, b = mutated.result.bootstrap, slow.result.bootstrap
+        for name in a.draws:
+            np.testing.assert_allclose(a.draws[name], b.draws[name], rtol=0, atol=EXACT)
