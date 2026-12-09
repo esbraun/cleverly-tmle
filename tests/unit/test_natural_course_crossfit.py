@@ -395,14 +395,26 @@ def test_a_validation_fold_without_a_response_kind_still_fits(rare: str) -> None
     assert np.isfinite(result["ey_obs"].psi)
 
 
-@pytest.mark.parametrize("rare", ["response", "nonresponse"])
-def test_a_sample_with_one_of_a_response_kind_names_the_in_sample_remedy(rare: str) -> None:
-    frame = _response_frame(rare, np.array([0]))
-    kind = "respondent" if rare == "response" else "nonrespondent"
+def test_a_sample_with_one_nonrespondent_names_the_in_sample_remedy() -> None:
+    frame = _response_frame("nonresponse", np.array([0]))
 
-    with pytest.raises(DataError, match=rf"the sample has 1 {kind}\(s\)") as caught:
+    with pytest.raises(DataError, match=r"the sample has 1 nonrespondent\(s\)") as caught:
         _fit(frame, n_folds=PREFLIGHT_FOLDS, **never_fit_learners())
     assert str(caught.value).endswith(f"response and outcome nuisances; {IN_SAMPLE_REMEDY}")
+    assert NeverFit.calls == 0
+
+
+def test_a_sample_with_one_respondent_names_no_in_sample_remedy() -> None:
+    """One respondent leaves an arm without one, which no fit identifies (X152-F4).
+
+    The in-sample fit refuses the same sample, so the refusal names no remedy that cannot
+    succeed.
+    """
+    frame = _response_frame("response", np.array([0]))
+
+    with pytest.raises(DataError, match="none observed") as caught:
+        _fit(frame, n_folds=PREFLIGHT_FOLDS, **never_fit_learners())
+    assert IN_SAMPLE_REMEDY not in str(caught.value)
     assert NeverFit.calls == 0
 
 

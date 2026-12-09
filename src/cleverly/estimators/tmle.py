@@ -6920,10 +6920,67 @@ class TMLE:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).
             refuse_empty_stratum_folds(data, folds)
+        # The identification refusal comes before the fold preflights, whose shortfall
+        # messages name the in-sample fit as a remedy that this case does not have.
+        self._refuse_arm_without_respondent(data, estimands)
         self._preflight_missing_outcome_folds(data, estimands, folds)
         self._preflight_training_support(data, estimands, folds)
         self._refuse_constant_binary_outcome(data, estimands)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_arm_without_respondent(self, data: CausalData, estimands: Sequence[str]) -> None:
+        """Refuse a missing-outcome fit that reads an arm with no observed outcome (X152-F4).
+
+        With missing outcomes every route reads ``E(Y | A = a, W, Delta = 1)`` or
+        ``1 / P(Delta = 1 | A = a, W)`` at each arm ``a`` it reports (the natural-course
+        mean reads every arm a row takes). An arm with no positive-weight respondent
+        leaves both unidentified: the outcome regression extrapolates to it from the other
+        arms and the response probability there is zero, which ``nuisance_bound`` would
+        only clip. The cross-fitted preflights refuse such a sample for their own reason
+        (a training complement without the arm); this check states the identification
+        failure for every draw, the in-sample fit included, before any learner, as the
+        controlled direct effect does for an empty ``(arm, Z = z)`` cell.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+
+        Raises
+        ------
+        DataError
+            If an arm the fit reads holds rows but no positive-weight respondent.
+        """
+        if (
+            not data.has_missing_outcome
+            or data.has_intermediate
+            or data.treatment_kind == "vector"
+            or data.is_continuous_treatment
+        ):
+            # The intermediate's cell refusal (`_refuse_absent_cells`) already counts
+            # respondents in each (arm, Z = z) cell; a treatment without arms has none.
+            return
+        weights = np.asarray(data.weights, dtype=float)
+        respondents = np.asarray(data.observed, dtype=bool) & (weights > 0.0)
+        if data.has_missing_treatment:
+            respondents &= np.asarray(data.treatment_recorded, dtype=bool)
+        treatment = np.asarray(data.treatment, dtype=float)
+        for arm in self._intermediate_arms_read(data, estimands):
+            in_arm = treatment == float(arm)
+            if not np.any(respondents & in_arm):
+                label = data.arm_label(arm)
+                raise DataError(
+                    f"the fit reads E({data.outcome_name} | {data.treatment_name} = {label}, W) "
+                    f"among respondents, and no positive-weight row with "
+                    f"{data.treatment_name} = {label} has an observed outcome "
+                    f"({int(np.count_nonzero(in_arm))} row(s) in that arm, none observed). "
+                    "The outcome regression would extrapolate to that arm from the others "
+                    "and the response probability there is zero, so no estimate of this "
+                    "target is identified from the sample. Collect outcomes in that arm, "
+                    "or request a target that does not read it."
+                )
 
     def _refuse_constant_binary_outcome(self, data: CausalData, estimands: Sequence[str]) -> None:
         """Refuse a binary outcome with one value on every row the outcome learner fits.
