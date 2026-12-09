@@ -61,7 +61,6 @@ EXEMPT: dict[str, str] = {
     "roadmap.md": "contributor page; fix 5 owns and links the reruns; its X6 and X130 rows quote "
     "the pre-window runs",
     "roadmap-delivered.md": "a history of delivered items, true of the runs it names",
-    "references.md": "a bibliography entry that names the study, with no result",
     "technical-reference/mediation.md": "it cites the families study for law S, which no "
     "continuous-time engine fits",
     "technical-reference/point-treatment-tmle.md": "it cites the families study for law L1, "

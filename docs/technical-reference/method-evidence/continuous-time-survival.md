@@ -133,12 +133,6 @@ their survival below the floor averaged 0.14%.
 
 ## The `concrete` comparator phase
 
-**Rerun pending.** The `cleverly` rows of this phase (P1b, P2 and P3) predate the window fit, so
-they describe the earlier fit; the gated P1a parity reads the study's own Cox fit and does not move.
-The R rows need no rerun.
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-tracks the regeneration.
-
 `tests/studies/continuous_survival_concrete.py` pairs `cleverly` with `concrete` 1.0.5, installed
 from the CRAN archive tarball checked against its SHA-256 (`tests/canonical/concrete/Dockerfile`),
 on the base law at n = 1,000, 500 draws per cell. `concrete` builds every hazard's baseline from the
@@ -146,32 +140,43 @@ treatment-only Cox model at $Z = 0$ (`getHazEstimate.R`) whatever model it selec
 hazards are not those of the selected model. The parity cell mirrors that construction on the
 `cleverly` side (`ConcreteCoxHazard`); the other two cells use `cleverly`'s own Breslow hazards
 (`CoxHazard`). Its three
-readings are its own and never enter the grid above. The declared run at commit 9e9f99b9 is in
+readings are its own and never enter the grid above. The `cleverly` rows were regenerated at
+commit cd52739c under the window fit; the `concrete` rows, which no `cleverly` change can move, are
+carried from the declared run at commit 9e9f99b9 (the manifest's `carried_from`). Both are in
 `tests/canonical/continuous_survival_concrete/`.
 
 | cell | `cleverly` | `concrete` | reading |
 | --- | --- | --- | --- |
 | `p1_parity` | `tilt="factual"`, in sample, Euclidean norm, `concrete`'s stopping rule and hazards | Cox with treatment interactions, main-terms censoring, `SL.glm` | gated: each target's untargeted plug-in in `concrete`'s form agrees with `concrete`'s own within 1e-5 on every paired draw. Largest difference 8.3e-6 on 495 draws: pass |
 | `p2_correct` | the registered default fit | a library that holds the truth (its fitted hazards do not, from the treatment-only baselines) | reported only |
-| `p3_hazard_wrong` | the default (`tilt="all"`) and the factual tilt, both with the event hazards on the treatment alone | the same wrong hazards | gated: `concrete`'s standardized bias on the treated arm's cause-1 risk at $t = 1.12$ lies above 0.2 (one-sided 95% bound 1.82: pass), and the default fit's within it (bound 0.089: pass) |
+| `p3_hazard_wrong` | the default (`tilt="all"`) and the factual tilt, both with the event hazards on the treatment alone | the same wrong hazards | gated: `concrete`'s standardized bias on the treated arm's cause-1 risk at $t = 1.12$ lies above 0.2 (one-sided 95% bound 1.82: pass), and the default fit's within it (bound 0.088: pass) |
 
 The targeted estimates of the parity cell are reported, not gated, because the two walks differ in
 form: survival as $\exp(-\Lambda)$ against the product limit, the risk accumulated after the jump
 against before, an exponential tilt against the multinomial-logistic one, and a step that halves
-and never regrows. Over the 494 draws where both walks converged, the median of each draw's largest
-difference across the 18 targets is 1.7e-3 and the largest is 0.027; 60% of draws agree within
-2e-3 and 99.6% within 1e-2 (`agreement.csv`). The plug-ins in each side's own form already differ
-by a median of 1.9e-3, so at the median the forms, not the walks, carry the gap; the tail comes
-from the walks, since no plug-in differs by more than 6.0e-3. The mean standard
-errors agree within 0.6% on every target (`parity.csv`).
+and never regrows.
 
-With the event hazards wrong and the treatment model right, the default fit covered 0.902 to 0.968
-with standardized bias at most 0.079 across the 18 targets, while `concrete` and `cleverly`'s
-factual tilt kept the same bias, standardized up to 4.7, and covered as little as 0.008 and 0.010.
+A further difference now dominates: `cleverly` fits every hazard only up to the
+last target time, counting later events as censored there, while `concrete` fits them on the whole
+follow-up. The treatment-only baseline is a misspecified marginal model, so its coefficient, and
+with it every plug-in, moves with the window; on the first three parity draws, refitting the
+mirrored hazards in `concrete`'s form on the windowed data moves each draw's largest plug-in by
+0.059, 0.047 and 0.022. The plug-ins in each side's own form differ by a median of 0.051 in each draw's largest
+difference across the 18 targets, and by at most 0.25 (before the window fit, 1.9e-3 and 6.0e-3).
+
+Over the 495 draws where both walks converged, the targeted estimates differ by a median of 0.032
+and at most 0.17; 2.2% of draws agree within 1e-2 (`agreement.csv`). The targeting walks narrow
+the gap the initial fits leave rather than open it. The gated parity is untouched: it compares
+`concrete`'s plug-in with the mirrored hazards fitted on every row, as `concrete` fits them. The
+mean standard errors agree within 2.5% on every target (`parity.csv`).
+
+With the event hazards wrong and the treatment model right, the default fit covered 0.904 to 0.966
+with standardized bias at most 0.086 across the 18 targets, while `concrete` and `cleverly`'s
+factual tilt kept the same bias, standardized up to 4.7 and 4.6, and covered as little as 0.008.
 This is the factual-tilt mutation control of `tests/unit/test_continuous_survival.py` seen from
 outside, and consistent with the theory: the factual tilt is not doubly robust, and the all-unit tilt
-removed the bias of a wrong hazard. On the correct law the default fit covered 0.928
-to 0.970; `concrete`, from its treatment-only baselines, covered 0.261 to 0.986 with standardized
+removed the bias of a wrong hazard. On the correct law the default fit covered 0.934
+to 0.966; `concrete`, from its treatment-only baselines, covered 0.261 to 0.986 with standardized
 bias up to 1.81 (`performance.csv`, `paired.csv`). Nine of 1,500 `concrete` fits stopped on its own
 "IC overflow" refusal (five in `p1_parity`, two in each other cell; `failures.csv`), leaving at
 least 495 paired draws per cell against the declared minimum of 450. `cleverly` lost no fit.

@@ -255,8 +255,7 @@ Two departures from `concrete` 1.0.5 are deliberate. Each arm's hazard is tilted
 as the source's submodel tilts the hazard function; `concrete` tilts only the units whose received
 arm is the target's arm, which a mutation test shows is not doubly robust, and which the
 [`concrete` comparator phase](method-evidence/continuous-time-survival.md#the-concrete-comparator-phase)
-confirms against `concrete` itself (**Rerun pending:** that phase's `cleverly` rows ran before the
-window fit of [Initial fits](#initial-fits)). And a step that would
+confirms against `concrete` itself. And a step that would
 take some unit's survival at the grid's end below $10^{-8}$, or below the initial fit's smallest
 survival there when that is lower, holds that (unit, arm) pair
 still for that step and tries the step again; the pair moves on the next step. The record's
