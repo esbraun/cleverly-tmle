@@ -1,0 +1,121 @@
+"""A longitudinal targeting fit that leaves a node's score unsolved reads experimental (X182-F10).
+
+Under the default ``stopping="relative"`` the support key records ``step_bound=`` as the default,
+because a walk that reaches ``tol`` is the default estimator.  A bound small enough to bind stops
+the walk at ``max_iter`` instead, short of the solution.  The fit's
+``diagnostics.score_equations()`` then fails, and the support label must say so, as a point fit
+whose ``score_check()`` fails does (X150-F6).  The witness is X164's probe q03: on its law a bound
+of ``1e-4`` reports 0.5917 against a converged 0.6200.
+"""
+
+from __future__ import annotations
+
+import importlib
+import warnings
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import cleverly
+from cleverly._support import SCORE_OPENING
+from cleverly.learners import GLM
+from cleverly.longitudinal import LTMLE
+from tests import discrete_law_longitudinal_horizon as law
+from tests import longitudinal_horizon_plans as plans
+
+estimator_module = importlib.import_module("cleverly.longitudinal.estimator")
+
+K, M, N = 3, 2, 1200
+BOUND = 1e-4
+
+
+def fit(**settings: Any) -> Any:
+    model = LTMLE(
+        plans.regimens(("low", "high"), K, M),
+        reference="low",
+        random_state=7,
+        n_folds=1,
+        outcome_learner=GLM(),
+        pseudo_learner=GLM(),
+        **settings,
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return model.fit(
+            law.draw(K, M, N, 11, law.L_R), **law.roles(K, M), **law.probability_columns(K, M)
+        )
+
+
+@pytest.fixture(scope="module")
+def default() -> Any:
+    return fit()
+
+
+@pytest.fixture(scope="module")
+def bounded() -> Any:
+    return fit(step_bound=BOUND)
+
+
+def test_a_converged_fit_keeps_its_label(default: Any) -> None:
+    frame = default.to_frame()
+    assert default.diagnostics.score_equations().passed
+    assert (frame["support"] == "supported").all()
+    reasons = frame.get("support_reason")
+    assert reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
+
+
+def test_a_walk_held_short_by_its_step_bound_reads_experimental(default: Any, bounded: Any) -> None:
+    # The witness the label must answer to: the bound moves the estimate and leaves the score.
+    assert not bounded.diagnostics.score_equations().passed
+    moved = (bounded.to_frame()["psi"] - default.to_frame()["psi"]).abs().max()
+    assert moved > 0.01
+    frame = bounded.to_frame()
+    assert (frame["support"] == "experimental").all()
+    reasons = frame["support_reason"]
+    assert reasons.str.startswith(SCORE_OPENING).all()
+    assert reasons.str.contains("tolerance of 0.001").all()
+    assert reasons.str.contains("stopped before the targeting step converged").all()
+    # The reason names an unsolved node in the report's own words.
+    assert reasons.str.contains("at time 3").all()
+
+
+def test_the_band_carries_the_verdict(default: Any, bounded: Any) -> None:
+    assert default.simultaneous is not None and bounded.simultaneous is not None
+    assert SCORE_OPENING not in default.simultaneous.support.reason
+    assert bounded.simultaneous.support.label == "experimental"
+    assert bounded.simultaneous.support.reason.count(SCORE_OPENING) == 1
+
+
+def test_the_verdict_is_what_labels_the_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Deliberate mutation: a verdict that never finds an unsolved node restores the old label,
+    # so the condition, not the key, is what reads the walk.
+    monkeypatch.setattr(estimator_module, "longitudinal_score_reason", lambda check: None)
+    frame = fit(step_bound=BOUND).to_frame()
+    assert (frame["support"] == "supported").all()
+
+
+def test_the_bootstrap_reads_the_same_label() -> None:
+    frame = fit(step_bound=BOUND, n_bootstrap=19).to_frame()
+    assert (frame["support"] == "experimental").all()
+    reason = frame["support_reason"].iloc[0]
+    assert reason.count(SCORE_OPENING) == 1
+
+
+def test_a_saved_fit_keeps_the_label(bounded: Any, tmp_path: Path) -> None:
+    path = tmp_path / "bounded.cleverly"
+    bounded.save(path)
+    loaded = cleverly.load(path)
+    assert loaded.to_frame()["support"].tolist() == bounded.to_frame()["support"].tolist()
+    assert (
+        loaded.to_frame()["support_reason"].tolist()
+        == bounded.to_frame()["support_reason"].tolist()
+    )
+
+
+def test_a_method_without_targeting_steps_is_left_alone() -> None:
+    sentinel = object()
+    out = estimator_module._with_score_verdict(
+        sentinel, "sdr", None, None, None, (), None, policy=False
+    )
+    assert out == (sentinel, (), None)

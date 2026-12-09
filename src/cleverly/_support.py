@@ -1698,7 +1698,9 @@ def _stopping_options(estimator: Any) -> dict[str, str]:
     ``tol``, so a step bound or ``iterate="best"`` leaves the estimator the default one (see
     :mod:`cleverly.estimators._option_support`) and the key records the defaults. Under a
     declared rule the walk stops early, where the bound and the reported iterate move the
-    estimate, so the key records them.
+    estimate, so the key records them. A relative walk that a small bound holds back from the
+    solution stops at ``max_iter`` instead; the score condition, not the key, then labels the fit
+    experimental (:func:`longitudinal_score_reason` for a longitudinal fit).
     """
     stopping = str(getattr(estimator, "stopping", "relative"))
     if stopping == "relative":

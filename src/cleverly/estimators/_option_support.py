@@ -24,8 +24,11 @@ pooled projection fit off ``T49`` and ``T50``, whose study fits one outcome regr
 ``iterate="best"`` and ``step_bound=`` keep the support of the fit under
 ``stopping="relative"``.  The walk then stops only at a fit that solves the score equation to
 ``tol``.  The submodel loss is concave in the fluctuation coefficient, so that fit is the one the
-Newton path reaches, to ``tol``.  A walk that stops short fails ``score_check()``, as a Newton
-solve that stops short does.
+Newton path reaches, to ``tol``.  A walk that stops short, at ``max_iter``, is caught by the score
+condition, as a Newton solve that stops short is: a point fit whose ``score_check()`` fails reads
+experimental (X150-F6), and a longitudinal targeting fit whose ``score_equations()`` row fails,
+because a node did not converge or its relative score exceeds the tolerance, reads experimental
+too (X182-F10).
 
 Each function returns :class:`~cleverly._refusal.Refusal` conditions for a
 :class:`~cleverly._support.Preflight`.
