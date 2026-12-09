@@ -589,6 +589,8 @@ def _following(model: Learner, follow: bool) -> Iterator[None]:
     finally:
         if own:
             model.set_params(**own)
+
+
 def owned(x: Any) -> Any:
     """``x``, or a copy of it when it is a read-only array, for a learner to read.
 

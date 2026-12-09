@@ -16945,10 +16945,10 @@ _SCC_LAWS = {
     "O1": "law C, read on the true curves (no fit)",
     "O2": "law Cc, read on the true curves (no fit)",
     "O3": "law Ch, read on the true curves (no fit)",
-    "D1": "law NPH (the event coefficient of L1 changes sign at the event time's median), fitted "
+    "D1": "law NPH (the event coefficient of L1 changes sign at a knot inside the window), fitted "
     "with a proportional-hazards event model",
     "D2": "law INT (an L1 L2 interaction in the event hazard), fitted with main terms",
-    "D3": "law CW (the censoring coefficient of L2 changes sign at the censoring time's median), "
+    "D3": "law CW (the censoring coefficient of L2 changes sign at a knot inside the window), "
     "fitted with a proportional-hazards censoring model",
     "D4": "law NPHc, NPH with a competing cause",
     "D5": "law INTc, INT with a competing cause",
