@@ -112,7 +112,7 @@ PROPERTY_CELLS = {
 
 #: The support row the registering change adds, declared before any run.
 #:
-#: ``learned``: row ``G66``, the key of every fit of this study: ``LTMLE``, an end-of-study binary
+#: ``learned``: row ``G47.three_node``, the key of every fit of this study: ``LTMLE``, an end-of-study binary
 #: outcome at three binary nodes, censoring, cross-fitted, no weights, no clusters, no known
 #: factor and every option at its default. It licenses ``point`` and ``wald``. It is added if,
 #: and only if, these verdicts pass as declared: the primary performance tests (bias leg,
@@ -129,7 +129,7 @@ PROPERTY_CELLS = {
 #: ``reporting`` with an owner row, and the row is not added.
 SUPPORT_ROWS = {
     "learned": {
-        "row": "G66",
+        "row": "G47.three_node",
         "regimens": ("learned",),
         "splitting": ("cross_fitted",),
         "missing": ("censoring",),

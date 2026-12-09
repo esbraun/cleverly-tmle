@@ -29,7 +29,7 @@ W-K7     the record: shapes, shares, gaps and disagreement by hand, the summary 
 W-K8     ties assign the lower arm at every node
 W-K9     a last-node stratum no training row of a fold took refuses before any learner
 W-K10    one node refuses; the setting refusals run at three nodes
-support  a three-node fit reads supported from G66; a four-node fit reads experimental
+support  a three-node fit reads supported from G47.three_node; a four-node fit reads experimental
 =======  =====================================================================================
 """
 
@@ -1032,8 +1032,8 @@ def test_wk11_a_learned_fit_counts_no_band() -> None:
 
 
 def test_a_three_node_fit_reads_supported_from_g66(result: LongitudinalResult) -> None:
-    """Row ``G66`` licenses the cross-fitted censored three-node fit; four nodes read
+    """Row ``G47.three_node`` licenses the cross-fitted censored three-node fit; four nodes read
     experimental (``test_wk_l4_four_nodes_fit_and_match_the_longhand``)."""
     support = result[LABEL].support
     assert support.label == "supported"
-    assert support.row == "G66"
+    assert support.row == "G47.three_node"
