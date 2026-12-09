@@ -26,6 +26,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import as_frame, column_array, frame_from_dict
+from ._checks import check_cluster_size, check_size
 
 __all__ = [
     "REPEATED_RULE_LABEL",
@@ -375,6 +376,8 @@ def make_longitudinal(
     >>> round(truth["ate_regimen[always vs never]"], 3)
     0.362
     """
+    n = check_size(n)
+    cluster_size = check_cluster_size(cluster_size)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -458,7 +461,7 @@ def make_longitudinal_weighted(
     ``n`` is the number of units drawn *before* selection, so the returned frame has about
     ``(pi_low + pi_high) / 2 * n`` rows.  Returned rather than resampled to a fixed size
     because the retained count is part of the experiment: forcing it would condition on
-    something the design did not.
+    something the design did not.  The count is random, and at a tiny ``n`` it can be zero.
 
     Parameters
     ----------
@@ -476,6 +479,7 @@ def make_longitudinal_weighted(
     truth : dict of str to float
         The population regimen means, which the weights recover.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     frame, truth = make_longitudinal(n=n, seed=rng, backend=backend)
     low, high = WEIGHTED_SELECTION_PROBABILITIES
@@ -623,6 +627,8 @@ def make_longitudinal_survival(
     truth : dict of str to float
         Cumulative incidence by regimen and horizon, under a fit's own labels.
     """
+    n = check_size(n)
+    cluster_size = check_cluster_size(cluster_size)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -934,6 +940,7 @@ def make_longitudinal_competing(
     truth : dict of str to float
         Cause-specific cumulative incidence by regimen, cause, and horizon.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w1 = rng.standard_normal(n)
     w2 = rng.standard_normal(n)
@@ -1209,6 +1216,7 @@ def make_longitudinal_repeated(
         Outcome means by plan and horizon, and contrasts against ``never``, under a fit's own
         labels.
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.integers(0, len(_REPEATED_W), size=n).astype(float)
     payload: dict[str, FloatArray] = {"W": w}

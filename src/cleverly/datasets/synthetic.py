@@ -40,6 +40,7 @@ from scipy import stats
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import as_frame, backend_of, column_array, frame_from_dict
+from ._checks import check_cluster_size, check_finite, check_size
 
 __all__ = [
     "DGP",
@@ -306,6 +307,7 @@ class DGP:
         ``(frame, truth)``.  ``truth`` holds the population estimands plus
         ``sample_*`` entries for the realised sample.
         """
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         if self.intermediate is not None and intermediate_value is None:
             # A controlled direct effect is only defined at a specific value of the
@@ -517,6 +519,7 @@ def _make(
 
 def linear_dgp(effect: float = 1.5) -> DGP:
     """Everything linear: both nuisance models are correctly specified by a GLM."""
+    check_finite(effect=effect)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.3 * w[:, 0] - 0.2 * w[:, 1] + 0.1 * w[:, 2])
@@ -711,6 +714,7 @@ def nonlinear_bounded_dgp(concentration: float = 12.0) -> DGP:
     precision.  An unbounded predictor would put some means next to ``0`` or ``1``, where
     a shape near zero puts real probability on such a rounded draw.
     """
+    check_finite(concentration=concentration)
 
     def outcome_mean(w: FloatArray, a: float, z: float | None) -> FloatArray:
         del z
@@ -832,6 +836,7 @@ def heterogeneous_dgp(slope: float = 1.5) -> DGP:
     process discriminate between an estimator that assumes a constant effect and one that
     does not.
     """
+    check_finite(slope=slope)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(1.2 * w[:, 0] - 0.3 * w[:, 1])
@@ -886,6 +891,7 @@ def make_heterogeneous(
 
 def weak_overlap_dgp(strength: float = 3.0) -> DGP:
     """Strong confounding, so propensity scores crowd against 0 and 1."""
+    check_finite(strength=strength)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(strength * w[:, 0] + 0.7 * strength * w[:, 1])
@@ -945,6 +951,7 @@ def instrument_dgp(instrument_strength: float = 1.5) -> DGP:
     *instrument*: it drives treatment strongly and is absent from the outcome model.
     ``W3`` predicts only the outcome.
     """
+    check_finite(instrument_strength=instrument_strength)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.8 * w[:, 0] + instrument_strength * w[:, 1])
@@ -1024,6 +1031,7 @@ def missing_outcome_dgp(strength: float = 1.0) -> DGP:
     biased rather than merely inefficient.  ``strength = 1`` reproduces the original
     process exactly, so existing truths and seeds are unaffected.
     """
+    check_finite(strength=strength)
     if strength < 1.0:
         raise ValueError(f"strength must be at least 1.0; got {strength}")
     extra = strength - 1.0
@@ -1103,6 +1111,7 @@ def missing_outcome_bounded_dgp(strength: float = 2.0, concentration: float = 12
     ``Beta(phi * mean, phi * (1 - mean))``, so the support is ``(0, 1)``.  With ``phi = 12``
     the smaller beta shape exceeds ``0.72``, which keeps a draw from rounding to ``0`` or ``1``.
     """
+    check_finite(strength=strength, concentration=concentration)
     base = missing_outcome_dgp(strength)
 
     def outcome_mean(w: FloatArray, a: float, z: float | None) -> FloatArray:
@@ -1286,6 +1295,7 @@ def make_cde(
     truth : dict of str to float
         Exact causal parameters for the data-generating process.
     """
+    check_finite(intermediate_value=intermediate_value)
     return _make(cde_dgp(), n, seed, backend, intermediate_value=intermediate_value)
 
 
@@ -1336,6 +1346,7 @@ def clustered_dgp(cluster_size: int = 10, *, family: str = "gaussian") -> DGP:
     annihilates the additive share of the shared latent, and only the arm-selected half
     reaches the influence curve.
     """
+    check_cluster_size(cluster_size)
     if family not in {"gaussian", "binomial"}:
         raise ValueError(f"family must be 'gaussian' or 'binomial'; got {family!r}")
 
@@ -1472,6 +1483,7 @@ def biased_sampling_dgp(heterogeneity: float = 1.2) -> DGP:
     selected and full populations share an ATE and weighting could not be seen to do
     anything, so a test built on such a process would pass with the weights ignored.
     """
+    check_finite(heterogeneity=heterogeneity)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.4 * w[:, 0] - 0.3 * w[:, 1])
@@ -1541,6 +1553,7 @@ def make_biased_sample(
         The population estimands, plus ``ate_selected`` (the estimand an unweighted
         analysis targets), ``n_population`` and ``n_selected``.
     """
+    n_population = check_size(n_population, "n_population")
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
     dgp = biased_sampling_dgp(heterogeneity)
     native, truth = dgp.sample(n_population, seed=rng, backend=backend)
@@ -1693,6 +1706,7 @@ class MultiArmDGP:
         backend: Backend | str | None = None,
     ) -> tuple[Any, dict[str, float]]:
         """Draw ``n`` observations and report the truth."""
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         latent = rng.normal(size=(n, self.n_latent))
         probabilities = self.probabilities(latent)
@@ -1748,6 +1762,7 @@ def multi_arm_dgp(
     -- which is how the user guide came to show ``evalue("rr[medium vs low]")``
     against a gaussian fit.
     """
+    check_finite(effect=effect, confounding=confounding)
     if family not in {"gaussian", "binomial"}:
         raise ValueError(f"family must be 'gaussian' or 'binomial'; got {family!r}")
 
@@ -1917,6 +1932,7 @@ class ShiftDGP:
         backend: Backend | str | None = None,
     ) -> tuple[Any, dict[str, float]]:
         """Draw ``n`` observations and report the truth for the given policies."""
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         latent = rng.normal(size=(n, self.n_latent))
         dose = np.asarray(self.dose_mean(latent), dtype=float) + self.dose_scale * rng.normal(
@@ -1948,6 +1964,7 @@ def shift_dgp(*, curvature: float = 0.25, confounding: float = 0.7) -> ShiftDGP:
     truth is then a consistency check rather than a measurement of how much bias a
     misspecified working model happens to leave.
     """
+    check_finite(curvature=curvature, confounding=confounding)
 
     def dose_mean(w: FloatArray) -> FloatArray:
         return 2.0 + confounding * w[:, 0] - 0.3 * w[:, 1]

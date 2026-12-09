@@ -17,7 +17,8 @@ event at node k         hazard from :math:`(k, A, W, L_k)`; two causes split it 
                         :math:`(A, W_1)`
 ======================  =================================================================
 
-No unit drops out at node 1, so the first censoring column is all ones.  Every truth is an
+No unit drops out at node 1, so the first censoring column is all ones, except under
+``end_of_study=True``, where every censoring node has dropout.  Every truth is an
 exact finite sum over :math:`(W_1, W_2)` and the paths of :math:`L`.  With
 ``continuous_event_time=True`` the event time is exponential given :math:`(A, W)`, the
 dropout happens at the grid times, and the risk at a grid time has a closed form.
@@ -33,6 +34,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_cluster_size, check_size
 
 __all__ = ["make_point_survival", "point_survival_truth"]
 
@@ -230,6 +232,7 @@ def point_survival_truth(
         ``(n_times, causes)``: the cumulative risk, or the incidence of each cause, at each
         node.  On an end-of-study draw, a one-element array holding the mean outcome.
     """
+    _check_options(arms=arms, causes=causes, n_times=n_times, dose=dose, grid=grid)
     levels = _levels(arms, dose)
     total = np.zeros((n_times, causes)) if not end_of_study else np.zeros(1)
     times = _grid(grid, n_times, continuous_event_time)
@@ -300,6 +303,36 @@ def _discrete_curve(
     return out
 
 
+def _check_options(
+    *,
+    arms: int,
+    causes: int,
+    n_times: int,
+    dose: str | None,
+    grid: Sequence[float] | None,
+) -> None:
+    """Refuse an option outside its documented set, naming the argument."""
+    if dose not in (None, "discrete"):
+        raise ValueError(f"dose must be None or 'discrete'; got {dose!r}")
+    if dose is None and arms not in (2, 3):
+        raise ValueError(f"arms must be 2 or 3; got {arms!r}")
+    if causes not in (1, 2):
+        raise ValueError(f"causes must be 1 or 2; got {causes!r}")
+    check_size(n_times, "n_times")
+    if grid is not None:
+        values = np.asarray(grid, dtype=float).ravel()
+        if (
+            values.size != n_times
+            or not np.all(np.isfinite(values))
+            or values[0] <= 0.0
+            or np.any(np.diff(values) <= 0.0)
+        ):
+            raise ValueError(
+                f"grid must hold n_times={n_times} finite, positive, strictly increasing "
+                f"times; got {tuple(grid)!r}"
+            )
+
+
 def _grid(grid: Sequence[float] | None, n_times: int, continuous: bool) -> tuple[float, ...]:
     if grid is not None:
         return tuple(float(g) for g in grid)
@@ -337,7 +370,8 @@ def make_point_survival(
     otherwise.  A unit that drops out at node :math:`k` is censored at the grid time
     :math:`g_{k-1}`, and a unit event-free at the end is censored at :math:`g_K`.  The wide
     layout has ``C1..CK`` and ``Y1..YK`` (``R1..RK`` and ``D1..DK`` for two causes), and
-    ``L2..LK`` with ``time_varying=True``.  ``C1`` is all ones.
+    ``L2..LK`` with ``time_varying=True``.  ``C1`` is all ones, except under
+    ``end_of_study=True``.
 
     Parameters
     ----------
@@ -359,11 +393,13 @@ def make_point_survival(
         layout only.
     continuous_event_time : bool
         Whether the event time is exponential given :math:`(A, W)`.  One cause, long layout
-        only.  The default grid is ``0.5, 1, 2, 3`` for four nodes.
+        only.  The default grid is described under ``grid``.
     dose : {"discrete"} or None
         ``"discrete"`` draws a dose on ``0..5`` in place of an arm.
     grid : sequence of float or None
-        The grid times of the long layout.  ``None`` uses ``1..K``.
+        The grid times of the long layout: ``n_times`` finite, positive, strictly increasing
+        times.  ``None`` uses ``1..K`` for a discrete event time; for a continuous one it
+        uses the first ``K`` of ``0.5, 1, 2, 3`` when ``K <= 4`` and ``k / 2`` otherwise.
     end_of_study : bool
         Whether the outcome is one binary ``Y`` after ``n_times`` censoring nodes.  Wide
         layout only; every censoring node then has dropout.
@@ -400,6 +436,9 @@ def make_point_survival(
     >>> round(truth["risk_regimen[arm1 @ t=3]"], 4)
     0.2596
     """
+    _check_options(arms=arms, causes=causes, n_times=n_times, dose=dose, grid=grid)
+    n = check_size(n)
+    cluster_size = check_cluster_size(cluster_size)
     if layout not in ("long", "wide"):
         raise ValueError(f"layout must be 'long' or 'wide'; got {layout!r}")
     if (time_varying or end_of_study) and layout != "wide":

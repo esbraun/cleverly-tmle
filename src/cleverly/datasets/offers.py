@@ -31,6 +31,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = [
     "OFFER_LEVELS",
@@ -379,6 +380,7 @@ def make_sequential_offers(
     """
     if policy is not None and policy not in OFFER_PLANS:
         raise ValueError(f"policy must be None or one of {sorted(OFFER_PLANS)}, got {policy!r}")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     tenure = rng.standard_normal(n)
     engaged = (rng.random(n) < _first_engagement(tenure)).astype(int)

@@ -69,6 +69,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = [
     "DOSE_PLANS",
@@ -264,6 +265,7 @@ def make_contact_schedules(
     >>> sorted(frame["cadence"].unique())
     ['high', 'low', 'medium']
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.standard_normal((n, 3))
     probabilities = _schedule_probabilities(w)
@@ -455,6 +457,7 @@ def make_navigation_doses(
     >>> sorted(truth)[:2]
     ['ate_policy[both vs current practice]', 'ate_policy[more navigator time vs current practice]']
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.standard_normal((n, 3))
     hours_mean, minutes_mean = _dose_means(w)

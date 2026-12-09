@@ -36,6 +36,7 @@ from ..longitudinal import DynamicRegimen
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = [
     "PRICE_BANDS",
@@ -571,6 +572,7 @@ def make_sequential_pricing(
     >>> round(truth["ate_regimen[price_up vs natural_prices]"], 4)
     -0.1003
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     bound = _LAW["usage_bound"]
     usage = np.asarray(

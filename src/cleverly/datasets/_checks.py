@@ -1,0 +1,39 @@
+"""Shared argument checks for the dataset generators.
+
+Every generator reads a bad size, cluster size or non-finite parameter the same way: a
+``ValueError`` that names the argument, before any draw.
+"""
+
+from __future__ import annotations
+
+import math
+from numbers import Integral, Real
+
+__all__ = ["check_cluster_size", "check_finite", "check_size"]
+
+
+def check_size(value: object, name: str = "n") -> int:
+    """Return ``value`` as an int if it is an integer of at least 1, else raise ``ValueError``."""
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 1:
+        raise ValueError(f"{name} must be a positive integer; got {value!r}")
+    return int(value)
+
+
+def check_cluster_size(value: object, name: str = "cluster_size") -> int | None:
+    """Return ``None`` or an integer of at least 2, else raise ``ValueError``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, Integral) or value < 2:
+        raise ValueError(f"{name} must be an integer >= 2 or None; got {value!r}")
+    return int(value)
+
+
+def check_finite(**values: object) -> None:
+    """Raise ``ValueError`` naming the first argument that is not a finite real number."""
+    for name, value in values.items():
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, Real)
+            or not math.isfinite(float(value))
+        ):
+            raise ValueError(f"{name} must be a finite number; got {value!r}")

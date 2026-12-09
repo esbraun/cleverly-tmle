@@ -69,6 +69,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 from .navigation import longitudinal_navigation_protocol
 
 __all__ = [
@@ -345,8 +346,7 @@ def make_two_decision_rules(
     >>> round(truth["ey_best_rules"], 4)
     0.5579
     """  # noqa: E501
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     readiness = rng.uniform(-1.0, 1.0, n)
     alone = rng.binomial(1, 0.5, n).astype(float)
