@@ -1,3 +1,6 @@
 run scratch: /root/.cache/cleverly/runs/continuous-survival-variance/b67ed4ada4b3
 regenerating continuous-time survival switched variance: 6000 x n=1000
 scenario sizes: {'v3_half_n': 500}
+wrote 13 artefacts and a manifest to /tmp/fix21-v/out
+kept the host scratch /root/.cache/cleverly/runs/continuous-survival-variance/b67ed4ada4b3 for audit
+copied 15 files from /tmp/fix21-v/out to /home/user/cleverly-tmle/tests/canonical/continuous_survival_variance

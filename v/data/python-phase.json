@@ -1,0 +1,7 @@
+{
+ "files": [
+  "python-rows.csv.gz",
+  "python-failures.csv"
+ ],
+ "reference_input_from_fit": false
+}
