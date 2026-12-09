@@ -227,6 +227,10 @@ def test_every_draw_resolves_learners_at_its_seed(
     design: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The four learner slots, the pseudo learner among them, see ``seed_r`` in draw ``r``."""
+    # The cost check's plan step repeats these draws; count the fit's own (X138).
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
     seen = _record_learner_seeds(monkeypatch)
     result = _quiet(support.DESIGNS[design][1], _rows(design), repeats=3)
     seeds = [draw.seed for draw in result.repeats]

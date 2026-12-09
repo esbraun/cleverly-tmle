@@ -1705,6 +1705,10 @@ class TestTheFoldPolicySeamReachesEverySplitLayer:
     def test_the_drtmle_seam_moves_its_one_layer_and_its_reference_arm_does_not(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The cost check's plan step repeats these draws; count the fit's own (X138).
+        from cleverly.learners import _cost
+
+        monkeypatch.setattr(_cost, "COSTS", {})
         drawn = record_draws(monkeypatch)
         frame = multi_arm_frame()
         shipped = outer_split(DRTMLE(**drtmle_settings()), frame)
