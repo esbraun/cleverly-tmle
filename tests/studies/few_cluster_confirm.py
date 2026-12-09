@@ -252,18 +252,27 @@ def oracle_curves(frame: pd.DataFrame, law: str) -> dict[str, np.ndarray]:
     return {"ate": d1 - d0, "ey0": d0, "ey1": d1, "att": att}
 
 
-def cluster_sandwich_se(curve: np.ndarray, cluster: np.ndarray) -> float:
+def cluster_sandwich_se(
+    curve: np.ndarray, cluster: np.ndarray, centring: np.ndarray | None = None
+) -> float:
     r"""The cluster sandwich SE of a curve, computed here, not by the package.
 
-    :math:`\{J/(J-1)\sum_j (S_j - \bar S)^2\}^{1/2}/n`, with :math:`S_j` the curve's sum over
-    cluster :math:`j`, :math:`J` the clusters and :math:`n` the rows.
+    The delete-one-cluster jackknife of the linearised estimate,
+    :math:`\{(J-1)/J\sum_j T_j^2\}^{1/2}/n` with
+    :math:`T_j = (S_j - s_j\sum_h S_h)/(1 - s_j)`, :math:`S_j` the curve's sum over cluster
+    :math:`j`, :math:`s_j` the cluster's share of the centring mass (one per row, or the treated
+    indicator for the ATT), :math:`J` the clusters and :math:`n` the rows. At equal shares it is
+    :math:`\{J/(J-1)\sum_j (S_j - \bar S)^2\}^{1/2}/n`, the form this study's record was run
+    with (X151-F1 moved the package's variance to the jackknife at unequal shares).
     """
     curve = np.asarray(curve, dtype=float)
     _, codes = np.unique(np.asarray(cluster), return_inverse=True)
     sums = np.bincount(codes, weights=curve)
     count = sums.size
-    centred = sums - sums.mean()
-    return float(math.sqrt(count / (count - 1) * float(centred @ centred)) / curve.size)
+    mass = np.ones(curve.size) if centring is None else np.asarray(centring, dtype=float)
+    shares = np.bincount(codes, weights=mass, minlength=count) / mass.sum()
+    leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
+    return float(math.sqrt((count - 1) / count * float(leveraged @ leveraged)) / curve.size)
 
 
 # --------------------------------------------------------------------------------------- fits
@@ -302,6 +311,7 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
     truth = law_truth(law)
     oracle = oracle_curves(frame, law)
     cluster = frame["cluster"].to_numpy()
+    treated = frame["A"].to_numpy(dtype=float)
     base = {"law": law, "level": level, "clusters": clusters, "replicate": replicate}
     rows: list[dict[str, Any]] = []
     for fit in FITS:
@@ -328,8 +338,11 @@ def draw_rows(law: str, level: str, clusters: int, replicate: int) -> list[dict[
             df = float(estimate.reference_df) if estimate.reference_df is not None else math.inf
             trigger = floor.trigger_of(estimate)
             shown = trigger == ""
-            sandwich = cluster_sandwich_se(np.asarray(estimate.influence_curve), cluster)
-            oracle_se = cluster_sandwich_se(oracle[name], cluster)
+            centring = treated if name == "att" else None
+            sandwich = cluster_sandwich_se(
+                np.asarray(estimate.influence_curve), cluster, centring
+            )
+            oracle_se = cluster_sandwich_se(oracle[name], cluster, centring)
             reduced_df = df - CLUSTER_TERMS
             rows.append(
                 {

@@ -475,13 +475,25 @@ def test_t2b_the_stamping_check_flags_a_shifted_curve() -> None:
 
 
 @pytest.mark.parametrize("shift", [0.0, 0.37])
+def _equal_share_variance(curve: np.ndarray, psu: np.ndarray) -> float:
+    """The cluster variance with every PSU holding the same centring share.
+
+    JK1 rescales the kept PSUs by ``J / (J - 1)`` whatever their mass, so its linearized
+    variance is the delete-one-cluster jackknife at equal shares, not the cluster variance on
+    the rows' own shares, which differs when PSU sizes do.
+    """
+    return influence_variance(curve, psu, centring=1.0 / np.bincount(psu)[psu])
+
+
 def test_t3_jk1_equals_the_cluster_variance(shift: float) -> None:
     rng = np.random.default_rng(4)
     psu = np.repeat(np.arange(7), rng.integers(3, 9, size=7))
     curve = rng.normal(size=psu.size)
     curve = curve - curve.mean() + shift
     rw = _resolve(_jk1(psu), "JK1")
-    assert replicate_variance(curve, rw) == pytest.approx(influence_variance(curve, psu), rel=1e-12)
+    assert replicate_variance(curve, rw) == pytest.approx(
+        _equal_share_variance(curve, psu), rel=1e-12
+    )
 
 
 def test_t3_mutation_centre_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -490,7 +502,10 @@ def test_t3_mutation_centre_at_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     curve = rng.normal(size=psu.size) + 0.37
     monkeypatch.setattr(replicate_module, "_centre", lambda values, full, rw: values)
     rw = _resolve(_jk1(psu), "JK1")
-    assert _relative(replicate_variance(curve, rw), influence_variance(curve, psu)) > MUTATION_FLOOR
+    assert (
+        _relative(replicate_variance(curve, rw), _equal_share_variance(curve, psu))
+        > MUTATION_FLOOR
+    )
 
 
 # ---- T4: the bootstrap -----------------------------------------------------------------------
@@ -960,12 +975,18 @@ def jk1_fits() -> tuple[Any, Any]:
 
 def test_t10_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any]) -> None:
     replicate, clustered = jk1_fits
+    psu = clustered.data.cluster
     for name in ("ate", "ey1", "ey0", "rr"):
         mine, theirs = replicate[name], clustered[name]
         assert mine.psi == theirs.psi
-        assert mine.std_error == pytest.approx(theirs.std_error, rel=1e-10)
+        # The cluster fit's variance reads the PSUs' weight shares; JK1 reads equal shares.
+        expected = _equal_share_variance(theirs.influence_curve, psu)
+        assert mine.variance == pytest.approx(expected, rel=1e-10)
         assert mine.variance_source == "replicate"
         assert mine.reference_df == 6
+    # The witness that the two shares differ here: the cluster fit's own variance is not JK1's.
+    ate = clustered["ate"]
+    assert _relative(ate.variance, _equal_share_variance(ate.influence_curve, psu)) > 1e-3
     assert replicate["ate"].interval_scale == "identity"
 
 

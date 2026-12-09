@@ -32,8 +32,10 @@ from cleverly.inference.cluster_jackknife import (
     SDR_JACKKNIFE_CONSTRUCTION,
     jackknife_learner_refusal,
 )
+from cleverly.inference.cluster import influence_variance
 from cleverly.inference.replicate import (
     BOOTSTRAP_REFUSAL,
+    CONCENTRATED_PSU_STATUS,
     CROSS_FIT_REFIT_REFUSAL,
     POLICY_WEIGHTED_REFUSAL,
     REFIT_WITHOUT_REPLICATES_REFUSAL,
@@ -158,14 +160,23 @@ def brr_data() -> LongitudinalData:
 def test_t21_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any]) -> None:
     replicate, clustered = jk1_fits
     assert set(replicate) == set(clustered)
+    psu = np.asarray(clustered.data.cluster)
+    equal_shares = 1.0 / np.bincount(psu)[psu]
     for name in replicate:
         mine, theirs = replicate[name], clustered[name]
         assert mine.psi == theirs.psi
-        assert mine.std_error == pytest.approx(theirs.std_error, rel=1e-10)
+        # JK1 rescales the kept PSUs by J / (J - 1) whatever their mass: its linearized variance
+        # is the delete-one-cluster jackknife at equal shares, which the cluster fit's variance
+        # is not when the PSUs' weight masses differ.
+        expected = influence_variance(theirs.influence_curve, psu, centring=equal_shares)
+        assert mine.variance == pytest.approx(expected, rel=1e-10)
         assert mine.variance_source == "replicate"
         assert mine.reference_df == 8
-        # The cluster-count statuses speak of the cluster variance, which is not reported.
-        assert mine.inference == "influence_curve"
+        # The cluster-count statuses speak of the cluster variance, which is not reported. The
+        # nine PSUs differ in weight mass and are fewer than the longitudinal floor of 20, so the
+        # interval is labelled and kept on the design df.
+        assert mine.inference == CONCENTRATED_PSU_STATUS
+        assert mine.supplies_inference
 
 
 def test_t21_mutation_stamp_another_curve(jk1_fits: tuple[Any, Any]) -> None:
@@ -290,7 +301,8 @@ def test_t24_jk1_refits_are_the_delete_one_psu_refits() -> None:
                 kept[name].inference_value, rel=1e-8
             )
     for item in result.values():
-        assert item.inference == "influence_curve"
+        # Seven PSUs of unequal weight mass: labelled, and the refit variance is the one shown.
+        assert item.inference == CONCENTRATED_PSU_STATUS
         assert item.variance == pytest.approx(item.replicate.refit_variance, rel=1e-12)
 
 
@@ -327,7 +339,10 @@ def test_t24_no_floor_on_ltmle_at_six_psus() -> None:
     data = LongitudinalData.from_frame(frame, replicates=design, **KW)
     result = _fit(_glm_ltmle(replicate_variance="refit"), data)
     for item in result.values():
-        assert item.inference == "influence_curve"
+        # No estimand floor: the six PSUs of unequal weight mass label the interval and keep it
+        # on the design df.
+        assert item.inference == CONCENTRATED_PSU_STATUS
+        assert item.supplies_inference
         assert item.reference_df == 5
 
 
@@ -1027,7 +1042,9 @@ def test_m2_derived_estimates_take_no_estimand_floor(brr_data: LongitudinalData)
     contrast = next(name for name in result if name.startswith("ate"))
     ratio = result.ratio("ey_regimen[always]", "ey_regimen[never]")
     for item in (result[contrast], ratio):
-        assert item.inference == "influence_curve"
+        # Sixteen PSUs of unequal weight mass, below the longitudinal floor of 20: the curve's
+        # status, not a plug-in floor.
+        assert item.inference == CONCENTRATED_PSU_STATUS
         assert item.supplies_inference
         assert item.floor_family is None and item.estimand_floor is None
 

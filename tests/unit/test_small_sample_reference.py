@@ -206,16 +206,19 @@ def test_a_stratum_estimate_has_the_df_of_the_fit_on_its_stratum(stem: str) -> N
 # ----------------------------------------------------------------------------------- T11
 
 
-def _one_split_before_the_refactor(
-    curve: np.ndarray, cluster: Any, covariance: np.ndarray
-) -> float:
-    """The one-split branch of ``_satterthwaite_df`` as it stood before it called the helper."""
+def _one_split_before_the_refactor(curve: np.ndarray, cluster: Any) -> float:
+    """The one-split branch of ``_satterthwaite_df`` as it stood before it called the helper.
+
+    Its covariance was the de-meaned unit-sum variance written out here. The model check's
+    covariance is now the delete-one-cluster jackknife, which differs at unequal cluster sizes,
+    and the df never read it on one split.
+    """
     unit = np.asarray(curve if cluster is None else cluster_sums(curve, cluster), dtype=float)
     centered = unit - unit.mean(axis=0)
     m = centered.shape[0]
     n = curve.shape[0]
     scale = m / ((m - 1) * n**2)
-    diagonal = np.diag(covariance)
+    diagonal = scale * np.sum(centered**2, axis=0)
     terms = centered**2
     error = scale**2 * np.sum((terms - terms.mean(axis=0)) ** 2, axis=0)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -239,7 +242,7 @@ def test_the_structural_one_split_df_is_unchanged_by_the_refactor(
     covariance = structural_module._split_covariance(differences, [curve], cluster)
     value = structural_module._satterthwaite_df(differences, [curve], cluster, covariance)
     assert value == pytest.approx(
-        _one_split_before_the_refactor(curve, cluster, covariance), rel=EXACT
+        _one_split_before_the_refactor(curve, cluster), rel=EXACT
     )
 
 

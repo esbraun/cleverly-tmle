@@ -350,7 +350,9 @@ class TestEveryRoute:
         for estimate in estimates.values():
             assert estimate.support.label == "experimental"
             assert "unequal_clusters" in estimate.support.reason
-            assert estimate.reference_df == 35
+            # Kish K over sizes 10/20 is 600**2 / 10_000 = 36, so the reference is
+            # min(J - V, max(K_df - 2, 1)) = min(40 - 5, 36 - 2) = 34, not J - V = 35.
+            assert estimate.reference_df == 34
 
     def test_unclustered_weighted_and_att_fits_keep_the_equal_average(self) -> None:
         frame = law(UNEQUAL_SIZES).drop(columns="cluster")

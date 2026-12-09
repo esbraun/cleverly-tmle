@@ -58,6 +58,7 @@ PRECEDENCE = (
     "jackknife_refit_plugin",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
+    "concentrated_psu_plugin",
     "constant_arm_cell_plugin",
     "out_of_range_plugin",
     "riesz_fixed_dictionary_plugin",
@@ -70,13 +71,15 @@ PRECEDENCE = (
 #: with external data (X90) shows its working-model projection interval. An estimate of a
 #: measured few-cluster family other than its measured contrast shows its interval as the
 #: few-cluster status does (X54 post-run ruling 2, R1), and so does an estimate no study
-#: measured below 40 clusters (X54 (l)).
+#: measured below 40 clusters (X54 (l)). A replicate estimate on concentrated PSU mass keeps
+#: its replicate interval (X151-F1, plan section 6).
 SHOWN = (
     "estimated_weight_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
     "low_dose_support_plugin",
+    "concentrated_psu_plugin",
     "working_model_projection",
 )
 WITHHELD = tuple(status for status in PRECEDENCE if status not in SHOWN)
@@ -329,10 +332,7 @@ class TestTheFewClusterThreshold:
         threshold = _inference_status.FEW_CLUSTER_THRESHOLD
         reason = STATUS_RECORDS["few_cluster_plugin"].reason
         t_floor = _inference_status.MINIMUM_T_REFERENCE_CLUSTERS
-        assert (
-            f"from {t_floor} clusters with positive weight mass up to one below its interval floor"
-            in reason
-        )
+        assert f"rounds, as floor(K + 0.5), to {t_floor} up to one below its interval floor" in reason
         table = _inference_status.floor_table()
         assert f"The floors by fit are: {table}." in reason
         for family, floor in _inference_status.CLUSTER_INTERVAL_FLOORS.items():

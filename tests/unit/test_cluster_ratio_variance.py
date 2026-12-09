@@ -4,11 +4,13 @@ The point estimate is a row mean, :math:`\\hat\\psi = \\sum_j A_j / \\sum_j N_j`
 :math:`A_j` the cluster total of :math:`\\phi_i` and :math:`N_j` the cluster size. It converges
 to the row-weighted mean :math:`\\mu_I` of Wang, Park, Small and Li (2024). Every target
 builder writes the curve as :math:`D_i = \\phi_i - \\hat\\psi`, so the cluster total is
-:math:`S_j = A_j - N_j\\hat\\psi`, and ``influence_variance`` gives
-:math:`J\\,\\widehat{\\mathrm{var}}(S_j)/n^2`: the delta-method variance of the ratio of two
-cluster means. R ``ltmle`` 1.3-0 computes the same number (``HouseholdIC``, ``R/ltmle.R``
-lines 1025 to 1032). R ``tmle`` 2.1.1, ``tmle3`` and ``ife`` average the curve within a
-cluster instead, which is a different variance at unequal sizes.
+:math:`S_j = A_j - N_j\\hat\\psi`, and ``influence_variance`` gives the delete-one-cluster
+jackknife of the ratio with the curve held fixed (CV3 on the clusters' row shares), which the
+tests here compute by brute force. The de-meaned :math:`J\\,\\widehat{\\mathrm{var}}(S_j)/n^2`,
+the delta-method variance of the ratio of two cluster means that R ``ltmle`` 1.3-0 computes
+(``HouseholdIC``, ``R/ltmle.R`` lines 1025 to 1032), equals it at equal sizes only. R ``tmle``
+2.1.1, ``tmle3`` and ``ife`` average the curve within a cluster instead, which is a different
+variance at unequal sizes.
 
 At equal sizes the term :math:`-N_j\\hat\\psi` shifts every total by one constant, and the
 centered variance removes it. An equal-size check is therefore blind to the term, and the
@@ -17,8 +19,8 @@ witnesses here use sizes that differ.
 Mutation controls, each proved to fail the named test:
 
 * ``cluster_sums`` patched to cluster means: :class:`TestTheClusterSumIsTheRatioDeltaMethod`;
-* the level builder patched to add :math:`\\hat\\psi` back to the curve:
-  :class:`TestTheFitCurveCarriesTheSizeTerm`;
+* the jackknife patched to the de-meaned form (V0), which the clusters' row shares no longer
+  reduce to: :class:`TestTheFitCurveCarriesTheSizeTerm`;
 * the weights mutated to ones: :class:`TestTheRowWeightedFitTargetsTheIndividualAverage`;
 * the deleted size branch restored: ``tests/unit/test_cluster_status.py``.
 """
@@ -70,6 +72,20 @@ def ratio_rule(curve: Any, cluster: Any) -> float:
     return float(totals.size * np.var(totals - sizes * psi, ddof=1) / n**2)
 
 
+def ratio_jackknife(curve: Any, cluster: Any) -> float:
+    """The delete-one-cluster jackknife of the row mean of the curve, by brute force.
+
+    Each cluster's deletion recomputes the mean of the remaining rows; the deviations from the
+    full mean are summed with the factor ``(J - 1) / J``. A constant added to the curve leaves
+    it unchanged, so it is also the jackknife of the ratio estimate ``sum(phi) / n``.
+    """
+    codes = np.asarray(cluster)
+    full = float(np.mean(curve))
+    labels = np.unique(codes)
+    deletes = np.array([np.mean(curve[codes != c]) for c in labels])
+    return float((labels.size - 1) / labels.size * np.sum((deletes - full) ** 2))
+
+
 def household_ic(curve: Any, cluster: Any) -> float:
     """R ``ltmle`` 1.3-0 ``HouseholdIC``: cluster sums times ``J / n``, variance over ``J``."""
     j = np.unique(cluster).size
@@ -92,11 +108,23 @@ def uncentered_rule(curve: Any, cluster: Any, psi: float) -> float:
 class TestTheClusterSumIsTheRatioDeltaMethod:
     SIZES = (1, 2, 3, 4, 5, 6)
 
-    def test_it_equals_the_ratio_rule_and_ltmle(self) -> None:
+    def test_it_equals_the_delete_one_cluster_jackknife_of_the_ratio(self) -> None:
         curve, cluster = ratio_table(self.SIZES)
         value = influence_variance(curve, cluster)
-        assert value == pytest.approx(ratio_rule(curve, cluster), rel=1e-12)
-        assert value == pytest.approx(household_ic(curve, cluster), rel=1e-12)
+        assert value == pytest.approx(ratio_jackknife(curve, cluster), rel=1e-12)
+        # Also on a curve that does not sum to zero: the re-centring keeps it the jackknife.
+        shifted = curve + 0.3
+        assert influence_variance(shifted, cluster) == pytest.approx(
+            ratio_jackknife(shifted, cluster), rel=1e-12
+        )
+
+    def test_the_de_meaned_rule_is_ltmle_s_and_differs_at_unequal_sizes(self) -> None:
+        """Nonzero witness: the de-meaned form (V0) of R ``ltmle`` is not the jackknife here."""
+        curve, cluster = ratio_table(self.SIZES)
+        assert ratio_rule(curve, cluster) == pytest.approx(household_ic(curve, cluster), rel=1e-12)
+        value = influence_variance(curve, cluster)
+        # 0.23% on this table; the brute-force identity above is exact to 1e-12.
+        assert abs(ratio_rule(curve, cluster) / value - 1.0) > 1e-3
 
     def test_it_differs_from_the_cluster_mean_and_uncentered_rules(self) -> None:
         """Nonzero witness: at unequal sizes the three rules give different numbers."""
@@ -105,10 +133,10 @@ class TestTheClusterSumIsTheRatioDeltaMethod:
         assert abs(cluster_mean_rule(curve, cluster) / value - 1.0) > 0.10
         assert abs(uncentered_rule(curve, cluster, 0.7) / value - 1.0) > 0.10
 
-    def test_all_four_rules_agree_at_equal_sizes(self) -> None:
+    def test_all_the_rules_agree_at_equal_sizes(self) -> None:
         curve, cluster = ratio_table((4,) * 6)
         value = influence_variance(curve, cluster)
-        for rule in (ratio_rule, household_ic, cluster_mean_rule):
+        for rule in (ratio_jackknife, ratio_rule, household_ic, cluster_mean_rule):
             assert rule(curve, cluster) == pytest.approx(value, rel=1e-12, abs=1e-15)
         assert uncentered_rule(curve, cluster, 0.7) == pytest.approx(value, rel=1e-12)
 
@@ -174,7 +202,9 @@ class TestTheFitCurveCarriesTheSizeTerm:
         curve = (1.0 - a) / (1.0 - g) * (y - targeted.observed) + targeted.arms[0.0] - psi
         cluster = sixty_clusters["cluster"].to_numpy()
         assert result["ey0"].psi == pytest.approx(psi, rel=1e-12)
-        assert result["ey0"].std_error ** 2 == pytest.approx(ratio_rule(curve, cluster), rel=1e-10)
+        assert result["ey0"].std_error ** 2 == pytest.approx(
+            ratio_jackknife(curve, cluster), rel=1e-10
+        )
 
     @pytest.mark.parametrize("kind", list(FITS))
     def test_the_size_term_is_a_large_share_of_the_variance(
@@ -187,20 +217,19 @@ class TestTheFitCurveCarriesTheSizeTerm:
         ]
         cluster = sixty_clusters["cluster"].to_numpy()
         curve = np.asarray(estimate.influence_curve)
-        assert estimate.std_error**2 == pytest.approx(ratio_rule(curve, cluster), rel=1e-10)
+        assert estimate.std_error**2 == pytest.approx(ratio_jackknife(curve, cluster), rel=1e-10)
         assert uncentered_rule(curve, cluster, estimate.psi) > 1.05 * estimate.std_error**2
 
-    def test_a_builder_that_adds_psi_back_fails(
+    def test_the_de_meaned_variance_fails(
         self, sixty_clusters: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import cleverly.targets.base as target_base
+        """Mutation control: V0, the de-meaned cluster sums, in place of the jackknife.
 
-        original = target_base.make_estimate
-
-        def without_the_size_term(name: str, psi: float, ic: Any, **settings: Any) -> Any:
-            return original(name, psi, np.asarray(ic) + psi, **settings)
-
-        monkeypatch.setattr(target_base, "make_estimate", without_the_size_term)
+        The jackknife re-centres the cluster sums on the clusters' shares, so a builder that
+        adds psi back to the curve no longer moves the variance; the de-meaned form is the
+        mutation that does.
+        """
+        monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)
         with pytest.raises(AssertionError):
             self.test_the_variance_is_the_ratio_variance_of_an_independent_curve(
                 sixty_clusters, "in sample"
@@ -281,7 +310,10 @@ class TestUnequalSizesKeepTheInterval:
         for estimate in result.estimates.values():
             low, high = estimate.ci
             assert low < estimate.psi < high or estimate.scale == "ratio"
-            assert estimate.reference_df is None
+            # 60 clusters of unequal size count about 37.7 effective clusters: the interval
+            # stays, on a t reference with max(K - 2, 1) degrees of freedom.
+            assert estimate.reference_df is not None
+            assert 30.0 < estimate.reference_df < 38.0
 
     def test_a_fold_evaluated_fit_refuses_and_redirects(self, sixty_clusters: Any) -> None:
         """The equal fold average of ratios over unequal clusters carries a ratio bias."""
@@ -320,4 +352,4 @@ class TestUnequalSizesKeepTheInterval:
 
         monkeypatch.setattr(cluster_module, "cluster_sums", cluster_means)
         with pytest.raises(AssertionError):
-            TestTheClusterSumIsTheRatioDeltaMethod().test_it_equals_the_ratio_rule_and_ltmle()
+            TestTheClusterSumIsTheRatioDeltaMethod().test_it_equals_the_delete_one_cluster_jackknife_of_the_ratio()

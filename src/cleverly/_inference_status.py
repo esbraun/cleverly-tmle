@@ -852,8 +852,9 @@ T_REFERENCE_NOTE: Final[str] = (
     "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
     "influence curve is correlated within clusters and a few clusters carry its variance, the "
     "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate "
-    "averaged over V cross-fitting folds takes J - V at every cluster count, or less below 40 "
-    "effective clusters. The fit has {clusters} clusters with positive weight "
+    "averaged over V cross-fitting folds takes J - V at every cluster count, or less below "
+    f"{FEW_CLUSTER_THRESHOLD} effective clusters. "
+    "The fit has {clusters} clusters with positive weight "
     "mass{stratum}. The df "
     "column gives each estimate's degrees of freedom, and 'normal' marks the normal "
     "reference. The validation evidence for few clusters uses parametric models for the "
@@ -1704,7 +1705,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             assessment_note=(
                 "the reported interval is experimental: the PSUs that carry it hold "
-                "concentrated weight mass, and no replicate study measured such a design"
+                "concentrated weight mass, and no replicate study measured such a design (F28 "
+                "in the roadmap)"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap of a replicate design with "
@@ -2009,6 +2011,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         "jackknife_refit_plugin",
         "replicate_refit_plugin",
         "replicate_refit_floor_plugin",
+        "concentrated_psu_plugin",
         "constant_arm_cell_plugin",
         "out_of_range_plugin",
     }
