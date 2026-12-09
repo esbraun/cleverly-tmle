@@ -1260,7 +1260,7 @@ def _effective_on(
         effective=_integral(effective),
         df_count=_integral(df_count),
         largest_share=largest,
-        inflation=inflation,
+        inflation=_integral(inflation),
         within_p=within_p,
     )
 
