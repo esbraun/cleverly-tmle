@@ -63,12 +63,15 @@ def test_a_normal_quantile_is_the_mutation_the_witness_sees(monkeypatch: Any) ->
 
 
 def test_the_normal_reference_holds_at_the_threshold_and_without_clusters() -> None:
-    fit = _clustered(400, 10)  # 40 clusters, the threshold: the normal reference
+    fit = _clustered(400, 10)  # 40 clusters, the threshold: the normal cluster reference
     assert fit.estimates["ate"].reference_df is None
     bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
     row = bounds.rows[0]
-    assert bounds.reference_df is None
-    z = stats.norm.ppf(0.975)
+    # The arm leverage cap (X151-F5) is the reference left, on the bound as on the estimate.
+    cap = fit.estimates["ate"].leverage.df
+    assert bounds.reference_df == pytest.approx(cap)
+    assert fit.estimates["ate"].effective_df == pytest.approx(cap)
+    z = stats.t.ppf(0.975, cap)
     np.testing.assert_allclose(row.upper_limit - row.upper, z * row.upper_std_error, rtol=1e-10)
 
 
@@ -173,8 +176,10 @@ def test_the_att_default_is_not_the_ate() -> None:
     np.testing.assert_allclose(att.lower, fit.estimates["att"].psi, atol=0.02)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 @pytest.mark.parametrize("kind", ["par+missing", "natural_course_study"])
 def test_a_fit_reporting_no_parameter_the_bounds_take_defers(kind: str) -> None:
+    """The defer reads the reported parameters; the small fit's sparse-arm label is off."""
     from tests.unit._capability_sweep_support import KINDS
 
     fit = KINDS[kind].build()

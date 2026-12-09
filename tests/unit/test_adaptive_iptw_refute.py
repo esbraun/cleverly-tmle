@@ -230,7 +230,10 @@ def _placebo_ates(
     return np.asarray(estimates), np.asarray(contrasts)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestPlaceboEnumeration:
+    """Ten rows, so every arm is sparse; the floors are off because the subject is the point."""
+
     @pytest.mark.parametrize("form", ["targeted", "one_step"])
     def test_every_in_sample_refit_is_the_arm_mean_contrast_and_the_mean_is_zero(
         self, form: str, monkeypatch: pytest.MonkeyPatch

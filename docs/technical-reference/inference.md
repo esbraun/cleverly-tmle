@@ -289,8 +289,12 @@ smallest count over its draws. The other estimates of a report follow from the c
   value is the uncorrected fit's, and each half-width takes the factor once.
 - A truncation sweep, and the risk-ratio sweep derived from it, applies the correction at the
   counts of each bound it reads, so the sweep at the fit's own bound reproduces the estimate.
-- The omitted-variable and marginal sensitivity bounds read the uncorrected standard error and
-  the reported estimate's interval rule, the Student $t$ at its capped degrees of freedom.
+- The marginal sensitivity bounds and the targeted missingness tilt take the bounded
+  estimate's factor and its capped degrees of freedom at the fit's counts, so each reproduces the
+  reported interval at its null value ($\Gamma = 1$, $\gamma = 0$). The tilt moves the response
+  probabilities those counts read, and the counts are not recomputed off zero.
+- The omitted-variable bounds read the uncorrected standard error and the reported estimate's
+  interval rule, the Student $t$ at its capped degrees of freedom.
 - The summary prints a capped degrees of freedom to one decimal.
 
 A `TMLE` method without an arm propensity, such as a Riesz representer, takes the

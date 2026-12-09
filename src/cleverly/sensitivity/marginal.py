@@ -115,7 +115,7 @@ from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
 from ..exceptions import CapabilityError
 from ..inference.cluster_jackknife import jackknife_fit
 from ..inference.delta import reference_quantile
-from ..inference.influence import ParameterEstimate
+from ..inference.influence import LeverageCorrection, ParameterEstimate
 from ..inference.replicate import REFIT_LIMIT_REFUSAL, refit_fit, variance_operator
 from ..utils.frames import emit_frame
 from ..utils.grids import real_grid
@@ -1196,6 +1196,23 @@ def _reference_df(result: TMLEResult, target: _Target) -> float | int | None:
     return variance_operator(data).reference_df(rows)
 
 
+def _leveraged_df(
+    df: float | int | None, leverage: LeverageCorrection | None, clustered: bool
+) -> float | int | None:
+    """The bounds' reference ``df`` under the bounded estimate's arm leverage record (X151-F5).
+
+    The bound endpoints are arm means of the same weights, so their limits take the record the
+    estimate takes: the variances its multiplier, and on a ``clustered`` fit the reference
+    capped at its degrees of freedom, as the estimate's own clustered reference is
+    (:meth:`~cleverly.inference.influence.ParameterEstimate.effective_df`). An unclustered limit
+    reads the estimate's capped reference through the shipped interval rule
+    (:func:`~cleverly.sensitivity._limits.bound_limits`), so ``df`` stays as it is there.
+    """
+    if leverage is None or not clustered:
+        return df
+    return leverage.df if df is None else min(float(df), leverage.df)
+
+
 def _resolve_target(result: TMLEResult, estimand: str | None) -> _Target:
     """The parameter an ``estimand`` name asks for, with ``None`` read as the default."""
     from ._parameters import stratum_parameter
@@ -1733,7 +1750,9 @@ def marginal_sensitivity_bounds(
         raise CapabilityError.from_refusal(withheld)
     operator = variance_operator(result.data)
     reported = result.estimates.get(target.name)
-    df = _reference_df(result, target)
+    leverage = None if reported is None else reported.leverage
+    df = _leveraged_df(_reference_df(result, target), leverage, result.data.cluster is not None)
+    multiplier = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     outcome_kind = "binary" if result.data.family == "binomial" else "continuous"
     readings = _limit_readings(result, outcome_kind, target, grid)
     rows: list[MarginalSensitivityRow] = []
@@ -1775,7 +1794,8 @@ def marginal_sensitivity_bounds(
             upper_curves.append(up.curve)
         lower, lower_var = _median_rule(np.asarray(lowers), np.asarray(lower_vars))
         upper, upper_var = _median_rule(np.asarray(uppers), np.asarray(upper_vars))
-        lower_se, upper_se = float(np.sqrt(lower_var)), float(np.sqrt(upper_var))
+        lower_se = float(np.sqrt(lower_var * multiplier))
+        upper_se = float(np.sqrt(upper_var * multiplier))
         if target.ratio:
             lower, upper = float(np.exp(lower)), float(np.exp(upper))
         single = len(lower_curves) == 1
