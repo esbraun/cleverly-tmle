@@ -54,6 +54,17 @@ the void run's per-fit record (recorded at ``412be1d2d``; the comparison the dri
 names), and every gate row but D4's must equal the void run's; a difference is a defect suspect
 in the fix and blocks registration until diagnosed. Every shard runs under the same library
 versions, which the merge checks.
+
+Second rerun (declared 2026-12-07). Fix-21 fits the engine's nuisance hazards on the window up to
+the last target time (the censoring fit strictly short of it), a library defect fix that every
+registered verdict predates. The old switch knots lay at or past the switch laws' target times,
+outside that window, so the design moves once, before any run at the fixed commit, as the
+driver's docstring declares: knots that halve the base law's occurrences before ``t80``, switch
+sizes from a noncentrality search on windowed limit fits (NPH 0.7, NPHc 1.1, CW 1.1, CWc 1.2),
+confirmed on 400 windowed fits each by P0's ``switch`` part, where NPH and NPHc stepped to 0.8
+and 1.2 under its rule. O1 to O3 must reproduce the
+registered run's per-key records; the fitted cells and the primary are expected to move. The run
+is declared in full and what it reads stands.
 """
 
 import sys

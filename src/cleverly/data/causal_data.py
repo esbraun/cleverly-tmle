@@ -746,7 +746,7 @@ class CausalData:
 
         strata_codes, strata_levels = _encode_strata(frame, strata_names)
 
-        w_matrix, w_names, encodings = _encode_covariates(frame, covariate_names)
+        w_matrix, w_names, encodings = _encode_covariates(frame, covariate_names, order="F")
 
         for role, name in roles.items():
             # A declared missing treatment reads the column's nulls as unrecorded rows, so
@@ -765,6 +765,7 @@ class CausalData:
                 else frame[treatment_name].to_numpy()
             ),
             covariates=w_matrix,
+            covariates_owned=True,
             covariate_names=w_names,
             delta=column_array(frame, delta) if delta is not None else None,
             weights=column_array(frame, weights) if weights is not None else None,
@@ -954,6 +955,7 @@ class CausalData:
         continuous_components: Sequence[str] = (),
         replicates: ReplicateDesign | None = None,
         replicate_data: Mapping[str, Any] | None = None,
+        covariates_owned: bool = False,
     ) -> CausalData:
         check_mechanism_law(mechanism_law)
         if mechanism_law is not None and treatment_probabilities is None:
@@ -1015,7 +1017,9 @@ class CausalData:
         y = check_outcome(outcome, outcome_name, None if delta is None else observed)
         resolved_family = resolve_family(y, observed, family)
 
-        w, w_names, dropped, twin_of = check_covariates(covariates, list(covariate_names))
+        w, w_names, dropped, twin_of = check_covariates(
+            covariates, list(covariate_names), owned=covariates_owned
+        )
         mechanism_names = _mechanism_covariate_names(
             treatment_covariates,
             input_names=list(covariate_names),
@@ -3138,12 +3142,21 @@ MAX_COVARIATE_LEVELS = 50
 
 
 def _encode_covariates(
-    frame: nw.DataFrame[Any], names: Sequence[str]
+    frame: nw.DataFrame[Any], names: Sequence[str], *, order: Literal["C", "F"] = "C"
 ) -> tuple[FloatArray, list[str], tuple[CategoricalEncoding, ...]]:
-    """Expand non-numeric covariate columns into 0/1 indicators."""
+    """Expand non-numeric covariate columns into 0/1 indicators.
+
+    The design is written into one array of the given memory ``order``: the numeric
+    columns first, then each boolean, constant or categorical column's block, in the order
+    of ``names``. Nothing larger than one column's indicators is held beside it.
+    :meth:`CausalData.from_frame` asks for Fortran order, the layout its covariates have
+    always had, so :func:`~cleverly.data.validate.check_covariates` can keep the array
+    instead of copying it; the other callers keep C order, which their learners read.
+    """
     numeric: list[str] = []
-    blocks: list[FloatArray] = []
-    out_names: list[str] = []
+    # Each non-numeric column's block: its kind, its generated names and, for a
+    # categorical, the sorted levels the codes are read against.
+    pending: list[tuple[str, str, list[str], np.ndarray | None]] = []
     encodings: list[CategoricalEncoding] = []
 
     schema = frame.schema
@@ -3160,8 +3173,7 @@ def _encode_covariates(
         # the thing actually being asked about, and not depending on narwhals' dtype
         # inference is the whole point of the cast in ``column_array``.
         if dtype == nw.Boolean:
-            blocks.append(column_array(frame, name).reshape(-1, 1))
-            out_names.append(name)
+            pending.append(("boolean", name, [name], None))
             encodings.append(
                 CategoricalEncoding(
                     column=name,
@@ -3190,8 +3202,7 @@ def _encode_covariates(
         if len(levels) < 2:
             # Constant, as a constant numeric column is: one zero column that
             # ``check_covariates`` drops with the same warning.
-            blocks.append(np.zeros((values.shape[0], 1)))
-            out_names.append(name)
+            pending.append(("constant", name, [name], None))
             continue
         if len(levels) > MAX_COVARIATE_LEVELS:
             raise DataError(
@@ -3203,19 +3214,19 @@ def _encode_covariates(
             )
         dropped, kept = levels[0], levels[1:]
         generated = tuple(f"{name}__{level}" for level in kept)
-        codes = np.searchsorted(level_array, values)
-        indicators = (codes[:, None] == np.arange(1, len(levels))).astype(float)
-        blocks.append(indicators)
-        out_names.extend(generated)
+        pending.append(("categorical", name, list(generated), level_array))
         encodings.append(
             CategoricalEncoding(
                 column=name, levels=levels, dropped_level=dropped, generated=generated
             )
         )
 
-    if numeric:
-        blocks.insert(0, matrix_from_columns(frame, numeric))
-        out_names = numeric + out_names
+    if not numeric and not pending:
+        raise DataError("no usable covariate columns")
+    out_names = numeric + [generated for _, _, block, _ in pending for generated in block]
+    out = _allocate_design(frame.shape[0], len(out_names), order)
+    for j, name in enumerate(numeric):
+        out[:, j] = column_array(frame, name).reshape(-1)
 
     collisions = sorted(name for name, count in Counter(out_names).items() if count > 1)
     if collisions:
@@ -3225,6 +3236,20 @@ def _encode_covariates(
             "one of them so each design column has its own name."
         )
 
-    if not blocks:
-        raise DataError("no usable covariate columns")
-    return np.hstack(blocks), out_names, tuple(encodings)
+    j = len(numeric)
+    for kind, name, block, sorted_levels in pending:
+        if kind == "boolean":
+            out[:, j] = column_array(frame, name).reshape(-1)
+        elif kind == "constant":
+            out[:, j] = 0.0
+        else:
+            assert sorted_levels is not None
+            codes = np.searchsorted(sorted_levels, frame[name].to_numpy())
+            out[:, j : j + len(block)] = codes[:, None] == np.arange(1, len(block) + 1)
+        j += len(block)
+    return out, out_names, tuple(encodings)
+
+
+def _allocate_design(rows: int, columns: int, order: Literal["C", "F"]) -> FloatArray:
+    """The uninitialised design :func:`_encode_covariates` writes every cell of."""
+    return np.empty((rows, columns), dtype=float, order=order)

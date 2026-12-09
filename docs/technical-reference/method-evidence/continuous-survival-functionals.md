@@ -1,5 +1,11 @@
 # Continuous-time survival restricted means and risk ratios
 
+**Rerun pending.** The committed run predates the change that fits the continuous-time hazards only
+up to the last target time. Before it, every hazard was fitted on all follow-up, so the tables and
+verdicts below describe that earlier fit.
+[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+names the results that move and the fix that owns the regeneration.
+
 This study validates the restricted means and risk ratios of `ContinuousSurvivalTMLE`: the fit
 with `restricted_horizons=(2.32,)`, whose walk targets each arm's restricted mean time lost
 (RMTL) to each cause beside the risks, and the risk ratios every fit reports. The section on

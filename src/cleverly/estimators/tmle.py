@@ -304,7 +304,11 @@ from ..interventions.base import (
     refuse_regime_densities,
     split_natural_course,
 )
-from ..interventions.incremental import refuse_continuous_tilt
+from ..interventions.incremental import (
+    DEGENERATE_WARN_SHARE,
+    _degenerate_share,
+    refuse_continuous_tilt,
+)
 from ..interventions.learned import (
     LEARNED_RULE_ARM_REMEDY,
     LEARNED_RULE_REMEDY,
@@ -875,7 +879,16 @@ def _check_tilt_treatment(policies: Sequence[object], data: CausalData) -> None:
     if not any(isinstance(item, RiskRatioTilt) for item in policies):
         return
     levels = [] if data.is_continuous_treatment else list(data.treatment_levels)
-    if data.is_continuous_treatment or sorted(float(level) for level in levels) != [0.0, 1.0]:
+    try:
+        # A string label is not a code, even one that reads as a number ("0", "1").
+        coded = (
+            None
+            if any(isinstance(level, (str, bytes)) for level in levels)
+            else sorted(float(level) for level in levels)
+        )
+    except (TypeError, ValueError):
+        coded = None
+    if data.is_continuous_treatment or coded != [0.0, 1.0]:
         raise DataError(
             f"RiskRatioTilt sets a binary treatment coded 0 and 1, but {data.treatment_name} "
             + ("is continuous" if data.is_continuous_treatment else f"has levels {levels}")
@@ -1108,10 +1121,10 @@ def score_verdict_support(
         return result, classification
     repeats = tuple(
         repeat
-        if repeat.projection is None
+        if repeat.estimates is None
         else replace(
             repeat,
-            projection=stamp_inference(repeat.projection, "influence_curve", None, updated),
+            estimates=stamp_inference(repeat.estimates, "influence_curve", None, updated),
         )
         for repeat in result.repeats
     )
@@ -7434,9 +7447,29 @@ class TMLE:
         # leverage.  Which cells are outside is `Propensity.truncate`'s rule rather than a
         # predicate written here, so the warning counts the rows the targeting step really
         # truncates even when the bound pair is asymmetric.
+        if (
+            nuisance.fits_treatment
+            and self._axis == "ipsi"
+            and nuisance.treatment_mechanism != "known"
+        ):
+            # An incremental fit reads the untruncated mechanism (X157-F8), so no unit's
+            # contribution is bounded. What can go wrong instead is a mechanism at 0 or 1,
+            # where every tilt is the identity and the estimate is the natural course.
+            degenerate = _degenerate_share(nuisance.propensity.values)
+            if degenerate > DEGENERATE_WARN_SHARE:
+                _warn(
+                    f"{degenerate:.1%} of units have an estimated treatment mechanism that "
+                    "puts all but 1e-6 of its probability on one level. At those units an "
+                    "incremental tilt barely moves the mechanism, so the estimate there is "
+                    "close to the natural course. Under true separation that is right; under "
+                    "an overfit treatment model it is an artefact of the fit. Inspect "
+                    "res.diagnostics.support() and the treatment model.",
+                    PositivityWarning,
+                    stacklevel=3,
+                )
         # Each target group is counted against the bound it applies: ``att`` and ``atc`` read
         # ``g_bounds_conditional``, every other group ``g_bounds`` (X177-F5).
-        if nuisance.fits_treatment:
+        elif nuisance.fits_treatment:
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
             sentences = []
             for pair, groups in self._positivity_bound_groups(data, config, estimands):
