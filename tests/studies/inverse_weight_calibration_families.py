@@ -195,6 +195,7 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("D-S-r", MEDIATION, FIT, "S", 1_000, learner="r-sharp"),
         Group("D-S-g", MEDIATION, FIT, "S", 1_000, learner="g-sharp"),
         Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="h-dropW", n=4_000),
+        Group("R-S-g", MEDIATION, FIT, "S", 400, learner="g-drop"),
         Group("O-SI", INCREMENTAL, ORACLE, "S", 2_800, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
         Group("O-CS", SURVIVAL, ORACLE, "ties", 7_200, learner="oracle"),
@@ -380,12 +381,19 @@ class VisitTerms(ClassifierMixin, BaseEstimator):
     ``W2`` at baseline and ``W1``, ``k``, ``s_k`` at the visits, whose noise spreads the
     out-of-fold baseline scores past the law's (0.34 to 0.73 against 0.43 to 0.69 on a probe
     fit), which the baseline members report (23 percent of them at 0.05 over 40 fits).
+
+    ``drop_l`` leaves ``L`` out at every node: D-CL-a's omission, on the same terms otherwise.
     """
+
+    def __init__(self, drop_l: bool = False) -> None:
+        self.drop_l = drop_l
 
     def _design(self, X: Any) -> np.ndarray:
         x = np.asarray(X, dtype=float)
         b = (x[:, 4] == 0).astype(float)
         v = 1.0 - b
+        if self.drop_l:
+            return np.column_stack([b, b * x[:, 0], v, v * x[:, 3], v * x[:, 1]])
         return np.column_stack([b, b * x[:, 2], b * x[:, 0], v * x[:, 2], v * x[:, 3], v * x[:, 1]])
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> VisitTerms:
@@ -505,7 +513,8 @@ def _longitudinal_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         estimator.treatment_learner = VisitTerms()
         estimator.censoring_library = (CoxHazard("main"),)
     if group.learner == "treatment-drop":
-        estimator.treatment_learner = ct.wrong_mechanism()["treatment_learner"]
+        # The law's own terms with ``L`` left out, so the omission is the only change.
+        estimator.treatment_learner = VisitTerms(drop_l=True)
     elif group.learner == "censoring-drop":
         estimator.censoring_library = (ct.CoxWithout("main", 0),)  # column 0 is A(s_k)
     elif group.learner == "treatment-sharp":
@@ -651,6 +660,11 @@ def read_members(result: Any, group: Group, seed: int) -> dict[str, float]:
     family = int(reading.family_size)
     alpha = LEVEL / max(family, 1)
     record: dict[str, float] = {"family": float(family), "any": _any(tests, alpha)}
+    # Members read on a chi-square reference: an exact cell counts such a fit against its
+    # ceiling (``gate_verdicts``), so an oracle member cannot fall back silently.
+    record["chi_square"] = float(
+        sum(1 for t in tests if t.tested and str(t.reference or "").startswith("chi_square"))
+    )
     for column, prefixes in PREFIXES.items():
         chosen = [t for t in tests if t.name.startswith(prefixes)]
         record[column] = _any(chosen, alpha) if chosen else math.nan
@@ -854,15 +868,21 @@ def _cells() -> dict[str, Cell]:
         Cell("D-S-g", iw, "D-S-g", "treatment", FLOOR, DETECTION_FLOOR),
         Cell("D-S-c", iw, "D-S-c", "compatibility", FLOOR, DETECTION_FLOOR),
         Cell("D-S-c__treatment", iw, "D-S-c", "treatment", READING),
+        # An omitted-covariate g (W1 left out) stays calibrated on its own score: the number
+        # behind the docs' statement that omission controls cannot show the member's failure.
+        Cell("R-S-g", iw, "R-S-g", "treatment", READING),
         Cell("F-SI__any", iw, "F-SI", "any", CEILING, RULE_CEILING),
         Cell("M-CS-tie", iw, "T-CS", "seam", FLOOR, DETECTION_FLOOR),
         Cell("T-CS__any", iw, "T-CS", "any", READING),
         Cell("F-CS__any", iw, "F-CS", "any", CEILING, RULE_CEILING),
         Cell("D-CS", iw, "D-CS", "cumulative", FLOOR, DETECTION_FLOOR),
         Cell("D-CS__any", iw, "D-CS", "any", READING),
-        # The CL fit's family holds 16 members on visit-wise learned fits; its correct-fit rate
-        # sits near the level (probe: 24/600), where a 0.05 ceiling cannot be certified, so the
-        # cell carries the size ceiling (declared-C 1, a question for the study design review).
+        # The CL fit's family holds about 16 near-independent members (visit members on
+        # disjoint rows), so even exact members give a Bonferroni any-rate of
+        # 1 - (1 - 0.05/16)^16 = 0.049: a 0.05 ceiling leaves no margin for the learned fit's
+        # estimation error. F-CL is also the family's only size cell (no CL oracle group), so
+        # it carries the size ceiling the oracle cells carry (declared-C 1.5, study review C
+        # finding 3).
         Cell("F-CL__any", iw, "F-CL", "any", CEILING, SIZE_CEILING),
         Cell("F-CL__cumulative", iw, "F-CL", "cumulative", READING),
         Cell("R-CL__any", iw, "R-CL", "any", READING),
@@ -917,6 +937,7 @@ RECORD_COLUMNS: Final[tuple[str, ...]] = (
     *sorted({f"p05__{slug(m)}" for members in MEMBERS.values() for m in members}),
     "seam",
     "confounding",
+    "chi_square",
     "seconds",
 )
 
@@ -1235,8 +1256,8 @@ def sizing_pass_probability(cell: Cell, k: int, n: int, r: int | None = None) ->
     return predictive_pass_probability(cell, k, n, r)
 
 
-#: Each gated cell's pilot count ``(k, n, source)``: P0-C's records (``p0c/``, the committed
-#: summary) and the probes on :data:`PROBE_STREAM` (``rows/X132/probe-C/``, plans).
+#: Each gated cell's pilot count ``(k, n, source)``: the probes on :data:`PROBE_STREAM` on the
+#: declared code (``rows/X132/probe-C/``, plans; ``pilot_counts.py`` rebuilds this table).
 PILOT: Final[Mapping[str, tuple[int, int, str]]] = {
     "S-S__any": (27, 2_000, "probe O-S"),
     "S-S__treatment_0": (103, 2_000, "probe O-S"),
@@ -1258,7 +1279,7 @@ PILOT: Final[Mapping[str, tuple[int, int, str]]] = {
     "S-SI__mediated_intermediate_0_1": (115, 2_000, "probe O-SI"),
     "S-SI__mediated_intermediate_1_0": (106, 2_000, "probe O-SI"),
     "S-SI__mediated_intermediate_1_1": (106, 2_000, "probe O-SI"),
-    "S-CS__any": (334, 10_000, "P0-C cs-ties"),
+    "S-CS__any": (116, 3_000, "probe O-CS"),
     "S-CS__propensity_control": (160, 3_000, "probe O-CS"),
     "S-CS__propensity_treated": (156, 3_000, "probe O-CS"),
     "S-CS__cumulative_control": (166, 3_000, "probe O-CS"),
@@ -1303,7 +1324,12 @@ def gate_verdicts(records: pd.DataFrame) -> pd.DataFrame:
         rows = records.loc[records["group"] == cell.group]
         if rows.empty:
             continue
-        k, r = counts(cell, rows[cell.column].to_numpy())
+        values = rows[cell.column].to_numpy(dtype=float).copy()
+        if exact_cell(cell) and "chi_square" in rows:
+            # The sizing read this cell as exact; a fit whose member fell back to a chi-square
+            # reference is not, and counts on the unfavourable side.
+            values[rows["chi_square"].to_numpy(dtype=float) > 0] = math.nan
+        k, r = counts(cell, values)
         out.append(
             {
                 "cell": cell.name,

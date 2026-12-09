@@ -682,7 +682,9 @@ def fold_key(value: FloatArray, fold: IntArray | None) -> FloatArray:
     Ranking out-of-fold scores across folds sorts rows whose covariates tie by their folds'
     training fits, which move against each fold's own labels (a fold's held-out mean leaves
     the other folds' training sums); within a fold the score is a fixed function of the
-    covariates, so the bins read no label of the rows they hold. With discrete covariates the
+    covariates, so the bins read no label of the rows they hold beyond the fold's make-up
+    (folds stratified by treatment fix each fold's arm counts, a weak, first-order conservative
+    tie). With discrete covariates the
     pooled ranking flagged about 30 percent of correct logistic fits at 0.05 in simulation,
     the within-fold ranking 4.5 percent. Ties within a fold share a rank, so they never split.
 

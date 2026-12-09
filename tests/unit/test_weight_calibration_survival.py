@@ -320,3 +320,68 @@ def test_the_engine_leaves_out_the_step_at_the_last_target_time() -> None:
     plain = _fit(frame, (0.5, 1.0)).record.censoring_steps
     assert restricted.max_hazard < 0.5
     assert restricted.pairs > plain.pairs
+
+
+def test_the_steps_bin_within_each_fold() -> None:
+    """Eight covariate cells whose two folds' fitted propensity and censoring hazard differ
+    slightly, as each fold's out-of-fold models do: with the folds, every cell's rows fall in
+    the same bins in both folds; pooled edges (the mutation) split every cell by fold."""
+    n = 4000
+    grid = np.array([1.0, 2.0, 3.0])
+    cell = (np.arange(n) // 2) % 8
+    fold = np.arange(n) % 2
+    shift = np.where(fold == 0, 1.0, -1.0)
+    p1 = 0.3 + 0.05 * cell + 0.004 * shift
+    lam = 0.05 + 0.02 * cell - 0.003 * shift
+    retention = np.cumprod(np.repeat((1 - lam)[:, None], 3, axis=1), axis=1)
+    both = np.stack([retention, retention])
+
+    def record(folds: Any) -> Any:
+        recorder = StepRecorder(
+            np.ones(n, int), np.full(n, 4.0), np.zeros(n, int), grid, p1, 1e-3, np.inf, fold=folds
+        )
+        recorder.first(0, n, both)
+        recorder.set_edges()
+        recorder.second(0, n, both)
+        return recorder.build()
+
+    def split(steps: Any) -> list[int]:
+        return [c for c in range(8) if len({tuple(r) for r in steps.count[cell == c]}) > 1]
+
+    within, pooled = record(fold), record(None)
+    assert within.edges.shape == (2, 2, STEP_BINS - 1)
+    np.testing.assert_array_equal(within.fold, fold)
+    assert split(within) == []
+    assert pooled.edges.shape == (2, 1, STEP_BINS - 1)
+    assert split(pooled) == list(range(8))
+
+
+def test_a_cross_fitted_fit_cuts_its_groups_within_folds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine hands the recorder the fit's folds, and the propensity members key their
+    bins within them: losing the folds anywhere fails one of these."""
+    from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
+    from cleverly.validation import _weight_calibration as iw
+    from tests.unit._capability_sweep_support import _continuous_frame
+
+    result = ContinuousSurvivalTMLE(
+        [0.5, 1.0],
+        cross_fit=True,
+        n_folds=2,
+        hazard_library=[CoxHazard("main")],
+        censoring_library=[CoxHazard("main")],
+        random_state=0,
+    ).fit(_continuous_frame(), time="time", event="event", treatment="A", baseline=["W"])
+    steps = result.record.censoring_steps
+    assert steps.edges.shape[1] == 2
+    assert set(np.unique(steps.fold)) == {0, 1}
+    seen: list[bool] = []
+    original = iw.fold_key
+
+    def spy(value: Any, fold: Any) -> Any:
+        seen.append(fold is not None)
+        return original(value, fold)
+
+    monkeypatch.setattr(iw, "fold_key", spy)
+    reading = inverse_weight_calibration(result)
+    assert reading.evaluation != "in_sample"
+    assert seen and all(seen)

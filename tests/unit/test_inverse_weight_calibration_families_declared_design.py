@@ -34,8 +34,9 @@ def test_every_group_has_cells_and_every_cell_a_group() -> None:
     assert not set(study.CANDIDATES) & set(study.GROUPS)
 
 
-#: Learned-fit false-alarm cells at the size ceiling, not the rule ceiling (declared-C 1): the
-#: CL fit's correct-fit rate sits near the level, where 0.05 cannot be certified.
+#: Learned-fit false-alarm cells at the size ceiling, not the rule ceiling (declared-C 1.5): the
+#: CL family's ~16 near-independent members put even exact members' Bonferroni any-rate at
+#: 0.049, and F-CL is the family's only size cell.
 SIZE_CEILING_FITS = frozenset({"F-CL__any"})
 
 
@@ -245,15 +246,15 @@ def test_every_gated_cell_has_a_pilot_count() -> None:
         assert 0 <= k <= n and n >= 40 and source, name
 
 
-def test_the_p0c_counts_are_p0cs() -> None:
-    """The counts the sizing reads from P0-C equal its committed summary's (survival only: P0-C's
-    mediation family held the compatibility member the families now replace)."""
-    summary = json.loads(P0C.read_text(encoding="utf-8"))
-    gates = summary["gates"]
-    assert study.PILOT["S-CS__any"][:2] == (
-        gates["cs-ties family-wise"]["rejections"],
-        gates["cs-ties family-wise"]["replicates"],
-    )
+def test_every_pilot_count_is_a_probe_on_the_declared_code() -> None:
+    """The sizing reads only probes on the declared code (study review C finding 5): P0-C ran
+    before the compatibility member and the fold fix. Its survival family-wise count stays
+    within the probe's interval, a check that the two readings agree."""
+    assert all(source.startswith("probe") for _, _, source in study.PILOT.values())
+    gates = json.loads(P0C.read_text(encoding="utf-8"))["gates"]["cs-ties family-wise"]
+    k, n, _ = study.PILOT["S-CS__any"]
+    p0c = gates["rejections"] / gates["replicates"]
+    assert study.lower_bound(k, n) <= p0c <= study.upper_bound(k, n)
 
 
 def test_the_exact_cells_are_the_oracle_redraw_members_and_the_bands() -> None:

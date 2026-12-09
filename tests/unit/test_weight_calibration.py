@@ -2226,3 +2226,38 @@ def test_a_mediation_fit_reads_its_members_in_the_calibration_family() -> None:
     assert "inverse_weight_calibration(result)" in " ".join(
         str(nuisance.summary(detail="full")).split()
     )
+
+
+def _fold_spy(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Whether each group cut, point or ratio member, keyed on a fold."""
+    from cleverly.validation import _weight_longitudinal as wl
+
+    seen: list[bool] = []
+    original = iw.fold_key
+
+    def spy(value: Any, fold: Any) -> Any:
+        seen.append(fold is not None)
+        return original(value, fold)
+
+    monkeypatch.setattr(iw, "fold_key", spy)
+    monkeypatch.setattr(wl, "fold_key", spy)
+    return seen
+
+
+def test_cross_fitted_mediation_and_atmle_members_cut_within_folds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every member of a cross-fitted mediation fit (treatment, mediated, compatibility) and
+    of an augmented trial keys its bins within the fit's folds; a reading that drops the folds
+    anywhere fails here."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    seen = _fold_spy(monkeypatch)
+    reading = mediation_weight_reading(
+        _mediation_stand_in(_MediationLaw()), slopes=0, draws=0, floor=1e-9
+    )
+    assert {t.mechanism for t in reading.tests} >= {"propensity", "compatibility"}
+    assert seen and all(seen)
+    seen.clear()
+    inverse_weight_calibration(_trial_fit("pooled", False, True))
+    assert seen and all(seen)

@@ -308,3 +308,74 @@ def test_the_engine_leaves_out_the_step_at_the_last_target_time() -> None:
         ).fit(simulate_ct(300, 3, end=16.0), **CT_COLUMNS)
     for runs in result.record.step_runs:
         assert runs.max_hazard < 0.5
+
+
+def test_the_runs_bin_within_each_fold() -> None:
+    """Eight covariate cells whose two folds' fitted treatment probability and censoring hazard
+    differ slightly: with the folds every cell's units fall in the same bins in both folds;
+    pooled edges (the mutation) split every cell by fold."""
+    n = 4000
+    cell = (np.arange(n) // 2) % 8
+    fold = np.arange(n) % 2
+    shift = np.where(fold == 0, 1.0, -1.0)
+    units = np.arange(n)
+    pi = 0.3 + 0.05 * cell + 0.004 * shift
+    jumps = np.repeat((0.05 + 0.02 * cell - 0.003 * shift)[:, None], GRID.size, axis=1)
+
+    def record(folds: Any) -> Any:
+        recorder = RunRecorder(n, GRID, 1e-9, np.inf, fold=folds)
+        go = recorder.decisions(units, 0, np.ones(n), pi, np.ones(n, bool), np.ones(n, bool))
+        segment = (units, np.zeros(n), np.full(n, np.inf), np.full(n, -1), pi, go, jumps)
+        recorder.censoring(*segment)
+        recorder.set_edges()
+        recorder.censoring(*segment)
+        return recorder.build()
+
+    def split(runs: Any) -> list[int]:
+        return [c for c in range(8) if len({tuple(r) for r in runs.count[cell == c]}) > 1]
+
+    within, pooled = record(fold), record(None)
+    assert within.edges.shape == (2, STEP_BINS - 1)
+    np.testing.assert_array_equal(within.fold, fold)
+    assert split(within) == []
+    assert pooled.edges.shape == (1, STEP_BINS - 1)
+    assert split(pooled) == list(range(8))
+
+
+def test_a_cross_fitted_fit_cuts_its_groups_within_folds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The engine hands each regime's recorder the units' folds, and the visit members key
+    their bins within them."""
+    from cleverly.survival import ContinuousLongitudinalTMLE, CoxHazard
+    from cleverly.validation import _weight_calibration as iw
+    from tests.unit._continuous_longitudinal_support import CT_COLUMNS, simulate_ct
+
+    cox = [CoxHazard("main")]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = ContinuousLongitudinalTMLE(
+            [8.0, 16.0],
+            regimes={"always": 1, "never": 0},
+            reference="never",
+            cross_fit=True,
+            n_folds=2,
+            hazard_library=cox,
+            visit_library=cox,
+            censoring_library=cox,
+            random_state=0,
+        ).fit(simulate_ct(400, 3), **CT_COLUMNS)
+    for runs in result.record.step_runs:
+        assert runs.edges.shape[0] == 2
+        assert set(np.unique(runs.fold)) == {0, 1}
+    seen: list[bool] = []
+    original = iw.fold_key
+
+    def spy(value: Any, fold: Any) -> Any:
+        seen.append(fold is not None)
+        return original(value, fold)
+
+    monkeypatch.setattr(iw, "fold_key", spy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reading = inverse_weight_calibration(result)
+    assert reading.evaluation != "in_sample"
+    assert seen and all(seen)
