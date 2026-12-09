@@ -204,3 +204,29 @@ def test_a_fit_that_met_its_declared_rule_keeps_its_label(
         warnings.simplefilter("ignore")
         flipped = laws.fit_l4(frame, stopping="scaled_var")
     assert (flipped.to_frame()["support"] == "experimental").all()
+
+
+def test_a_bounded_working_model_fit_reads_experimental() -> None:
+    # The stacked MSM solve: one score row per working-model term, judged as a node row is.
+    from tests.unit.test_cross_fitted_longitudinal_msm import fit_dose
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        solved, short = fit_dose(), fit_dose(step_bound=BOUND)
+    assert (solved.to_frame()["support"] == "supported").all()
+    assert not short.diagnostics.score_equations().passed
+    frame = short.to_frame()
+    assert (frame["support"] == "experimental").all()
+    assert frame["support_reason"].str.contains("working-model term").all()
+
+
+def test_a_bounded_policy_weighted_fit_reads_experimental() -> None:
+    # Restamped with ``policy=True``, so the label reads the ``wald_policy`` kind of its row.
+    from tests.unit.test_policy_variance import _fit as pricing_fit
+
+    assert (pricing_fit(variance="policy_weighted").to_frame()["support"] == "supported").all()
+    short = pricing_fit(variance="policy_weighted", step_bound=BOUND)
+    assert not short.diagnostics.score_equations().passed
+    frame = short.to_frame()
+    assert (frame["support"] == "experimental").all()
+    assert frame["support_reason"].str.startswith(SCORE_OPENING).all()

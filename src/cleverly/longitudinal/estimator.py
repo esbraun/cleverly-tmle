@@ -5652,10 +5652,12 @@ def _with_score_verdict(
 ]:
     """The classification and the draws' estimates with the score condition of the fit.
 
-    A fit whose ``diagnostics.score_equations()`` fails at the default tolerance, in any
-    draw, reads experimental and names the unsolved nodes (X182-F10, the longitudinal
-    analogue of X150-F6). One verdict over every draw labels the fit, as the report reads
-    every draw, so the median over draws carries it. Each draw's estimates and the
+    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`:
+    a relative score above the report's tolerance, or under a declared rule a rule ratio
+    above one) reads experimental and names the unsolved nodes (X182-F10, the longitudinal
+    analogue of X150-F6). The label reads the score alone, not the row's ``passed``, which
+    also asks the node to have converged. One verdict over every draw labels the fit, as the
+    report reads every draw, so the median over draws carries it. Each draw's estimates and the
     unprojected levels are stamped again from the new classification, so every record equals
     what a later :func:`~cleverly._support.support_for` call builds, and the band, the
     bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. The
