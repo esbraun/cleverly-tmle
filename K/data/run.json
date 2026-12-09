@@ -1,0 +1,11 @@
+{
+  "carried_reference": "00847e64d03ce17f1d9bb9f3bd559380008ca51c1593dfc47416c94b63915233",
+  "code": {
+    "clean": true,
+    "head": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987"
+  },
+  "declaration_sha256": "6870eb88aab43e9259b6d52232909b7cccd1289d132ed5c610978c334dbc6736",
+  "group_seeds_sha256": "bcd25837e71cc4e5f994c213850ec65ad6291ebd9ac15e288260ee2ae43675ea",
+  "replicates": 500,
+  "sample_seeds_sha256": "b7409d60a7e92559ae090c57124f9a020879dd5be04ecc19f6c9f2cf2518477d"
+}
