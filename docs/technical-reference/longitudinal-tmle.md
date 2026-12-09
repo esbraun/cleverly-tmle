@@ -224,6 +224,22 @@ own curve, which carries both regimens' remainders. When a node misses its
 rule, a `score_unsolved` warning names each node over its threshold once for each stacked solve. A
 `LongitudinalResult` has no `score_check()`, so the summary note is its report.
 
+A targeting `TMLE` fit whose node walk leaves a score unsolved reads experimental and keeps its
+row. Under the default rule a row of `diagnostics.score_equations()` is unsolved when its
+relative score exceeds the report's tolerance, 0.001 (not the solver's `tol=`); under a declared
+rule, when its rule ratio exceeds one. The reason names the unsolved nodes, for example a
+`step_bound=` too short to finish within `max_iter`. One verdict covers every draw of a
+cross-fitted or repeated fit, and the band, the contrasts and the bootstrap interval carry it. A
+truncation replay keeps the verdict of the fit it replays.
+
+The label reads the score alone, so it can differ from the report's `passed`. A row passes the
+report only when its node also converged and its relative score is at most 0.001. A node that
+solved its score but stopped on another criterion (a separated cell, a step failure at a tiny
+residual) fails the report and keeps the label, because its fit is the targeted estimator. A fit
+that met its declared rule with a relative score above 0.001 fails the report and keeps the label
+too, as a point fit under a declared rule is judged by its rule ratio. `tests/unit/test_longitudinal_score_label.py` checks the bounded
+fit, the declared-rule exception on the `G55` law and a mutation that drops the verdict.
+
 `tests/unit/test_stopping_rule_longitudinal.py` computes the threshold and the ratio of every node
 by hand with `pandas`. It covers a single fold, cross-fitting, survival, competing risks, every
 repeated-outcome composition, a long panel, clusters and stacked MSM nodes. The crafted-node
@@ -1363,7 +1379,8 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | ignored settings | `step_size` is accepted and unused, as on point `TMLE` | `max_iter` |
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
-the failure class.
+the failure class. A walk that stops with a score unsolved reads experimental
+([targeting options at each node](#targeting-options-at-each-node)).
 
 The accepted $\Sigma$-norm trace of a walk never rises. The walk loss is the negative weighted
 log-likelihood at each unbounded node plus the quasi-binomial loss at each bounded node, as
