@@ -1809,7 +1809,7 @@ names deterministic rules and the fold rules' average regime. `tests/unit/test_o
 #### Benchmarks of learned-rule values
 
 On a learned-rule fit `benchmark()` refits the short model without the named covariates and holds
-every fold rule of every split fixed at every row. `freeze_learned_rule(result, fold_rules=True)`
+every fold rule of every split fixed at every row. `frozen_rules_in_place(result, fold_rules=True)`
 carries the fit's $n \times V$ rule matrices and folds, and the refit reuses those folds. Its
 matrices must equal the stored ones, or the call raises `RuntimeError`, a defect. When no rule
 reads a dropped covariate $W_j$, $g^\star$ is a function of $W_{-j}$, so the value of the fixed rules

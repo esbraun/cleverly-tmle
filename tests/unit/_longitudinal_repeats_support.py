@@ -438,6 +438,7 @@ def settings(rows: pd.DataFrame, **overrides: Any) -> Any:
         "tol": 1e-8,
         "run_id": "repeat witness",
         "n_jobs": 1,
+        "threads_per_fit": 1,
         "bootstrap_resampling": "iid",
         "stopping": "scaled_var",
         "step_bound": 0.5,

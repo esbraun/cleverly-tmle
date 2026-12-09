@@ -3806,7 +3806,7 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "reads, so it is not the effective size of the ratios."
         ),
         "degenerate_mechanism": (
-            "The treatment mechanism puts all but 1e-6 of its probability on one level for "
+            "The treatment mechanism puts all but {tolerance} of its probability on one level for "
             "{share} of rows. At those rows a tilt barely moves the mechanism, so the estimate "
             "there is close to the natural course. If the mechanism was estimated, check that "
             "the treatment model is not overfit."
