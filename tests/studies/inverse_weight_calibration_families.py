@@ -178,15 +178,16 @@ GROUPS: Final[Mapping[str, Group]] = {
     for group in (
         Group("O-S", MEDIATION, ORACLE, "S", 2_000, learner="oracle"),
         Group("F-S", MEDIATION, FIT, "S", 1_000, seams=True),
-        Group("D-S-h", MEDIATION, FIT, "S", 1_000, learner="h-drop"),
-        Group("D-S-r", MEDIATION, FIT, "S", 1_000, learner="r-drop"),
-        Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="g-drop"),
+        Group("D-S-h", MEDIATION, FIT, "S", 1_000, learner="h-sharp"),
+        Group("D-S-r", MEDIATION, FIT, "S", 1_000, learner="r-sharp"),
+        Group("D-S-g", MEDIATION, FIT, "S", 1_000, learner="g-sharp"),
+        Group("D-S-c", MEDIATION, FIT, "S", 1_000, learner="h-dropW"),
         Group("O-SI", INCREMENTAL, ORACLE, "S", 2_000, learner="oracle"),
         Group("F-SI", INCREMENTAL, FIT, "S", 1_000),
         Group("O-CS", SURVIVAL, ORACLE, "ties", 2_000, learner="oracle"),
         Group("T-CS", SURVIVAL, ORACLE, "coarse", 1_000, learner="oracle", n=12_000, seams=True),
         Group("F-CS", SURVIVAL, FIT, "ties", 1_000),
-        Group("D-CS", SURVIVAL, FIT, "ties", 1_000, learner="censoring-drop"),
+        Group("D-CS", SURVIVAL, FIT, "ties", 1_000, learner="censoring-sharp"),
         Group("B-CS", SURVIVAL, BALANCE, "ties", 2_000, learner="oracle"),
         Group("B-F-CS", SURVIVAL, BALANCE, "ties", 1_000),
         Group("B-D-CS", SURVIVAL, BALANCE, "ties", 1_000, learner="propensity-drop"),
@@ -197,8 +198,8 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("F-AT", ATMLE, FIT, "a5", 1_000),
         Group("F-AT-pooled", ATMLE, FIT, "a5", 1_000, learner="pooled-form"),
         Group("F-AT-c", ATMLE, FIT, "a4", 1_000),
-        Group("D-AT-g", ATMLE, FIT, "a5", 1_000, learner="treatment-drop"),
-        Group("D-AT-m", ATMLE, FIT, "a5", 1_000, learner="missingness-drop"),
+        Group("D-AT-g", ATMLE, FIT, "a5", 1_000, learner="treatment-sharp"),
+        Group("D-AT-m", ATMLE, FIT, "a5", 1_000, learner="missingness-sharp"),
         Group("R-AT", ATMLE, FIT, "a5", 400, learner="spline"),
         Group("R-AT-c", ATMLE, FIT, "a4", 400, learner="spline"),
         Group("F-EP", EP, FIT, "L0", 1_000),
@@ -209,16 +210,8 @@ GROUPS: Final[Mapping[str, Group]] = {
 CANDIDATES: Final[Mapping[str, Group]] = {
     group.name: group
     for group in (
-        Group("P-S-h", MEDIATION, FIT, "S", 0, learner="h-sharp"),
-        Group("P-S-r", MEDIATION, FIT, "S", 0, learner="r-sharp"),
-        Group("P-S-g", MEDIATION, FIT, "S", 0, learner="g-sharp"),
-        Group("P-S-c", MEDIATION, FIT, "S", 0, learner="h-dropW"),
-        Group("P-CS-c", SURVIVAL, FIT, "ties", 0, learner="censoring-sharp"),
-        Group("P-CS-b", SURVIVAL, BALANCE, "ties", 0, learner="propensity-sharp"),
         Group("P-CL-a", LONGITUDINAL, FIT, "ct_day", 0, learner="treatment-sharp", n=1_000),
         Group("P-CL-c", LONGITUDINAL, FIT, "ct_day", 0, learner="censoring-sharp", n=1_000),
-        Group("P-AT-g", ATMLE, FIT, "a5", 0, learner="treatment-sharp"),
-        Group("P-AT-m", ATMLE, FIT, "a5", 0, learner="missingness-sharp"),
     )
 }
 
@@ -811,6 +804,7 @@ def _cells() -> dict[str, Cell]:
         Cell("D-S-h__any", iw, "D-S-h", "any", READING),
         Cell("D-S-r", iw, "D-S-r", "mediated_intermediate", FLOOR, DETECTION_FLOOR),
         Cell("D-S-r__any", iw, "D-S-r", "any", READING),
+        Cell("D-S-g", iw, "D-S-g", "treatment", FLOOR, DETECTION_FLOOR),
         Cell("D-S-c", iw, "D-S-c", "compatibility", FLOOR, DETECTION_FLOOR),
         Cell("D-S-c__treatment", iw, "D-S-c", "treatment", READING),
         Cell("F-SI__any", iw, "F-SI", "any", CEILING, RULE_CEILING),
