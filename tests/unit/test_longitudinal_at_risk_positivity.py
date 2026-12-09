@@ -17,12 +17,15 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
+import cleverly.longitudinal.collaborative as collaborative
+import cleverly.longitudinal.sequential as sequential
+from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast, TimeToEvent
 from cleverly.assessment import AssessmentStatus
-from cleverly.datasets import make_longitudinal, make_longitudinal_survival
+from cleverly.datasets import make_longitudinal, make_longitudinal_survival, make_point_survival
 from cleverly.exceptions import PositivityWarning
 from cleverly.longitudinal import LTMLE, DynamicRegimen
-from cleverly.longitudinal.sequential import at_risk_positivity
+from cleverly.longitudinal.sequential import at_risk_positivity, at_risk_threshold
+from cleverly.methods import CollaborativeTMLEMethod, DRTMLEMethod
 
 LOWER = 0.01
 SPEC = {
@@ -106,7 +109,7 @@ def _known_fit(frame: pd.DataFrame, regimens: Any, reference: str) -> tuple[Any,
 
 
 def _record(result: Any, label: str, time: int) -> Any:
-    records = at_risk_positivity(result.fits[label], result.mechanism, LOWER)
+    records = at_risk_positivity(result.fits[label], result.mechanism, LOWER, result.data)
     assert records is not None
     return next(record for record in records if record.time == time)
 
@@ -265,45 +268,14 @@ def test_a_known_mechanism_with_overlap_is_quiet() -> None:
     assert not caught
 
 
-def test_a_hazard_fit_is_out_of_scope() -> None:
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        frame, _ = make_longitudinal_survival(n=600, seed=12)
-        design = LongitudinalTreatment(
-            outcome=["Y1", "Y2"],
-            treatment=["A1", "A2"],
-            baseline=["W1", "W2"],
-            censoring=["C1", "C2"],
-        )
-        result = (
-            CausalStudy(frame.drop(columns=["L2"]), design=design)
-            .identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0"))
-            .estimate(
-                outcome_learner=LogisticRegression(max_iter=1000),
-                treatment_learner=LogisticRegression(max_iter=1000),
-                censoring_learner=LogisticRegression(max_iter=1000),
-                survival_model="hazard",
-                targeting="iterative",
-                random_state=5,
-                simultaneous=False,
-                cross_fit=False,
-            )
-        )
-    assert not [w for w in caught if MESSAGE in str(w.message)]
-    for fit in result.fits.values():
-        assert at_risk_positivity(fit, result.mechanism, LOWER) is None
-    shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
-    assert shares.isna().all()
-
-
 @pytest.mark.filterwarnings("ignore::cleverly.exceptions.PositivityWarning")
 def test_a_fit_with_no_backward_recursion_is_out_of_scope(separated: pd.DataFrame) -> None:
     result = LTMLE(
         {"always": 1, "never": 0}, reference="never", n_folds=1, random_state=0, **LEARNED
     ).fit(separated, **MAKE_SPEC)
     fit = result.fits["always"]
-    assert at_risk_positivity(fit, result.mechanism, LOWER) is not None
-    assert at_risk_positivity(replace(fit, steps=()), result.mechanism, LOWER) is None
+    assert at_risk_positivity(fit, result.mechanism, LOWER, result.data) is not None
+    assert at_risk_positivity(replace(fit, steps=()), result.mechanism, LOWER, result.data) is None
 
 
 def test_g_computation_warns_too(separated: pd.DataFrame) -> None:
@@ -396,3 +368,247 @@ def test_a_weighted_fit_reads_the_threshold_at_its_effective_sample_size() -> No
     shares = weighted.diagnostics.support().to_frame()
     row = shares[(shares["regimen"] == "always") & (shares["time"] == 2)]
     assert float(row["share_at_risk_below_bound"].iloc[0]) > 0.1
+
+
+# ------------------------------------------------------------------ hazard fits (X168-F4)
+#
+# A hazard fit scores followers only, so the check reads the panel's rows at risk instead:
+# uncensored, consistent with the plan and event-free through t - 1.
+
+LR = LogisticRegression(max_iter=1000)
+P03_DESIGN = TimeToEvent(
+    time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2, 3, 4)
+)
+P03_ARMS = {"arm1": 1, "arm0": 0}
+HAZARD = {
+    "treatment_learner": LR,
+    "censoring_learner": LR,
+    "survival_model": "hazard",
+    "targeting": "one_step",
+}
+
+
+@pytest.fixture(scope="module")
+def p03() -> pd.DataFrame:
+    """``make_point_survival(n=1500, seed=1)`` with ``A = W1``: each arm is unseen on half."""
+    frame, _ = make_point_survival(n=1500, seed=1, n_times=4)
+    return frame.assign(A=frame["W1"])
+
+
+@pytest.fixture(scope="module")
+def p03_overlap() -> pd.DataFrame:
+    frame, _ = make_point_survival(n=1500, seed=1, n_times=4)
+    return frame
+
+
+def _p03_fit(frame: pd.DataFrame, **settings: Any) -> tuple[Any, list[Any]]:
+    """The p03 contrast at t=4 and the at-risk positivity warnings it raised."""
+    settings = {"cross_fit": False, "random_state": 0, **settings}
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        estimated = CausalStudy(frame, design=P03_DESIGN).estimate(
+            RegimeContrast(P03_ARMS, reference="arm0", horizons=(4,)),
+            outcome_learner=LR,
+            **settings,
+        )
+    return getattr(estimated, "result", estimated), [
+        w for w in caught if MESSAGE in str(w.message)
+    ]
+
+
+def _lower(result: Any) -> float:
+    return at_risk_threshold(float(result.config.g_bounds[0]), result.data.effective_n)
+
+
+def _records(result: Any, label: str, mechanism: Any = None) -> dict[int, Any]:
+    """The records of the longest fit of ``label``, by node."""
+    fit = max(
+        (fit for fit in result.fits.values() if fit.regimen.label == label),
+        key=lambda fit: fit.horizon,
+    )
+    records = at_risk_positivity(
+        fit, result.mechanism if mechanism is None else mechanism, _lower(result), result.data
+    )
+    assert records is not None
+    return {record.time: record for record in records}
+
+
+def _hazard_rows_of_followers(fit: Any, data: Any, time: int, *args: Any, **kwargs: Any) -> Any:
+    """Mutation: the rows a hazard fit scores, the followers at node ``time``."""
+    return np.asarray(fit.scored_nodes[time - 1].trained_on, dtype=bool)
+
+
+def _hazard_rows_of_everyone(fit: Any, data: Any, time: int, *args: Any, **kwargs: Any) -> Any:
+    """Mutation: every row of the panel."""
+    return np.ones(data.n, dtype=bool)
+
+
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_a_hazard_fit_counts_the_rows_at_risk_off_the_followers(
+    p03: pd.DataFrame, cross_fit: bool
+) -> None:
+    result, caught = _p03_fit(p03, cross_fit=cross_fit, **HAZARD)
+    assert len(caught) == 1
+    text = " ".join(str(caught[0].message).split())
+    assert "plan 'arm1' at t=1" in text and "plan 'arm0' at t=1" in text
+    assert "an estimated probability of the plan's treatment" in text
+    reference, _ = _p03_fit(
+        p03,
+        cross_fit=cross_fit,
+        pseudo_learner=LinearRegression(),
+        **{**HAZARD, "survival_model": "iterated_mean", "targeting": "iterative"},
+    )
+    for label, arm in P03_ARMS.items():
+        first = _records(result, label)[1]
+        # Every unit is at risk at node 1, and the arm is unseen exactly where W1 differs.
+        assert first.n_at_risk == len(p03)
+        assert first.treatment == float(np.mean(p03["W1"] != arm))
+        assert first.treatment == _records(reference, label)[1].treatment
+    frame = result.diagnostics.support().to_frame()
+    assert frame["share_at_risk_below_bound"].notna().all()
+    assert frame["share_at_risk_below_bound"].max() > 0.4
+    items = {item.name: item for item in result.assess().diagnostics.items}
+    assert items["support"].status is AssessmentStatus.WARNING
+    assert "almost no chance of following the plan" in items["support"].detail
+
+
+def test_reading_the_followers_hides_the_violation(
+    p03: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deliberate mutation: the rows a hazard fit scores never carry the unseen arm."""
+    real, caught = _p03_fit(p03, **HAZARD)
+    assert caught and _records(real, "arm1")[1].treatment > 0.4
+    monkeypatch.setattr(sequential, "_hazard_rows", _hazard_rows_of_followers)
+    mutated, quiet = _p03_fit(p03, **HAZARD)
+    assert not quiet
+    assert _records(mutated, "arm1")[1].treatment == 0.0
+
+
+@pytest.mark.parametrize("cross_fit", [False, True])
+def test_a_hazard_fit_with_overlap_is_quiet(p03_overlap: pd.DataFrame, cross_fit: bool) -> None:
+    result, caught = _p03_fit(p03_overlap, cross_fit=cross_fit, **HAZARD)
+    assert not caught
+    shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
+    assert shares.notna().all() and (shares == 0.0).all()
+
+
+def test_make_longitudinal_survival_under_hazard_is_quiet() -> None:
+    frame, _ = make_longitudinal_survival(n=600, seed=12)
+    design = LongitudinalTreatment(
+        outcome=["Y1", "Y2"],
+        treatment=["A1", "A2"],
+        baseline=["W1", "W2"],
+        censoring=["C1", "C2"],
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = (
+            CausalStudy(frame.drop(columns=["L2"]), design=design)
+            .identify(RegimeContrast(regimens={"a1": 1, "a0": 0}, reference="a0"))
+            .estimate(
+                outcome_learner=LR,
+                treatment_learner=LR,
+                censoring_learner=LR,
+                survival_model="hazard",
+                targeting="iterative",
+                random_state=5,
+                simultaneous=False,
+                cross_fit=False,
+            )
+        )
+    assert not [w for w in caught if MESSAGE in str(w.message)]
+    shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
+    assert shares.notna().all() and (shares <= 0.05).all()
+
+
+def test_survival_drtmle_warns_and_stays_quiet_with_overlap(
+    p03: pd.DataFrame, p03_overlap: pd.DataFrame
+) -> None:
+    settings = {"treatment_learner": LR, "censoring_learner": LR, "method": DRTMLEMethod()}
+    result, caught = _p03_fit(p03, **settings)
+    assert len(caught) == 1
+    assert _records(result, "arm1")[1].treatment == float(np.mean(p03["W1"] != 1))
+    _, quiet = _p03_fit(p03_overlap, **settings)
+    assert not quiet
+
+
+def test_survival_ctmle_reads_the_full_set_mechanism(
+    p03: pd.DataFrame, p03_overlap: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """C-TMLE selects an intercept-only g on p03, yet its estimate rests on the same rows.
+
+    The check reads the full-set candidate, which is the hazard LTMLE mechanism with these
+    learners; every other diagnostic keeps reading the selected mechanism.
+    """
+    result, caught = _p03_fit(p03, method=CollaborativeTMLEMethod())
+    assert len(caught) == 1
+    assert "plan 'arm1' at t=1" in str(caught[0].message)
+    draw = result.repeats[0]
+    assert draw.at_risk_mechanism is not None and draw.mechanism is result.mechanism
+    hazard, _ = _p03_fit(p03, **HAZARD)
+    for label in P03_ARMS:
+        assert _records(result, label, draw.at_risk_mechanism) == _records(hazard, label)
+        # The selected mechanism alone would report nothing.
+        assert all(r.treatment == 0.0 for r in _records(result, label).values())
+
+    # share_truncated and max_weight still read the selected mechanism's factors.
+    frame = result.diagnostics.support().to_frame()
+    for label in P03_ARMS:
+        fit = max(
+            (f for f in result.fits.values() if f.regimen.label == label),
+            key=lambda f: f.horizon,
+        )
+        row = frame[frame["regimen"] == label]
+        weights = [
+            1.0 / np.asarray(fit.cumulative_unbounded)[node.trained_on, node.time - 1]
+            for node in fit.scored_nodes
+            if np.any(node.trained_on)
+        ]
+        assert float(row["max_weight"].max()) == pytest.approx(max(w.max() for w in weights))
+        assert float(row["max_weight"].max()) < 3.0
+        assert float(row["share_truncated"].max()) == 0.0
+
+    # Mutation: handing the at-risk reader the selected mechanism hides the violation.
+    monkeypatch.setattr(collaborative, "full_set_mechanism", lambda data, plans, sel: None)
+    mutated, quiet = _p03_fit(p03, method=CollaborativeTMLEMethod())
+    assert mutated.repeats[0].at_risk_mechanism is None
+    assert not quiet
+
+    monkeypatch.undo()
+    _, calm = _p03_fit(p03_overlap, method=CollaborativeTMLEMethod())
+    assert not calm
+
+
+def test_a_trimmed_hazard_fit_reads_the_raw_factors(p03: pd.DataFrame) -> None:
+    """Smoke: ``ratio_trim=`` trims the clever covariates, not the factors the check reads."""
+    result, caught = _p03_fit(p03, ratio_trim=0.5, **HAZARD)
+    assert len(caught) == 1
+    for label, arm in P03_ARMS.items():
+        assert label in result.mechanism.treatment[0]
+        assert _records(result, label)[1].treatment == float(np.mean(p03["W1"] != arm))
+    shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
+    assert shares.notna().all()
+
+
+def test_a_hazard_msm_cell_fills_the_share() -> None:
+    """Smoke: an MSM cell reads the rows at risk of its own plan at a mechanism key."""
+    from tests.unit.test_hazard_msm import LAW, _msm
+    from tests.unit.test_hazard_msm import _fit as fit_msm
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = fit_msm(LAW, _msm())
+    fit = result.fits["a1 @ t=2"]
+    assert "a1" in result.mechanism.censoring[1]
+    retention = np.asarray(result.mechanism.censoring[1]["a1"], dtype=float)
+    rows = result.data.at_risk(np.full(result.data.n_times, 1.0), 2)
+    assert 0 < rows.sum() < result.data.n
+    lower = float(np.median(retention[rows])) + 1e-9
+    records = at_risk_positivity(fit, result.mechanism, lower, result.data)
+    assert records is not None
+    second = next(record for record in records if record.time == 2)
+    assert second.n_at_risk == int(rows.sum())
+    assert second.censoring == float(np.mean(retention[rows] < lower))
+    assert 0.0 < second.censoring < 1.0
+    shares = result.diagnostics.support().to_frame()["share_at_risk_below_bound"]
+    assert shares.notna().all()
