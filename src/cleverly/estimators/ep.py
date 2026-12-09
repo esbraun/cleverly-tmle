@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from scipy.special import expit, logit
 
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._support import truncation_reason
 from .._typing import FloatArray, IntArray
 from .._warnings import attach
@@ -1955,6 +1955,7 @@ class EPEstimator:
         )
         return builder.build(outer.folds, width=point_widths(data))
 
+    @nested
     def refit(self, data: CausalData, *, random_state: int | None = None) -> EPFit:
         """Run the whole fit again on ``data``, nuisances and size selection included.
 

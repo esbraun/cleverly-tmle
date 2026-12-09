@@ -55,7 +55,7 @@ from typing import Any, ClassVar, Final, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_widths
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
@@ -1346,6 +1346,7 @@ class MediationTMLE:
         return stored
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: MediationData,

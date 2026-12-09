@@ -9,17 +9,23 @@ cheaper options.  The warning is not recorded on the result, and the check chang
 the plan step runs with warnings silenced, the global random states restored, and any error it
 raises left for the fit itself to raise.
 
-A fit nested inside another (a bootstrap replicate, a refit, a refutation fit, a subclass's
-``super().fit``) skips the check, because the outer plan already counts it.
+A fit nested inside another (a bootstrap replicate, a subclass's ``super().fit``, a
+candidate of :func:`~cleverly.rank_exposures`) skips the check, because the outer plan already
+counts it.  A refit of a fitted result (:func:`nested`, on every engine's ``refit``: the
+refutation and learner-assessment replicates) skips it too: the fit it repeats was checked.
 :func:`cleverly.utils.parallel.map_parallel` carries the mark into its tasks
 (:func:`carry_mark`), so a replicate in a worker process skips too.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import functools
+import inspect
+import os
 import random
-from collections.abc import Callable, Iterator
+import sys
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -96,39 +102,110 @@ def fit_cores(estimator: Any) -> int:
     from .utils.parallel import available_cpus, resolve_n_jobs
 
     cpus = available_cpus()
-    threads = getattr(estimator, "threads_per_fit", None)
+    threads = _setting(estimator, "threads_per_fit")
     if threads is None:
         return cpus
     try:
-        jobs = resolve_n_jobs(getattr(estimator, "n_jobs", None))
+        jobs = resolve_n_jobs(_setting(estimator, "n_jobs"))
     except Exception:
         jobs = 1
     jobs = cpus if jobs < 0 else max(1, jobs)
     return max(1, min(cpus, int(threads) * jobs))
 
 
+def _fields(value: Any) -> Mapping[Any, Any] | None:
+    """The named parts of a settings holder: a mapping, or a dataclass (a method's spec)."""
+    if isinstance(value, Mapping):
+        return value
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {field.name: getattr(value, field.name) for field in dataclasses.fields(value)}
+    return None
+
+
+def _walk(mapping: Mapping[Any, Any], depth: int = 3) -> Iterator[tuple[str, Any]]:
+    """Every ``(name, value)`` of ``mapping`` and of the settings holders inside it."""
+    for name, value in mapping.items():
+        held = _fields(value) if depth > 0 else None
+        if held is not None:
+            yield from _walk(held, depth - 1)
+        elif isinstance(name, str):
+            yield name, value
+
+
+def _parts(estimator: Any) -> Mapping[Any, Any]:
+    held = _fields(estimator)
+    return held if held is not None else vars(estimator)
+
+
+def _setting(estimator: Any, name: str) -> Any:
+    """A runtime setting of ``estimator``, or of a settings holder inside it (EP's, a method's)."""
+    value = getattr(estimator, name, None)
+    if value is not None:
+        return value
+    for key, held in _walk(_parts(estimator)):
+        if key == name and held is not None:
+            return held
+    return None
+
+
+def _holds_default(value: Any) -> bool:
+    """Whether a learner is, or wraps, a Super Learner on the default library."""
+    from .learners.super_learner import SuperLearner
+
+    if isinstance(value, SuperLearner):
+        return bool(value._follows_threads())
+    wrapped = vars(value).get("learner") if hasattr(value, "__dict__") else None
+    if wrapped is not None and wrapped is not value and _holds_default(wrapped):
+        return True  # a screened learner, which hides its inner learner from get_params
+    get_params = getattr(value, "get_params", None)
+    if isinstance(value, type) or not callable(get_params):
+        return False
+    try:
+        params = get_params(deep=True)
+    except Exception:
+        return False
+    return any(
+        isinstance(inner, SuperLearner) and inner._follows_threads() for inner in params.values()
+    )
+
+
 def may_use_default(estimator: Any) -> bool:
     """Whether a learner slot of ``estimator`` is left to, or set to, the default library.
 
-    A cheap screen that spares fits with every learner given their plan step.  A slot named
-    ``*learner`` that is ``None`` may mean "the default library" or "not used"; the plan step
-    tells them apart, and a record with nothing priced warns of nothing.
+    A cheap screen that spares fits with every learner given their plan step.  It reads every
+    attribute named ``*learner``, also inside a settings mapping or dataclass (EP keeps its
+    nuisance learners in one, a method in its model spec), and looks inside wrappers such as a
+    screened learner or a pipeline.  A slot that is
+    ``None`` may mean "the default library" or "not used"; the plan step tells them apart, and a
+    record with nothing priced warns of nothing.
     """
-    from .learners.super_learner import SuperLearner
+    return any(
+        value is None or _holds_default(value)
+        for name, value in _walk(_parts(estimator))
+        if name.endswith("learner")
+    )
 
-    for name, value in vars(estimator).items():
-        if not name.endswith("learner"):
-            continue
-        if value is None:
-            return True
-        if isinstance(value, SuperLearner) and value._follows_threads():
-            return True
-    return False
+
+def _user_stacklevel() -> int:
+    """The ``stacklevel`` that points :func:`cleverly._warnings.warn` at the user's line."""
+    package = os.path.dirname(os.path.abspath(__file__))
+    frame = sys._getframe(1)
+    level = 1
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(package):
+        frame = frame.f_back  # type: ignore[assignment]
+        level += 1
+    return level
 
 
 def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
-    """The plan step's record, with warnings silenced and global random states restored."""
+    """The plan step's record, with warnings silenced and global random states restored.
+
+    A refusal or data error the plan step raises gives ``None``: the fit runs the same checks
+    and raises its own error, so the check never refuses.  Any other error is a fault in the
+    count or the price and propagates.
+    """
     from ._warnings import suppressed
+    from .exceptions import CleverlyError
 
     # The legacy global state, which a plan step without a seed could draw from.
     numpy_state = np.random.get_state()  # noqa: NPY002
@@ -136,8 +213,7 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     try:
         with suppressed(Warning), marked():
             return plan()
-    except Exception:
-        # The fit runs the same checks and raises its own error; the check never refuses.
+    except (CleverlyError, ValueError):
         return None
     finally:
         np.random.set_state(numpy_state)  # noqa: NPY002
@@ -160,7 +236,9 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
         The record read, or ``None`` when no slot can use the default library or the plan
         step raised.
     """
-    if not may_use_default(estimator):
+    from .learners import _cost
+
+    if not _cost.COSTS or not may_use_default(estimator):
         return None
     record = _plan_quietly(plan)
     if record is None or record.default_core_hours is None:
@@ -171,7 +249,12 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
         from .exceptions import CostWarning
         from .learners._cost import warning_text
 
-        _warnings.warn(warning_text(record, cores), CostWarning, stacklevel=3, record=False)
+        _warnings.warn(
+            warning_text(record, cores),
+            CostWarning,
+            stacklevel=_user_stacklevel(),
+            record=False,
+        )
     return record
 
 
@@ -197,6 +280,86 @@ def cost_checked(plan_method: str = "_planned_fits") -> Callable[[F], F]:
             with marked():
                 check(self, lambda: getattr(self, plan_method)(*args, **kwargs))
                 return fit(self, *args, **kwargs)
+
+        return wrapper  # type: ignore[return-value]
+
+    return decorate
+
+
+def nested(method: F) -> F:
+    """Mark a method's fits as nested, so the decorated ``fit`` calls inside it skip the check.
+
+    For an engine's ``refit``: it repeats a fit that was already checked, and the refutation
+    and learner-assessment replicates call it once per draw.
+
+    Parameters
+    ----------
+    method : callable
+        The method.
+
+    Returns
+    -------
+    callable
+        The method, run inside :func:`marked`.
+    """
+
+    @functools.wraps(method)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        with marked():
+            return method(*args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
+
+
+class _Defaults:
+    """An engine with every learner left to the default library and no thread setting."""
+
+    def __init__(self) -> None:
+        self.learner = None
+
+
+def cost_checked_call(
+    plan: Callable[..., PlannedFits],
+    *,
+    engine: str | None = None,
+    drop: tuple[str, ...] = (),
+) -> Callable[[F], F]:
+    """Wrap a function that fits, so its outermost call states the default library's cost.
+
+    For a driver that is not an engine's ``fit`` (:func:`~cleverly.rank_exposures`, the
+    adaptive TMLE trial fit): it is checked once from its own plan, and the fits it makes run
+    inside :func:`marked`.
+
+    Parameters
+    ----------
+    plan : callable
+        Counts the call's fits; takes the function's arguments, by name, less ``drop``.
+    engine : str or None, default=None
+        The argument holding the engine or method read for learners and thread settings;
+        ``None``, or an argument left at ``None``, reads as every learner at its default.
+    drop : tuple of str, default=()
+        Arguments ``plan`` does not take.
+
+    Returns
+    -------
+    callable
+        The decorator.
+    """
+
+    def decorate(func: F) -> F:
+        signature = inspect.signature(func)
+
+        @functools.wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            if in_fit():
+                return func(*args, **kwargs)
+            with marked():
+                bound = signature.bind(*args, **kwargs)
+                bound.apply_defaults()
+                arguments = {k: v for k, v in bound.arguments.items() if k not in drop}
+                held = None if engine is None else arguments.get(engine)
+                check(_Defaults() if held is None else held, lambda: plan(**arguments))
+                return func(*args, **kwargs)
 
         return wrapper  # type: ignore[return-value]
 

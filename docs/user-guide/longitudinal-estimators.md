@@ -25,9 +25,9 @@ Each node's fluctuation solves its score over every follower, as on a single-fol
 
 The default learners are expensive over time. Every node fits an outcome, a treatment and a
 censoring ensemble on each fold, and the history each model reads grows with the node. At 100,000
-people, 100 covariates and 5 time points, a fit with the default learners had not finished after 5
-hours on 4 cores. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before you
-run it, and the fit warns first when it would take more than an hour even on every core.
+people, 100 covariates and 5 time points, a fit with the default learners on one thread had not
+finished after 5 hours. With CatBoost it took 22 minutes. `planned_fits` prices such a fit before
+you run it, and the fit warns first when it would take more than an hour even on every core.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
 says how to read the estimate.
 

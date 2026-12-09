@@ -124,7 +124,8 @@ def duration_text(hours: float) -> str:
         minutes = max(1, round(hours * 60))
         return f"{minutes} minute{'s' if minutes > 1 else ''}"
     if hours < 48.0:
-        return f"{hours:.2g} hours" if hours < 10.0 else f"{hours:.0f} hours"
+        text = f"{hours:.2g}" if hours < 10.0 else f"{hours:.0f}"
+        return f"{text} hour{'' if text == '1' else 's'}"
     return f"{hours / 24.0:.2g} days" if hours < 240.0 else f"{hours / 24.0:.0f} days"
 
 
@@ -153,28 +154,33 @@ def core_hours_text(point: float, low: float, high: float) -> str:
     return f"about {fig(point)} {unit} ({fig(low)} to {fig(high)})"
 
 
-def cost_lines(plan: Any, cores: int) -> tuple[str, str, tuple[str, ...]]:
+def cost_lines(plan: Any, cores: int | None) -> tuple[str, str | None, tuple[str, ...]]:
     """The stated cost of a record's default-library fits: CPU, wall time and notes.
 
     Parameters
     ----------
     plan : PlannedFits
         A record whose :attr:`~cleverly.PlannedFits.default_core_hours` is set.
-    cores : int
-        The cores the fit may keep busy.
+    cores : int or None
+        The cores the fit may keep busy, or ``None`` for a record read on its own, whose text
+        must not depend on the machine reading it.
 
     Returns
     -------
     tuple
-        ``(cpu, wall, notes)``: the core-hours text, the wall-time text and the sentences on
-        what the estimate covers.
+        ``(cpu, wall, notes)``: the core-hours text, the wall-time text (``None`` without
+        ``cores``) and the sentences on what the estimate covers.
     """
     point, low, high = plan.default_core_hours
     cpu = core_hours_text(point, low, high)
-    wall = f"{duration_text(point / max(1, cores))} to {duration_text(point)}"
+    wall = (
+        None
+        if cores is None
+        else f"{duration_text(point / max(1, cores))} to {duration_text(point)}"
+    )
     notes = [
-        f"The wall time runs from every one of {cores} cores busy to one thread, at the CPU "
-        "time's point estimate.",
+        "On k busy cores the wall time is at best the CPU time divided by k, and at worst the "
+        "CPU time itself, on one thread.",
         "The CPU time is an estimate for planning from a cost model of the default learner "
         "library's own members, not a measurement. Its range allows for the model's error "
         "and, as an assumption, for other hardware.",
@@ -229,7 +235,7 @@ def warning_text(plan: Any, cores: int) -> str:
         )
     extrapolated = " (extrapolated beyond the sizes the estimate was checked at)"
     return (
-        f"The default learner library's {plan.total_candidate_fits:,} planned candidate fits "
+        f"The default learner library's {plan.priced_fits:,} planned candidate fits "
         f"are estimated at {cpu}{extrapolated if plan.extrapolated else ''}: a wall time of "
         f"{wall}, from all {cores} cores busy to one thread.{lead} Cheaper options: "
         "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "

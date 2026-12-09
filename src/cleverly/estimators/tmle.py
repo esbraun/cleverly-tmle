@@ -92,7 +92,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
 
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
     HELD_OUT_SCALE,
@@ -3515,6 +3515,7 @@ class TMLE:
         return scaler, tuple(draws)
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: CausalData,

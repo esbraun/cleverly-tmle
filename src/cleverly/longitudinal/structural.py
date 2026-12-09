@@ -38,7 +38,7 @@ import numpy as np
 from scipy import stats
 
 from .._assessment_cache import AssessmentCache
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
@@ -1524,6 +1524,7 @@ class StructuralNestedMean:
         self._refuse_reference_dose(prepared)
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,

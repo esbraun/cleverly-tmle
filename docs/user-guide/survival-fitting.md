@@ -7,8 +7,8 @@ that holds when one set of models is wrong, and other estimators to check the ri
 None of them changes the question, which [risks at set check times](survival.md) declares.
 
 That fit trains an ensemble at every check time and fold, so the default learners grow costly on
-large data. At 100,000 people, 100 covariates and 20 check times, a fit with them had not finished
-after 5 hours on 4 cores; with CatBoost it took about an hour.
+large data. At 100,000 people, 100 covariates and 20 check times, a fit with them on one thread
+had not finished after 5 hours; with CatBoost it took about an hour.
 [Know what the default learners cost](run-time-and-memory.md#know-what-the-default-learners-cost)
 says how to price a fit before it runs.
 

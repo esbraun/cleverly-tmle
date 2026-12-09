@@ -59,24 +59,29 @@ way ([choosing and checking learners](methods-learners.md#choosing-and-checking-
 
 The default ensemble is the expensive part of most fits, and its 300-tree random forest takes
 most of that time. In single-thread timings at 10,000 and 30,000 rows the forest took 82% to 99%
-of the ensemble's time, and its time grew faster than the rows did. At 100,000 rows and 100 covariates, an LTMLE fit
-over 5 time points with the default learners had not finished after 5 hours on 4 cores. The same
-fit with CatBoost as every learner took 22 minutes. Incremental treatment-policy (IPSI) and
-discrete-time survival fits of the same size behaved the same way: no result after 5 hours with
-the default learners, about an hour with CatBoost.
+of the ensemble's time, and its time grew faster than the rows did. In timings on one thread of a
+4-core machine, an LTMLE fit over 5 time points at 100,000 rows and 100 covariates had not
+finished after 5 hours with the default learners. The same fit with CatBoost as every learner
+took 22 minutes. Incremental treatment-policy (IPSI) and discrete-time survival fits of the same
+size behaved the same way: no result after 5 hours with the default learners, about an hour with
+CatBoost.
 
 `planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
 an estimate of their CPU time in single-thread hours, with a low and a high end, and
-`print(plan.summary())` turns it into a wall-time range, from every core busy down to one thread.
-The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
-planning, not a measurement. Its range allows for that model's error. It also allows, as an
-assumption, for a machine different from the one the candidates were timed on. A learner you pass yourself is never priced.
+`print(plan.summary())` prints it. On k busy cores the wall time is at best that CPU time divided
+by k, and at worst the CPU time itself. The estimate comes from a cost model fitted to timed fits
+of each candidate, so it is a guide for planning, not a measurement. Its range allows for that
+model's error. It also allows, as an assumption, for a machine different from the one the
+candidates were timed on. A learner you pass yourself is not priced, unless it is a
+`SuperLearner` left on the default library.
 
 Before it trains its first model, a fit that uses the default library makes the same estimate.
 When the fit would take more than an hour even with every core it may use busy, it raises a
-`CostWarning` that states the cost and names cheaper options. The warning changes no number and
-is not stored on the result. `warnings.filterwarnings("ignore", category=cleverly.CostWarning)`
-silences it. The cheaper options, in the order the warning gives them:
+`CostWarning` that states the cost and names cheaper options. A refit of a fitted result, such as
+a refutation's, does not check again. The continuous-time survival estimators do not check at
+all, because their defaults are hazard and logistic models rather than the default library. The
+warning changes no number and is not stored on the result.
+`warnings.filterwarnings("ignore", category=cleverly.CostWarning)` silences it. The cheaper options, in the order the warning gives them:
 
 - **More cores.** With `threads_per_fit=None` the forest and the lasso train on one thread, so a
   default fit leaves most cores idle. `threads_per_fit=` and `n_jobs=`

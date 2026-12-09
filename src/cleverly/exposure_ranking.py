@@ -18,6 +18,7 @@ import numpy as np
 from scipy import stats
 
 from ._assessment_cache import AssessmentCache
+from ._cost_check import cost_checked_call
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
 from ._support import Support
 from ._warnings import muted
@@ -1032,6 +1033,9 @@ def _checked_candidates(
         )
 
 
+@cost_checked_call(
+    lambda **arguments: rank_exposures_plan(**arguments), engine="estimator", drop=("keep_fits",)
+)
 def rank_exposures(
     data: Any,
     *,

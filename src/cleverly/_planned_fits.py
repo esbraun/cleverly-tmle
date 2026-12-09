@@ -102,6 +102,8 @@ class PlannedFitRow:
     member_seconds : tuple of tuple
         ``(member, seconds)``: the point estimate of :attr:`core_seconds` by default-library
         member, largest first.
+    priced_fits : int
+        The default-library candidate fits :attr:`core_seconds` prices.
     """
 
     role: str
@@ -117,6 +119,7 @@ class PlannedFitRow:
     unpriced_fits: int = 0
     extrapolated: bool = False
     member_seconds: tuple[tuple[str, float], ...] = ()
+    priced_fits: int = 0
 
     def __repr__(self) -> str:
         from ._summary import short_repr
@@ -176,6 +179,7 @@ class PlannedFits:
     exact : bool
     min_fits : int
     default_core_hours : tuple of float or None
+    priced_fits : int
     unpriced_fits : int
     extrapolated : bool
     member_core_hours : tuple of tuple
@@ -258,6 +262,11 @@ class PlannedFits:
     def unpriced_fits(self) -> int:
         """Default-library candidate fits that :attr:`default_core_hours` leaves out."""
         return sum(row.unpriced_fits for row in self.rows)
+
+    @property
+    def priced_fits(self) -> int:
+        """The default-library candidate fits :attr:`default_core_hours` prices."""
+        return sum(row.priced_fits for row in self.rows)
 
     @property
     def extrapolated(self) -> bool:
@@ -380,6 +389,8 @@ class Count:
         Whether an already-priced fit was beyond the calibrated sizes.
     member_seconds : dict
         Already-priced point seconds by default-library member.
+    priced_fits : int
+        Default-library candidate fits already priced.
     """
 
     fits: int = 0
@@ -392,6 +403,7 @@ class Count:
     unpriced: int = 0
     extrapolated: bool = False
     member_seconds: defaultdict[str, float] = field(default_factory=lambda: defaultdict(float))
+    priced_fits: int = 0
 
     def add(self, other: Count, times: int = 1) -> None:
         """Add ``times`` copies of ``other``'s counts to this one.
@@ -422,6 +434,7 @@ class Count:
         self.extrapolated = self.extrapolated or other.extrapolated
         for member, seconds in other.member_seconds.items():
             self.member_seconds[member] += seconds * times
+        self.priced_fits += other.priced_fits * times
 
     def scaled(self, times: int) -> Count:
         """A copy with every count multiplied by ``times``.
@@ -801,7 +814,8 @@ def point_widths(data: Any) -> tuple[int, int]:
     mediators = getattr(data, "mediators", None)
     if mediators is not None and np.ndim(mediators) == 2:
         wide += int(np.shape(mediators)[1])
-    narrow = len(getattr(data, "mechanism_covariate_names", ()) or ()) or int(data.n_covariates)
+    names = getattr(data, "mechanism_covariate_names", None)
+    narrow = int(data.n_covariates) if names is None else len(names)
     return max(1, min(narrow, wide)), max(1, wide)
 
 
@@ -1249,6 +1263,7 @@ class PlanBuilder:
             count.unpriced = row.unpriced_fits
             count.extrapolated = row.extrapolated
             count.member_seconds = defaultdict(float, row.member_seconds)
+            count.priced_fits = row.priced_fits
             if row.why:
                 count.upper.append(row.why)
             low = row.fits if row.min_fits is None else row.min_fits
@@ -1314,6 +1329,7 @@ class PlanBuilder:
             upper = bool(entry.upper)
             core, unpriced, beyond = count.priced, count.unpriced, count.extrapolated
             members = defaultdict(float, count.member_seconds)
+            priced_fits = count.priced_fits
             if count.sizes:
                 role_width = width if widths is None else widths.get(entry.role, width)
                 if role_width is None:
@@ -1326,6 +1342,7 @@ class PlanBuilder:
                         mine + more for mine, more in zip(core, priced, strict=True)
                     )
                     unpriced += missing
+                    priced_fits += sum(count.sizes.values()) - missing
                     beyond = beyond or far
             rows.append(
                 PlannedFitRow(
@@ -1343,6 +1360,7 @@ class PlanBuilder:
                     core_seconds=core if core[0] > 0.0 else None,
                     unpriced_fits=int(unpriced),
                     extrapolated=bool(beyond and core[0] > 0.0),
+                    priced_fits=int(priced_fits),
                     member_seconds=tuple(
                         sorted(((m, float(v)) for m, v in members.items()), key=lambda i: -i[1])
                     ),

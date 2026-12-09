@@ -83,7 +83,7 @@ import numpy as np
 from sklearn.base import clone
 
 from .._assessment_cache import AssessmentCache, result_cache_token
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._inference_status import (
     ADAPTIVE_BASELINE_STATUS,
     BOUNDARY_NODE_OUT_OF_REACH,
@@ -9970,6 +9970,7 @@ class _SequentialEstimator:
         return template
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,

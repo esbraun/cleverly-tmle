@@ -71,7 +71,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache
-from .._cost_check import cost_checked
+from .._cost_check import cost_checked, nested
 from .._inference_status import InferenceStatus, precedent_status
 from .._summary import Detail, Summary, check_detail
 from .._support import (
@@ -1537,6 +1537,7 @@ class BlipProjection:
         return random_partition(data.n, self.n_folds, cluster=data.cluster, seed=seed)
 
     @carries_threads
+    @nested
     def refit(
         self,
         data: LongitudinalData,

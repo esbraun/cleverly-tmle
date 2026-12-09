@@ -1431,10 +1431,9 @@ def planned_fits_summary(plan: PlannedFits, detail: Detail) -> Summary:
     cost_notes: tuple[str, ...] = ()
     if plan.default_core_hours is not None:
         from ..learners._cost import cost_lines
-        from ..utils.parallel import available_cpus
 
-        cpu, wall, cost_notes = cost_lines(plan, available_cpus())
-        header += [(vocabulary.PLANNED_COST, cpu), (vocabulary.PLANNED_WALL, wall)]
+        cpu, _, cost_notes = cost_lines(plan, None)
+        header.append((vocabulary.PLANNED_COST, cpu))
     rows = []
     for row in plan.rows:
         exact = row.bound == "exact"

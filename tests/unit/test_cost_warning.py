@@ -53,6 +53,19 @@ def learner_fits(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 @pytest.fixture
+def fast_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default library as one fast member under a priced name, so default fits are quick."""
+    from cleverly.learners import library
+
+    def one(task: str, *, random_state: int | None = None) -> list[tuple[str, Any]]:
+        if task == "regression":
+            return [("lasso", LinearRegression())]
+        return [("lasso", LogisticRegression(max_iter=500))]
+
+    monkeypatch.setattr(library, "default_library", one)
+
+
+@pytest.fixture
 def stop_at_warning() -> Iterator[None]:
     with warnings.catch_warnings():
         warnings.simplefilter("error", cleverly.CostWarning)
@@ -202,7 +215,54 @@ def _ep() -> Any:
     return effect.estimate(method)
 
 
+def _ep_final_given() -> Any:
+    from cleverly import CausalStudy, ConditionalContrast, EPMethod, PointTreatment
+    from cleverly.bases import Cosine, Modifiers, Sieve
+
+    rng = np.random.default_rng(0)
+    w = rng.uniform(0.0, 1.0, 300)
+    a = rng.binomial(1, 0.5, 300)
+    y = rng.binomial(1, 0.3 + 0.3 * a * w)
+    study = CausalStudy(
+        pd.DataFrame({"W": w, "A": a, "Y": y}),
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)),
+    )
+    effect = study.identify(ConditionalContrast(Modifiers(["W"], domains={"W": (0.0, 1.0)})))
+    method = EPMethod(
+        sieve=Sieve(Cosine(["W"], size=3), size=2), final_learner=LinearRegression()
+    ).with_overrides(random_state=0)
+    return effect.estimate(method)
+
+
+def _trial() -> Any:
+    from cleverly import CausalStudy, TrialATE, TrialWithExternalData
+
+    rng = np.random.default_rng(0)
+    n = 300
+    s = rng.binomial(1, 0.5, n)
+    w = rng.normal(size=n)
+    a = rng.integers(0, 2, n)
+    y = rng.binomial(1, expit(-0.3 + a + 0.5 * w + 0.3 * (1 - s)))
+    study = CausalStudy(
+        pd.DataFrame({"Y": y, "A": a, "W": w, "S": s}),
+        design=TrialWithExternalData(outcome="Y", treatment="A", adjustment=("W",), source="S"),
+    )
+    return study.identify(TrialATE("trial")).estimate("atmle", random_state=0)
+
+
+def _rank() -> Any:
+    rng = np.random.default_rng(0)
+    n = 300
+    w = rng.normal(size=n)
+    frame = pd.DataFrame({"W": w, "E1": rng.binomial(1, 0.5, n), "E2": rng.binomial(1, 0.5, n)})
+    frame["Y"] = rng.binomial(1, expit(-0.5 + frame["E1"].to_numpy() + 0.5 * w))
+    return cleverly.rank_exposures(frame, outcome="Y", candidates=["E1", "E2"], covariates=["W"])
+
+
 ROUTES: dict[str, Callable[[], Any]] = {
+    "ep_final_learner_given": _ep_final_given,
+    "trial_atmle": _trial,
+    "rank_exposures": _rank,
     "point_study": _point_study,
     "point_direct": _point_direct,
     "ltmle": _ltmle,
@@ -248,6 +308,7 @@ def test_the_record_states_the_cost() -> None:
 # ----------------------------------------------------------------- when it stays silent
 
 
+@pytest.mark.usefixtures("fast_library")
 def test_a_fit_under_the_line_is_silent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_cost, "COSTS", _fake_costs(-40.0))
     with warnings.catch_warnings():
@@ -256,36 +317,65 @@ def test_a_fit_under_the_line_is_silent(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.usefixtures("expensive")
-def test_explicit_learners_skip_the_plan_step(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_explicit_learners_price_nothing_and_stay_silent() -> None:
     from cleverly.estimators import TMLE
 
-    def refuse(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("planned with every learner given")
-
-    monkeypatch.setattr(TMLE, "_planned_fits", refuse)
+    estimator = TMLE(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        random_state=0,
+        q_bounds=(-20.0, 20.0),
+    )
+    kwargs: dict[str, Any] = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2", "W3"]}
+    record = _cost_check.check(estimator, lambda: estimator._planned_fits(_point_frame(), **kwargs))
+    assert record is not None and record.default_core_hours is None
     with warnings.catch_warnings():
         warnings.simplefilter("error", cleverly.CostWarning)
-        TMLE(
-            outcome_learner=LinearRegression(),
-            treatment_learner=LogisticRegression(),
-            random_state=0,
-            q_bounds=(-20.0, 20.0),
-        ).fit(_point_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"])
+        estimator.fit(_point_frame(), **kwargs)
+
+
+def test_the_screen_finds_the_default_library_inside_wrappers() -> None:
+    from cleverly.learners import SuperLearner
+    from cleverly.learners.screeners import ScreenedLearner
+
+    class Engine:
+        def __init__(self, **slots: Any) -> None:
+            self.__dict__.update(slots)
+
+    given = LinearRegression()
+    assert not _cost_check.may_use_default(Engine(outcome_learner=given, final_learner=given))
+    assert _cost_check.may_use_default(
+        Engine(outcome_learner=given, tmle_kwargs={"treatment_learner": None})
+    )
+    screened = ScreenedLearner.__new__(ScreenedLearner)
+    screened.learner = SuperLearner()
+    assert _cost_check.may_use_default(Engine(outcome_learner=screened))
+
+
+class _Engine:
+    """An engine with one learner slot left to the default library."""
+
+    def __init__(self) -> None:
+        self.outcome_learner = None
 
 
 @pytest.mark.usefixtures("expensive")
-def test_a_plan_step_that_raises_leaves_the_fit_to_raise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from cleverly.estimators import TMLE
+def test_a_plan_step_refusal_leaves_the_fit_to_raise() -> None:
+    def refused() -> Any:
+        raise cleverly.DataError("plan only")
 
-    def broken(*args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError("plan only")
-
-    monkeypatch.setattr(TMLE, "_planned_fits", broken)
     with warnings.catch_warnings():
         warnings.simplefilter("error", cleverly.CostWarning)
-        assert _cost_check.check(TMLE(), lambda: TMLE()._planned_fits(None)) is None
+        assert _cost_check.check(_Engine(), refused) is None
+
+
+@pytest.mark.usefixtures("expensive")
+def test_a_fault_in_the_count_is_not_hidden() -> None:
+    def broken() -> Any:
+        raise RuntimeError("a fault in the count")
+
+    with pytest.raises(RuntimeError, match="fault"):
+        _cost_check.check(_Engine(), broken)
 
 
 def test_the_cores_follow_the_thread_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,55 +397,131 @@ def test_the_cores_follow_the_thread_settings(monkeypatch: pytest.MonkeyPatch) -
 # ----------------------------------------------------------------- nested fits warn once
 
 
-def _cheap_line(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Default fits warn at any price, and the default library is a fast one-member stack."""
+@pytest.fixture
+def warn_always(monkeypatch: pytest.MonkeyPatch, fast_library: None) -> None:
+    """Default fits warn at any price, on the fast one-member library."""
     monkeypatch.setattr(_cost, "COSTS", _fake_costs(-40.0))
     monkeypatch.setattr(_cost_check, "LINE_HOURS", 0.0)
 
 
-def _cost_warnings(caught: list[warnings.WarningMessage]) -> int:
-    return sum(1 for item in caught if item.category is cleverly.CostWarning)
+def _cost_warnings(run: Callable[[], Any]) -> tuple[Any, list[warnings.WarningMessage]]:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        value = run()
+    return value, [item for item in caught if item.category is cleverly.CostWarning]
 
 
-def test_a_bootstrap_in_workers_warns_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    _cheap_line(monkeypatch)
+NESTING_ROUTES: dict[str, Callable[[], Any]] = {
+    "ipsi_super_fit": _ipsi,
+    "ep_inner_tmle": _ep,
+    "rank_exposures_candidates": _rank,
+}
+
+
+@pytest.mark.usefixtures("warn_always")
+@pytest.mark.parametrize("name", sorted(NESTING_ROUTES))
+def test_a_fit_with_nested_fits_warns_once(name: str) -> None:
+    _, caught = _cost_warnings(NESTING_ROUTES[name])
+    assert len(caught) == 1
+
+
+@pytest.mark.usefixtures("warn_always")
+def test_without_the_mark_a_nested_fit_warns_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: with nesting ignored, IPSI's ``super().fit`` warns a second time."""
+    monkeypatch.setattr(_cost_check, "in_fit", lambda: False)
+    _, caught = _cost_warnings(_ipsi)
+    assert len(caught) == 2
+
+
+@pytest.mark.usefixtures("warn_always")
+def test_a_bootstrap_in_workers_warns_once() -> None:
     from cleverly.estimators import TMLE
 
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        TMLE(
-            treatment_learner=LogisticRegression(),
-            random_state=0,
-            q_bounds=(-20.0, 20.0),
-            n_folds=2,
-            n_bootstrap=2,
-            n_jobs=2,
-        ).fit(_point_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"])
-    assert _cost_warnings(caught) == 1
-
-
-def test_a_refutation_warns_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    _cheap_line(monkeypatch)
-    from cleverly import ATE, CausalStudy, PointTreatment
-
-    study = CausalStudy(
-        _point_frame(),
-        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3")),
-    )
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result = study.estimate(
-            ATE(),
-            treatment_learner=LogisticRegression(),
-            random_state=0,
-            q_bounds=(-20.0, 20.0),
-            n_folds=2,
+    def run() -> Any:
+        return TMLE(random_state=0, q_bounds=(-20.0, 20.0), n_folds=2, n_bootstrap=2, n_jobs=2).fit(
+            _point_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"]
         )
-    assert _cost_warnings(caught) == 1
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        result.diagnostics.refute(tests=("placebo",), n_replicates=2)
-    assert _cost_warnings(caught) == 0
+
+    _, caught = _cost_warnings(run)
+    assert len(caught) == 1
+
+
+def _worker_in_fit(_: int) -> bool:
+    return _cost_check.in_fit()
+
+
+def test_map_parallel_carries_the_mark_into_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.utils.parallel import map_parallel
+
+    assert map_parallel(_worker_in_fit, [0, 1], n_jobs=2) == [False, False]
+    with _cost_check.marked():
+        assert map_parallel(_worker_in_fit, [0, 1], n_jobs=2) == [True, True]
+        monkeypatch.setattr(_cost_check, "carry_mark", lambda func: func)
+        assert map_parallel(_worker_in_fit, [0, 1], n_jobs=2) == [False, False]
+
+
+@pytest.mark.usefixtures("warn_always")
+def test_refits_of_a_fitted_result_do_not_warn() -> None:
+    from cleverly.longitudinal import LTMLE
+
+    frame, _ = cleverly.datasets.make_longitudinal(n=300, seed=2)
+    result, caught = _cost_warnings(
+        lambda: LTMLE({"always": 1, "never": 0}, reference="never", random_state=0).fit(
+            frame, censoring=["C1", "C2"], **LONGITUDINAL
+        )
+    )
+    assert len(caught) == 1
+    _, caught = _cost_warnings(
+        lambda: result.diagnostics.refute(
+            estimand="ate_regimen[always vs never]", tests=("placebo",), n_replicates=2
+        )
+    )
+    assert caught == []
+
+
+@pytest.mark.usefixtures("warn_always")
+def test_the_warning_points_at_the_callers_line() -> None:
+    from cleverly.estimators import TMLE
+
+    def run() -> Any:
+        return TMLE(random_state=0, q_bounds=(-20.0, 20.0), n_folds=2).fit(
+            _point_frame(), outcome="Y", treatment="A", covariates=["W1", "W2", "W3"]
+        )
+
+    _, caught = _cost_warnings(run)
+    assert len(caught) == 1
+    assert caught[0].filename == __file__
+
+
+def test_every_checked_fit_takes_its_plans_arguments() -> None:
+    """A ``fit`` whose arguments its plan step does not take would silently never warn."""
+    import inspect
+
+    from cleverly.estimators import TMLE, DoseResponseTMLE, MediationTMLE
+    from cleverly.estimators.ep import EPEstimator
+    from cleverly.longitudinal import IPSI, BlipProjection, StructuralNestedMean
+    from cleverly.longitudinal.estimator import _SequentialEstimator
+
+    pairs: list[tuple[Callable[..., Any], Callable[..., Any]]] = [
+        (TMLE.fit, TMLE._planned_fits),
+        (TMLE._fit_levels, TMLE._planned_fit_levels),
+        (EPEstimator.fit, EPEstimator._planned_fits),
+        (MediationTMLE.fit, MediationTMLE._planned_fits),
+        (DoseResponseTMLE.fit, DoseResponseTMLE._planned_fits),
+        (_SequentialEstimator.fit, _SequentialEstimator._planned_fits),
+        (IPSI.fit, IPSI._planned_fits),
+        (BlipProjection.fit, BlipProjection._planned_fits),
+        (StructuralNestedMean.fit, StructuralNestedMean._planned_fits),
+    ]
+    for fit, plan in pairs:
+        taken = inspect.signature(plan).parameters
+        unwrapped: Callable[..., Any] = inspect.unwrap(fit)
+        for name, parameter in inspect.signature(unwrapped).parameters.items():
+            if parameter.kind is inspect.Parameter.VAR_KEYWORD:
+                continue
+            assert name in taken or any(
+                p.kind is inspect.Parameter.VAR_KEYWORD for p in taken.values()
+            ), (fit.__qualname__, name)
 
 
 # ----------------------------------------------------------------- the check changes no number
@@ -375,14 +541,11 @@ def test_the_check_changes_no_number(monkeypatch: pytest.MonkeyPatch) -> None:
         return result.single(), np.random.get_state()[1].copy()  # noqa: NPY002
 
     monkeypatch.setattr(_cost, "COSTS", {})
-    monkeypatch.setattr(_cost_check, "may_use_default", lambda estimator: False)
     plain, plain_state = fit()
-    monkeypatch.undo()
-    _cheap_line(monkeypatch)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        checked, checked_state = fit()
-    assert _cost_warnings(caught) == 1  # the check ran
+    monkeypatch.setattr(_cost, "COSTS", _fake_costs(-40.0))
+    monkeypatch.setattr(_cost_check, "LINE_HOURS", 0.0)
+    (checked, checked_state), caught = _cost_warnings(fit)
+    assert len(caught) == 1  # the check ran
     assert checked.estimates.keys() == plain.estimates.keys()
     for name, estimate in plain.estimates.items():
         assert checked.estimates[name].psi == estimate.psi

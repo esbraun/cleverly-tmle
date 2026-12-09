@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
+from .._cost_check import cost_checked_call
 from .._inference_status import STATUS_RECORDS, WORKING_MODEL_STATUS, InferenceStatus
 from .._summary import Detail, Summary, check_detail, vocabulary
 from .._support import Support
@@ -1067,6 +1068,7 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     return builder.build(state, width=(max(1, covariates), covariates + 2))
 
 
+@cost_checked_call(lambda **arguments: plan_trial_effect(**arguments), engine="method")
 def fit_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> AdaptiveTMLEResult:
     """Fit adaptive TMLE for an identified :class:`~cleverly.study.TrialATE`.
 
