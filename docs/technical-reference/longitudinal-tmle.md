@@ -3948,6 +3948,15 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | $T U J$ |  |  |  |  |  |  |  | 16.6 |  |
 | $U p$ |  |  |  |  |  |  |  | 2.85 |  |
 
+A treatment or censoring node holds one read-only history design at the observed arms, and each
+regimen's design is built from it by row: the observed design with the regimen's arm columns
+written over its own, for the rows a fold fits or predicts (`PlanRows` in
+`cleverly.longitudinal.data`). The constants were fitted when every regimen held a whole design,
+so the $R p$ terms now over-count. Rechecked on 86 node-wise cells of the `ltmle`, `sdr`, `ipsi`,
+`hazard_one_node`, `hazard_backward` and `hazard_separable` families at 5,000 to 100,000 units, the
+prediction is 1.37 to 3.38 times the traced peak, under the factor 3.5 the refusal states, and no
+constant changed.
+
 `tests/diagnostics/x106_j2d_memory/generate.py` writes this table, the route families' table below,
 the two tables of [calibrated ranges](#calibrated-ranges) and the guard's literals from the
 calibration records copied beside it, and `tests/unit/test_longitudinal_memory_guard.py` checks that

@@ -268,7 +268,10 @@ def test_a_plan_whose_arm_blocks_change_width_is_refused(
     real = data_module.LongitudinalData.arm_blocks
 
     def wider(self: Any, *args: Any, **kwargs: Any) -> np.ndarray:
+        # Only a regimen's blocks widen; the observed blocks set the width a plan replaces.
         arms = real(self, *args, **kwargs)
+        if kwargs.get("treatment") is None:
+            return arms
         return np.hstack([arms, arms[:, :1]])
 
     plan = {"observed": np.nan_to_num(data.treatment, nan=0.0)}
