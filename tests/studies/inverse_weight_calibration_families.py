@@ -198,6 +198,8 @@ GROUPS: Final[Mapping[str, Group]] = {
         Group("F-AT-c", ATMLE, FIT, "a4", 1_000),
         Group("D-AT-g", ATMLE, FIT, "a5", 1_000, learner="treatment-drop"),
         Group("D-AT-m", ATMLE, FIT, "a5", 1_000, learner="missingness-drop"),
+        Group("R-AT", ATMLE, FIT, "a5", 400, learner="spline"),
+        Group("R-AT-c", ATMLE, FIT, "a4", 400, learner="spline"),
         Group("F-EP", EP, FIT, "L0", 1_000),
     )
 }
@@ -322,6 +324,46 @@ class CoxScaled(BaseEstimator):
         return np.asarray(self.model_.cumulative_hazard(X, times)) * shift[:, None]
 
 
+class TermsLogistic(ClassifierMixin, BaseEstimator):
+    """An unpenalized logistic model on the law's own terms, the correct learned fit of the
+    ATMLE size cells: ``"treatment"`` reads ``W1`` of ``W`` (law a4's pooled ``g`` is constant,
+    a5's a monotone curve in ``W1`` the spline serves instead); ``"missingness"`` reads ``S``,
+    ``S A`` and ``S W1`` of ``(W, S, A)`` (law a5: logit linear in ``A`` and ``W1`` in the
+    trial, constant outside it).
+
+    The main study's flexible learners (spline, every modifier product) leave the correct
+    terms in but fit noise where the truth is flat; their out-of-fold scores then sort the
+    groups on that noise, which the members report about the fitted weights. They are read
+    as descriptive groups (``R-AT``, ``R-AT-c``).
+    """
+
+    def __init__(self, terms: str = "missingness", n_w: int = 3) -> None:
+        self.terms = terms
+        self.n_w = n_w
+
+    def _design(self, X: Any) -> np.ndarray:
+        x = np.asarray(X, dtype=float)
+        if self.terms == "treatment":
+            return x[:, [0]]
+        s, a = x[:, self.n_w], x[:, self.n_w + 1]
+        return np.column_stack([s, s * a, s * x[:, 0]])
+
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> TermsLogistic:
+        from sklearn.linear_model import LogisticRegression
+
+        self.model_ = LogisticRegression(penalty=None, max_iter=5000).fit(
+            self._design(X), y, sample_weight=sample_weight
+        )
+        self.classes_ = np.asarray(self.model_.classes_)
+        return self
+
+    def predict_proba(self, X: Any) -> np.ndarray:
+        return np.asarray(self.model_.predict_proba(self._design(X)))
+
+    def predict(self, X: Any) -> np.ndarray:
+        return self.predict_proba(X)[:, 1]
+
+
 def _mediation_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
     from cleverly.estimators.mediation import MediationTMLE
     from tests.studies import _learner_assessment_families_laws as families
@@ -432,6 +474,11 @@ def _atmle_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
 
     law = al.LAWS[group.law]
     learners = al.spline_learners(law)
+    if not group.learner.startswith("spline"):
+        if law.missing is not None:
+            learners["missingness"] = TermsLogistic("missingness", law.d)
+        if law.controls_only:
+            learners["treatment"] = TermsLogistic("treatment", law.d)
     if group.learner == "treatment-drop":
         learners["treatment"] = al.SplineClassifier(n_w=law.d, products=False, use=(1, 2))
     elif group.learner == "missingness-drop":
@@ -440,7 +487,7 @@ def _atmle_fit(group: Group, frame: pd.DataFrame, seed: int) -> Any:
         learners["treatment"] = Sharpened(learners["treatment"], SHARPEN)
     elif group.learner == "missingness-sharp":
         learners["missingness"] = Sharpened(learners["missingness"], SHARPEN)
-    form = "pooled" if group.learner == "pooled-form" else "cv"
+    form = "pooled" if group.learner in ("pooled-form", "spline-pooled") else "cv"
     return al.fit_trial(frame, law, form=form, seed=seed, learners=learners)
 
 
@@ -773,6 +820,9 @@ def _cells() -> dict[str, Cell]:
         Cell("F-AT-c__any", iw, "F-AT-c", "any", CEILING, RULE_CEILING),
         Cell("D-AT-g", iw, "D-AT-g", "treatment", FLOOR, DETECTION_FLOOR),
         Cell("D-AT-m", iw, "D-AT-m", "missingness", FLOOR, DETECTION_FLOOR),
+        Cell("R-AT__any", iw, "R-AT", "any", READING),
+        Cell("R-AT__missingness", iw, "R-AT", "missingness", READING),
+        Cell("R-AT-c__any", iw, "R-AT-c", "any", READING),
         Cell("F-EP__any", iw, "F-EP", "any", CEILING, RULE_CEILING),
         Cell("B-CS", bal, "B-CS", "any", CEILING, SIZE_CEILING),
         Cell("B-F-CS", bal, "B-F-CS", "any", CEILING, SIZE_CEILING),
