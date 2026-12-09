@@ -124,9 +124,8 @@ def test_the_tie_mutation_and_the_swap_move_only_their_members() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fitted = study.fit(study.GROUPS["F-S"], study.draw(study.GROUPS["F-S"], 0, "x"), 1)
-    from cleverly.validation import inverse_weight_calibration
-
     from cleverly.validation import _weight_families as wf
+    from cleverly.validation import inverse_weight_calibration
 
     shipped = inverse_weight_calibration(fitted, random_state=1)
     slopes = int(shipped.family_size) - len(shipped.tests)
