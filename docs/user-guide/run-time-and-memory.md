@@ -4,9 +4,9 @@ A fit trains many models. It splits the rows into *folds*, parts of the data hel
 each model is scored on rows it did not see, and it trains a model for the treatment and one for
 the outcome on each fold. By default each of those models is an *ensemble*: several candidate
 learners, combined by how well each predicts held-out rows. On a large table, or with many
-treatment plans or time points, that takes a while and can need a lot of memory. Work through five
-steps before a long run: count what it will fit, fit less, use more cores, set a memory limit, and
-save progress on the longest checks so a stopped run can resume.
+treatment plans or time points, that takes a while and can need a lot of memory. Work through these
+steps before a long run: count what it will fit and what it will cost, fit less, use more cores,
+set a memory limit, and save progress on the longest checks so a stopped run can resume.
 
 ## Count the model fits before a long run
 
@@ -54,6 +54,40 @@ counts the refits a refutation would make ([count the
 refits](refutation.md#count-the-refits-before-a-long-test)).
 `result.diagnostics.learners(plan_only=True)` counts the refits of the learner checks the same
 way ([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+
+## Know what the default learners cost
+
+The default ensemble is the expensive part of most fits, and its 300-tree random forest takes
+most of that time. In single-thread timings at 10,000 and 30,000 rows the forest took 82% to 99%
+of the ensemble's time, and its time grew faster than the rows did. At 100,000 rows and 100 covariates, an LTMLE fit
+over 5 time points with the default learners had not finished after 5 hours on 4 cores. The same
+fit with CatBoost as every learner took 22 minutes. Incremental treatment-policy (IPSI) and
+discrete-time survival fits of the same size behaved the same way: no result after 5 hours with
+the default learners, about an hour with CatBoost.
+
+`planned_fits` prices the default library's own candidate fits. `plan.default_core_hours` holds
+an estimate of their CPU time in single-thread hours, with a low and a high end, and
+`print(plan.summary())` turns it into a wall-time range, from every core busy down to one thread.
+The estimate comes from a cost model fitted to timed fits of each candidate, so it is a guide for
+planning, not a measurement. Its range allows for that model's error. It also allows, as an
+assumption, for a machine different from the one the candidates were timed on. A learner you pass yourself is never priced.
+
+Before it trains its first model, a fit that uses the default library makes the same estimate.
+When the fit would take more than an hour even with every core it may use busy, it raises a
+`CostWarning` that states the cost and names cheaper options. The warning changes no number and
+is not stored on the result. `warnings.filterwarnings("ignore", category=cleverly.CostWarning)`
+silences it. The cheaper options, in the order the warning gives them:
+
+- **More cores.** With `threads_per_fit=None` the forest and the lasso train on one thread, so a
+  default fit leaves most cores idle. `threads_per_fit=` and `n_jobs=`
+  ([use more cores](#use-more-cores)) give the same numbers faster.
+- **An ensemble without the forest.** Pass a `SuperLearner` whose library leaves out the random
+  forest ([methods and learners](methods-learners.md)).
+- **One boosted learner.** CatBoost, LightGBM, or scikit-learn's
+  `HistGradientBoostingClassifier` and `HistGradientBoostingRegressor`.
+
+Fewer folds also cost less, but they change the analysis, so that is a choice about the analysis
+rather than a way to make the same fit faster.
 
 ## Fit less
 

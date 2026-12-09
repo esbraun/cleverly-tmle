@@ -179,6 +179,7 @@ categorized API tables.
    cleverly.MethodConfigurationError
    cleverly.NotFittedError
    cleverly.ConvergenceWarning
+   cleverly.CostWarning
    cleverly.InSampleLearnerWarning
    cleverly.MonteCarloWarning
    cleverly.ParameterSpaceWarning
