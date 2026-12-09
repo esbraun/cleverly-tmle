@@ -607,8 +607,14 @@ def read_seams(result: Any, group: Group, drawn: Any, seed: int) -> dict[str, fl
         alpha = LEVEL / max(int(reading.family_size), 1)
         cumulative = [t for t in reading.tests if t.name.startswith("cumulative[")]
         return {"seam": _any(cumulative, alpha)}
+    from cleverly.validation import _weight_families as wf
+
+    # The shipped reading is cached on the fit, so the mutated one is rebuilt directly, with
+    # the shipped reading's slope count (its family less its members).
+    shipped = inverse_weight_calibration(result, random_state=seed)
+    slopes = int(shipped.family_size) - len(shipped.tests)
     with swapped(SWAP_TARGET):
-        reading = inverse_weight_calibration(result, random_state=seed)
+        reading = wf.mediation_weight_reading(result, slopes=slopes, seed=seed)
     alpha = LEVEL / max(int(reading.family_size), 1)
     tests = {t.name: t for t in reading.tests}
     return {"seam": _flag(_finding(tests[SWAP_TARGET], alpha))}
@@ -876,6 +882,10 @@ STUDY = StudyRecord(
         "tests/studies/_inverse_weight_families_laws.py",
         "tests/studies/_inverse_weight_laws.py",
         "tests/studies/_learner_assessment_families_laws.py",
+        "tests/studies/_learner_assessment_dose_laws.py",
+        "tests/studies/_learner_assessment_laws.py",
+        "tests/studies/_learner_assessment_longitudinal_laws.py",
+        "tests/studies/continuous_time_longitudinal_readings.py",
         "tests/studies/_mediation_static_law.py",
         "tests/studies/_mediation_incremental_law.py",
         "tests/studies/_atmle_laws.py",
