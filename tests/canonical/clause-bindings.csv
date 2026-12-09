@@ -693,6 +693,9 @@ ep-assessment,risk_comparison,assessment reading,control_concentrated
 ep-cate,bias,bias equivalent,bias
 ep-cate,oracle_comparison,oracle comparison bound,contract
 ep-crr,oracle_comparison,oracle comparison bound,bias
+ep-outcome-types,bias,bias discriminated,control_diffuse
+ep-outcome-types,bias,bias equivalent,bias
+ep-outcome-types,oracle_comparison,oracle comparison bound,contract
 few-cluster-adaptive-learners,adaptive_learners,bias equivalent,mixed/1
 few-cluster-adaptive-learners,adaptive_learners,must fail,se_high
 few-cluster-adaptive-learners,adaptive_learners,paired iid/cluster se ratio under its ceiling,pair_collapse
