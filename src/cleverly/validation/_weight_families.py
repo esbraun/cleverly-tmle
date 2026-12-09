@@ -14,28 +14,21 @@ divisions.
 from __future__ import annotations
 
 import functools
-from dataclasses import replace
 from typing import Any, Final
 
 import numpy as np
-from scipy.stats import chi2
 
-from .._typing import BoolArray, FloatArray, IntArray
+from .._typing import FloatArray, IntArray
 from ._weight_calibration import (
     IW_FLOOR,
     IW_IN_SAMPLE,
-    IW_TOO_FEW,
     InverseWeightCalibration,
-    InverseWeightTest,
     Mechanism,
     Spec,
-    WeightGroup,
     assemble,
-    groups,
     member,
 )
 from ._weight_longitudinal import RatioRows
-from .nuisance import CALIBRATION_FAMILY_ALPHA
 
 __all__ = [
     "ATMLE_CONTROLS_ONLY",
@@ -44,7 +37,6 @@ __all__ = [
     "IW_MEDIATION_TILT",
     "IW_MEDIATION_WEIGHTED",
     "atmle_weight_reading",
-    "compatibility_member",
     "family_weight_reading",
     "mediation_weight_reading",
 ]
@@ -238,10 +230,10 @@ def atmle_weight_reading(
 
 #: The compatibility member's reference (plan C 2.1).
 IW_COMPATIBILITY: Final = (
-    "The h-g compatibility member compares the mediated treatment model averaged over the "
-    "mediators with the treatment model; it has no fitted law to redraw from, so its p-value "
-    "uses the chi-square reference on the empirical variance of its moments, whose size the "
-    "docs report."
+    "The h-g compatibility member tests h at the control arm on groups of the treatment "
+    "model's score, weighted by 1/g there: its moment is the gap between h averaged over the "
+    "mediators and g, less g's own residual moment on those groups, so with g's member it "
+    "tests their compatibility; the gap itself has no reference that holds on fitted models."
 )
 
 #: The weighted members' condition (plan B 2.2, plan C 2.1).
@@ -258,146 +250,6 @@ IW_MEDIATION_TILT: Final = (
     "[{low:g}, {high:g}], which differs from it by a term of order one over root n and is "
     "not tested."
 )
-
-
-def compatibility_member(
-    name: str,
-    level: str,
-    ratio: FloatArray,
-    score: FloatArray,
-    weights: FloatArray,
-    *,
-    bound: tuple[float, float],
-    clipped: BoolArray,
-    omission: str | None = None,
-    floor: float = IW_FLOOR,
-    family: int = 1,
-    draws: int | None = None,
-    seed: int | None = None,
-    work_rows: int | None = None,
-    statistics: bool = True,
-) -> InverseWeightTest:
-    """The h-g compatibility of a mediation fit: ``x = h(a* | M, W)/g(a* | W) - 1``.
-
-    Under correct ``h`` and ``g``, :math:`E[h(a^* \\mid M, W) \\mid W] = g(a^* \\mid W)`, so
-    ``x`` has mean 0 given ``W``. The groups are Part A's on the score ``g(a*)``; the moments
-    are the weighted sums of ``x`` per group and the variance their empirical sandwich
-    :math:`\\sum w^2 x^2`, with a chi-square reference on the groups. It redraws nothing, so
-    ``draws``, ``seed`` and ``work_rows`` only keep the family's call shape.
-
-    Parameters
-    ----------
-    name : str
-        The member's name.
-    level : str
-        The level ``a*``'s label.
-    ratio : ndarray
-        ``(n,)`` :math:`h(a^* \\mid M, W)/g(a^* \\mid W)`, unclipped.
-    score : ndarray
-        ``(n,)`` :math:`g(a^* \\mid W)`, unclipped, which forms the groups.
-    weights : ndarray
-        ``(n,)`` row weights.
-    bound : tuple of float
-        The estimator's bound on ``g`` and ``h``.
-    clipped : ndarray
-        ``(n,)`` whether the bound moved either score at the row.
-    omission : str or None
-        A label-free reason the member is not tested.
-    floor : float
-        The expected-count floor of the groups.
-    family : int
-        The Bonferroni family size.
-    draws : int or None
-        ``draws=``; 0 keeps the statistic and drops the p-value.
-    seed : int or None
-        Unused: the member redraws nothing.
-    work_rows : int or None
-        Unused: the member adds nothing to the redraw cap.
-    statistics : bool
-        ``False`` builds the eligibility and groups only.
-
-    Returns
-    -------
-    InverseWeightTest
-        The member.
-    """
-    del seed, work_rows
-    x = np.asarray(ratio, dtype=float) - 1.0
-    s = np.asarray(score, dtype=float)
-    w = np.asarray(weights, dtype=float)
-    moved = np.asarray(clipped, dtype=bool)
-    inside = (s > 0.0) & (s < 1.0) & np.isfinite(x)
-    codes = groups(s[inside], w[inside], floor)
-    formed = codes >= 0
-    rows = np.flatnonzero(inside)[formed]
-    code = codes[formed]
-    reason = omission
-    if reason is None and rows.size == 0:
-        reason = IW_TOO_FEW
-    base = InverseWeightTest(
-        name=name,
-        mechanism="compatibility",
-        level=level,
-        role="estimated",
-        statistic=float("nan"),
-        df=0,
-        p_value=float("nan"),
-        tested=reason is None,
-        finding=False,
-        chi_square_error=float("nan"),
-        chi_square_error_null=float("nan"),
-        groups=(),
-        contradictions=0,
-        boundary=int(np.sum(~inside)),
-        bound=(float(bound[0]), float(bound[1])),
-        clipped_share=float(np.mean(moved)) if moved.size else float("nan"),
-        omission=reason,
-    )
-    if rows.size == 0:
-        return base
-    xs, ss, ws = x[rows], s[rows], w[rows]
-    count = int(code.max()) + 1
-    mass = np.bincount(code, weights=ws, minlength=count)
-    moment = np.bincount(code, weights=ws * xs, minlength=count)
-    variance = np.bincount(code, weights=(ws * xs) ** 2, minlength=count)
-
-    def group(g: int, statistic: bool) -> WeightGroup:
-        here = code == g
-        nan = float("nan")
-        z = moment[g] / np.sqrt(variance[g]) if statistic and variance[g] > 0.0 else nan
-        return WeightGroup(
-            lower=float(ss[here].min()),
-            upper=float(ss[here].max()),
-            n=int(np.sum(here)),
-            expected=float(mass[g]),
-            observed=float(mass[g] + moment[g]) if statistic else nan,
-            moment=float(moment[g]) if statistic else nan,
-            z=float(z),
-            clipped_share=float(np.mean(moved[rows][here])),
-        )
-
-    if not statistics:
-        return replace(base, groups=tuple(group(g, False) for g in range(count)))
-    positive = variance > 0.0
-    statistic = float(np.sum(moment[positive] ** 2 / variance[positive]))
-    df = int(np.sum(positive))
-    share = mass / mass.sum()
-    p_value = float("nan")
-    finding = False
-    if df > 0 and draws != 0:
-        p_value = float(chi2.sf(statistic, df))
-        finding = reason is None and p_value < CALIBRATION_FAMILY_ALPHA / family
-    return replace(
-        base,
-        statistic=statistic,
-        df=df,
-        p_value=p_value,
-        finding=bool(finding),
-        chi_square_error=float(np.sum(share * (moment / mass) ** 2)),
-        chi_square_error_null=float(np.sum(share * variance / mass**2)),
-        groups=tuple(group(g, True) for g in range(count)),
-        reference="chi_square_sandwich" if df > 0 and draws != 0 else None,
-    )
 
 
 def _arm_rows(
@@ -596,19 +448,21 @@ def mediation_weight_reading(
                     bound,
                 )
     if not incremental:
-        specs.append(
-            functools.partial(
-                compatibility_member,
-                f"compatibility[{levels[control]}]",
-                str(levels[control]),
-                h[:, control] / g[:, control],
+        # sum w (1{A = a*} - h(a*)) / g(a*) on groups of g(a*): the gap sum w (h - g) / g is
+        # g's residual moment less this one, so the pair tests compatibility, each with a
+        # redraw reference (the gap's own moments read only the fits' errors).
+        ratio(
+            f"compatibility[{levels[control]}]",
+            "compatibility",
+            str(levels[control]),
+            _arm_rows(
+                treatment == control,
+                h[:, control],
+                weights * h[:, control] / g[:, control],
                 g[:, control],
-                weights,
-                bound=bound,
-                clipped=(g[:, control] < low) | (h[:, control] < low),
-                omission=fitted,
-                floor=floor,
-            )
+                (g[:, control] < low) | (h[:, control] < low),
+            ),
+            bound,
         )
         notes.append(IW_COMPATIBILITY)
     notes.append(IW_MEDIATION_WEIGHTED)

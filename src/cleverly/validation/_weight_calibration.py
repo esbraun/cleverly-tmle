@@ -359,9 +359,7 @@ Mechanism = Literal[
     "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
-Reference = Literal[
-    "redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich", "endpoint_redraw"
-]
+Reference = Literal["redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw"]
 
 
 @dataclass(frozen=True)
@@ -448,8 +446,7 @@ class InverseWeightTest:
         The share of the rows read whose score the bound moved.
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large", "chi_square_sandwich", \
-"endpoint_redraw"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw"} or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None

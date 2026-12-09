@@ -2094,18 +2094,30 @@ def test_the_q_weighted_r_member_sees_what_the_unweighted_one_misses() -> None:
     assert moments["mediated_intermediate[1, 1]"] == pytest.approx(weighted, rel=1e-10)
 
 
-def test_the_compatibility_member_reads_g_at_the_control_arm() -> None:
-    """h and g fitted separately: E[h(a*) | W] != g~(a*) gives the stated mean; reading g(a')
-    in place of g(a*) would give another stated value, nonzero at the truth."""
+def test_the_compatibility_member_reads_h_residuals_at_the_control_arm() -> None:
+    """The member is sum w (1{A = a*} - h(a* | M, W)) / g(a* | W): zero at the truth and under a
+    wrong g alone; an h off by 0.05 gives the stated value, and reading g or h at the treated arm
+    would give another value (h's is nonzero at the truth). With treatment[0] it gives the h-g gap
+    exactly, which is what makes the pair a compatibility test."""
     law = _MediationLaw()
-    w = law.w
-    shifted = law.g1(w) - 0.05  # g~(0 | W) = g(0 | W) + 0.05
-    moments = _moments(_mediation_stand_in(law, g1=shifted))
-    stated = sum(law.pw(ww) * ((1 - law.g1(ww)) / (1 - law.g1(ww) + 0.05) - 1.0) for ww in (0, 1))
-    assert moments["compatibility[0]"] == pytest.approx(stated, rel=1e-10)
-    wrong_arm = sum(law.pw(ww) * ((1 - law.g1(ww)) / law.g1(ww) - 1.0) for ww in (0, 1))
-    assert abs(wrong_arm) > 0.01
+    w, m = law.w, law.m
+    g0 = 1 - law.g1(w)
     assert _moments(_mediation_stand_in(law))["compatibility[0]"] == pytest.approx(0.0, abs=1e-12)
+    wrong_g = _moments(_mediation_stand_in(law, g1=law.g1(w) - 0.05))
+    assert wrong_g["compatibility[0]"] == pytest.approx(0.0, abs=1e-12)
+    assert abs(wrong_g["treatment[0]"]) > 0.01
+    shifted = law.h1(m, w) - 0.05  # h~(0 | M, W) = h(0 | M, W) + 0.05
+    moments = _moments(_mediation_stand_in(law, h1=shifted))
+    stated = sum(-0.05 * law.pw(ww) / (1 - law.g1(ww)) for ww in (0, 1))
+    assert moments["compatibility[0]"] == pytest.approx(stated, rel=1e-10)
+    wrong_g_arm = sum(-0.05 * law.pw(ww) / law.g1(ww) for ww in (0, 1))
+    assert abs(wrong_g_arm - stated) > 0.005
+    wrong_h_arm = float(np.sum(law.p * ((law.a == 0) - law.h1(m, w)) / g0))
+    assert abs(wrong_h_arm) > 0.01
+    both = _moments(_mediation_stand_in(law, g1=law.g1(w) - 0.02, h1=shifted))
+    gap = float(np.sum(law.p * ((1 - shifted) - (g0 + 0.02)) / (g0 + 0.02)))
+    assert abs(gap) > 0.01
+    assert both["treatment[0]"] - both["compatibility[0]"] == pytest.approx(gap, rel=1e-10)
 
 
 def test_the_incremental_members_on_a_miscalibrated_law() -> None:
@@ -2166,7 +2178,7 @@ def test_a_mediation_fit_reads_its_members_in_the_calibration_family() -> None:
     result = fit_mediation_interventional()
     reading = inverse_weight_calibration(result)
     assert reading.tests[-1].name == "compatibility[0]"
-    assert reading.tests[-1].reference == "chi_square_sandwich"
+    assert reading.tests[-1].reference == "redraw"
     check = result.diagnostics.learners(checks=("calibration",)).checks[0]
     assert check.values["family_size"] == reading.family_size
     for test in reading.tests:
