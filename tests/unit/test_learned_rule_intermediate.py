@@ -1513,6 +1513,21 @@ class TestTheEmptyLevelCell:
         assert "drop or merge the stratum" in remedy
         assert spy == []
 
+    def test_a_recoded_column_names_its_own_values(self, spy: list[int]) -> None:
+        """The refusal and its remedy name the column's values on a 1/2 column, codes only
+        where the engine takes a code (``intermediate_value=``)."""
+        frame = stratum_cut_frame()
+        frame["Z"] = frame["Z"] + 1.0
+        with pytest.raises(DataError) as caught:
+            fit_cde(frame, STRATA_FIT, **STACKED, **_spied())
+        message = str(caught.value)
+        assert message.startswith("the fit at Z = 2 reads E(Y | A = 0, Z = 2, W)")
+        assert "with A = 0 and Z = 2;" in message
+        remedy = str(caught.value.refusal.alternative)
+        assert "intermediate=1 or" in remedy
+        assert "TMLE.refit(data, intermediate_value=0)" in remedy
+        assert spy == []
+
     def test_planned_fits_refuse_the_stratum(self) -> None:
         with pytest.raises(DataError, match=R6):
             cde_tmle(**STACKED)._planned_fits(stratum_cut_frame(), **STRATA_FIT)
