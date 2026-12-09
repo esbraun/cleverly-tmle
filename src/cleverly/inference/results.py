@@ -743,11 +743,12 @@ def _centrings(
 def _shared_centring(
     estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
 ) -> FloatArray | None:
-    """The centring mass a derived estimate's clustered variance reads: its inputs' first.
+    """The centring mass a derived estimate's clustered variance reads.
 
-    The inputs of one fit share the weights; an ATT among them is centred on the treated
-    weights, and a function of it with another estimate reads the first input's mass, a
-    convention.
+    The first input, in ``chosen`` order, that carries a centring mass of its own; ``None``
+    (the weights) when none does. The inputs of one fit share the weights, and an ATT or ATC
+    among them is centred on its arm's weights, so a function of an ATT with an ATE reads the
+    ATT's mass whatever the input order: a convention.
     """
     for name in chosen:
         if estimates[name].centring is not None:

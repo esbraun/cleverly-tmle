@@ -194,6 +194,13 @@ size or weight, these rules read the effective number of clusters instead, a sma
 few clusters hold most of the weight or most of one treatment group, and the summary prints both
 counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
 
+A fit with 40 or more clusters of unequal size or weight can therefore read an effective count
+below 40. It then takes the t distribution, and its estimates are labelled `experimental` rather
+than `supported` until a study registers that design: the validated rows were measured at 40 or
+more equal clusters on the normal reference, and no row yet covers a t reference at that many
+clusters. The summary says that no registered study covers the configuration. The rows are added
+when the few-cluster studies are regenerated on the effective count.
+
 Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
 clusters the fit reports no interval. A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment

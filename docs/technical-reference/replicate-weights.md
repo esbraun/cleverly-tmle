@@ -214,7 +214,9 @@ outcomes read experimental. An R comparison is pending.
   (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
   replicate variance and the design df under the experimental label. The design df is not
   replaced by the effective count, because the replicate variance is R survey's and its df the
-  design's.
+  design's. Any difference in PSU weight mass counts, including the scatter of random weights
+  around equal masses: uniform random weights over 6, 7, 9 or 16 PSUs already take the status
+  at those floors. The check reads the count alone, with no tolerance for small differences.
 - A first stage treated as with replacement (see [the estimand](#the-estimand)).
 - Karim's (C4): the learners do not memorize the finite population. No fit can check it.
 - Replicate columns built by the declared type's construction. The package reads the PSU groups

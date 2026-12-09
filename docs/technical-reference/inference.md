@@ -590,6 +590,17 @@ masses, $\hat\rho$ truncated at 0, and the floor $t_1$. A continuous exposure co
 few clusters is not seen by $K$, which counts arms only for a binary or categorical treatment.
 For a vector estimate each coordinate reads its own curve, and a band takes the smallest $K_{df}$.
 
+Each estimate also reads its own $K$, on the rows, arms and centring mass it reads, and that count
+can lie below the design count its fit's status read. A longitudinal estimate's arms are the
+follow indicators of its regimens, so a regimen whose followers sit in few clusters has a smaller
+$K$ than the fit. Below 3 such an estimate is withheld (`"no_cluster_variance_plugin"`), and below
+its floor, or where one cluster dominates, an `"influence_curve"` estimate takes
+`"few_cluster_plugin"`; a status that already says more stands. A point-treatment fit reads the
+conservative count over its baseline strata and arms, so no estimate's own count lies below it.
+Two longitudinal paths read the design-only count for every estimate, without the regimens' arms:
+`variance="policy_weighted"` and the working-model (`msm`) coefficients. Their curves weight
+every subject, so no follow indicator restricts the clusters they read.
+
 Three limits measured beside this rule belong to other items. The clustered ATT is experimental
 and can cover far below nominal (X151-F4). An arm whose inverse-propensity mass sits on a few
 dozen rows gives a short SE with or without clusters (X151-F5). Under cluster-level treatment at
@@ -633,7 +644,7 @@ or $\max(K_{df}-2,1)$ when that is smaller below 40.
 | a marginal estimate of the fit | $\max(K_{df}-2,1)$ on the estimate's own curve and centring, $J-2$ at equal masses |
 | a baseline-stratum estimate | the same, on the clusters of the stratum |
 | a fold-evaluated estimate over $V$ validation folds: the `cv_evaluation=True` report and the `fold_evaluated` report of `cv_targeting` | $J-V$ at every cluster count, the pooled within-fold count, or $\max(K_{df}-2,1)$ when smaller and the rounded counts lie below 40. From 40 clusters too, so it is never `None` |
-| a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite |
+| a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite. Its variance reads the centring mass of the first input, in input order, that has one of its own, so a contrast of an ATT with an ATE reads the treated mass in either order, a convention |
 | an in-fit `rr` or `or` | the value of the arm means it reads |
 | every estimate of a `"no_cluster_variance_plugin"` fit | `None`. The diagnostic keeps the normal reference |
 

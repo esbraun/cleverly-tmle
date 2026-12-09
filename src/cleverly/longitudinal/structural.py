@@ -946,6 +946,9 @@ def _satterthwaite_df(
     Bell and McCaffrey (2002) and Imbens and Kolesar (2016) do for a robust variance with
     high-leverage rows.  The joint test takes the smallest value over the contrasts.  One
     split reads :func:`~cleverly.inference.satterthwaite_df` of each contrast's unit sums.
+    On unequal clusters the diagonal is the leverage-corrected (V3) covariance of
+    :func:`~cleverly.inference.cluster.influence_covariance` while the term variances are on
+    the de-meaned (V0) scale, a mix the value accepts.
     """
     count = len(curves)
     units = [
@@ -958,7 +961,10 @@ def _satterthwaite_df(
     centered = [unit - unit.mean(axis=0) for unit in units]
     m = centered[0].shape[0]
     n = curves[0].shape[0]
-    # influence_covariance scales the centered sum of squares by m / ((m - 1) n**2).
+    # The per-unit terms read the de-meaned (V0) scale m / ((m - 1) n**2). influence_covariance
+    # gives that scale at equal cluster shares and unclustered, and the leverage-corrected V3
+    # otherwise, so on unequal clusters the ratio below sets a V3 diagonal against V0 term
+    # variances. V3 is at least V0 to first order there, so the df errs high by that ratio.
     scale = m / ((m - 1) * n**2)
     diagonal = np.diag(covariance)
     total = np.sum(centered, axis=0)
