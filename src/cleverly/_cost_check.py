@@ -301,13 +301,15 @@ def _user_stacklevel() -> int:
 
 
 def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
-    """The plan step's record, with warnings silenced and global random states restored.
+    """The plan step's record, with warnings and support records silenced and global random
+    states restored.
 
     A refusal or data error (a :class:`~cleverly.exceptions.CleverlyError`) the plan step
     raises gives ``None``: the fit runs the same checks
     and raises its own error, so the check never refuses.  Any other error is a fault in the
     count or the price and propagates.
     """
+    from ._support import records_off
     from ._warnings import suppressed
     from .exceptions import CleverlyError
 
@@ -315,7 +317,7 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
     numpy_state = np.random.get_state()  # noqa: NPY002
     python_state = random.getstate()
     try:
-        with suppressed(Warning), marked():
+        with suppressed(Warning), marked(), records_off():
             return plan()
     except CleverlyError:
         return None

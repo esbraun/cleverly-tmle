@@ -47,6 +47,15 @@ WITH_LEVELS = Modifiers(["W1", "W2", "C"], domains=DOMAINS, levels={"C": (0.0, 1
 FIT_LEVELS = Modifiers(["W1", "W2", "C"], domains=DOMAINS, levels={"C": (0.0, 1.0, 2.0)})
 
 
+@pytest.fixture(autouse=True)
+def _no_cost_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cost check off: its plan step repeats the draws and calls these tests count, so the
+    counts below are the fit's own (X138)."""
+    from cleverly.learners import _cost
+
+    monkeypatch.setattr(_cost, "COSTS", {})
+
+
 def frame(n: int = 500, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     w = rng.uniform(-1.0, 1.0, size=(n, 2))
@@ -452,10 +461,6 @@ def test_the_size_step_evaluates_the_basis_once_per_set_of_rows(monkeypatch: Any
     """Work guard inside ``EPEstimator.fit``: with F folds and M sizes, ``2F + 2`` evaluations
     (``check`` and each fold's training and held-out rows read the family; the outer curve
     evaluates its own member), where the per-size path makes ``2FM + M + 1``."""
-    # The cost check's plan step repeats these draws; count the fit's own (X138).
-    from cleverly.learners import _cost
-
-    monkeypatch.setattr(_cost, "COSTS", {})
     inside, recording = counted_evaluations(monkeypatch, ep.EPEstimator, "fit")
     monkeypatch.setattr(ep.EPEstimator, "fit", recording)
     fit = ep_fit(frame())

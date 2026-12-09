@@ -391,8 +391,14 @@ class TestTheFitRefusesAModifiedRegimen:
         )
 
     @pytest.mark.parametrize("entry", list(ENTRIES))
-    def test_a_known_declaration_reaches_the_first_learner(self, entry: str) -> None:
+    def test_a_known_declaration_reaches_the_first_learner(
+        self, entry: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The control: the rule runs once, in ``resolve_plans``, and then a learner is fitted."""
+        # The cost check's plan step repeats these calls; count the fit's own (X138).
+        from cleverly.learners import _cost
+
+        monkeypatch.setattr(_cost, "COSTS", {})
         regimen = spy_regimen()
         with pytest.raises(AssertionError, match="before any learner is fitted"):
             ENTRIES[entry](with_reference(regimen))
