@@ -192,7 +192,7 @@ def heterogeneity_test(
     ------
     CapabilityError
         If the basis has no intercept column, or no non-constant term, or a clustered fit has
-        more tested terms than the J - 2 degrees of freedom of its Hotelling reference.
+        more tested terms than the degrees of freedom of its Hotelling reference.
     DataError
         If the joint covariance of the tested coefficients is singular or not finite, as when
         the outcome is constant within each arm.
@@ -218,8 +218,9 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
-    # The coefficients' own t reference, J - 2 below the few-cluster threshold or a replicate
-    # design's df, which the fit stamped on each estimate; None reads the asymptotic reference.
+    # The coefficients' own t reference, max(Kdf - 2, 1) below the few-cluster threshold or a
+    # replicate design's df, which the fit stamped on each estimate; None reads the asymptotic
+    # reference.
     stamped = [estimates[name].reference_df for name in selected]
     reference_df = min((d for d in stamped if d is not None), default=None)
     replicate = any(estimates[name].replicate is not None for name in selected)

@@ -697,6 +697,10 @@ class ClusterReference:
     centring_of : mapping of str to ndarray, default={}
         The centring mass of each estimate whose curve is not centred on the weights, keyed
         by estimate name: the treated weights of an ATT, the reference arm's of an ATC.
+    arms_of : mapping of str to tuple of ndarray of bool, default={}
+        The arm indicators of each estimate whose arms are its own rather than the fit's
+        :attr:`arms`, keyed by estimate name: the follow indicators at each node of the
+        regimens a longitudinal estimate reads.
     """
 
     cluster: IntArray
@@ -707,6 +711,9 @@ class ClusterReference:
     validation_folds: int = 0
     arms: tuple[BoolArray, ...] = ()
     centring_of: Mapping[str, FloatArray] = field(default_factory=lambda: MappingProxyType({}))
+    arms_of: Mapping[str, tuple[BoolArray, ...]] = field(
+        default_factory=lambda: MappingProxyType({})
+    )
 
     def with_fold_evaluated(self, names: Iterable[str], validation_folds: int) -> ClusterReference:
         r"""This record with ``names`` read as fold-evaluated estimates over that many folds.
@@ -764,7 +771,8 @@ class ClusterReference:
         Returns
         -------
         EffectiveClusters
-            :func:`~cleverly.inference.cluster.effective_clusters` over the rows it reads.
+            :func:`~cleverly.inference.cluster.effective_clusters` over the rows it reads,
+            with its arms in :attr:`arms_of` or else the fit's :attr:`arms`.
         """
         return effective_clusters(
             self.cluster,
@@ -772,7 +780,7 @@ class ClusterReference:
             rows=self._rows(name),
             centring=self.centring_of.get(name),
             curve=curve,
-            arms=self.arms or None,
+            arms=self.arms_of.get(name, self.arms) or None,
         )
 
     def variance(self, name: str, curve: FloatArray) -> float:

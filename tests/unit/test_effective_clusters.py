@@ -23,12 +23,16 @@ from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats
 
 from cleverly import ReplicateDesign
 from cleverly._inference_status import DOMINANCE_INFLATION
 from cleverly.data.replicates import resolve_replicates
+from cleverly.datasets import make_longitudinal
+from cleverly.estimators import TMLE
+from cleverly.estimators.base import treatment_arms
 from cleverly.inference import cluster as cluster_module
 from cleverly.inference.cluster import (
     EffectiveClusters,
@@ -43,6 +47,10 @@ from cleverly.inference.cluster import (
     rounded_clusters,
 )
 from cleverly.inference.replicate import concentrated_psus
+from cleverly.longitudinal import LTMLE
+from cleverly.longitudinal import estimator as longitudinal_estimator
+from tests.conftest import linear_in_sample
+from tests.unit._inference_status_support import LONGITUDINAL_NODES, longitudinal_learners
 
 pytestmark = pytest.mark.xdist_group("effective_clusters")
 
@@ -126,7 +134,9 @@ def _icc_reference(ic: np.ndarray, cl: np.ndarray, m: np.ndarray) -> float:
     return float(max(0.0, (msb - msw) / den)) if den > 0 else 0.0
 
 
-def _arm_kish_reference(arm, w, cl, m, J) -> float:
+def _arm_kish_reference(
+    arm: np.ndarray, w: np.ndarray, cl: np.ndarray, m: np.ndarray, J: int
+) -> float:
     na = np.bincount(cl, w * arm, minlength=J)
     cnt = np.bincount(cl, arm.astype(float), minlength=J)
     corr = (
@@ -137,7 +147,7 @@ def _arm_kish_reference(arm, w, cl, m, J) -> float:
     return float(na.sum() ** 2 / sq.sum()) if sq.sum() > 0 else math.inf
 
 
-def _chi2_reference(arm, cl, m, J) -> bool:
+def _chi2_reference(arm: np.ndarray, cl: np.ndarray, m: np.ndarray, J: int) -> bool:
     multi = m >= 2
     if multi.sum() < 2:
         return True
@@ -150,7 +160,14 @@ def _chi2_reference(arm, cl, m, J) -> bool:
     return bool(stats.chi2.sf(chi, multi.sum() - 1) < 0.001)
 
 
-def _lead_reference(ic, cl, w, centring, a, floor):
+def _lead_reference(
+    ic: np.ndarray,
+    cl: np.ndarray,
+    w: np.ndarray,
+    centring: np.ndarray,
+    a: np.ndarray,
+    floor: int,
+) -> tuple[int, float, float]:
     """D2's candidate "lead" on one estimate: (label, variance, df); label 0/1/2 as there."""
     n = ic.size
     J = int(cl.max()) + 1
@@ -234,7 +251,10 @@ SIZE_DESIGNS = [
 ]
 
 
-def _design_shares(sizes: np.ndarray, per_row: np.ndarray | None):
+def _design_shares(
+    sizes: np.ndarray, per_row: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The labels, the row weights, and each cluster's share of the mass and squared mass."""
     cluster = labels_of(sizes)
     w = np.ones(cluster.size) if per_row is None else per_row[cluster] * (1.0 + 0.1 * cluster)
     mass = np.bincount(cluster, w)
@@ -635,4 +655,119 @@ class TestTheConcentratedPsuStatus:
     def test_only_the_groups_the_curve_reads(self) -> None:
         groups = np.r_[np.zeros(400, int), np.repeat(np.arange(1, 41), 10)]
         curve = np.where(groups == 0, 0.0, 1.0)
-        assert not concentrated_psus(curve, SimpleNamespace(groups=groups), None)
+        rw = SimpleNamespace(groups=groups)
+        assert not concentrated_psus(curve, rw, None)  # type: ignore[arg-type]
+
+
+def _clustered_panel(treated: np.ndarray | None, *, seed: int = 11) -> pd.DataFrame:
+    """One binary node on 360 rows in 20 equal clusters; ``treated`` fixes the arm per cluster.
+
+    ``None`` draws the arm per row instead, so its shares do not vary by cluster.
+    """
+    n = 360
+    cluster = np.arange(n) * 20 // n
+    rng = np.random.default_rng(seed)
+    w1 = rng.standard_normal(n)
+    a = treated[cluster] if treated is not None else (rng.random(n) < 0.5).astype(float)
+    y = (rng.random(n) < 1.0 / (1.0 + np.exp(-(0.3 * w1 + 0.5 * a)))).astype(float)
+    return pd.DataFrame({"W1": w1, "A": a, "Y": y, "cluster": cluster})
+
+
+#: Five of the 20 clusters treated, so the treated arm's count is five.
+FIVE_TREATED = (np.arange(20) % 4 == 0).astype(float)
+
+
+class TestEachFamilyTakesItsArms:
+    """Each estimand family of plan section 3 reads its declared arms, or none.
+
+    The witnesses assign the arm by cluster, where the arm count (five treated clusters of 20)
+    lies far below the weight count (20); each control draws the arm by row, where the gate
+    does not fire and every estimate reads 20.
+    """
+
+    def test_a_binary_point_fit_reads_both_arms(self) -> None:
+        for treated, expected in ((FIVE_TREATED, 5.0), (None, 20.0)):
+            frame = _clustered_panel(treated).rename(columns={"W1": "W"})
+            frame["Y"] = frame["Y"] + frame["W"]
+            result = (
+                TMLE(**linear_in_sample(estimands=("ate", "att", "ey1")))
+                .fit(frame, outcome="Y", treatment="A", id="cluster")
+                .single()
+            )
+            for estimate in result.estimates.values():
+                assert estimate.effective_clusters == pytest.approx(expected)
+
+    def test_point_families_declare_one_arm_per_level_or_none(self) -> None:
+        treatment = np.array([0.0, 1.0, 2.0, 1.0, np.nan])
+        coded = SimpleNamespace(
+            treatment=treatment, is_vector_treatment=False, is_continuous_treatment=False
+        )
+        arms = treatment_arms(coded)  # type: ignore[arg-type]
+        assert [arm.tolist() for arm in arms] == [
+            [True, False, False, False, False],
+            [False, True, False, True, False],
+            [False, False, True, False, False],
+        ]
+        continuous = SimpleNamespace(**{**vars(coded), "is_continuous_treatment": True})
+        vector = SimpleNamespace(**{**vars(coded), "is_vector_treatment": True})
+        assert treatment_arms(continuous) == ()  # type: ignore[arg-type]
+        assert treatment_arms(vector) == ()  # type: ignore[arg-type]
+
+    @staticmethod
+    def ltmle(frame: pd.DataFrame) -> Any:
+        return LTMLE({"never": 0, "always": 1}, reference="never", **longitudinal_learners()).fit(
+            frame, outcome="Y", treatment=["A"], baseline=["W1"], id="cluster"
+        )
+
+    def test_an_ltmle_estimate_reads_the_follow_indicators_of_its_regimens(self) -> None:
+        result = self.ltmle(_clustered_panel(FIVE_TREATED))
+        # The always regimen is followed in five clusters, the never regimen in fifteen; the
+        # contrast reads both and takes the smaller.
+        assert result["ey_regimen[always]"].effective_clusters == pytest.approx(5.0)
+        assert result["ey_regimen[never]"].effective_clusters == pytest.approx(15.0)
+        assert result["ate_regimen[always vs never]"].effective_clusters == pytest.approx(5.0)
+        assert result["ate_regimen[always vs never]"].reference_df == pytest.approx(3.0)
+        assert result["ate_regimen[always vs never]"].inference != "influence_curve"
+
+    def test_row_level_treatment_keeps_the_weight_count(self) -> None:
+        result = self.ltmle(_clustered_panel(None))
+        for estimate in result.estimates.values():
+            assert estimate.effective_clusters == pytest.approx(20.0)
+
+    def test_without_the_follow_indicators_the_witness_reads_twenty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(longitudinal_estimator, "_follow_arms", lambda data, fits: ())
+        result = self.ltmle(_clustered_panel(FIVE_TREATED))
+        assert result["ate_regimen[always vs never]"].effective_clusters == pytest.approx(20.0)
+
+    def test_the_follow_indicator_is_d2s(self) -> None:
+        # D2's ltmle_inputs: [A1 == a, (A1 == a) & (C1 == 1) & (A2 == a)].
+        frame, _ = make_longitudinal(n=360, seed=5)
+        frame = frame.assign(cluster=np.arange(360) * 20 // 360)
+        result = LTMLE(
+            {"never": [0, 0], "always": [1, 1]}, reference="never", **longitudinal_learners()
+        ).fit(frame, outcome="Y", id="cluster", **LONGITUDINAL_NODES)
+        a1, c1, a2 = (frame[c].to_numpy() for c in ("A1", "C1", "A2"))
+        assert np.any(c1 == 0)
+        for value in (0.0, 1.0):
+            fit = SimpleNamespace(
+                policy=(), node_ratio=None, horizon=2, assignment=np.full((360, 2), value)
+            )
+            first, second = longitudinal_estimator._follow_arms(
+                result.data,
+                (fit,),  # type: ignore[arg-type]
+            )
+            assert first.tolist() == (a1 == value).tolist()
+            assert second.tolist() == ((a1 == value) & (c1 == 1) & (a2 == value)).tolist()
+
+    def test_a_policy_node_reads_no_arms(self) -> None:
+        result = self.ltmle(_clustered_panel(FIVE_TREATED))
+        stochastic = SimpleNamespace(
+            policy=(np.full(360, 0.5),), node_ratio=None, horizon=1, assignment=np.ones((360, 1))
+        )
+        arms = longitudinal_estimator._follow_arms(
+            result.data,
+            (stochastic,),  # type: ignore[arg-type]
+        )
+        assert arms == ()

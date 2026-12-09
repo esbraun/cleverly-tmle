@@ -587,7 +587,7 @@ of its labels. The C-TMLE lasso and derivative strategies fit the treatment mech
 package's L1 logistic path, a Donsker class, so they read no treatment learner; a derivative fit
 given its own `treatment_candidates` learners reads those.
 
-Below 40 positive-mass clusters, on the $t$ tier, any data-adaptive outcome or treatment learner
+Below 40 effective clusters, on the $t$ tier, any data-adaptive outcome or treatment learner
 makes the interval experimental, cross-fitted or not ([few clusters](inference.md#few-clusters)
 states the rule). There the few-cluster reason replaces the in-sample one.
 

@@ -587,7 +587,7 @@ reads 0.94 to 2.2.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
-`"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 positive-mass
+`"few_cluster_plugin"`. The whole-fit floor still applies. For the ATE it is 8 effective
 clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm

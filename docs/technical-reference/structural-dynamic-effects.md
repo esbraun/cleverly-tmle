@@ -216,7 +216,7 @@ declared blip features". The label appears in the summary, in the `model` column
 `to_frame()`, and on every level and contrast row. It survives `save()` and `load()`. The status
 says the interval is an influence-curve interval. The label says what the interval is valid for.
 
-With `id=`, the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
+With `id=`, the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
 ### Support label
 

@@ -216,7 +216,7 @@ percentile interval and a sup-t band under the `experimental` label, and under
 `adaptive_baseline_plugin` the bootstrap SD and percentile range as diagnostics only.
 `bootstrap_interval="bca"` is refused.
 
-With `id=`, a cluster is the unit of the curve, and the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures that floor
+With `id=`, a cluster is the unit of the curve, and the default longitudinal floor of 20 effective clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures that floor
 for this estimator, and no support row lists a clustered fit.
 
 ### Support label

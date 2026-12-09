@@ -682,7 +682,7 @@ complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds t
 treatment mechanism (4 estimated, 4 known), and a fold-evaluated `TMLE` whose smallest training
 complement holds fewer positive-mass clusters takes `"few_cluster_plugin"`. With the whole-fit
 floor of 8 for the ATE, that happens only when weights leave almost every positive-mass cluster in
-one validation fold. The whole-fit floor still labels a fit below 8 positive-mass clusters, so the
+one validation fold. The whole-fit floor still labels a fit below 8 effective clusters, so the
 passing training cells below 8 clusters keep `"few_cluster_plugin"`.
 
 `cv_evaluation=True` refuses a clustered fit, before any learner, when the clusters differ in the
