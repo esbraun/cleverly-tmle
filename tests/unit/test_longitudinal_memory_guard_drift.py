@@ -207,6 +207,12 @@ def _traced(monkeypatch: pytest.MonkeyPatch) -> tuple[int, _memory_guard.Predict
 
     monkeypatch.setattr(_memory_guard, "check_fit", spy)
     data = _panel(500, 36)
+    # An untraced fit first: a cold fit's peak also holds one-time import and cache allocations
+    # (about 1.9 MB here), which the guard does not model and which other tests in the same
+    # process may already have paid.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        _drift((36,)).fit(data)
     estimator = _drift((36,))
     gc.collect()
     tracemalloc.start()
@@ -225,18 +231,20 @@ def test_the_drift_prediction_bounds_the_traced_peak_and_a_dropped_term_breaks_i
 ) -> None:
     """At 36 nodes and 500 units the drift loop, not the nuisances, sets the peak.
 
-    The margined prediction covers the traced peak (1.19 times at calibration); without the
-    drift term the nuisances' draw alone reads 0.92 of it, so dropping the term fails. The 8% gap
-    is enough because the peak is set inside the drift loop by this package's own arrays (packed
-    r and l, the covariate scratch, the kept fits), not by a learner's temporaries, so a library
-    update does not move it; longer horizons, which would widen the gap, leave a regimen without
-    followers in this sample.
+    The margined prediction covers the warm traced peak (1.35 times). Without the drift term the
+    model's own estimate of the peak, before the margin, is the nuisances' draw: 0.77 of the
+    peak, so dropping the term leaves the model short and only the safety margin covers the fit.
+    The peak is set inside the drift loop by this package's own arrays (packed r and l, the
+    covariate scratch, the kept fits), not by a learner's temporaries, so a library update does
+    not move it; longer horizons, which would widen the gap, leave a regimen without followers in
+    this sample.
     """
     peak, prediction = _traced(monkeypatch)
     assert prediction.drift > prediction.draw  # premise: the drift phase sets the draw part
     assert prediction.predicted >= peak
+    assert prediction.predicted / _memory_guard.MARGIN >= 0.95 * peak
     without = _memory_guard.predict(replace(prediction.counts, drift=0))
-    assert without.predicted < peak
+    assert without.predicted / _memory_guard.MARGIN < 0.9 * peak
 
 
 # ------------------------------------------------------------------ range, preview, refusal
