@@ -10689,7 +10689,7 @@ STUDY_SCENARIOS.update(
         ),
         (_DOSE_SLUG, "tail"): (
             f"{_DOSE_LAW}, binary outcome, bandwidth 0.5 at dose 0.4, where the expected Kish "
-            "size is 62 just above the support floor of 50, n = 1,000"
+            "size is 62 just above the support floor of 60, n = 1,000"
         ),
     }
 )

@@ -145,18 +145,53 @@ inputs are the canonical gradient and the second-order remainder above.
    The rule is `cleverly.dose_response.composite_rule` on the breaks
    `cleverly.dose_response.density_breaks` reads from the bin edges, the same helpers the
    continuous-dose working model integrates with ([MSM projections](msm-projections.md)).
-3. For each pair, fit one pooled one-dimensional fluctuation over all rows, with the out-of-fold
-   clever covariate $H(A, W) = w_{h,a_0}(A)/\hat g(A \mid W)$:
-   $\operatorname{logit} \bar Q^*(a, W) = \operatorname{logit} \bar Q(a, W) + \varepsilon H(a, W)$
-   on the scaled outcome (`fluctuation="logistic"`, the default), or
-   $\bar Q^* = \bar Q + \varepsilon H$ (`fluctuation="linear"`). No fluctuation is shared between
-   pairs.
+3. For each pair, fit one pooled one-dimensional weighted fluctuation over all rows, along the
+   kernel weight with the out-of-fold clever covariate $H(A, W) = w_{h,a_0}(A)/\hat g(A \mid W)$
+   as its score weight:
+   $\operatorname{logit} \bar Q^*(a, W) = \operatorname{logit} \bar Q(a, W) + \varepsilon\,
+   w_{h,a_0}(a)$ on the scaled outcome (`fluctuation="logistic"`, the default), or
+   $\bar Q^* = \bar Q + \varepsilon w_{h,a_0}$ (`fluctuation="linear"`), fitted with row weights
+   $1/\hat g(A \mid W)$ where $w_{h,a_0}(A) \ne 0$ and zero elsewhere. $\varepsilon$ solves
+   $P_n H(Y - \bar Q^*) = 0$, the efficient score. With strata each stratum has its own
+   $\varepsilon$. No fluctuation is shared between pairs.
 4. Report $\hat\theta_h(a_0) = n^{-1}\sum_i \int_D w_{h,a_0}(a)\,\bar Q^*(a, W_i)\,da$ by the rule
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
    score at its solution.
-5. Form each pair's Wald interval from its cross-fitted influence curve, and the band from the
-   stacked curves by the studentized max-$t$ multiplier bootstrap (`simultaneous_bands`).
+5. Form each pair's Wald interval from its cross-fitted influence curve
+   $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
+   the initial out-of-fold regression's, and the band from the stacked curves by the studentized
+   max-$t$ multiplier bootstrap (`simultaneous_bands`).
+
+**Why the submodel moves along $w$.** Until X158-F6 the fluctuation moved along $H$ itself. A small
+fitted density then made $\varepsilon H$ reach hundreds on the logit scale at some nodes, the
+logistic map saturated there, and the plug-in moved by amounts no expansion in $\varepsilon$
+describes: at tail doses the point was pushed one way by 0.1 to 0.2 standard errors and spread
+more than its standard error. Along $w$ the shift at node $a_k$ is $\varepsilon w_{h,a_0}(a_k)$, the
+same for every row and bounded by $\lvert\varepsilon\rvert \max w$. On the logistic path the plug-in
+moves by at most $\lvert\varepsilon\rvert \int_D \lvert w \rvert / 4$ from the initial one, and on
+the linear path the estimate is exactly a normalised one-step,
+
+$$
+\hat\theta = P_n \int_D w\,\bar Q(\cdot, W) + \Bigl(\int_D w^2\Bigr)
+\frac{P_n H(Y - \bar Q)}{P_n w(A)^2/\hat g(A \mid W)}.
+$$
+
+`tests/unit/test_dose_response_fluctuation.py` checks both, the score, the per-stratum scores and
+the shift. **This project's lemma, not a cited theorem:** the expansion of the plug-in in
+$\varepsilon$ then holds at every order, because each row term is $w^k H$, whose variance is at
+most $(\max w)^{2k} E H^2$, so the CV-TMLE argument above needs, in place of $1/\hat g$ bounded,
+a cross-fitted $\hat g$ with $P_n w^2/\hat g$ bounded in probability and the product rate of the
+remainder.
+
+**Why the variance uses the initial residual.** The targeted residuals $Y - \bar Q^*$ are fitted
+values of a one-parameter regression whose weights concentrate on the rows with a small density,
+so they run low exactly where those rows decide the variance. The initial out-of-fold residual
+has no such fitting bias. It is centred, $P_n H(Y - \bar Q)$ being taken off, so the curve has
+mean zero. When $\bar Q$ is consistent the two residuals give the same asymptotic variance; when it
+is not they estimate different variances, and neither is claimed conservative. In the X158-F6
+pilots the initial residual's interval covered 0.01 to 0.02 more at tail doses than the targeted
+one.
 
 The fit repeats steps 4 and 5 with twice the nodes and records the largest change relative to a
 pair's standard error as `result.quadrature_shift`. It adds a note to `result.warnings` when that
@@ -230,15 +265,25 @@ columns.
 | field | meaning |
 | --- | --- |
 | `rows` | rows whose observed dose gets a nonzero weight |
-| `kish` | the Kish effective size of the clever covariate, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, without observation weights |
+| `kish` | the node Kish effective size of the clever covariate, $n (\int_D \lvert w \rvert)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)$ over the stratum's $n$ rows, without observation weights (`cleverly.dose_response.node_kish`). The label reads it |
+| `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
 | `max_covariate` | the largest $\lvert H_i \rvert$ |
-| `below_floor` | whether `kish` is below `DoseResponse.support_floor` (default 50) |
+| `below_floor` | whether `kish` is below `DoseResponse.support_floor` (default 60) |
 
 A pair below the floor keeps its interval and its place in the band, and its estimate carries the
 inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
-that the normal approximation behind the interval rests on few effective rows. The default floor
-is provisional, and the label is not a validated screen.
+that the normal approximation behind the interval rests on few effective rows.
+
+The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
+integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
+sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
+that set $E H^2$; X158-F6 found tail pairs whose sample Kish sat far above the floor while their
+intervals under-covered. The default floor of 60 is provisional: it is the smallest floor the
+X158-F6 band rule did not reject on the A1 laws, and the acceptance study, on fresh seeds, decides
+it. Even above the floor, on heavy-tailed laws at node Kish 60 to 120 the interval covers about
+0.92 to 0.93, with the misses in the lower tail: the Wald interval is symmetric and the estimate's
+distribution is skewed there.
 
 In the
 [dose-response pilot](method-evidence/dose-response.md#sizing) the Kish size did not separate the

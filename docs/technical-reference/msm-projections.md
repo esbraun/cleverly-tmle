@@ -68,11 +68,21 @@ $\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsil
 Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
 convergence test and the influence curve read $H$.
 
-The influence curve, and so the standard
-error, uses the targeted residual $Y-\bar Q^*$ with the integral term at $\bar Q^*$. The residual at
-the initial fit would be asymptotically equivalent only when the outcome regression is
-consistent; when it is wrong and the density is right, the fluctuation's $\epsilon$ does not
-vanish, and only the targeted residual centres the influence curve at the estimate.
+The influence curve, and so the standard error, takes the residual at the initial outcome
+regression, $Y-\bar Q$, with the integral term at $\bar Q^*$, as the
+[dose-response curve's](dose-response.md#the-estimator) does. The initial regression is the
+out-of-fold prediction when the fit is cross-fitted, the full-sample fit otherwise, and the
+fold's own held-out prediction under `targeting_scheme="fold"`, bounded as the fluctuation
+bounds it. The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
+$1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
+When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
+they estimate different variances. In the X158-F6 residual probe (alarm law, a misspecified
+logistic $\bar Q$, R = 2,000 per cell) the $Y-\bar Q^*$ standard error ran 1 to 3% below the
+replicate standard deviation and the initial-residual one within 2% of it, with a paired
+coverage gain of +0.0025 to +0.0105. A check through the library's own cross-fitted path
+repeated the sign. The arm MSMs keep $Y-\bar Q^*$: their clever covariate is bounded by the
+positivity floor. `tests/unit/test_continuous_msm_weighted_fluctuation.py` fails if the targeted
+residual returns.
 
 The fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates
 of $h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The
