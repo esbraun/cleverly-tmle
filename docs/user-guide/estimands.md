@@ -221,9 +221,13 @@ dose_trend = dose_study.estimate(
 ```
 
 On the yes-or-no treatment, `msm[a]` is the line's effect at `W1` equal to 0, and `msm[a:W1]` is
-how the line's effect changes per unit of `W1`. On the dose, `msm[a]` is the slope of the best
-straight line through the mean outcomes at the doses 1, 2 and 3, with the two end doses weighted
-half as much as dose 2.
+how the line's effect changes per unit of `W1`. On the dose, `msm[a]` is the slope of the
+straight line that best fits the mean outcome over the whole range of doses from 1 to 3, every
+dose in that range counting equally. The first and last declared doses set the range. A dose
+between them never changes the quantity estimated: it only splits the range where the numerical
+integration starts a new piece, which helps when the curve or the weights bend at that dose. The
+estimated dose density must be positive on the whole range, so keep the range inside the doses
+you observed.
 
 On a continuous dose, `MSMProjection` needs every outcome observed. `CausalStudy.identify`
 raises `CapabilityError` when an outcome is missing. The refused table of

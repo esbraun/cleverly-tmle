@@ -2248,7 +2248,7 @@ a pickle round trip and `save`. The table compares the two classes of fit.
 | --- | --- | --- |
 | model | a declared known mechanism, or `LogisticRegression` | `SuperLearner`, even with `LogisticRegression` in its library; `LogisticRegressionCV`; any other learner |
 | treatment classes | two arms, or more than two | none |
-| penalty | none (`C=numpy.inf` or `penalty=None`), or L2 with a fixed C | L1 or elastic net |
+| penalty | none (`C=numpy.inf`, `alpha=0`, or `penalty=None` before scikit-learn 1.10), or L2 with a fixed C or `alpha` | L1 or elastic net |
 | solver and weights | any solver except `liblinear`; `class_weight=None` | `solver="liblinear"`; any `class_weight` |
 | pipeline | none, or `StandardScaler` and `"passthrough"` steps before the model | any other step; `screen_treatment=True` |
 
@@ -2263,7 +2263,7 @@ qualify". The remedy of a key without its own remedy is `nu2_estimator="doubly_r
 | `unrecorded` | the nuisance holds no per-fold record of the fitted treatment learner. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `treatment_design` | the treatment model read a covariate set that differs from the design the stack rebuilds. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `screened` | `screen_treatment=True` and the screen kept every covariate. A screen that drops a covariate gives `treatment_design` | `nu2_estimator="doubly_robust"` |
-| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C by cross-validation | pass `LogisticRegression` with a fixed C |
+| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C (or `alpha`) by cross-validation | pass `LogisticRegression` with a fixed C or `alpha` |
 | `super_learner` | the learner is a `SuperLearner` | `nu2_estimator="doubly_robust"` |
 | `other_learner` | the final model is any other learner | `nu2_estimator="doubly_robust"` |
 | `pipeline` | a step before the final model is not exactly `StandardScaler` or `"passthrough"` | transform the covariates before the fit, or pass the bare model |
@@ -2811,9 +2811,11 @@ It invokes the existing complete projection and targeting solver in each cell.
 Movement remains a coefficient difference, including coefficients on log or logit scales.
 It never substitutes a ratio-scale coefficient view.
 
-For continuous treatment, the declared integration grid stays fixed after $A'=A+k_AU$.
-The replay freezes raw grid weights. The estimator applies its existing trapezoid rule once.
-The observed-dose design, raw weights, and support mask are recomputed at $A'$.
+For continuous treatment, the estimand is the integral over the declared dose range in every cell.
+Each cell builds its own quadrature from its own doses $A'=A+k_AU$, as a fresh fit does, because
+the density's bin edges, which the rule breaks at, move with the doses. The known design and
+weight are evaluated at the cell's nodes on the original baseline rows, and a cell on other rows
+is refused. The observed-dose design, raw weights, and support mask are recomputed at $A'$.
 Freezing these observed arrays would evaluate the score at the original treatment.
 
 Deterministic callbacks must accept the new dose vector. Callback and outcome-support failures remain recorded in their cells.

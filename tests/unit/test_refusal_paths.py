@@ -388,6 +388,7 @@ class TestTheStratifiedWrappersKeepTheInnerClassAndCode:
             strata=strata,
             n_strata=2,
             has_strata=True,
+            is_continuous_treatment=False,
             stratum_label=lambda code: f"S={code}",
         )
 
@@ -443,7 +444,9 @@ class TestTheStratifiedWrappersKeepTheInnerClassAndCode:
             def subset(self, rows: Any) -> None:
                 raise DataError.from_refusal(inner)
 
-        monkeypatch.setattr(MSMSet, "evaluate", classmethod(lambda cls, msm, data: Evaluated()))
+        monkeypatch.setattr(
+            MSMSet, "evaluate", classmethod(lambda cls, msm, data, rule=None: Evaluated())
+        )
         with pytest.raises(DataError) as raised:
             _strata.check_stratified_msm_design(_model(), self._data())
         _assert_carries(raised.value, inner, prefix="inside baseline stratum S=0: ")

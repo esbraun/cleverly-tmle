@@ -39,7 +39,7 @@ The `dev` extra pins Ruff and mypy to exact versions, and `uv.lock` resolves the
 install the same extra. Do not restate a tool version anywhere else.
 
 Runtime libraries are not pinned tightly, and their versions float between releases. Each
-library dependency has a floor, and an upper bound only where a release broke a method (below). `uv.lock` records the versions most CI jobs
+library dependency has a floor and no upper bound. `uv.lock` records the versions most CI jobs
 install, and the Python 3.13 `every` row of the `tests` job installs the newest releases instead. A test
 must tolerate the rounding changes a new library version can bring, such as a value that prints
 one last digit apart, and fail only when the evidence or the behavior really changes. The

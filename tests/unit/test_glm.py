@@ -20,7 +20,7 @@ def _law(n: int = 400, seed: int = 0) -> tuple[np.ndarray, np.ndarray, np.ndarra
 
 
 def _unpenalized(x: np.ndarray, y: np.ndarray, weights: np.ndarray) -> LogisticRegression:
-    return LogisticRegression(penalty=None, tol=1e-12, max_iter=10_000).fit(x, y, weights)
+    return LogisticRegression(C=np.inf, tol=1e-12, max_iter=10_000).fit(x, y, weights)
 
 
 def test_binomial_equals_the_unpenalized_logistic_mle() -> None:
