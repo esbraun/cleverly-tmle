@@ -262,7 +262,13 @@ On a clustered fit the factor reads the cluster-level count
 $\left(\sum_i h_i^2\right)^2/\sum_g\left(\sum_{i\in g} h_i^2\right)^2$, which is smaller when the
 arm's weight sits in few clusters. The degrees of freedom and the label read the row count $c$,
 and the reference is the smaller of the cluster rule's degrees of freedom
-([Clusters](#clusters)) and $c - 1$. A fit whose treatment is assigned by cluster already covers
+([Clusters](#clusters)) and $c - 1$. Where the treatment varies within a cluster, the allowance
+gains $\kappa = (z^2 + 1)/2 \approx 2.42$ at $z = 1.96$ (`CLUSTER_ARM_ALLOWANCE`), the first-order
+Student $t$ term of a reference read on the cluster count rather than the row count. Without it the
+fits whose cluster count is below the floor covered about 0.94 pooled in the development selection;
+with it they met the per-cell and pooled bars, and a fit whose treatment is constant within clusters
+does not take it. The selection also measured labelling those fits instead, which it rejected
+because the label removed supported fits of a well-covered clustered control. A fit whose treatment is assigned by cluster already covers
 under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
 allowances the development pilot considered. A cluster jackknife or a replicate refit already
 reads the leverage, so it takes the degrees-of-freedom cap and not the factor.
@@ -271,10 +277,10 @@ An estimate whose row count is below `ARM_SUPPORT_FLOOR` (20) takes the `sparse_
 status: its corrected interval is shown, labelled experimental. A fit without cross-fitting
 (`cross_fit=False`) reads `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) instead, because its nuisance fits
 read the rows they divide by and overfit a sparse arm, which the leverage does not capture. A
-development selection on simulated laws with declared learners chose the allowance and both
-floors: the smallest allowance and cross-fitted floor whose corrected intervals met the per-cell
-and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
-sample. All three stay provisional until the registered `sparse-arm-support` study pins them
+development selection on simulated laws with declared learners chose the allowance, the clustered
+term and both floors: the smallest allowance and cross-fitted floor whose corrected intervals met the
+per-cell and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
+sample. All of them stay provisional until the registered `sparse-arm-support` study pins them
 ([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). In the
 measured laws a parsimonious, correctly specified propensity learner, or an unpenalized one,
 restored coverage on its own; that is a hint, not a guarantee for another law.

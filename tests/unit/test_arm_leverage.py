@@ -119,15 +119,15 @@ def test_the_count_is_exact_on_the_sparse_arm_vectors() -> None:
 
 
 def test_the_constants_are_the_d5_selection() -> None:
-    """Pinned so a change to the D5 selection (X151-F5, plans commit 83106aa1) is a reviewed edit."""
+    """Pinned so a change to the D5 selection (X151-F5, plans commit 83106aa1) or the D6 selection
+    (plans commit 71d1882a) is a reviewed edit."""
     assert ARM_LEVERAGE_ALLOWANCE == 0.0
     assert ARM_SUPPORT_FLOOR == 20.0
     assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 160.0
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
-    # TODO(X151-F5 D6): the clustered arm term stays off until the D6 selection sets it.
-    assert CLUSTER_ARM_ALLOWANCE == 0.0
-    assert CLUSTER_ARM_TRANSFER is True
+    assert CLUSTER_ARM_ALLOWANCE == pytest.approx((1.959963984540054**2 + 1) / 2, rel=1e-15)
+    assert CLUSTER_ARM_TRANSFER is False
     assert CLUSTER_ARM_LABEL is False
 
 
@@ -794,8 +794,8 @@ def test_the_cluster_arm_term_reads_its_shape_and_the_within_cluster_treatment()
     assert cluster_arm_allowance(ArmCount(30.0, 30.0, 30.0, False), KAPPA, True) == 0
     assert cluster_arm_allowance(ArmCount(30.0, 30.0, 30.0, True), KAPPA, True) == 0
     assert cluster_arm_allowance(count, 0.0, False) == 0
-    # The defaults read the module constants at call time.
-    assert cluster_arm_allowance(count) == 0.0
+    # The defaults read the module constants at call time: the D6 selection, kappa without transfer.
+    assert cluster_arm_allowance(count) == CLUSTER_ARM_ALLOWANCE
 
 
 def test_the_counts_flag_a_treatment_that_varies_within_a_cluster() -> None:

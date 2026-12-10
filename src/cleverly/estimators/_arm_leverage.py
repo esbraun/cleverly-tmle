@@ -11,8 +11,9 @@ and its factor count reads the reweighted arm alone.
 :func:`with_arm_leverage` applies :class:`~cleverly.inference.influence.LeverageCorrection` at those
 counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor. On a
 clustered fit whose treatment varies within a cluster the allowance adds
-:func:`cluster_arm_allowance`, which is 0 while
-:data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE` is, and with
+:func:`cluster_arm_allowance`, the constant
+:data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE` (``(z^2 + 1) / 2``, the D6 selection),
+and with
 :data:`~cleverly._inference_status.CLUSTER_ARM_LABEL` an estimate whose cluster-level factor
 count is below the floor takes the label too.
 ``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule.

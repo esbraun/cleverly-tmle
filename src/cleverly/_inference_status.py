@@ -194,22 +194,21 @@ ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 #: freedom of the cluster-summed variance. ``kappa = (z^2 + 1) / 2`` at the interval's level is
 #: that term to first order. Without :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa`` itself.
 #: 0 turns the term off.
-#: TODO(X151-F5 D6): provisional. rows/X151/fixes/F5/d6 selects the coefficient and the shape
-#: from three candidates, in this order: ``(z^2 + 1) / 2`` with the transfer (arm A1), the same
-#: without it (A2), and 4 without it (A3, the top of the D5 allowance grid on clustered fits
-#: only). The order ``1 / c`` is derived; the size is selected. Until the selection the term is
-#: off, which is the D5 selection's rule.
-CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
+#: The D6 selection (X151-F5, plans commit 71d1882a) chose ``kappa = (z^2 + 1) / 2`` at
+#: ``z = 1.959964`` without the transfer (arm A2): with the term off (the D5 rule) and with the
+#: transfer, the clustered sparse stratum (cluster count under the floor) covers about 0.94 pooled
+#: and fails the coverage rules; A2 passes them with the controls unchanged.
+CLUSTER_ARM_ALLOWANCE: Final[float] = 2.4207294103470627
 
 #: Whether the clustered arm term is the transfer ``kappa (1 - c / r)`` (``True``) or the constant
-#: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``.
-#: TODO(X151-F5 D6): provisional, with :data:`CLUSTER_ARM_ALLOWANCE`.
-CLUSTER_ARM_TRANSFER: Final[bool] = True
+#: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``. The D6 selection chose
+#: the constant.
+CLUSTER_ARM_TRANSFER: Final[bool] = False
 
 #: Whether a clustered estimate whose treatment varies within a cluster takes
 #: :data:`SPARSE_ARM_STATUS` when its cluster-level factor count is below the floor, with its row
-#: count at or above it: the label alternative to the clustered arm term.
-#: TODO(X151-F5 D6): provisional; rows/X151/fixes/F5/d6 compares it with the term (arm T).
+#: count at or above it: the label alternative to the clustered arm term. The D6 selection
+#: measured it (arm T) and kept the term: the label drops a clustered control's supported fits.
 CLUSTER_ARM_LABEL: Final[bool] = False
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
