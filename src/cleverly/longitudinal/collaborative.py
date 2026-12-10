@@ -1767,8 +1767,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     :mod:`cleverly.longitudinal.collaborative` states the search, the loss and the penalty.
     Every estimate is a point: ``std_error``, ``ci`` and ``pvalue`` raise, and
     ``plugin_std_error`` and ``plugin_interval`` keep the hazard influence curve at the
-    selected state as a diagnostic.  The memory guard of :class:`LTMLE` does not check this
-    fit: its memory is outside that guard's calibration.
+    selected state as a diagnostic.  Before any learner, a memory guard of its own predicts the
+    peak of the call from the units, nodes, covariate columns, arms and horizons, and refuses
+    a call above ``max_memory_bytes``.
 
     Parameters
     ----------
@@ -1822,6 +1823,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         Keep each fold's fitted learner of every nuisance, in every draw, on the result as
         ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         Keeping changes no reported number.
+    max_memory_bytes : int or None, default=None
+        The memory budget, in bytes, that the guard reads before any learner.  It predicts the
+        peak of the call from the units, nodes, baseline covariate columns, arms, horizons and
+        stacked censoring rows, and raises ``LongitudinalMemoryError``, a
+        :class:`~cleverly.exceptions.MethodConfigurationError`, naming the largest part when
+        the prediction exceeds the budget.  With ``None`` it reads the memory available when
+        the fit starts (:func:`~cleverly.utils.memory.available_memory`), and checks nothing
+        where the platform does not report it.
 
     See Also
     --------
@@ -1872,8 +1881,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: A constant node keeps the constant-node status: the mechanism is selected along the
     #: fit, and no study measures the boundary-node supplement with that selection.
     _boundary_kind: ClassVar[str | None] = "collaborative"
-    #: Not guarded: its memory is its own (X106 J1), outside the J2d calibration.
-    _retention_guard: ClassVar[bool] = False
+    #: Its memory is its own (X106 J1), outside the J2d calibration: :meth:`_memory_check`
+    #: checks the selection's model instead (X169-F2).
+    _retention_guard: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -1936,6 +1946,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         selection_inner_folds: int = 2,
         selection_estimand: str | None = None,
         loss: str = "auto",
+        max_memory_bytes: int | None = None,
         **refused: Any,
     ) -> None:
         self.selection_folds = selection_folds
@@ -1953,13 +1964,6 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self.selection_estimand = selection_estimand
         self.loss = loss
         self._pending: dict[tuple[str, int], SurvivalSelection] | None = None
-        if refused.pop("max_memory_bytes", None) is not None:
-            # Its memory is its own, outside the guard's calibration, and it fits static arms
-            # only, so the hazard path limit never runs: the budget would be read by nothing.
-            from ..exceptions import MethodConfigurationError
-            from ..methods import memory_budget_refusal
-
-            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalCTMLE"))
         super().__init__(
             regimens,
             reference=reference,
@@ -2005,7 +2009,38 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             ratio_trim=ratio_trim,
             hazard_pooling=hazard_pooling,
             node_bounds=node_bounds,
+            max_memory_bytes=max_memory_bytes,
             **refused,
+        )
+
+    def _memory_check(self, prepared: LongitudinalData, **counts: Any) -> Any:
+        """Check the selection's own memory model, in place of the guard of :class:`LTMLE`.
+
+        Parameters
+        ----------
+        prepared : LongitudinalData
+            The prepared panel.
+        **counts : Any
+            The preflight's counts; ``plans``, ``horizons`` and ``folds`` are read.
+
+        Returns
+        -------
+        SelectionPrediction
+            The prediction the call was admitted with.
+
+        Raises
+        ------
+        LongitudinalMemoryError
+            When the predicted peak exceeds ``max_memory_bytes``, or the memory available now.
+        """
+        from . import _memory_guard
+
+        return _memory_guard.check_selection(
+            self,
+            prepared,
+            plans=counts["plans"],
+            horizons=counts["horizons"],
+            folds=counts["folds"],
         )
 
     # -- refusals

@@ -1678,10 +1678,11 @@ def test_sdr_and_ipsi_check_the_budget_as_ltmle_does() -> None:
     assert IPSI([Incremental(2.0)], max_memory_bytes=10**9).max_memory_bytes == 10**9
 
 
-def test_only_ltmle_sdr_ipsi_and_the_drift_fit_run_the_guard() -> None:
+def test_ltmle_sdr_ipsi_the_drift_fit_and_survival_ctmle_run_a_guard() -> None:
     assert LTMLE._retention_guard and SDR._retention_guard and IPSI._retention_guard
     assert SurvivalDRTMLE._retention_guard  # X168-F7
-    assert not SurvivalCTMLE._retention_guard
+    # X169-F2: SurvivalCTMLE checks its own selection model through _memory_check.
+    assert SurvivalCTMLE._memory_check is not LTMLE._memory_check
     assert not estimator_module._SequentialEstimator._retention_guard
 
 

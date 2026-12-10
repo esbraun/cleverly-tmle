@@ -652,13 +652,10 @@ class TestRefusals:
     ) -> None:
         _refuses(lambda: engine(REGIMENS, **overrides), error, match)
 
-    def test_the_collaborative_survival_method_refuses_the_budget(self) -> None:
+    def test_the_collaborative_survival_method_passes_the_budget(self) -> None:
+        """SurvivalCTMLE runs its own memory guard (X169-F2), so the budget reaches it."""
         method = CollaborativeTMLEMethod().with_overrides(max_memory_bytes=2**30)
-        _refuses(
-            lambda: method.estimator_kwargs(longitudinal=True),
-            MethodConfigurationError,
-            "runs no memory guard",
-        )
+        assert method.estimator_kwargs(longitudinal=True)["max_memory_bytes"] == 2**30
 
     def test_the_drift_method_passes_the_budget(self) -> None:
         """SurvivalDRTMLE runs the memory guard (X168-F7), so the budget reaches it."""

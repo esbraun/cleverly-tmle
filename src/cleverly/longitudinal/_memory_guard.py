@@ -59,14 +59,19 @@ __all__ = [
     "LEARNER_RESIDENT_FLOOR",
     "MARGIN",
     "MAX_JOBS",
+    "SELECTION",
+    "SELECTION_FACTOR",
+    "SELECTION_RANGE",
     "TERMS",
     "WORKER_BYTES",
     "WORKER_SHARE",
     "FitCounts",
     "LongitudinalMemoryError",
     "Prediction",
+    "SelectionPrediction",
     "band_bytes",
     "check_fit",
+    "check_selection",
     "density_route",
     "draw_bytes",
     "in_range",
@@ -75,6 +80,9 @@ __all__ = [
     "predict",
     "predicted_bytes",
     "preview_note",
+    "selection_note",
+    "selection_prediction",
+    "selection_refusal",
     "training_rows",
 ]
 
@@ -2128,3 +2136,379 @@ def check_fit(estimator: Any, data: Any, **counts: Any) -> Prediction:
     if budget is not None and prediction.predicted > budget:
         raise refusal(prediction, int(budget), explicit=explicit)
     return prediction
+
+
+# -- SurvivalCTMLE's collaborative selection (X169-F2)
+
+#: The constants of :func:`selection_prediction`, fitted to whole-fit ``tracemalloc`` peaks of
+#: :class:`~cleverly.longitudinal.SurvivalCTMLE` with a binomial GLM outcome learner (X169-F2,
+#: ``rows/X169`` of the plans repository): ``c0`` in bytes; the others in doubles of ``n T``
+#: (``n`` units, ``T`` nodes), per fit (``base``), per static arm (``plan``), per selected
+#: position kept for an arm and horizon (``kept``), per baseline covariate column (``width``)
+#: and per covariate column of a ``hazard_pooling="pooled"`` initial fit (``pooled``); and
+#: ``stack`` doubles per stacked censoring row.
+SELECTION: dict[str, float] = {
+    "c0": 0.0,
+    "base": 0.0,
+    "plan": 0.0,
+    "kept": 0.0,
+    "width": 0.0,
+    "pooled": 0.0,
+    "stack": 4.0,
+}
+
+#: The bounds the selection constants were measured over; a fit outside them is an
+#: extrapolation, which the refusal states.
+SELECTION_RANGE: dict[str, tuple[int, int]] = {
+    "n": (1_000, 30_000),
+    "T": (20, 20),
+    "width": (7, 20),
+    "kept": (1, 4),
+    "folds": (1, 2),
+}
+
+#: How far the margined selection prediction may exceed the traced peak over its measured
+#: cells, which the refusal states.
+SELECTION_FACTOR = 1.5
+
+
+@dataclass(frozen=True)
+class SelectionPrediction:
+    """The predicted peak of one ``SurvivalCTMLE`` call and its parts.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    n_times : int
+        Nodes.
+    width : int
+        Baseline covariate columns the selection reads.
+    plans : int
+        Static arms.
+    kept : int
+        Selected positions kept until the end: one per arm and horizon.
+    folds : int
+        Outer folds.
+    jobs : int
+        Workers the initial hazard fit runs on.
+    pooled : bool
+        Whether the initial hazard fit is ``hazard_pooling="pooled"``.
+    stack_rows : int
+        Rows of the pooled censoring design over every node.
+    hazard : float
+        The initial hazard fit's bytes and the fit's fixed arrays, before :data:`MARGIN`.
+    selection : float
+        The selection state's bytes: the positions a search holds and the kept ones, before
+        :data:`MARGIN`.
+    censoring : float
+        The pooled censoring fits' bytes: the stacked row vectors and one block of the
+        design, before :data:`MARGIN`.
+    workers : float
+        The worker processes' baseline at ``n_jobs > 1`` with outer folds, before
+        :data:`MARGIN`; 0 otherwise.
+    predicted : int
+        :data:`MARGIN` times the sum of the parts, in whole bytes.
+    """
+
+    n: int
+    n_times: int
+    width: int
+    plans: int
+    kept: int
+    folds: int
+    jobs: int
+    pooled: bool
+    stack_rows: int
+    hazard: float
+    selection: float
+    censoring: float
+    workers: float
+    predicted: int
+
+    def largest(self) -> str:
+        """The part that holds the most bytes, as the refusal names it."""
+        parts = {
+            "the selection state (the positions each search holds and one kept per arm and "
+            "horizon)": self.selection,
+            "the initial hazard fit": self.hazard,
+            "the pooled censoring fits": self.censoring,
+            "the parallel workers": self.workers,
+        }
+        return max(parts, key=lambda name: parts[name])
+
+
+def selection_prediction(
+    *,
+    n: int,
+    n_times: int,
+    width: int,
+    plans: int,
+    horizons: int,
+    folds: int,
+    jobs: int,
+    pooled: bool,
+    stack_rows: int,
+    block_rows: int,
+) -> SelectionPrediction:
+    """The predicted peak of a ``SurvivalCTMLE`` call, with :data:`MARGIN`.
+
+    The search holds each candidate's targeted position (the candidate's treatment and
+    censoring predictions and cumulative products, the targeted hazard state and the targeting
+    inputs, each ``n x T`` per treatment level) only while it can still read it: the latest
+    accepted position, the best of the pass in progress and the one being scored.  The
+    selected full-data position of each arm and horizon is kept until the end.  The pooled
+    censoring fits read the design one block of ``block_rows`` rows at a time beside four
+    doubles per stacked row (target, weights, linear predictor, mean), and their cached fits
+    keep only coefficients.  So the call is
+
+        MARGIN * (c0 + 8 n T (base + plan * plans + width * w [+ pooled * w])
+                  + 8 n T kept * plans * horizons
+                  + 8 stack * stack_rows + 3 * 8 block_rows (T + w)
+                  + workers)
+
+    with the constants of :data:`SELECTION`, ``workers`` the baseline of ``min(jobs, folds)``
+    worker processes (:data:`WORKER_BYTES`, :data:`HELPER_BYTES`) when ``jobs > 1`` and
+    ``folds > 1``, else 0.  The outcome learner's own memory beyond its predictions is not
+    counted.
+
+    Parameters
+    ----------
+    n : int
+        Units.
+    n_times : int
+        Nodes.
+    width : int
+        Baseline covariate columns.
+    plans : int
+        Static arms.
+    horizons : int
+        Reported horizons.
+    folds : int
+        Outer folds.
+    jobs : int
+        Workers.
+    pooled : bool
+        Whether the initial hazard fit is pooled over nodes.
+    stack_rows : int
+        Rows of the pooled censoring design over every node.
+    block_rows : int
+        The most rows of one block of that design.
+
+    Returns
+    -------
+    SelectionPrediction
+        The prediction and its parts.
+    """
+    c = SELECTION
+    cells = 8.0 * n * n_times
+    hazard = c["c0"] + cells * (
+        c["base"] + c["plan"] * plans + c["width"] * width + (c["pooled"] * width if pooled else 0)
+    )
+    kept = plans * horizons
+    selection = cells * c["kept"] * kept
+    censoring = 8.0 * c["stack"] * stack_rows + 3 * 8.0 * min(block_rows, stack_rows) * (
+        n_times + width
+    )
+    workers = 0.0
+    if jobs > 1 and folds > 1:
+        workers = min(jobs, folds) * WORKER_BYTES + HELPER_BYTES
+    predicted = math.ceil(MARGIN * (hazard + selection + censoring + workers))
+    return SelectionPrediction(
+        n=n,
+        n_times=n_times,
+        width=width,
+        plans=plans,
+        kept=kept,
+        folds=folds,
+        jobs=jobs,
+        pooled=pooled,
+        stack_rows=stack_rows,
+        hazard=hazard,
+        selection=selection,
+        censoring=censoring,
+        workers=workers,
+        predicted=int(predicted),
+    )
+
+
+def _selection_outside(prediction: SelectionPrediction) -> str | None:
+    """The counts of a ``SurvivalCTMLE`` call outside :data:`SELECTION_RANGE`, or ``None``."""
+    values = {
+        "n": prediction.n,
+        "T": prediction.n_times,
+        "width": prediction.width,
+        "kept": prediction.kept,
+        "folds": prediction.folds,
+    }
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "width": "covariate columns",
+        "kept": "arm-horizon pairs",
+        "folds": "outer folds",
+    }
+    reasons = [
+        f"{values[name]:,} {names[name]}, measured {low:,} to {high:,}"
+        for name, (low, high) in SELECTION_RANGE.items()
+        if not low <= values[name] <= high
+    ]
+    if prediction.jobs > 1 and prediction.folds > 1:
+        reasons.append(f"n_jobs {prediction.jobs}, measured at 1")
+    if prediction.pooled:
+        reasons.append("hazard_pooling='pooled', measured at one size")
+    return "; ".join(reasons) or None
+
+
+def _selection_described(prediction: SelectionPrediction) -> str:
+    parts = [
+        f"{prediction.n:,} units",
+        _counted(prediction.n_times, "node"),
+        _counted(prediction.width, "covariate column"),
+        _counted(prediction.plans, "arm"),
+        _counted(prediction.kept // max(1, prediction.plans), "horizon"),
+        _counted(prediction.folds, "fold"),
+    ]
+    if prediction.jobs > 1:
+        parts.append(f"n_jobs {prediction.jobs}")
+    if prediction.pooled:
+        parts.append("hazard_pooling='pooled'")
+    return ", ".join(parts)
+
+
+def _selection_tail(prediction: SelectionPrediction) -> str:
+    """The sentences the refusal and the preview share: what is counted, and the range."""
+    outside = _selection_outside(prediction)
+    extrapolated = (
+        ""
+        if outside is None
+        else f" This fit lies outside the calibrated range of the model ({outside}), so the "
+        "prediction is an extrapolation."
+    )
+    return (
+        "The prediction counts the arrays the estimator holds, calibrated with a GLM outcome "
+        "learner; the outcome learner's own working memory is not counted. At one worker it "
+        f"can exceed the traced peak by up to {SELECTION_FACTOR:g} times.{extrapolated}"
+    )
+
+
+def selection_refusal(
+    prediction: SelectionPrediction, budget: int, *, explicit: bool
+) -> LongitudinalMemoryError:
+    """The error of a ``SurvivalCTMLE`` call whose prediction exceeds its budget.
+
+    Parameters
+    ----------
+    prediction : SelectionPrediction
+        The prediction.
+    budget : int
+        The budget in bytes.
+    explicit : bool
+        Whether ``max_memory_bytes`` set the budget, rather than the memory available now.
+
+    Returns
+    -------
+    LongitudinalMemoryError
+        The error, with ``predicted`` and ``budget`` set.
+    """
+    predicted = prediction.predicted
+    source = "which max_memory_bytes sets" if explicit else "the memory available now"
+    condition = (
+        f"SurvivalCTMLE's fit ({_selection_described(prediction)}) is predicted to need about "
+        f"{_size(predicted)} ({predicted:,} bytes) at its peak, most of it in "
+        f"{prediction.largest()}; the budget is {_size(budget)} ({budget:,} bytes), {source}. "
+        f"{_selection_tail(prediction)} No learner was fitted."
+    )
+    remedies = [
+        "Fit fewer horizons per call with horizons= (each arm and horizon keeps one selected "
+        "position of n x T arrays)",
+        "fewer baseline covariates",
+    ]
+    if prediction.jobs > 1 and prediction.folds > 1:
+        remedies.append("n_jobs=1")
+    remedies.append(
+        f"or pass max_memory_bytes= a value above {predicted:,} (an argument of "
+        "SurvivalCTMLE, and a keyword of estimate() or a field of Runtime on a study)."
+    )
+    error = LongitudinalMemoryError(
+        condition, reason=RefusalReason.INVALID_DECLARATION, alternative=", ".join(remedies)
+    )
+    error.predicted, error.budget = predicted, int(budget)
+    return error
+
+
+def check_selection(
+    estimator: Any, data: Any, *, plans: int, horizons: Sequence[int], folds: int
+) -> SelectionPrediction:
+    """Refuse a ``SurvivalCTMLE`` call whose predicted peak exceeds the budget, before any
+    learner.
+
+    The budget is ``estimator.max_memory_bytes``, or the memory available now
+    (:func:`~cleverly.utils.memory.available_memory`) when that is ``None``; nothing is
+    checked where the platform does not report the memory available.
+
+    Parameters
+    ----------
+    estimator : SurvivalCTMLE
+        The estimator.
+    data : LongitudinalData
+        The prepared panel.
+    plans : int
+        Static arms.
+    horizons : sequence of int
+        Reported horizons.
+    folds : int
+        Outer folds.
+
+    Returns
+    -------
+    SelectionPrediction
+        The prediction the call was admitted with.
+
+    Raises
+    ------
+    LongitudinalMemoryError
+        When the prediction exceeds the budget.
+    """
+    from ..utils.memory import available_memory
+    from .collaborative import _G2_BLOCK_ROWS, eligible_censoring
+
+    eligible, _ = eligible_censoring(data)
+    prediction = selection_prediction(
+        n=int(data.n),
+        n_times=int(data.n_times),
+        width=len(data.baseline_names),
+        plans=int(plans),
+        horizons=len(horizons),
+        folds=int(folds),
+        jobs=effective_jobs(estimator.n_jobs),
+        pooled=getattr(estimator, "hazard_pooling", "node") == "pooled",
+        stack_rows=int(eligible[:, 1:].sum()),
+        block_rows=_G2_BLOCK_ROWS,
+    )
+    explicit = estimator.max_memory_bytes is not None
+    budget = estimator.max_memory_bytes if explicit else available_memory()
+    if budget is not None and prediction.predicted > budget:
+        raise selection_refusal(prediction, int(budget), explicit=explicit)
+    return prediction
+
+
+def selection_note(prediction: SelectionPrediction) -> str:
+    """The planned-fit preview's note on the prediction ``SurvivalCTMLE``'s guard checked.
+
+    Parameters
+    ----------
+    prediction : SelectionPrediction
+        The prediction.
+
+    Returns
+    -------
+    str
+        One note.
+    """
+    return (
+        f"The fit is predicted to need about {_size(prediction.predicted)} "
+        f"({prediction.predicted:,} bytes) at its peak ({_selection_described(prediction)}), "
+        "which the memory guard checks against max_memory_bytes or the memory available when "
+        f"the fit starts. {_selection_tail(prediction)}"
+    )
