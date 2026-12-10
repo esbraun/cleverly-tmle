@@ -197,18 +197,22 @@ _REPLICATE_GROUPING: Literal["margin", "coarse"] = "margin"
 
 #: How a replicate member uses its ``F`` reference (X132 plan C sec. 2.6). ``"gated"``: its
 #: p-values give findings. ``"descriptive"``: the statistic and its p-value are printed with no
-#: finding. The pilot P0-C measures the reference's size on JKn, bootstrap and BRR designs and
-#: sets this; until it passes, the members are numbers only.
+#: finding. The design pilot P0-C measured the reference's size on JKn, bootstrap and BRR
+#: designs: the bootstrap design rejected about 0.024 at 0.0125 under either grouping, so the
+#: members are numbers only.
 _REPLICATE_FORM: Literal["gated", "descriptive"] = "descriptive"
 
 #: How a two-phase member uses its chi-square reference (X132 plan C sec. 2.6), as
-#: :data:`_REPLICATE_FORM`. The pilot P0-C measures the augmented reference on an
-#: outcome-dependent two-phase design with a fitted sampling model and sets this.
+#: :data:`_REPLICATE_FORM`. The design pilot P0-C measured the augmented reference on an
+#: outcome-dependent two-phase design with a fitted sampling model: it rejected about 0.006 at
+#: 0.0125, below the gate's lower edge, so the members are numbers only.
 _TWO_PHASE_FORM: Literal["gated", "descriptive"] = "descriptive"
 
 #: How a case-control member uses its reference (X132 plan C sec. 2.6), as
-#: :data:`_REPLICATE_FORM`. The pilot P0-C measures both candidate references on unmatched
-#: and matched designs and sets this with :data:`_CASE_CONTROL_METHOD`.
+#: :data:`_REPLICATE_FORM`. The design pilot P0-C measured both candidate references on
+#: unmatched and matched designs: the bootstrap-t rejected about 0.016 at 0.0125 on the
+#: estimated-prevalence design and the sandwich about 0.016 on the matched one, so the members
+#: are numbers only.
 _CASE_CONTROL_FORM: Literal["gated", "descriptive"] = "descriptive"
 
 #: The candidate reference a case-control member runs (X132 plan C sec. 2.6).

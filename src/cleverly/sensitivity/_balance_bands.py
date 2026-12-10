@@ -118,12 +118,15 @@ Reference = Literal[
     "normal_two_phase",
 ]
 
-#: How each design's band is read (X132 plan C sec. 2.6). Every design band is descriptive
-#: until the P0-C pilots measure its size: it is printed, but a row outside it is not a
-#: finding.
+#: How each design's band is read (X132 plan C sec. 2.6). A ``"tested"`` band gives findings;
+#: a ``"descriptive"`` one is printed, but a row outside it is not a finding. The design pilot
+#: P0-C (``tests/studies/inverse_weight_calibration_designs_p0c.json``) measured each band's
+#: family-wise size at the truth. The replicate and case-control bands passed and are tested.
+#: The two-phase band's witness rows rejected above its reference (about 0.025 and 0.019 at
+#: 0.0125), so it stays descriptive.
 DESIGN_BAND_FORMS: Final[dict[str, Literal["descriptive", "tested"]]] = {
-    "replicate_t": "descriptive",
-    "normal_case_control": "descriptive",
+    "replicate_t": "tested",
+    "normal_case_control": "tested",
     "normal_two_phase": "descriptive",
 }
 

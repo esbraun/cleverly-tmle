@@ -324,3 +324,28 @@ def test_a_band_control_that_cannot_fail_stops_the_pilot(rate: float, stops: boo
         }
     out = pilot.summarize(_records("tp", payloads))
     assert ("tp control bands-no-sampling-term" in out["stop"]) is stops
+
+
+# ---- the committed result ---------------------------------------------------------------------
+
+P0C = (
+    Path(__file__).resolve().parents[1] / "studies" / "inverse_weight_calibration_designs_p0c.json"
+)
+
+
+def test_the_shipped_forms_are_the_committed_pilot_s_decisions() -> None:
+    """The run passed every stop gate, and each member form and band form in the code is the
+    one its committed summary chose, so a switch cannot drift from the evidence."""
+    from cleverly.sensitivity import _balance_bands as bb
+
+    summary = json.loads(P0C.read_text(encoding="utf-8"))
+    assert summary["stop"] == []
+    decisions = summary["decisions"]
+    members = {"replicate": wc._REPLICATE_FORM, "case_control": wc._CASE_CONTROL_FORM}
+    members["two_phase"] = wc._TWO_PHASE_FORM
+    for kind, form in members.items():
+        shipped = "descriptive" if decisions[f"{kind} member"] == "numbers_only" else "gated"
+        assert form == shipped, kind
+    for kind, described in pilot.BAND_REFERENCES.items():
+        reference = described.split(",")[0]
+        assert bb.DESIGN_BAND_FORMS[reference] == decisions[f"{kind} bands ({described})"], kind

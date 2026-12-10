@@ -72,7 +72,11 @@ def test_a_band_design_sets_exactly_one_design() -> None:
     assert bb.BandDesign(replicates=rw).reference == "replicate_t"
     assert bb.BandDesign(case_control=case).reference == "normal_case_control"
     assert set(bb.DESIGN_BAND_FORMS) == {"replicate_t", "normal_case_control", "normal_two_phase"}
-    assert set(bb.DESIGN_BAND_FORMS.values()) == {"descriptive"}
+    assert bb.DESIGN_BAND_FORMS == {
+        "replicate_t": "tested",
+        "normal_case_control": "tested",
+        "normal_two_phase": "descriptive",
+    }
 
 
 def test_the_replicate_variance_is_the_replicate_spread_of_the_residual_mean() -> None:
@@ -249,7 +253,7 @@ def _captured(result: Any, monkeypatch: pytest.MonkeyPatch, **kw: Any) -> tuple[
         return covariate_balance(result, **kw), seen.get("design")
 
 
-def test_a_replicate_fit_prints_descriptive_t_bands(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_replicate_fit_prints_tested_t_bands(monkeypatch: pytest.MonkeyPatch) -> None:
     result = _replicate_fit()
     table, design = _captured(result, monkeypatch)
     assert design is not None and design.replicates is not None
@@ -261,15 +265,15 @@ def test_a_replicate_fit_prints_descriptive_t_bands(monkeypatch: pytest.MonkeyPa
         assert 0.0 <= row.smd_weighted_p <= 1.0
     text = " ".join(str(table.summary()).split())
     assert "t on the replicate design's 29 degrees of freedom" in text
-    assert "0 of 1 differences after weighting lie outside their design bands" in text
-    assert "is not called a finding" in text
+    assert "0 of 1 differences after weighting lie outside their null bands" in text
+    assert "is not called a finding" not in text
     assert "X132" not in text
     with pytest.raises(ValueError, match="no exact redraw"):
         _captured(result, monkeypatch, draws=400)
 
 
 @pytest.mark.parametrize("matched", [False, True])
-def test_a_case_control_fit_prints_descriptive_sandwich_bands(
+def test_a_case_control_fit_prints_sandwich_bands(
     matched: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     table, design = _captured(_case_control_fit(matched), monkeypatch)
@@ -281,14 +285,27 @@ def test_a_case_control_fit_prints_descriptive_sandwich_bands(
     assert "X132" not in str(table.summary())
 
 
-def test_a_row_outside_a_design_band_is_not_a_finding() -> None:
+def test_a_row_outside_a_tested_design_band_is_a_finding() -> None:
     table = covariate_balance(_replicate_fit())
     moved = tuple(replace(row, smd_weighted=row.smd_null_high + 1.0) for row in table.rows)
     outside = replace(table, rows=moved)
+    assert len(outside.findings) == len(moved)
+    assert outside.passed is False
+    assert table.to_frame().shape[0] == 1
+
+
+def test_a_row_outside_a_descriptive_design_band_is_not_a_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The two-phase band ships descriptive; the switch is read the same way for any design."""
+    table = covariate_balance(_replicate_fit())
+    moved = tuple(replace(row, smd_weighted=row.smd_null_high + 1.0) for row in table.rows)
+    outside = replace(table, rows=moved)
+    monkeypatch.setitem(bb.DESIGN_BAND_FORMS, "replicate_t", "descriptive")
     assert outside.findings == ()
     assert outside.passed is None
     text = " ".join(str(outside.summary()).split())
     assert "1 of 1 differences after weighting lie outside their design bands" in text
-    assert table.to_frame().shape[0] == 1
+    assert "is not called a finding" in text
     clustered = replace(outside, reference="normal_clustered", df=None)
     assert len(clustered.findings) == len(moved)
