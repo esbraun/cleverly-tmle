@@ -408,9 +408,25 @@ def test_the_namespace_holds_the_entry_points() -> None:
     assert len(names) >= 16
 
 
+#: Entry points that read an adaptive trial fit instead of refusing it, and why.
+READ_BY_THE_FAMILY = {
+    # X132 Part C: the augmented trial divides by g and by the missingness probability, so
+    # its g, 1 - g and missingness members join the trial's calibration family.
+    "cleverly.validation.inverse_weight_calibration",
+}
+
+
 def test_every_public_entry_point_refuses_the_family(result: AdaptiveTMLEResult) -> None:
     refused = _refusals(result)
-    assert all(refused.values()), [name for name, text in refused.items() if not text]
+    assert set(refused) >= READ_BY_THE_FAMILY, "an exempt entry point is gone; drop it"
+    unrefused = [name for name, text in refused.items() if not text]
+    assert sorted(unrefused) == sorted(READ_BY_THE_FAMILY)
+
+
+def test_the_weight_calibration_reads_the_family(result: AdaptiveTMLEResult) -> None:
+    """The exempt entry point gives a reading of the fit's own members, not a refusal."""
+    reading = cleverly.validation.inverse_weight_calibration(result, draws=0)
+    assert reading.tests
 
 
 def test_the_refusal_is_keyed_on_the_declared_family(
