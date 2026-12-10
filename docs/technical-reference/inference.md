@@ -277,8 +277,8 @@ covariance diagonal and the variance of a contrast are read from the same matrix
 fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
 the cluster form reads. The skew-widened t of an unclustered fold-evaluated estimate reads its
 curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
-adaptive TMLE's cv form keeps the df it shipped with, centered once over all rows, although its
-variance centers within each fold.
+adaptive TMLE's cv form reads the terms its variance sums: each row's deviation from its fold's
+mean, scaled by $\sqrt{n/(V n_v)}$.
 `tests/unit/test_cv_targeting.py::TestTheFoldEvaluatedCovarianceRule` and
 `TestTheClusteredFoldEvaluatedCovariance` check the diagonal against the stored variance, and a
 difference of the arm means against the stored effect, with and without clusters.

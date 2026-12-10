@@ -1727,7 +1727,7 @@ names deterministic rules and the fold rules' average regime. `tests/unit/test_o
 #### Benchmarks of learned-rule values
 
 On a learned-rule fit `benchmark()` refits the short model without the named covariates and holds
-every fold rule of every split fixed at every row. `freeze_learned_rule(result, fold_rules=True)`
+every fold rule of every split fixed at every row. `frozen_rules_in_place(result, fold_rules=True)`
 carries the fit's $n \times V$ rule matrices and folds, and the refit reuses those folds. Its
 matrices must equal the stored ones, or the call raises `RuntimeError`, a defect. When no rule
 reads a dropped covariate $W_j$, $g^\star$ is a function of $W_{-j}$, so the value of the fixed rules
@@ -3255,6 +3255,8 @@ The conversion divides by that mean, so a mean at zero leaves the ratio without 
 The library also refuses a risk difference at or below the negative of that mean.
 Such a difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one.
 Both refusals report `unavailable` and name the two reported numbers.
+Each keeps the refusal code and alternative of the exact risk-ratio refusal it falls back from,
+`implementation_gap` or `invalid_declaration`, because the exact route stays the remedy.
 
 The conversion is affine, so the lower interval bound can leave the parameter space while the point ratio stays inside it.
 Only the lower bound can leave it. `wald_ci` gives `high >= psi`, and the refusals above force `baseline.psi > 0` and `baseline.psi + psi > 0`.
@@ -5647,15 +5649,30 @@ $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, 
 the strong rows, with controls that fail as they must. Each row's own `support` label is separate
 and describes that row's estimate.
 
-By default the result keeps every candidate's fit in `result.fits`. With `keep_fits=False` it keeps
-only the entries and what the summary reads, and releases each candidate's prepared data and fit
-before the next candidate starts. Each entry's estimate keeps its length-$n$ influence curve, which
-the step-down max-T reads, so memory grows by one curve per row instead of one fit per
-candidate; under the default `adjust_for_other_candidates=True` each
+By default the result keeps every candidate's fit, each without its covariate design. The run
+stores one read-only copy of each covariate column that a candidate's prepared data holds,
+shared by every candidate that names it, and checks each later candidate's column against the
+stored one byte for byte, `-0.0` and NaN payloads included; a column that differs raises
+`RuntimeError` before the result is returned. `result.fits[name]` rebuilds that candidate's
+design from the store, together with a DR-TMLE fit's `evaluation=` companion rows, and returns a
+new fit object on each read. The rebuilt fit is the fit of the candidate's prepared data, its
+design equal byte for byte in dtype, shape and memory order and every array of the fit equal to
+the bit (`tests/unit/test_rank_exposures_retention.py`); the estimates, p-values and frame equal
+those of a run that held every design. Every read of one candidate shares that candidate's
+assessment cache, so a diagnostic computed on one read is answered from the cache on the next.
+The result holds $8n$ bytes for each stored column, plus a fixed number of length-$n$ arrays per
+candidate; the same test bounds how memory grows with the number of candidates, and fails when a
+design is kept with each fit.
+
+With `keep_fits=False` the result keeps only the entries and what the summary reads, and releases
+each candidate's fit before the next candidate starts. Each entry's estimate keeps its
+length-$n$ influence curve, which the step-down max-T reads, so memory grows by one curve per row
+instead of one fit per candidate; under the default `adjust_for_other_candidates=True` each
 candidate's data also carries the other candidates as covariates. The estimates, p-values and frame
 are the same under both settings, and so is the summary, except that a fit warning is written out
-in the summary because `result.fits[name].summary()` is not available. Each candidate's data is
-prepared a second time for its fit, after the refusal checks above, and `result.fits` refuses with
+in the summary because `result.fits[name].summary()` is not available. Without kept fits the
+checks hold no candidate's data, so each candidate's data is prepared a second time for its fit
+and the run's peak memory is one candidate's fit at a time; `result.fits` refuses with
 `CapabilityError`.
 
 A `protocol=` record is the study's scientific protocol for the whole ranking. It changes no fit.
@@ -5673,7 +5690,19 @@ multiplicity-adjusted test. A row is available when every candidate's row is, de
 none refuses and some defers, and otherwise carries the first refusing candidate's refusal, named
 after it. A combined report reads each candidate's report with its own interpreter and takes the
 first status of failed, warning, passed and completed that any candidate reached, naming each
-candidate that needs attention. `diagnostics.influence()` redirects to
+candidate that needs attention.
+
+A composed call rebuilds one candidate's fit at a time: it visits
+each candidate once to ask every gate the request meets, then once to run every operation, so a
+refusal from a gate is raised before any operation runs, and the first refusal in declared order
+is the one raised. `assess()` with an arguments block visits each candidate once more to check
+it. A `diagnostics` or `sensitivity` call files its `CandidateReports` in the run's assessment
+cache under the request, as a point fit files its report, so the same request again rebuilds no
+candidate. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed
+call, checks that a repeated call rebuilds nothing, and checks that its rows equal those of
+running each operation over every candidate in turn.
+
+`diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
 (`tests/unit/test_rank_exposures.py`).

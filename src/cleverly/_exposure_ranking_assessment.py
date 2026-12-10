@@ -14,24 +14,41 @@ the first refusing candidate's status and record, named after that candidate.  A
 
 from __future__ import annotations
 
-import inspect
 import re
+import traceback
 from collections.abc import Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
+from ._assessment_cache import (
+    _RETAIN_PACKED,
+    NoExactKey,
+    _cache_key,
+    _cached,
+    _pack_cached,
+    _result_backend,
+)
 from .assessment import (
     _FAMILY_METHODS,
+    _NO_ARGUMENTS,
     ASSESSMENT_CAPABILITIES,
+    INTERPRETERS,
     SENSITIVITY_ROUTES,
+    VALIDATION_OPERATIONS,
     AssessmentCapability,
+    AssessmentItem,
     AssessmentStatus,
     CandidateReports,
+    DiagnosticReport,
     DiagnosticsFacade,
     SensitivityFacade,
+    TruncationCurve,
+    _cache_arguments,
     _capability,
     _CapabilityFacade,
+    _combined_candidate_item,
+    _item_from_capability,
     _require_argument_mapping,
     _single_pass,
 )
@@ -108,34 +125,128 @@ def compose_rows(operation: str, rows: Mapping[str, AssessmentCapability]) -> As
     )
 
 
+@dataclass(frozen=True)
+class _Record:
+    """What one candidate's facade answers before any request.  It holds no fit or design.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The operations the facade declares, in its order.
+    gated : mapping of str to AssessmentCapability
+        Each operation's row after the method and replay gates.
+    capability : mapping of str to AssessmentCapability
+        Each operation's row for the bare request.
+    estimands : mapping of str to tuple of str
+        The estimands each operation would choose between.
+    """
+
+    names: tuple[str, ...]
+    gated: Mapping[str, AssessmentCapability]
+    capability: Mapping[str, AssessmentCapability]
+    estimands: Mapping[str, tuple[str, ...]]
+
+
+def _release(fit: Any) -> None:
+    """Drop the facades a rebuilt fit memoized, so its design goes when the visit ends.
+
+    A fit keeps its facades and each facade keeps the fit, and only the cycle collector
+    frees such a pair.  A visit that ended with the pair alive would leave the fit's design
+    for a later collection, so a pass over many candidates could hold many designs at once.
+    """
+    for attribute in ("diagnostics", "sensitivity"):
+        vars(fit).pop(attribute, None)
+
+
+def _detached(error: BaseException) -> BaseException:
+    """``error``, and every error it chains to, without the frames that held a fit.
+
+    Each traceback is kept as text in the error's notes, so the frame where a candidate's
+    call failed is still shown.
+    """
+    pending: list[BaseException | None] = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            frames = "".join(traceback.format_tb(current.__traceback__)).rstrip()
+            current.add_note(
+                f"Traceback of the candidate's call (most recent call last):\n{frames}"
+            )
+        current.__traceback__ = None
+        pending += [current.__cause__, current.__context__]
+    return error
+
+
+#: A composed refusal and the candidate's own error it was raised from.
+_Refused = tuple[CapabilityError, BaseException]
+
+
 class _CandidateFacade(_CapabilityFacade):
     """The composition both exposure-ranking facades share.
 
     Every row, every request and every call goes to the candidates' own facades, which apply
     their method, replay, estimand and request gates.  No gate runs at the level of the run.
+
+    A composer holds no candidate's fit.  What a candidate's facade answers before any
+    request is a :class:`_Record`, built once per ranking and kept on its ``kept_fits``.
+    Everything a call's arguments decide is asked of a rebuilt fit, one candidate at a time:
+    a composed call visits each candidate once to ask its gates and once to run, and each
+    visit releases the fit before the next candidate is rebuilt.
     """
 
     #: The operations a facade of this kind declares on a point fit, for a run that keeps
     #: no fit to ask.
     _operations: tuple[str, ...]
 
-    def _candidates(self) -> dict[str, Any]:
-        """Each candidate's facade of this kind, in candidate order; empty without fits."""
-        return {name: getattr(fit, self._attribute) for name, fit in self._result.kept_fits.items()}
-
     @cached_property
-    def _facades(self) -> dict[str, Any]:
-        return self._candidates()
+    def _records(self) -> dict[str, _Record]:
+        """Each candidate's record, in candidate order; empty without fits."""
+        kept = self._result.kept_fits
+        if not kept:
+            return {}
+        records: dict[str, _Record] = kept.records(self._attribute, self._record)
+        return records
 
-    def _composed(self, operation: str, read: str, *arguments: Any) -> AssessmentCapability:
-        """Compose what ``facade.<read>(operation, *arguments)`` gives on every candidate."""
-        if not self._facades:
+    def _record(self, name: str, fit: Any) -> _Record:
+        del name
+        try:
+            facade = getattr(fit, self._attribute)
+            names = tuple(facade._capability_map)
+            return _Record(
+                names,
+                {operation: facade._gated(operation) for operation in names},
+                {operation: facade.capability(operation) for operation in names},
+                {operation: facade._estimand_candidates(operation) for operation in names},
+            )
+        finally:
+            _release(fit)
+
+    def _visit(self, name: str, visit: Callable[[str, Any], Any]) -> Any:
+        """``visit(name, facade)`` on candidate ``name``'s rebuilt fit, released after."""
+        fit = self._result.kept_fits[name]
+        try:
+            return visit(name, getattr(fit, self._attribute))
+        finally:
+            _release(fit)
+
+    def _each(self, visit: Callable[[str, Any], Any]) -> None:
+        """:meth:`_visit` every candidate in candidate order, one rebuilt fit at a time."""
+        for name in self._result.kept_fits:
+            self._visit(name, visit)
+
+    def _composed(self, operation: str, read: str) -> AssessmentCapability:
+        """Compose every candidate's recorded ``read`` row of ``operation``."""
+        if not self._records:
             return self._without_fits(operation)
         return compose_rows(
             operation,
             {
-                name: getattr(facade, read)(operation, *arguments)
-                for name, facade in self._facades.items()
+                name: self._lookup(getattr(record, read), operation)
+                for name, record in self._records.items()
             },
         )
 
@@ -153,9 +264,9 @@ class _CandidateFacade(_CapabilityFacade):
         )
 
     def _names(self) -> tuple[str, ...]:
-        if not self._facades:
+        if not self._records:
             return self._operations
-        return tuple(next(iter(self._facades.values()))._capability_map)
+        return next(iter(self._records.values())).names
 
     @property
     def _declared(self) -> tuple[AssessmentCapability, ...]:
@@ -163,7 +274,7 @@ class _CandidateFacade(_CapabilityFacade):
 
     @cached_property
     def _gated_map(self) -> dict[str, AssessmentCapability]:
-        return {operation: self._composed(operation, "_gated") for operation in self._names()}
+        return {operation: self._composed(operation, "gated") for operation in self._names()}
 
     @cached_property
     def _capability_map(self) -> dict[str, AssessmentCapability]:
@@ -173,53 +284,28 @@ class _CandidateFacade(_CapabilityFacade):
         self, operation: str, arguments: Mapping[str, Any]
     ) -> AssessmentCapability:
         self._lookup(self._gated_map, operation)
-        return self._composed(operation, "_capability_for_arguments", arguments)
+        if not self._records:
+            return self._without_fits(operation)
+        rows: dict[str, AssessmentCapability] = {}
+
+        def ask(name: str, facade: Any) -> None:
+            rows[name] = facade._capability_for_arguments(operation, arguments)
+
+        self._each(ask)
+        return compose_rows(operation, rows)
 
     def _estimand_candidates(self, operation: str) -> tuple[str, ...]:
         """The estimands every candidate's row would choose between, in the first's order."""
-        if not self._facades:
+        if not self._records:
             return ()
-        each = [f._estimand_candidates(operation) for f in self._facades.values()]
+        each = [record.estimands[operation] for record in self._records.values()]
         return tuple(name for name in each[0] if all(name in other for other in each[1:]))
 
-    def _template(self) -> Any:
-        """The first candidate's facade, which binds a request as every candidate does."""
-        return next(iter(self._facades.values()))
-
-    def _bind_arguments(
-        self,
-        operation: str,
-        kwargs: Mapping[str, Any],
-        *,
-        partial: bool,
-        args: tuple[Any, ...] = (),
-        resolve: bool = True,
-    ) -> inspect.BoundArguments:
-        if not self._facades:
-            return super()._bind_arguments(
-                operation, kwargs, partial=partial, args=args, resolve=resolve
-            )
-        return self._template()._bind_arguments(
-            operation, kwargs, partial=partial, args=args, resolve=resolve
-        )
-
-    def _effective_arguments(
-        self,
-        operation: str,
-        kwargs: Mapping[str, Any],
-        report: Any,
-        *,
-        args: tuple[Any, ...] = (),
-    ) -> dict[str, Any]:
-        if not self._facades:
-            # A run without fits has no signature to bind against; its rows refuse first.
-            return dict(kwargs)
-        first = next(iter(self._facades))
-        own = report[first] if isinstance(report, CandidateReports) else None
-        effective: dict[str, Any] = self._template()._effective_arguments(
-            operation, kwargs, own, args=args
-        )
-        return effective
+    def _default_candidates(self, operation: str) -> tuple[str, ...]:
+        """The first candidate's estimands: a request binds as that candidate's facade does."""
+        if not self._records:
+            return ()
+        return next(iter(self._records.values())).estimands[operation]
 
     def _validated_arguments(
         self,
@@ -227,11 +313,17 @@ class _CandidateFacade(_CapabilityFacade):
         random_state: int | None,
     ) -> dict[str, dict[str, Any]]:
         """Each candidate's facade clears the request; a run without fits checks its shape."""
-        if self._facades:
+        if self._records and arguments:
             cleared: dict[str, dict[str, Any]] = {}
-            for facade in self._facades.values():
+
+            def clear(name: str, facade: Any) -> None:
+                nonlocal cleared
                 cleared = facade._validated_arguments(arguments, random_state)
+
+            self._each(clear)
             return cleared
+        # No fit to ask, or nothing to clear: the shape is all there is to check, and every
+        # candidate's facade would answer an empty block with an empty block.
         _require_argument_mapping(arguments)
         if arguments is None:
             return {}
@@ -261,17 +353,48 @@ class _CandidateFacade(_CapabilityFacade):
         self._require_call(operation, (), arguments or {})
         return self._capability_for_arguments(operation, arguments or {})
 
+    def _refusal(
+        self,
+        operation: str,
+        name: str,
+        facade: Any,
+        args: tuple[Any, ...],
+        kwargs: Mapping[str, Any],
+    ) -> _Refused | None:
+        """The composed refusal candidate ``name``'s call would raise first, if any."""
+        try:
+            facade._require_call(operation, args, kwargs)
+        except CapabilityError as error:
+            return self._candidate_error(operation, name, facade, error), _detached(error)
+        return None
+
     def _require_call(
-        self, operation: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]
+        self,
+        operation: str,
+        args: tuple[Any, ...],
+        kwargs: Mapping[str, Any],
+        *,
+        rows: dict[str, AssessmentCapability] | None = None,
     ) -> None:
+        """Refuse the call some candidate's own call refuses, visiting each candidate once.
+
+        ``rows``, when given, receives each candidate's row for the request, asked in the
+        same visit.
+        """
         self._lookup(self._gated_map, operation)
-        if not self._facades:
+        if not self._records:
             raise _keep_fits_error()
-        for name, facade in self._facades.items():
-            try:
-                facade._require_call(operation, args, kwargs)
-            except CapabilityError as error:
-                raise self._candidate_error(operation, name, facade, error) from error
+
+        def ask(name: str, facade: Any) -> _Refused | None:
+            refused = self._refusal(operation, name, facade, args, kwargs)
+            if refused is None and rows is not None:
+                rows[name] = facade._capability_for_arguments(operation, kwargs)
+            return refused
+
+        for name in self._result.kept_fits:
+            refused = self._visit(name, ask)
+            if refused is not None:
+                raise refused[0] from refused[1]
 
     def _candidate_error(
         self, operation: str, name: str, facade: Any, error: CapabilityError
@@ -307,19 +430,203 @@ class _CandidateFacade(_CapabilityFacade):
 
         Every candidate's refusal is asked first, so no candidate refits before another
         refuses.  A candidate whose call still refuses makes the whole call refuse, named
-        after it, so no partial report is returned.
+        after it, so no partial report is returned.  The composed reports are filed in the
+        run's assessment cache under the request, as a point fit files its own, so the same
+        request again rebuilds no candidate.  The budget may drop them only when the composed
+        row summarizes or retargets deterministically from saved artifacts.
         """
         args, kwargs = _single_pass(args, kwargs)
-        self._require_call(operation, args, kwargs)
-        reports = {}
-        for name, facade in self._facades.items():
-            try:
-                reports[name] = getattr(facade, operation)(
-                    *args, **_candidate_checkpoint(operation, name, kwargs, record=True)
+        name = f"{self._attribute}.{operation}"
+        keyed = _cache_arguments(operation, dict(kwargs))
+        try:
+            filed = bool(self._records) and (
+                _cache_key(name, args, keyed) in self._result.assessment_cache
+            )
+        except NoExactKey:
+            filed = False
+        evictable = False
+        if not filed:
+            rows: dict[str, AssessmentCapability] = {}
+            self._require_call(operation, args, kwargs, rows=rows)
+            row = compose_rows(operation, rows)
+            evictable = (
+                row.execution in ("summarize", "retarget")
+                and row.deterministic_from_saved
+                and not kwargs.get("assume_consistent_mechanism")
+            )
+
+        def compute() -> CandidateReports:
+            reports = {}
+
+            def run(name: str, facade: Any) -> None:
+                try:
+                    reports[name] = getattr(facade, operation)(
+                        *args, **_candidate_checkpoint(operation, name, kwargs, record=True)
+                    )
+                except CapabilityError as error:
+                    raise self._candidate_error(operation, name, facade, error) from error
+
+            self._each(run)
+            return CandidateReports(operation, reports, self._result.backend)
+
+        composed: CandidateReports = _cached(
+            self._result, name, args, keyed, compute, evictable=evictable
+        )
+        return composed
+
+    def _compose_report(
+        self,
+        *,
+        include_refits: bool,
+        include_retargets: bool,
+        supplied: Mapping[str, Mapping[str, Any]],
+        random_state: int | None,
+    ) -> DiagnosticReport:
+        """The combined report, from one gate visit and one run visit to each candidate.
+
+        It reports what the operation-major report of a point fit would: each row composed
+        from the candidates' rows for the same request, a skip or a refusal where that row
+        or a candidate's call declines, and otherwise the candidates' reports, each read
+        against its own fit.  Every refusal a gate raises is known before any operation
+        runs.  A refusal an operation raises while it runs drops that operation's reports,
+        names the first candidate that raised it, and is not asked of later candidates.
+        """
+        if not self._records:
+            return super()._compose_report(
+                include_refits=include_refits,
+                include_retargets=include_retargets,
+                supplied=supplied,
+                random_state=random_state,
+            )
+        operations = [row.operation for row in self.capabilities]
+        requests = {operation: dict(supplied.get(operation, {})) for operation in operations}
+        # Whether a row takes the seed is known only once its candidates' rows are composed,
+        # so the gates are asked both with and without it.
+        seeds = (False,) if random_state is None else (False, True)
+        rows: dict[str, dict[str, AssessmentCapability]] = {op: {} for op in operations}
+        gated: dict[tuple[str, bool], _Refused] = {}
+
+        def request(operation: str, seeded: bool) -> dict[str, Any]:
+            if seeded:
+                return {**requests[operation], "random_state": random_state}
+            return requests[operation]
+
+        def gate(name: str, facade: Any) -> None:
+            for operation in operations:
+                rows[operation][name] = facade._capability_for_arguments(
+                    operation, requests[operation]
                 )
-            except CapabilityError as error:
-                raise self._candidate_error(operation, name, facade, error) from error
-        return CandidateReports(operation, reports, self._result.backend)
+                for seeded in seeds:
+                    if (operation, seeded) not in gated:
+                        args, kwargs = _single_pass((), request(operation, seeded))
+                        refused = self._refusal(operation, name, facade, args, kwargs)
+                        if refused is not None:
+                            gated[operation, seeded] = refused
+
+        self._each(gate)
+        settled: dict[str, AssessmentItem] = {}
+        runs: dict[str, dict[str, Any]] = {}
+        for operation in operations:
+            capability = compose_rows(operation, rows[operation])
+            seeded = capability.accepts_random_state and random_state is not None
+            arguments = request(operation, seeded)
+            skipped = self._skipped(
+                capability,
+                arguments,
+                include_refits=include_refits,
+                include_retargets=include_retargets,
+            )
+            if skipped is not None:
+                settled[operation] = skipped
+            elif (operation, seeded) in gated:
+                settled[operation] = self._declined(
+                    operation, arguments, gated[operation, seeded][0]
+                )
+            else:
+                runs[operation] = arguments
+        reports, read, effective, failed = self._run(runs, retain=True)
+        items = []
+        for operation in operations:
+            if operation in settled:
+                items.append(settled[operation])
+            elif operation in failed:
+                items.append(self._declined(operation, runs[operation], failed[operation][0]))
+            else:
+                items.append(
+                    replace(
+                        _combined_candidate_item(operation, read[operation]),
+                        _report=self._packed(operation, reports[operation]),
+                        arguments=effective[operation],
+                    )
+                )
+        return DiagnosticReport(
+            tuple(items),
+            include_refits=include_refits,
+            include_retargets=include_retargets,
+            backend=_result_backend(self._result),
+            surface=self._attribute,
+        )
+
+    def _run(
+        self, runs: Mapping[str, Mapping[str, Any]], *, retain: bool
+    ) -> tuple[
+        dict[str, dict[str, Any]],
+        dict[str, dict[str, AssessmentItem]],
+        dict[str, dict[str, Any]],
+        dict[str, _Refused],
+    ]:
+        """Run each operation of ``runs`` on every candidate, one visit per candidate.
+
+        Returns each operation's reports and their rows, each read against its own
+        candidate's fit, the effective arguments of the first candidate's report, and the
+        composed refusal of each operation that some candidate's call raised while it ran.
+        ``retain`` keeps each packed report in the assessment cache, as a combined report
+        of a point fit does.
+        """
+        reports: dict[str, dict[str, Any]] = {operation: {} for operation in runs}
+        read: dict[str, dict[str, AssessmentItem]] = {operation: {} for operation in runs}
+        effective: dict[str, dict[str, Any]] = {}
+        failed: dict[str, _Refused] = {}
+        if not runs:
+            return reports, read, effective, failed
+        first = next(iter(self._result.kept_fits))
+
+        def run(name: str, facade: Any) -> None:
+            for operation, arguments in runs.items():
+                if operation in failed:
+                    continue
+                token = _RETAIN_PACKED.set(True) if retain else None
+                try:
+                    report = getattr(facade, operation)(
+                        **_candidate_checkpoint(operation, name, arguments, record=True)
+                    )
+                except CapabilityError as error:
+                    composed = self._candidate_error(operation, name, facade, error)
+                    failed[operation] = composed, _detached(error)
+                    reports[operation].clear()
+                    read[operation].clear()
+                    continue
+                finally:
+                    if token is not None:
+                        _RETAIN_PACKED.reset(token)
+                if name == first:
+                    effective[operation] = facade._effective_arguments(operation, arguments, report)
+                reports[operation][name] = report
+                # A curve is read as its frame, as the combined report of one fit reads it.
+                read[operation][name] = INTERPRETERS[operation](
+                    report.to_frame() if isinstance(report, TruncationCurve) else report,
+                    facade._result,
+                    arguments,
+                )
+
+        self._each(run)
+        return reports, read, effective, failed
+
+    def _packed(self, operation: str, reports: Mapping[str, Any]) -> Any:
+        return _pack_cached(
+            CandidateReports(operation, dict(reports), self._result.backend),
+            _result_backend(self._result),
+        )
 
 
 def _candidate_checkpoint(
@@ -466,19 +773,38 @@ class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
             stacks the candidates' test rows.
         """
         _, kwargs = _single_pass((), kwargs)
-        try:
-            self._require_call("refute", (), kwargs)
-        except CapabilityError as error:
-            raise self._as_preview(error) from error
+        self._lookup(self._gated_map, "refute")
+        if not self._records:
+            raise self._as_preview(_keep_fits_error())
+        # One visit per candidate: its gate, then its preview, which counts and fits nothing.
+        # The first gate refusal is raised before a refusal a preview raised, as asking every
+        # gate first would raise it.
         reports = {}
-        for name, facade in self._facades.items():
+        gated: list[_Refused] = []
+        failed: list[_Refused] = []
+
+        def preview(name: str, facade: Any) -> None:
+            refused = self._refusal("refute", name, facade, (), kwargs)
+            if refused is not None:
+                gated.append(refused)
+                return
+            if failed:
+                return
             try:
                 reports[name] = facade.planned_refits(
                     **_candidate_checkpoint("refute", name, kwargs, record=False)
                 )
             except CapabilityError as error:
-                composed = self._candidate_error("refute", name, facade, error)
-                raise self._as_preview(composed) from error
+                failed.append(
+                    (self._candidate_error("refute", name, facade, error), _detached(error))
+                )
+
+        for name in self._result.kept_fits:
+            if gated:
+                break
+            self._visit(name, preview)
+        for composed, cause in (*gated, *failed)[:1]:
+            raise self._as_preview(composed) from cause
         return CandidateReports("planned_refits", reports, self._result.backend)
 
     def _as_preview(self, error: CapabilityError) -> CapabilityError:
@@ -497,6 +823,104 @@ class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
         )
         return CapabilityError.from_refusal(replace(refusal, condition=condition))
 
+    def learners(self, **kwargs: Any) -> CandidateReports:
+        """Each candidate fit's learner assessment.
+
+        Parameters
+        ----------
+        **kwargs
+            Passed to each fit's ``diagnostics.learners``.
+
+        Returns
+        -------
+        CandidateReports
+            One :class:`~cleverly.validation.LearnerAssessment` per candidate.
+        """
+        _, kwargs = _single_pass((), kwargs)
+        self._bind_arguments("learners", kwargs, partial=False)
+        # The candidates' refusals are asked inside the call, before any candidate runs.
+        return self._invoke("learners", (), kwargs)
+
+    def _validation_items(self) -> tuple[AssessmentItem, ...]:
+        """The validation rows, from one gate visit and one run visit to each candidate.
+
+        A refusal that a candidate's gate or call raises escapes, as it does from a point
+        fit's validation: the first operation's, in declared order.  Every gate refusal is
+        known before any operation runs.
+        """
+        if not self._records:
+            return super()._validation_items()
+        runnable = {
+            name: _NO_ARGUMENTS for name in VALIDATION_OPERATIONS if self.capability(name).available
+        }
+        gated: dict[str, _Refused] = {}
+
+        def gate(name: str, facade: Any) -> None:
+            for operation in runnable:
+                if operation not in gated:
+                    refused = self._refusal(operation, name, facade, (), {})
+                    if refused is not None:
+                        gated[operation] = refused
+
+        if runnable:
+            self._each(gate)
+        for operation in runnable:
+            if operation in gated:
+                raise gated[operation][0] from gated[operation][1]
+        reports, read, _, failed = self._run(runnable, retain=False)
+        for operation in runnable:
+            if operation in failed:
+                raise failed[operation][0] from failed[operation][1]
+        items = []
+        for name in VALIDATION_OPERATIONS:
+            if name not in runnable:
+                items.append(_item_from_capability(self.capability(name)))
+                continue
+            items.append(
+                replace(
+                    _combined_candidate_item(name, read[name]),
+                    _report=self._packed(name, reports[name]),
+                )
+            )
+        return tuple(items)
+
+    def _validated_with(
+        self,
+        sensitivity: SensitivityFacade,
+        diagnostic_arguments: Mapping[str, Mapping[str, Any]],
+        sensitivity_arguments: Mapping[str, Mapping[str, Any]],
+        random_state: int | None,
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Clear both blocks on each candidate in one visit, diagnostics first.
+
+        The diagnostics block's first error is raised before the sensitivity block's, as
+        clearing every candidate's diagnostics block first would raise it.
+        """
+        if not (self._records and (diagnostic_arguments or sensitivity_arguments)):
+            return super()._validated_with(
+                sensitivity, diagnostic_arguments, sensitivity_arguments, random_state
+            )
+        cleared: list[dict[str, dict[str, Any]]] = [{}, {}]
+        errors: list[Exception | None] = [None, None]
+        blocks = (diagnostic_arguments, sensitivity_arguments)
+
+        def clear(name: str, facade: Any) -> None:
+            del name
+            # The visit releases both of the fit's facades when it ends.
+            surfaces = (facade, facade._result.sensitivity)
+            for index, (surface, block) in enumerate(zip(surfaces, blocks, strict=True)):
+                if errors[index] is None:
+                    try:
+                        cleared[index] = surface._validated_arguments(block, random_state)
+                    except Exception as error:  # raised after the visits, as a pin would
+                        errors[index] = error
+
+        self._each(clear)
+        for error in errors:
+            if error is not None:
+                raise error
+        return cleared[0], cleared[1]
+
     def influence(self) -> Any:
         """Refused: each candidate's influence curves are its own fit's.
 
@@ -511,7 +935,7 @@ class CandidateDiagnostics(_CandidateFacade, DiagnosticsFacade):
             An ``API_REDIRECTION`` to ``result.fits[candidate].diagnostics.influence()``, or
             the ``keep_fits=False`` refusal on a run that kept no fit.
         """
-        if not self._facades:
+        if not self._result.kept_fits:
             raise _keep_fits_error()
         raise CapabilityError(
             "an exposure-ranking run holds one fit per candidate, and each fit's estimates "
@@ -539,13 +963,3 @@ class CandidateSensitivity(_CandidateFacade, SensitivityFacade):
 
     def _dispatch(self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
         return self._invoke(operation, args, kwargs)
-
-    def _with_default_parameter(
-        self, operation: str, args: tuple[Any, ...], kwargs: dict[str, Any]
-    ) -> tuple[tuple[Any, ...], dict[str, Any]]:
-        if not self._facades:
-            return args, kwargs
-        substituted: tuple[tuple[Any, ...], dict[str, Any]] = (
-            self._template()._with_default_parameter(operation, args, kwargs)
-        )
-        return substituted

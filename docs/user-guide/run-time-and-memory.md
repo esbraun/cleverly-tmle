@@ -82,9 +82,13 @@ ensemble, so each of these is a lever:
   of distinct times. Times recorded to the day keep that number bounded by the follow-up in
   days; times recorded to the second make it grow with the data, and the run time with its
   square ([cost and memory](../technical-reference/continuous-time-longitudinal.md#cost-and-memory)).
-- **Kept fits.** `rank_exposures(..., keep_fits=False)` keeps only the estimates and the
-  summary, so memory grows by one column of per-row numbers for each row of the table, which the
-  p-value adjustment reads, rather than by one fit per candidate
+- **Kept fits.** `rank_exposures` keeps one shared copy of the covariates and a fixed set of
+  per-row numbers for each candidate, and rebuilds a candidate's fit when you read
+  it. It keeps no fitted model, so a learner that stores its training data adds nothing per
+  candidate. A `diagnostics` or `sensitivity` call rebuilds each candidate twice, and the same
+  call again is answered from the result's cache. `keep_fits=False` keeps only the estimates
+  and the summary, so memory grows by one column of per-row numbers for each row of the table,
+  which the p-value adjustment reads
   ([large runs](rank-exposures.md#large-runs)).
 
 ## Use more cores
@@ -165,7 +169,8 @@ about three times as long on threads as in processes. Keep the default processes
 ## Set a memory limit
 
 Two kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`) and fits with exact event times. They estimate what the whole fit needs and stop
+`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`) and fits with exact event
+times. They estimate what the whole fit needs and stop
 with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to
 `estimate` to set the limit yourself, higher or lower; where the system does not report free
 memory, as on macOS, only a limit you set is checked. Every other fit refuses the keyword, as the
