@@ -384,24 +384,23 @@ def _check_robustness(namespace: dict[str, Any]) -> None:
 
 
 def _check_team_weights(namespace: dict[str, Any]) -> None:
-    """The team fit's one attention row: the offered arm's inverse weights.
+    """The team fit needs no attention, and both arms' inverse weights pass.
 
-    "the same test on the true chances does not flag" and "its chances come out slightly more
-    extreme than the true ones at both ends": the law's propensity is
-    expit(0.3 W1 + 0.6 W2) (``clustered_dgp``), the model the fit uses, so the finding reads the
-    out-of-fold weights and not the model's form.
+    "These data were simulated from a logistic model in the two traits, the model this fit
+    uses, and the weights pass": the law's propensity is expit(0.3 W1 + 0.6 W2)
+    (``clustered_dgp``). Both arms are tested (a nonzero witness that the reading ran), neither
+    is flagged, and neither is the oracle member on the true chances.
     """
     from scipy.special import expit
 
     from cleverly.validation._weight_calibration import member
 
-    assert namespace["team_attention"] == ("nuisance_models",)
+    assert namespace["team_attention"] == ()
     clustered = namespace["clustered"]
     reading = clustered.diagnostics.nuisance_models().weight_calibration
-    found = [test for test in reading.tests if test.finding]
-    assert [test.name for test in found] == ["propensity[1]"]
-    assert round(found[0].statistic, 1) == 24.3 and found[0].df == 10
-    assert found[0].p_value < reading.level == pytest.approx(0.0125)
+    assert sorted(test.name for test in reading.tests) == ["propensity[0]", "propensity[1]"]
+    assert all(test.p_value is not None for test in reading.tests)
+    assert not [test for test in reading.tests if test.finding]
 
     frame = namespace["team_frame"]
     offered = np.asarray(frame["transition_navigation"], dtype=float)
@@ -423,9 +422,6 @@ def _check_team_weights(namespace: dict[str, Any]) -> None:
             clipped=np.zeros(len(score), dtype=bool),
         )
         assert oracle.p_value > reading.level
-    fitted = np.asarray(clustered.nuisance.propensity.arm(1.0), dtype=float)
-    low, high = fitted <= np.quantile(fitted, 0.1), fitted >= np.quantile(fitted, 0.9)
-    assert fitted[low].mean() < true[low].mean() and fitted[high].mean() > true[high].mean()
 
 
 def _check_team_bootstrap(namespace: dict[str, Any]) -> None:
