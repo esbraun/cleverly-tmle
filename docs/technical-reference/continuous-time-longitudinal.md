@@ -220,7 +220,7 @@ The constants are read from the study's committed `floors.csv`, and
 
 | condition | supported when | constant |
 | --- | --- | --- |
-| nuisances | every library and learner is the default, cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`) | `LONGITUDINAL_DEFAULTS` |
+| nuisances | cross-fitted, with the default settings (`norm`, `g_bounds`, `max_iter`, `step_size`, `tol`, `n_folds`, `learner_folds`, `alpha`); the learners are not read (see below) | `LONGITUDINAL_DEFAULTS` |
 | causes | two | `LONGITUDINAL_CAUSES` |
 | sample size | at least 1,000 units | `LONGITUDINAL_N` |
 | regimes | static levels or declared rules; every rule row passed | |
