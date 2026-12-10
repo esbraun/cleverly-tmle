@@ -339,7 +339,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 from .._inference_status import (
     STACK_FAILURE_STATUS,
@@ -377,6 +376,7 @@ from ..learners._l1_logistic import (
     nearest_neighbour,
     penalty_path,
 )
+from ..learners._sklearn_logistic import logistic_regression
 from ..learners.crossfit import _POST_DRAW_REMEDY, Folds, check_integrity, make_folds
 from ..learners.parametric import ParametricMechanism, ParametricOutcome
 from ..learners.super_learner import resolve_learner
@@ -3559,7 +3559,7 @@ default="greedy"
         )
         if self.strategy == "ordered" and self.ordering is None and self.preorder == "logistic":
             # The logistic preorder fits each covariate alone on every branch, eagerly.
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=seed_value)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=seed_value)
             preorder = one_set(logistic, folds, None, counter).scaled(p)
             for branch, mask in branches:
                 preorder.add(one_set(logistic, branch, mask, inner_counter), p)
@@ -5128,7 +5128,7 @@ class _Selector:
 
         if self.est.preorder == "logistic":
             score_values = []
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=self.seed)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=self.seed)
             for name in pool:
                 propensity = self._fit_propensity_with(logistic, (name,), train)
                 submodel = self.submodel(propensity)
