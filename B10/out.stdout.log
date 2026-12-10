@@ -1,3 +1,4 @@
 shard 10/10: 320 keys into /tmp/fix21-B10/out
 shard 10/10: 320 keys into /tmp/fix21-B10/out
 cleverly-continuous-survival-bootstrap/primary: reusing 294 checkpointed replicates
+shard 10/10 wrote /tmp/fix21-B10/out; complete: True
