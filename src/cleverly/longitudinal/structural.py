@@ -1099,6 +1099,13 @@ class StructuralNestedMean:
     cleverly.longitudinal.LTMLE : The nonparametric estimator of static regimen values.
     StructuralNestedMeanResult.check_model : The comparison with ``LTMLE``.
 
+    Notes
+    -----
+    Each cross-fit builds the history :math:`H_t` for the rows it asks for, so a fit holds one
+    node's history at a time rather than one design per node.  Building the rows on demand
+    gathers them from the baseline and the time-varying blocks, which made a fit about 1.5
+    times slower than holding every history at 100,000 rows by 100 covariates.
+
     Examples
     --------
     >>> from cleverly.datasets import make_longitudinal

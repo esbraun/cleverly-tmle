@@ -190,7 +190,8 @@ intended.
 A `K`-level arm enters a design matrix as `K - 1` drop-first indicators, through the shared
 `data.validate.arm_indicators`. At `K = 2` that rule is the single 0/1 code column itself, which is
 what delivers the bit-for-bit guarantee above rather than a separate compatibility branch. Both
-`CausalData.treatment_block` and `LongitudinalData.history_design` call it, so a design that
+`CausalData.treatment_block` and `LongitudinalData.history_design` (with its row form
+`history_rows`) call it, so a design that
 conditions on an arm is coded the same way wherever it is built, and a longitudinal node's block is
 sized by *that node's* level count rather than by a panel-wide one. One ordinal column is not an
 acceptable simplification: it constrains any learner linear in its design to an ordered response in

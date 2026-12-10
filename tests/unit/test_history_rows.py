@@ -31,9 +31,8 @@ import pytest
 from cleverly.datasets import make_longitudinal
 from cleverly.interventions import Stochastic
 from cleverly.learners import GLM
-from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData
+from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, sequential
 from cleverly.longitudinal import data as data_module
-from cleverly.longitudinal import sequential
 from cleverly.longitudinal._fit_cache import fit_cache
 
 N = 20_001
@@ -125,9 +124,7 @@ def test_history_rows_equal_the_indexed_design(
     markov_order: int | None, time: int, include_current: bool, planned: bool
 ) -> None:
     data = _panels()[markov_order]
-    plan = (
-        np.column_stack([np.ones(N), np.full(N, 2.0), np.full(N, 0.5)]) if planned else None
-    )
+    plan = np.column_stack([np.ones(N), np.full(N, 2.0), np.full(N, 0.5)]) if planned else None
     full = data.history_design(time, treatment=plan, include_current=include_current)
     assert full.shape[1] == data.history_width(time, include_current=include_current)
     for name, index in _indices().items():
@@ -215,9 +212,14 @@ def _coin(history: pd.DataFrame) -> np.ndarray:
     ("regimen", "history_nodes"),
     [
         ({"always": (1, 1)}, {1, 2}),
-        ({"coin then treat": DynamicRegimen("coin then treat", (
-            Stochastic(_coin, "coin", density_kind="known"), 1
-        ))}, set()),
+        (
+            {
+                "coin then treat": DynamicRegimen(
+                    "coin then treat", (Stochastic(_coin, "coin", density_kind="known"), 1)
+                )
+            },
+            set(),
+        ),
     ],
     ids=["labels", "policy at node 1"],
 )
@@ -255,8 +257,13 @@ def test_only_a_plan_without_a_policy_node_reads_the_history_rows(
             treatment_learner=GLM(family="binomial"),
             n_folds=2,
             random_state=0,
-        ).fit(frame, outcome="Y", treatment=["A1", "A2"], baseline=["W1", "W2"],
-              time_varying=[[], ["L2"]])
+        ).fit(
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
+            time_varying=[[], ["L2"]],
+        )
     assert set(built) == history_nodes
     if not history_nodes:
         data = _small_from(frame)
@@ -268,7 +275,10 @@ def _small_from(frame: pd.DataFrame) -> LongitudinalData:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return LongitudinalData.from_frame(
-            frame, outcome="Y", treatment=["A1", "A2"], baseline=["W1", "W2"],
+            frame,
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W1", "W2"],
             time_varying=[[], ["L2"]],
         )
 

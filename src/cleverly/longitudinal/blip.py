@@ -852,6 +852,13 @@ class BlipProjection:
     StructuralNestedMean : The linear structural nested mean model of the same blip.
     LongitudinalData.from_node : The sub-panel each node is fitted on.
 
+    Notes
+    -----
+    A node's sub-panel holds the node's full-history design as its baseline.  The fit keeps
+    one node's sub-panel alive at a time, and the result keeps none: reading
+    ``result.node_fits[k]`` rebuilds that node's sub-panel from the parent panel, which costs
+    one full-history design's time and memory on each read the caller does not hold.
+
     Examples
     --------
     >>> from cleverly.datasets import make_longitudinal
