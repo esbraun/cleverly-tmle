@@ -289,6 +289,9 @@ WITHHELD = TRUNCATED_CUMULATIVE_STATUS
 #: rather than lost with every NICE row of its draw.  Every NICE fit stays strict.
 BASELINE_STATUSES: dict[str, tuple[str, ...]] = {
     "ltmle": (INFERENTIAL, WITHHELD),
+    # Only LTMLE and SDR pass a cumulative-bound ``truncation`` mode to ``_estimates`` in
+    # ``cleverly.longitudinal.estimator``; ``IPSI`` passes ``"off"`` and can never carry
+    # ``WITHHELD``, so keeping it strict costs nothing and still refuses any other status.
     "ipsi": (INFERENTIAL,),
 }
 
@@ -302,14 +305,13 @@ class StatusMismatch(AssertionError):
     """
 
 
-def require_status(
-    result: Any, names: Any, accepted: tuple[str, ...] = (INFERENTIAL,)
-) -> dict[str, str]:
-    """Return each read parameter's status, or raise :class:`StatusMismatch`.
+def require_status(result: Any, names: Any, accepted: tuple[str, ...] = (INFERENTIAL,)) -> None:
+    """Raise :class:`StatusMismatch` unless the fit and each read parameter carry an accepted status.
 
     The fit and each parameter in ``names`` must carry a status in ``accepted``.  An
     inferential parameter must supply inference, and any other accepted status must not, so a
-    withheld estimate is never read as an interval.
+    withheld estimate is never read as inference: its row reads the plug-in standard error and
+    interval as a diagnostic, labelled by its status in the ``inference`` column.
 
     Parameters
     ----------
@@ -320,15 +322,9 @@ def require_status(
     accepted : tuple of str
         The statuses the caller reads: :data:`INFERENTIAL` alone for every NICE fit, and
         :data:`BASELINE_STATUSES` for a reported baseline arm.
-
-    Returns
-    -------
-    dict of str to str
-        ``name -> status`` for every name read.
     """
     if result.inference_status not in accepted:
         raise StatusMismatch(f"fit status {result.inference_status!r}, expected one of {accepted}")
-    out: dict[str, str] = {}
     for name in names:
         estimate = result[name]
         status = str(estimate.inference)
@@ -338,8 +334,6 @@ def require_status(
                 f"{name}: status {status!r} (supplies inference {supplies}), "
                 f"expected one of {accepted}"
             )
-        out[name] = status
-    return out
 
 
 def simulation_seed(seed: int) -> int:

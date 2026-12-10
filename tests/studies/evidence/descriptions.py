@@ -6068,7 +6068,8 @@ CELLS.update(
         ("shared_target", "ltmle"): (
             "`LTMLE` with GLM nuisances on the same draws, which targets the same parameter; a "
             "replicate whose cumulative bound withholds inference (`truncated_cumulative_plugin`) "
-            "contributes its plug-in interval, a diagnostic",
+            "contributes its plug-in interval, a diagnostic, and the cell prints how many withheld "
+            "and the coverage of the shown replicates alone",
             "reported only",
         ),
         ("shared_target", "ipsi"): (

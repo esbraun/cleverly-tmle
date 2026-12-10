@@ -51,7 +51,9 @@ the ``inference`` column (:data:`ROW_COLUMNS`).  Every parametric g-formula row 
 ``influence_curve``.  The ``LTMLE`` arm of ``shared_target`` also accepts
 ``truncated_cumulative_plugin``: under ``g_bounds="auto"`` a cumulative propensity that reaches its
 bound withholds inference, and the row then carries the plug-in standard error and interval as
-a diagnostic.  The family is reported, so no verdict reads either.
+a diagnostic.  The family is reported, so no verdict reads either.  Each ``LTMLE`` cell keeps its
+withheld rows and publishes their count and the coverage of its shown rows alone
+(:data:`WITHHELD_COLUMNS`).
 
 **Failures.**  A replicate whose fit raises a recordable error is recorded by
 :func:`~tests.studies.evidence.replication.fit_properties` and never redrawn.  It costs each
@@ -61,6 +63,7 @@ cell at the declared bound :data:`FAILURE_BOUND` under :data:`PROPERTY_RULES`.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,6 +75,7 @@ from tests.parallel import STUDY_JOBS
 from tests.studies import canonical_parametric_gformula as study
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.properties import (
     REPLICATE_COLUMNS,
     PropertyCell,
@@ -615,24 +619,24 @@ def generate_property_rows(
         if f"{label}__correctly_specified" in set(rows["cell"])
     ]
     if labels:
-        rows = pd.concat(
-            [
-                rows,
-                calibration_controls(
-                    rows,
-                    STUDY,
-                    labels=labels,
-                    efficiency_bounds=NOISE_SD,
-                    calibration_n=CALIBRATION_N,
-                    shrunken_se_factor=SHRUNKEN_SE_FACTOR,
-                    critical=CRITICAL,
-                ),
-            ],
-            ignore_index=True,
+        controls = calibration_controls(
+            rows,
+            STUDY,
+            labels=labels,
+            efficiency_bounds=NOISE_SD,
+            calibration_n=CALIBRATION_N,
+            shrunken_se_factor=SHRUNKEN_SE_FACTOR,
+            critical=CRITICAL,
         )
-    # A derived control rescales a parametric g-formula positive arm, whose status is checked.
-    rows["inference"] = rows.get("inference", pd.Series(None, index=rows.index, dtype=object))
-    rows["inference"] = rows["inference"].fillna(study.INFERENTIAL)
+        # A derived control rescales a parametric g-formula positive arm, whose status
+        # ``require_status`` checked, so it carries that arm's status and no other.
+        controls["inference"] = study.INFERENTIAL
+        rows = pd.concat([rows, controls], ignore_index=True)
+    missing = rows["inference"].isna()
+    if missing.any():
+        raise AssertionError(
+            f"rows without an inference status: {sorted(set(rows.loc[missing, 'cell']))}"
+        )
     return rows.loc[:, list(ROW_COLUMNS)].sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
@@ -688,6 +692,50 @@ def _own_verdicts(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
     reported = summary["property"].isin(REPORTED_FAMILIES)
     summary.loc[reported, "passed"] = True
     # An unpowered ICE label reports: its two arms are diagnostic rows.
+
+
+#: The columns :func:`_withheld_readings` adds to each ``shared_target`` ``LTMLE`` cell.
+WITHHELD_COLUMNS = (
+    "withheld_replicates",
+    "shown_replicates",
+    "shown_coverage",
+    "shown_coverage_ci_lower",
+    "shown_coverage_ci_upper",
+)
+
+
+def _withheld_readings(summary: pd.DataFrame, rows: pd.DataFrame) -> None:
+    """Count each ``shared_target`` ``LTMLE`` cell's withheld replicates and read the shown ones.
+
+    A withheld replicate (:data:`~tests.studies.canonical_parametric_gformula.WITHHELD`)
+    contributes its plug-in interval to the cell's ``coverage``, so the cell also publishes how
+    many replicates withheld and the exact coverage interval of the shown (inferential)
+    replicates alone, as ``fold_variance_calibration`` prints shown beside all-draw coverage.
+    The withheld rows stay in the cell: dropping them would condition on a data-dependent event.
+    Rows written before the ``inference`` column existed carry no status, and the cell then
+    publishes none of these columns.
+    """
+    if "inference" not in rows.columns:
+        return
+    level = STUDY.margins.confidence_level
+    cells = summary.index[
+        (summary["property"] == "shared_target") & summary["cell"].str.endswith("__ltmle")
+    ]
+    for column in WITHHELD_COLUMNS:
+        summary[column] = math.nan
+    for index in cells:
+        cell = str(summary.loc[index, "cell"])
+        group = rows.loc[(rows["property"] == "shared_target") & (rows["cell"] == cell)]
+        withheld = group["inference"] == study.WITHHELD
+        shown = group.loc[~withheld]
+        hits, trials = int(shown["covered"].sum()), len(shown)
+        summary.loc[index, "withheld_replicates"] = float(withheld.sum())
+        summary.loc[index, "shown_replicates"] = float(trials)
+        if trials:
+            exact = clopper_pearson(hits, trials, confidence_level=level)
+            summary.loc[index, "shown_coverage"] = hits / trials
+            summary.loc[index, "shown_coverage_ci_lower"] = exact.low
+            summary.loc[index, "shown_coverage_ci_upper"] = exact.high
 
 
 def _own_seed(ctx: pf.Context, row: pd.Series) -> int:
@@ -758,6 +806,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     ].astype(bool)
     necessity_verdicts(summary, rows, ICE_NECESSITY)
     _own_verdicts(summary, rows)
+    _withheld_readings(summary, rows)
     return finish(summary, rates)
 
 
@@ -769,6 +818,7 @@ def cell_label(cell: str) -> str:
 __all__ = [
     "FIT_SETS",
     "ROW_COLUMNS",
+    "WITHHELD_COLUMNS",
     "declared_cells",
     "generate_property_rows",
     "summarize_properties",
