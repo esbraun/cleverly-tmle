@@ -558,7 +558,8 @@ times](survival.md) introduces.
 `MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
 it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
 treatment changes. [Direct and indirect effects](mediation.md) declares and fits it, for a set
-treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`).
+treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`). Like
+`PointTreatment`, it needs a non-empty adjustment set unless you declare `randomized=True`.
 
 ## Change one field of a design
 

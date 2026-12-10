@@ -537,14 +537,25 @@ def test_the_ratio_routes_library_is_still_the_default() -> None:
 
 def test_following_the_count_moves_no_prediction() -> None:
     """A forest and a lasso path give the same model at any ``n_jobs``; the forest then
-    predicts on one thread, since several sum its trees in completion order."""
+    predicts on one thread, since several sum its trees in completion order.
+
+    Both sides run under the same native thread count, so only ``n_jobs`` differs: the
+    default library follows the count, and the same library written out keeps its own
+    ``n_jobs`` (``1`` for the forest, ``None`` for the lasso path).  Comparing a fit at one
+    native thread with a fit at several would also read the gradient-boosting candidate's
+    threaded reductions, which can move the last bit on some runners and are not what
+    following the count changes.
+    """
     from cleverly.learners._fitting import fit_learner
+    from cleverly.learners.library import default_library
 
     x, y = _regression()
-    with thread_limit(1):
-        one = fit_learner(_ensemble(), x, y).predict(x)
+    written = default_library("regression", random_state=0)
     with thread_limit(_count()):
-        repeats = [fit_learner(_ensemble(), x, y).predict(x) for _ in range(2)]
+        own = fit_learner(_ensemble(written), x, y)
+        followed = [fit_learner(_ensemble(), x, y) for _ in range(2)]
+        one = own.predict(x)
+        repeats = [fit.predict(x) for fit in followed]
     for many in repeats:
         np.testing.assert_array_equal(many, one)
 

@@ -1178,12 +1178,12 @@ class Runtime:
         argument (CatBoost ``thread_count``, a forest's ``n_jobs``). At an integer setting,
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
-        The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR or IPSI
-        fit, the continuous-time TMLE and a continuous-dose MSM run before any learner.
-        ``None`` reads the memory available when the fit starts. The budget sets how a fit
-        runs, never what it returns; see :class:`~cleverly.longitudinal.LTMLE`,
-        :class:`~cleverly.survival.ContinuousSurvivalTMLE` and :class:`~cleverly.MSM`. Every
-        other fit runs no memory
+        The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
+        drift-corrected survival TMLE fit, the continuous-time TMLE and a continuous-dose MSM
+        run before any learner. ``None`` reads the memory available when the fit starts. The
+        budget sets how a fit runs, never what it returns; see
+        :class:`~cleverly.longitudinal.LTMLE`, :class:`~cleverly.survival.ContinuousSurvivalTMLE`
+        and :class:`~cleverly.MSM`. Every other fit runs no memory
         guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
@@ -1540,11 +1540,11 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     """
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
-        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR and IPSI fits, "
-        "of the continuous-time TMLE and of a continuous-dose MSM (TMLE(msm=...) with doses=). "
-        f"{estimator} {verb} no memory guard, so the setting would "
-        "change nothing. The max_memory_bytes= keyword of targeting_curve() is a separate "
-        "budget for the curve.",
+        "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI and "
+        "SurvivalDRTMLE fits, of the continuous-time TMLE and of a continuous-dose MSM "
+        "(TMLE(msm=...) with doses=). "
+        f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
+        "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
     )
 
@@ -2567,8 +2567,6 @@ class DRTMLEMethod(TMLEMethod):
         """
         if longitudinal:
             kwargs = TMLEMethod.estimator_kwargs(self, longitudinal=True)
-            _refuse_unguarded_memory(self, "SurvivalDRTMLE")
-            del kwargs["max_memory_bytes"]
             if self.models.survival_model is None:
                 kwargs["survival_model"] = "hazard"
             if self.inference.simultaneous is None:
