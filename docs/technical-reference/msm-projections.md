@@ -492,7 +492,8 @@ guidance rather than an optional extra.
 | [cross-fitted longitudinal repeated-sampling study](method-evidence/cross-fitted-longitudinal-msm-projection.md) | projected joint cross-fitted R `lmtp` curves, the same families at five folds, logit-link calibration, a fully grown tree pair, and a simultaneous band |
 | [hazard working-model study](method-evidence/hazard-msm.md) | the hazard fit's coefficients on one cause and two competing causes: exact truths and efficiency bounds, calibration, a simultaneous band, robustness to a wrong hazard learner, targeting necessity, the root-n rate and power, and its agreement with the iterated-mean fit, reported with no verdict |
 
-The registered rows cover fixed projections. In sample they cover the identity link. Under
+The registered rows cover fixed projections. In sample they cover the identity link, and the
+stratified incremental MSM study below adds the logit link. Under
 cross-fitting they cover the identity link and the calibration of a logit link. The
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) calibrates the
 continuous-dose interval at n = 8,000 on the identity and logit links, with the interval-normal

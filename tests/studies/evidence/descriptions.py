@@ -5505,7 +5505,12 @@ def cell(
     if family == "interval_calibration" and base == "correctly_specified" and exact_efficiency:
         tested += " with an independently computed efficiency bound"
         required += ", with both efficiency-ratio intervals inside their bands"
-    if family == "interval_calibration" and base == "noise_control" and not exact_efficiency:
+    if (
+        family == "interval_calibration"
+        and base == "noise_control"
+        and not exact_efficiency
+        and scoped is None
+    ):
         tested = "a declared scale of independent noise is added to each estimate"
         required = "the SE-ratio interval must fall below the calibration band"
     if family in UNION_MODEL_FAMILIES and family != "double_robustness":
@@ -7669,7 +7674,7 @@ STUDY_ARM_CELLS.update(
             ),
             (
                 "noise_control",
-                "the same fits with independent noise, sized by the efficiency-bound spread, "
+                "the same fits with independent noise, sized by the coefficient's asymptotic standard deviation, "
                 "added to each estimate",
                 "the SE-ratio interval must fall below the calibration band",
             ),
