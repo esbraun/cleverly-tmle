@@ -2146,7 +2146,7 @@ def plan_mechanism(
         # The history the density conditions on, whose width the memory refusal reads.
         if n_jobs is None or nominal is not None:
             return None
-        return int(data.history_design(time).shape[1])
+        return data.history_width(time)
 
     def pooled(
         nodes: tuple[int, ...], at_risk: dict[int, BoolArray], target: Any, learner: Learner
@@ -2417,21 +2417,20 @@ def _retention_factor(
             f"censoring_probabilities at {data.censoring_names[time - 1]!r} gives probability "
             "0 to what {count} at-risk unit(s) did",
         )
-    designs = {
-        plan.label: data.history_design(time, treatment=plan.values, include_current=True)
-        for plan in plans
-    }
+    # As at a treatment node: one read-only observed design, and every regimen's by row.
+    observed = data.history_design(time, include_current=True)
+    observed.flags.writeable = False
+    designs = data.plan_designs(
+        time, {plan.label: plan.values for plan in plans}, observed, include_current=True
+    )
     observed_key = _internal_prediction_key(tuple(designs), key)
-    prediction_designs = {
-        **designs,
-        observed_key: data.history_design(time, include_current=True),
-    }
+    prediction_designs = {**designs, observed_key: observed}
     constant_folds: list[int] = []
     models: list[Any] | None = [] if keep_models else None
     with phase("mechanism_fit"):
         predictions, diagnostics = cross_fit_predictions(
             learner,
-            data.history_design(time, include_current=True),
+            observed,
             stayed,
             weights,
             folds,
@@ -2921,9 +2920,13 @@ def _categorical_node(
     sample size of those weights on ``fit_at`` goes into ``tilt_effective_n`` under the node's
     column.
     """
-    designs = {plan.label: data.history_design(time, treatment=plan.values) for plan in plans}
+    # One observed design, read-only, serves the fit, the observed-arm prediction and, by
+    # row, every regimen's design (PlanRows): R + 2 full designs become one (X163-F9).
+    observed = data.history_design(time)
+    observed.flags.writeable = False
+    designs = data.plan_designs(time, {plan.label: plan.values for plan in plans}, observed)
     observed_key = _internal_prediction_key(tuple(designs), "observed_treatment")
-    prediction_designs = {**designs, observed_key: data.history_design(time)}
+    prediction_designs = {**designs, observed_key: observed}
     weights = data.weights
     if declared is not None:
         weights = _tilt_weights(
@@ -2941,7 +2944,7 @@ def _categorical_node(
         classes = tuple(float(code) for code in range(len(data.treatment_levels[time - 1])))
         probabilities, diagnostics = cross_fit_predictions(
             treatment_learner,
-            data.history_design(time),
+            observed,
             arm,
             weights,
             folds,
