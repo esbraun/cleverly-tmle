@@ -731,15 +731,15 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
 
 def test_the_fit_reads_supported_from_g47(result: LongitudinalResult) -> None:
     """The cross-fitted censored two-node fit matches the row the ``learned-regimen-ltmle``
-    study registered. The only other row that lists the ``learned`` kind is ``G66``, the
-    three-node fit, which its node count keeps apart."""
+    study registered. The only other row that lists the ``learned`` kind is ``G47.three_node``,
+    the three-node fit, which its node count keeps apart."""
     estimate = result[LABEL]
     assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
     key = result.config.support_key
     assert key is not None and "learned" in key.family
     learned = {row.id: row for row in LONGITUDINAL_ROWS if "learned" in row.key.family}
-    assert sorted(learned) == ["G47", "G66"]
-    assert len(learned["G66"].key.treatment) == 3 != len(learned["G47"].key.treatment)
+    assert sorted(learned) == ["G47", "G47.three_node"]
+    assert len(learned["G47.three_node"].key.treatment) == 3 != len(learned["G47"].key.treatment)
     # One parameter, so no simultaneous band is built, and no contrast is reported.
     assert list(result.estimates) == [LABEL]
     assert result.simultaneous is None

@@ -36,7 +36,7 @@ from cleverly._summary import vocabulary
 from cleverly.data import CausalData
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLESelection, declares_no_selection
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.sensitivity import omitted_variable_bounds
 from tests.unit._declaration_support import assert_refused_before_any_call
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
@@ -518,8 +518,9 @@ def test_a_discrete_candidate_equal_to_wg_selects_nothing_and_takes_the_tmle_sta
 
 
 def test_a_discrete_candidate_equal_to_the_full_set_is_refused_beside_wg() -> None:
-    with pytest.raises(ValueError, match="outside treatment_adjustment="):
+    with pytest.raises(MethodConfigurationError, match="outside treatment_adjustment=") as error:
         fit(collaborative(strategy="discrete", candidates=[COVARIATES]))
+    assert error.value.refusal.reason is RefusalReason.INVALID_DECLARATION
 
 
 def test_the_status_of_a_full_candidate_is_unchanged_without_wg() -> None:
