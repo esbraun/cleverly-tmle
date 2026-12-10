@@ -103,7 +103,9 @@ X76_LONGITUDINAL_DEFAULTS: dict[str, Any] = {
     "step_bound": "none",
     "iterate": "last",
 }
-#: The longitudinal rows, by id prefix, whose study declares an X76 option.
+#: The longitudinal rows, by id prefix, whose study declares an X76 option. ``row_options`` reads
+#: a bare entry for every row of that first segment: a ``G47`` entry here would also apply to
+#: ``G47.three_node``.
 X76_LONGITUDINAL_ROW_OPTIONS: dict[str, dict[str, Any]] = {
     "G56": {"ratio_trim": True},
     "G65": {"ratio_trim": True},
@@ -118,6 +120,18 @@ def row_options(declared: dict[str, dict[str, Any]], row_id: str) -> dict[str, A
     """The options a row declares, read by its first id segment and by its first two."""
     parts = row_id.split(".")
     return declared.get(parts[0], {}) | declared.get(".".join(parts[:2]), {})
+
+
+def engine_clashes(rows: tuple[SupportRow, ...]) -> set[str]:
+    """The dotted rows whose engine differs from the row of their bare first id segment."""
+    by_id = {row.id: row for row in rows}
+    return {
+        row.id
+        for row in rows
+        if "." in row.id
+        and (bare := by_id.get(row.id.split(".")[0])) is not None
+        and bare.key.engine != row.key.engine
+    }
 
 
 def classified(case: RowCase) -> Any:
@@ -170,6 +184,22 @@ class TestRegistry:
                     (first.key.family & second.key.family) - OUTCOME_KINDS - {"msm", "regimens"}
                 )
                 assert not (same_shape and regimens), (first.id, second.id)
+
+    def test_a_bare_row_id_names_the_engine_of_its_dotted_rows(self) -> None:
+        """Where a dotless id is a row, every row under it as a prefix keys the same engine, so
+        "row X" names one estimator (X165-F6). The allowlist is pinned to its members."""
+        assert engine_clashes(ALL_ROWS) == {"T49.drtmle", "T49.drtmle.known", "T49.ctmle_oat"}
+
+    def test_the_engine_check_sees_a_bare_row_of_another_engine(self) -> None:
+        """Mutation control: a bare ``G66`` row on the ``tmle`` engine (the learned three-node row
+        before X165-F6) clashes with the ``blip_tmle`` rows under ``G66``."""
+        learned = ROWS["G47.three_node"]
+        clashes = engine_clashes((*ALL_ROWS, replace(learned, id="G66")))
+        assert (
+            {row for row in clashes if row.startswith("G66.")}
+            == {row.id for row in ALL_ROWS if row.id.startswith("G66.")}
+            != set()
+        )
 
     def test_every_row_licenses_the_point_estimate_and_known_kinds(self) -> None:
         for row in ALL_ROWS:

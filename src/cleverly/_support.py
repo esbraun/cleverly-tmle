@@ -114,6 +114,7 @@ __all__ = [
     "longitudinal_bound_reason",
     "longitudinal_key",
     "longitudinal_policy_maps",
+    "longitudinal_score_reason",
     "longitudinal_truncation",
     "nuisance_class",
     "nuisance_family",
@@ -1741,7 +1742,9 @@ def _stopping_options(estimator: Any) -> dict[str, str]:
     ``tol``, so a step bound or ``iterate="best"`` leaves the estimator the default one (see
     :mod:`cleverly.estimators._option_support`) and the key records the defaults. Under a
     declared rule the walk stops early, where the bound and the reported iterate move the
-    estimate, so the key records them.
+    estimate, so the key records them. A relative walk that a small bound holds back from the
+    solution stops at ``max_iter`` instead; the score condition, not the key, then labels the fit
+    experimental (:func:`longitudinal_score_reason` for a longitudinal fit).
     """
     stopping = str(getattr(estimator, "stopping", "relative"))
     if stopping == "relative":
@@ -3429,6 +3432,88 @@ def score_reason(check: Any) -> str | None:
     return (
         f"{SCORE_OPENING}{shown}: the largest score is {size} its threshold. The estimate is "
         f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
+    )
+
+
+def _unsolved_row(row: Any, tolerance: float) -> bool:
+    """Whether one longitudinal solver row left its score unsolved, read from the score alone.
+
+    Under a declared stopping rule the walk is held to the threshold it stopped at, so the row
+    fails when the largest score over that threshold exceeds one (``rule_ratio``), as a point
+    fit's ``score_check()`` judges a declared rule. Under ``stopping="relative"`` it fails when
+    the relative score exceeds ``tolerance``. The solver's ``converged`` flag does not decide
+    it: a node that stopped on another criterion (a separated cell, a drift loop) with its
+    score solved is the targeted fit, as X150-F6 reads a point fit.
+    """
+    ratio = getattr(row, "rule_ratio", None)
+    if ratio is not None:
+        return bool(float(ratio) > 1.0)
+    return bool(abs(float(row.relative_score)) > tolerance)
+
+
+def longitudinal_score_reason(check: Any) -> str | None:
+    """The sentence of a longitudinal fit whose targeting left a score unsolved, if one did.
+
+    The longitudinal analogue of :func:`score_reason` (X182-F10). A node whose fluctuation
+    stopped before it solved its score, at ``max_iter`` under a binding ``step_bound=``, leaves
+    the estimate not fully targeted. Each row of the report is read by its score alone
+    (:func:`_unsolved_row`): the relative score against the report's tolerance, or the declared
+    rule's ratio under a declared rule.
+
+    Parameters
+    ----------
+    check : LongitudinalScoreDiagnostics
+        The fit's score report at the default tolerance.
+
+    Returns
+    -------
+    str or None
+        The sentences, or ``None`` when every node solved its score.
+
+    Examples
+    --------
+    >>> from types import SimpleNamespace
+    >>> from cleverly._support import longitudinal_score_reason
+    >>> row = SimpleNamespace(regimen="low", time=3, cause=None, horizon=None, component=None,
+    ...                       draw=None, converged=False, relative_score=0.03, rule_ratio=None)
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(row,), tolerance=1e-3))[:40]
+    'Targeting did not solve the score equati'
+    >>> solved = SimpleNamespace(**{**vars(row), "relative_score": 2e-5})
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(solved,), tolerance=1e-3)) is None
+    True
+    >>> met = SimpleNamespace(**{**vars(row), "relative_score": 1.2e-3, "rule_ratio": 0.9})
+    >>> longitudinal_score_reason(SimpleNamespace(rows=(met,), tolerance=1e-3)) is None
+    True
+    """
+    from .validation._longitudinal_summary import _score_node
+
+    tolerance = float(check.tolerance)
+    failed = [row for row in check.rows if _unsolved_row(row, tolerance)]
+    if not failed:
+        return None
+    names = [_score_node(row) for row in failed]
+    shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    relative = [row for row in failed if getattr(row, "rule_ratio", None) is None]
+    ruled = [row for row in failed if getattr(row, "rule_ratio", None) is not None]
+    parts = []
+    if relative:
+        largest = max(abs(float(row.relative_score)) for row in relative)
+        parts.append(
+            f"the largest relative score is {largest:.3g} against a tolerance of {tolerance:g}"
+        )
+    if ruled:
+        ratio = max(float(row.rule_ratio) for row in ruled)
+        parts.append(f"the walk stopped at {ratio:.3g} times its declared rule's threshold")
+    stopped = sum(not row.converged for row in failed)
+    if stopped:
+        parts.append(
+            f"{stopped} of these {'node' if stopped == 1 else 'nodes'} stopped before the "
+            "targeting step converged"
+        )
+    detail = ", ".join(parts[:-1]) + (", and " if len(parts) > 1 else "") + parts[-1]
+    return (
+        f"{SCORE_OPENING}{shown}: {detail}. The estimate is not fully targeted, and its "
+        f"interval may be wrong. {SCORE_ALTERNATIVE}"
     )
 
 

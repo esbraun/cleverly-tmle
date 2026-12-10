@@ -3585,14 +3585,18 @@ DIAGNOSTICS_NODE: Final = "treatment time"
 DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
+DIAGNOSTICS_RATIO: Final = "identification ratio"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
     "equation's derivative at that time: near zero, the treatment varies little given the "
     "history, or the blip features are nearly collinear given it, so the coefficients are "
-    "weakly identified. near 0 or 1 is the share of rows whose estimated treatment "
-    "probability lies within the positivity margin of 0 or 1; a "
-    "dose has none."
+    "weakly identified. identification ratio is the smallest, over that time's "
+    "coefficients, of the out-of-fold treatment residual's mean square over the feature's "
+    "second moment times the treatment's own variance: near zero, the history nearly "
+    "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
+    "rows whose estimated treatment probability lies within the positivity margin of 0 or "
+    "1; a dose has none."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the
