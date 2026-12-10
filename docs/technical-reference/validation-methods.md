@@ -5326,10 +5326,41 @@ outcome model that misses the mean has a conditional bias of the order of the st
 within one held design, even where the estimator is consistent across data sets. Its bias reading
 can then fail in most runs.
 
-A non-Gaussian process that reads the standard-error ratio may also fail more often by chance than
-the Gaussian rate, even with a correct outcome model. No registered study has measured that rate
-yet for the yes-or-no `dummy_outcome` or the bounded `simulated_outcome`; a declared level study
-on those processes will set it.
+A non-Gaussian process that reads the standard-error ratio can fail somewhat more often by chance,
+even with a correct outcome model. A declared level study (X173-F6) measured the false-fail rate of
+a correctly specified linear or logistic pipeline on the default bands at 400 draws, over 3,200
+runs per configuration at `n = 1000` unless the row says otherwise. Each interval is a Wilson
+interval at $z = 2.865$, Bonferroni over the twelve non-Gaussian rows; the Gaussian anchor's is at
+95%. A flat process has no covariate part.
+
+| configuration | false-fail rate | interval |
+| --- | --- | --- |
+| Gaussian `simulated_outcome` (anchor) | 0.063 | 0.055 to 0.072 |
+| yes-or-no `dummy_outcome`, flat | 0.069 | 0.058 to 0.083 |
+| the same at `n = 4000` | 0.072 | 0.060 to 0.086 |
+| the same with outcome prevalence 0.05 | 0.064 | 0.053 to 0.078 |
+| the same, cross-fitted | 0.085 | 0.072 to 0.100 |
+| the same, risk ratio read on the log scale | 0.075 | 0.062 to 0.089 |
+| the same, ATT | 0.067 | 0.055 to 0.081 |
+| yes-or-no `simulated_outcome`, flat | 0.065 | 0.054 to 0.079 |
+| yes-or-no `plasmode` | 0.072 | 0.060 to 0.086 |
+| bounded `simulated_outcome`, flat, cross-fitted | 0.081 | 0.068 to 0.096 |
+| the same at `n = 4000` | 0.077 | 0.065 to 0.092 |
+| bounded `dummy_outcome`, flat, cross-fitted | 0.086 | 0.072 to 0.101 |
+| bounded `plasmode`, flat, cross-fitted | 0.088 | 0.075 to 0.104 |
+
+Every interval except the last two lies at or below 0.10, so those rows meet the 0.90 pass level.
+The last two reach above 0.10 and meet it only to within the interval. Most of their excess fails
+cross the upper edge of the standard-error ratio band, which is the nearer edge on the log scale.
+Relative to the Gaussian anchor, the reported standard error of the cross-fitted fits at
+`n = 1000` is about 0.8% larger than the spread of the draws. Cross-fitting goes with this shift on
+the yes-or-no law too, while the yes-or-no `dummy_outcome` without cross-fitting shows no shift at
+either size.
+
+On one held design the reported interval of the ratio is consistent with the seed-to-seed spread.
+The study bounds any between-design standard deviation of the ratio at about 0.01. The shift
+roughly halves from `n = 1000` to `n = 4000` on the bounded process. Multi-arm designs, the
+identity link with a covariate part, odds ratios and other learners were not measured.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm
@@ -5524,7 +5555,8 @@ of about 0.20 standard deviations at 400 draws, which is why 400 is the calibrat
 The same width makes the band strict. The bias reading passes only when its estimate lies within
 about 0.10 standard deviations of zero. An unbiased estimator therefore fails it in about 4% of runs
 at 400 draws, whenever its estimate lands more than 2.04 of its own standard errors from zero, and
-the three readings together fail by chance in roughly one run in fifteen. A failure just past the
+the three readings together fail by chance in roughly one run in fifteen on a Gaussian process
+(other processes fail a little more often, as measured above). A failure just past the
 edge is weak evidence of bias. Rerun with another `random_state` or more draws before reading it as
 a defect.
 
