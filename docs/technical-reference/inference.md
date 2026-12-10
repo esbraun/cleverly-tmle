@@ -246,9 +246,9 @@ $$
 m = 1 + \frac{2 + b}{c},
 $$
 
-the HC3 factor $1 + 2/c$ widened by the allowance $b$ (`ARM_LEVERAGE_ALLOWANCE`, 1), for what the
+the HC3 factor $1 + 2/c$ widened by the allowance $b$ (`ARM_LEVERAGE_ALLOWANCE`), for what the
 first-order derivation leaves out, such as learner shrinkage of the propensity in the sparse
-stratum. The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
+stratum. The selected allowance is 0, so the factor is the HC3 factor. The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
 on an unclustered estimate. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
@@ -267,12 +267,14 @@ under the cluster rule, and the factor widens it: by a median of 11% to 26% on t
 allowances the development pilot considered. A cluster jackknife or a replicate refit already
 reads the leverage, so it takes the degrees-of-freedom cap and not the factor.
 
-An estimate whose row count is below `ARM_SUPPORT_FLOOR` (15) takes the `sparse_arm_plugin`
+An estimate whose row count is below `ARM_SUPPORT_FLOOR` (20) takes the `sparse_arm_plugin`
 status: its corrected interval is shown, labelled experimental. A fit without cross-fitting
-(`cross_fit=False`) reads `ARM_SUPPORT_FLOOR_IN_SAMPLE` (60) instead, because its nuisance fits
-read the rows they divide by and overfit a sparse arm, which the leverage does not capture. The
-evidence for the allowance and both floors is on cross-fitted fits with a declared learner
-library, and all three are provisional until the registered `sparse-arm-support` study pins them
+(`cross_fit=False`) reads `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) instead, because its nuisance fits
+read the rows they divide by and overfit a sparse arm, which the leverage does not capture. A
+development selection on simulated laws with declared learners chose the allowance and both
+floors: the smallest allowance and cross-fitted floor whose corrected intervals met the per-cell
+and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
+sample. All three stay provisional until the registered `sparse-arm-support` study pins them
 ([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). In the
 measured laws a parsimonious, correctly specified propensity learner, or an unpenalized one,
 restored coverage on its own; that is a hint, not a guarantee for another law.
@@ -434,7 +436,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family that no study measured below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on a Student t reference with $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on a Student t reference with $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a Kish effective size below the declaration's `support_floor` (default 50). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
-| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (15), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (60) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). A fit without an arm propensity takes the label with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the leverage-corrected influence-curve values under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). A fit without an arm propensity takes the label with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the leverage-corrected influence-curve values under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |

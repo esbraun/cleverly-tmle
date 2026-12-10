@@ -457,6 +457,7 @@ def test_the_builder_call_patched_out_shows_a_narrow_interval_that_misses(
     assert not low <= law.TRUTH["ey[1][V=2]"] <= high
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_a_healthy_draw_takes_no_status_and_builds_its_band() -> None:
     frame = law.sample(2_000, 0)
     fit = stratified_tmle.fit_cleverly(frame, simultaneous=True)

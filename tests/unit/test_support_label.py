@@ -721,6 +721,7 @@ class TestRepeats:
 class TestADerivedEstimate:
     """M5: a ratio takes the combination of its parents' labels."""
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_ratio_of_a_supported_fit_is_supported(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (

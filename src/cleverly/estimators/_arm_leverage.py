@@ -140,7 +140,7 @@ def _estimand_blocks(
         # it with the flat block of the other arm.
         att = block(reference, conditional, conditional[:, column[arm]])
         atc = block(arm, conditional, conditional[:, column[reference]])
-        # TODO(X151-F5): provisional. The D5 selection reads the pooled label count.
+        # The D5 selection (X151-F5, plans commit 83106aa1) read the pooled label count.
         att_label = pooled(flat(arm), att)
         atc_label = pooled(flat(reference), atc)
         for name in _names("att", label(arm), label(reference)):

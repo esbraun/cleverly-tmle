@@ -521,7 +521,18 @@ def study_estimated() -> Any:
 
 @pytest.fixture(scope="module")
 def study_known() -> Any:
-    return _study_fit(known=True)
+    """The known-mechanism fit, with the arm support floors at zero.
+
+    Its in-sample arms sit on about 120 effective rows, below the in-sample arm floor, and the
+    sparse-arm label (X151-F5) would replace the ``influence_curve`` status these tests read.
+    A test that refits it takes ``without_sparse_arm_label`` for the same reason.
+    """
+    from cleverly.estimators import _arm_leverage
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        return _study_fit(known=True)
 
 
 class TestGeneratedOutcomes:
@@ -533,6 +544,7 @@ class TestGeneratedOutcomes:
         assert [reading.name for reading in test.readings] == ["bias"]
         assert "the fit reports no interval: estimated_mechanism_plugin" in test.detail
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("test_name", ["simulated_outcome", "plasmode"])
     def test_a_known_mechanism_reads_all_three(self, study_known: Any, test_name: str) -> None:
         # Mutation control of the withholding: the same law with an interval prints all.
@@ -541,6 +553,7 @@ class TestGeneratedOutcomes:
         assert [reading.name for reading in test.readings] == ["bias", "se_ratio", "coverage"]
         assert "reports no interval" not in test.detail
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_the_plasmode_keeps_the_known_mechanism_on_every_draw(self, study_known: Any) -> None:
         process = GaussianAdjustmentOutcome()
         target = refute_module._validate_generated_eligibility(
@@ -681,6 +694,7 @@ class TestSimulatedConfounding:
         assert cells[0.0].estimate == study_estimated["ate"].psi
         assert abs(cells[0.3].estimate - study_estimated["ate"].psi) > 1e-6
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_known_mechanism_cell_carries_the_flipped_mechanism(
         self, study_known: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

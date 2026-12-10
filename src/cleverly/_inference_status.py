@@ -175,26 +175,25 @@ DOMINANCE_INFLATION: Final[float] = 1.07
 #: (:func:`cleverly.inference.influence.arm_variance_share`,
 #: :class:`cleverly.inference.influence.LeverageCorrection`). The ``2`` is the HC3 leverage
 #: term; ``b`` covers what the first-order derivation leaves out, such as learner shrinkage of the
-#: propensity in the sparse stratum (X151-F5, plan section 6b.2).
-#: TODO(X151-F5): provisional. The D5 selection (rows/X151/fixes/F5/d5, ``d5_select.py``) sets it,
-#: and the registered ``sparse-arm-support`` declaration pins it.
-ARM_LEVERAGE_ALLOWANCE: Final[float] = 1.0
+#: propensity in the sparse stratum (X151-F5, plan section 6b.2). The D5 selection
+#: (rows/X151/fixes/F5/d5, plans commit 83106aa1, ``result/select-output.txt``) chose ``b = 0``:
+#: the smallest allowance whose grid point passes its rules, and its calibration (6b.6) raised no
+#: flag. The registered ``sparse-arm-support`` declaration pins it.
+ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
-#: coverage bar (X151-F5, plan section 6b.5).
-#: TODO(X151-F5): provisional. The D5 selection sets it, and the registered
-#: ``sparse-arm-support`` declaration pins it.
-ARM_SUPPORT_FLOOR: Final[float] = 15.0
+#: coverage bar (X151-F5, plan section 6b.5). The D5 selection (plans commit 83106aa1) chose 20:
+#: at allowance 0 a floor of 15 fails the per-cell coverage rule and 25 fails the supported-share
+#: rule. The registered ``sparse-arm-support`` declaration pins it.
+ARM_SUPPORT_FLOOR: Final[float] = 20.0
 
 #: The same floor for an in-sample fit (``cross_fit=False``), whose nuisance fits read the rows
-#: they divide by and overfit a sparse arm, which the leverage does not capture. At allowance 1
-#: the in-sample development reading (``probes/out/r52_insample.txt``) reaches a worst cell of
-#: 0.935 at a count of 60 and 0.945 at 120, so 60 is the smallest rung that meets the per-cell
-#: bar of 0.935.
-#: TODO(X151-F5): provisional. The D5 selection sets it, or ``inf`` when its in-sample group
-#: selects no rung.
-ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 60.0
+#: they divide by and overfit a sparse arm, which the leverage does not capture. The D5 selection
+#: (plans commit 83106aa1) read the in-sample group on the rungs ``F, 2F, ..., 16F`` at the
+#: selected allowance and floor: rungs 20, 40 and 80 fail, so 160 is the smallest that passes.
+#: The registered ``sparse-arm-support`` declaration pins it.
+ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``

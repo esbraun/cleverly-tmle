@@ -134,6 +134,7 @@ class TestAssessmentItem:
         reason = clustered["ate"].support.reason
         assert f"experimental: {reason}" in item.detail
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:
         frame = make_binary_outcome(n=300, seed=2)[0]
         result = (
@@ -230,6 +231,7 @@ class TestBootstrapAndBand:
         with pytest.raises(AssertionError):
             self.check(self.weighted())
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_band_inherits_its_estimates_support(self) -> None:
         result = self.weighted()
         assert result.simultaneous.support == combine_support(
@@ -260,6 +262,7 @@ class TestPositivitySweep:
             self.check(clustered)
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 class TestCTMLEOutcomeAdaptive:
     @staticmethod
     def fit() -> Any:

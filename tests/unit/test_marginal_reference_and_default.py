@@ -36,6 +36,7 @@ def _clustered(n: int, cluster_size: int) -> Any:
 # ------------------------------------------------------------------ the reference distribution
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_the_limits_read_the_fit_s_few_cluster_t_reference() -> None:
     fit = _clustered(360, 30)  # 12 clusters: t with 10 df
     assert fit.estimates["ate"].reference_df == 10
@@ -54,6 +55,7 @@ def test_the_limits_read_the_fit_s_few_cluster_t_reference() -> None:
     assert bound_half / fit_half > stats.norm.ppf(0.975) / t + 0.05
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_a_normal_quantile_is_the_mutation_the_witness_sees(monkeypatch: Any) -> None:
     fit = _clustered(360, 30)
     monkeypatch.setattr(marginal, "_reference_df", lambda result, target: None)
@@ -128,6 +130,7 @@ def test_the_t_reference_stops_one_cluster_below_the_threshold() -> None:
     assert marginal_sensitivity_bounds(_clustered(390, 10), 1.0, estimand="ate").reference_df == 37
 
 
+@pytest.mark.usefixtures("without_sparse_arm_label")
 def test_the_summary_names_a_t_reference() -> None:
     bounds = marginal_sensitivity_bounds(_clustered(360, 30), 1.0, estimand="ate")
     assert "t, 10 df" in str(bounds.summary(detail="full"))

@@ -219,7 +219,7 @@ It moved each part that an established method or a natural extension carries to 
 | Intervals for a constant arm cell or an estimate on its bound | an interval for a mean of a yes/no outcome whose treatment arm holds one observed outcome value in its stratum, or whose estimate lies on its bound, and for every contrast that reads it | asymptotic | the point estimate stands under the `constant_arm_cell_plugin` or `out_of_range_plugin` status, with no interval, p-value or band ([small-sample scale](technical-reference/inference.md#small-sample-scale)) | [F41](#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it, and a declared model at a fixed size on a binary outcome on the difference scale, where `ep-cate` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
-| Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (15 cross-fitted, 60 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 
 ## Eligibility
 
@@ -2812,10 +2812,13 @@ study of the configuration it covers.
 A point-treatment `TMLE` interval multiplies its influence-curve variance by
 $1 + (2 + b)/c$ and reads a Student $t$ with $c - 1$ degrees of freedom, where $c$ is the
 arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
-An estimate whose count is below `ARM_SUPPORT_FLOOR` (15), or below
-`ARM_SUPPORT_FLOOR_IN_SAMPLE` (60) for a fit without cross-fitting, takes the
-`sparse_arm_plugin` status: its corrected interval is shown and experimental. The allowance $b$
-and both floors are provisional until the registered `sparse-arm-support` study selects them.
+An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
+`ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting, takes the
+`sparse_arm_plugin` status: its corrected interval is shown and experimental. The development
+selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors. They stay provisional until
+the registered `sparse-arm-support` study pins them. In that selection one clustered law family
+still covered 0.906 to 0.918 in fits above the floor whose cluster-level count fell below it,
+where the matched unclustered law covered 0.934 to 0.942. X151 owns the fix.
 
 The correction is derived to first order in $1/c$, the summed squared leverage of the
 fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above
@@ -2830,7 +2833,7 @@ correction recovered about a third of their gap. This item has five parts.
 - (b) An inflation indexed by the Kish count of the clever covariate, with its own allowance,
   measured against the arm-variance count.
 - (c) The in-sample regime. An in-sample fit reuses its propensity on the rows it divides by, and
-  its provisional floor is four times the cross-fitted one. A theory of the in-sample remainder at small
+  its selected floor is eight times the cross-fitted one. A theory of the in-sample remainder at small
   counts, or a registered study, would replace the provisional floor.
 - (d) The clustered ATT (X151-F4). Its interval stays experimental on every estimand, because no
   registered row measures it. Its control weights $g/(1-g)$ can sit on a few rows in a few

@@ -113,11 +113,11 @@ def test_the_count_is_exact_on_the_sparse_arm_vectors() -> None:
     assert clustered < arm_variance_share(treated)
 
 
-def test_the_constants_are_the_provisional_selection() -> None:
-    """Pinned so a change to the D5 selection is a reviewed edit (TODO(X151-F5) in the module)."""
-    assert ARM_LEVERAGE_ALLOWANCE == 1.0
-    assert ARM_SUPPORT_FLOOR == 15.0
-    assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 60.0
+def test_the_constants_are_the_d5_selection() -> None:
+    """Pinned so a change to the D5 selection (X151-F5, plans commit 83106aa1) is a reviewed edit."""
+    assert ARM_LEVERAGE_ALLOWANCE == 0.0
+    assert ARM_SUPPORT_FLOOR == 20.0
+    assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 160.0
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
 
@@ -590,7 +590,9 @@ def test_a_fit_corrects_each_arm_estimate_at_its_weights_count(
     assert not math.isclose(expected["ey1"], expected["ey0"], rel_tol=1e-6)
     row = result.to_frame().set_index("estimand").loc["ey1"]
     assert row["arm_count"] == pytest.approx(expected["ey1"], rel=1e-10)
-    assert row["leverage_multiplier"] == pytest.approx(1.0 + 3.0 / expected["ey1"], rel=1e-10)
+    assert row["leverage_multiplier"] == pytest.approx(
+        1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / expected["ey1"], rel=1e-10
+    )
 
 
 def test_the_corrected_variance_is_the_uncorrected_times_the_multiplier(
