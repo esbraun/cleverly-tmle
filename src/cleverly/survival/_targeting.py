@@ -351,6 +351,50 @@ def _filled(values: FloatArray, expand: IntArray) -> FloatArray:
     return np.take(padded, expand + 1, axis=-1)
 
 
+def _point_positions(weights: FloatArray, expand: IntArray | None) -> IntArray:
+    """Where each weight row reads the arrays' grid: ``-1`` for zero, ``-2`` for a general row.
+
+    A row that is one at one time and zero elsewhere (a risk, :func:`point_weights`) reads one
+    column, so its product with a curve is a gather.  With ``expand`` set, the row's full-grid
+    time is read through it, ``-1`` before the first kept time.
+    """
+    nonzero = weights != 0
+    count = nonzero.sum(axis=1)
+    position = np.argmax(nonzero, axis=1)
+    point = (count == 1) & (weights[np.arange(weights.shape[0]), position] == 1.0)
+    if expand is not None:
+        position = expand[position]
+    out = np.where(point, position, -2)
+    out[count == 0] = -1
+    return out
+
+
+def _read(
+    values: FloatArray, rows: FloatArray, positions: IntArray, expand: IntArray | None
+) -> FloatArray:
+    """``(n, Q)`` each unit's curve weighted by every row: the product of ``values`` and ``rows``.
+
+    A point row gathers its column; its product's other terms are zeros, so for a unit whose
+    curve is finite the gather is the product's value.  A unit with a non-finite value at any
+    time takes the product itself, which spreads that value as NaN.  With any general row (a
+    restricted mean's) every row takes the whole product: a product over some of the columns
+    can sum in another order, so it would move the general rows' last digits.
+    """
+    if not (positions >= -1).all():
+        return (values if expand is None else _filled(values, expand)) @ rows
+    gathered = np.take(values, np.maximum(positions, 0), axis=1)
+    gathered[:, positions < 0] = 0.0
+    # A row sum is non-finite where any value is (or where the sum overflows, which only routes
+    # a finite unit to the exact product).
+    with np.errstate(over="ignore", invalid="ignore"):
+        bad = np.flatnonzero(~np.isfinite(values.sum(axis=1)))
+    if bad.size:
+        subset = values[bad] if expand is None else _filled(values[bad], expand)
+        with np.errstate(invalid="ignore"):
+            gathered[bad] = subset @ rows
+    return gathered
+
+
 def evaluate_rows(
     problem: Problem, dlam: FloatArray, survival: FloatArray, incidence: FloatArray
 ) -> tuple[FloatArray, FloatArray]:
@@ -380,6 +424,7 @@ def evaluate_rows(
     n = problem.n
     rows = problem.target_weights.T  # (M, Q)
     expand = problem.expand
+    positions = _point_positions(problem.target_weights, expand)
     parts = np.zeros((n, 2 * J * Q))
     plugins = np.zeros((n, 2 * J * Q))
     for a in (0, 1):
@@ -420,12 +465,8 @@ def evaluate_rows(
             np.subtract(weighted[j], increment, out=increment)
             cum_own = np.cumsum(increment, axis=1)
             block = slice((a * J + j) * Q, (a * J + j + 1) * Q)
-            if expand is None:
-                parts[:, block] = cum_own @ rows
-                plugins[:, block] = incidence[a, j] @ rows
-            else:
-                parts[:, block] = _filled(cum_own, expand) @ rows
-                plugins[:, block] = _filled(incidence[a, j], expand) @ rows
+            parts[:, block] = _read(cum_own, rows, positions, expand)
+            plugins[:, block] = _read(incidence[a, j], rows, positions, expand)
         # Freed before the next arm allocates its own, so two arms' temporaries never coexist.
         del weighted, ratio, ratio_before, before, increment, cum_own, deep
     return parts, plugins
