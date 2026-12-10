@@ -782,6 +782,10 @@ inverse-weight-calibration,balance,ceiling: 99% upper bound at most its ceiling,
 inverse-weight-calibration,balance,floor: 99% lower bound at least (S3c: above) its floor,se_low
 inverse-weight-calibration,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
 inverse-weight-calibration,inverse_weight,floor: 99% lower bound at least (S3c: above) its floor,se_low
+inverse-weight-calibration-families,balance,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-families,balance,floor: 99% lower bound at least its floor,se_low
+inverse-weight-calibration-families,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-families,inverse_weight,floor: 99% lower bound at least its floor,se_low
 inverse-weight-calibration-longitudinal,balance,ceiling: 99% upper bound at most its ceiling,none
 inverse-weight-calibration-longitudinal,balance,floor: 99% lower bound at least its floor,se_low
 inverse-weight-calibration-longitudinal,inverse_weight,ceiling: 99% upper bound at most its ceiling,none

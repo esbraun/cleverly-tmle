@@ -17644,6 +17644,183 @@ for _iwl_cell, (_iwl_group, _iwl_what, _iwl_rule) in _IWL_CELLS.items():
         _iwl_rule,
     )
 
+#: ``inverse-weight-calibration-families`` (X132 Part C): the inverse-weight calibration members
+#: of mediation, continuous-time survival, continuous-time longitudinal, adaptive TMLE and EP
+#: fits, and the confounding bands of a continuous-time survival fit's ``covariate_balance``. The
+#: laws, groups and cells are those of ``tests/studies/inverse_weight_calibration_families.py``,
+#: restated here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a
+#: description.
+_IWF_SLUG = "inverse-weight-calibration-families"
+IMPLEMENTATIONS["cleverly-inverse-weight-calibration-families"] = (
+    "`cleverly` `MediationTMLE` with law S's true mechanisms declared (O-S's fit), the primary "
+    "phase of the families' inverse-weight calibration study: a sanity row on the law"
+)
+STUDY_SCENARIOS[(_IWF_SLUG, "S")] = (
+    "law S of the static mediation study: W1, W2 ~ U(-1, 1), W3 ~ Bern(0.5), a binary "
+    "treatment, a binary mediator-outcome confounder Z, mediators M1 (binary) and M2 (normal) "
+    "and a binary outcome, n = 2,000"
+)
+STUDY_ESTIMANDS[(_IWF_SLUG, "ide")] = (
+    "the interventional direct effect, its truth by the law's quadrature"
+)
+_IWF_LAWS = {
+    "S": "S (static mediation)",
+    "ties": "survival law `ties` (two causes, censoring reading X3 and A, cells of 0.02)",
+    "coarse": "survival law `coarse` (cells of 0.29, doubled censoring), n = 12,000",
+    "ct_day": "CT-day (continuous-time longitudinal, daily visits), n = 1,000",
+    "a5": "adaptive-TMLE law a5 (outcomes missing at random)",
+    "a4": "adaptive-TMLE law a4 (controls-only external data)",
+    "L0": "point law L0",
+}
+_IWF_GROUPS = {
+    "O-S": ("S", "static mediation with every mechanism the law's truth, 2,800 fits"),
+    "F-S": ("S", "GLMs on the law's terms, 1,000 fits"),
+    "D-S-h": ("S", "`h` overconfident (logit x2), 1,000 fits"),
+    "D-S-r": ("S", "`r` overconfident (logit x2), 1,000 fits"),
+    "D-S-g": ("S", "`g` overconfident (logit x2), 1,000 fits"),
+    "D-S-c": ("S", "`h` without W1, which moves `g`, n = 4,000, 1,000 fits"),
+    "R-S-g": ("S", "`g` without W1, 400 fits"),
+    "O-SI": ("S", "incremental mediation (odds x0.5, x2) at the truth, 2,800 fits"),
+    "F-SI": ("S", "incremental mediation with GLMs on the law's terms, 1,000 fits"),
+    "O-CS": ("ties", "the true propensity and censoring retention, 7,200 fits"),
+    "T-CS": ("coarse", "the true propensity and censoring retention, 1,000 fits"),
+    "F-CS": (
+        "ties",
+        "cross-fitted Cox hazards, main-terms Cox censoring, GLM propensity, 1,000 fits",
+    ),
+    "D-CS": ("ties", "F-CS with the censoring Cox predictor x2, 1,000 fits"),
+    "B-CS": ("ties", "`covariate_balance` at the truth, 2,400 fits"),
+    "B-F-CS": ("ties", "`covariate_balance` on F-CS's fit, 1,000 fits"),
+    "B-D-CS": ("ties", "`covariate_balance` with the propensity fitted without X3, 1,000 fits"),
+    "R-CL": ("ct_day", "the default learners, 400 fits"),
+    "F-CL": (
+        "ct_day",
+        "treatment on the law's visit terms, main-terms Cox censoring, 2,000 fits",
+    ),
+    "D-CL-a": ("ct_day", "the treatment model on the visit terms without L, 1,000 fits"),
+    "D-CL-c": ("ct_day", "the censoring Cox predictor x6, 1,000 fits"),
+    "F-AT": ("a5", "adaptive TMLE `cv` form, GLM missingness, spline treatment, 3,200 fits"),
+    "F-AT-pooled": ("a5", "the `pooled` form, 2,400 fits"),
+    "F-AT-c": ("a4", "controls only, GLMs on the law's terms, 2,400 fits"),
+    "D-AT-g": ("a5", "the treatment learner overconfident, 1,000 fits"),
+    "D-AT-m": ("a5", "the missingness learner overconfident, 1,000 fits"),
+    "R-AT": ("a5", "the spline learners, 400 fits"),
+    "R-AT-c": ("a4", "the spline learners, 400 fits"),
+    "F-EP": ("L0", "an EP curve's routed nuisance fit, GLM learners, 1,200 fits"),
+}
+_IWF_CEILING = "rejection upper bound at or below {bound}"
+_IWF_FLOOR = "rejection lower bound at or above 0.80"
+_IWF_READING = "reported with no verdict"
+_IWF_ANY = "any member's finding under the shipped Bonferroni rule (the fit's whole family)"
+_IWF_MEMBERS = {
+    "O-S": (
+        "S-S",
+        (
+            "treatment[0]",
+            "treatment[1]",
+            "mediated_treatment[1]",
+            "mediated_intermediate[0, 0]",
+            "mediated_intermediate[0, 1]",
+            "mediated_intermediate[1, 0]",
+            "mediated_intermediate[1, 1]",
+            "compatibility[0]",
+        ),
+    ),
+    "O-SI": (
+        "S-SI",
+        (
+            "treatment tilt (delta 0.5)",
+            "mediated_treatment[0] (delta 0.5)",
+            "mediated_treatment[1] (delta 0.5)",
+            "treatment tilt (delta 2)",
+            "mediated_treatment[0] (delta 2)",
+            "mediated_treatment[1] (delta 2)",
+            "mediated_intermediate[0, 0]",
+            "mediated_intermediate[0, 1]",
+            "mediated_intermediate[1, 0]",
+            "mediated_intermediate[1, 1]",
+        ),
+    ),
+    "O-CS": (
+        "S-CS",
+        (
+            "propensity[control]",
+            "propensity[treated]",
+            "cumulative[control]",
+            "cumulative[treated]",
+        ),
+    ),
+}
+_IWF_CELLS: dict[str, tuple[str, str, str]] = {}
+for _iwf_group, (_iwf_prefix, _iwf_members) in _IWF_MEMBERS.items():
+    _iwf_size = _IWF_CEILING.format(bound="0.075")
+    _IWF_CELLS[f"{_iwf_prefix}__any"] = (_iwf_group, _IWF_ANY, _iwf_size)
+    for _iwf_member in _iwf_members:
+        _IWF_CELLS[f"{_iwf_prefix}__{_iwl_slug(_iwf_member)}"] = (
+            _iwf_group,
+            f"`{_iwf_member}` rejects at 0.05",
+            _iwf_size,
+        )
+_IWF_CELLS.update(
+    {
+        "F-S__any": ("F-S", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "M-S": (
+            "F-S",
+            "control: `treatment[1]`'s observed moment divides by 1 - s while the reference stays "
+            "shipped; that member's finding at the fit's level",
+            _IWF_FLOOR,
+        ),
+        "D-S-h": ("D-S-h", "any `mediated_treatment` finding", _IWF_FLOOR),
+        "D-S-h__any": ("D-S-h", _IWF_ANY, _IWF_READING),
+        "D-S-r": ("D-S-r", "any `mediated_intermediate` finding", _IWF_FLOOR),
+        "D-S-r__any": ("D-S-r", _IWF_ANY, _IWF_READING),
+        "D-S-g": ("D-S-g", "any `treatment` finding", _IWF_FLOOR),
+        "D-S-c": ("D-S-c", "a `compatibility` finding", _IWF_FLOOR),
+        "D-S-c__treatment": ("D-S-c", "any `treatment` finding", _IWF_READING),
+        "R-S-g": ("R-S-g", "any `treatment` finding of the omission", _IWF_READING),
+        "F-SI__any": ("F-SI", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "M-CS-tie": (
+            "T-CS",
+            "control: the censoring steps rebuilt with event rows back in the risk set the tie "
+            "rule leaves them out of; any cumulative finding",
+            _IWF_FLOOR,
+        ),
+        "T-CS__any": ("T-CS", _IWF_ANY, _IWF_READING),
+        "F-CS__any": ("F-CS", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "D-CS": ("D-CS", "any cumulative finding", _IWF_FLOOR),
+        "D-CS__any": ("D-CS", _IWF_ANY, _IWF_READING),
+        "F-CL__any": (
+            "F-CL",
+            f"{_IWF_ANY}; the family's only size cell, at the size ceiling",
+            _IWF_CEILING.format(bound="0.075"),
+        ),
+        "F-CL__cumulative": ("F-CL", "any cumulative finding", _IWF_READING),
+        "R-CL__any": ("R-CL", _IWF_ANY, _IWF_READING),
+        "D-CL-a": ("D-CL-a", "any visit treatment finding", _IWF_FLOOR),
+        "D-CL-c": ("D-CL-c", "any cumulative finding", _IWF_FLOOR),
+        "F-AT__any": ("F-AT", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "F-AT-pooled__any": ("F-AT-pooled", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "F-AT-c__any": ("F-AT-c", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "D-AT-g": ("D-AT-g", "any propensity finding", _IWF_FLOOR),
+        "D-AT-m": ("D-AT-m", "a missingness finding", _IWF_FLOOR),
+        "R-AT__any": ("R-AT", _IWF_ANY, _IWF_READING),
+        "R-AT__missingness": ("R-AT", "a missingness finding", _IWF_READING),
+        "R-AT-c__any": ("R-AT-c", _IWF_ANY, _IWF_READING),
+        "F-EP__any": ("F-EP", _IWF_ANY, _IWF_CEILING.format(bound="0.05")),
+        "B-CS": ("B-CS", "any confounding row's finding", _IWF_CEILING.format(bound="0.075")),
+        "B-F-CS": ("B-F-CS", "any confounding row's finding", _IWF_CEILING.format(bound="0.075")),
+        "B-D-CS": ("B-D-CS", "any confounding row's finding", _IWF_FLOOR),
+    }
+)
+for _iwf_cell, (_iwf_group, _iwf_what, _iwf_rule) in _IWF_CELLS.items():
+    _iwf_law, _iwf_fit = _IWF_GROUPS[_iwf_group]
+    STUDY_CELLS[
+        _IWF_SLUG, "balance" if _iwf_cell.startswith("B-") else "inverse_weight", _iwf_cell
+    ] = (
+        f"{_IWF_LAWS[_iwf_law]}, {_iwf_fit}: {_iwf_what}",
+        _iwf_rule,
+    )
+
 #: ``deep-ltmle-stack`` (X94 part D): the stacked Deep LTMLE initial,
 #: ``LTMLE(joint_learner=TDTransformer.full_path_ensemble(), joint_initial="stack")``, on the
 #: censored five-node survival law of ``tests/studies/deep_ltmle_crossfit.py``. The arms and cell
