@@ -46,13 +46,11 @@ the highest predicted outcome, and a tie goes to the first option in sorted orde
 [study](../technical-reference/method-evidence/learned-rule-arms.md) measured this with three
 options, ten folds scored one at a time (`fold_evaluation=True`) and 2,000 rows, on data where
 one option's predicted outcome was clearly the highest for almost every unit. Over 3,200 samples
-its 95% interval covered the target 0.942 of the time. With three options and
-`fold_evaluation=True`, cleverly marks the estimate supported at any number of folds, although
-the study measured ten only.
+its 95% interval covered the target 0.942 of the time. When one option's outcome model was
+wrong, the lower end of the coverage interval fell just below the study's 0.92 floor, so no support row covers three options, and
+cleverly marks the estimate experimental in every setting.
 
-With four or more options, or with three and any other setting on this page (the default
-`CrossFitting()`, the in-sample fit, weights, clusters, strata, several splits or a comparison
-with a fixed policy), cleverly marks the estimate experimental. The three rule learners described
+With four or more options too, cleverly marks the estimate experimental. The three rule learners described
 in [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules),
 `loss="blip"`, `loss="weighted_classification"` and `loss="ep"`, compare two options only, so with more than
 two they raise `CapabilityError` and name the default rule as the way out.
@@ -89,9 +87,11 @@ fixed sign, so the folds disagree on whom to treat, and the interval covered onl
 time. cleverly cannot detect that case.
 
 With the default shapes, two options, each fold scored on its own (`fold_evaluation=True`, as
-above), no weights, no groups and one split, cleverly marks the estimate supported. With your own
-`sieve=` or `learner=`, or with weights, groups, several splits or a comparison with a fixed
-policy, it marks the estimate experimental. `OptimalRuleValue` below, with this rule, is
+above), no weights, no groups and one split, cleverly marks the estimate supported. Your own
+shapes or final model (`sieve=` or `learner=`) read supported too: a
+[second study](../technical-reference/method-evidence/learned-rule-ep-declared.md) measured a
+fixed number of spline shapes and a shallow boosted model. With weights, groups, several splits
+or a comparison with a fixed policy, it marks the estimate experimental. `OptimalRuleValue` below, with this rule, is
 supported only when you pass the known treatment probabilities.
 
 The reported value is a data-adaptive target. It depends on the realized split and on the fitted
@@ -191,7 +191,11 @@ the benefit is zero for many people. In the study, an outcome model that missed 
 an interval that contained the best value in 9% of samples, and a setting where the benefit was
 zero for 60% of people gave 91%. The fit takes `weights=` (then the answer is the best rule's
 value in the population the weights describe), `strata=` (the best rule's value inside each
-group), the in-sample fit and an intermediate held at a value, each marked experimental.
+group), the in-sample fit (with the learner families the study measured) and an intermediate
+held at a value. With the treatment probabilities
+passed, as above, each of these reads supported, from an
+[optimal-compositions study](../technical-reference/method-evidence/learned-rule-optimal-compositions.md),
+and with estimated probabilities each reads experimental.
 
 Two checks of hidden confounding run on this fit. The omitted-variable bound, the range the
 estimate could move to under left-out common causes of a stated strength, reads that strength as

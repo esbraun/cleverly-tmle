@@ -356,6 +356,7 @@ from ..data.causal_data import CausalData
 from ..data.known_mechanism import known_score_engine_refusal
 from ..exceptions import (
     CapabilityError,
+    DataError,
     DataWarning,
     MethodConfigurationError,
     Refusal,
@@ -561,7 +562,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
 
     Raises
     ------
-    ValueError
+    MethodConfigurationError
         If a name is a covariate of the design that the treatment mechanism does not read.
     """
     if data.treatment_covariate_names is None:
@@ -569,7 +570,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
     pool = set(data.mechanism_covariate_names)
     outside = list(dict.fromkeys(name for name in names if name not in pool))
     if outside:
-        raise ValueError(f"{argument} names {outside} outside treatment_adjustment=")
+        raise MethodConfigurationError(f"{argument} names {outside} outside treatment_adjustment=")
 
 
 @dataclass(frozen=True, eq=False)
@@ -606,7 +607,7 @@ class PropensityArrays:
     def resolved(
         self, index: int, n: int, arms: Sequence[float], labels: Sequence[Any]
     ) -> tuple[FloatArray, FloatArray]:
-        """Both arrays as ``(n, K)`` probabilities, or ``ValueError`` on a wrong shape.
+        """Both arrays as ``(n, K)`` probabilities, or ``DataError`` on a wrong shape.
 
         Parameters
         ----------
@@ -640,7 +641,7 @@ class PropensityArrays:
             for array in out
         )
         if not valid:
-            raise ValueError(
+            raise DataError(
                 f"PropensityArrays entry {index}: full and cv must each hold {n} rows of "
                 f"probabilities over the {k} arms in arm order {list(labels)}; a vector of "
                 f"P(A = {labels[1]}) is accepted at two arms; got shapes {shapes[0]} and "
@@ -649,7 +650,7 @@ class PropensityArrays:
         for name, array in zip(("full", "cv"), out, strict=True):
             gap = float(np.max(np.abs(np.sum(array, axis=1) - 1.0)))
             if gap > _SIMPLEX_TOLERANCE:
-                raise ValueError(
+                raise DataError(
                     f"PropensityArrays entry {index}: each row of {name} must sum to 1 over "
                     f"the {k} arms, and the largest gap from 1 is {gap:.3g}, above "
                     f"{_SIMPLEX_TOLERANCE:g}. A row that does not sum to 1 is not a "

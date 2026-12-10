@@ -1202,13 +1202,27 @@ class MediatedTreatment:
                     roadmap="X5",
                 )
         if not isinstance(self.treatment, str):
+            if isinstance(self.treatment, Sequence) and not isinstance(self.treatment, bytes):
+                raise DataError(
+                    "MediatedTreatment(treatment=) takes one discrete treatment column",
+                    reason=RefusalReason.INVALID_DECLARATION,
+                )
+            _require_string_labels([self.treatment], "MediatedTreatment(treatment=)")
+        mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
+        mediators = tuple(mediators)
+        adjustment = tuple(_label_list(self.adjustment))
+        _require_string_labels(
+            [self.outcome, *mediators, *adjustment, self.intermediate_confounder],
+            "MediatedTreatment column names",
+        )
+        object.__setattr__(self, "mediators", mediators)
+        object.__setattr__(self, "adjustment", adjustment)
+        if not self.adjustment and not self.randomized:
             raise DataError(
-                "MediatedTreatment(treatment=) takes one discrete treatment column",
+                "MediatedTreatment: declare a non-empty adjustment set or randomized=True; an "
+                "empty set is an identification claim, not a nuisance-model default",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        mediators = (self.mediators,) if isinstance(self.mediators, str) else self.mediators
-        object.__setattr__(self, "mediators", tuple(map(str, mediators)))
-        object.__setattr__(self, "adjustment", tuple(map(str, _label_list(self.adjustment))))
         if not self.mediators:
             raise DataError(
                 "MediatedTreatment(mediators=) names at least one mediator column",

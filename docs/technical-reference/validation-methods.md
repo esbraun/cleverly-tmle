@@ -1727,7 +1727,7 @@ names deterministic rules and the fold rules' average regime. `tests/unit/test_o
 #### Benchmarks of learned-rule values
 
 On a learned-rule fit `benchmark()` refits the short model without the named covariates and holds
-every fold rule of every split fixed at every row. `freeze_learned_rule(result, fold_rules=True)`
+every fold rule of every split fixed at every row. `frozen_rules_in_place(result, fold_rules=True)`
 carries the fit's $n \times V$ rule matrices and folds, and the refit reuses those folds. Its
 matrices must equal the stored ones, or the call raises `RuntimeError`, a defect. When no rule
 reads a dropped covariate $W_j$, $g^\star$ is a function of $W_{-j}$, so the value of the fixed rules
@@ -3255,6 +3255,8 @@ The conversion divides by that mean, so a mean at zero leaves the ratio without 
 The library also refuses a risk difference at or below the negative of that mean.
 Such a difference implies a nonpositive risk in the contrast arm, and no risk ratio describes one.
 Both refusals report `unavailable` and name the two reported numbers.
+Each keeps the refusal code and alternative of the exact risk-ratio refusal it falls back from,
+`implementation_gap` or `invalid_declaration`, because the exact route stays the remedy.
 
 The conversion is affine, so the lower interval bound can leave the parameter space while the point ratio stays inside it.
 Only the lower bound can leave it. `wald_ci` gives `high >= psi`, and the refusals above force `baseline.psi > 0` and `baseline.psi + psi > 0`.
