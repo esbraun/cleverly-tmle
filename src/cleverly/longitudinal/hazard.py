@@ -1217,6 +1217,14 @@ class HazardState:
         """``(n, T, L, J)`` :math:`F_j(k)`, the cumulative incidence of each cause."""
         return self._arrays()[2]
 
+    def __getstate__(self) -> dict[str, Any]:
+        # The three arrays are recomputed from the logits on first read, bit for bit, so an
+        # artifact holds the logits alone.
+        state = dict(self.__dict__)
+        for name in ("hazards", "survival", "incidence"):
+            state.pop(name, None)
+        return state
+
     def block(self, start: int, stop: int) -> HazardState:
         """The state of rows ``start`` to ``stop``, its arrays computed apart.
 
