@@ -20,7 +20,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.datasets import make_binary_outcome, make_linear_ate
 from cleverly.estimators import TMLE
-from cleverly.validation import EquivalenceBands, ReassignmentLaw
+from cleverly.validation import ReassignmentLaw
 from cleverly.validation.outcome_processes import GaussianAdjustmentOutcome
 from cleverly.validation.refute import (
     BootstrapMeasurementError,
@@ -177,7 +177,10 @@ def _covered(tests: tuple[str, ...], *, confident_fail: bool) -> RefutationResul
     from cleverly.validation import _interpretation
     from cleverly.validation import _reassignment_test as test_module
 
-    patches = [mock.patch.object(_interpretation, "VERDICT_EVIDENCE", _covering_rows())]
+    patches = [
+        mock.patch.object(_interpretation, "VERDICT_EVIDENCE", _covering_rows()),
+        mock.patch.object(test_module, "DEFAULT_BAND_REPLICATES", 10),
+    ]
     if confident_fail:
         patches.append(mock.patch.object(test_module, "band_readings", _outside_bias))
     with contextlib.ExitStack() as stack:
@@ -188,7 +191,6 @@ def _covered(tests: tuple[str, ...], *, confident_fail: bool) -> RefutationResul
             tests=tests,
             n_replicates=10,
             reassignment=_LAW,
-            outcome_bands=EquivalenceBands(minimum_draws=10),
             random_state=3,
         )
 

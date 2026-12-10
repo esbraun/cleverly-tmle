@@ -988,8 +988,8 @@ class _Mechanisms:
         unbounded, cumulative = [], []
         for level in range(self.n_levels):
             # The product first and the bound on each prefix, in the order of
-            # Mechanism._cumulative_with_unbounded, so the full-set candidate reproduces the
-            # hazard LTMLE fit at rtol=0.
+            # Mechanism._cumulative_with_unbounded, so hazard LTMLE's driver handed this
+            # candidate's factors forms the same cumulative at rtol=0 (check 1).
             running = np.ones(data.n)
             raw_columns, bounded_columns = [], []
             for k in range(data.n_times):
@@ -2006,7 +2006,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         """Fit :math:`\\hat Q_2` once, select each arm's mechanisms at each horizon, and report.
 
         No Super Learner mechanism is fitted.  The reported mechanism is assembled from the
-        selections at the last horizon (:func:`assemble_mechanism`).
+        selections at the last horizon (:func:`assemble_mechanism`).  The at-risk positivity
+        check reads the full-set candidate instead (:func:`full_set_mechanism`).
 
         Parameters
         ----------
@@ -2063,6 +2064,7 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         fits, selections, positions = run_selection(selector, horizons)
         self._pending = selections
         mechanism = assemble_mechanism(prepared, plans, positions, horizons[-1], selector)
+        at_risk = full_set_mechanism(prepared, plans, selector)
         replay_recipe = replace(
             replay_recipe,
             omissions=(),
@@ -2076,7 +2078,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
                 (),
             ),
         )
-        return _HazardBlock(mechanism, fits, initial, replay_recipe, plans, True)
+        return _HazardBlock(
+            mechanism, fits, initial, replay_recipe, plans, True, at_risk_mechanism=at_risk
+        )
 
     def _plan_hazard_block(
         self,
@@ -2443,11 +2447,58 @@ def assemble_mechanism(
     Mechanism
         The assembled mechanism.
     """
-    n, n_times = data.n, data.n_times
-    n_levels = selector.mechanisms.n_levels
     chosen: dict[str, Candidate] = {
         plan.label: positions[(plan.label, horizon)].candidate for plan in plans
     }
+    return _assembled(data, plans, chosen, selector)
+
+
+def full_set_mechanism(
+    data: LongitudinalData, plans: Sequence[Plan], selector: _HazardSelector
+) -> Mechanism:
+    """The full-set candidate's mechanism, which the at-risk positivity check reads.
+
+    Positivity is a condition for identifying the risk on the declared adjustment set, not a
+    property of the weights the selection chose: an arm whose selected treatment model drops
+    a covariate the treatment is collinear with leaves the estimate resting on the outcome
+    model's extrapolation, which is exactly what the check reports.  So every level reads the
+    candidate with every covariate in :math:`\\hat g_1` and the treatment and every
+    covariate in :math:`\\hat g_2`, built from the cached fits (out of fold on an outer
+    split).  Those are the selection's own unpenalized main-term logistic fits, so the
+    mechanism equals a hazard LTMLE fit's only when that fit uses the same unpenalized
+    learners; a penalized learner, such as scikit-learn's default ``LogisticRegression``,
+    moves the factors, and the two checks can then disagree near the threshold.  Only
+    :func:`~cleverly.longitudinal.sequential.at_risk_positivity` reads it; every other
+    diagnostic reads :func:`assemble_mechanism`.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The static plans.
+    selector : _HazardSelector
+        The selector, whose candidate builder holds the cached fits.
+
+    Returns
+    -------
+    Mechanism
+        The full-set mechanism, keyed as :func:`assemble_mechanism` keys it.
+    """
+    covariates = selector.mechanisms.covariates
+    full = selector.mechanisms.candidate("full", None, covariates, (TREATMENT_TERM, *covariates))
+    return _assembled(data, plans, {plan.label: full for plan in plans}, selector)
+
+
+def _assembled(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    chosen: Mapping[str, Candidate],
+    selector: _HazardSelector,
+) -> Mechanism:
+    """The mechanism of one candidate per plan, keyed by plan label and level label."""
+    n, n_times = data.n, data.n_times
+    n_levels = selector.mechanisms.n_levels
     by_level: dict[int, Candidate] = {}
     for plan in plans:
         by_level.setdefault(selector.arm(plan), chosen[plan.label])

@@ -730,7 +730,9 @@ class TestADerivedEstimate:
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
-        frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+        # Clusters of 20 rows carry large_clusters, so no row covers the fit; clusters of 18
+        # rows or fewer at 40 clusters would match T12.
+        frame = make_clustered(n=800, cluster_size=20, seed=5, family="binomial")[0]
         result = (
             TMLE(**linear_in_sample(estimands=("ey1", "ey0")))
             .fit(frame, outcome="Y", treatment="A", id="cluster")

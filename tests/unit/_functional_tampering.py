@@ -38,6 +38,7 @@ DESIGN_FREE_FIELDS: tuple[str, ...] = (
     "msm",
     "effect_modification",
     "intermediate",
+    "intermediate_level",
     "longitudinal",
     "history",
 )

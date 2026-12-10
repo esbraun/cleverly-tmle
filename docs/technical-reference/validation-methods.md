@@ -4073,6 +4073,16 @@ main terms, pairwise interactions, splines, gradient boosting and the fit's own 
 boosting per arm (`ReassignmentLaw(reference_learner=)`) cross-fitted over the same folds, gives the
 imputed effect.
 
+The default library leaves out its pairwise and spline members when the dense expansion of one
+training fold, times a peak factor (1.5 for the interactions, 2 for the splines), would pass the
+selection's memory budget, the larger of four covariate designs and 1 GiB (`skipped_members`).
+For the splines the 1 GiB term always decides, so they drop once rows times encoded columns passes
+about 10.6 million. At 100,000 rows and 355 encoded columns both members are left out, and every
+scope the registered study covers keeps the whole library (`tests/unit/test_reassignment.py`). The
+result and `planned_refits` name, count and note each skip. A library you pass is never trimmed;
+a `PolynomialFeatures` or `SplineTransformer` step in it that passes the same budget gets a note
+in `planned_refits`.
+
 A continuous outcome shifts by the reference effect `tau`; a binary one thins or flips by the
 reference ratio, so `m_{1i}` and `m_{0i}` are known for every row. Each draw takes `A~_i ~
 Bern(e_i)`, sets the observed outcome from the imputed pair, and refits the pipeline as the fit ran.
@@ -4100,8 +4110,9 @@ every refit's own nuisance fits with `b` far from zero.
 
 The verdict is fail-only (`RefutationTest.fail_only`), and only a fit inside the registered
 study's scope gets one. A reading carries a verdict (`BandReading.carries_verdict`) when a `reassignment` row of the
-verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R >=
-400`, and, for the standard-error ratio and coverage, the fit reports an interval.
+verdict registry covers the fit, every refit succeeded, the bands are `EquivalenceBands()`'s, `R =
+400` exactly (the rows were measured at 400 draws, and the withheld-variance interval changes with
+`R`, so 800 draws print with no verdict), and, for the standard-error ratio and coverage, the fit reports an interval.
 
 The nine rows
 (`bias_band`, `se_ratio_band` and `coverage_band`, on three scopes) are not exact.
@@ -4609,7 +4620,7 @@ the standardized covariate sum over the square root of the column count, times
 | `GaussianAdjustmentOutcome` | Gaussian, `q_bounds=None` | `f(W) + c(a)` plus the noise mean | Gaussian |
 | `BernoulliAdjustmentOutcome`, `link="logit"` | binomial | `expit(intercept + f(W) + c(a))` | Bernoulli |
 | `BernoulliAdjustmentOutcome`, `link="identity"` | binomial | `intercept + adjustment_scale * (expit(s(W)) - 1/2) + c(a)` | Bernoulli |
-| `BoundedAdjustmentOutcome` | Gaussian with `q_bounds=(lo, hi)` | `lo + (hi - lo) * u(a, W)`, with `u` the Bernoulli mean | `lo + (hi - lo) * Beta(u * phi, (1 - u) * phi)` |
+| `BoundedAdjustmentOutcome` | Gaussian with `q_bounds=(lo, hi)` | `lo + (hi - lo) * u(a, W)`, with `u` the Bernoulli mean, logit-linear in `W` | `lo + (hi - lo) * Beta(u * phi, (1 - u) * phi)` |
 
 `s(W)` is the standardized sum with scale 1, and `phi` is `precision`. The Beta law has mean `u`
 exactly. `dummy_outcome` takes the Gaussian independent process, or a Bernoulli or bounded process
@@ -5217,13 +5228,26 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio
 in [0.85, 1.15], and a coverage in [0.88, 0.99]. A reading passes when its 95% interval lies inside
-its band. The bias interval is exact because the draws are i.i.d. given the held design. The
-coverage interval is the Clopper-Pearson interval.
+its band. The bias interval is the normal approximation `1.96 sd / sqrt(R)`, which treats the
+draws as i.i.d. given the held design; it is close at 400 draws and loose at the small counts that
+print without a verdict. The coverage interval is the Clopper-Pearson interval.
 
-A budget below 400 draws still runs, and its
-readings print at `L1`. A budget below 10 draws is refused, because an interval needs a spread.
-At 400 draws and no bias, the three readings pass together with probability 0.93. At 100 draws the
-probability is 0.003. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+A budget below 400 draws still runs, and its readings print at `L1`. So do readings against
+bands other than `EquivalenceBands()`'s, at any count, because only the default bands were
+calibrated. A budget below 10 draws is refused, because an interval needs a spread. At 400 draws
+and no bias, the three readings pass together with probability 0.93; at 100 draws the probability
+is 0.003. `tests/unit/test_refutation_gate.py` checks the bands and the gate.
+
+The readings are conditional on the held design: the test keeps `A` and `W` and redraws only `Y`.
+The 0.93 holds for a Gaussian process when the outcome model fits the declared mean `m(a, W)`. An
+outcome model that misses the mean has a conditional bias of the order of the standard error
+within one held design, even where the estimator is consistent across data sets. Its bias reading
+can then fail in most runs.
+
+A non-Gaussian process that reads the standard-error ratio may also fail more often by chance than
+the Gaussian rate, even with a correct outcome model. No registered study has measured that rate
+yet for the yes-or-no `dummy_outcome` or the bounded `simulated_outcome`; a declared level study
+on those processes will set it.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm
@@ -5358,8 +5382,9 @@ failure leaves the test without a verdict. The operation never reports only the 
 distribution of successful fits.
 
 The draw budget has two thresholds. `DEFAULT_OUTCOME_REPLICATES` is 400 and sets the default
-`n_replicates`. `EquivalenceBands().minimum_draws` is also 400, the calibrated minimum. The
-operation refuses a budget below 10 before it refits anything.
+`n_replicates`. The calibrated minimum is the same 400 (`DEFAULT_BAND_REPLICATES`), and only the
+default bands carry a verdict: a test with fewer draws, or with other bands, reports its readings
+with no verdict. The operation refuses a budget below 10 before it refits anything.
 
 Bootstrap measurement error reports the empirical probability of the original estimate under
 `EmpiricalInclusionRule` and states no verdict. It draws an iid or
@@ -5649,15 +5674,30 @@ $[\alpha/2, 1.5\alpha]$, the FWER with signals present at or below $1.5\alpha$, 
 the strong rows, with controls that fail as they must. Each row's own `support` label is separate
 and describes that row's estimate.
 
-By default the result keeps every candidate's fit in `result.fits`. With `keep_fits=False` it keeps
-only the entries and what the summary reads, and releases each candidate's prepared data and fit
-before the next candidate starts. Each entry's estimate keeps its length-$n$ influence curve, which
-the step-down max-T reads, so memory grows by one curve per row instead of one fit per
-candidate; under the default `adjust_for_other_candidates=True` each
+By default the result keeps every candidate's fit, each without its covariate design. The run
+stores one read-only copy of each covariate column that a candidate's prepared data holds,
+shared by every candidate that names it, and checks each later candidate's column against the
+stored one byte for byte, `-0.0` and NaN payloads included; a column that differs raises
+`RuntimeError` before the result is returned. `result.fits[name]` rebuilds that candidate's
+design from the store, together with a DR-TMLE fit's `evaluation=` companion rows, and returns a
+new fit object on each read. The rebuilt fit is the fit of the candidate's prepared data, its
+design equal byte for byte in dtype, shape and memory order and every array of the fit equal to
+the bit (`tests/unit/test_rank_exposures_retention.py`); the estimates, p-values and frame equal
+those of a run that held every design. Every read of one candidate shares that candidate's
+assessment cache, so a diagnostic computed on one read is answered from the cache on the next.
+The result holds $8n$ bytes for each stored column, plus a fixed number of length-$n$ arrays per
+candidate; the same test bounds how memory grows with the number of candidates, and fails when a
+design is kept with each fit.
+
+With `keep_fits=False` the result keeps only the entries and what the summary reads, and releases
+each candidate's fit before the next candidate starts. Each entry's estimate keeps its
+length-$n$ influence curve, which the step-down max-T reads, so memory grows by one curve per row
+instead of one fit per candidate; under the default `adjust_for_other_candidates=True` each
 candidate's data also carries the other candidates as covariates. The estimates, p-values and frame
 are the same under both settings, and so is the summary, except that a fit warning is written out
-in the summary because `result.fits[name].summary()` is not available. Each candidate's data is
-prepared a second time for its fit, after the refusal checks above, and `result.fits` refuses with
+in the summary because `result.fits[name].summary()` is not available. Without kept fits the
+checks hold no candidate's data, so each candidate's data is prepared a second time for its fit
+and the run's peak memory is one candidate's fit at a time; `result.fits` refuses with
 `CapabilityError`.
 
 A `protocol=` record is the study's scientific protocol for the whole ranking. It changes no fit.
@@ -5675,7 +5715,19 @@ multiplicity-adjusted test. A row is available when every candidate's row is, de
 none refuses and some defers, and otherwise carries the first refusing candidate's refusal, named
 after it. A combined report reads each candidate's report with its own interpreter and takes the
 first status of failed, warning, passed and completed that any candidate reached, naming each
-candidate that needs attention. `diagnostics.influence()` redirects to
+candidate that needs attention.
+
+A composed call rebuilds one candidate's fit at a time: it visits
+each candidate once to ask every gate the request meets, then once to run every operation, so a
+refusal from a gate is raised before any operation runs, and the first refusal in declared order
+is the one raised. `assess()` with an arguments block visits each candidate once more to check
+it. A `diagnostics` or `sensitivity` call files its `CandidateReports` in the run's assessment
+cache under the request, as a point fit files its report, so the same request again rebuilds no
+candidate. `tests/unit/test_rank_exposures_retention.py` bounds the rebuilds of each composed
+call, checks that a repeated call rebuilds nothing, and checks that its rows equal those of
+running each operation over every candidate in turn.
+
+`diagnostics.influence()` redirects to
 `result.fits[candidate].diagnostics.influence()`. A `keep_fits=False` run keeps no fit, so every
 row refuses with `KEEP_FITS_REFUSAL`, the record `result.fits` raises
 (`tests/unit/test_rank_exposures.py`).
