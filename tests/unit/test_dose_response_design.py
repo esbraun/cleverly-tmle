@@ -266,7 +266,10 @@ class TestTheTailDose:
         assert floor < kish <= floor + 5.0
         assert kish == pytest.approx(62.26, abs=0.01)
         # The declared dose is the one on the 0.05 grid whose node Kish size (X158-F6) lands
-        # in (floor, floor + 5].
+        # in (floor, floor + 5]: the tail cell is labelled supported, so its expected Kish size
+        # must clear the floor, and it is the hardest supported cell only if it clears it by
+        # little.  Five is under one grid step's change in Kish size near the tail, so exactly
+        # one grid dose qualifies, which the last assertion pins.
         grid = np.round(np.arange(0.25, 1.0001, 0.05), 2)
         inside = [
             float(dose)

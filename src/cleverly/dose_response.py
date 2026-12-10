@@ -278,8 +278,8 @@ class DoseResponse:
     nodes_per_piece : int
         Gauss-Legendre nodes on each piece of the quadrature partition.
     support_floor : float
-        The node Kish effective size (:func:`node_kish`) below which a pair's interval carries
-        the ``"low_dose_support_plugin"`` label.
+        The node Kish effective size (:func:`node_kish`), and the window row count, below which
+        a pair's interval carries the ``"low_dose_support_plugin"`` label.
 
     Examples
     --------

@@ -4452,7 +4452,9 @@ def msm_coefficients(
         outcome, as the fluctuation started from it: out of fold when cross-fitted, and
         bounded as the logistic solver bounds it.  Given, the curve's residual is
         :math:`Y - \bar Q` rather than :math:`Y - \bar Q^*`, with the node term still at
-        :math:`\bar Q^*`.  The weighted fluctuation moves the observed rows by
+        :math:`\bar Q^*`.  That term's sample mean is not zero, because the fluctuation solved
+        its score at :math:`\bar Q^*`; the ``"centered"`` variance rule, the only one a working
+        model's coefficients use, takes it off.  The weighted fluctuation moves the observed rows by
         :math:`\epsilon^\top h\varphi(A)`, which is :math:`O(1)` under a misspecified
         :math:`\bar Q`, and the targeted residual it leaves runs the standard error short of
         the replicate spread (``docs/technical-reference/msm-projections.md``).  ``None`` keeps

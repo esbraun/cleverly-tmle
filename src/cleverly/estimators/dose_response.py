@@ -358,7 +358,7 @@ class PairSupport:
     max_covariate : float
         The largest absolute clever covariate.
     below_floor : bool
-        Whether :attr:`kish` is below the declaration's floor.
+        Whether :attr:`kish`, or :attr:`rows`, is below the declaration's floor.
     """
 
     name: str
@@ -1690,7 +1690,7 @@ class DoseResponseTMLE:
         low = [s.name for s in supports if s.below_floor]
         if low:
             notes.append(
-                f"{len(low)} pair(s) have a node Kish effective size below "
+                f"{len(low)} pair(s) have a node Kish effective size, or a window row count, below "
                 f"{curve.support_floor:g}; "
                 "their intervals are labelled low_dose_support_plugin"
             )
@@ -1864,7 +1864,9 @@ class DoseResponseTMLE:
                         int(inside.sum()), weights, float(found.inverse[cell.stratum, cell.pair])
                     ),
                 )
-                below = report.kish < curve.support_floor
+                # The effective size cannot exceed the rows the window loads; the node Kish
+                # reads only the fitted density, which can promise rows the sample lacks.
+                below = report.kish < curve.support_floor or report.rows < curve.support_floor
                 supports.append(
                     PairSupport(
                         name,

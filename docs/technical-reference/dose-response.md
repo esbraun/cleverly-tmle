@@ -190,8 +190,8 @@ so they run low exactly where those rows decide the variance. The initial out-of
 has no such fitting bias. It is centred, $P_n H(Y - \bar Q)$ being taken off, so the curve has
 mean zero. When $\bar Q$ is consistent the two residuals give the same asymptotic variance; when it
 is not they estimate different variances, and neither is claimed conservative. In the coverage
-pilots the initial residual's interval covered 0.01 to 0.02 more at tail doses than the targeted
-one.
+pilots the initial residual's interval covered 0.02 to 0.08 more at low node Kish than the
+targeted one.
 
 The fit repeats steps 4 and 5 with twice the nodes and records the largest change relative to a
 pair's standard error as `result.quadrature_shift`. It adds a note to `result.warnings` when that
@@ -269,7 +269,7 @@ columns.
 | `sample_kish` | the Kish effective size of $H$ at the observed doses, $(\sum_i \lvert H_i \rvert)^2 / \sum_i H_i^2$, a diagnostic |
 | `min_density` | the smallest fitted density over the loaded observed doses and the pair's nodes |
 | `max_covariate` | the largest $\lvert H_i \rvert$ |
-| `below_floor` | whether `kish` is below `DoseResponse.support_floor` (default 60) |
+| `below_floor` | whether `kish`, or `rows`, is below `DoseResponse.support_floor` (default 60) |
 
 A pair below the floor keeps its interval and its place in the band, and its estimate carries the
 inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
@@ -279,14 +279,15 @@ The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ 
 integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
 sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
 that set $E H^2$; the coverage pilots found tail pairs whose sample Kish sat far above the floor while their
-intervals under-covered. The default floor of 60 is provisional: it is the smallest floor a
+intervals under-covered. The node Kish reads only the fitted density, which can promise rows the
+sample lacks, so a pair whose window loads fewer rows than the floor is below it too. The default floor of 60 is provisional: it is the smallest floor a
 band rule on the coverage pilots did not reject, and the acceptance study, on fresh seeds, decides
 it. Even above the floor, on heavy-tailed laws at node Kish 60 to 120 the interval covers about
 0.92 to 0.93, with the misses in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.
 
 In the
-[dose-response pilot](method-evidence/dose-response.md#sizing) the Kish size did not separate the
+[dose-response pilot](method-evidence/dose-response.md#sizing) the sample Kish size, which the label read then, did not separate the
 intervals that under-cover: an unlabelled stratified pair with a mean Kish size of 69 covered
 0.908 at n = 4,000, and at the tail pair a larger Kish size came with a smaller reported SE and no
 smaller error. The registered run repeats both readings. The stratified pair at n = 8,000 (mean

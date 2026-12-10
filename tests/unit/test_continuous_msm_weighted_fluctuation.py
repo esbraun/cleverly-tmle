@@ -266,6 +266,45 @@ def test_the_curve_reads_the_initial_residual_and_the_targeted_one_fails(cross_f
     assert np.max(np.abs(targeted / initial - 1.0)) > 0.02
 
 
+def test_the_linear_fluctuation_curve_reads_the_initial_residual() -> None:
+    """The linear fluctuation's curve also reads ``Y - Q``: the reference solves the closed-form
+    least squares with the ``1/g`` weights, moves the nodes by ``h phi(a_k)^T eps``, and its
+    initial-residual curve gives the library's standard errors, while the targeted residual's
+    differs by more than 2%."""
+    frame = alarm_sample(2000, 500_006)
+    result = alarm_fit(frame, wrong=True, fluctuation="linear")
+    msm = result.nuisance.msm
+    nodes = np.asarray(msm.dose_values[: msm.coarse])
+    mass = np.asarray(msm.coarse_weights[0])
+    a, y = frame["A"].to_numpy(), frame["Y"].to_numpy()
+    w1, w2 = frame["W1"].to_numpy(), frame["W2"].to_numpy()
+    g = result.nuisance.density.density_at(a)
+    q_obs = q_wrong(a, w1, w2)
+    q_nodes = q_wrong(nodes[None, :], w1[:, None], w2[:, None])
+    inside = ((a >= INTERVAL[0]) & (a <= INTERVAL[1])).astype(float)
+    phi_obs = np.column_stack([inside, a * inside])
+    phi_nodes = np.column_stack([np.ones_like(nodes), nodes])
+    inverse_g = np.divide(1.0, g, out=np.zeros(a.size), where=g > 0)
+    eps = np.linalg.solve(
+        phi_obs.T @ (inverse_g[:, None] * phi_obs), phi_obs.T @ (inverse_g * (y - q_obs))
+    )
+    targeted_nodes = q_nodes + (phi_nodes @ eps)[None, :]
+    gram = np.linalg.inv(phi_nodes.T @ (mass[:, None] * phi_nodes))
+    beta = gram @ (phi_nodes.T @ (mass * targeted_nodes.mean(axis=0)))
+    plugin = (targeted_nodes - (phi_nodes @ beta)[None, :]) @ (mass[:, None] * phi_nodes)
+
+    def standard_error(fitted: np.ndarray) -> np.ndarray:
+        curve = (phi_obs * (inverse_g * (y - fitted))[:, None] + plugin) @ gram.T
+        return np.asarray(curve.std(axis=0, ddof=1) / np.sqrt(a.size))
+
+    initial = standard_error(q_obs)
+    targeted = standard_error(q_obs + phi_obs @ eps)
+    reported = [result[f"msm[{term}]"] for term in ("(intercept)", "a")]
+    np.testing.assert_allclose([r.psi for r in reported], beta, rtol=0, atol=1e-8)
+    np.testing.assert_allclose([r.std_error for r in reported], initial, rtol=0, atol=1e-8)
+    assert np.max(np.abs(targeted / initial - 1.0)) > 0.02
+
+
 # ------------------------------------------------------------------------- the efficient score
 
 
