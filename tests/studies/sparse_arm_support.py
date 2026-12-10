@@ -52,12 +52,15 @@ from a base of 4,000 on every gated cell.
 - **implementation**: every unit ran at :data:`PINS`; parity, the shipped interval equals the
   replay at the shipped constants in every replicate; safety, a fit is labelled exactly when its
   ``c_lab`` is under its floor, wherever the uncorrected estimate supplies inference and the
-  counts are finite.
+  counts are finite. Under the floor a fit whose status outranks ``sparse_arm_plugin`` (by
+  ``precedent_status``, ``few_cluster_plugin`` for one) counts as labelled; the safety row reports
+  how many did (``outranked_below_floor``).
 - **calibration** (:data:`CALIBRATION`): the supported coverage's 99% Clopper-Pearson lower end is
   at least :data:`COVERAGE_BAR`, and the 99% percentile bootstrap lower end (:data:`B` resamples)
   of the SE ratio ``mean(hw) / sd(psi)`` over the supported fits is at least :data:`RATIO_BAR`,
   ``hw`` the interval's half width over its ``t(df)`` quantile.
-- **coverage** (:data:`COVERAGE`): the coverage clause alone.
+- **coverage** (:data:`COVERAGE`): the coverage clause alone. Each reading also reports the SE
+  ratio, point and 99% bootstrap lower end, without gating it.
 - **bands** (:data:`BANDS`), each per group (contrast, arm mean; the ATT is not banded): the
   boundary band ``c_lab`` in ``[F, 2F)`` and the near-floor band ``[F, 4F/3)`` at
   :data:`COVERAGE_BAR`, and the clustered stratum, the supported fits with ``c_fac < F``, at
@@ -72,15 +75,34 @@ from a base of 4,000 on every gated cell.
   mutated supported coverage whose 99% lower end is under :data:`COVERAGE_BAR`; ``A0`` fails the
   stratum in at least one group; ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at
   least :data:`C4_SHARE_DROP` with a median width ratio (shipped over mutated) of at least
-  :data:`C4_WIDTH_RATIO`.
+  :data:`C4_WIDTH_RATIO`. That mutation shows a change in the label count and the width, not a
+  coverage failure. ``ATT6_0.9_noid`` replicates ``mix6_noid``'s law on its own seeds.
+
+**Deviations from plan section 7 and D6.** Plan rev 5.2 reports the near-floor band and the
+clustered stratum without gating them; this study gates the near-floor band at a 99%
+Clopper-Pearson lower end of at least :data:`COVERAGE_BAR` and the pooled stratum at
+:data:`STRATUM_BAR`. D6 gated the stratum per cell (a one-sided binomial test against 0.935, Holm
+at :data:`D6_CELL_ALPHA`, members of at least :data:`D6_CELL_MIN` fits) and pooled (a 99% lower
+end of at least 0.92 and a Holm test against :data:`RULE4_NULL`). The pooled gate here is stricter
+than D6's pooled lower end; D6's per-cell test is not gated. Both of D6's rules are read on the
+run and reported (``d6_stratum``).
 
 Reported: every other reading, the sensitivities ``hc2`` and ``row_factor`` on the bands and on
-``ATT30_0.8_id``, rule 3' (c), and rule 4': for each gated cell-estimand and band, a reading with
-point coverage under :data:`COVERAGE_BAR` that a one-sided binomial test rejects at 0.05 after
-Holm's correction is filed.
+``ATT30_0.8_id``, rule 3' (c), D6's stratum rules, and rule 4'. Rule 4' reads every cell-estimand
+in :data:`CELLS`, gated and reported, as a whole cell and per band (the stratum where the cell is
+clustered), and every pooled band per group, in one Holm family at 0.05: a reading whose
+one-sided binomial test against :data:`RULE4_NULL` rejects and whose point coverage is under
+:data:`COVERAGE_BAR` is filed. Filing is reporting; it gates nothing.
 
 **Not claimed.** The small clustered ATT stratum (about 100 fits) and any clustered band of fewer
 than 200 fits (``L0.01_id`` ATE and EY1 among them) are outside the claim and reported only.
+The ATT and the ATC with ``c_lab`` in ``[F, 2F)`` are not claimed: the pooled development
+reading is 2,546 of 2,732 (0.932), a 0.009 pass probability at 0.935 (X151-F15). The steep-tail
+families ``S0.01_4`` and ``SATT0.01_3`` (X151-F16) and the floor cells ``L0.01_id`` and
+``L0.01_noid`` (X151-F17) are reported, not claimed. Near-floor unclustered half widths are not
+claimed calibrated: those cells gate coverage alone, and in development ``L0.02_noid`` read SE
+ratios of 0.922 on the ATE (bootstrap sd 0.0072, coverage 0.9445) and 0.917 on EY1 (0.0076,
+0.9429).
 
 **Family.** :func:`forecasts` gives each gated reading's pass probability under the Jeffreys
 predictive from its development reading: a coverage clause by the beta-binomial at the run's
@@ -165,8 +187,16 @@ RULE3_MEDIAN: Final[float] = 1.02
 RULE3_P90: Final[float] = 1.06
 C4_SHARE_DROP: Final[float] = 0.25
 C4_WIDTH_RATIO: Final[float] = 1.05
-#: Rule 4''s familywise level.
+#: Rule 4''s familywise level and its null (plan section 7, E4: point under 0.92, Holm at 0.05
+#: against 0.95).
 RULE4_ALPHA: Final[float] = 0.05
+RULE4_NULL: Final[float] = 0.95
+#: D6's stratum rules, reported here (plan rev 5.2 reports the stratum; D6 gated it): per cell,
+#: Holm at :data:`D6_CELL_ALPHA` against :data:`STRATUM_BAR` on at least :data:`D6_CELL_MIN`
+#: fits; pooled, a one-sided test against :data:`RULE4_NULL`, Holm at :data:`RULE4_ALPHA` over the
+#: two groups.
+D6_CELL_ALPHA: Final[float] = 0.01
+D6_CELL_MIN: Final[int] = 200
 FAMILY_BAR: Final[float] = 0.95
 MIN_POWER: Final[float] = 0.90
 #: The smallest expected supported count of a primary reading (calibration and coverage).
@@ -511,6 +541,7 @@ SCALARS: Final[tuple[str, ...]] = (
     "r_fac",
     "varies",
     "parity",
+    "outranked",
     "raw_lo",
     "raw_hi",
 )
@@ -767,6 +798,20 @@ def _status(e: Any) -> tuple[float, float]:
     return float(e.inference == SPARSE_ARM_STATUS), float(supplies_inference(e.inference))
 
 
+def outranks_sparse(status: str) -> bool:
+    """Whether ``status`` is another label that takes precedence over ``sparse_arm_plugin``.
+
+    The library gives a fit one status by :func:`~cleverly._inference_status.precedent_status`,
+    so a fit that also reads, say, ``few_cluster_plugin`` keeps that label with the sparse rule
+    applied. The safety check counts such a fit as labelled.
+    """
+    from cleverly._inference_status import SPARSE_ARM_STATUS, is_labelled, precedent_status
+
+    if status == SPARSE_ARM_STATUS or not is_labelled(status):
+        return False
+    return bool(precedent_status((status, SPARSE_ARM_STATUS)) == status)
+
+
 def aggregate(counts: Sequence[Any], name: str) -> tuple[float, float, float, float]:
     """``(c_lab, c_fac, r_fac, varies)`` as the library reads them: minima over the draws."""
     per = [c[name] for c in counts if c is not None and name in c]
@@ -822,6 +867,7 @@ def one_rep(cell: Cell, rep: int, probe: Probe | None = None) -> dict[str, dict[
             "r_fac": float(r_fac),
             "varies": varies,
             "parity": _diff((lo, hi), _ci(replays["shipped"][est])),
+            "outranked": float(outranks_sparse(shipped.inference)),
         }
         row["raw_lo"], row["raw_hi"] = _ci(raw)
         for v in VARIANTS:
@@ -1233,8 +1279,8 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     """Every gate's readings and the verdict."""
     rep: dict[str, Any] = {k: [] for k in ("implementation", "calibration", "coverage", "bands")}
     rep |= {k: [] for k in ("rule3", "mutations", "reported", "sensitivity", "rule4", "flagged")}
-    gated = set(CALIBRATION) | set(COVERAGE)
-    worst_parity, mismatches, checked = 0.0, 0, 0
+    rep["d6_stratum"] = []
+    worst_parity, mismatches, checked, outranked = 0.0, 0, 0, 0
     for cell in CELLS:
         if cell.name not in data:
             continue
@@ -1249,7 +1295,13 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
                 worst_parity, float(np.max(np.where(np.isnan(par), np.inf, par), initial=0.0))
             )
             fin = (z["raw_ic"] == 1) & np.isfinite(z["c_lab"]) & np.isfinite(z["c_fac"])
-            mismatches += int(((z["lab"][fin] == 1) != (z["c_lab"][fin] < cell.floor)).sum())
+            below = z["c_lab"] < cell.floor
+            sparse, outr = z["lab"] == 1, z["outranked"] == 1
+            # under the floor: the sparse label or a label that outranks it; at or above: never
+            # the sparse label
+            bad = (below & ~(sparse | outr)) | (~below & sparse)
+            mismatches += int((fin & bad).sum())
+            outranked += int((fin & below & outr).sum())
             checked += int(fin.sum())
             sup = supported(z)
             row: dict[str, Any] = {"cell": cell.name, "est": est, "errors": n_err, "R": sup.size}
@@ -1262,7 +1314,9 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
                 got["pass"] = bool(got["pass"] and got["ratio_pass"])
                 rep["calibration"].append(got)
             elif (cell.name, est) in COVERAGE:
-                rep["coverage"].append(got)
+                ratio = se_ratio(z, sup & np.isfinite(half_width(z)), boot_seed(cell.name, est))
+                ratio["ratio_above_bar"] = ratio.pop("ratio_pass")  # reported, not gated
+                rep["coverage"].append(got | ratio)
             else:
                 ratio = math.nan
                 if int(sup.sum()) >= 3:
@@ -1271,7 +1325,13 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     rep["implementation"] = [
         {"check": "pins", "library": library_pins(), "pass": library_pins() == PINS},
         {"check": "parity", "max_diff": worst_parity, "pass": worst_parity == 0.0},
-        {"check": "safety", "fits": checked, "mismatches": mismatches, "pass": mismatches == 0},
+        {
+            "check": "safety",
+            "fits": checked,
+            "mismatches": mismatches,
+            "outranked_below_floor": outranked,
+            "pass": mismatches == 0,
+        },
     ]
     for band in BANDS:
         for grp in band.members:
@@ -1279,7 +1339,8 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     _rule3(data, rep)
     _mutations(data, rep)
     _sensitivity(data, rep)
-    _rule4(data, rep, sorted(gated))
+    _rule4(data, rep)
+    _d6_stratum(data, rep)
     gates = {g: all(r["pass"] for r in rep[g]) for g in ("implementation", "calibration")}
     gates |= {g: all(r["pass"] for r in rep[g]) for g in ("coverage", "bands", "rule3")}
     gates["mutations"] = all(r["fires"] for r in rep["mutations"])
@@ -1372,36 +1433,80 @@ def _sensitivity(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) ->
             )
 
 
-def _rule4(
-    data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any], gated: list[Reading]
-) -> None:
+def _rule4(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    """Rule 4': every cell-estimand (gated and reported), whole and per band, and every pooled band.
+
+    A reading is filed when a one-sided binomial test against :data:`RULE4_NULL` rejects after
+    Holm's correction at :data:`RULE4_ALPHA` over the whole family and its point coverage is under
+    :data:`COVERAGE_BAR`. Filing reports; it gates nothing.
+    """
     rows = []
-    for cell_name, est in gated:
-        if cell_name not in data:
+
+    def add(row: dict[str, Any], n: int, k: int) -> None:
+        if n > 0:
+            p = float(stats.binom.cdf(k, n, RULE4_NULL))
+            rows.append(row | {"n": n, "coverage": k / n, "p": p})
+
+    for cell in CELLS:
+        if cell.name not in data:
             continue
-        cell = BY_NAME[cell_name]
-        z = arrays(cell, data[cell_name], est)
-        for band in BANDS:
-            if band.name == "stratum" and not cell.clustered:
-                continue
-            mask = band.mask(z, cell.floor) & supported(z)
-            n, k = int(mask.sum()), int((mask & covers(z)).sum())
-            if n == 0:
-                continue
-            p = float(stats.binom.cdf(k, n, COVERAGE_BAR))
-            rows.append(
-                {
-                    "cell": cell_name,
-                    "est": est,
-                    "band": band.name,
-                    "n": n,
-                    "coverage": k / n,
-                    "p": p,
-                }
+        for est in cell.estimands:
+            z = arrays(cell, data[cell.name], est)
+            sup, cov = supported(z), covers(z)
+            add(
+                {"cell": cell.name, "est": est, "band": "cell"},
+                int(sup.sum()),
+                int((sup & cov).sum()),
             )
+            for band in BANDS:
+                if band.name == "stratum" and not cell.clustered:
+                    continue
+                mask = band.mask(z, cell.floor) & sup
+                add(
+                    {"cell": cell.name, "est": est, "band": band.name},
+                    int(mask.sum()),
+                    int((mask & cov).sum()),
+                )
+    for band in BANDS:
+        for grp in band.members:
+            got = _pooled(data, band, grp)
+            if got["n"]:
+                k = round(got["coverage"] * got["n"])
+                add({"cell": "pooled", "est": grp, "band": band.name}, got["n"], k)
     for row, rejected in zip(rows, holm([r["p"] for r in rows]), strict=True):
         row["filed"] = bool(rejected and row["coverage"] < COVERAGE_BAR)
     rep["rule4"] = rows
+
+
+def _d6_stratum(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    """D6's stratum rules on the run, reported (:data:`D6_CELL_ALPHA`, :data:`RULE4_NULL`)."""
+    stratum = BAND_BY_NAME["stratum"]
+    cells = []
+    for grp, members in stratum.members.items():
+        for cell_name, est in members:
+            if cell_name not in data:
+                continue
+            cell = BY_NAME[cell_name]
+            z = arrays(cell, data[cell_name], est)
+            mask = stratum.mask(z, cell.floor) & supported(z)
+            n, k = int(mask.sum()), int((mask & covers(z)).sum())
+            if n >= D6_CELL_MIN:
+                p = float(stats.binom.cdf(k, n, STRATUM_BAR))
+                cells.append({"rule": "d6-cell", "cell": cell_name, "est": est, "group": grp})
+                cells[-1] |= {"n": n, "coverage": k / n, "p": p}
+    for row, rejected in zip(cells, holm([r["p"] for r in cells], D6_CELL_ALPHA), strict=True):
+        row["rejected"] = rejected
+    pooled = []
+    for grp in stratum.members:
+        got = _pooled(data, stratum, grp)
+        if got["n"]:
+            k = round(got["coverage"] * got["n"])
+            p = float(stats.binom.cdf(k, got["n"], RULE4_NULL))
+            pooled.append({"rule": "d6-pooled", "group": grp, "p": p} | got)
+            pooled[-1]["cp_above_bar"] = bool(got["cov_ci"][0] >= COVERAGE_BAR)
+    for row, rejected in zip(pooled, holm([r["p"] for r in pooled]), strict=True):
+        row["rejected"] = rejected
+    rep["d6_stratum"] = cells + pooled
 
 
 def _fmt(x: Any, p: int = 3) -> str:
@@ -1414,7 +1519,7 @@ def print_report(report: dict[str, Any]) -> None:
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
-    for g in ("reported", "sensitivity"):
+    for g in ("reported", "sensitivity", "d6_stratum"):
         print(f"\n{g}")
         for r in report[g]:
             print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
