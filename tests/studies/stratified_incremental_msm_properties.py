@@ -1379,9 +1379,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     for necessity in NECESSITIES:
         necessity_verdicts(summary, rows, necessity)
     dose_readings(summary, rows)
-    diagnostic = summary["role"] == DIAGNOSTIC_ROLE
-    summary.loc[diagnostic, "passed"] = True
-    summary.loc[diagnostic, "property_passed"] = True
+    property_verdicts.diagnostic_rows_state_no_verdict(summary)
     return finish(summary, rates)
 
 

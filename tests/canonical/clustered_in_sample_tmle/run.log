@@ -1,0 +1,21 @@
+=== clustered-in-sample-tmle declared run
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/clustered_in_sample_tmle/regenerate.py --output /tmp/x182-f8/out --jobs 4
+commit: 0778311f12feec3526cfbe199d0d744a512052c7; upstream 0778311f12feec3526cfbe199d0d744a512052c7
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-09T03:59:23+00:00
+finished: 2026-12-09T04:07:02+00:00
+wall seconds: 458.4
+exit code: 0
+sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
+sha256 manifest.json: ba0ab8e00e33bccce654311cad9ee869348d69d8aeafd97f1c8ac38b5b4fd355
+sha256 performance-tests.csv: 81accb625fb8d56c396c3da5fbfac2bf60c8f0c0ca1530e7d93337f7ca5bd261
+sha256 properties.csv: 64d94a579b9d0e84bbbe34ee999206f611432526aea475cd738040b1921745e6
+sha256 property-replicates.parquet: ce3d28e62e7213d8aed0c64c954b1d4aca43c3590a4936062705ff6b2bdfed53
+sha256 replicates.parquet: 47139d2a0d6c34c228e8345f9bf6daf63d6bd292ecf5b85ec16f412aa501802b
+sha256 summary.csv: 42175c6e843fee3aff2328d597ceb8e4b7603c7e1a6ec200746c2c65efd4995b
+

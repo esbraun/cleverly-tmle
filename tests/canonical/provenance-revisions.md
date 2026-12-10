@@ -1540,6 +1540,22 @@ old module bytes with this release patched in memory (cleverly-beta-plans
 manifest's module hashes record the bytes at `bdd6024e`, and the edit, merged afterwards, moves
 no cell, seed or published byte.
 
+## The diagnostic-row verdict helper (X158-F2 assembly, 2026-12-10)
+
+`stratified_incremental_msm_properties.summarise` marked its diagnostic rows (the n = 2,000
+dose cells and the intercepts) as stating no verdict with two inline assignments. They now call
+`property_verdicts.diagnostic_rows_state_no_verdict`, which makes the same two assignments in the
+shared package, so `survival_ctmle_properties`, which imports `Columns` from that module, no
+longer counts it as an undeclared verdict writer. The rows it writes are identical; no cell,
+seed, fit or published byte moved, so the manifest keeps the module bytes that ran at `bdd6024e`.
+
+## The ep-outcome-types docstring edit (X159 registration, 2026-12-09)
+
+After the run, the module docstring of `tests/studies/ep_outcome_types.py` renamed the support
+table it cites from `EP_MEASURED_OUTCOME` to `EP_MEASURED`, the name the registration gave it.
+The edit is a docstring only: no cell, seed, fit or published byte moved, so the manifest's
+module hash keeps the bytes that ran.
+
 ## The learner-assessment-reassignment bands edit (X173-F1, 2026-12-09)
 
 `EquivalenceBands` lost its `minimum_draws` field, and a reassignment verdict now needs the

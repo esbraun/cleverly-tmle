@@ -24,7 +24,10 @@ Every generator returns ``(frame, truth)`` where ``frame`` is a pandas or polars
 dataframe (``backend=``) and ``truth`` maps estimand names to their population
 values.  ``truth["sample_*"]`` additionally reports the realised-sample estimands,
 which is the right reference when checking a single fit rather than averaging over
-replications.
+replications.  They are conditional means over the realised covariates: ``sample_ate``
+averages :math:`\\bar Q(1, W) - \\bar Q(0, W)` over the sample's ``W``, and ``sample_att``
+and ``sample_atc`` weight that difference by :math:`g(W)` and :math:`1 - g(W)`, as in the
+formula above, rather than averaging over the rows that happened to be treated.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ from scipy import stats
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import as_frame, backend_of, column_array, frame_from_dict
+from ._checks import check_cluster_size, check_finite, check_size
 
 __all__ = [
     "DGP",
@@ -81,7 +85,8 @@ class DGP:
     Attributes
     ----------
     name:
-        Identifier, used in reports and as part of the truth cache key.
+        Identifier, used in reports.  The truth cache is keyed by the whole process
+        object, not by this name, so two processes that share a name keep separate truths.
     n_latent:
         Number of independent standard-normal latent variables.  The first
         ``len(covariate_names)`` of them are observed covariates; any extras are
@@ -111,7 +116,8 @@ class DGP:
     cluster_size:
         When set, observations are grouped into clusters of this size and the last
         latent variable is shared within a cluster -- producing genuine
-        within-cluster dependence rather than merely a grouping label.
+        within-cluster dependence rather than merely a grouping label.  When ``n`` is
+        not a multiple of the size, the last cluster is the remainder and is shorter.
     """
 
     name: str
@@ -150,7 +156,7 @@ class DGP:
     def truth(self, intermediate_value: float | None = None) -> dict[str, float]:
         """Population estimands, by quasi-Monte Carlo integration.
 
-        Cached per ``(name, intermediate_value)``, so repeated calls inside a
+        Cached per ``(process, intermediate_value)``, so repeated calls inside a
         simulation study cost nothing after the first.
         """
         return dict(_cached_truth(self, intermediate_value))
@@ -306,6 +312,7 @@ class DGP:
         ``(frame, truth)``.  ``truth`` holds the population estimands plus
         ``sample_*`` entries for the realised sample.
         """
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         if self.intermediate is not None and intermediate_value is None:
             # A controlled direct effect is only defined at a specific value of the
@@ -370,9 +377,8 @@ class DGP:
         latent = rng.normal(size=(n, self.n_latent))
         if self.cluster_size is None:
             return latent, None
-        size = int(self.cluster_size)
-        if size < 2:
-            raise ValueError(f"cluster_size must be at least 2; got {size}")
+        size = check_cluster_size(self.cluster_size, optional=False)
+        assert size is not None  # optional=False refuses None
         cluster = np.repeat(np.arange((n + size - 1) // size), size)[:n].astype(float)
         # The final latent variable is shared within a cluster, which is what creates
         # the within-cluster correlation the cluster-robust variance must absorb.
@@ -496,10 +502,13 @@ def _sobol_normal(dimension: int, count: int, seed: int = _SCRAMBLE_SEED) -> Flo
     randomisations of the same rule.  See :meth:`DGP.quadrature` on why that difference
     matters more than it looks.
     """
+    return np.asarray(stats.norm.ppf(_sobol_uniform(dimension, count, seed)), dtype=float)
+
+
+def _sobol_uniform(dimension: int, count: int, seed: int = _SCRAMBLE_SEED) -> FloatArray:
+    """The scrambled Sobol points behind :func:`_sobol_normal`, kept inside ``(0, 1)``."""
     engine = stats.qmc.Sobol(d=dimension, scramble=True, seed=seed)
-    uniform = engine.random(count)
-    clipped = np.clip(uniform, 1e-12, 1.0 - 1e-12)
-    return np.asarray(stats.norm.ppf(clipped), dtype=float)
+    return np.clip(engine.random(count), 1e-12, 1.0 - 1e-12)
 
 
 # ---------------------------------------------------------------- generators
@@ -517,6 +526,7 @@ def _make(
 
 def linear_dgp(effect: float = 1.5) -> DGP:
     """Everything linear: both nuisance models are correctly specified by a GLM."""
+    check_finite(effect=effect)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.3 * w[:, 0] - 0.2 * w[:, 1] + 0.1 * w[:, 2])
@@ -711,6 +721,7 @@ def nonlinear_bounded_dgp(concentration: float = 12.0) -> DGP:
     precision.  An unbounded predictor would put some means next to ``0`` or ``1``, where
     a shape near zero puts real probability on such a rounded draw.
     """
+    check_finite(concentration=concentration)
 
     def outcome_mean(w: FloatArray, a: float, z: float | None) -> FloatArray:
         del z
@@ -821,7 +832,7 @@ def heterogeneous_dgp(slope: float = 1.5) -> DGP:
               \;>\; \frac{E[\tau(W)(1 - g(W))]}{E[1 - g(W)]} = \mathrm{ATC},
 
     the inequalities being strict exactly because :math:`\operatorname{Cov}(\tau, g) > 0`.
-    At the default slope the three sit near ``1.68``, ``1.00`` and ``0.32``: far enough
+    At the default slope the three sit near ``1.69``, ``1.00`` and ``0.31``: far enough
     apart that the ordering survives sampling error at moderate ``n``, which is what makes
     it assertable rather than merely true.
 
@@ -832,6 +843,7 @@ def heterogeneous_dgp(slope: float = 1.5) -> DGP:
     process discriminate between an estimator that assumes a constant effect and one that
     does not.
     """
+    check_finite(slope=slope)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(1.2 * w[:, 0] - 0.3 * w[:, 1])
@@ -886,6 +898,7 @@ def make_heterogeneous(
 
 def weak_overlap_dgp(strength: float = 3.0) -> DGP:
     """Strong confounding, so propensity scores crowd against 0 and 1."""
+    check_finite(strength=strength)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(strength * w[:, 0] + 0.7 * strength * w[:, 1])
@@ -945,6 +958,7 @@ def instrument_dgp(instrument_strength: float = 1.5) -> DGP:
     *instrument*: it drives treatment strongly and is absent from the outcome model.
     ``W3`` predicts only the outcome.
     """
+    check_finite(instrument_strength=instrument_strength)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.8 * w[:, 0] + instrument_strength * w[:, 1])
@@ -1013,17 +1027,18 @@ def missing_outcome_dgp(strength: float = 1.0) -> DGP:
     ``Qbar``.  So the two move together here.
 
     At ``strength = 1`` the outcome mean is linear and a GLM is correctly specified for
-    it, and roughly three quarters of the outcomes are observed -- a process on which a
+    it, and about 79% of the outcomes are observed -- a process on which a
     complete-case analysis is consistent, and modelling the mechanism is a matter of
     efficiency rather than bias.  Above 1 the outcome mean picks up curvature and an
     ``A``-by-``W1`` interaction that no main-effects model can reach, while the mechanism
     sharpens on the same covariate: at ``strength = 2`` the first percentile of
-    ``P(Delta = 1 | A, W)`` is about 0.13.  Because the complete cases then carry a
+    ``P(Delta = 1 | A, W)`` is about 0.15.  Because the complete cases then carry a
     shifted ``W1`` distribution, the linear approximation fitted to them is the wrong one
     to extrapolate over the full marginal -- which is what makes a complete-case analysis
     biased rather than merely inefficient.  ``strength = 1`` reproduces the original
     process exactly, so existing truths and seeds are unaffected.
     """
+    check_finite(strength=strength)
     if strength < 1.0:
         raise ValueError(f"strength must be at least 1.0; got {strength}")
     extra = strength - 1.0
@@ -1103,6 +1118,7 @@ def missing_outcome_bounded_dgp(strength: float = 2.0, concentration: float = 12
     ``Beta(phi * mean, phi * (1 - mean))``, so the support is ``(0, 1)``.  With ``phi = 12``
     the smaller beta shape exceeds ``0.72``, which keeps a draw from rounding to ``0`` or ``1``.
     """
+    check_finite(strength=strength, concentration=concentration)
     base = missing_outcome_dgp(strength)
 
     def outcome_mean(w: FloatArray, a: float, z: float | None) -> FloatArray:
@@ -1286,6 +1302,7 @@ def make_cde(
     truth : dict of str to float
         Exact causal parameters for the data-generating process.
     """
+    check_finite(intermediate_value=intermediate_value)
     return _make(cde_dgp(), n, seed, backend, intermediate_value=intermediate_value)
 
 
@@ -1336,6 +1353,7 @@ def clustered_dgp(cluster_size: int = 10, *, family: str = "gaussian") -> DGP:
     annihilates the additive share of the shared latent, and only the arm-selected half
     reaches the influence curve.
     """
+    check_cluster_size(cluster_size, optional=False)
     if family not in {"gaussian", "binomial"}:
         raise ValueError(f"family must be 'gaussian' or 'binomial'; got {family!r}")
 
@@ -1396,7 +1414,8 @@ def make_clustered(
     seed : int, Generator, or None
         Seed or NumPy random generator.
     cluster_size : int
-        Number of rows per cluster.
+        Number of rows per cluster.  When ``n`` is not a multiple of it, the last cluster
+        holds the remainder and is shorter.
     backend : {"pandas", "polars", "pyarrow"} or None, default=None
         Dataframe backend. ``None`` uses pandas when installed, then the first available backend.
     family : {"gaussian", "binomial"}
@@ -1472,6 +1491,7 @@ def biased_sampling_dgp(heterogeneity: float = 1.2) -> DGP:
     selected and full populations share an ATE and weighting could not be seen to do
     anything, so a test built on such a process would pass with the weights ignored.
     """
+    check_finite(heterogeneity=heterogeneity)
 
     def propensity(w: FloatArray) -> FloatArray:
         return expit(0.4 * w[:, 0] - 0.3 * w[:, 1])
@@ -1538,9 +1558,14 @@ def make_biased_sample(
     dataframe
         The selected sample, with the design weights that undo the selection.
     truth : dict of str to float
-        The population estimands, plus ``ate_selected`` (the estimand an unweighted
-        analysis targets), ``n_population`` and ``n_selected``.
+        The population estimands (``ey1``, ``ey0``, ``ate``, ``att``, ``atc``), the
+        ``sample_*`` estimands of the returned rows, ``ate_selected``, ``n_population``
+        and ``n_selected``.  ``ate_selected`` is the mean conditional effect over the
+        returned rows -- the in-sample ATE an unweighted analysis targets -- so, like the
+        ``sample_*`` keys, it changes with the seed and the size; it equals
+        ``sample_ate``.
     """
+    n_population = check_size(n_population, "n_population")
     rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
     dgp = biased_sampling_dgp(heterogeneity)
     native, truth = dgp.sample(n_population, seed=rng, backend=backend)
@@ -1562,6 +1587,10 @@ def make_biased_sample(
     latent = np.column_stack(
         [np.asarray(payload[name], dtype=float) for name in dgp.covariate_names]
     )
+    # The realised-sample keys describe the rows a fit sees, which are the selected ones,
+    # not the hidden population draw.
+    truth = {key: value for key, value in truth.items() if not key.startswith("sample_")}
+    truth.update({f"sample_{key}": value for key, value in dgp.sample_truth(latent).items()})
     truth["ate_selected"] = float(
         np.mean(dgp.outcome_mean(latent, 1.0, None) - dgp.outcome_mean(latent, 0.0, None))
     )
@@ -1693,6 +1722,7 @@ class MultiArmDGP:
         backend: Backend | str | None = None,
     ) -> tuple[Any, dict[str, float]]:
         """Draw ``n`` observations and report the truth."""
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         latent = rng.normal(size=(n, self.n_latent))
         probabilities = self.probabilities(latent)
@@ -1748,6 +1778,7 @@ def multi_arm_dgp(
     -- which is how the user guide came to show ``evalue("rr[medium vs low]")``
     against a gaussian fit.
     """
+    check_finite(effect=effect, confounding=confounding)
     if family not in {"gaussian", "binomial"}:
         raise ValueError(f"family must be 'gaussian' or 'binomial'; got {family!r}")
 
@@ -1888,17 +1919,21 @@ class ShiftDGP:
         parameter reads the dose the unit *received*, so integrating over ``W`` and
         plugging in :math:`\mu(W)` would compute a different functional.
         """
-        draws = _sobol_normal(self.n_latent + 1, _TRUTH_POINTS)
-        latent, noise = draws[:, : self.n_latent], draws[:, self.n_latent]
-        dose = np.asarray(self.dose_mean(latent), dtype=float) + self.dose_scale * noise
+        names = [name for _, _, name in policies]
+        if not names:
+            raise ValueError("policies must hold at least one (delta, cap, name) policy")
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(f"policies must have distinct names; repeated: {repeated}")
+        for delta, cap, name in policies:
+            check_finite(**{f"delta of policy {name!r}": delta})
+            if cap is not None:
+                check_finite(**{f"cap of policy {name!r}": cap})
+        uniform = _sobol_uniform(self.n_latent + 1, _TRUTH_POINTS)
+        latent = np.asarray(stats.norm.ppf(uniform[:, : self.n_latent]), dtype=float)
+        center = np.asarray(self.dose_mean(latent), dtype=float)
         means = {
-            name: float(
-                np.mean(
-                    np.asarray(
-                        self.outcome_mean(latent, self.shifted(dose, delta, cap)), dtype=float
-                    )
-                )
-            )
+            name: self._policy_mean(latent, center, uniform[:, self.n_latent], delta, cap)
             for delta, cap, name in policies
         }
         base = policies[0][2]
@@ -1907,6 +1942,34 @@ class ShiftDGP:
             if name != base:
                 truth[f"ate_policy[{name} vs {base}]"] = value - means[base]
         return truth
+
+    def _policy_mean(
+        self,
+        latent: FloatArray,
+        center: FloatArray,
+        uniform: FloatArray,
+        delta: float,
+        cap: float | None,
+    ) -> float:
+        """``E[Qbar(d(A, W), W)]`` for one policy, ``uniform`` supplying ``A``'s noise.
+
+        Uncapped, the integrand is smooth and the noise is the uniform's normal quantile.
+        Capped, the integrand jumps where ``A + delta`` reaches the cap, and a quasi-Monte
+        Carlo rule across a jump is accurate only to about ``1e-4``.  So the noise axis is
+        split there, at ``c(W) = (cap - delta - mu(W)) / sigma``: the uniform is mapped onto
+        each side, ``[0, Phi(c)]`` where the unit moves and ``[Phi(c), 1]`` where it stays,
+        and each side is weighted by its probability.  Both pieces are smooth, which keeps
+        the capped truths at the ``1e-5`` of the uncapped ones.
+        """
+        if cap is None:
+            dose = center + self.dose_scale * stats.norm.ppf(uniform) + float(delta)
+            return float(np.mean(np.asarray(self.outcome_mean(latent, dose), dtype=float)))
+        moves = stats.norm.cdf((float(cap) - float(delta) - center) / self.dose_scale)
+        low = stats.norm.ppf(np.clip(moves * uniform, 1e-300, 1.0 - 1e-16))
+        high = stats.norm.ppf(np.clip(moves + (1.0 - moves) * uniform, 1e-300, 1.0 - 1e-16))
+        moved = np.asarray(self.outcome_mean(latent, center + self.dose_scale * low + delta))
+        stayed = np.asarray(self.outcome_mean(latent, center + self.dose_scale * high))
+        return float(np.mean(moves * moved + (1.0 - moves) * stayed))
 
     def sample(
         self,
@@ -1917,6 +1980,7 @@ class ShiftDGP:
         backend: Backend | str | None = None,
     ) -> tuple[Any, dict[str, float]]:
         """Draw ``n`` observations and report the truth for the given policies."""
+        n = check_size(n)
         rng = seed if isinstance(seed, np.random.Generator) else np.random.default_rng(seed)
         latent = rng.normal(size=(n, self.n_latent))
         dose = np.asarray(self.dose_mean(latent), dtype=float) + self.dose_scale * rng.normal(
@@ -1948,6 +2012,7 @@ def shift_dgp(*, curvature: float = 0.25, confounding: float = 0.7) -> ShiftDGP:
     truth is then a consistency check rather than a measurement of how much bias a
     misspecified working model happens to leave.
     """
+    check_finite(curvature=curvature, confounding=confounding)
 
     def dose_mean(w: FloatArray) -> FloatArray:
         return 2.0 + confounding * w[:, 0] - 0.3 * w[:, 1]

@@ -486,7 +486,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The fold-evaluated cells use equal cluster sizes only, because "
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
-                "count for att) differs."
+                "count for att) differs.",
+                "The in-sample cells draw clusters of 2 to 18 rows; an in-sample fit whose "
+                "largest cluster holds more than 18 rows carries large_clusters and reads "
+                "experimental.",
             ],
         ),
         "splitting",
@@ -495,6 +498,45 @@ def _t_rows() -> tuple[SupportRow, ...]:
             "stacked": ("stacked",),
             "fold_evaluated": ("fold_evaluated",),
         },
+    )
+    # X182-F8: the in-sample clustered fit at 40 or more clusters reads the normal reference
+    # (``dependence="clustered"``), the case past ``T11.in_sample``'s t(J - 2) reference.
+    rows.append(
+        point_row(
+            "T12",
+            ["clustered-in-sample-tmle"],
+            families=("P1", "P2"),
+            splitting=("in_sample",),
+            dependence="clustered",
+            cells=["few_cluster_reference"],
+            limits=[
+                "Measured at 40, 60 and 100 clusters on equal clusters of 10, informative unequal "
+                "sizes (2 to 18) and the same law cluster-randomized; binary outcome, unweighted, "
+                "an estimated parametric (Donsker-class) propensity, measured with "
+                '`GLM(family="binomial")`.',
+                "A fit whose largest cluster holds more than 18 rows, or from 40 clusters more "
+                "than 7% of the rows, carries large_clusters and reads experimental: no draw "
+                "measured a cluster past 18 rows or 6.5% of the rows.",
+                "Equal clusters of 10, 40 and 60 clusters: normal-reference coverage from 0.934 "
+                "(ey1, 40 clusters), SE ratio from 0.989 (ey1, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "Informative unequal sizes, 40 and 60 clusters: normal-reference coverage from "
+                "0.932 (ey0, 40 clusters), SE ratio from 0.973 (ey0, 40 clusters); the "
+                "calibration band is gated at 100 clusters only.",
+                "Cluster-randomized, 40 and 60 clusters: normal-reference coverage from 0.924 "
+                "(ey0, 40 clusters), SE ratio from 0.955 (ey0, 40 clusters); the calibration "
+                "band is gated at 100 clusters only.",
+                "No observed cluster-level covariate: the only cluster-level input of the laws is "
+                "a hidden latent.",
+                "Cluster sizes at most 18 with mild imbalance (uniform on 2 to 18, or 10 each); a "
+                "dominant cluster or heavy-tailed sizes are not measured.",
+                "Binary outcome, no weights, an estimated parametric (Donsker-class) propensity, "
+                'measured with `GLM(family="binomial")`; a declared mechanism is not measured.',
+                "Cluster-randomized assignment measured only at treatment probability 1/2 with "
+                "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
+                "measured.",
+            ],
+        )
     )
     rows.append(
         point_row(
@@ -1912,7 +1954,22 @@ def _t_rows() -> tuple[SupportRow, ...]:
             False,
         ),
         ("weighted", {"weighting": "fixed"}, "binary_mar_attributable_weighted", True),
-        ("clustered", {"dependence": "clustered"}, "binary_mar_attributable_clustered", True),
+        # The clustered cell measured 100 clusters of 20 rows, past the 18 rows of the in-sample
+        # clustered rows T11 and T12, so its fits carry large_clusters and the row declares it.
+        (
+            "clustered",
+            {
+                "dependence": "clustered",
+                "qualifiers": ["large_clusters"],
+                "limits": [
+                    "Measured at 100 equal clusters of 20 rows; the row declares large_clusters "
+                    "because its clusters exceed 18 rows. A fit with clusters of 18 rows or "
+                    "fewer reads experimental, and unequal or dominant clusters are not measured."
+                ],
+            },
+            "binary_mar_attributable_clustered",
+            True,
+        ),
     ):
         rows.append(
             point_row(
@@ -8569,6 +8626,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "ep-crr": (
         "It measures the log-CRR EP curve, which carries no interval and is no fit of a point "
         "row. cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
+        "licenses."
+    ),
+    "ep-outcome-types": (
+        "It measures the EP curve on a binary outcome and the EP coefficients of a declared "
+        "model on a continuous outcome, which carry no interval and are no fit of a point row. "
+        "cleverly.estimators.ep.EP_MEASURED, not a support row, records what the study "
         "licenses."
     ),
     "ep-assessment": (
