@@ -1,0 +1,1563 @@
+r"""The registered study ``sparse-arm-support`` (X151-F5 plan section 7, revisions 5 to 5.2).
+
+The study reads the shipped sparse-arm rule on the laws of development studies D5 and D6 (plans
+repository, ``rows/X151/fixes/F5/``), on its own seed streams, through the library's own
+correction, label and interval. :mod:`tests.studies.sparse_arm_support_laws` holds the laws, the
+truths and the fit; every number this module reads from D5 and D6 is in
+``sparse_arm_support_inputs.json`` (:data:`INPUTS`), with the plans commit and the unit
+directories it came from.
+
+**Pins** (:data:`PINS`, checked against the library by ``run``, recorded in every checkpoint and
+checked again by ``summarize``). The leverage correction's HC2 allowance ``b = 0``
+(``ARM_LEVERAGE_ALLOWANCE``); the floor ``F = 20`` on a cross-fitted fit and ``F_is = 160``
+in sample (``ARM_SUPPORT_FLOOR``, ``ARM_SUPPORT_FLOOR_IN_SAMPLE``); the clustered allowance
+``(z^2 + 1) / 2 = 2.4207...`` at ``z = 1.96`` (``CLUSTER_ARM_ALLOWANCE``), added only where the
+treatment varies within a cluster, with no transfer and no cluster label
+(``CLUSTER_ARM_TRANSFER``, ``CLUSTER_ARM_LABEL`` both false). Labels and bands read the label
+count ``c_lab``, which on an ATT pools the control block with the flat block of the treated arm;
+the correction reads the factor count ``c_fac``, the cluster-level count on a clustered fit.
+
+**Replicate.** Each fit runs under a probe (:class:`Probe`) that records the library's
+``arm_counts`` and ``with_arm_leverage`` calls and passes them through. From the recorded call the
+probe replays ``with_arm_leverage`` through the library's own function at the shipped constants
+(parity) and under each mutation (:data:`VARIANTS`), so every reading below comes from the stored
+replicates at no extra fit:
+
+- ``wrong_arm``: each arm mean reads the other arm's count (mutation 3);
+- ``att_weight``: the ATT counts recomputed with the control weight ``1/(1 - g)`` in place of
+  ``g/(1 - g)`` (mutation 4);
+- ``weights_ignored``: every count recomputed with unit sampling weights (mutation 5, control 4);
+- ``A0``: no clustered allowance (the stratum's control);
+- ``hc2``: the HC2 coefficient ``b = -1`` (sensitivity 2, reported);
+- ``row_factor``: the row count in place of the cluster count in the factor (sensitivity 6,
+  reported).
+
+The uncorrected interval (mutation 1) is the recorded estimate before the correction. A replicate
+is *supported* when the shipped estimate supplies inference and is not labelled
+``sparse_arm_plugin``; it *covers* when it is supported and its interval holds the truth. An
+interval the library refuses (:class:`~cleverly.exceptions.CapabilityError`) is NaN and never
+covers.
+
+**Cells** (:data:`CELLS`; plan rev 5's blocks re-picked at ``F = 20`` from D6's arm A2, the
+shipped rule, and D5's arm ``b0`` where D6 did not run the cell). Gated: the calibration and
+coverage cells and the cells of the bands, at the ``R`` below. Reported at 2,000: the floor
+cells (``L0.01``), the ATT controls, ``ct_equal100`` and ``iid_equal100_noid`` (which gate only
+through rule 3'), control 4 (``C4``), the residual families, the default-learner cell
+(``SL_L0.02_noid``) and the scale cells (``n = 8000``, rev 4.1). ``R`` is a multiple of 400 and of
+the cell's checkpoint unit; it is the smallest that gives the family-wise predictive pass below,
+from a base of 4,000 on every gated cell.
+
+**Gates** (:func:`summarize` prints each and the verdict):
+
+- **implementation**: every unit ran at :data:`PINS`; parity, the shipped interval equals the
+  replay at the shipped constants in every replicate; safety, a fit is labelled exactly when its
+  ``c_lab`` is under its floor, wherever the uncorrected estimate supplies inference and the
+  counts are finite.
+- **calibration** (:data:`CALIBRATION`): the supported coverage's 99% Clopper-Pearson lower end is
+  at least :data:`COVERAGE_BAR`, and the 99% percentile bootstrap lower end (:data:`B` resamples)
+  of the SE ratio ``mean(hw) / sd(psi)`` over the supported fits is at least :data:`RATIO_BAR`,
+  ``hw`` the interval's half width over its ``t(df)`` quantile.
+- **coverage** (:data:`COVERAGE`): the coverage clause alone.
+- **bands** (:data:`BANDS`), each per group (contrast, arm mean; the ATT is not banded): the
+  boundary band ``c_lab`` in ``[F, 2F)`` and the near-floor band ``[F, 4F/3)`` at
+  :data:`COVERAGE_BAR`, and the clustered stratum, the supported fits with ``c_fac < F``, at
+  :data:`STRATUM_BAR`. Each pools its members' supported fits in range.
+- **rule 3'** (:data:`RULE3_CELLS`): (a) on every estimand, the law average of the share with
+  ``c_lab >= F``, ``((iid_equal100 + iid_equal100_noid) / 2 + ct_equal100) / 2``, is at least
+  :data:`RULE3_SHARE`; (b) on ``iid_equal100_noid`` the width multiplier (shipped over
+  uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile at most
+  :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
+- **mutations** (:data:`MUTATIONS`), each must show its failure: ``raw`` fails the boundary band in
+  both groups; ``wrong_arm`` (``L0.02_id`` EY1) and ``att_weight`` (``mix6_noid`` ATT) read a
+  mutated supported coverage whose 99% lower end is under :data:`COVERAGE_BAR`; ``A0`` fails the
+  stratum in at least one group; ``weights_ignored`` on ``C4`` EY1 lowers the labelled share by at
+  least :data:`C4_SHARE_DROP` with a median width ratio (shipped over mutated) of at least
+  :data:`C4_WIDTH_RATIO`.
+
+Reported: every other reading, the sensitivities ``hc2`` and ``row_factor`` on the bands and on
+``ATT30_0.8_id``, rule 3' (c), and rule 4': for each gated cell-estimand and band, a reading with
+point coverage under :data:`COVERAGE_BAR` that a one-sided binomial test rejects at 0.05 after
+Holm's correction is filed.
+
+**Not claimed.** The small clustered ATT stratum (about 100 fits) and any clustered band of fewer
+than 200 fits (``L0.01_id`` ATE and EY1 among them) are outside the claim and reported only.
+
+**Family.** :func:`forecasts` gives each gated reading's pass probability under the Jeffreys
+predictive from its development reading: a coverage clause by the beta-binomial at the run's
+expected supported count ``R * share``, an SE-ratio clause by the normal predictive, a band at the
+summed expected count of its members, rule 3' (a) by simulation (:data:`POWER_SEED`) and (b) by
+the normal predictive. :func:`family` multiplies them: 0.951 against :data:`FAMILY_BAR`.
+:func:`mutation_power` gives each counted mutation's power the same way, at least
+:data:`MIN_POWER`; ``weights_ignored`` is deterministic on the counts and read in the smoke.
+
+**Seeds.** Replicate ``r`` of cell ``c`` spawns two children of
+``SeedSequence([crc32("sparse-arm-support|" + c), r])`` (:func:`replicate_seeds`): the draw's
+generator and the fit's ``random_state``. The bootstrap of each reading draws from
+``crc32("sparse-arm-support-boot|<cell>|<est>")``, the forecasts from :data:`POWER_SEED`.
+
+**Checkpoints.** ``run`` writes each unit of the cell's :attr:`Cell.unit` replicates atomically to
+``<output>/<head12>/<cell>/<a>-<b>.npz`` and skips units whose file exists. The run guard refuses
+a dirty tree and partial selections; ``--smoke`` permits both, under ``smoke-<head12>``.
+``summarize`` refuses units from more than one HEAD, another seed prefix or other pins, and
+incomplete cells unless ``--allow-partial``.
+
+**Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. The core
+block (every cell but the default learner's) is about 6.5 core-hours over four shards; the
+``sl`` block, 2,000 SuperLearner fits, about 63 over three.
+
+.. code-block:: bash
+
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \\
+      python -m tests.studies.sparse_arm_support run --output <dir> --block core --shard 1/4 --jobs 4
+    python -m tests.studies.sparse_arm_support status --output <dir> --block core --shard 1/4
+    python -m tests.studies.sparse_arm_support plan --shards 4
+    python -m tests.studies.sparse_arm_support summarize --output <dir> --json <file>
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import zlib
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
+from functools import cache
+from pathlib import Path
+from typing import Any, Final
+
+import numpy as np
+from scipy import stats
+
+from cleverly.exceptions import DataError
+from tests.studies import sparse_arm_support_laws as laws
+
+STUDY: Final[str] = "sparse-arm-support"
+#: D5's and D6's truths and readings (module docstring).
+INPUTS: Final[Path] = Path(__file__).with_name("sparse_arm_support_inputs.json")
+#: The replicate seed stream's prefix; no other study hashes it.
+SEED_PREFIX: Final[str] = STUDY
+#: The bootstrap stream's prefix.
+BOOT_PREFIX: Final[str] = "sparse-arm-support-boot"
+#: The forecasts' seed.
+POWER_SEED: Final[int] = 20261210
+#: Draws of the rule 3' (a) forecast.
+POWER_DRAWS: Final[int] = 200_000
+#: Bootstrap resamples of each SE-ratio interval.
+B: Final[int] = 2000
+#: The two-sided level of every interval a reading reads.
+CONFIDENCE: Final[float] = 0.99
+#: Every ``R`` is a multiple of this (the sizing step).
+R_STEP: Final[int] = 400
+#: A cell with more errored replicates than this share is flagged for diagnosis.
+ERROR_FLAG: Final[float] = 0.005
+
+COVERAGE_BAR: Final[float] = 0.92
+RATIO_BAR: Final[float] = 0.92
+STRATUM_BAR: Final[float] = 0.935
+RULE3_SHARE: Final[float] = 0.99
+RULE3_MEDIAN: Final[float] = 1.02
+RULE3_P90: Final[float] = 1.06
+C4_SHARE_DROP: Final[float] = 0.25
+C4_WIDTH_RATIO: Final[float] = 1.05
+#: Rule 4''s familywise level.
+RULE4_ALPHA: Final[float] = 0.05
+FAMILY_BAR: Final[float] = 0.95
+MIN_POWER: Final[float] = 0.90
+#: The smallest expected supported count of a primary reading (calibration and coverage).
+MIN_SUPPORTED: Final[int] = 1000
+
+#: The library constants the study registers.
+PINS: Final[dict[str, float | bool]] = {
+    "ARM_LEVERAGE_ALLOWANCE": 0.0,
+    "ARM_SUPPORT_FLOOR": 20.0,
+    "ARM_SUPPORT_FLOOR_IN_SAMPLE": 160.0,
+    "CLUSTER_ARM_ALLOWANCE": 2.4207294103470627,
+    "CLUSTER_ARM_TRANSFER": False,
+    "CLUSTER_ARM_LABEL": False,
+}
+
+#: CPU seconds per replicate by kind, probe included: the mean of the smoke's replicates, one
+#: core, ``OMP_NUM_THREADS=1``, weighted by each cell's ``R`` (2026-12-10 smoke, four
+#: replicates a core cell and one SuperLearner fit, 4-core development container).
+COST: Final[dict[str, float]] = {"cf": 0.17, "is": 0.14, "sl": 114.0, "scale": 0.45}
+#: Replicates per checkpoint unit by kind.
+UNITS: Final[dict[str, int]] = {"cf": 200, "is": 200, "sl": 10, "scale": 100}
+#: The run blocks: ``sl`` holds the default-learner cell, ``core`` every other.
+BLOCKS: Final[tuple[str, ...]] = ("core", "sl")
+
+ID3: Final[tuple[str, ...]] = ("ate", "ey1", "ey0")
+ATT4: Final[tuple[str, ...]] = ("ate", "ey1", "ey0", "att")
+W3: Final[tuple[str, ...]] = ("ey0", "ey1", "ate")
+A3E: Final[tuple[str, ...]] = (
+    "ey[0.0]",
+    "ey[1.0]",
+    "ey[2.0]",
+    "ate[1.0 vs 0.0]",
+    "ate[2.0 vs 0.0]",
+)
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One registered cell.
+
+    Parameters
+    ----------
+    name : str
+        D5's cell name, or the study's for ``C4``, ``SL_*`` and ``scale_*``.
+    law : dict
+        The law :mod:`tests.studies.sparse_arm_support_laws` draws.
+    estimands : tuple of str
+        The estimands one fit reports.
+    R : int
+        Registered replicates.
+    gated : bool
+        Whether a gate reads the cell (rule 3''s reported cells excepted).
+    cross_fit : bool
+        Cross-fitted (floor ``F``) or in sample (``F_is``).
+    clustered : bool
+        Whether the fit passes the cluster column as ``id``.
+    learner : str
+        ``c1`` (D2's learners) or ``default``.
+    kind : str
+        The cost and unit kind: ``cf``, ``is``, ``sl`` or ``scale``.
+    """
+
+    name: str
+    law: dict[str, Any] = field(hash=False, compare=False)
+    estimands: tuple[str, ...]
+    R: int
+    gated: bool
+    cross_fit: bool = True
+    clustered: bool = False
+    learner: str = "c1"
+    kind: str = "cf"
+
+    @property
+    def unit(self) -> int:
+        """Replicates per checkpoint unit."""
+        return UNITS[self.kind]
+
+    @property
+    def floor(self) -> float:
+        """The cell's floor: ``F`` cross-fitted, ``F_is`` in sample."""
+        key = "ARM_SUPPORT_FLOOR" if self.cross_fit else "ARM_SUPPORT_FLOOR_IN_SAMPLE"
+        return float(PINS[key])
+
+    @property
+    def block(self) -> str:
+        """The run block."""
+        return "sl" if self.kind == "sl" else "core"
+
+
+def _mix(k: int, hi: float, lo: float, **extra: Any) -> dict[str, Any]:
+    return {"type": "mix", "k": k, "hi": hi, "lo": lo} | extra
+
+
+def _smooth(gmin: float, b: float, mirror: bool) -> dict[str, Any]:
+    return {"type": "smooth", "gmin": gmin, "b": b, "mirror": mirror}
+
+
+def _weighted(lo: float, sig: float, fac: float) -> dict[str, Any]:
+    return {"type": "weighted", "k": 30, "hi": 0.9, "lo": lo, "sig": sig, "fac": fac}
+
+
+def _arm3(p_low: float) -> dict[str, Any]:
+    return {"type": "arm3", "k": 30, "p_low": p_low, "p_high": 0.2, "shift": 0.3}
+
+
+IID: Final[dict[str, Any]] = {"type": "d2", "d2": "iid_equal100"}
+CT: Final[dict[str, Any]] = {"type": "d2", "d2": "ct_equal100"}
+R_REPORTED: Final[int] = 2000
+
+
+def _cells() -> tuple[Cell, ...]:
+    g, r = True, False
+    out = [
+        # gated, cross-fitted
+        Cell("L0.02_id", _mix(30, 0.9, 0.02), ID3, 10400, g, clustered=True),
+        Cell("L0.02_noid", _mix(30, 0.9, 0.02), ATT4, 6000, g),
+        Cell("L0.03_id", _mix(30, 0.9, 0.03), ID3, 4000, g, clustered=True),
+        Cell("L0.04_id", _mix(30, 0.9, 0.04), ID3, 4000, g, clustered=True),
+        Cell("L0.12_id", _mix(30, 0.9, 0.12), ID3, 4000, g, clustered=True),
+        Cell("iid_equal100", IID, ATT4, 4000, g, clustered=True),
+        Cell("SATT0.02_3", _smooth(0.02, 3, True), ATT4, 9200, g),
+        Cell("ATT30_0.8_noid", _mix(30, 0.8, 0.02), ATT4, 4000, g),
+        Cell("ATT30_0.6_noid", _mix(30, 0.6, 0.02), ATT4, 4000, g),
+        Cell("ATT30_0.9_noid", _mix(30, 0.9, 0.02), ATT4, 4000, g),
+        Cell("ATT30_0.7_id", _mix(30, 0.7, 0.02), ID3, 4400, g, clustered=True),
+        Cell("ATT30_0.8_id", _mix(30, 0.8, 0.02), ID3, 4400, g, clustered=True),
+        Cell("ATT30_0.85_id", _mix(30, 0.85, 0.02), ID3, 9600, g, clustered=True),
+        # gated, in sample
+        Cell("A3", _arm3(0.03), A3E, 8400, g, cross_fit=False, kind="is"),
+        Cell("A3_0.12", _arm3(0.12), A3E, 9200, g, cross_fit=False, kind="is"),
+        Cell("IS_S0.03_3", _smooth(0.03, 3, False), ATT4, 8800, g, cross_fit=False, kind="is"),
+        Cell("IS_iid_equal100_noid", IID, ATT4, 7600, g, cross_fit=False, kind="is"),
+        # reported, cross-fitted
+        Cell("L0.01_id", _mix(30, 0.9, 0.01), ID3, R_REPORTED, r, clustered=True),
+        Cell("L0.01_noid", _mix(30, 0.9, 0.01), ATT4, R_REPORTED, r),
+        Cell("mix6_noid", _mix(6, 0.9, 0.02), ATT4, R_REPORTED, r),
+        Cell("ATT6_0.9_noid", _mix(6, 0.9, 0.02), ATT4, R_REPORTED, r),
+        Cell("ct_equal100", CT, ATT4, R_REPORTED, r, clustered=True),
+        Cell("iid_equal100_noid", IID, ATT4, R_REPORTED, r),
+        Cell("C4", _weighted(0.05, 0.7, 3.0), W3, R_REPORTED, r),
+        Cell("S0.01_4", _smooth(0.01, 4, False), ATT4, R_REPORTED, r),
+        Cell("SATT0.01_3", _smooth(0.01, 3, True), ATT4, R_REPORTED, r),
+        Cell("SATT0.02_4", _smooth(0.02, 4, True), ATT4, R_REPORTED, r),
+        # reported, in sample
+        Cell("W", _weighted(0.05, 0.5, 1.5), W3, R_REPORTED, r, cross_fit=False, kind="is"),
+        Cell("W0.02", _weighted(0.02, 0.5, 1.5), W3, R_REPORTED, r, cross_fit=False, kind="is"),
+        Cell("W0.16", _weighted(0.16, 0.5, 1.5), W3, R_REPORTED, r, cross_fit=False, kind="is"),
+        Cell("IS_L0.02_noid", _mix(30, 0.9, 0.02), ATT4, R_REPORTED, r, cross_fit=False, kind="is"),
+        # reported, default learner and scale
+        Cell(
+            "SL_L0.02_noid",
+            _mix(30, 0.9, 0.02),
+            ("ate", "ey1"),
+            R_REPORTED,
+            r,
+            learner="default",
+            kind="sl",
+        ),
+    ]
+    scale = _mix(120, 0.9, 0.0065, J=400, M=20)
+    out += [
+        Cell("scale_L0.0065_id", scale, ID3, R_REPORTED, r, clustered=True, kind="scale"),
+        Cell("scale_L0.0065_noid", scale, ID3, R_REPORTED, r, kind="scale"),
+    ]
+    return tuple(out)
+
+
+CELLS: Final[tuple[Cell, ...]] = _cells()
+BY_NAME: Final[dict[str, Cell]] = {cell.name: cell for cell in CELLS}
+
+Reading = tuple[str, str]
+
+#: The calibration readings: coverage and SE ratio.
+CALIBRATION: Final[tuple[Reading, ...]] = (
+    ("L0.02_id", "ate"),
+    ("L0.02_id", "ey1"),
+    ("L0.02_id", "ey0"),
+    ("L0.04_id", "ate"),
+    ("L0.12_id", "ate"),
+    ("L0.12_id", "ey0"),
+    ("iid_equal100", "ate"),
+    ("iid_equal100", "ey1"),
+    ("iid_equal100", "ey0"),
+    ("SATT0.02_3", "att"),
+    ("ATT30_0.8_noid", "att"),
+    ("ATT30_0.6_noid", "att"),
+)
+#: The coverage readings: the near-floor no-id ladder, the ATT control and every in-sample
+#: reading whose development share with ``c_lab >= F_is`` exceeds one half.
+COVERAGE: Final[tuple[Reading, ...]] = (
+    ("L0.02_noid", "ate"),
+    ("L0.02_noid", "ey1"),
+    ("ATT30_0.9_noid", "att"),
+    ("A3", "ate[1.0 vs 0.0]"),
+    ("A3", "ey[0.0]"),
+    ("A3", "ey[1.0]"),
+    ("A3_0.12", "ate[1.0 vs 0.0]"),
+    ("A3_0.12", "ate[2.0 vs 0.0]"),
+    ("A3_0.12", "ey[0.0]"),
+    ("A3_0.12", "ey[1.0]"),
+    ("A3_0.12", "ey[2.0]"),
+    ("IS_S0.03_3", "att"),
+    ("IS_S0.03_3", "ey0"),
+    ("IS_iid_equal100_noid", "ate"),
+    ("IS_iid_equal100_noid", "att"),
+    ("IS_iid_equal100_noid", "ey0"),
+    ("IS_iid_equal100_noid", "ey1"),
+)
+STRATUM_CELLS: Final[tuple[str, ...]] = (
+    "L0.02_id",
+    "L0.03_id",
+    "L0.04_id",
+    "L0.12_id",
+    "iid_equal100",
+    "ATT30_0.7_id",
+    "ATT30_0.8_id",
+    "ATT30_0.85_id",
+)
+
+
+@dataclass(frozen=True)
+class Band:
+    """A pooled coverage band.
+
+    Parameters
+    ----------
+    name : str
+        ``boundary``, ``near-floor`` or ``stratum``.
+    members : dict
+        Group (``con``, ``arm``) to its readings.
+    count : str
+        The count the band reads, ``c_lab`` or ``c_fac``.
+    lo, hi : float
+        The band ``[lo F, hi F)`` of ``count``.
+    bar : float
+        The coverage lower end's bar.
+    n_key, x_key : str
+        The development reading's supported and covered counts in the band.
+    """
+
+    name: str
+    members: dict[str, tuple[Reading, ...]]
+    count: str
+    lo: float
+    hi: float
+    bar: float
+    n_key: str
+    x_key: str
+
+    def mask(self, z: dict[str, np.ndarray], floor: float) -> np.ndarray:
+        """The replicates of one reading in the band (supported or not)."""
+        c = z[self.count]
+        with np.errstate(invalid="ignore"):
+            return (c >= self.lo * floor) & (c < self.hi * floor)
+
+
+BANDS: Final[tuple[Band, ...]] = (
+    Band(
+        "boundary",
+        {
+            "con": (("L0.02_id", "ate"), ("L0.02_noid", "ate")),
+            "arm": (("L0.02_id", "ey1"), ("L0.02_noid", "ey1")),
+        },
+        "c_lab",
+        1.0,
+        2.0,
+        COVERAGE_BAR,
+        "nb1",
+        "xb1",
+    ),
+    Band(
+        "near-floor",
+        {
+            "con": tuple(
+                (c, "ate")
+                for c in ("L0.02_id", "L0.04_id", "L0.12_id", "iid_equal100", "L0.02_noid")
+            ),
+            "arm": (
+                ("L0.02_id", "ey1"),
+                ("L0.02_id", "ey0"),
+                ("L0.12_id", "ey0"),
+                ("iid_equal100", "ey1"),
+                ("iid_equal100", "ey0"),
+                ("L0.02_noid", "ey1"),
+            ),
+        },
+        "c_lab",
+        1.0,
+        4.0 / 3.0,
+        COVERAGE_BAR,
+        "nnf",
+        "xnf",
+    ),
+    Band(
+        "stratum",
+        {
+            "con": tuple((c, "ate") for c in STRATUM_CELLS),
+            "arm": tuple((c, e) for c in STRATUM_CELLS for e in ("ey1", "ey0")),
+        },
+        "c_fac",
+        -math.inf,
+        1.0,
+        STRATUM_BAR,
+        "ncf",
+        "xcf",
+    ),
+)
+BAND_BY_NAME: Final[dict[str, Band]] = {band.name: band for band in BANDS}
+#: Rule 3''s cells: (a) reads all three, (b) the no-id control, (c) ``ct_equal100``.
+RULE3_CELLS: Final[tuple[str, ...]] = ("iid_equal100", "iid_equal100_noid", "ct_equal100")
+
+#: The replays of each fit besides the shipped one.
+VARIANTS: Final[tuple[str, ...]] = (
+    "wrong_arm",
+    "att_weight",
+    "weights_ignored",
+    "A0",
+    "hc2",
+    "row_factor",
+)
+#: The counted mutation controls and their witnesses; ``hc2`` and ``row_factor`` are reported.
+MUTATIONS: Final[dict[str, str]] = {
+    "raw": "boundary band, both groups (uncorrected interval)",
+    "wrong_arm": "L0.02_id/ey1",
+    "att_weight": "mix6_noid/att",
+    "A0": "stratum band, either group",
+    "weights_ignored": "C4/ey1",
+}
+
+#: Per replicate and estimand.
+SCALARS: Final[tuple[str, ...]] = (
+    "psi",
+    "truth",
+    "lo",
+    "hi",
+    "df",
+    "lab",
+    "sup",
+    "raw_ic",
+    "c_lab",
+    "c_fac",
+    "r_fac",
+    "varies",
+    "parity",
+    "raw_lo",
+    "raw_hi",
+)
+FIELDS: Final[tuple[str, ...]] = SCALARS + tuple(
+    f"{v}_{part}" for v in VARIANTS for part in ("lo", "hi", "lab", "sup")
+)
+
+
+# ------------------------------------------------------------------------------- declaration
+@cache
+def inputs() -> dict[str, Any]:
+    """D5's and D6's truths and readings (:data:`INPUTS`)."""
+    with INPUTS.open() as handle:
+        data: dict[str, Any] = json.load(handle)
+    return data
+
+
+def dev_reading(cell: str, est: str) -> dict[str, Any]:
+    """The development reading of one (cell, estimand); a missing one is refused."""
+    key = f"{cell}/{est}"
+    found = inputs()["readings"].get(key)
+    if found is None:
+        raise DataError(f"{INPUTS.name} records no development reading of {key}")
+    return dict(found)
+
+
+def library_pins() -> dict[str, float | bool]:
+    """The library's values of :data:`PINS`, read where the rule reads them."""
+    from cleverly.estimators import _arm_leverage as al
+
+    pins: dict[str, float | bool] = {
+        "ARM_LEVERAGE_ALLOWANCE": float(al.ARM_LEVERAGE_ALLOWANCE),
+        "ARM_SUPPORT_FLOOR": float(al.sparse_arm_floor(True)),
+        "ARM_SUPPORT_FLOOR_IN_SAMPLE": float(al.sparse_arm_floor(False)),
+        "CLUSTER_ARM_ALLOWANCE": float(al.CLUSTER_ARM_ALLOWANCE),
+        "CLUSTER_ARM_TRANSFER": bool(al.CLUSTER_ARM_TRANSFER),
+        "CLUSTER_ARM_LABEL": bool(al.CLUSTER_ARM_LABEL),
+    }
+    return pins
+
+
+def check_pins() -> None:
+    """Refuse a library whose constants are not :data:`PINS`."""
+    got = library_pins()
+    if got != PINS:
+        raise DataError(f"the library's sparse-arm constants {got} are not the pins {PINS}")
+
+
+def seed_root(cell: str) -> int:
+    """The root of ``cell``'s replicate stream."""
+    return zlib.crc32(f"{SEED_PREFIX}|{cell}".encode())
+
+
+def replicate_seeds(cell: str, rep: int) -> tuple[np.random.Generator, int]:
+    """Replicate ``rep``'s draw generator and fit ``random_state``, from separate children."""
+    rng_ss, fold_ss = np.random.SeedSequence([seed_root(cell), rep]).spawn(2)
+    random_state = int(fold_ss.generate_state(1, dtype=np.uint32)[0] % (2**31 - 1))
+    return np.random.default_rng(rng_ss), random_state
+
+
+def boot_seed(cell: str, est: str) -> int:
+    """The bootstrap seed of one reading."""
+    return zlib.crc32(f"{BOOT_PREFIX}|{cell}|{est}".encode())
+
+
+def group(est: str) -> str:
+    """``att``, ``arm`` (an arm mean) or ``con`` (a contrast)."""
+    if est.split("[")[0] == "att":
+        return "att"
+    return "arm" if est.startswith("ey") else "con"
+
+
+# ------------------------------------------------------------------------------------ probe
+def _modules() -> tuple[Any, Any]:
+    import cleverly.estimators  # noqa: F401  (the package attribute ``tmle`` is a function)
+
+    return sys.modules["cleverly.estimators.tmle"], sys.modules["cleverly.estimators._arm_leverage"]
+
+
+@contextlib.contextmanager
+def constants(al: Any, **values: float | bool) -> Iterator[None]:
+    """``_arm_leverage``'s module constants set to ``values`` for the block."""
+    prev = {name: getattr(al, name) for name in values}
+    for name, value in values.items():
+        setattr(al, name, value)
+    try:
+        yield
+    finally:
+        for name, value in prev.items():
+            setattr(al, name, value)
+
+
+class _Unweighted:
+    """A fit's data with unit sampling weights; every other attribute is the data's."""
+
+    def __init__(self, data: Any) -> None:
+        self._data = data
+        self.weights = np.ones(data.n)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._data, name)
+
+
+class Probe:
+    """Records the library's ``arm_counts`` and ``with_arm_leverage`` calls of one fit.
+
+    Each recorded call passes through to the library's function, so the fit is the shipped fit.
+    """
+
+    def __init__(self) -> None:
+        self.tmle, self.al = _modules()
+        self.arm_counts = self.al.arm_counts
+        self.with_arm_leverage = self.al.with_arm_leverage
+        self.count_calls: list[tuple[Any, ...]] = []
+        self.calls: list[tuple[dict[str, Any], list[Any], dict[str, Any]]] = []
+
+    def _counts(self, nuisance: Any, data: Any, config: Any, reference: float) -> Any:
+        self.count_calls.append((nuisance, data, config, reference))
+        return self.arm_counts(nuisance, data, config, reference)
+
+    def _leverage(self, estimates: Any, counts: Any, **kw: Any) -> Any:
+        self.calls.append((dict(estimates), list(counts), dict(kw)))
+        return self.with_arm_leverage(estimates, counts, **kw)
+
+    @contextlib.contextmanager
+    def installed(self) -> Iterator[Probe]:
+        """The probe in place of the tmle module's two names for the block."""
+        self.count_calls, self.calls = [], []
+        prev = self.tmle.arm_counts, self.tmle.with_arm_leverage
+        self.tmle.arm_counts, self.tmle.with_arm_leverage = self._counts, self._leverage
+        try:
+            yield self
+        finally:
+            self.tmle.arm_counts, self.tmle.with_arm_leverage = prev
+
+    def call(self) -> tuple[dict[str, Any], list[Any], dict[str, Any]]:
+        """The fit's one ``with_arm_leverage`` call; refused unless there is exactly one."""
+        if len(self.calls) != 1 or len(self.count_calls) != len(self.calls[0][1]):
+            raise RuntimeError(
+                f"expected one with_arm_leverage call over every draw's counts, got "
+                f"{len(self.calls)} calls and {len(self.count_calls)} counts"
+            )
+        return self.calls[0]
+
+    def replay(self, counts: Sequence[Any] | None = None, **values: float | bool) -> dict:
+        """The recorded call through the library's rule, at ``counts`` and ``values``."""
+        estimates, recorded, kw = self.call()
+        with constants(self.al, **values):
+            out: dict[str, Any] = self.with_arm_leverage(
+                estimates, recorded if counts is None else counts, **kw
+            )
+        return out
+
+    def recount(self, *, att_weight: bool = False, unweighted: bool = False) -> list[Any]:
+        """Every draw's counts recomputed under the ATT weight or the weights mutation."""
+        original = self.al._estimand_blocks
+
+        def blocks(data: Any, propensity: Any, conditional: Any, *rest: Any) -> Any:
+            missingness, column, reference, rows = rest
+            mutated = np.array(conditional, dtype=float, copy=True)
+            for arm, j in column.items():
+                if arm != reference:
+                    mutated[:, j] = 1.0  # the ATT numerator g_a: control weight 1 / g_r
+            return original(data, propensity, mutated, missingness, column, reference, rows)
+
+        out = []
+        prev = self.al._estimand_blocks
+        if att_weight:
+            self.al._estimand_blocks = blocks
+        try:
+            for nuisance, data, config, reference in self.count_calls:
+                given = _Unweighted(data) if unweighted else data
+                out.append(self.arm_counts(nuisance, given, config, reference))
+        finally:
+            self.al._estimand_blocks = prev
+        return out
+
+
+def _swap_arms(counts: Any) -> Any:
+    """A draw's counts with the two arm means' counts exchanged (mutation 3)."""
+    if counts is None:
+        return None
+    out = dict(counts)
+    pairs = [("ey1", "ey0")]
+    bracket = sorted(k for k in counts if k.startswith("ey["))
+    if len(bracket) == 2:
+        pairs.append((bracket[0], bracket[1]))
+    for a, b in pairs:
+        if a in counts and b in counts:
+            out[a], out[b] = counts[b], counts[a]
+    return out
+
+
+def _with_att(counts: Any, mutated: Any) -> Any:
+    """A draw's counts with every ATT key taken from ``mutated`` (mutation 4)."""
+    if counts is None or mutated is None:
+        return counts
+    out = dict(counts)
+    for key, value in mutated.items():
+        if key.split("[")[0] == "att":
+            out[key] = value
+    return out
+
+
+def _row_factor(counts: Any) -> Any:
+    """A draw's counts with the row count in place of the cluster count (sensitivity 6)."""
+    if counts is None:
+        return None
+    return {
+        k: type(c)(c.row_factor_count, c.label_count, c.row_factor_count, c.varies_within_clusters)
+        for k, c in counts.items()
+    }
+
+
+def variants(probe: Probe) -> dict[str, dict[str, Any]]:
+    """Every replay of the recorded call: the shipped constants and each of :data:`VARIANTS`."""
+    _e, recorded, _kw = probe.call()
+    att = probe.recount(att_weight=True)
+    unweighted = probe.recount(unweighted=True)
+    return {
+        "shipped": probe.replay(),
+        "wrong_arm": probe.replay([_swap_arms(c) for c in recorded]),
+        "att_weight": probe.replay([_with_att(c, m) for c, m in zip(recorded, att, strict=True)]),
+        "weights_ignored": probe.replay(unweighted),
+        "A0": probe.replay(CLUSTER_ARM_ALLOWANCE=0.0),
+        "hc2": probe.replay(ARM_LEVERAGE_ALLOWANCE=-1.0),
+        "row_factor": probe.replay([_row_factor(c) for c in recorded]),
+    }
+
+
+# ------------------------------------------------------------------------------ one replicate
+def _ci(e: Any) -> tuple[float, float]:
+    from cleverly.exceptions import CapabilityError
+
+    try:
+        ci = e.ci
+    except CapabilityError:  # no interval on the parameter's boundary
+        return math.nan, math.nan
+    return (float(ci[0]), float(ci[1])) if ci is not None else (math.nan, math.nan)
+
+
+def _diff(a: Sequence[float], b: Sequence[float]) -> float:
+    x, y = np.asarray(a, float), np.asarray(b, float)
+    if (np.isnan(x) != np.isnan(y)).any():
+        return math.inf
+    both = ~np.isnan(x)
+    return float(np.abs(x[both] - y[both]).max(initial=0.0))
+
+
+def _status(e: Any) -> tuple[float, float]:
+    """``(lab, sup)``: labelled ``sparse_arm_plugin``; supplies inference."""
+    from cleverly._inference_status import SPARSE_ARM_STATUS, supplies_inference
+
+    return float(e.inference == SPARSE_ARM_STATUS), float(supplies_inference(e.inference))
+
+
+def aggregate(counts: Sequence[Any], name: str) -> tuple[float, float, float, float]:
+    """``(c_lab, c_fac, r_fac, varies)`` as the library reads them: minima over the draws."""
+    per = [c[name] for c in counts if c is not None and name in c]
+    if not per:
+        return math.nan, math.nan, math.nan, math.nan
+    return (
+        min(c.label_count for c in per),
+        min(c.factor_count for c in per),
+        min(c.row_factor_count for c in per),
+        float(any(c.varies_within_clusters for c in per)),
+    )
+
+
+def one_rep(cell: Cell, rep: int, probe: Probe | None = None) -> dict[str, dict[str, float]]:
+    """Fit replicate ``rep`` of ``cell`` under the probe: every field of every estimand."""
+    from cleverly._inference_status import supplies_inference
+
+    probe = probe or Probe()
+    rng, random_state = replicate_seeds(cell.name, rep)
+    d, cov = laws.draw(cell.law, rng)
+    with probe.installed():
+        result = laws.fit(
+            cell.law,
+            d,
+            cov,
+            estimands=cell.estimands,
+            cross_fit=cell.cross_fit,
+            clustered=cell.clustered,
+            learner=cell.learner,
+            random_state=random_state,
+        )
+    estimates, recorded, _kw = probe.call()
+    replays = variants(probe)
+    truth = inputs()["truths"][cell.name]
+    rows = {}
+    for est in cell.estimands:
+        shipped, raw = result[est], estimates[est]
+        lo, hi = _ci(shipped)
+        lab, sup = _status(shipped)
+        c_lab, c_fac, r_fac, varies = aggregate(recorded, est)
+        df = shipped.effective_df
+        row = {
+            "psi": float(shipped.psi),
+            "truth": float(truth[est]),
+            "lo": lo,
+            "hi": hi,
+            "df": float(df) if df is not None else math.inf,
+            "lab": lab,
+            "sup": sup,
+            "raw_ic": float(supplies_inference(raw.inference)),
+            "c_lab": float(c_lab),
+            "c_fac": float(c_fac),
+            "r_fac": float(r_fac),
+            "varies": varies,
+            "parity": _diff((lo, hi), _ci(replays["shipped"][est])),
+        }
+        row["raw_lo"], row["raw_hi"] = _ci(raw)
+        for v in VARIANTS:
+            e = replays[v][est]
+            row[f"{v}_lo"], row[f"{v}_hi"] = _ci(e)
+            row[f"{v}_lab"], row[f"{v}_sup"] = _status(e)
+        rows[est] = row
+    return rows
+
+
+def unit_path(root: Path, cell: str, a: int, b: int) -> Path:
+    """The checkpoint file of replicates ``[a, b)`` of ``cell`` under ``root``."""
+    return root / cell / f"{a:05d}-{b:05d}.npz"
+
+
+def run_unit(task: tuple[str, str, int, int, str]) -> tuple[str, int, int, float, int, str]:
+    """Fit replicates ``[a, b)`` of a cell and write their checkpoint atomically."""
+    root, name, a, b, meta = task
+    cell = BY_NAME[name]
+    path = unit_path(Path(root), name, a, b)
+    if path.exists():
+        return name, a, b, 0.0, 0, "skip"
+    E = len(cell.estimands)
+    arrays = {f: np.full((b - a, E), np.nan) for f in FIELDS}
+    cpu = np.zeros(b - a)
+    errors = [""] * (b - a)
+    probe = Probe()
+    start = time.process_time()
+    for i, rep in enumerate(range(a, b)):
+        t = time.process_time()
+        try:
+            rows = one_rep(cell, rep, probe)
+            for j, est in enumerate(cell.estimands):
+                for f in FIELDS:
+                    arrays[f][i, j] = rows[est][f]
+        except Exception as error:  # a failed fit is a counted replicate, never a crash
+            errors[i] = f"{type(error).__name__}: {str(error)[:300]}"
+        cpu[i] = time.process_time() - t
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f"{path.stem}.tmp{os.getpid()}"
+    payload: dict[str, Any] = {
+        "reps": np.arange(a, b),
+        "errors": np.array(errors),
+        "cpu": cpu,
+        "meta": np.array(json.dumps({**json.loads(meta), "cell": name})),
+    }
+    with tmp.open("wb") as handle:
+        np.savez_compressed(handle, **(payload | arrays))
+    os.replace(tmp, path)
+    n_err = sum(1 for e in errors if e)
+    return name, a, b, time.process_time() - start, n_err, "done"
+
+
+# ------------------------------------------------------------------------------ units, shards
+Unit = tuple[str, int, int]
+
+
+def units(cells: Iterable[Cell], reps: int | None = None) -> list[Unit]:
+    """The units of ``cells``; with ``reps``, each cell's first ``reps`` replicates."""
+    out = []
+    for cell in cells:
+        R = cell.R if reps is None else min(reps, cell.R)
+        out += [(cell.name, a, min(R, a + cell.unit)) for a in range(0, R, cell.unit)]
+    return out
+
+
+def unit_cost(u: Unit) -> float:
+    """CPU seconds a unit is expected to take."""
+    return (u[2] - u[1]) * COST[BY_NAME[u[0]].kind]
+
+
+def shard(all_units: Sequence[Unit], i: int, k: int) -> tuple[list[Unit], list[float]]:
+    """Shard ``i`` of ``k`` (greedy, longest first, deterministic) and every shard's load."""
+    if not 1 <= i <= k:
+        raise ValueError(f"shard {i}/{k}")
+    load = [0.0] * k
+    assign: list[list[Unit]] = [[] for _ in range(k)]
+    for u in sorted(all_units, key=lambda u: (-unit_cost(u), u)):
+        j = min(range(k), key=lambda j: (load[j], j))
+        assign[j].append(u)
+        load[j] += unit_cost(u)
+    return sorted(assign[i - 1]), load
+
+
+def _git(*args: str) -> str:
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def provenance() -> dict[str, Any]:
+    """The run's HEAD, tree state, library versions and pins."""
+    import pandas as pd
+    import scipy
+    import sklearn
+
+    import cleverly
+
+    return {
+        "study": STUDY,
+        "head": _git("rev-parse", "HEAD"),
+        "dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+        "cleverly": getattr(cleverly, "__version__", ""),
+        "cleverly_path": cleverly.__file__,
+        "python": sys.version.split()[0],
+        "numpy": np.__version__,
+        "pandas": pd.__version__,
+        "scipy": scipy.__version__,
+        "sklearn": sklearn.__version__,
+        "seed_prefix": SEED_PREFIX,
+        "pins": library_pins(),
+    }
+
+
+def key_of(head: str, smoke: bool) -> str:
+    """The checkpoint directory of a run at ``head``."""
+    return ("smoke-" if smoke else "") + head[:12]
+
+
+# ------------------------------------------------------------------------------- forecasts
+Z_CONF: Final[float] = float(stats.norm.ppf(0.5 + CONFIDENCE / 2))
+
+
+@cache
+def xstar(N: int, bar: float = COVERAGE_BAR) -> int:
+    """The fewest covered of ``N`` whose 99% Clopper-Pearson lower end reaches ``bar``."""
+    lo, hi = 0, N
+    a = (1 - CONFIDENCE) / 2
+    while lo < hi:
+        m = (lo + hi) // 2
+        if m > 0 and stats.beta.ppf(a, m, N - m + 1) >= bar:
+            hi = m
+        else:
+            lo = m + 1
+    return lo
+
+
+def p_coverage(x: float, n: float, N: float, bar: float = COVERAGE_BAR) -> float:
+    """Predictive pass of a coverage clause on ``N`` from ``x`` of ``n`` (Jeffreys)."""
+    N = round(N)
+    return float(stats.betabinom.sf(xstar(N, bar) - 1, N, x + 0.5, n - x + 0.5))
+
+
+def p_fail(x: float, n: float, N: float, bar: float = COVERAGE_BAR) -> float:
+    """Predictive probability that a coverage clause on ``N`` fails."""
+    N = round(N)
+    return float(stats.betabinom.cdf(xstar(N, bar) - 1, N, x + 0.5, n - x + 0.5))
+
+
+def p_ratio(r: float, sb: float, n: float, N: float) -> float:
+    """Predictive pass of the SE-ratio clause: development ratio ``r`` with bootstrap SD ``sb``."""
+    sf = sb * math.sqrt(n / N)
+    return float(stats.norm.cdf((r - RATIO_BAR - Z_CONF * sf) / math.sqrt(sb**2 + sf**2)))
+
+
+def expected_supported(cell: str, est: str) -> float:
+    """The run's expected count with ``c_lab >= F``: ``R`` times the development share."""
+    return BY_NAME[cell].R * float(dev_reading(cell, est)["share"])
+
+
+def band_counts(band: Band, grp: str, source: str = "readings") -> tuple[int, int, float]:
+    """A band group's development ``(n, x)`` and the run's expected count."""
+    n = x = 0
+    N = 0.0
+    for cell, est in band.members[grp]:
+        if source == "readings":
+            d = dev_reading(cell, est)
+            nk, xk = int(d[band.n_key]), int(d[band.x_key])
+        else:  # the stratum under A0
+            d = inputs()["a0_stratum"][f"{cell}/{est}"]
+            nk, xk = int(d["ncf"]), int(d["xcf"])
+        n, x, N = n + nk, x + xk, N + nk * BY_NAME[cell].R / float(d["N"])
+    return n, x, N
+
+
+def rule3_share_pass(est: str, R: dict[str, int] | None = None) -> float:
+    """Rule 3' (a)'s predictive pass on ``est``, by simulation."""
+    R = R or {c: BY_NAME[c].R for c in RULE3_CELLS}
+    rng = np.random.default_rng([POWER_SEED, zlib.crc32(est.encode())])
+    shares = {}
+    for c in RULE3_CELLS:
+        d = inputs()["rule3"]["shares"][c][est]
+        p = rng.beta(d["x"] + 0.5, d["N"] - d["x"] + 0.5, size=POWER_DRAWS)
+        shares[c] = rng.binomial(R[c], p) / R[c]
+    law = ((shares["iid_equal100"] + shares["iid_equal100_noid"]) / 2 + shares["ct_equal100"]) / 2
+    return float(np.mean(law >= RULE3_SHARE))
+
+
+def rule3_multiplier_pass(est: str) -> float:
+    """Rule 3' (b)'s predictive pass on ``est``, by the normal predictive of each quantile."""
+    d = inputs()["rule3"]["multiplier"][est]
+    grow = math.sqrt(1 + d["n"] / BY_NAME["iid_equal100_noid"].R)
+    med = stats.norm.cdf((RULE3_MEDIAN - d["median"]) / (d["median_sd"] * grow))
+    p90 = stats.norm.cdf((RULE3_P90 - d["p90"]) / (d["p90_sd"] * grow))
+    return float(med * p90)
+
+
+@dataclass(frozen=True)
+class Forecast:
+    """One gated reading's predictive pass probability and expected supported count."""
+
+    pass_probability: float
+    expected: float
+
+
+def forecasts() -> dict[str, Forecast]:
+    """Every gated reading's forecast, keyed ``block cell/est`` or ``band group``."""
+    out = {}
+    for cell, est in CALIBRATION:
+        d, N = dev_reading(cell, est), expected_supported(cell, est)
+        p = p_coverage(d["x"], d["nsup"], N) * p_ratio(d["r"], d["sb"], d["nsup"], N)
+        out[f"calibration {cell}/{est}"] = Forecast(p, N)
+    for cell, est in COVERAGE:
+        d, N = dev_reading(cell, est), expected_supported(cell, est)
+        out[f"coverage {cell}/{est}"] = Forecast(p_coverage(d["x"], d["nsup"], N), N)
+    for band in BANDS:
+        for grp in band.members:
+            n, x, N = band_counts(band, grp)
+            out[f"{band.name} {grp}"] = Forecast(p_coverage(x, n, N, band.bar), N)
+    for est in ATT4:
+        out[f"rule3a {est}"] = Forecast(rule3_share_pass(est), math.nan)
+        out[f"rule3b {est}"] = Forecast(rule3_multiplier_pass(est), math.nan)
+    return out
+
+
+def family(each: dict[str, Forecast] | None = None) -> float:
+    """The family-wise predictive pass: the product over the gated readings."""
+    each = forecasts() if each is None else each
+    return float(np.prod([f.pass_probability for f in each.values()]))
+
+
+def mutation_power(name: str) -> float:
+    """A counted mutation's predictive power at the registered ``R`` (``weights_ignored``: NaN,
+    deterministic on the counts and read in the smoke)."""
+    m = inputs()["mutations"]
+    if name == "raw":
+        out = 1.0
+        for grp in ("con", "arm"):
+            _n, _x, N = band_counts(BAND_BY_NAME["boundary"], grp)
+            out *= p_fail(m["raw_interval"][grp]["x"], m["raw_interval"][grp]["n"], N)
+        return out
+    if name in ("wrong_arm", "att_weight"):
+        d = m[name]
+        return p_fail(d["x"], d["n"], BY_NAME[d["cell"]].R)
+    if name == "A0":
+        band = BAND_BY_NAME["stratum"]
+        passes = 1.0
+        for grp in band.members:
+            n, x, N = band_counts(band, grp, source="a0")
+            passes *= p_coverage(x, n, N, band.bar)
+        return 1.0 - passes
+    if name == "weights_ignored":
+        return math.nan
+    raise KeyError(name)
+
+
+# ------------------------------------------------------------------------------ the readings
+def cp(k: int, n: int) -> tuple[float, float]:
+    """Exact (Clopper-Pearson) :data:`CONFIDENCE` interval of ``k`` of ``n``."""
+    a = 1 - CONFIDENCE
+    lo = stats.beta.ppf(a / 2, k, n - k + 1) if k > 0 else 0.0
+    hi = stats.beta.ppf(1 - a / 2, k + 1, n - k) if k < n else 1.0
+    return float(lo), float(hi)
+
+
+def covers(z: dict[str, np.ndarray], prefix: str = "") -> np.ndarray:
+    """Whether each replicate's interval (shipped, ``raw_`` or a variant's) holds the truth."""
+    lo, hi = z[f"{prefix}lo"], z[f"{prefix}hi"]
+    with np.errstate(invalid="ignore"):
+        return (lo <= z["truth"]) & (z["truth"] <= hi)
+
+
+def supported(z: dict[str, np.ndarray], prefix: str = "") -> np.ndarray:
+    """Supported under the shipped rule (or a variant's): supplies inference, not labelled."""
+    if prefix == "raw_":
+        return z["raw_ic"] == 1
+    return (z[f"{prefix}sup"] == 1) & (z[f"{prefix}lab"] == 0)
+
+
+def coverage(mask: np.ndarray, cov: np.ndarray, bar: float = COVERAGE_BAR) -> dict[str, Any]:
+    """The coverage of ``cov`` over ``mask`` and whether its 99% lower end reaches ``bar``."""
+    n, k = int(mask.sum()), int((mask & cov).sum())
+    if n == 0:
+        return {"n": 0, "coverage": math.nan, "cov_ci": (math.nan, math.nan), "pass": False}
+    lo, hi = cp(k, n)
+    return {"n": n, "coverage": k / n, "cov_ci": (lo, hi), "pass": lo >= bar}
+
+
+def half_width(z: dict[str, np.ndarray]) -> np.ndarray:
+    """The interval's half width over its ``t(df)`` (normal at infinite ``df``) quantile."""
+    df = z["df"]
+    with np.errstate(invalid="ignore"):
+        q = np.where(
+            np.isinf(df), stats.norm.ppf(0.975), stats.t.ppf(0.975, np.where(df > 0, df, 1))
+        )
+        return (z["hi"] - z["lo"]) / (2 * q)
+
+
+def boot_counts(n: int, seed: int) -> np.ndarray:
+    """:data:`B` multinomial resample counts over ``n`` replicates."""
+    rng = np.random.default_rng(seed)
+    return rng.multinomial(n, np.full(n, 1.0 / n), size=B).astype(np.float32)
+
+
+def se_ratio(z: dict[str, np.ndarray], mask: np.ndarray, seed: int) -> dict[str, Any]:
+    """The SE ratio ``mean(hw) / sd(psi)`` over ``mask`` and its 99% percentile interval."""
+    hw, psi = half_width(z)[mask], z["psi"][mask]
+    n = int(mask.sum())
+    if n < 3:
+        return {"ratio": math.nan, "ratio_ci": (math.nan, math.nan), "ratio_pass": False}
+    M = boot_counts(n, seed)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        s1, s2, h = M @ psi, M @ (psi * psi), M @ hw
+        rb = (h / n) / np.sqrt((s2 - s1 * s1 / n) / (n - 1))
+    a = (1 - CONFIDENCE) / 2
+    lo, hi = np.nanquantile(rb, [a, 1 - a])
+    point = float(np.mean(hw) / np.std(psi, ddof=1))
+    return {"ratio": point, "ratio_ci": (float(lo), float(hi)), "ratio_pass": bool(lo >= RATIO_BAR)}
+
+
+def width_multiplier(z: dict[str, np.ndarray], prefix: str = "raw_") -> np.ndarray:
+    """Shipped width over the ``prefix`` interval's, where both are finite."""
+    with np.errstate(invalid="ignore", divide="ignore"):
+        m = (z["hi"] - z["lo"]) / (z[f"{prefix}hi"] - z[f"{prefix}lo"])
+    return m[np.isfinite(m)]
+
+
+def load(out: Path, head: str | None, allow_partial: bool, smoke: bool) -> tuple[str, dict]:
+    """Every cell's arrays from one HEAD's checkpoints; refuses mixed or incomplete data."""
+    prefix = "smoke-" if smoke else ""
+    keys = sorted(p.name for p in out.iterdir() if p.is_dir() and p.name.startswith(prefix))
+    keys = [k for k in keys if smoke or not k.startswith("smoke-")]
+    if head is not None:
+        keys = [k for k in keys if k == key_of(head, smoke)]
+    if len(keys) != 1:
+        raise DataError(f"{out}: checkpoints from {len(keys)} HEADs ({keys}); pass --head")
+    root = out / keys[0]
+    data: dict[str, dict[str, Any]] = {}
+    heads = set()
+    for cell in CELLS:
+        files = sorted((root / cell.name).glob("*.npz"))
+        if not files:
+            if allow_partial:
+                continue
+            raise DataError(f"cell {cell.name}: no checkpoints under {root}")
+        zs = [np.load(f, allow_pickle=False) for f in files]
+        reps = np.concatenate([z["reps"] for z in zs])
+        if len(set(reps.tolist())) != len(reps) or (not allow_partial and len(reps) != cell.R):
+            raise DataError(f"cell {cell.name}: {len(reps)} replicates, declared {cell.R}")
+        for z in zs:
+            meta = json.loads(str(z["meta"]))
+            heads.add(meta["head"])
+            if meta.get("seed_prefix") != SEED_PREFIX:
+                raise DataError(f"cell {cell.name}: seed prefix {meta.get('seed_prefix')!r}")
+            if meta.get("pins") != PINS:
+                raise DataError(f"cell {cell.name}: ran at pins {meta.get('pins')}, not {PINS}")
+        data[cell.name] = {
+            k: np.concatenate([z[k] for z in zs]) for k in zs[0].files if k != "meta"
+        }
+    if len(heads) > 1:
+        raise DataError(f"{root}: units from more than one HEAD: {sorted(heads)}")
+    if not data:
+        raise DataError(f"{root}: no checkpoints")
+    return heads.pop(), data
+
+
+def arrays(cell: Cell, raw: dict[str, np.ndarray], est: str) -> dict[str, np.ndarray]:
+    """One estimand's non-errored replicates."""
+    ok = np.array([e == "" for e in raw["errors"]])
+    j = cell.estimands.index(est)
+    return {f: raw[f][ok, j] for f in FIELDS}
+
+
+def _pooled(
+    data: dict[str, dict[str, np.ndarray]],
+    band: Band,
+    grp: str,
+    prefix: str = "",
+) -> dict[str, Any]:
+    """A band group's pooled coverage under the shipped interval or ``prefix``'s.
+
+    Membership reads the shipped counts; support and coverage read the interval's own rule.
+    """
+    masks, covs = [], []
+    for cell_name, est in band.members[grp]:
+        if cell_name not in data:
+            continue
+        cell = BY_NAME[cell_name]
+        z = arrays(cell, data[cell_name], est)
+        masks.append(band.mask(z, cell.floor) & supported(z) & supported(z, prefix))
+        covs.append(covers(z, prefix))
+    if not masks:
+        return coverage(np.zeros(0, bool), np.zeros(0, bool), band.bar)
+    return coverage(np.concatenate(masks), np.concatenate(covs), band.bar)
+
+
+def holm(pvalues: Sequence[float], alpha: float = RULE4_ALPHA) -> list[bool]:
+    """Holm's step-down rejections at familywise level ``alpha``."""
+    order = sorted(range(len(pvalues)), key=lambda i: pvalues[i])
+    out = [False] * len(pvalues)
+    for rank, i in enumerate(order):
+        if pvalues[i] > alpha / (len(pvalues) - rank):
+            break
+        out[i] = True
+    return out
+
+
+def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
+    """Every gate's readings and the verdict."""
+    rep: dict[str, Any] = {k: [] for k in ("implementation", "calibration", "coverage", "bands")}
+    rep |= {k: [] for k in ("rule3", "mutations", "reported", "sensitivity", "rule4", "flagged")}
+    gated = set(CALIBRATION) | set(COVERAGE)
+    worst_parity, mismatches, checked = 0.0, 0, 0
+    for cell in CELLS:
+        if cell.name not in data:
+            continue
+        raw = data[cell.name]
+        n_err = int(sum(1 for e in raw["errors"] if e))
+        if n_err > ERROR_FLAG * len(raw["errors"]):
+            rep["flagged"].append(f"{cell.name}: {n_err} of {len(raw['errors'])} errored")
+        for est in cell.estimands:
+            z = arrays(cell, raw, est)
+            par = z["parity"]
+            worst_parity = max(
+                worst_parity, float(np.max(np.where(np.isnan(par), np.inf, par), initial=0.0))
+            )
+            fin = (z["raw_ic"] == 1) & np.isfinite(z["c_lab"]) & np.isfinite(z["c_fac"])
+            mismatches += int(((z["lab"][fin] == 1) != (z["c_lab"][fin] < cell.floor)).sum())
+            checked += int(fin.sum())
+            sup = supported(z)
+            row: dict[str, Any] = {"cell": cell.name, "est": est, "errors": n_err, "R": sup.size}
+            row |= {"supported": float(sup.mean()) if sup.size else math.nan}
+            row |= {"labelled": float(np.mean(z["lab"] == 1)) if sup.size else math.nan}
+            row |= {"median_c_lab": float(np.nanmedian(z["c_lab"])) if sup.size else math.nan}
+            got = row | coverage(sup, covers(z))
+            if (cell.name, est) in CALIBRATION:
+                got |= se_ratio(z, sup & np.isfinite(half_width(z)), boot_seed(cell.name, est))
+                got["pass"] = bool(got["pass"] and got["ratio_pass"])
+                rep["calibration"].append(got)
+            elif (cell.name, est) in COVERAGE:
+                rep["coverage"].append(got)
+            else:
+                ratio = math.nan
+                if int(sup.sum()) >= 3:
+                    ratio = float(np.nanmean(half_width(z)[sup]) / np.std(z["psi"][sup], ddof=1))
+                rep["reported"].append(got | {"ratio": ratio})
+    rep["implementation"] = [
+        {"check": "pins", "library": library_pins(), "pass": library_pins() == PINS},
+        {"check": "parity", "max_diff": worst_parity, "pass": worst_parity == 0.0},
+        {"check": "safety", "fits": checked, "mismatches": mismatches, "pass": mismatches == 0},
+    ]
+    for band in BANDS:
+        for grp in band.members:
+            rep["bands"].append({"band": band.name, "group": grp} | _pooled(data, band, grp))
+    _rule3(data, rep)
+    _mutations(data, rep)
+    _sensitivity(data, rep)
+    _rule4(data, rep, sorted(gated))
+    gates = {g: all(r["pass"] for r in rep[g]) for g in ("implementation", "calibration")}
+    gates |= {g: all(r["pass"] for r in rep[g]) for g in ("coverage", "bands", "rule3")}
+    gates["mutations"] = all(r["fires"] for r in rep["mutations"])
+    rep["gates"] = gates
+    rep["verdict"] = "pass" if all(gates.values()) else "fail"
+    return rep
+
+
+def _rule3(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    if not all(c in data for c in RULE3_CELLS):
+        return
+    for est in ATT4:
+        share = {}
+        for c in RULE3_CELLS:
+            z = arrays(BY_NAME[c], data[c], est)
+            share[c] = float(np.mean(z["c_lab"] >= BY_NAME[c].floor))
+        law = ((share["iid_equal100"] + share["iid_equal100_noid"]) / 2 + share["ct_equal100"]) / 2
+        rep["rule3"].append(
+            {"rule": "3a", "est": est, "shares": share, "law": law} | {"pass": law >= RULE3_SHARE}
+        )
+        m = width_multiplier(arrays(BY_NAME["iid_equal100_noid"], data["iid_equal100_noid"], est))
+        med, p90 = (
+            (float(np.quantile(m, q)) for q in (0.5, 0.9)) if m.size else (math.nan, math.nan)
+        )
+        ok = med <= RULE3_MEDIAN and p90 <= RULE3_P90
+        rep["rule3"].append({"rule": "3b", "est": est, "median": med, "p90": p90, "pass": ok})
+        z = arrays(BY_NAME["ct_equal100"], data["ct_equal100"], est)
+        m = width_multiplier(z)
+        med, p90 = (
+            (float(np.quantile(m, q)) for q in (0.5, 0.9)) if m.size else (math.nan, math.nan)
+        )
+        rep["reported"].append(
+            {"cell": "ct_equal100", "est": est, "rule": "3c", "median_multiplier": med}
+            | {"p90_multiplier": p90}
+            | coverage(supported(z), covers(z))
+        )
+
+
+def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    boundary = BAND_BY_NAME["boundary"]
+    if all(c in data for g in boundary.members.values() for c, _e in g):
+        groups = {g: _pooled(data, boundary, g, "raw_") for g in boundary.members}
+        fires = all(not r["pass"] for r in groups.values())
+        rep["mutations"].append({"mutation": "raw", "groups": groups, "fires": fires})
+    for name in ("wrong_arm", "att_weight"):
+        cell, est = MUTATIONS[name].split("/")
+        if cell in data:
+            z = arrays(BY_NAME[cell], data[cell], est)
+            got = coverage(supported(z, f"{name}_"), covers(z, f"{name}_"))
+            rep["mutations"].append(
+                {"mutation": name, "cell": cell, "est": est} | got | {"fires": not got["pass"]}
+            )
+    stratum = BAND_BY_NAME["stratum"]
+    if all(c in data for c in STRATUM_CELLS):
+        groups = {g: _pooled(data, stratum, g, "A0_") for g in stratum.members}
+        fires = any(not r["pass"] for r in groups.values())
+        rep["mutations"].append({"mutation": "A0", "groups": groups, "fires": fires})
+    if "C4" in data:
+        rep["mutations"].append({"mutation": "weights_ignored"} | c4_reading(data["C4"]))
+
+
+def c4_reading(raw: dict[str, np.ndarray]) -> dict[str, Any]:
+    """Control 4 on ``C4`` EY1: the labelled share's drop and the median width ratio."""
+    z = arrays(BY_NAME["C4"], raw, "ey1")
+    drop = float(np.mean(z["lab"] == 1) - np.mean(z["weights_ignored_lab"] == 1))
+    ratio = width_multiplier(z, "weights_ignored_")
+    med = float(np.median(ratio)) if ratio.size else math.nan
+    fires = drop >= C4_SHARE_DROP and med >= C4_WIDTH_RATIO
+    return {
+        "cell": "C4",
+        "est": "ey1",
+        "share_drop": drop,
+        "median_width_ratio": med,
+        "fires": fires,
+    }
+
+
+def _sensitivity(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
+    for v in ("hc2", "row_factor"):
+        for band in BANDS:
+            for grp in band.members:
+                got = _pooled(data, band, grp, f"{v}_")
+                rep["sensitivity"].append({"variant": v, "band": band.name, "group": grp} | got)
+    if "ATT30_0.8_id" in data:
+        for est in ID3:
+            z = arrays(BY_NAME["ATT30_0.8_id"], data["ATT30_0.8_id"], est)
+            got = coverage(supported(z, "row_factor_"), covers(z, "row_factor_"))
+            rep["sensitivity"].append(
+                {"variant": "row_factor", "cell": "ATT30_0.8_id", "est": est} | got
+            )
+
+
+def _rule4(
+    data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any], gated: list[Reading]
+) -> None:
+    rows = []
+    for cell_name, est in gated:
+        if cell_name not in data:
+            continue
+        cell = BY_NAME[cell_name]
+        z = arrays(cell, data[cell_name], est)
+        for band in BANDS:
+            if band.name == "stratum" and not cell.clustered:
+                continue
+            mask = band.mask(z, cell.floor) & supported(z)
+            n, k = int(mask.sum()), int((mask & covers(z)).sum())
+            if n == 0:
+                continue
+            p = float(stats.binom.cdf(k, n, COVERAGE_BAR))
+            rows.append(
+                {
+                    "cell": cell_name,
+                    "est": est,
+                    "band": band.name,
+                    "n": n,
+                    "coverage": k / n,
+                    "p": p,
+                }
+            )
+    for row, rejected in zip(rows, holm([r["p"] for r in rows]), strict=True):
+        row["filed"] = bool(rejected and row["coverage"] < COVERAGE_BAR)
+    rep["rule4"] = rows
+
+
+def _fmt(x: Any, p: int = 3) -> str:
+    return f"{x:.{p}f}" if isinstance(x, float) and math.isfinite(x) else str(x)
+
+
+def print_report(report: dict[str, Any]) -> None:
+    """The gate tables and the verdict."""
+    for g in ("implementation", "calibration", "coverage", "bands", "rule3", "mutations"):
+        print(f"\n{g}")
+        for r in report[g]:
+            print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
+    for g in ("reported", "sensitivity"):
+        print(f"\n{g}")
+        for r in report[g]:
+            print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
+    print(
+        "\nrule 4' filed:",
+        [f"{r['cell']}/{r['est']} {r['band']}" for r in report["rule4"] if r["filed"]] or "none",
+    )
+    print("flagged for diagnosis:", report["flagged"] or "none")
+    print("gates:", report["gates"], "verdict:", report["verdict"])
+
+
+def _jsonable(x: Any) -> Any:
+    if isinstance(x, dict):
+        return {str(k): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, list | tuple):
+        return [_jsonable(v) for v in x]
+    if isinstance(x, float | np.floating):
+        return float(x) if math.isfinite(x) else None
+    if isinstance(x, np.integer | np.bool_):
+        return x.item()
+    return x
+
+
+# ------------------------------------------------------------------------------------- CLI
+def select(names: str | None, block: str) -> list[Cell]:
+    """The named cells, or every cell of ``block``."""
+    if not names:
+        return [cell for cell in CELLS if cell.block == block]
+    bad = [n for n in names.split(",") if n not in BY_NAME]
+    if bad:
+        raise SystemExit(f"unknown cells: {bad}")
+    return [BY_NAME[n] for n in names.split(",")]
+
+
+def print_plan(k: int, k_sl: int) -> None:
+    """Cells, ``R``, the forecasts, the family, the mutation powers and the cost per shard."""
+    for cell in CELLS:
+        tag = "gated" if cell.gated else "reported"
+        print(f"{cell.name:22s} {cell.kind:5s} R={cell.R:6d} {tag:8s} {cell.estimands}")
+    print(f"cells {len(CELLS)}, replicates {sum(c.R for c in CELLS)}")
+    each = forecasts()
+    for key, f in each.items():
+        print(f"  {key:44s} pass {f.pass_probability:.4f} expected {f.expected:8.0f}")
+    print(f"family {family(each):.4f} (bar {FAMILY_BAR})")
+    for name in MUTATIONS:
+        print(f"power {name}: {mutation_power(name):.4f}")
+    for block, shards in (("core", k), ("sl", k_sl)):
+        U = units(select(None, block))
+        _mine, load = shard(U, 1, shards)
+        print(f"block {block}: core-hours {sum(load) / 3600:.1f}")
+        for i in range(1, shards + 1):
+            mine, _ = shard(U, i, shards)
+            n = sum(u[2] - u[1] for u in mine)
+            print(
+                f"  shard {i}/{shards}: {len(mine)} units, {n} replicates, {load[i - 1] / 3600:.1f} core-h"
+            )
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Command-line entry: ``run``, ``status``, ``plan``, ``truths`` and ``summarize``."""
+    p = argparse.ArgumentParser(prog="python -m tests.studies.sparse_arm_support")
+    p.add_argument("command", choices=("run", "status", "plan", "truths", "summarize"))
+    p.add_argument("--output", type=Path)
+    p.add_argument("--block", choices=BLOCKS, default="core")
+    p.add_argument("--shard", default="1/1")
+    p.add_argument("--shards", type=int, default=4)
+    p.add_argument("--sl-shards", type=int, default=3)
+    p.add_argument("--jobs", type=int, default=1)
+    p.add_argument("--cells")
+    p.add_argument("--reps", type=int)
+    p.add_argument("--smoke", action="store_true")
+    p.add_argument("--head")
+    p.add_argument("--allow-partial", action="store_true")
+    p.add_argument("--json", type=Path)
+    a = p.parse_args(argv)
+    if a.command == "plan":
+        print_plan(a.shards, a.sl_shards)
+        return
+    if a.command == "truths":
+        print(f"max |recomputed - recorded| = {truth_error():.3g}")
+        return
+    if a.output is None:
+        raise SystemExit("--output is required")
+    if a.command == "summarize":
+        check_pins()
+        head, data = load(a.output, a.head, a.allow_partial, a.smoke)
+        report = summarize(data) | {"head": head, "partial": a.allow_partial}
+        print_report(report)
+        if a.json is not None:
+            a.json.write_text(json.dumps(_jsonable(report), indent=1) + "\n")
+        return
+    i, k = map(int, a.shard.split("/"))
+    if (a.cells or a.reps is not None) and not a.smoke:
+        raise SystemExit("run guard: --cells and --reps are for smoke runs (add --smoke)")
+    mine, _load = shard(units(select(a.cells, a.block), a.reps), i, k)
+    meta = provenance()
+    root = a.output / key_of(meta["head"] or "nohead", a.smoke)
+    if a.command == "status":
+        done = [u for u in mine if unit_path(root, *u).exists()]
+        n_done, n_all = sum(u[2] - u[1] for u in done), sum(u[2] - u[1] for u in mine)
+        print(
+            f"{a.block} shard {i}/{k} at {root.name}: units {len(done)}/{len(mine)}, "
+            f"replicates {n_done}/{n_all}"
+        )
+        return
+    check_pins()
+    if not a.smoke and (not meta["head"] or meta["dirty"]):
+        raise SystemExit(f"run guard: the tree must be a clean checkout at a commit: {meta}")
+    print(
+        f"{time.strftime('%H:%M:%S')} {a.block} shard {i}/{k}: {len(mine)} units, {meta}",
+        flush=True,
+    )
+    tasks = [(str(root), *u, json.dumps(meta)) for u in mine]
+    tasks.sort(key=lambda t: -unit_cost((t[1], t[2], t[3])))
+    if a.jobs == 1:
+        results: Iterable[tuple[str, int, int, float, int, str]] = map(run_unit, tasks)
+    else:
+        import multiprocessing as mp
+
+        pool = mp.get_context("fork").Pool(a.jobs, maxtasksperchild=20)
+        results = pool.imap_unordered(run_unit, tasks)
+    for n, (name, ua, ub, cpu, n_err, what) in enumerate(results, 1):
+        if what == "done":
+            print(
+                f"{time.strftime('%H:%M:%S')} {n}/{len(tasks)} {name} {ua}-{ub} "
+                f"cpu/rep {cpu / (ub - ua):.3f}s errors {n_err}",
+                flush=True,
+            )
+    print(f"{time.strftime('%H:%M:%S')} {a.block} shard {i}/{k} finished", flush=True)
+
+
+def truth_error() -> float:
+    """The largest gap between a recomputed truth and :data:`INPUTS`' over every cell."""
+    from tests.studies import cluster_mass_concentration as cmc
+
+    d2_truths = cmc.inputs()["truths"]
+    worst = 0.0
+    for cell in CELLS:
+        got = laws.law_truths(cell.law, d2_truths)
+        recorded = inputs()["truths"][cell.name]
+        worst = max(worst, *(abs(got[e] - recorded[e]) for e in cell.estimands))
+    return worst
+
+
+if __name__ == "__main__":
+    main()

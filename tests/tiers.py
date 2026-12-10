@@ -336,6 +336,7 @@ ONCE: frozenset[str] = frozenset(
         "simultaneous_cell_design",
         "simultaneous_cells",
         "small_sample_wald_design",
+        "sparse_arm_support",
         "stochastic_categorical_ltmle_design",
         "stratified_alternating_design",
         "structural_nested_mean_comparator",
