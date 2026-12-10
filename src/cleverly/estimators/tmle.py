@@ -150,7 +150,7 @@ from .._typing import (
 from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..data.causal_data import CausalData, TreatmentKind, arm_share
+from ..data.causal_data import CausalData, TreatmentKind, _level_repr, arm_share
 from ..data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -3472,7 +3472,8 @@ class TMLE:
                     return tail[0].upper() + tail[1:] + "."
                 return (
                     "Estimate the other level alone, with the study estimand at "
-                    f"intermediate={other:g} or TMLE.refit(data, intermediate_value="
+                    f"intermediate={_level_repr(data.intermediate_levels[round(other)])} or "
+                    "TMLE.refit(data, intermediate_value="
                     f"{other:g}); or {tail}."
                 )
 
@@ -4620,6 +4621,11 @@ class TMLE:
                     estimand=stem,
                     intermediate_name=data.intermediate_name,
                     intermediate_level=intermediate_value,
+                    intermediate_label=(
+                        None
+                        if intermediate_value is None or not data.has_intermediate
+                        else data.intermediate_label(intermediate_value)
+                    ),
                     weighted=data.is_weighted,
                     strata=data.strata_names,
                     known_regimes=[str(item.name) for item in self.interventions],
@@ -7521,7 +7527,7 @@ class TMLE:
         if nuisance.intermediate is not None and intermediate_value is not None:
             candidates.append(
                 (
-                    f"P(Z = {intermediate_value:.0f} | A, W)",
+                    f"P(Z = {data.intermediate_label(intermediate_value)} | A, W)",
                     nuisance.intermediate_density(intermediate_value, 0.0),
                 )
             )

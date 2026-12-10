@@ -780,6 +780,7 @@ def _planned(result: Any, a: dict[str, Any]) -> PlannedRefits:
             )
             # The selection's K fits per candidate and the reference's 2 K (plan section 4).
             test.preparation = law.preparation_fits(result)
+            test.notes.extend(law.preparation_notes(result))
         else:  # the bootstrap tests
             test = _Test(name, draws)
             test.upper = True
