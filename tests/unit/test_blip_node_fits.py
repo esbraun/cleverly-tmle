@@ -100,13 +100,13 @@ def test_only_one_node_panel_is_alive_while_a_node_fits(monkeypatch: pytest.Monk
             assert baseline() is None, f"node {time}'s sub-panel is alive at node {node.time}"
             checked.append(time)
         fit = original(self, prepared, node, *a)
-        if node.time > 1:  # node 1's sub-panel is the panel itself
-            held.append((node.time, weakref.ref(fit.data.baseline)))
+        held.append((node.time, weakref.ref(fit.data.baseline)))
         return fit
 
     monkeypatch.setattr(BlipProjection, "_fit_node", fit_node)
     _fit()
-    assert checked == [2], "the witness needs a node fitted after a node with its own panel"
+    # Node 2 checks node 1's panel, node 3 checks nodes 1 and 2.
+    assert checked == [1, 1, 2]
 
 
 def test_the_result_holds_no_node_history_design(result: BlipProjectionResult) -> None:
@@ -190,3 +190,53 @@ def test_an_in_sample_history_check_rebuilds_no_panel(monkeypatch: pytest.Monkey
     )
     assert check.status == "refused"
     assert calls == []
+
+
+def _count_rebuilds(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+    original = LongitudinalData.from_node
+
+    def counting(self: LongitudinalData, time: int) -> Any:
+        calls.append(time)
+        return original(self, time)
+
+    monkeypatch.setattr(LongitudinalData, "from_node", counting)
+    return calls
+
+
+def test_the_score_report_rebuilds_no_panel(
+    result: BlipProjectionResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The score report reads the working-model fits alone, off the slim node fits."""
+    calls = _count_rebuilds(monkeypatch)
+    result.score_report()
+    assert calls == []
+
+
+def test_assess_rebuilds_no_more_panels_than_its_readers_need(
+    result: BlipProjectionResult, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``assess()`` rebuilds a sub-panel only for the readers that read one.
+
+    On three nodes the readers that need ``fit.data`` rebuild 22 panels, one node at a time; the
+    readers that need only the slim fits rebuild none.  A reader moved back from
+    ``node_fits.slim`` to ``node_fits`` adds a rebuild per node and fails this pin.
+    """
+    calls = _count_rebuilds(monkeypatch)
+    result.assess()
+    assert len(calls) <= 22, calls
+
+
+def test_the_calibration_check_reads_the_fold_count_off_the_slim_fits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The calibration check rebuilds only the panels its weight reading reads.
+
+    Ten rebuilds on three nodes: the reading's own, one node at a time.  The in-sample test
+    reads the slim fits; read off ``node_fits`` it adds a rebuild and fails this pin.
+    """
+    result = _fit()  # its own fit: no rebuilt fit another test still holds
+    result.diagnostics.nuisance_models()  # cached, so only the check's own reads are counted
+    calls = _count_rebuilds(monkeypatch)
+    result.diagnostics.learners(checks=("calibration",))
+    assert len(calls) <= 10, calls

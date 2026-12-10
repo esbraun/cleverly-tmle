@@ -2431,6 +2431,7 @@ class BlipProjectionResult:
         """
         report: dict[str, Any] = {}
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
+        # The nuisance rows read each node's sub-panel, so it is rebuilt one node at a time.
         for declared, fit, stage in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
             record: dict[str, Any] = {}
             if stage is not None:
@@ -2527,7 +2528,10 @@ class BlipProjectionResult:
             rows["passed"].append(done and abs(score) <= tolerance)
 
         prefixes = self.prefix_fits or (None,) * len(self.node_fits)
-        for declared, fit, prefix in zip(self.config.nodes, self.node_fits, prefixes, strict=True):
+        # The slim fits: the report reads no sub-panel, so none is rebuilt.
+        for declared, fit, prefix in zip(
+            self.config.nodes, self.node_fits.slim, prefixes, strict=True
+        ):
             for msm_fit in fit.msm_fits:
                 depth = len(msm_fit.nodes)
                 suffix = "" if msm_fit.cause is None else f" [{msm_fit.cause}]"

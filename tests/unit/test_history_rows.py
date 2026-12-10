@@ -116,6 +116,25 @@ def test_the_panel_is_a_witness() -> None:
             assert bad[index[index >= data_module._HISTORY_CHUNK]].any(), name
 
 
+def _stacked_design(
+    data: LongitudinalData, time: int, plan: np.ndarray | None, include_current: bool
+) -> np.ndarray:
+    """The history design stacked whole, as main built it: an independent reference.
+
+    The covariate window is stacked and cleaned with ``nan_to_num``, without the row fill or
+    the finite flags; the arm blocks are encoded for every row and indexed afterwards.
+    """
+    start = 1 if data.markov_order is None else data.window_start(time)
+    covariates = np.nan_to_num(
+        np.hstack([data.baseline, *data.time_varying[start - 1 : time]]),
+        nan=0.0,
+        posinf=0.0,
+        neginf=0.0,
+    )
+    arms = list(data._arm_blocks(time, include_current=include_current, treatment=plan))
+    return np.hstack([covariates, *arms])
+
+
 @pytest.mark.parametrize("markov_order", [None, 1])
 @pytest.mark.parametrize("time", [1, 2, 3])
 @pytest.mark.parametrize("include_current", [False, True])
@@ -125,8 +144,11 @@ def test_history_rows_equal_the_indexed_design(
 ) -> None:
     data = _panels()[markov_order]
     plan = np.column_stack([np.ones(N), np.full(N, 2.0), np.full(N, 0.5)]) if planned else None
-    full = data.history_design(time, treatment=plan, include_current=include_current)
+    full = _stacked_design(data, time, plan, include_current)
+    assert np.isfinite(full).all()
     assert full.shape[1] == data.history_width(time, include_current=include_current)
+    design = data.history_design(time, treatment=plan, include_current=include_current)
+    assert design.tobytes() == np.ascontiguousarray(full).tobytes()
     for name, index in _indices().items():
         rows = data.history_rows(time, index, include_current=include_current, treatment=plan)
         expected = full if index is None else full[index]
@@ -137,7 +159,10 @@ def test_history_rows_equal_the_indexed_design(
 @pytest.mark.parametrize("time", [1, 2, 3])
 def test_covariate_rows_equal_the_indexed_history(time: int) -> None:
     data = _panels()[None]
-    full = np.asarray(data.covariate_history(time))
+    full = np.nan_to_num(
+        np.hstack([data.baseline, *data.time_varying[:time]]), nan=0.0, posinf=0.0, neginf=0.0
+    )
+    assert full.tobytes() == np.ascontiguousarray(data.covariate_history(time)).tobytes()
     for name, index in _indices().items():
         rows = data.covariate_rows(time, index)
         expected = full if index is None else full[index]
