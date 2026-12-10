@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-multi-arm-ctmle-oat",
-      "cleverly_version": "0.1.2",
-      "cleverly_commit": "a01177b6ce7fc8be25e81093ea87bcca651b2db1",
-      "cleverly_worktree_clean": false,
-      "python": "3.11.13",
-      "numpy": "2.4.6",
-      "scipy": "1.17.1",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "8bf9a1a91f6fe37edae287247abb5bb383b22c25",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "ctmle3-multi-arm-oat",
@@ -28,6 +30,10 @@
     "seed": 20260828,
     "resampling_seed": 20261002,
     "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-multi-arm-ctmle-oat": 0.01,
+      "ctmle3-multi-arm-oat": 0.01
+    },
     "scenarios": {
       "multi_arm_binary_oat": [
         "ey[high]",
@@ -59,6 +65,7 @@
     "q_bounds": "none anywhere in this row; the outcome is binary on the primary law and on every property law, so the scaler is already the identity",
     "folds": "none on the primary: it is not cross-fitted and the outcome-adaptive strategy draws no selection folds. The property cells draw unstratified five-fold outer assignments",
     "initial_treatment_model": "empirical arm probabilities (matched to sl3 Lrnr_mean)",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -86,29 +93,29 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/multi_arm_common.py": "5fc5f7bd9d60cf334a3067aae1632d4bc7e8b214213a43ea73422924088a3680",
-    "tests/studies/canonical_multi_arm_ctmle_oat.py": "a1fc1a29dccc15d990be7daed70abb4b04550a715eef9cac6cceedfb9b3ebcaa",
-    "tests/studies/multi_arm_ctmle_oat_properties.py": "431a72314916855e745ad7fc07aeebe7ec2ebce2a764a2d58f392b5664e5d8ee",
-    "tests/studies/multi_arm_properties.py": "ec78fdf09eb947b3dc47154d8920e387262f83d81e42a04984ee61f19eea19b3",
-    "tests/studies/evidence/comparison.py": "e7321ce009ae346926456a0ec8a7ba43fee968a29b816611258b7ec509b13abe",
-    "tests/studies/evidence/performance.py": "9684c6ec9f96341bf8b334e0d5c1024acff779750c621ad9479f45281738fd24",
-    "tests/studies/evidence/properties.py": "83ef22a43452bacf9b0e0c06cfe951640d68916472b30c58a8ec7fe6ef462e9c",
-    "tests/studies/evidence/property_verdicts.py": "75eee2068812badd182ac4634f2ce98325c40a4da48c6989fc66f76984d2cc81",
-    "tests/studies/evidence/schema.py": "e6861f32f890f64e735aa75f19acd6632a80044630a7ff78609f6d11c5234cdd",
-    "tests/studies/evidence/seeds.py": "34abef03afd187540b6f9c163beb261b7a71eb1a1ff545de6a2dcc1ec8c3a1b9"
+    "tests/studies/multi_arm_common.py": "d87587bb1b5084bf8477676dbacfc9c71a771033a468afd6abf43867533fd9b7",
+    "tests/studies/canonical_multi_arm_ctmle_oat.py": "059cd5f1a878d770578579898499fb3cc6abdeeda08ed5b1ceb32b07c6f124f6",
+    "tests/studies/multi_arm_ctmle_oat_properties.py": "1f0ced8070afaf4376efe4a85148e2c8ea5e452837f24d989f2533bde7b5d802",
+    "tests/studies/multi_arm_properties.py": "2f7ded8fb0ea6c66799220f5db6654b21abffb306de53ec72e5ad9145d23b8a9",
+    "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {
     "tests/canonical/ctmle3_oat/Dockerfile": "5813c33dcbb06f1f34d448eb059ddb68e092ab95e1fffc522476526ebd9604e6",
-    "tests/canonical/multi_arm_ctmle3_oat/run_multi_arm_ctmle3_oat.R": "32deed7cb1be55d1e685bac3a2ea04b32bb72fc41d98602fcd12941eeeb2e0ed",
-    "tests/canonical/study_harness.R": "63defdd896ff1c5535bb7ebfccc8599c8dd24b6658896945931299613e9a9878",
+    "tests/canonical/multi_arm_ctmle3_oat/run_multi_arm_ctmle3_oat.R": "084348980713885690f901a3a9eb5ed7e72d2a1301309d1e7f245bc3396de850",
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51",
     "tests/canonical/multi_arm_helpers.R": "1dcda209b2cf34d969c1582d65a42f825915a276ba1b4557a09f17930422d1a3"
   },
   "sha256": {
-    "replicates.parquet": "529e593f7be4f5e3437456377644718953feaf0c75bb1e2e1481f8ea5d47818b",
-    "summary.csv": "d4e618a03cf2b70185a61730f55d5778dd1a90a60f9d2a904a342eaf1825a120",
-    "equivalence.csv": "b59edd75f74eca5fc3656b16e2d22995e0b1b919c3db39d740cae457d8038377",
-    "performance-tests.csv": "085810929aa20b5f2dbd529d0b725024cd7407572add878b9ba2a0da7f456d1c",
-    "property-replicates.parquet": "aee0d6ecb180f1ddf7d9a707b6f33e7aa903f4e67e573cb315b28629ef2b9422",
-    "properties.csv": "cd803d434ff17f394edad9b8c995f2afdca05bd8d25cebda68d4f51da4d811d0"
+    "replicates.parquet": "a3bedc4fe8c6576b66d4d2eb5b96c8b95a0fd18d8f4adfba54af7d83f0a0ad88",
+    "summary.csv": "9f8f6061a1aaf2c038298db708098ead74e7a6b3a889ffd36893e69738404204",
+    "equivalence.csv": "8466edffb0759ecfd8a5ff154756a87f9c9604eee29bb371b0221874dc842720",
+    "performance-tests.csv": "65c3f2dd6c332799b58386ad2d9109729f2f268a6eaf827d1479189714b0a2a1",
+    "property-replicates.parquet": "b3d05e091f9943708453513652292c5c06b87a5b6af0d0f52a25d84adbe422ec",
+    "properties.csv": "e887163662592aec736092ed9851033bbb06672724821644a441a663ae0059f8"
   }
 }
