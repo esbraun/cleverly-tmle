@@ -1527,3 +1527,15 @@ and weights are bit-identical to the inline code they replace
 (`tests/unit/test_continuous_msm_integral.py::test_the_dose_curve_rule_is_unchanged_by_the_shared_helper`,
 with and without density breaks, at `refine` 1 and 2), so no dose-response study moves and the
 manifests keep the module bytes that ran.
+
+## The spooled-rows map release (X158-F2 assembly, 2026-12-10)
+
+`write_spooled_rows` in `tests/studies/evidence/manifest.py` read each spooled column back
+through a memory map and left the last map open, so on Windows the scratch directory's cleanup
+failed (WinError 32) after the study had written its rows. It now closes every map, and drops
+every array that views one, before the directory is cleaned. The parquet it writes is
+byte-identical. The X158-F2 run of `canonical-stratified-incremental-msm` at `bdd6024e` ran the
+old module bytes with this release patched in memory (cleverly-beta-plans
+`rows/X158/fixes/F2/windows_map_release.py`), so its run key kept the tree it hashed; the
+manifest's module hashes record the bytes at `bdd6024e`, and the edit, merged afterwards, moves
+no cell, seed or published byte.
