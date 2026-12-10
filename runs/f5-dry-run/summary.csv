@@ -1,0 +1,32 @@
+study,n,replicates,keys,failed_keys,mechanisms,min_g,mechanisms_below_margin,max_clip_old,max_clip_bound,rows_new_status,status_basis,rows_status_moved,rows_off_main,rows_without_main,max_abs_d_est_main,max_abs_d_se_main,max_abs_d_est_committed,max_abs_d_se_committed,cpu_seconds,verdict,reason
+blip-projection,4000,5,95,0,355,0.0241075,0,0,0,0,main,30,0,0,0,0,0.435078,0.00138771,129.2,moves,
+blip-projection-ladder,1000,5,10,0,40,0.0227692,0,0,0,0,main,0,0,0,0,0,0.0198152,0.0027858,41.8,borderline,"min_g 0.02277 in [0.0125, 0.03): refit ~50 replicates (--replicates 50) or extrapolate the per-key minimum"
+categorical-incremental,8000,5,80,0,90,0.655097,0,0,0,0,main,0,0,0,0,0,0,0,62.7,unmoved,
+continuous-time-longitudinal,1000,5,10,0,180,0.0232283,0,0,0,0,main,0,0,0,0,0,0.00546782,0.00229994,1126.4,borderline,"min_g 0.02323 in [0.0125, 0.03): refit ~50 replicates (--replicates 50) or extrapolate the per-key minimum"
+deep-ltmle-stack,2000,5,5,5,0,,0,,,0,fallback,0,0,0,,,,,0.3,failed,
+hazard-msm,2000,5,80,0,1040,0.0281452,0,0,0,0,main,5,0,0,0,0,0,0,73.2,moves,
+hazard-time-varying,2000,5,95,0,1430,0.0242205,0,0,0,0,main,10,0,0,0,0,5.84368e-10,2.18263e-11,273,moves,
+hazard-time-varying-multinode,2000,5,65,0,960,0.0109565,10,0,0,0,main,5,0,0,0,0,2.3384e-10,5.18252e-13,123.3,moves,
+learned-regimen-ltmle,2000,5,30,0,35,0.0758061,0,0,0,0,main,0,0,0,0,0,0,0,27.8,unmoved,
+learned-regimen-ltmle-three-node,3200,5,30,0,35,0.015584,0,0,0,0,main,0,0,0,0,0,0,0,157.7,borderline,"min_g 0.01558 in [0.0125, 0.03): refit ~50 replicates (--replicates 50) or extrapolate the per-key minimum"
+learned-regimen-ltmle-three-node-adaptive,3200,5,10,0,10,0.0124208,1,0,0,0,main,0,0,0,0,0,0,0,53.2,moves,
+longitudinal-incremental,96000,5,80,0,290,0.199623,0,0,0,0,main,5,0,0,0,0,2.77556e-15,1.99493e-17,770.4,moves,
+longitudinal-incremental-dropout,80000,5,45,0,300,0.617109,0,0,0,0,main,5,0,0,0,0,0,0,918.8,moves,
+longitudinal-repeated-crossfit,8000,5,110,0,1485,0,2,0.00820793,0.00820793,0,main,30,0,0,0,0,5.32907e-15,1.80411e-16,1336.1,moves,
+option-ratio-trim-hazard,2000,5,85,0,1350,0.0318675,0,0,0,0,main,0,0,0,0,0,0,0,40.4,unmoved,
+option-stopping-ltmle,2000,5,20,0,360,0.0212548,0,0,0,0,main,0,0,0,0,0,0,0,17,borderline,"min_g 0.02125 in [0.0125, 0.03): refit ~50 replicates (--replicates 50) or extrapolate the per-key minimum"
+parametric-gformula,8000,5,160,4,1308,0.000119909,439,0.0697674,0.0697674,0,main,0,0,0,0,0,8.88178e-16,9.71445e-17,147.4,failed,
+point-mtp-tuning,2000,5,35,0,0,,0,,,0,main,0,0,0,0,0,0,0,64.6,no-mechanism,MISSING: state why the study's fits build no RegimenFit
+point-survival-curve,2000,5,90,0,905,0.012977,0,0,0,0,main,15,0,0,0,0,1.96926e-12,4.94396e-16,118.4,moves,
+point-survival-curve-crossfit,2000,5,40,0,430,0.146767,0,0,0,0,main,15,0,0,0,0,0,0,57.8,moves,
+point-survival-hazard,2000,5,65,0,710,0.137363,0,0,0,0,main,5,0,0,0,0,1.4766e-14,6.93889e-18,33.3,moves,
+point-treatment-survival,2000,5,80,0,855,0.128598,0,0,0,0,main,5,0,0,0,0,2.22045e-16,1.38778e-17,25,moves,
+point-treatment-survival-crossfit,2000,5,40,0,390,0,2,0.00480769,0.00480769,0,main,5,0,0,0,0,1.11022e-16,3.46945e-18,23.8,moves,
+point-treatment-survival-policies,2000,5,15,0,350,0.00619835,24,0.00101729,0.00101729,0,main,0,0,0,0,0,1.17961e-15,3.46945e-18,12.1,moves,
+refuter-calibration-band,2000,5,15,0,820,1,0,0,0,0,main,10,0,0,0,0,0,0,172,moves,
+refuter-calibration-longitudinal,1000,5,45,0,5660,0.0249824,0,0,0,0,main,100,0,0,0,0,0,0,135.6,moves,
+replicate-weight-ltmle,2480,5,20,0,980,0.0523348,0,0,0,0,main,0,0,0,0,0,0,0,30.6,unmoved,
+sequential-baselines,8000,5,95,0,1430,0.0201644,0,0,0,0,main,0,0,0,0,0,2.22045e-16,9.88792e-17,487.1,borderline,"min_g 0.02016 in [0.0125, 0.03): refit ~50 replicates (--replicates 50) or extrapolate the per-key minimum"
+structural-nested-mean,2000,5,260,0,1200,0.00272296,52,0.0198864,0.0198864,0,main,60,0,0,0,0,0,0,125.1,moves,
+survival-ctmle,1000,5,35,0,210,0.00300504,21,0.00724638,0.00724638,0,main,0,0,0,0,0,0,0,224.2,moves,
+survival-dr-tmle,4000,5,50,0,160,0.011918,1,0,0,0,main,0,0,0,0,0,2.22045e-16,9.54098e-18,111.6,moves,

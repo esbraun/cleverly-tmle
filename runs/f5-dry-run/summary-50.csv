@@ -1,0 +1,6 @@
+study,n,replicates,keys,failed_keys,mechanisms,min_g,mechanisms_below_margin,max_clip_old,max_clip_bound,rows_new_status,status_basis,rows_status_moved,rows_off_main,rows_without_main,max_abs_d_est_main,max_abs_d_se_main,max_abs_d_est_committed,max_abs_d_se_committed,cpu_seconds,verdict,reason
+blip-projection-ladder,1000,50,100,0,400,0.00977343,1,0.00334448,0.00334448,0,main,0,0,0,0,0,0.0485843,0.00859919,532.6,moves,
+continuous-time-longitudinal,1000,50,100,0,1800,0.0211409,0,0,0,0,main,0,0,0,0,0,0.0135749,0.00722422,14371.9,unmoved,
+learned-regimen-ltmle-three-node,3200,50,300,0,350,0.0119934,2,0,0,0,main,0,0,0,0,0,0,0,1844.2,moves,
+option-stopping-ltmle,2000,50,200,0,3600,0.0188786,0,0,0,0,main,0,0,0,0,0,0,0,280.5,unmoved,
+sequential-baselines,8000,50,950,0,14300,0.0153464,0,0,0,0,main,0,0,0,0,0,2.22045e-16,9.88792e-17,5491,unmoved,
