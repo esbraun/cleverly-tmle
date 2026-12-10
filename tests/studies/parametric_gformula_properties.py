@@ -46,7 +46,12 @@ shared ladder rule.  ``monte_carlo_accounting`` positive cells read the calibrat
 base SE ratio is counted (``tests/unit/test_parametric_gformula_design.py``), so no verdict
 reads them.  ``ice_necessity`` reads :data:`ICE_NECESSITY`.  The reported families carry no verdict.
 
-Every fit's inference status is checked before its row is written.
+Every fit's inference status is checked before its row is written, and each row records it in
+the ``inference`` column (:data:`ROW_COLUMNS`).  Every parametric g-formula row is
+``influence_curve``.  The ``LTMLE`` arm of ``shared_target`` also accepts
+``truncated_cumulative_plugin``: under ``g_bounds="auto"`` a cumulative propensity that reaches its
+bound withholds inference, and the row then carries the plug-in standard error and interval as
+a diagnostic.  The family is reported, so no verdict reads either.
 
 **Failures.**  A replicate whose fit raises a recordable error is recorded by
 :func:`~tests.studies.evidence.replication.fit_properties` and never redrawn.  It costs each
@@ -228,6 +233,10 @@ def simulation_seed(fit_set: str, replicate: int, stream: str = "estimate") -> i
     )
 
 
+#: The shared replicate schema and the inference status of the estimate each row reads.
+ROW_COLUMNS = (*REPLICATE_COLUMNS, "inference")
+
+
 def draw(law: str, n: int, seed: int) -> pd.DataFrame:
     """One draw of ``law``."""
     return study.law_of(law).sample(n, seed)
@@ -253,7 +262,7 @@ def _row(
         truth=truth,
         estimate=est,
         alpha=STUDY.margins.alpha,
-    )
+    ) | {"inference": str(est.inference)}
 
 
 def _names(labels: Any) -> list[str]:
@@ -283,8 +292,11 @@ def fit_set_rows(fit_set: str, replicate: int, frame: pd.DataFrame) -> list[dict
     """Every row one draw of one fit set publishes.
 
     Each fit's inference status is checked before a row is written
-    (:func:`~tests.studies.canonical_parametric_gformula.require_status`).  A mismatch stops the
-    run rather than calibrating the wrong curve.
+    (:func:`~tests.studies.canonical_parametric_gformula.require_status`) and recorded in its
+    ``inference`` column.  A mismatch of a parametric g-formula fit stops the run rather than
+    calibrating the wrong curve.  A baseline arm of ``shared_target`` accepts the statuses of
+    :data:`~tests.studies.canonical_parametric_gformula.BASELINE_STATUSES`, and any other status
+    fails the replicate.
     """
     law, n, requested = FIT_SETS[fit_set]
     kind = fit_set.split("_")[0]
@@ -350,6 +362,7 @@ def fit_set_rows(fit_set: str, replicate: int, frame: pd.DataFrame) -> list[dict
                     critical=CRITICAL,
                     role=DIAGNOSTIC_ROLE,
                 )
+                | {"inference": study.INFERENTIAL}
             )
     elif kind == "paired":
         nice = study.fit("nice", law, frame, seed=seed, static_only=False)
@@ -373,11 +386,11 @@ def fit_set_rows(fit_set: str, replicate: int, frame: pd.DataFrame) -> list[dict
             label = f"target_{law.lower()}_{key}"
             other = others[method]
             try:
-                study.require_status(other, [name])
+                study.require_status(other, [name], study.BASELINE_STATUSES[method])
             except study.StatusMismatch as error:
-                # A reported baseline arm carries no verdict.  A change of its status is a
-                # recorded failure of the replicate, never a stop of the run.  The NICE arm
-                # above stops the run.
+                # A reported baseline arm carries no verdict.  A status outside its accepted
+                # set is a recorded failure of the replicate, never a stop of the run.  The
+                # NICE arm above stops the run.
                 raise DataError(f"the {method} arm: {error}") from error
             add("shared_target", f"{label}__nice", DIAGNOSTIC_ROLE, label, nice)
             add("shared_target", f"{label}__{method}", DIAGNOSTIC_ROLE, label, other)
@@ -617,7 +630,10 @@ def generate_property_rows(
             ],
             ignore_index=True,
         )
-    return rows.loc[:, list(REPLICATE_COLUMNS)].sort_values(
+    # A derived control rescales a parametric g-formula positive arm, whose status is checked.
+    rows["inference"] = rows.get("inference", pd.Series(None, index=rows.index, dtype=object))
+    rows["inference"] = rows["inference"].fillna(study.INFERENTIAL)
+    return rows.loc[:, list(ROW_COLUMNS)].sort_values(
         ["property", "cell", "replicate"], ignore_index=True
     )
 
@@ -752,6 +768,7 @@ def cell_label(cell: str) -> str:
 
 __all__ = [
     "FIT_SETS",
+    "ROW_COLUMNS",
     "declared_cells",
     "generate_property_rows",
     "summarize_properties",

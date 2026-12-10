@@ -78,6 +78,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly._inference_status import TRUNCATED_CUMULATIVE_STATUS
 from cleverly.interventions import Incremental, Shift, Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import (
@@ -278,6 +279,18 @@ def law_of(name: str) -> laws.Law:
 
 #: The status of a fit whose every regression is a ``GLM`` the stacked curve reads.
 INFERENTIAL = "influence_curve"
+#: The status of an ``LTMLE`` estimate whose cumulative bound (``g_bounds="auto"``, the shipped
+#: default) clipped more than 5% of a scored node's rows, or admitted weights that a few rows
+#: dominate.  The estimate gives no interval; its plug-in standard error and interval remain as a
+#: diagnostic, and the row reads them (:func:`~tests.studies.evidence.schema.reported_inference`).
+WITHHELD = TRUNCATED_CUMULATIVE_STATUS
+#: The statuses each reported baseline arm of the shared-target fit sets may carry.  The
+#: ``LTMLE`` arm carries no verdict, so a withheld estimate is written, labelled by its status,
+#: rather than lost with every NICE row of its draw.  Every NICE fit stays strict.
+BASELINE_STATUSES: dict[str, tuple[str, ...]] = {
+    "ltmle": (INFERENTIAL, WITHHELD),
+    "ipsi": (INFERENTIAL,),
+}
 
 
 class StatusMismatch(AssertionError):
@@ -289,17 +302,44 @@ class StatusMismatch(AssertionError):
     """
 
 
-def require_status(result: Any, names: Any) -> None:
-    """Raise :class:`StatusMismatch` unless the fit and each read parameter are inferential."""
-    if result.inference_status != INFERENTIAL:
-        raise StatusMismatch(f"fit status {result.inference_status!r}, expected {INFERENTIAL!r}")
+def require_status(
+    result: Any, names: Any, accepted: tuple[str, ...] = (INFERENTIAL,)
+) -> dict[str, str]:
+    """Return each read parameter's status, or raise :class:`StatusMismatch`.
+
+    The fit and each parameter in ``names`` must carry a status in ``accepted``.  An
+    inferential parameter must supply inference, and any other accepted status must not, so a
+    withheld estimate is never read as an interval.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result.
+    names : Any
+        The parameter names the caller reads.
+    accepted : tuple of str
+        The statuses the caller reads: :data:`INFERENTIAL` alone for every NICE fit, and
+        :data:`BASELINE_STATUSES` for a reported baseline arm.
+
+    Returns
+    -------
+    dict of str to str
+        ``name -> status`` for every name read.
+    """
+    if result.inference_status not in accepted:
+        raise StatusMismatch(f"fit status {result.inference_status!r}, expected one of {accepted}")
+    out: dict[str, str] = {}
     for name in names:
         estimate = result[name]
-        if estimate.inference != INFERENTIAL or not bool(estimate.supplies_inference):
+        status = str(estimate.inference)
+        supplies = bool(estimate.supplies_inference)
+        if status not in accepted or supplies != (status == INFERENTIAL):
             raise StatusMismatch(
-                f"{name}: status {estimate.inference!r} (supplies inference "
-                f"{estimate.supplies_inference}), expected {INFERENTIAL!r}"
+                f"{name}: status {status!r} (supplies inference {supplies}), "
+                f"expected one of {accepted}"
             )
+        out[name] = status
+    return out
 
 
 def simulation_seed(seed: int) -> int:

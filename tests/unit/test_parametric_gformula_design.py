@@ -45,10 +45,12 @@ Seeds: ``SEED`` and ``RESAMPLING_SEED`` are new, and no other registered study u
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import math
 import re
 import warnings
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -134,6 +136,10 @@ def test_the_declared_cells_are_the_cells_a_run_publishes() -> None:
     published = {tuple(key) for key in rows.groupby(["property", "cell"]).groups}
     assert published == set(declared)
     assert int(rows["failed_replicates"].max()) == 0
+    assert list(rows.columns) == list(properties.ROW_COLUMNS)
+    ltmle = rows["cell"].str.endswith("__ltmle")
+    assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
+    assert set(rows.loc[ltmle, "inference"]) <= set(study.BASELINE_STATUSES["ltmle"])
     for (family, name), cell in declared.items():
         selected = rows.loc[(rows["property"] == family) & (rows["cell"] == name)]
         np.testing.assert_allclose(
@@ -1457,7 +1463,9 @@ MLE_PROBE: dict[tuple[str, int], tuple[int, int]] = {
 #: recordable error (``DataError``).  These are the fit sets that fit a method beside NICE: the
 #: ``LTMLE`` and ``IPSI`` fits of the shared-target sets and the ICE fit of the paired sets.  The
 #: ``G1`` shared-target failures are the ``LTMLE`` fit, whose ``treat_none`` follower regression
-#: separates on about 0.7% of draws (``arm_failures.py``).
+#: separates on about 0.7% of draws (``arm_failures.py``).  A withheld ``LTMLE`` estimate
+#: (:data:`~tests.studies.canonical_parametric_gformula.WITHHELD`) is written, not failed, so it
+#: is not counted here.
 FIT_SET_PROBE: dict[str, tuple[int, int]] = {
     "shared_g1": (3_000, 20),
     "paired_g1": (3_000, 0),
@@ -1518,6 +1526,104 @@ def test_the_probe_can_fail_on_a_separated_draw() -> None:
     with pytest.raises(DataError), warnings.catch_warnings():
         warnings.simplefilter("ignore")
         _fit_book("G1", frame)
+
+
+class _Relabelled:
+    """A fitted result whose estimates carry ``status``, read through the real estimates."""
+
+    def __init__(self, result: Any, status: str, fit_status: str) -> None:
+        self._result = result
+        self._status = status
+        self.inference_status = fit_status
+
+    def __getitem__(self, name: str) -> Any:
+        return dataclasses.replace(self._result[name], inference=self._status)
+
+
+def _shared_rows(monkeypatch: pytest.MonkeyPatch, method: str, status: str) -> list[dict[str, Any]]:
+    """The ``shared_g2`` rows of one small draw, with every estimate of ``method`` at ``status``."""
+    fit = study.fit
+
+    def relabelled(name: str, *args: Any, **kwargs: Any) -> Any:
+        result = fit(name, *args, **kwargs)
+        if name != method:
+            return result
+        return _Relabelled(result, status, study.INFERENTIAL)
+
+    monkeypatch.setattr(study, "fit", relabelled)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return properties.fit_set_rows("shared_g2", 0, properties.draw("G2", 2_000, 5))
+
+
+def test_a_withheld_ltmle_estimate_is_reported_and_labelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``LTMLE`` arm writes a withheld estimate, labelled, with its plug-in interval.
+
+    The accepted statuses are the arm's own: the ``IPSI`` arm and every NICE fit stay strict.
+    """
+    assert study.BASELINE_STATUSES == {
+        "ltmle": (study.INFERENTIAL, study.WITHHELD),
+        "ipsi": (study.INFERENTIAL,),
+    }
+    assert study.WITHHELD == "truncated_cumulative_plugin"
+    rows = pd.DataFrame(_shared_rows(monkeypatch, "ltmle", study.WITHHELD))
+    assert set(rows.columns) == set(properties.ROW_COLUMNS)
+    ltmle = rows["cell"].str.endswith("__ltmle")
+    assert int(ltmle.sum()) == 2 and int((~ltmle).sum()) == 2
+    assert set(rows.loc[ltmle, "inference"]) == {study.WITHHELD}
+    assert set(rows.loc[~ltmle, "inference"]) == {study.INFERENTIAL}
+    # The row reads the plug-in diagnostic: the same numbers as the unlabelled fit, which
+    # differs only in its status.
+    monkeypatch.undo()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        plain = pd.DataFrame(
+            properties.fit_set_rows("shared_g2", 0, properties.draw("G2", 2_000, 5))
+        )
+    assert set(plain["inference"]) == {study.INFERENTIAL}
+    pd.testing.assert_frame_equal(rows.drop(columns="inference"), plain.drop(columns="inference"))
+    assert (rows.loc[ltmle, "std_error"] > 0).all()
+
+
+def test_nice_and_other_statuses_still_refuse_a_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A withheld NICE estimate stops the run; an unaccepted ``LTMLE`` status fails the replicate."""
+    from cleverly._inference_status import CONSTANT_NODE_STATUS
+    from cleverly.exceptions import DataError
+
+    with pytest.raises(study.StatusMismatch, match="truncated_cumulative_plugin"):
+        _shared_rows(monkeypatch, "nice", study.WITHHELD)
+    monkeypatch.undo()
+    with pytest.raises(DataError, match="the ltmle arm"):
+        _shared_rows(monkeypatch, "ltmle", CONSTANT_NODE_STATUS)
+
+
+class _OneEstimate:
+    inference_status = "influence_curve"
+
+    def __init__(self, estimate: Any) -> None:
+        self._estimate = estimate
+
+    def __getitem__(self, name: str) -> Any:
+        return self._estimate
+
+
+@pytest.mark.parametrize(
+    ("status", "supplies"),
+    [("influence_curve", False), ("truncated_cumulative_plugin", True)],
+)
+def test_require_status_refuses_a_status_that_disagrees_with_its_interval(
+    status: str, supplies: bool
+) -> None:
+    """An accepted status is read only when its interval claim matches it."""
+    estimate = SimpleNamespace(inference=status, supplies_inference=supplies)
+    fitted = _OneEstimate(estimate)
+    with pytest.raises(study.StatusMismatch):
+        study.require_status(fitted, ["x"], study.BASELINE_STATUSES["ltmle"])
+    # The control: the same status with the matching interval claim is read.
+    fitted = _OneEstimate(SimpleNamespace(inference=status, supplies_inference=not supplies))
+    assert study.require_status(fitted, ["x"], study.BASELINE_STATUSES["ltmle"]) == {"x": status}
 
 
 # ----------------------------------------------------------------- (g) sizes and the budget
