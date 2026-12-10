@@ -4618,15 +4618,10 @@ the true mechanisms the history test rejected the target mechanism on 4.6%, 5.6%
 sets on each law, at $n = 2000$ on law S, while the calibration slope flagged those at most 1%
 of the time. At $n = 1000$ it flagged the same mediation mechanism on 69.5%.
 
-**Rerun pending.** The [families study](method-evidence/learner-assessment-families.md)'s law CS
-cells (the continuous-time survival fit) ran before the window fit, which fits every continuous-time
-hazard only up to the last target time, and are tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
-
 On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short, with $\rho > 1$
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
-$\rho > 1$ on 11% and with $\rho < 1$ on 9.5% at the 0.7 rung, with five folds. The
+$\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% at the 0.7 rung, with five folds. The
 registered refutation study's 0.080 to 0.095 for the subset rule was measured with ten folds and
 the default learners, so the two are not one configuration. Every other family and design runs
 with exact wiring tests and no rate claimed.

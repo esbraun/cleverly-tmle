@@ -34,7 +34,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "continuous-survival-variance": WINDOW_FIT,
         "continuous-time-longitudinal": WINDOW_FIT,
         "refuter-calibration-continuous-survival": WINDOW_FIT,
-        "learner-assessment-families": WINDOW_FIT,
     }
 )
 
