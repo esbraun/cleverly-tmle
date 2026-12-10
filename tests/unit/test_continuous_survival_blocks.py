@@ -1633,3 +1633,42 @@ def test_the_nuisance_fits_run_under_the_thread_limit_and_restore_it(
         assert blas() == {2}
     assert inside and all(seen == {1} for seen in inside)
     assert _bitwise(_record_fields(two), _record_fields(one)) == []
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_a_point_row_gathers_what_its_product_with_the_curve_gives(reduced: bool) -> None:
+    """The gather of a risk's column is the one-hot product, non-finite units included.
+
+    Mutation control: a gather that skipped the non-finite units' product would leave a finite
+    value where the product gives NaN, and one that misread ``expand`` would read the wrong
+    column; both fail the exact comparison.
+    """
+    rng = np.random.default_rng(20261210)
+    n, full_size = 40, 12
+    kept = np.array([0, 2, 3, 7, 10]) if reduced else np.arange(full_size)
+    expand = (np.searchsorted(kept, np.arange(full_size), side="right") - 1) if reduced else None
+    if reduced:
+        # The first full-grid time is not kept, so a risk there reads zero.
+        kept, expand = kept[1:], np.searchsorted(kept[1:], np.arange(full_size), side="right") - 1
+    values = rng.normal(size=(n, kept.size))
+    values[3, 1] = np.inf
+    values[5, 0] = np.nan
+    values[8, -1] = -np.inf
+    width = full_size if reduced else kept.size
+    rows = np.vstack(
+        [
+            T.point_weights(np.array([0, 4, width - 1, 2]), width),
+            np.zeros((1, width)),
+            rng.uniform(size=(1, width)),  # a general row, as a restricted mean's
+        ]
+    ).T
+    positions = T._point_positions(rows.T, expand)
+    assert (positions[:4] >= -1).all() and positions[4] == -1 and positions[5] == -2
+    full = values if expand is None else T._filled(values, expand)
+    # Point and zero rows alone gather; with the general row every row takes the product.
+    for columns in (slice(0, 5), slice(None)):
+        with np.errstate(invalid="ignore"):
+            expected = full @ rows[:, columns]
+            got = T._read(values, rows[:, columns], positions[columns], expand)
+        np.testing.assert_array_equal(got, expected)
+        assert np.isnan(got[[3, 5, 8]]).any(axis=1).all()
