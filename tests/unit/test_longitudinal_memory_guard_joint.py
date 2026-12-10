@@ -224,12 +224,41 @@ def test_a_joint_fit_past_the_joint_box_is_named(changes: dict[str, Any], named:
         ({"batch_size": 4096}, "batch_size=4,096"),
         ({"d_ff": 2048}, "d_ff=2048"),
         ({"heads": 8}, "8 attention heads"),
+        ({"stack": True}, "a stacked initial fit"),
     ],
 )
 def test_a_joint_field_past_the_box_is_named(changes: dict[str, Any], named: str) -> None:
     wide = _counts(joint=replace(_counts().joint, **changes))
     reason = _memory_guard.outside_range(wide)
     assert reason is not None and f"{named} with the joint learner" in reason
+
+
+@pytest.mark.parametrize("initial", ["network", "stack"])
+def test_the_guard_reads_the_initial_fit(monkeypatch: pytest.MonkeyPatch, initial: str) -> None:
+    """The estimator's ``joint_initial`` reaches the joint counts (the stacked initial fit was
+    not calibrated, so it must not read as covered)."""
+    seen: dict[str, Any] = {}
+    counted = _memory_guard.joint_counts
+
+    class _Stop(Exception):
+        pass
+
+    def spy(*args: Any, **kw: Any) -> Any:
+        seen["counts"] = counted(*args, **kw)
+        raise _Stop
+
+    monkeypatch.setattr(_memory_guard, "joint_counts", spy)
+    estimator = LTMLE(
+        REGIMENS,
+        n_folds=2,
+        horizons=(3,),
+        joint_learner=TDTransformer(**SMALL),
+        joint_initial=initial,
+    )
+    with pytest.raises(_Stop), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        estimator.fit(_frame(200), weights="wt", **_columns())
+    assert seen["counts"].stack is (initial == "stack")
 
 
 def test_a_fold_count_off_the_calibration_is_named() -> None:

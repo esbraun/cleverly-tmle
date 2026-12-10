@@ -201,6 +201,9 @@ class JointCounts:
     hooks : bool
         Whether the learner has a user ``module=``, ``train_step=`` or ``train_fn=``, whose
         memory the calibration did not measure.
+    stack : bool
+        Whether the initial fit is the stacked learners (``joint_initial="stack"``), which the
+        calibration did not run.
     """
 
     n_fit: int
@@ -219,6 +222,7 @@ class JointCounts:
     forward_rows: int
     keep_optimizer_state: bool = False
     hooks: bool = False
+    stack: bool = False
 
 
 @dataclass(frozen=True)
@@ -1590,7 +1594,9 @@ def joint_resident(counts: FitCounts, *, parallel: bool = False) -> float:
     return float(resident)
 
 
-def joint_counts(learner: Any, data: Any, *, plans: int, horizons: int, folds: int) -> JointCounts:
+def joint_counts(
+    learner: Any, data: Any, *, plans: int, horizons: int, folds: int, stack: bool = False
+) -> JointCounts:
     """The :class:`JointCounts` of a joint fit, from block widths and the learner's settings.
 
     Parameters
@@ -1605,6 +1611,8 @@ def joint_counts(learner: Any, data: Any, *, plans: int, horizons: int, folds: i
         Horizons.
     folds : int
         Outer folds.
+    stack : bool
+        Whether the initial fit is the stacked learners (``joint_initial="stack"``).
 
     Returns
     -------
@@ -1656,6 +1664,7 @@ def joint_counts(learner: Any, data: Any, *, plans: int, horizons: int, folds: i
             getattr(learner, name, None) is not None
             for name in ("module", "train_step", "train_fn")
         ),
+        stack=bool(stack),
     )
 
 
@@ -2065,6 +2074,8 @@ def _joint_outside(counts: FitCounts, values: dict[str, int]) -> list[str]:
         unmeasured.append(_counted(len(counts.horizons), "horizon"))
     if joint.hooks:
         unmeasured.append("a custom module or training loop")
+    if joint.stack:
+        unmeasured.append("a stacked initial fit")
     joint_values = {
         "n": values["n"],
         "T": values["T"],
@@ -2557,6 +2568,7 @@ def fit_counts(
                 plans=int(plans),
                 horizons=len(horizons),
                 folds=int(folds),
+                stack=getattr(estimator, "joint_initial", "network") == "stack",
             )
             if getattr(estimator, "joint_learner", None) is not None
             else None

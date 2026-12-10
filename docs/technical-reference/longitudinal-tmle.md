@@ -4220,7 +4220,8 @@ the parent's Python allocations only and counts as a floor). Without the joint t
 estimate before the margin is 0.10 to 1.27 of the resident peak, so the guard without this term
 would admit a joint fit at a budget its resident peak exceeds. A joint fit is inside the calibrated
 range when every field above is within its bounds, with one horizon, one repeat, no bootstrap, no
-refits and no user hook; anything else gets the extrapolation clause "with the joint learner".
+refits, no user hook and the network as the initial fit (the cells never ran
+`joint_initial="stack"`); anything else gets the extrapolation clause "with the joint learner".
 Because the cells measured the whole call, recursion included, a joint fit inside that box on the
 same plain setup (binary treatment, one cause, no working model, learned nodes, pooled stacks, drift
 correction or binned density, with or without censoring) is not also held to the recursion family's
