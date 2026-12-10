@@ -307,8 +307,44 @@ measured the bands' any-finding rate at 0.0355 on the true factors, 0.051 with h
 0.017 on a correct cross-fitted logistic, all gated at 0.075, and they found an omitted
 interaction on every fit.
 
-`functions=` stays refused over time, because the rows are the history's own columns. A
-continuous-time survival fit's balance carries no bands.
+`functions=` stays refused over time, because the rows are the history's own columns.
+
+**Continuous-time survival.** A `ContinuousSurvivalTMLE` fit's balance has three kinds of row
+(`sensitivity/_balance_time_ipcw.py`). A `confounding` row weights each unit by
+$1/\max(\hat\pi, f)$, and its labels are independent draws under the null, so it takes the exact
+redraw with one stratum (reference `"randomization_ipcw"`). A `joint` row at target time $h$ compares the arms among the units whose
+status at $h$ is known, $K = 1\{C \ge \min(T, h)\}$, weighted by $1/\max(\hat\pi \hat S_c(\tau^-), f)$
+with $\tau = \min(T, h)$, and a `censoring` row compares one arm's known units with the whole arm.
+A unit censored before $\tau$ does not show $T$, so these rows are not redrawn: their band is
+normal.
+
+Its centre is the plug-in null mean, the floored part of each weight summed over the
+known rows reweighted by $K/\hat S_c(\tau^-)$. Its variance is that of the SMD less this estimated
+centre, linearized in each row's weighted known indicator: given $(L, T)$, a joint row's variance
+is $\sum_a \pi_a S_a h_a^2 - (\sum_a m^0_a c_a)^2$, with $c_a$ the Hajek coefficients,
+$m^0_a = \pi_a/\max(\pi_a, f)$ and $h_a = w_a c_a - g/S_a$, where $g$ restores the unfloored weight
+the centre carries; off the floor it is Part A's null-form term plus
+$\sum_a (1 - S_a) c_a^2/(\pi_a S_a)$, and a censoring row's is $(1 - S) c^2/S$. Both assume censoring
+independent of the event given the arm and the covariates (`IPCW_INDEPENDENT_CENSORING`). A row
+with more than 5% of its known units on the floor (`FLOORED_SHARE_LIMIT`) has no band and stays out
+of the family. The rows join Part B's family under its $e_{\min}$ rule, counted on the reweighted
+known rows.
+
+Unlike a confounding row's, their eligibility and floored share read the arm and
+who was censored: a label-free rule would need $S_c(\tau^-)$ on rows censored before $\tau$.
+**Shipped form: standard errors alone.** Pilot P0-C read these bands at the oracle censoring
+retention on 10,000 data sets of two laws (`tests/studies/inverse_weight_calibration_families_p0c.json`).
+Each row kind's family-wise rate exceeded 1.5 times its Bonferroni share: the joint rows 0.024 and
+0.057 against shares near 0.015, the censoring rows 0.20 and 0.74 against 0.03, worst at the last
+target time and on the covariate the censoring hazard reads, where $1/\hat S_c$ is largest and the
+normal approximation fails. So both kinds print the SE with no band and no finding
+(`_IPCW_FORM`), and the family holds the confounding rows alone; that family's rate was 0.045 to
+0.049, and in the registered
+[families study](method-evidence/inverse-weight-calibration-families.md) 0.047 at the truth and
+0.001 on a correct fit, with a propensity that omits a covariate found on every fit.
+`tests/unit/test_balance_over_time_continuous_bands.py` checks the centre and the variance
+against a Monte Carlo over censoring draws on a small law with floored rows, with mutation
+controls, and the gated form behind the switch.
 
 | witness | what it checks |
 | --- | --- |
@@ -805,7 +841,7 @@ with $h = 1\{\cdot \in g\}$).
 | term | definition |
 | --- | --- |
 | members | one per level: `propensity[<arm>]` for each arm of an arm-coded treatment (the two arms of a binary treatment weigh the same residuals by $1/s$ and $1/(1 - s)$, so both enter), `treatment_observation`, `missingness`, and `intermediate[<level>]` for each targeted level |
-| groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels |
+| groups | ten equal-count bins at the distinct deciles of the score, right-closed, so ties never split. Walking up from the lowest score, bins merge until both effective expected counts $(\sum_g w s)^2 / \sum_g w^2 s$ and $(\sum_g w (1 - s))^2 / \sum_g w^2 (1 - s)$ reach the floor `IW_FLOOR` $= 10$; a final short run joins the group below. The rule reads scores and weights, never labels. On a cross-fitted fit the deciles are cut within each fold, on the score's mid-rank in its fold (`fold_key`), and bin $b$ of every fold forms one group; the cumulative members cut each fold's own $\log \Omega$ edges the same way. Each fold's scores come from models fitted on the other folds, whose labels move against the fold's own, so with discrete covariates edges cut across folds split a covariate cell's near-tied scores by fold: in simulation, correct logistic fits were flagged at 0.05 about 30 percent of the time on pooled deciles and 4.5 percent within folds |
 | rows at 0 or 1 | removed from the statistic and counted. One row at $s = 0$ that received the level, or at $s = 1$ that did not, contradicts the null, and the member is a finding with $p = 0$, under every reference, under `draws=0` and under the descriptive large-call form, because one such row falsifies the null with certainty. A member whose other rows form no group is untested for too few rows: it keeps $p = 0$ and gets no finding |
 | null variance | $V = \sum_i w_i^2 (1 - s_i)/s_i\, e_i e_i^\top$ plus, with clusters, the within-cluster cross-products $\sum_c \sum_{i \neq k \in c} w_i w_k x_i x_k e_i e_k^\top$, with $x_i = D_i/s_i - 1$. The diagonal is the exact variance under $D_i \mid s_i \sim \operatorname{Bernoulli}(s_i)$. The empirical sandwich was rejected because it estimates a low-score group's variance by its few observed rows and over-rejects in the strata the test is for |
 | statistic | the Wald statistic $W = M^\top V^{+} M$ on $r$ groups. Unclustered, $V$ is diagonal and $r$ is the number of groups. Clustered, eigenvalues below $10^{-10}$ times the largest leave the rank, and one below $-10^{-10}$ times the largest gives `IW_NOT_PSD` |
@@ -864,17 +900,66 @@ own labels, scores and policy weight (a deliberate mutation of each fails it).
 The registered
 [longitudinal study](method-evidence/inverse-weight-calibration-longitudinal.md) gates the members
 of three-node `LTMLE` and IPSI fits. On the true factors every member rejected at 0.05 in 0.039 to
-0.056 of fits and each family gave a finding on 0.026 to 0.046, with heavy weights, a stochastic
+0.056 of fits and each family gave a finding on 0.025 to 0.046, with heavy weights, a stochastic
 policy, an eliminated competing cause, clusters and an incremental tilt. On correct learned fits
-the shipped rule gave a finding on 0.009 to 0.010. The per-node members found an omitted
-interaction on every fit; the cumulative member found a lagged term they missed (0.905 against
-0.010) and a censoring learner that omits treatment (0.957). On an incremental fit the family's
-detection (0.885 at $n = 4000$) exceeds the tilt member's alone (0.408). SDR, the blip projection
+the shipped rule gave a finding on 0.004 to 0.011. The per-node members found an omitted
+interaction on every fit; the cumulative member found a lagged term they missed (0.885 against
+0.005) and a censoring learner that omits treatment (0.947). On an incremental fit the family's
+detection (0.880 at $n = 4000$) exceeds the tilt member's alone (0.399). SDR, the blip projection
 and the survival and Riesz fits are unit-tested only.
 
+**The remaining families.** Each family's members join its own calibration slopes in one
+Bonferroni family, read once and cached on the fit (`validation/_weight_families.py`). They are
+read by `inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`; unlike a point or longitudinal fit's, these families'
+`nuisance_models()` reports do not carry the reading.
+
+| family | members | reference |
+| --- | --- | --- |
+| mediation, static | `treatment[<arm>]` for the two compared arms; `mediated_treatment[<treated>]`, the mediated treatment model $h(a' \mid M, W)$ on the treated rows, each weighted by $h(a^* \mid M, W)/g(a^* \mid W)$, the rest of the clever covariate's cross-arm term; with a binary intermediate confounder $Z$, `mediated_intermediate[<arm>, <level>]`, the ratio $1\{Z = z\}/r(z)$ weighted by $q(z)$; and `compatibility[<control>]`, $h$ at the control arm on the control rows' indicator, weighted by $1/g(a^*)$, in groups of $g(a^*)$ | Part A's redraw for `treatment`, Part B's ratio redraw for the weighted members and the compatibility member. Summed over the control-arm rows both members read, the gap $\sum w (h - g)/g$ equals `treatment`'s residual moment less the compatibility member's (the two members merge their groups by their own rules, so the identity holds for the totals, not group by group), so the two together test that $h$ averaged over the mediators is $g$; the gap itself reads only the fits' errors, so it has no reference that holds on fitted models (`IW_COMPATIBILITY`) |
+| mediation, incremental | per shift $\delta$, `treatment tilt[delta=...]`, Part B's tilt member $g_\delta(A \mid W)/g(A \mid W)$; `mediated_treatment[<arm>, delta=...]` per arm, weighted by $g_\delta(a \mid W)$; and the $r$ members of the static fit | Part B's ratio redraw. The estimator divides by the treatment model after its targeting tilt, which the members do not read (`IW_MEDIATION_TILT`) |
+| augmented trial (`AdaptiveTMLE`) | `propensity[<control>]` on $1 - g$ and `propensity[<treated>]` on $g$, over every pooled row, and `missingness` at the row's own trial membership and arm, all before the estimator's bounds. Nothing divides by a trial-membership probability, so that mechanism keeps its slope only. With external controls only nothing divides by $g$, and the treated member is omitted (`ATMLE_CONTROLS_ONLY`) | Part A's redraw. Under `form="cv"` the members read the out-of-fold probabilities the evaluation rows divide by; a fold's training units divide by refitted probabilities that are not stored (`ATMLE_PAIR_UNITS`) |
+| continuous-time survival | `propensity[<arm>]` on the stored $\hat\pi(a \mid L)$, and per arm `cumulative[<arm>]` over the treatment step and each censoring step the unit reaches strictly before the last target time (a weight at $t$ divides by $S_c(t^-)$, so a later step, such as an administrative end of follow-up at the last target time, enters no weight), in groups of the weight $\Omega$ the step reaches | exact skip redraw along each run's cumulative $-\log(1 - \lambda)$ while the fit stores at most `PAIR_CAP` $= 10^7$ step weights; above it, each run's censorings redrawn as a unit-rate Poisson process in $\log \Omega$ between the run's ends (the endpoint redraw, reference `"endpoint_redraw"`, `IW_ENDPOINT`), which prints the largest step hazard |
+| continuous-time longitudinal | per regime and decision visit, `treatment[<regime>, visit <k>]` on the units at risk that followed the regime so far, label "follows the regime at the visit", score $\hat\pi_k(d_r)$, omitted below 20 units (`IW_CL_FEW_ROWS`); per regime `cumulative[<regime>]` over the decision and censoring steps in time order, the censoring steps strictly before the last target time | decision steps redrawn exactly from their scores, censoring runs as for survival |
+| effect-modification curve | the members of the fit the curve came from: a projection curve's projection TMLE, an EP curve's `nuisance_fit` | that fit's |
+| exposure ranking | none: `API_REDIRECTION` to `ranking.fits[name].diagnostics.nuisance_models()`, or, with `keep_fits=False`, the ranking's keep-fits refusal. Each kept fit's family does not correct the ranking's comparison across candidates | none |
+
+On the two continuous-time families each step's increment of the cumulative member is a
+martingale difference for the observed history under a correct propensity and a correct crude
+censoring hazard, so every group moment has mean zero without assuming independent censoring
+(`IW_CENSORING_NULL`). A finding reads the censoring model or the propensity; independent
+censoring, which identifies the estimand, cannot be read from the data. The storage is streamed
+over the engine's blocks: memory grows with the units times the groups, plus one `float64` per
+step only below `PAIR_CAP` (`survival/_censoring_steps.py`, `survival/_step_runs.py`). The weighted
+mediation members also need the weight to carry no information about the score's error within a
+group (`IW_MEDIATION_WEIGHTED`). `tests/unit/test_weight_calibration.py` (mediation and the
+augmented trial, with the division pins), `tests/unit/test_weight_calibration_survival.py` and
+`tests/unit/test_weight_calibration_cl.py` check the members on enumerated laws with mutation
+controls.
+
+Pilot P0-C (`tests/studies/inverse_weight_calibration_families_p0c.json`) chose the
+references at the oracle nuisances: at 0.0125 the survival skip redraw 0.0118 and 0.0117 per arm (10,000 data sets each);
+above the cap, on 12,500 heavy-weight survival data sets, the endpoint redraw's members rejected
+0.0055 and 0.0092 at their level 0.01, with p-values correlated 0.999 with the exact redraw's;
+and on 600 regimes of 200 learned continuous-time longitudinal fits the endpoint redraw's critical
+value had size 0.00323 under the exact redraw's null at level 0.00318. The family-wise rates were
+0.020 (mediation) and 0.033 (survival). P0-C also chose a chi-square sandwich for a compatibility member on the gap $h/g - 1$, which held its size at the oracle nuisances (0.0151 at 0.0125); on correct cross-fitted GLMs it rejected 12 of 60 fits at 0.05, because with fitted $h$ and $g$ the gap's sum is the difference of two residual moments whose label noise the sandwich does not see, so the shipped member tests $h$'s residuals on $g$'s groups with the redraw (2 of 60 on the same fits).
+
+The registered [families study](method-evidence/inverse-weight-calibration-families.md) gates the
+members of each family. At the true mechanisms every mediation and survival member rejected at
+0.05 in 0.043 to 0.058 of fits and each family gave a finding on 0.019 to 0.036. On fits whose
+learners are correct on the law's own terms the shipped rule gave a finding on 0.007 to 0.035,
+the continuous-time longitudinal family, which has no oracle, at 0.035 against a ceiling of 0.075.
+Overconfident treatment, mediator, censoring and missingness learners were found on 0.985 to all
+of the fits, and an $h$ that omits a confounder of $M$ and $A$ through the compatibility member on
+0.989. A learner that omits a covariate stays calibrated on its own score and can go unseen (no
+finding on 400 fits of a $g$ without $W_1$). The default and spline learners' rates, readings,
+were 0.045 to 0.085.
+
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
-counterpart, a dose-response or g-computation fit refuses as an invalid declaration, and the
-families and designs that later parts of X132 reach refuse as an implementation gap.
+counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
+ranking is redirected to its kept fits, and the two-phase, case-control and replicate-weight
+designs refuse as an implementation gap until the designs part of X132.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
 **Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`
@@ -898,11 +983,11 @@ the propensity and approximate when the weights carry information about its erro
 
 The registered [inverse-weight calibration study](method-evidence/inverse-weight-calibration.md)
 gates the level and the detection rate. On oracle scores `propensity[1]` rejected at 0.05 in
-0.0499 of fits with independent rows, 0.0473 with clusters and 0.0525 with weights, and the shipped
-four-member rule gave a finding on 0.0165. On a correct main-terms logistic it gave a finding on
-0.0025 of fits, and with 18 covariates on 0.0120. On a misspecified logistic whose calibration
+0.0518 of fits with independent rows, 0.0462 with clusters and 0.0497 with weights, and the shipped
+four-member rule gave a finding on 0.0178. On a correct main-terms logistic it gave a finding on
+0.0015 of fits, and with 18 covariates on 0.0140. On a misspecified logistic whose calibration
 slope stays near 1, it detected the miscalibrated low-score weights on 0.9970 of fits, where the
-slope rule gave no finding. The default library's rate, information only, was 0.0033. No
+slope rule gave no finding. The default library gave no finding on its 300 fits, information only. No
 comparator exists, so the study rests on oracle laws and controls.
 
 | witness | what it checks |

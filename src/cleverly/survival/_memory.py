@@ -52,6 +52,13 @@ from typing import Any, Final
 from ..exceptions import MethodConfigurationError
 from ..inference.multiplier import _BLOCK_BYTES
 from ..utils.memory import available_memory
+from ._censoring_steps import (
+    _HIST_BINS,
+    censoring_omega_bytes,
+    censoring_steps_bytes,
+    censoring_steps_work_bytes,
+)
+from ._step_runs import step_runs_bytes
 from ._targeting import predictable_rows
 from .cox import _BLOCK_BYTES as _COX_BLOCK_BYTES
 
@@ -108,7 +115,16 @@ ALLOCATOR_MARGIN: Final = 1.15
 
 
 #: The keyword arguments of :func:`bootstrap_held`, as :func:`peak_bytes` takes them.
-BOOTSTRAP_HELD: Final = ("n", "causes", "estimates", "rows", "covariates", "n_bootstrap")
+BOOTSTRAP_HELD: Final = (
+    "n",
+    "causes",
+    "estimates",
+    "rows",
+    "covariates",
+    "n_bootstrap",
+    "times",
+    "pairs",
+)
 
 
 def record_readers(n: int, causes: int, rows: int) -> int:
@@ -158,7 +174,15 @@ def estimate_count(causes: int, horizons: int, restricted: int) -> int:
 
 
 def bootstrap_held(
-    *, n: int, causes: int, estimates: int, rows: int, covariates: int, n_bootstrap: int
+    *,
+    n: int,
+    causes: int,
+    estimates: int,
+    rows: int,
+    covariates: int,
+    n_bootstrap: int,
+    times: int = 0,
+    pairs: int | None = None,
 ) -> int:
     """The bytes the fit's result and the replicate draws hold while the replicates run.
 
@@ -176,16 +200,26 @@ def bootstrap_held(
         Baseline covariates ``p``.
     n_bootstrap : int
         Replicates.
+    times : int
+        Grid size ``M``, which bounds the record's stored censoring steps.
+    pairs : int or None
+        The rows' censoring steps, in place of that bound.
 
     Returns
     -------
     int
         Each estimate's ``(n,)`` influence curve, the record's ``(2, n, K)`` retention, its
-        per-unit vectors and its readers (:func:`record_readers`), the stored copy of the data,
-        and an estimate and a standard error per replicate and estimate.
+        per-unit vectors and its readers (:func:`record_readers`), its censoring steps
+        (:func:`~._censoring_steps.censoring_steps_bytes`), the stored copy of the data, and
+        an estimate and a standard error per replicate and estimate.
     """
     n, E, Q, p, B = int(n), int(estimates), int(rows), int(covariates), int(n_bootstrap)
-    return F8 * n * (E + 2 * Q + 6 + p + 3) + record_readers(n, causes, Q) + 2 * F8 * B * E
+    return (
+        F8 * n * (E + 2 * Q + 7 + p + 3)
+        + record_readers(n, causes, Q)
+        + censoring_steps_bytes(n, times, pairs)
+        + 2 * F8 * B * E
+    )
 
 
 class ContinuousSurvivalMemoryError(MethodConfigurationError):  # numpydoc ignore=PR01
@@ -494,6 +528,7 @@ def peak_bytes(
     n_bootstrap: int = 0,
     bootstrap_workers: int = 1,
     estimates: int = 0,
+    pairs: int | None = None,
 ) -> PeakEstimate:
     """Predict the bytes a continuous-time fit holds at once, by phase.
 
@@ -557,6 +592,10 @@ def peak_bytes(
     estimates : int
         The fit's estimates (:func:`estimate_count`), whose influence curves the result holds
         while the replicates run.
+    pairs : int or None
+        The rows' censoring steps (:func:`~._censoring_steps.censoring_pairs`), whose
+        :math:`\\Omega` the record keeps under :data:`~._censoring_steps.PAIR_CAP`; ``None``
+        bounds them by ``n M``.
 
     Returns
     -------
@@ -585,6 +624,8 @@ def peak_bytes(
         FIXED
         + F8 * n * (p + 4) * 3
         + F8 * n * 8
+        # The retention at each row's own time at the other arm, and the record's copy.
+        + 2 * F8 * n
         + 16 * n * Q
         + record_readers(n, J, Q)
         + 16 * (J + 1) * n * (2 if stratified_learner else 1)
@@ -610,14 +651,25 @@ def peak_bytes(
         causes=J,
     )
     cM = c * M
+    # The censoring steps of the cumulative inverse-weight members (X132 plan C 2.2): built
+    # over the initial phase's two loops over the blocks and kept in the record after it.
+    steps = censoring_steps_bytes(n, M, pairs)
+    omega = censoring_omega_bytes(n, M, pairs)
+    recorder, chunk = censoring_steps_work_bytes(n, M, int(folds))
     initial = (
         max(
             # The block's jumps on the full grid, their combined jump and survival.
             16 * J * cM + 48 * cM,
-            # The censoring jumps, their product limit and the product with the propensity.
-            48 * cM,
+            # The censoring jumps, their product limit and the product with the propensity,
+            # beside the censoring-step recorder's arrays over one chunk of the block's rows,
+            # and in the second loop the pairs' Omega, allocated between the loops.
+            48 * cM + chunk + omega,
         )
         + 2 * J * cM
+        # The recorder's per-row sums, vectors and histogram, through both loops.
+        + steps
+        - omega
+        + recorder
     )
     resident = slot_bytes(int(resident_rows), J, G)
     slot = slot_bytes(c, J, G)
@@ -635,6 +687,7 @@ def peak_bytes(
         walk = held + max(resident - last + W * rebuild, resident + W * (max(trial, replay) - slot))
     else:
         walk = held + resident + W * max(rebuild, replay, trial)
+    walk += steps
     final_rows = slot + _final(c, J, G, width)
     # Under "switched" the final pass also adds each buffer of targeted jumps on the full grid
     # to the predictable variation, in block order on the calling thread.
@@ -659,7 +712,7 @@ def peak_bytes(
             # A commit adds a buffer to the variation on the calling thread once the batch's
             # blocks have finished, its ``2 W`` blocks' hand-overs (one on one thread) beside it.
             out = max(out, resident + (2 * W if W > 1 else 1) * carried + adding)
-        return out + 2 * influence + F8 * n * width + (variation if switched else 0)
+        return out + 2 * influence + F8 * n * width + (variation if switched else 0) + steps
 
     band = (BAND_BUFFER + F8 * int(n_multiplier) * P * 3) if simultaneous else 0
     phases = {
@@ -668,7 +721,7 @@ def peak_bytes(
         "walk": walk,
         "off_grid": final_phase(switched),
         # The record's copy of the readers is made after the final pass, before the estimates.
-        "band": 5 * influence + band + record_readers(n, J, Q),
+        "band": 5 * influence + band + record_readers(n, J, Q) + steps,
     }
 
     def bootstrap_phase(switched: bool) -> int:
@@ -692,7 +745,14 @@ def peak_bytes(
             n_jobs=1,
         ).bytes
         held = bootstrap_held(
-            n=n, causes=J, estimates=estimates, rows=Q, covariates=p, n_bootstrap=n_bootstrap
+            n=n,
+            causes=J,
+            estimates=estimates,
+            rows=Q,
+            covariates=p,
+            n_bootstrap=n_bootstrap,
+            times=M,
+            pairs=pairs,
         )
         return held + max(1, int(bootstrap_workers)) * replicate
 
@@ -867,6 +927,9 @@ def longitudinal_memory(
     design_width: int = 0,
     generic_continuation: bool = False,
     stratified: bool = False,
+    regimes: int = 1,
+    step_pairs: int | None = None,
+    folds: int = 1,
 ) -> LongitudinalMemory:
     """The predicted peaks of a continuous-time longitudinal fit, before any learner.
 
@@ -915,6 +978,15 @@ def longitudinal_memory(
         Whether the continuation learner is a user's, evaluated on its stacked features.
     stratified : bool
         Whether a hazard library holds a stratified Nelson-Aalen learner.
+    regimes : int
+        Regimes, each holding its units' inverse-weight steps
+        (:func:`~._step_runs.step_runs_bytes`) from its node bases on.
+    step_pairs : int or None
+        The grid cells of every segment, which bound one regime's censoring steps; ``None``
+        stores none.
+    folds : int
+        Cross-fitting folds: the step recorder keeps one histogram of :math:`\\log \\Omega`
+        per fold while it runs.
 
     Returns
     -------
@@ -939,7 +1011,12 @@ def longitudinal_memory(
     if stratified:
         light += sum((J + 2) * F8 * r * M for r in rows)
     unit_rows = F8 * 4 * int(units) * P
-    standing = light + unit_rows + FIXED
+    R = max(1, int(regimes))
+    # Every regime's inverse-weight steps (X132 plan C 2.4), kept for the record.
+    steps = R * step_runs_bytes(int(units) // R, int(visits), step_pairs, sum(rows))
+    # One regime's recorder at a time holds a histogram per fold.
+    steps += F8 * max(1, int(folds)) * _HIST_BINS
+    standing = light + unit_rows + FIXED + steps
     nuisance = (
         nuisance_bytes(
             train_size=int(segment_rows),

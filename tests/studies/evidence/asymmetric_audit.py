@@ -206,10 +206,11 @@ CURRENT: dict[str, str] = {
     "at f203d7a3)",
     "learner-assessment-longitudinal": "run under the shipped intervals (X130 Part C declared "
     "run at b31ed819)",
-    "inverse-weight-calibration": "run under the shipped intervals (X132 Part A declared run at "
-    "9ae9e6bc)",
+    "inverse-weight-calibration": "run under the shipped intervals (X132 Part A rerun at 7f60fe28)",
     "inverse-weight-calibration-longitudinal": "run under the shipped intervals (X132 Part B "
-    "declared run at 07893b52)",
+    "rerun at 7f60fe28)",
+    "inverse-weight-calibration-families": "run under the shipped intervals (X132 Part C "
+    "declared run at 7f60fe28)",
     "survival-calibration-continuous": "run under the shipped intervals (X131 Part A second rerun at "
     "8e4cda89)",
     "learner-assessment-reassignment": "run under the shipped intervals (X130 A3 declared "
@@ -286,6 +287,9 @@ SENSITIVITY_NOT_BOUND_ENDS: dict[str, str] = {
     "inverse-weight-calibration-longitudinal": "it reads covariate_balance's null bands over "
     "time (cleverly.sensitivity._balance_time_bands), a test of the fitted factors, and forms "
     "no sensitivity bound",
+    "inverse-weight-calibration-families": "it reads covariate_balance's null bands on a "
+    "continuous-time survival fit's confounding rows, a test of the fitted propensity, and "
+    "forms no sensitivity bound",
     "missingness-tilt-inference": "the tilt's interval is the targeted fit's own estimate "
     "(cleverly.sensitivity._tilt_targeting), which the estimate recorder logs",
 }

@@ -8722,6 +8722,11 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "and of the over-time covariate-balance null bands, diagnostic readings of fitted "
         "factors. A reading is no estimate."
     ),
+    "inverse-weight-calibration-families": (
+        "It measures the size and power of the inverse-weight calibration families of a fit "
+        "that divides by more than one score, diagnostic readings of fitted members. A reading "
+        "is no estimate."
+    ),
     "refuter-calibration-longitudinal": (
         "It measures the size and power of refutation verdict rules. A verdict is no estimate, "
         "and VERDICT_EVIDENCE, not a support row, records what the study licenses."

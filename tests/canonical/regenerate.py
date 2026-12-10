@@ -2280,7 +2280,7 @@ def _subject_directory(arguments: argparse.Namespace, here: Path) -> Path:
 
 
 #: Top-level manifest records a reference-only run carries from the committed manifest.
-CARRIED_MANIFEST_KEYS = ("generation_mode", "composite")
+CARRIED_MANIFEST_KEYS = ("generation_mode", "composite", "composite_history")
 
 
 def _committed_subject_provenance(here: Path) -> dict[str, Any]:

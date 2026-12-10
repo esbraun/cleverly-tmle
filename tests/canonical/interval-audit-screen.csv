@@ -94,6 +94,7 @@ hazard-time-varying,neutral,42,42,0.012917,,,2,
 hazard-time-varying-multinode,neutral,13,0,0.0,,,1,
 incremental-interventions,neutral,14,10,0.00625,,,0,
 inverse-weight-calibration,neutral,0,0,0.0,,,0,"balance rows hold a finding flag (B1: W1's weighted SMD and its null-form SE, read by a bootstrap of their SE ratio, not by covered); covered and rejected record the test's rejection, not an interval, so the screen skips them; inverse_weight rows hold a test's finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
+inverse-weight-calibration-families,neutral,0,0,0.0,,,0,"balance rows hold a confounding finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them; inverse_weight rows hold a test's finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 inverse-weight-calibration-longitudinal,neutral,0,0,0.0,,,0,"balance rows hold a finding flag over time in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them; inverse_weight rows hold a test's finding flag in estimate and a placeholder std_error of 1; covered and rejected record the test's rejection, not an interval, so the screen skips them"
 isotonic-binding,neutral,4,4,0.348889,,,0,
 known-mechanism-sample-weights,neutral,12,10,0.0045,,,0,
