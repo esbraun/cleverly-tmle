@@ -53,6 +53,7 @@ from .assessment import (
     _single_pass,
 )
 from .exceptions import CapabilityError, Refusal, RefusalReason
+from .utils.memory import return_freed_heap
 
 __all__ = ["CandidateDiagnostics", "CandidateSensitivity"]
 
@@ -153,6 +154,9 @@ def _release(fit: Any) -> None:
     A fit keeps its facades and each facade keeps the fit, and only the cycle collector
     frees such a pair.  A visit that ended with the pair alive would leave the fit's design
     for a later collection, so a pass over many candidates could hold many designs at once.
+    Once the fit is gone, a visit returns the freed heap (:func:`return_freed_heap`): the
+    reports it keeps would otherwise hold each rebuilt design's freed pages resident, and a
+    pass over 100 candidates at 100,000 rows grew by about 1.7 GB that way (X160-F2).
     """
     for attribute in ("diagnostics", "sensitivity"):
         vars(fit).pop(attribute, None)
@@ -232,6 +236,8 @@ class _CandidateFacade(_CapabilityFacade):
             return visit(name, getattr(fit, self._attribute))
         finally:
             _release(fit)
+            del fit
+            return_freed_heap()
 
     def _each(self, visit: Callable[[str, Any], Any]) -> None:
         """:meth:`_visit` every candidate in candidate order, one rebuilt fit at a time."""

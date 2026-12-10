@@ -1366,3 +1366,40 @@ def test_a_gate_refusal_comes_first_in_declared_order_and_before_any_run() -> No
             assert cause is not None and cause.__traceback__ is None
             assert any("in require_call" in note for note in getattr(cause, "__notes__", ()))
     assert messages[0] == messages[1]
+
+
+@pytest.mark.parametrize("fixture", list(REBUILT))
+def test_each_visit_returns_the_freed_heap_once_its_design_is_gone(fixture: str) -> None:
+    """A composed pass hands the freed heap back after every rebuild, not before or never.
+
+    On glibc, the reports a pass keeps between candidates pin the heap, and each rebuilt
+    design's freed pages stayed resident: ``assess`` over 100 candidates at 100,000 rows rose
+    about 1.7 GB above its live bytes (X160-F2 reruns). Each visit and each record therefore
+    returns the freed heap once its design is unreachable. Dropping either call, or making it
+    while the design is still held, fails here.
+    """
+    frame, extra = REBUILT[fixture]()
+    with pytest.MonkeyPatch.context() as patch:
+        designs: list[weakref.ref[np.ndarray]] = []
+        original = _CovariateStore.design
+
+        def design(self: _CovariateStore, *args: Any, **kwargs: Any) -> np.ndarray:
+            built: np.ndarray = original(self, *args, **kwargs)
+            designs.append(weakref.ref(built))
+            return built
+
+        returned: list[int] = []
+
+        def spy() -> None:
+            assert designs, "the heap is returned before any design is built"
+            assert designs[-1]() is None, "the heap is returned while the design is still held"
+            returned.append(len(designs))
+
+        patch.setattr(_CovariateStore, "design", design)
+        patch.setattr(composer, "return_freed_heap", spy)
+        patch.setattr(ranking_module, "return_freed_heap", spy)
+        result = _run(frame, keep_fits=True, **extra)
+        designs.clear()
+        result.assess()
+    assert designs
+    assert returned == list(range(1, len(designs) + 1))

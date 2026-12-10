@@ -15,10 +15,16 @@ of the host in ``/proc/meminfo``, and a pool that sized itself by that count cou
 container limit and lose a worker to the out-of-memory killer. The headroom of a group is its
 limit less its usage, and the usage leaves out the file cache (the active and inactive file
 pages), which the kernel reclaims before it kills a process.
+
+:func:`return_freed_heap` hands memory that the process has freed back to the system, on a
+C library that can do so (glibc). A loop that builds and frees a large array per item, while it
+keeps small results between items, can otherwise leave the freed pages in the process heap, so
+its resident size grows with the items although its live bytes do not.
 """
 
 from __future__ import annotations
 
+import functools
 import operator
 import os
 import sys
@@ -192,6 +198,38 @@ def available_memory() -> int | None:
         return int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
     except (AttributeError, OSError, ValueError):
         return None
+
+
+@functools.cache
+def _malloc_trim() -> Any:
+    """glibc's ``malloc_trim``, or ``None`` on a C library without it."""
+    if not sys.platform.startswith("linux"):
+        return None
+    import ctypes
+    import ctypes.util
+
+    try:
+        library = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
+        trim = library.malloc_trim
+    except (AttributeError, OSError):
+        return None
+    trim.argtypes = [ctypes.c_size_t]
+    trim.restype = ctypes.c_int
+    return trim
+
+
+def return_freed_heap() -> None:
+    """Return the heap pages this process has freed to the system, where the C library can.
+
+    glibc raises its threshold for serving an allocation by its own memory map each time such
+    a map is freed, so after the first large array is freed, the smaller arrays of the next
+    item come from the heap. Results kept between items then pin the heap's top, and the pages
+    freed below them stay resident. ``malloc_trim(0)`` releases every free page of every arena.
+    Elsewhere (musl, macOS, Windows) this does nothing.
+    """
+    trim = _malloc_trim()
+    if trim is not None:
+        trim(0)
 
 
 def check_max_memory_bytes(value: Any, *, name: str = "max_memory_bytes") -> int | None:

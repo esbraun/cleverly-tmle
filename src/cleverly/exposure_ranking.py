@@ -32,6 +32,7 @@ from .learners._keeping import LATER_RELEASE_REFUSAL, refuse_keeping
 from .protocol import StudyProtocol
 from .targets import parameter_stem
 from .utils.frames import as_frame, backend_of, emit_frame, has_nulls, is_dataframe
+from .utils.memory import return_freed_heap
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._planned_fits import PlannedFits
@@ -589,7 +590,10 @@ class _KeptFits(Mapping[str, TMLEResult]):
         """Each candidate's ``build(name, fit)``, computed once per kind, one fit at a time."""
         found = self._records.get(kind)
         if found is None:
-            found = {name: build(name, self[name]) for name in self._fits}
+            found = {}
+            for name in self._fits:
+                found[name] = build(name, self[name])
+                return_freed_heap()
             self._records[kind] = found
         return found
 
