@@ -36,12 +36,15 @@ the level, 99% Clopper-Pearson, for every member of every group of its design) a
 gate (any test of the family below 0.05 over the family, 99% upper bound at most 0.075; the
 two-phase family holds its calibration slopes too), and each design band's family-wise gate
 (any row below 0.05 over the family, the same ceiling). The two-phase bands also pass a
-reference gate on their witness rows: the propensity's fit balances ``W1`` and ``W2``, so those
-rows never reject at the truth, and only the witness rows can show the reference at its level. The first form whose candidate gates
-all pass ships, in the declared order of plan C section 2.6: replicate, ``F`` with the default
-grouping (to ``G <= nu - 10``), else ``F`` with the coarse grouping (also
-``G <= max(2, nu // 10)``), else numbers only; case-control, the bootstrap-t, else the
-sandwich, else numbers only; two-phase, the augmented chi-square, else numbers only.
+reference gate on each witness row: the propensity's fit balances ``W1`` and ``W2``, so those
+rows never reject at the truth, and only the witness rows can show the reference at its
+level. Their family therefore counts the two witness functions, and a ``tested`` verdict
+rests on that configuration; the default table (family 2) holds only the balanced rows.
+The first form whose candidate gates all pass ships, in the declared order of plan C
+section 2.6: replicate, ``F`` with the default grouping (to ``G <= nu - 10``), else ``F``
+with the coarse grouping (also ``G <= max(2, nu // 10)``), else numbers only; case-control,
+the bootstrap-t, else the sandwich, else numbers only; two-phase, the augmented chi-square,
+else numbers only.
 
 A *stop* gate checks the pilot itself: every design's members are tested in at least 99% of
 keys, every replicate key reads its design's degrees of freedom, every two-phase key's family
@@ -52,7 +55,9 @@ rejects about 3% of members on ``rep-jkn`` and ``rep-brr`` and about 13% on ``re
 group's two arms are correlated, and about 5,000 member tests already clear the floor. The
 case-control controls fail by a wider margin and run on the first :data:`CONTROL_KEYS` keys:
 the estimated prevalence's standard error set to zero (both forms, about 9-11%), and the
-matched design at unit weights (all keys). ``stop`` lists the stop gates that failed.
+matched design at unit weights (all keys). The band control drops the phase-two sampling
+term from the witness rows' band variance on the first :data:`CONTROL_KEYS` two-phase keys
+(about 19% in a probe of 400 keys). ``stop`` lists the stop gates that failed.
 
 **Expected decisions.** A design at level passes one reference gate with probability about
 0.997 and all of its gates with probability about 0.98 (0.99 for two-phase), so some design
@@ -74,10 +79,14 @@ probability about 0.03%. The probes behind this declaration expect these outcome
   law; a form that passes there is not passed by a law chosen to suit it. In that law the
   sandwich rejects 0.020-0.025 on ``cc-estimated`` and ``cc-matched``, and the
   bootstrap-t 0.016-0.017 on one arm of each, so it ships with probability about 0.2-0.4.
-- Two-phase: the augmented chi-square ships with probability about 0.8-1.0. The calibration
-  slopes of this law spread far less across keys than their standard errors (0.003-0.015
-  against 0.04-0.08), so the family-wise rate comes from the members. The bands' witness
-  rows rejected about 0.01-0.02 at 0.0125 in a probe of 300 keys, too few to call the gate.
+- Two-phase: likely numbers only, refused on the low side. The members rejected
+  0.0050-0.0057 at 0.0125 in probes of 1,400 keys, at the gate's lower edge of 0.005, so
+  the chi-square ships with probability about 0.004-0.5. The calibration slopes of this
+  law spread far less across keys than their standard errors (0.003-0.015 against
+  0.04-0.08), so the family-wise rate comes from the members. The bands are likely
+  descriptive: ``W1^2``, a function of the variable phase two samples on, rejected 0.017
+  at 0.0125 in 1,000 keys (0.075 at 0.05, interval excluding 0.05), where one row passes
+  with probability about 0.09; ``W2^2`` was at level.
 
 **Running.** ``python -m tests.studies.inverse_weight_calibration_designs_pilot run --output
 DIR --jobs J --part replicate|case_control|two_phase [--shard i/k] [--count K --smoke]``,
@@ -123,7 +132,7 @@ from tests.studies.inverse_weight_calibration_families_pilot import (
 
 PILOT_STREAM: Final[str] = "x132-p0c-designs"
 SMOKE_STREAM: Final[str] = "x132-p0c-designs-smoke"
-#: The keys of each case-control group that also run its mutation controls.
+#: The keys of each case-control and two-phase group that also run its mutation controls.
 CONTROL_KEYS: Final[int] = 500
 #: The share of keys whose members must be tested.
 TESTED_SHARE: Final[float] = 0.99
@@ -374,14 +383,42 @@ def two_phase_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any
             "family": int(table.family_size),
             "reference": table.reference,
             "df": None if table.df is None else int(table.df),
-            "witness": [
-                float(r.smd_weighted_p) if math.isfinite(r.smd_weighted_p) else None
-                for r in table.rows
-                if r.covariate in TWO_PHASE_WITNESSES
-            ],
+            "witness": _witness_p(table),
         },
     }
+    if index < CONTROL_KEYS:
+        payload["controls"] = {"bands-no-sampling-term": _no_sampling_term_bands(result)}
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
+
+
+def _witness_p(table: Any) -> dict[str, float | None]:
+    """Each witness row's p-value by its name (the first contrast's row when there are
+    several)."""
+    out: dict[str, float | None] = {}
+    for r in table.rows:
+        if r.covariate in TWO_PHASE_WITNESSES and r.covariate not in out:
+            out[r.covariate] = float(r.smd_weighted_p) if math.isfinite(r.smd_weighted_p) else None
+    return out
+
+
+def _no_sampling_term_bands(result: Any) -> dict[str, Any]:
+    """The control: the witness rows' bands with the phase-two sampling term of their
+    variance dropped, which leaves only the population term and must reject."""
+    from cleverly.sensitivity import covariate_balance
+    from cleverly.validation import _weight_calibration as wc
+
+    shipped = wc._two_phase_moment
+
+    def dropped(target: np.ndarray, fitted: np.ndarray, design: Any) -> Any:
+        moment, sampling = shipped(target, fitted, design)
+        return moment, np.zeros_like(sampling)
+
+    wc._two_phase_moment = dropped
+    try:
+        table = covariate_balance(result, functions=dict(TWO_PHASE_WITNESSES))
+    finally:
+        wc._two_phase_moment = shipped
+    return {name: {"tested": True, "p": p} for name, p in _witness_p(table).items()}
 
 
 READERS: Final = {
@@ -664,34 +701,31 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                 )
             )
             if kind == "two_phase":
-                witness = [
-                    v is None or v < REFERENCE_LEVEL
-                    for p in payloads
-                    for v in p["bands"]["witness"]
-                ]
-                rate = _rate(witness)
-                band_verdicts.append(
-                    gate(
-                        f"{group} bands witness reference",
-                        "candidate",
-                        {**rate, "level": REFERENCE_LEVEL},
-                        _reference_gate(rate, REFERENCE_LEVEL),
+                for name in TWO_PHASE_WITNESSES:
+                    rate = _rate(
+                        [
+                            p["bands"]["witness"][name] is None
+                            or p["bands"]["witness"][name] < REFERENCE_LEVEL
+                            for p in payloads
+                            if name in p["bands"]["witness"]
+                        ]
                     )
-                )
+                    band_verdicts.append(
+                        gate(
+                            f"{group} bands witness {name} reference",
+                            "candidate",
+                            {**rate, "level": REFERENCE_LEVEL},
+                            _reference_gate(rate, REFERENCE_LEVEL),
+                        )
+                    )
+                complete = [
+                    set(p["bands"]["witness"]) == set(TWO_PHASE_WITNESSES) for p in payloads
+                ]
                 gate(
                     f"{group} bands witness rows",
                     "stop",
-                    {
-                        "share": float(
-                            np.mean(
-                                [
-                                    len(p["bands"]["witness"]) == len(TWO_PHASE_WITNESSES)
-                                    for p in payloads
-                                ]
-                            )
-                        )
-                    },
-                    all(len(p["bands"]["witness"]) == len(TWO_PHASE_WITNESSES) for p in payloads),
+                    {"share": float(np.mean(complete))},
+                    all(complete),
                 )
             recorded[f"{group} band references"] = sorted(
                 {str(p["bands"]["reference"]) for p in payloads}

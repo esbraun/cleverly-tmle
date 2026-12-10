@@ -75,7 +75,10 @@ def test_one_record_of_a_group_reads_the_shipped_code(group: str) -> None:
         assert set(payload["controls"]) == {"null-form"}
     elif spec.kind == "two_phase":
         assert payload["bands"]["reference"] == "normal_two_phase"
-        assert len(payload["bands"]["witness"]) == len(pilot.TWO_PHASE_WITNESSES)
+        assert set(payload["bands"]["witness"]) == set(pilot.TWO_PHASE_WITNESSES)
+        assert set(payload["controls"]) == {"bands-no-sampling-term"}
+        control = payload["controls"]["bands-no-sampling-term"]
+        assert set(control) == set(pilot.TWO_PHASE_WITNESSES)
         assert payload["bands"]["family"] == 2 + len(pilot.TWO_PHASE_WITNESSES)
         assert payload["family"] == len(payload["slopes"]) + 2
     else:
@@ -199,19 +202,25 @@ def test_a_twice_too_often_bootstrap_ships_the_sandwich() -> None:
 
 
 def _two_phase(
-    rng: np.random.Generator, rate: float, slope_se: float = 0.05, witness_rate: float = 0.0125
+    rng: np.random.Generator,
+    rate: float,
+    slope_se: float = 0.05,
+    witness_rate: float = 0.0125,
+    square_w1_rate: float | None = None,
 ) -> dict:
     """One planted two-phase key: its members below 0.0125 at ``rate`` and two calibration
     slopes at 1 with standard error ``slope_se``, and its two band witness rows below 0.0125 at
-    ``witness_rate``."""
+    ``witness_rate`` (``W1^2`` at ``square_w1_rate`` when it is given)."""
     members = {
         name: _member(0.001 if rng.random() < rate else 0.5)
         for name in ("propensity[1]", "propensity[0]")
     }
     slopes = [{"slope": 1.0, "se": slope_se}, {"slope": 1.0, "se": slope_se}]
-    witness = [0.001 if rng.random() < witness_rate else 0.5 for _ in range(2)]
+    rates = {"W1^2": witness_rate if square_w1_rate is None else square_w1_rate}
+    rates["W2^2"] = witness_rate
+    witness = {k: 0.001 if rng.random() < r else 0.5 for k, r in rates.items()}
     bands = {
-        "p": [0.5, 0.5, *witness],
+        "p": [0.5, 0.5, *witness.values()],
         "family": 4,
         "reference": "normal_two_phase",
         "witness": witness,
@@ -282,10 +291,36 @@ def test_the_two_phase_bands_ship_only_when_their_witness_rows_are_at_level(
 def test_a_two_phase_key_without_its_witness_rows_stops_the_pilot() -> None:
     rng = np.random.default_rng(12)
     payloads = [_two_phase(rng, 0.0125) for _ in range(200)]
-    payloads[0]["bands"]["witness"] = []
+    payloads[0]["bands"]["witness"] = {"W2^2": 0.5}
     assert "tp bands witness rows" in pilot.summarize(_records("tp", payloads))["stop"]
 
 
 def test_a_control_member_without_a_p_value_does_not_fail_the_control() -> None:
     payloads = [{"controls": {"null-form": {"m": {"tested": True, "p": None}}}}]
     assert pilot._control_hits(payloads, "null-form") == [False]
+
+
+def test_each_witness_row_is_gated_on_its_own() -> None:
+    """``W1^2`` at twice the level fails its own gate although the two rows pooled would sit
+    within the band (a nonzero witness that the gate is per row)."""
+    rng = np.random.default_rng(13)
+    payloads = [_two_phase(rng, 0.0125, square_w1_rate=0.025) for _ in range(10_000)]
+    out = pilot.summarize(_records("tp", payloads))
+    assert not out["gates"]["tp bands witness W1^2 reference"]["pass"]
+    assert out["gates"]["tp bands witness W2^2 reference"]["pass"]
+    assert out["decisions"][BANDS] == "descriptive"
+
+
+@pytest.mark.parametrize(("rate", "stops"), [(0.2, False), (0.0125, True)])
+def test_a_band_control_that_cannot_fail_stops_the_pilot(rate: float, stops: bool) -> None:
+    rng = np.random.default_rng(14)
+    payloads = [_two_phase(rng, 0.0125) for _ in range(1_000)]
+    for p in payloads[: pilot.CONTROL_KEYS]:
+        p["controls"] = {
+            "bands-no-sampling-term": {
+                name: {"tested": True, "p": 0.001 if rng.random() < rate else 0.5}
+                for name in pilot.TWO_PHASE_WITNESSES
+            }
+        }
+    out = pilot.summarize(_records("tp", payloads))
+    assert ("tp control bands-no-sampling-term" in out["stop"]) is stops
