@@ -744,9 +744,17 @@ class ContinuousSurvivalTMLE:
             or max_iter < 0
         ):
             raise ValueError(f"max_iter is a non-negative integer; got {max_iter!r}")
-        if isinstance(step_size, bool) or not (np.isfinite(step_size) and step_size > 0):
+        if (
+            isinstance(step_size, bool)
+            or not isinstance(step_size, (int, float, np.integer, np.floating))
+            or not (np.isfinite(step_size) and step_size > 0)
+        ):
             raise ValueError(f"step_size is a positive finite number; got {step_size!r}")
-        if tol is not None and (isinstance(tol, bool) or not (np.isfinite(tol) and tol > 0)):
+        if tol is not None and (
+            isinstance(tol, bool)
+            or not isinstance(tol, (int, float, np.integer, np.floating))
+            or not (np.isfinite(tol) and tol > 0)
+        ):
             raise ValueError(f"tol is None or a positive finite number; got {tol!r}")
         self.horizons = times
         self.restricted_horizons = restricted
@@ -928,7 +936,10 @@ class ContinuousSurvivalTMLE:
         from ..utils.frames import as_frame, backend_of
         from .data import ContinuousSurvivalData
 
-        if isinstance(baseline, str) or not tuple(baseline):
+        if isinstance(baseline, str):
+            raise ValueError("baseline names at least one covariate column, as a list")
+        baseline = list(baseline)
+        if not baseline:
             raise ValueError("baseline names at least one covariate column, as a list")
         frame = as_frame(data)
         named = (("time", time), ("event", event), ("treatment", treatment))

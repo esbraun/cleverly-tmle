@@ -989,7 +989,7 @@ rebuilds the first four columns from the code.
 | a sample with no event, or with no unit in one of the two arms | every risk is zero by construction, or one arm has no data and no propensity can be fitted |
 | more cross-fitting folds than the largest event-code stratum holds units | a fold label past that count would hold no unit, so the split would have fewer folds than the record states |
 | a missing data column, or an empty `baseline` | the container names the missing column; the hazard and treatment models need at least one covariate |
-| `n_folds` (cross-fitted) or `learner_folds` below 2; `g_bounds` other than `"auto"` or a number strictly between 0 and 1; `tilt` other than `"all"` or `"factual"`; `step_size` not positive and finite; `tol` not `None` and not positive; a negative `max_iter`; an empty `hazard_library` or `censoring_library` | each is a setting with no meaning there; `None` takes the default library, and `max_iter=0` returns the initial estimate untargeted |
+| `n_folds` (cross-fitted) or `learner_folds` not an integer of at least 2; `g_bounds` other than `"auto"` or a number strictly between 0 and 1; `tilt` other than `"all"` or `"factual"`; `step_size` not positive and finite; `tol` not `None` and not positive; a `max_iter` that is not a non-negative integer; an empty `hazard_library` or `censoring_library` | each is a setting with no meaning there; `None` takes the default library, and `max_iter=0` returns the initial estimate untargeted |
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
 underflowing received-arm survival, on a non-finite initial curve, on a library with no

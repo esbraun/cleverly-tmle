@@ -25,7 +25,7 @@ import pandas as pd
 import pytest
 
 from cleverly import CausalStudy, RegimeContrast, TimeToEvent
-from cleverly.exceptions import CleverlyError, DataError, MethodConfigurationError
+from cleverly.exceptions import CleverlyError, MethodConfigurationError
 from cleverly.survival import (
     ContinuousSurvivalTMLE,
     CoxHazard,

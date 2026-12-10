@@ -1916,10 +1916,10 @@ def control_values(
     Raises
     ------
     DataError
-        If the curve keeps no evaluation rows, or for a ``max_memory_bytes`` that is not a
-        positive integer or ``None``.
+        If the curve keeps no evaluation rows.
     MethodConfigurationError
-        When the draws are predicted to exceed the memory budget.
+        For a ``max_memory_bytes`` that is not a positive integer or ``None``, or when the
+        draws are predicted to exceed the memory budget.
     """
     evaluation = curve.evaluation
     if evaluation is None:

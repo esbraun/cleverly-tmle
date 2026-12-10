@@ -1053,6 +1053,8 @@ def test_an_empty_baseline_or_a_missing_column_is_refused() -> None:
         _fit_columns(estimator, _sample(), time="stop")
     with pytest.raises(DataError, match="baseline 'X9'"):
         _fit_columns(estimator, _sample(), baseline=["X3", "X9"])
+    with pytest.raises(DataError, match="baseline 'X9'"):
+        _fit_columns(estimator, _sample(), baseline=(name for name in ["X3", "X9"]))
 
 
 @pytest.mark.parametrize(
@@ -1067,8 +1069,10 @@ def test_an_empty_baseline_or_a_missing_column_is_refused() -> None:
         ({"tilt": "bogus"}, "tilt is 'all' or 'factual'"),
         ({"step_size": 0.0}, "step_size is a positive finite number"),
         ({"step_size": float("inf")}, "step_size is a positive finite number"),
+        ({"step_size": "x"}, "step_size is a positive finite number"),
         ({"tol": -1.0}, "tol is None or a positive finite number"),
         ({"tol": 0.0}, "tol is None or a positive finite number"),
+        ({"tol": "x"}, "tol is None or a positive finite number"),
         ({"max_iter": -1}, "max_iter is a non-negative integer"),
         ({"max_iter": 2.5}, "max_iter is a non-negative integer"),
         ({"hazard_library": []}, "hazard_library names at least one learner"),
