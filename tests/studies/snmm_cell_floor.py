@@ -41,7 +41,12 @@ Design:
 * **Arms** (:data:`ARMS`): ``GLM``, and an unpenalized ``LogisticRegression`` on an additive
   spline basis with linear extrapolation (outcome on the same basis with
   ``LinearRegression``), each cross-fitted at ``n_folds`` 2 and 10, plus an in-sample ``GLM``
-  arm.  Every arm of a draw fits the same data (common random numbers).
+  arm.  Every arm of a draw fits the same data (common random numbers).  The rule gates the
+  in-sample and 10-fold arms (:data:`FAMILY_ARMS`).  The pilot fits all five; it read the 2-fold
+  arms' shipped interval below nominal at every band, with no trend in ``k_eff`` (a defect of the
+  2-fold variance estimate, which no floor repairs), so those arms are reported, gate nothing,
+  and are not fitted in the primary; their pilot cells, extended to :data:`PILOT_EXTENSION` kept
+  fits, are the baseline of the 2-fold interval fix's own study.
 * **Bands.** A band ``[K', 2K')`` is read for each ``K' >= K`` at the candidate under test, and
   the boundary band ``[K/2, K)`` of the candidate chosen.  ``c`` is tuned per (law, record,
   band) (:func:`tune_choice`) to the grid value with the largest admitted yield: in-band mass
@@ -124,7 +129,7 @@ Design:
   0.980     0.004  0.485  0.511       0.008       0.640       0.352
   ========  =====  =====  ==========  ==========  ==========  ================
 
-  At R = 2,800 the final pass is 0.903 at 0.93, 0.261 at 0.925 and 0.009 at 0.92.  The top-up is
+  At R = 2,400 the final pass is 0.889 at 0.93, 0.254 at 0.925 and 0.009 at 0.92.  The top-up is
   a second look, read at 99% both times with no alpha spent.  The error that matters is at the
   band's edges: a cell of true coverage 0.92 (or 0.98) passes with chance 0.009, against 0.005
   for a single look, and one of 0.915 with 0.0001 either way.  Inside the band a pass is
@@ -149,22 +154,22 @@ Design:
   (:func:`refusal_bounds`).  If the boundary does not hold, the plan returns to review.
 * **Sizing** (:func:`sizing`).  The pilot reads :data:`PILOT_KEPT` kept fits of every
   ``[K', 2K')`` cell at K = 5.  The family is every cell the rule reads jointly
-  (:func:`family_cells`, 240 at K = 5).  The per-cell chance sized is the final pass of the
+  (:func:`family_cells`, 144 at K = 5: three gated arms).  The per-cell chance sized is the final pass of the
   two-look rule, top-up included (:func:`cell_outcome_probabilities`, cached on a coverage grid
   of :data:`OUTCOME_GRID`, :func:`gridded_outcomes`).  The pooled predictive rule pools each
   ``(arm, law)``'s pilot coverage over its eight cells (two records times four bands,
   :func:`law_arm_pool`), averages the joint final pass of the group's cells over the binomial
   noise of that pooled coverage (:func:`predictive_pass`), multiplies over groups
   (:func:`predictive_family_pass`), and sizes the family at the smallest multiple of 400 kept
-  fits, from the at-target size (2,800) up, whose family final pass is at least 0.95.  The
+  fits, from the at-target size (2,400) up, whose family final pass is at least 0.95.  The
   at-target floor keeps the top-up an exception.  At 400 kept fits per pilot cell:
 
   =====================================  ======  ===========================
   pilot                                  R       expected topped-up cells
   =====================================  ======  ===========================
-  every cell at 0.95                     2,800   0.5
-  r04's arms at 0.945, the rest at 0.95  2,800   1.4
-  r04's arms at 0.94                     4,400   1.8
+  every cell at 0.95                     2,400   0.7
+  r04's arms at 0.945, the rest at 0.95  2,400   1.5
+  r04's arms at 0.94                     2,800   3.3
   r04's arms at 0.935                    extend  r04's cells to 2,000 kept
   =====================================  ======  ===========================
 
@@ -175,11 +180,11 @@ Design:
   up to :data:`REPLICATE_CAP` reaches a family final pass of 0.95 (the pilot cannot exclude a coverage at which the family
   fails: a group pooled at 0.935 on 3,200 fits has a predictive SD of 0.0044, which leaves
   weight near 0.925, where the final pass is low even at the cap; at 1,000 kept fits per pilot
-  cell the same pilot sizes at 9,200, and at 2,000 kept fits, after the extension, at 5,200).  When some ``(arm, law)``'s pooled predictive SD of
+  cell the same pilot sizes at 7,200, and at 2,000 kept fits, after the extension, at 4,400).  When some ``(arm, law)``'s pooled predictive SD of
   coverage is at least :data:`FALLBACK_SD` (a quarter of the coverage band; a calibrated pooled
   group at 3,200 kept fits has about 0.004, so the fallback does not fire on calibration), the
   guide's fallback applies: every cell is sized at target (coverage 0.95, family product of
-  first-read passes at least 0.95; 2,800) and every cell whose plug-in pass at that size is
+  first-read passes at least 0.95; 2,400) and every cell whose plug-in pass at that size is
   below 0.90 has its pilot extended to :data:`PILOT_EXTENSION` kept fits, pooled with its pilot
   fits and drawn only for the named arms of the named units.  ``sizing.json`` records the
   predictive family pass at the size, the at-target family pass, the departed groups, the
@@ -188,9 +193,9 @@ Design:
   (:func:`plugin_final_passes`).
 * **Pooling's blind spot.** The rule assumes a group's cells share its pooled coverage, so it
   cannot see one weak cell among calibrated ones: one cell at 0.93 among seven at 0.9525 pools
-  to 0.9497, and a pilot with one such cell per arm sizes at 2,800, where the true family final
-  pass is about 0.60 (0.73 at 4,000).  The per-cell plug-in final passes in ``sizing.json``
-  show it (their product is 0.60 for that pilot; the design test checks it), but they gate
+  to 0.9497, and a pilot with one such cell per arm sizes at 2,400, where the true family final
+  pass is about 0.70 (0.83 at 4,000).  The per-cell plug-in final passes in ``sizing.json``
+  show it (their product is 0.70 for that pilot; the design test checks it), but they gate
   nothing: a pilot cell's coverage on 400 fits has an SD of about 0.011, so their product is
   pessimistic.  Such a cell meets the top-up and, if still unresolved, returns the plan to
   review rather than passing.
@@ -198,7 +203,7 @@ Design:
   cell and is stated at a true coverage of 0.92: about 0.005 at every R from 1,200, and 0.009
   for the final read with its top-up (``sizing.json`` records both).  The same holds at 0.98.
   A unit no tuning value reaches with admitted mass :data:`TUNE_MIN_MASS` draws nothing and its
-  cells are short, and the pilot refuses fewer than 240 cells.  The draw cap (:func:`draw_cap`)
+  cells are short, and the pilot refuses fewer than 144 gated cells.  The draw cap (:func:`draw_cap`)
   reads the tuned mass, which is biased upward because the tuner maximizes it, discounted by
   :data:`FOLD_LOSS` for the training-fold refusals near the floor at ``n_folds = 2``; the
   realized mass per unit is written to ``units.csv``.
@@ -211,14 +216,14 @@ Design:
 
 Budget, from the smoke run's seconds per fit (:data:`SMOKE_SECONDS`) and the tuning's yields
 (:func:`cpu_hours`; every one of the 84 units tuned): tuning about 0.3 CPU-h, the pilot about 7
-CPU-h (about 28 more if the fallback extends every cell), the primary about 50 CPU-h at
-R = 2,800 (a calibrated pilot's size), 78 at 4,400, 114 at 6,400 and 164 at 9,200, plus about 4
-for the ``[2.5, 5)`` screen it always reads and 3 to 4 for any other boundary band screened.  A
-top-up costs 0.14 to 2.3 CPU-h per unresolved cell at 8,000 kept fits (median 0.4; a unit's arms
-share their draws, so several arms of one unit cost less than their sum); a calibrated pilot
-expects 0.5 topped-up cells and about 0.3 CPU-h of top-up, and one with r04's arms at 0.94
-about 1.8 cells and 1.2 CPU-h.  A confirmed unit costs 0.06 to 1.1 CPU-h at 3,000 kept
-fits of its one arm.
+CPU-h (about 28 more if the fallback extends every cell), the primary on the three gated arms
+about 32 CPU-h at R = 2,400 (a calibrated pilot's size), 37 at 2,800, 58 at 4,400 and 95 at
+7,200, plus about 2.9 for the ``[2.5, 5)`` screen it always reads and 2.4 to 3.0 for any other
+boundary band screened.  A top-up costs 0.14 to 2.3 CPU-h per unresolved cell at 8,000 kept fits
+(median 0.5; a unit's arms share their draws, so several arms of one unit cost less than their
+sum); a calibrated pilot expects 0.7 topped-up cells, the committed pilot 1.7 cells and 1.7 CPU-h,
+and one with r04's arms at 0.94 about 3.3 cells.  A confirmed unit costs 0.06 to 1.1 CPU-h at
+3,000 kept fits of its one arm.
 
 Seed streams (:data:`STREAMS`) are distinct: tuning, pilot, extension, primary, top-up,
 confirmation, bootstrap and the design test never share a draw.  The driver is
@@ -584,6 +589,25 @@ ARMS: Final[tuple[Arm, ...]] = (
     Arm("glm_k1", "glm", 1),
 )
 
+#: The arms the rule gates: in-sample and 10-fold cross-fitting.  The 2-fold arms are drawn on
+#: the same data and read and reported cell by cell, but gate nothing.  The pilot showed their
+#: shipped interval undercovering at every ``k_eff`` band (glm 0.933 to 0.942, spline 0.931 to
+#: 0.940 pooled, against 0.947 to 0.952 for the gated arms), with no trend in the band: at 2-fold
+#: cross-fitting the variance estimate misses the fold-to-fold variation of the nuisance fits, a
+#: defect of the 2-fold interval that no cell floor repairs.  Its fix has its own study, gated on
+#: these arms; this study's 2-fold cells are its baseline.
+FAMILY_ARMS: Final[tuple[str, ...]] = ("glm_k1", "glm_k10", "spline_k10")
+REPORTED_ARMS: Final[tuple[str, ...]] = tuple(
+    arm.name for arm in ARMS if arm.name not in FAMILY_ARMS
+)
+
+
+def gated(cells: pd.DataFrame) -> pd.DataFrame:
+    """The rows of ``cells`` whose arm the rule gates (:data:`FAMILY_ARMS`), index kept."""
+    if not len(cells):
+        return cells
+    return cells.loc[cells["arm"].isin(FAMILY_ARMS)]
+
 
 def learners(kind: str) -> dict[str, Any]:
     """The outcome and treatment learners of an arm kind.
@@ -591,22 +615,23 @@ def learners(kind: str) -> dict[str, Any]:
     The spline kind is additive: a cubic B-spline basis of each history column with linear
     extrapolation (the default, constant, flattens the tails a test fold reaches past the
     training range), and an unpenalized logistic regression, so the treatment fit is not shrunk
-    toward the mean in a weak cell.
+    toward the mean in a weak cell (``C = inf``, in the spelling the installed scikit-learn
+    reads; ``penalty=None`` is removed in 1.10).
     """
     if kind == "glm":
         return {"outcome_learner": GLM(), "treatment_learner": GLM(family="binomial")}
-    from sklearn.linear_model import LinearRegression, LogisticRegression
+    from sklearn.linear_model import LinearRegression
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import SplineTransformer
+
+    from cleverly.learners._sklearn_logistic import logistic_regression
 
     def basis() -> SplineTransformer:
         return SplineTransformer(n_knots=5, degree=3, extrapolation="linear")
 
     return {
         "outcome_learner": make_pipeline(basis(), LinearRegression()),
-        "treatment_learner": make_pipeline(
-            basis(), LogisticRegression(penalty=None, max_iter=2_000)
-        ),
+        "treatment_learner": make_pipeline(basis(), logistic_regression(C=np.inf, max_iter=2_000)),
     }
 
 
@@ -626,6 +651,7 @@ def family_cells(candidate: int) -> list[tuple[str, int, str, str]]:
         for n in RECORDS
         for law in LAWS
         for arm in ARMS
+        if arm.name in FAMILY_ARMS
     ]
 
 
@@ -1018,8 +1044,12 @@ def chosen_floor(statuses: Mapping[str, str]) -> tuple[int | None, str | None]:
 
 
 def decisive_unresolved(cells: pd.DataFrame, statuses: Mapping[str, str]) -> pd.DataFrame:
-    """The unresolved family cells whose outcome can move K: those of bands above every band
-    whose :func:`band_status` (in ``statuses``) is a fail."""
+    """The unresolved family cells whose outcome can move K: those of gated arms
+    (:data:`FAMILY_ARMS`) and of bands above every band whose :func:`band_status` (in
+    ``statuses``) is a fail."""
+    if not len(cells):
+        return cells
+    cells = gated(cells)
     if not len(cells):
         return cells
     failing = [band_named(b).low for b, status in statuses.items() if status == FAIL]
@@ -1104,7 +1134,10 @@ def below_nominal(reading: Mapping[str, Any]) -> bool:
 
 
 def screened_below(boundary: pd.DataFrame) -> pd.DataFrame:
-    """The screened boundary cells that read below nominal, lowest coverage first."""
+    """The screened boundary cells of gated arms (:data:`FAMILY_ARMS`) that read below nominal,
+    lowest coverage first.  A 2-fold arm's undercoverage is not evidence that the floor sits
+    where it does, so it never confirms the boundary."""
+    boundary = gated(boundary)
     if not len(boundary):
         return boundary
     below = boundary.loc[boundary.apply(below_nominal, axis=1)]
@@ -1399,13 +1432,15 @@ def sizing(cells: pd.DataFrame, tuning: pd.DataFrame | None = None) -> dict[str,
     it).  ``plugin_family_pass`` and ``plugin_weakest`` report the per-cell plug-in final passes
     (:func:`plugin_final_passes`), which see a weak cell that pooling averages away.
     """
+    reported = reported_groups(cells)
+    cells = gated(cells)
     family = len(family_cells(CANDIDATES[0]))
     target = at_target_replicates(family)
     at_target = {"at_target_replicates": target,
                  "at_target_family_pass": at_target_family_pass(target or REPLICATE_CAP, family)}  # fmt: skip
     if cells.empty:
         return {"rule": "none", "replicates": None, "extend": [], "family_pass": 0.0,
-                **at_target}  # fmt: skip
+                **at_target, "reported_groups": reported}  # fmt: skip
     pooled = law_arm_pool(cells)
     departed: list[tuple[str, str]] = []
     if fallback_applies(cells):
@@ -1439,7 +1474,17 @@ def sizing(cells: pd.DataFrame, tuning: pd.DataFrame | None = None) -> dict[str,
             "expected_topup_cpu_hours": topup_hours,
             "plugin_family_pass": float(np.prod(plugin["pass_final"])),
             "plugin_weakest": plugin.head(10).to_dict("records"),
-            "groups": pooled.reset_index().to_dict("records")}  # fmt: skip
+            "groups": pooled.reset_index().to_dict("records"),
+            "reported_groups": reported}  # fmt: skip
+
+
+def reported_groups(cells: pd.DataFrame) -> list[dict[str, Any]]:
+    """The pooled readings (:func:`law_arm_pool`) of the reported, ungated arms
+    (:data:`REPORTED_ARMS`): a report, read by nothing."""
+    if not len(cells):
+        return []
+    reported = cells.loc[cells["arm"].isin(REPORTED_ARMS)]
+    return law_arm_pool(reported).reset_index().to_dict("records") if len(reported) else []
 
 
 def false_pass(replicates: int, coverage: float = FALSE_PASS_COVERAGE) -> float:

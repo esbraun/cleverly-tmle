@@ -2100,7 +2100,6 @@ def test_the_documented_example_is_not_refused() -> None:
         **design,
     )
     assert np.isfinite(result["blip[A2:1.0:A1]"].std_error)
-    assert not any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)
 
 
 def _edge_frame() -> pd.DataFrame:

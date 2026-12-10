@@ -5,8 +5,10 @@ Run from the repository root with every BLAS and OpenMP thread variable at 1::
     python -m tests.studies.snmm_cell_floor_run tune --output DIR/tune --jobs N
     python -m tests.studies.snmm_cell_floor_run pilot --tuning DIR/tune/tuning.csv \
         --output DIR/pilot --jobs N
+    python -m tests.studies.snmm_cell_floor_run resize --tuning DIR/tune/tuning.csv \
+        --output DIR/pilot
     python -m tests.studies.snmm_cell_floor_run primary --tuning DIR/tune/tuning.csv \
-        --sizing DIR/pilot/sizing.json --output DIR/primary --jobs N
+        --sizing DIR/pilot/resized.json --output DIR/primary --jobs N
 
 ``tune`` reads ``k_eff`` (no learner) on :data:`~tests.studies.snmm_cell_floor.TUNE_DRAWS`
 draws of every grid value of every (law, record) and writes ``tuning.csv``: the tuning value,
@@ -16,8 +18,12 @@ applies the sizing rule.  When the fallback or the extend rule names cells, it d
 extension stream, fitting only the named arms, until each named cell holds
 :data:`~tests.studies.snmm_cell_floor.PILOT_EXTENSION` kept fits with its pilot fits pooled in,
 and sizes again.  It writes ``sizing.json``, with the expected count of topped-up cells and
-their CPU-h at the tuned yields.  ``primary`` refuses a sizing with no R.  It runs
-the K = 5 family at the sized R with the ``[2.5, 5)`` boundary band, and reads each family band
+their CPU-h at the tuned yields.  The pilot fits every arm; the sizing reads the gated arms
+(:data:`~tests.studies.snmm_cell_floor.FAMILY_ARMS`) and reports the 2-fold arms' pooled
+readings.  ``resize`` sizes again from a finished pilot's committed ``cells_extended.csv``,
+drawing nothing, into ``resized.json``; it refuses a rule that needs pilot draws.  ``primary``
+refuses a sizing with no R.  It fits the gated arms only, and runs the K = 5 family at the sized
+R with the ``[2.5, 5)`` boundary band, and reads each family band
 as pass, fail or unresolved.  The unresolved cells that can move K draw once more on the top-up
 stream into ``topup/``, each to :data:`~tests.studies.snmm_cell_floor.TOPUP_KEPT` kept fits, and
 are read again on their primary and top-up fits pooled.  A cell still unresolved, or short of
@@ -270,11 +276,14 @@ def _read_chunks(directory: Path) -> pd.DataFrame:
 
 
 def stage_units(
-    bands: dict[str, int], laws: Sequence[str], records: Sequence[int]
+    bands: dict[str, int],
+    laws: Sequence[str],
+    records: Sequence[int],
+    arms: Sequence[str] | None = None,
 ) -> dict[_Unit, list[str]]:
-    """Every generating unit of a stage in scope, each fitting every arm."""
-    arms = [arm.name for arm in study.ARMS]
-    return {u: arms for u in study.units(list(bands)) if u[0] in laws and u[1] in records}
+    """Every generating unit of a stage in scope, each fitting ``arms`` (every arm by default)."""
+    names = [arm.name for arm in study.ARMS] if arms is None else list(arms)
+    return {u: names for u in study.units(list(bands)) if u[0] in laws and u[1] in records}
 
 
 def draw_cells(
@@ -547,7 +556,7 @@ def pilot(args: argparse.Namespace) -> None:
     kept = study.kept_rows(rows, bands)
     cells = _write_outputs(directory, rows, bands, kept)
     family = len(study.family_cells(study.CANDIDATES[0]))
-    if not args.smoke and len(cells) < family:
+    if not args.smoke and len(study.gated(cells)) < family:
         raise SystemExit(f"the pilot read {len(cells)} of {family} cells: untuned or empty cells")
     plan = study.sizing(cells, tuning)
     all_rows = rows
@@ -570,6 +579,35 @@ def pilot(args: argparse.Namespace) -> None:
     print(json.dumps(plan, indent=2, default=_json))
 
 
+def resize(args: argparse.Namespace) -> None:
+    """Size the primary again from a finished pilot's committed cell readings, drawing nothing.
+
+    Reads ``cells_extended.csv`` (``cells.csv`` when the pilot extended nothing) in the pilot
+    directory ``--output`` and writes ``resized.json`` there beside the pilot's own
+    ``sizing.json``, which stays as the record of the pilot's gate.  A sizing that needs more
+    pilot draws (rule ``fallback`` or ``extend``) is refused: run the pilot stage instead.
+    """
+    directory = args.output
+    source = directory / "cells_extended.csv"
+    if not source.exists():
+        source = directory / "cells.csv"
+    cells = pd.read_csv(source)
+    family = len(study.family_cells(study.CANDIDATES[0]))
+    if len(study.gated(cells)) < family:
+        raise SystemExit(f"{source} reads {len(study.gated(cells))} of {family} gated cells")
+    plan = study.sizing(cells, _tuning(args))
+    if plan["rule"] in {"fallback", "extend"}:
+        raise SystemExit(f"the sizing rule is {plan['rule']!r}: it needs pilot draws")
+    size = plan["replicates"] or study.REPLICATE_CAP
+    plan.update({"family_cells": family, "read_cells": len(study.gated(cells)),
+                 "source": source.name, "source_sha256": _hash(source),
+                 "head": _git("rev-parse", "HEAD"), "false_pass_at_0.92": study.false_pass(size),
+                 "final_false_pass_at_0.92": study.gridded_outcomes(
+                     size, study.FALSE_PASS_COVERAGE)["pass_final"]})  # fmt: skip
+    (directory / "resized.json").write_text(json.dumps(plan, indent=2, default=_json))
+    print(json.dumps(plan, indent=2, default=_json))
+
+
 def _json(value: Any) -> Any:
     if isinstance(value, np.integer):
         return int(value)
@@ -580,8 +618,10 @@ def _json(value: Any) -> Any:
 
 # ---------------------------------------------------------------- primary
 def _band_statuses(cells: pd.DataFrame, expected: int) -> dict[str, str]:
-    """Each K = 5 family band's :func:`~tests.studies.snmm_cell_floor.band_status`."""
+    """Each K = 5 family band's :func:`~tests.studies.snmm_cell_floor.band_status`, over the
+    gated arms' cells (:data:`~tests.studies.snmm_cell_floor.FAMILY_ARMS`)."""
     out = {}
+    cells = study.gated(cells)
     for band in study.family_bands(study.CANDIDATES[0]):
         group = cells.loc[cells["band"] == band.name] if len(cells) else cells
         statuses = group["status"] if len(group) else []
@@ -700,10 +740,11 @@ def primary(args: argparse.Namespace) -> None:
     boundary_kept = args.kept or study.BOUNDARY_KEPT
     confirm_kept = 2 * args.kept if args.kept else study.BOUNDARY_CONFIRM_KEPT
     topup_kept = 2 * args.kept if args.kept else study.TOPUP_KEPT
-    expected = len(laws) * len(records) * len(study.ARMS)
+    expected = len(laws) * len(records) * len(study.FAMILY_ARMS)
+    arms = list(study.FAMILY_ARMS)
     bands = study.stage_bands("primary", study.CANDIDATES[0], replicates)
     bands[study.boundary_band(study.CANDIDATES[0]).name] = boundary_kept
-    rows = draw_cells(directory, "primary", bands, tuning, stage_units(bands, laws, records),
+    rows = draw_cells(directory, "primary", bands, tuning, stage_units(bands, laws, records, arms),
                       args.jobs)  # fmt: skip
     kept = study.kept_rows(rows, bands)
     cells = _write_outputs(directory, rows, bands, kept)
@@ -720,7 +761,7 @@ def primary(args: argparse.Namespace) -> None:
     if floor is not None and study.boundary_band(floor).name not in bands:
         # Boundary reps are credited nowhere, so the family's kept fits do not move.
         bands[study.boundary_band(floor).name] = boundary_kept
-        rows = draw_cells(directory, "primary", bands, tuning, stage_units(bands, laws, records),
+        rows = draw_cells(directory, "primary", bands, tuning, stage_units(bands, laws, records, arms),
                           args.jobs)  # fmt: skip
         kept = study.kept_rows(rows, bands)
         cells = _combine(_write_outputs(directory, rows, bands, kept), topped)
@@ -759,7 +800,7 @@ def primary(args: argparse.Namespace) -> None:
         "replicates": replicates, "topup_kept": topup_kept, "boundary_kept": boundary_kept,
         "confirm_kept": confirm_kept, "head": _git("rev-parse", "HEAD"), "smoke": args.smoke,
         "cpu_hours": _cpu_hours(rows, topup_rows, confirm_rows),
-        "conditional_on_fold_check": "kept fits at n_folds = 2 exclude fold-check refusals",
+        "gated_arms": list(study.FAMILY_ARMS),
     }  # fmt: skip
     (directory / "decision.json").write_text(json.dumps(decision, indent=2, default=str))
     print(json.dumps(decision, indent=2, default=str))
@@ -768,7 +809,7 @@ def primary(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="stage", required=True)
-    for name in ("tune", "pilot", "primary"):
+    for name in ("tune", "pilot", "primary", "resize"):
         p = sub.add_parser(name)
         p.add_argument("--output", type=Path, required=True)
         p.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
@@ -788,7 +829,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("a declared primary reads its R from --sizing")
     for name in _THREADS:
         os.environ.setdefault(name, "1")
-    {"tune": tune, "pilot": pilot, "primary": primary}[args.stage](args)
+    {"tune": tune, "pilot": pilot, "primary": primary, "resize": resize}[args.stage](args)
 
 
 if __name__ == "__main__":

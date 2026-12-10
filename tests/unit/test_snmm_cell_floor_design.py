@@ -3,7 +3,8 @@
 The test checks, before any run:
 
 (a) the seed streams are distinct, and no two generating units or tuning labels share a hash;
-(b) the family the rule reads jointly holds 240 cells at K = 5, 180 at 6, 120 at 8 and 60 at 10;
+(b) the family the rule reads jointly holds 144 cells at K = 5, 108 at 6, 72 at 8 and 36 at 10,
+    over the gated arms only;
 (c) the boundary power: at a true coverage of 0.90 a screened ``[K/2, K)`` cell reads below
     nominal with chance at least 0.90, at 0.92 a confirmed cell does at the Bonferroni level,
     and a calibrated cell does neither by chance; the designed false-pass chance at 0.92 is
@@ -11,7 +12,8 @@ The test checks, before any run:
 (d) the sizing: the at-target size reaches the family pass, the rule pooled per (arm, law)
     sizes a calibrated pilot at the at-target floor on the final pass, records the plug-in
     final pass that sees the weak cell pooling averages away, returns a precise departure to
-    review, and falls back only when a pooled pilot is too small;
+    review, and falls back only when a pooled pilot is too small; the rule reads only the gated
+    arms, reports the 2-fold arms, and the resize stage reads a finished pilot's cells;
 (e) the decision, top-up, boundary and failure rules, the tuning choice, the draw cap and the
     kept-fit admission on built rows, and the primary driven end to end on fabricated reps;
 (f) the hook exists, is on by default, and the shipped floor is a candidate;
@@ -67,8 +69,8 @@ def test_seed_streams_are_distinct() -> None:
 
 def test_family_size() -> None:
     sizes = {k: len(study.family_cells(k)) for k in study.CANDIDATES}
-    assert sizes == {5: 240, 6: 180, 8: 120, 10: 60}
-    assert len(set(study.family_cells(5))) == 240
+    assert sizes == {5: 144, 6: 108, 8: 72, 10: 36}
+    assert len(set(study.family_cells(5))) == 144
 
 
 def test_boundary_power_and_false_pass() -> None:
@@ -116,7 +118,7 @@ def _pilot(kept: int, coverage: float = study.NOMINAL) -> pd.DataFrame:
 def test_at_target_sizing() -> None:
     family = len(study.family_cells(study.CANDIDATES[0]))
     replicates = study.at_target_replicates(family)
-    assert replicates == 2_800
+    assert replicates == 2_400
     assert study.cell_pass_probability(replicates, study.NOMINAL) ** family >= study.FAMILY_PASS
     lower = replicates - study.REPLICATE_STEP
     assert study.cell_pass_probability(lower, study.NOMINAL) ** family < study.FAMILY_PASS
@@ -128,31 +130,31 @@ def test_sizing_pooled_per_arm_and_law() -> None:
     # final pass with its top-up, at the at-target floor.
     assert math.sqrt(0.95 * 0.05 / study.PILOT_KEPT) < study.FALLBACK_SD
     plan = study.sizing(_pilot(study.PILOT_KEPT))
-    assert plan["rule"] == "pooled" and plan["replicates"] == 2_800
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_400
     assert plan["family_pass"] >= study.FAMILY_PASS
-    assert plan["at_target_replicates"] == 2_800
-    assert plan["at_target_family_pass"] == pytest.approx(0.990, abs=0.001)
+    assert plan["at_target_replicates"] == 2_400
+    assert plan["at_target_family_pass"] == pytest.approx(0.962, abs=0.001)
     assert plan["expected_topped_cells"] < 1.0 and plan["expected_topup_cpu_hours"] is None
     assert plan["departed"] == []
     groups = {(group["arm"], group["law"]) for group in plan["groups"]}
-    assert groups == {(arm.name, law) for arm in study.ARMS for law in study.LAWS}
+    assert groups == {(arm, law) for arm in study.FAMILY_ARMS for law in study.LAWS}
     assert all(group["cells"] == 8 for group in plan["groups"])
     # The top-up carries arms in the band: r04's arms pooled at 0.94 size, not review.
     weaker = _pilot(study.PILOT_KEPT)
     weaker.loc[weaker["law"] == "r04", "coverage"] = 0.94
     plan = study.sizing(weaker)
-    assert plan["rule"] == "pooled" and 2_800 < plan["replicates"] <= 6_000
+    assert plan["rule"] == "pooled" and 2_400 < plan["replicates"] <= 6_000
     # Pooling's blind spot: one cell at 0.93 per arm among 47 at 0.9525 pools to about 0.9497
     # and sizes at the floor.  The recorded per-cell plug-in final passes see the weak cells.
     mixed = _pilot(study.PILOT_KEPT, 0.9525)
     first = mixed.groupby("arm").head(1).index
     mixed.loc[first, "coverage"] = 0.93
     plan = study.sizing(mixed)
-    assert plan["rule"] == "pooled" and plan["replicates"] == 2_800
-    assert plan["plugin_family_pass"] == pytest.approx(0.60, abs=0.02)
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_400
+    assert plan["plugin_family_pass"] == pytest.approx(0.70, abs=0.02)
     weakest = plan["plugin_weakest"][: len(first)]
     assert {row["coverage"] for row in weakest} == {0.93}
-    assert all(row["pass_final"] == pytest.approx(0.903, abs=0.002) for row in weakest)
+    assert all(row["pass_final"] == pytest.approx(0.889, abs=0.002) for row in weakest)
     # A precise departure: a pooled interval wholly below 0.92 goes to review whatever R does...
     departed = _pilot(study.PILOT_KEPT)
     cell = (departed["arm"] == "glm_k1") & (departed["law"] == "r04")
@@ -179,9 +181,45 @@ def test_sizing_pooled_per_arm_and_law() -> None:
     weak = small.copy()
     weak.loc[0, "coverage"] = 0.93
     plan = study.sizing(weak)
-    assert plan["rule"] == "fallback" and plan["replicates"] == 2_800
+    assert plan["rule"] == "fallback" and plan["replicates"] == 2_400
     assert 0 in plan["extend"]
     assert math.isfinite(plan["family_pass"])
+
+
+def _with_two_fold(pilot: pd.DataFrame, coverage: float) -> pd.DataFrame:
+    two_fold = pilot.loc[pilot["arm"] == "glm_k1"].assign(arm="glm_k2", coverage=coverage)
+    return pd.concat([pilot, two_fold], ignore_index=True)
+
+
+def test_sizing_reads_only_the_gated_arms() -> None:
+    # A 2-fold arm that would depart is reported, and moves neither the size nor the rule.
+    pilot = _with_two_fold(_pilot(study.PILOT_KEPT), 0.90)
+    plan = study.sizing(pilot)
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_400
+    assert plan["departed"] == []
+    assert {group["arm"] for group in plan["groups"]} == set(study.FAMILY_ARMS)
+    reported = plan["reported_groups"]
+    assert {(group["arm"], group["law"]) for group in reported} == {
+        ("glm_k2", law) for law in study.LAWS
+    }
+    assert all(group["coverage"] == pytest.approx(0.90) for group in reported)
+
+
+def test_resize_reads_the_pilot_cells(tmp_path: Path) -> None:
+    pilot = tmp_path / "pilot"
+    pilot.mkdir()
+    _with_two_fold(_pilot(study.PILOT_KEPT), 0.93).to_csv(pilot / "cells.csv", index=False)
+    tuning = tmp_path / "tuning.csv"
+    tuning.write_text("law,n,band,c,mass,lower_share,ok\n")
+    run.main(["resize", "--tuning", str(tuning), "--output", str(pilot)])
+    plan = json.loads((pilot / "resized.json").read_text())
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_400
+    assert plan["source"] == "cells.csv" and plan["read_cells"] == plan["family_cells"] == 144
+    assert plan["false_pass_at_0.92"] < 0.01
+    # A pilot missing a gated cell is refused.
+    _pilot(study.PILOT_KEPT).iloc[1:].to_csv(pilot / "cells.csv", index=False)
+    with pytest.raises(SystemExit, match="143 of 144"):
+        run.main(["resize", "--tuning", str(tuning), "--output", str(pilot)])
 
 
 def test_sizing_prices_the_top_up() -> None:
@@ -255,15 +293,16 @@ def test_decisive_unresolved() -> None:
         {
             "law": "r04",
             "n": 500,
-            "arm": "glm_k2",
-            "band": ["5-10", "6-12", "8-16", "10-20", "2.5-5"],
+            "arm": ["glm_k10"] * 5 + ["glm_k2"],
+            "band": ["5-10", "6-12", "8-16", "10-20", "2.5-5", "10-20"],
             "status": [study.UNRESOLVED, study.FAIL, study.UNRESOLVED, study.PASS,
-                       study.UNRESOLVED],
+                       study.UNRESOLVED, study.UNRESOLVED],
         }
     )  # fmt: skip
     statuses = {"5-10": study.UNRESOLVED, "6-12": study.FAIL, "8-16": study.UNRESOLVED,
                 "10-20": study.PASS}  # fmt: skip
-    # Only the unresolved family cell above the failing band is topped up.
+    # Only the unresolved family cell above the failing band is topped up; a reported 2-fold
+    # cell never is.
     assert list(study.decisive_unresolved(cells, statuses)["band"]) == ["8-16"]
     statuses["6-12"] = study.PASS
     assert list(study.decisive_unresolved(cells, statuses)["band"]) == ["5-10", "8-16"]
@@ -272,20 +311,21 @@ def test_decisive_unresolved() -> None:
 def test_boundary_screen_and_confirmation() -> None:
     screened = pd.DataFrame(
         {
-            "law": ["r04", "product", "additive", "r04"],
-            "n": [500, 500, 2_000, 500],
-            "arm": ["glm_k2", "glm_k2", "glm_k1", "spline_k2"],
+            "law": ["r04", "product", "additive", "r04", "r04"],
+            "n": [500, 500, 2_000, 500, 500],
+            "arm": ["glm_k10", "glm_k10", "glm_k1", "spline_k10", "glm_k2"],
             "band": "2.5-5",
-            "coverage_high": [0.948, 0.97, 0.93, 0.94],
+            "coverage_high": [0.948, 0.97, 0.93, 0.94, 0.90],
         }
     )
     below = study.screened_below(screened)
-    assert list(below["arm"]) == ["glm_k1", "spline_k2", "glm_k2"]
+    # A reported 2-fold arm never screens below, however low it reads.
+    assert list(below["arm"]) == ["glm_k1", "spline_k10", "glm_k10"]
     # Only the lowest screened-below arm of each unit is confirmed.
     order = study.confirm_order(screened)
     assert list(zip(order["law"], order["arm"], strict=True)) == [
         ("additive", "glm_k1"),
-        ("r04", "spline_k2"),
+        ("r04", "spline_k10"),
     ]
     target = study.BOUNDARY_CONFIRM_KEPT
     # 2,760 of 3,000 (0.92) confirms at the Bonferroni level; 2,820 (0.94) does not.
@@ -511,7 +551,7 @@ def _cell(final: pd.DataFrame, band: str, arm: str) -> dict:
 def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # An unresolved band-5 cell resolves on its top-up: K = 5, and the boundary confirms.
     def resolves(s: str, law: str, n: int, a: str, b: str) -> float:
-        if s == "primary" and b == "5-10" and a == "glm_k2":
+        if s == "primary" and b == "5-10" and a == "glm_k10":
             return 0.925
         return _base(s, law, n, a, b)
 
@@ -519,10 +559,10 @@ def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.Mon
     assert decision["floor"] == 5
     assert decision["return_to_review"] == []
     assert [(r["band"], r["arm"], r["status"]) for r in decision["topped_up_final"]] == [
-        ("5-10", "glm_k2", study.PASS)
+        ("5-10", "glm_k10", study.PASS)
     ]
     assert decision["boundary_holds"] is True
-    assert _cell(final, "5-10", "glm_k2")["kept"] == 3_200
+    assert _cell(final, "5-10", "glm_k10")["kept"] == 3_200
 
     # The same cell on a top-up stopped at its draw cap stays unresolved: the plan reviews.
     decision, _ = _drive_primary(tmp_path / "a_cap", monkeypatch, resolves, topup_share=0.5)
@@ -533,7 +573,7 @@ def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.Mon
     # Band 5 fails, band 6 stays unresolved after its top-up: review, and the band-5 cell that
     # cannot change the decision is not topped up.
     def stays_open(s: str, law: str, n: int, a: str, b: str) -> float:
-        if s == "primary" and (b, a) == ("5-10", "glm_k2"):
+        if s == "primary" and (b, a) == ("5-10", "glm_k1"):
             return 0.90
         if s == "primary" and a == "glm_k10" and b in ("6-12", "5-10"):
             return 0.925
@@ -547,9 +587,9 @@ def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.Mon
 
     # Band 5 fails, a band-8 cell resolves on its top-up: K = 6, its boundary drawn and confirmed.
     def six(s: str, law: str, n: int, a: str, b: str) -> float:
-        if s == "primary" and (b, a) == ("5-10", "glm_k2"):
+        if s == "primary" and (b, a) == ("5-10", "glm_k1"):
             return 0.90
-        if s == "primary" and (b, a) == ("8-16", "spline_k2"):
+        if s == "primary" and (b, a) == ("8-16", "spline_k10"):
             return 0.925
         if s == "primary" and b == "3-6":
             return 0.86
@@ -557,7 +597,7 @@ def test_primary_flow_on_fabricated_reps(tmp_path: Path, monkeypatch: pytest.Mon
 
     decision, final = _drive_primary(tmp_path / "c", monkeypatch, six)
     assert decision["floor"] == 6
-    record = _cell(final, "8-16", "spline_k2")
+    record = _cell(final, "8-16", "spline_k10")
     assert (record["kept"], record["status"]) == (3_200, study.PASS)
     assert decision["boundary_holds"] is True
     assert decision["confirmed"]
