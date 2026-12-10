@@ -1067,7 +1067,7 @@ FAMILY_REFUSALS = {
 
 #: The condition text of each refusal, keyed as above (plan sec. 1.2).
 TEXTS = {
-    "SequentialIPW": "refuses a ipw fit: the inverse-weight calibration and the balance tests "
+    "SequentialIPW": "refuses an ipw fit: the inverse-weight calibration and the balance tests "
     "cover TMLE estimators only",
     "SNMM": "refuses a snmm fit: the inverse-weight calibration and the balance tests cover "
     "TMLE estimators only",
@@ -1078,10 +1078,10 @@ TEXTS = {
     "Part C of X132.",
     "continuous_survival": "a continuous_survival fit",
     "continuous_longitudinal": "a continuous_longitudinal fit",
-    "effect_modification": "a effect_modification fit",
-    "point effect modification": "refuses a effect_modification fit: the inverse-weight "
+    "effect_modification": "an effect_modification fit",
+    "point effect modification": "refuses an effect_modification fit: the inverse-weight "
     "calibration of this family is Part C of X132.",
-    "exposure_ranking": "a exposure_ranking fit",
+    "exposure_ranking": "an exposure_ranking fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
@@ -1121,7 +1121,7 @@ def test_a_projection_fit_is_refused_by_its_parameter_axis() -> None:
         inverse_weight_calibration(fit)
     refusal = caught.value.refusal
     assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X132"
-    assert "a effect_modification fit" in refusal.condition
+    assert "an effect_modification fit" in refusal.condition
 
 
 def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:
@@ -1136,7 +1136,7 @@ def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:
     assert "adaptive working-model fit" in caught.value.refusal.condition
     record = weight_tools_refusal(stand_in)
     assert record is not None and record.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert "a augmented_trial fit" in record.condition and record.roadmap == "X132"
+    assert "an augmented_trial fit" in record.condition and record.roadmap == "X132"
 
 
 def test_point_refusals_carry_their_text_in_the_model_check() -> None:

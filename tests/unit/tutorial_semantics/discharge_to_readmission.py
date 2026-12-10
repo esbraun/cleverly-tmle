@@ -495,9 +495,9 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert generated["dummy_outcome"].declared_effect == 0.0
     # "A verdict needs at least 400 refits, and no simulation study yet backs one for a fit with
     # several checks, so even 400 would read `descriptive`".
-    from cleverly.validation import EquivalenceBands
+    from cleverly.validation._readings import DEFAULT_BAND_REPLICATES
 
-    assert EquivalenceBands().minimum_draws == 400
+    assert DEFAULT_BAND_REPLICATES == 400
     for test in generated.values():
         assert "no simulation study backs a verdict for this kind of fit" in test.evidence
 

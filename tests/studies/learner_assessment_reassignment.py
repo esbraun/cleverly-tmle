@@ -119,7 +119,7 @@ import time
 import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -757,7 +757,6 @@ def run_sample(arm: Arm, index: int, stream: str = DECLARED, draws: int = DRAWS)
     frame = laws.draw_law(arm.law, arm.n, sample_seed(arm.block, index, stream), slope=SLOPE)
     seed = fit_seed(arm.block, index, stream)
     result = fit(arm.law, arm.pipeline, frame, seed)
-    bands = BANDS if draws >= BANDS.minimum_draws else replace(BANDS, minimum_draws=draws)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         report = refute(
@@ -765,7 +764,7 @@ def run_sample(arm: Arm, index: int, stream: str = DECLARED, draws: int = DRAWS)
             tests=("reassignment",),
             n_replicates=draws,
             reassignment=reassignment_law(arm.mode),
-            outcome_bands=bands,
+            outcome_bands=BANDS,
             random_state=seed,
         )
     row = {"arm": arm.name, "index": index, **read_test(report.tests[0])}
