@@ -1,11 +1,16 @@
 {
  "_source": {
   "a0_stratum": "D6 arm A0 (no clustered term): the stratum counts",
+  "att_pool": "D7 (rows/X151/fixes/F5/d7, key 3b952a27cf_17bbd63c2b, the ATT/ATC floor selection) at F_att = 24, per gated D7 cell: N fits (D7's R), and the supported (n) and covered (x) ATT fits with c_lab in [F_att, 2F_att) (n1, x1) and [2F_att, inf) (n2, x2), read by d7_select.supported at 24",
   "d5_units": "rows/X151/fixes/F5/d5/result/units/9daf50e223_a8e33bfe54",
   "d6_units": "rows/X151/fixes/F5/d6/result/units/9b388841fb_f07a51ada9",
+  "d7_plans_commit": "f6b729424",
+  "d7_units": "rows/X151/fixes/F5/d7/result/units/3b952a27cf_17bbd63c2b",
   "plans_commit": "bf6d06cb3",
   "readings": "per (cell, estimand): D6 arm A2 (the shipped rule) where D6 ran the cell, else D5 arm b0; N fits, share with c_lab >= F, nsup and x (covered) of the supported fits, SE ratio r and its bootstrap SD sb, median c_lab, and the stratum (ncf, xcf: c_fac < F), boundary (nb1, xb1: c_lab < 2F) and near-floor (nnf, xnf: c_lab < 4F/3) counts of the supported fits",
-  "truths": "D5 truths.json (Gauss-Hermite quadrature, D2's truths for the d2 laws); C4 takes W's (the weights are independent of (W, Y^a)), the scale and SL cells their mix law's"
+  "rule3_att": "rule3 shares of att: x counts c_lab >= ATT_ARM_FLOOR (24), recounted from the same D5 and D6 units at plans commit f6b729424 (every other estimand: c_lab >= F)",
+  "truths": "D5 truths.json (Gauss-Hermite quadrature, D2's truths for the d2 laws); C4 takes W's (the weights are independent of (W, Y^a)), the scale and SL cells their mix law's",
+  "truths_d7": "SATT0.03_3, SATT0.015_3, ATT15_0.85_noid, ATT15_0.8_noid, L0.03_noid: D5 truths.json, the cells D7 gated"
  },
  "a0_stratum": {
   "ATT30_0.7_id/ate": {
@@ -457,6 +462,92 @@
    "N": 4000,
    "ncf": 0,
    "xcf": 0
+  }
+ },
+ "att_pool": {
+  "ATT15_0.85_noid": {
+   "N": 4800,
+   "n1": 2095,
+   "n2": 2592,
+   "x1": 1990,
+   "x2": 2437
+  },
+  "ATT15_0.8_noid": {
+   "N": 4800,
+   "n1": 274,
+   "n2": 4516,
+   "x1": 265,
+   "x2": 4280
+  },
+  "ATT30_0.9_noid": {
+   "N": 2400,
+   "n1": 489,
+   "n2": 1895,
+   "x1": 466,
+   "x2": 1804
+  },
+  "ATT6_0.9_noid": {
+   "N": 3600,
+   "n1": 257,
+   "n2": 1,
+   "x1": 243,
+   "x2": 1
+  },
+  "L0.01_noid": {
+   "N": 2400,
+   "n1": 642,
+   "n2": 1737,
+   "x1": 611,
+   "x2": 1636
+  },
+  "L0.02_noid": {
+   "N": 2400,
+   "n1": 533,
+   "n2": 1856,
+   "x1": 515,
+   "x2": 1750
+  },
+  "L0.03_noid": {
+   "N": 2400,
+   "n1": 421,
+   "n2": 1975,
+   "x1": 409,
+   "x2": 1883
+  },
+  "SATT0.015_3": {
+   "N": 2400,
+   "n1": 1143,
+   "n2": 1257,
+   "x1": 1056,
+   "x2": 1185
+  },
+  "SATT0.02_3": {
+   "N": 2400,
+   "n1": 1303,
+   "n2": 1097,
+   "x1": 1221,
+   "x2": 1027
+  },
+  "SATT0.02_4": {
+   "N": 6000,
+   "n1": 5724,
+   "n2": 267,
+   "x1": 5354,
+   "x2": 244
+  },
+  "SATT0.03_3": {
+   "N": 2400,
+   "n1": 1434,
+   "n2": 966,
+   "x1": 1363,
+   "x2": 911
+  },
+  "mix6_noid": {
+   "N": 3600,
+   "n1": 265,
+   "n2": 0,
+   "x1": 233,
+   "x2": 0
   }
  },
  "mutations": {
@@ -2303,7 +2394,7 @@
     },
     "att": {
      "N": 4000,
-     "x": 4000
+     "x": 3989
     },
     "ey0": {
      "N": 4000,
@@ -2321,7 +2412,7 @@
     },
     "att": {
      "N": 4000,
-     "x": 3964
+     "x": 3948
     },
     "ey0": {
      "N": 4000,
@@ -2339,7 +2430,7 @@
     },
     "att": {
      "N": 2000,
-     "x": 1981
+     "x": 1978
     },
     "ey0": {
      "N": 2000,
@@ -2366,6 +2457,18 @@
    "ey[0.0]": 0.4166378744887169,
    "ey[1.0]": 0.5612517862756777,
    "ey[2.0]": 0.6208980128669636
+  },
+  "ATT15_0.85_noid": {
+   "ate": 0.1446139117869608,
+   "att": 0.1446139117869608,
+   "ey0": 0.4166378744887169,
+   "ey1": 0.5612517862756777
+  },
+  "ATT15_0.8_noid": {
+   "ate": 0.1446139117869608,
+   "att": 0.1446139117869608,
+   "ey0": 0.4166378744887169,
+   "ey1": 0.5612517862756777
   },
   "ATT30_0.6_noid": {
    "ate": 0.1446139117869608,
@@ -2456,6 +2559,12 @@
    "ey0": 0.4166378744887169,
    "ey1": 0.5612517862756777
   },
+  "L0.03_noid": {
+   "ate": 0.1446139117869608,
+   "att": 0.1446139117869608,
+   "ey0": 0.4166378744887169,
+   "ey1": 0.5612517862756777
+  },
   "L0.04_id": {
    "ate": 0.1446139117869608,
    "ey0": 0.4166378744887169,
@@ -2469,6 +2578,12 @@
   "S0.01_4": {
    "ate": 0.1446139117869608,
    "att": 0.13680890927778652,
+   "ey0": 0.4166378744887169,
+   "ey1": 0.5612517862756777
+  },
+  "SATT0.015_3": {
+   "ate": 0.1446139117869608,
+   "att": 0.14512599029468734,
    "ey0": 0.4166378744887169,
    "ey1": 0.5612517862756777
   },
@@ -2487,6 +2602,12 @@
   "SATT0.02_4": {
    "ate": 0.1446139117869608,
    "att": 0.1459850601178424,
+   "ey0": 0.4166378744887169,
+   "ey1": 0.5612517862756777
+  },
+  "SATT0.03_3": {
+   "ate": 0.1446139117869608,
+   "att": 0.14543089906224027,
    "ey0": 0.4166378744887169,
    "ey1": 0.5612517862756777
   },
