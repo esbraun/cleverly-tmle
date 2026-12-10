@@ -331,16 +331,24 @@ def test_the_counts_read_each_estimands_weight_at_its_bounds() -> None:
     c1 = np.clip(p1, *CONFIG.g_bounds_conditional)
     pib = np.clip(pi, CONFIG.missingness_bound, 1.0)
     one, zero = seen & (a == 1), seen & (a == 0)
-    expected = {
+    att_h = w[zero] * c1[zero] / (1 - c1[zero]) / pib[zero, 0]
+    atc_h = w[one] * (1 - c1[one]) / c1[one] / pib[one, 1]
+    flat_one, flat_zero = w[one] / pib[one, 1], w[zero] / pib[zero, 0]
+    single = {
         "ey1": _vs(w[one] / g1[one] / pib[one, 1]),
         "ey0": _vs(w[zero] / (1 - g1[zero]) / pib[zero, 0]),
-        "att": _vs(w[zero] * c1[zero] / (1 - c1[zero]) / pib[zero, 0]),
-        "atc": _vs(w[one] * (1 - c1[one]) / c1[one] / pib[one, 1]),
+        "att": _vs(att_h),
+        "atc": _vs(atc_h),
     }
     for name in ("ate", "rr", "or"):
-        expected[name] = min(expected["ey1"], expected["ey0"])
-    for name, value in expected.items():
-        assert counts[name] == pytest.approx((value, value), rel=1e-12), name
+        single[name] = min(single["ey1"], single["ey0"])
+    expected = {name: (value, value) for name, value in single.items()}
+    # The ATT and the ATC label on the contrast column pooled over both arms; the factor stays
+    # on the reweighted arm.
+    expected["att"] = (single["att"], _vs(np.r_[flat_one, att_h]))
+    expected["atc"] = (single["atc"], _vs(np.r_[flat_zero, atc_h]))
+    for name, pair in expected.items():
+        assert counts[name] == pytest.approx(pair, rel=1e-12), name
     # Each component is a witness: the bound binds, the weights and the observation
     # probability vary, and the ATT reads the reference rows at the conditional bounds.
     wrong = {
@@ -353,7 +361,7 @@ def test_the_counts_read_each_estimands_weight_at_its_bounds() -> None:
         "att on the treated rows": _vs(w[one] * c1[one] / (1 - c1[one]) / pib[one, 1]),
     }
     for reading, value in wrong.items():
-        target = counts["ey1" if reading.startswith("ey1") else "att"][1]
+        target = counts["ey1" if reading.startswith("ey1") else "att"][0]
         assert not math.isclose(target, value, rel_tol=1e-6), reading
 
 
@@ -416,6 +424,68 @@ def test_an_asymmetric_contrast_takes_the_smaller_arms_count() -> None:
     }
     for reading, value in wrong.items():
         assert not math.isclose(declared, value, rel_tol=1e-6), reading
+
+
+#: Conditional bounds wide enough that the control odds below are not clipped.
+WIDE = SimpleNamespace(
+    g_bounds=(0.01, 0.99), g_bounds_conditional=(0.01, 0.99), missingness_bound=0.3
+)
+
+
+def _att_counts(n_treated: int, odds: list[float]) -> tuple[float, float]:
+    """``(factor, label)`` of the ATT on ``n_treated`` treated rows and one control row per odds."""
+    odds_array = np.asarray(odds, dtype=float)
+    n = n_treated + odds_array.size
+    frame = pd.DataFrame(
+        {
+            "x": np.linspace(0.0, 1.0, n),
+            "a": np.r_[np.ones(n_treated, dtype=int), np.zeros(odds_array.size, dtype=int)],
+            "y": np.arange(n) % 2,
+        }
+    )
+    p1 = np.r_[np.full(n_treated, 0.5), odds_array / (1.0 + odds_array)]
+    data = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"])
+    counts = arm_counts(_stub(p1), data, WIDE, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    return counts["att"]
+
+
+def test_the_att_label_reads_the_pooled_contrast_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A nonzero witness: the control block alone reads under the floor, the pooled column above.
+
+    Five control rows at odds 4 dominate the control block (S = 83.8, Q = 1280.2, count 5.5), but
+    the ATT's single fluctuation also carries 100 flat treated rows: (100 + S)^2 / (100 + Q) is
+    24.5. The label is withheld, the factor stays on the control block, and the control-only
+    label, D4's count, would have stamped the estimate.
+    """
+    factor, label = _att_counts(100, [4.0] * 5 + [0.2] * 95)
+    s, q = 5 * 16.0 + 95 * 0.04, 5 * 256.0 + 95 * 0.2**4
+    assert factor == pytest.approx(s**2 / q, rel=1e-12)
+    assert label == pytest.approx((100 + s) ** 2 / (100 + q), rel=1e-12)
+    floor = 20.0
+    assert factor < floor <= label
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", floor)
+    estimate = _difference()
+    pooled = with_arm_leverage(
+        {"att": estimate}, [{"att": (factor, label)}], cross_fit=True, classification=None
+    )["att"]
+    assert pooled.inference == estimate.inference
+    assert pooled.leverage is not None
+    assert pooled.leverage.multiplier == pytest.approx(
+        1.0 + (2.0 + ARM_LEVERAGE_ALLOWANCE) / factor
+    )
+    assert pooled.leverage.df == pytest.approx(label - 1.0)
+    # The mutation: the control-only label count.
+    control_only = with_arm_leverage(
+        {"att": estimate}, [{"att": (factor, factor)}], cross_fit=True, classification=None
+    )["att"]
+    assert control_only.inference == SPARSE_ARM_STATUS
+
+
+def test_a_dominant_control_row_still_labels_the_att() -> None:
+    """One control row at odds 9 against three treated rows: the pooled count stays near 1."""
+    factor, label = _att_counts(3, [9.0] + [0.05] * 97)
+    assert factor < label < 2.0 < ARM_SUPPORT_FLOOR
 
 
 def test_a_large_count_reduces_to_the_uncorrected_interval() -> None:
@@ -499,19 +569,21 @@ def test_a_fit_corrects_each_arm_estimate_at_its_weights_count(
     g1 = np.clip(p1, *result.config.g_bounds)
     c1 = np.clip(p1, *result.config.g_bounds_conditional)
     one, zero = a == 1, a == 0
+    att_h, atc_h = w[zero] * c1[zero] / (1 - c1[zero]), w[one] * (1 - c1[one]) / c1[one]
     expected = {
         "ey1": _vs(w[one] / g1[one]),
         "ey0": _vs(w[zero] / (1 - g1[zero])),
-        "att": _vs(w[zero] * c1[zero] / (1 - c1[zero])),
-        "atc": _vs(w[one] * (1 - c1[one]) / c1[one]),
+        "att": _vs(att_h),
+        "atc": _vs(atc_h),
     }
     for name in ("ate", "rr", "or"):
         expected[name] = min(expected["ey1"], expected["ey0"])
+    pooled = {"att": _vs(np.r_[w[one], att_h]), "atc": _vs(np.r_[w[zero], atc_h])}
     for name in BINARY_NAMES:
         record = result.estimates[name].leverage
         assert record is not None, name
-        assert record.label_count == pytest.approx(expected[name], rel=1e-10), name
-        assert record.factor_count == record.label_count, name
+        assert record.factor_count == pytest.approx(expected[name], rel=1e-10), name
+        assert record.label_count == pytest.approx(pooled.get(name, expected[name]), rel=1e-10)
         assert record.allowance == ARM_LEVERAGE_ALLOWANCE
     assert not math.isclose(expected["ey1"], _vs(1.0 / g1[one]), rel_tol=1e-6)
     assert not math.isclose(expected["ey1"], _vs(w[one] / (1 - g1[one])), rel_tol=1e-6)

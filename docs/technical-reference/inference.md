@@ -233,8 +233,14 @@ $$
 
 the reciprocal of the summed squared leverage of the fluctuation, whose targeted residual is
 shrunk by that leverage. The plug-in variance is therefore biased low by about $1/c$. An estimate
-that reads two arms takes the smaller count; the ATT and the ATC read the arm they reweight only.
-The variance takes the factor
+that reads two arms takes the smaller count.
+
+The ATT and the ATC fit one fluctuation on one
+contrast column, which carries the flat weight $w_i$ on the arm they do not reweight, so their
+label and degrees of freedom read the count of $h$ pooled over both arms. Unweighted, with
+$S = \sum h_i^2$ and $Q = \sum h_i^4$ over the reweighted arm and $n$ rows on the other, that count
+is $(n + S)^2/(n + Q)$. Their factor reads the reweighted arm alone, the count on which the
+development pilot measured the factor. The variance takes the factor
 
 $$
 m = 1 + \frac{2 + b}{c},
