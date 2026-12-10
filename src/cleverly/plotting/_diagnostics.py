@@ -1768,17 +1768,38 @@ def _line_points(
     return np.unique(np.concatenate([spread, [0, top, count]]))
 
 
+def _leverage_multiplier(estimate: Any) -> float:
+    """The arm leverage multiplier ``estimate``'s variance takes, or 1 when it takes none."""
+    record = getattr(estimate, "leverage", None)
+    if record is None or not record.scales_variance:
+        return 1.0
+    return float(record.multiplier)
+
+
+def _leverage_line(estimate: Any) -> str | None:
+    """The note that the reported variance is the curve's times the arm leverage multiplier."""
+    multiplier = _leverage_multiplier(estimate)
+    if multiplier == 1.0:
+        return None
+    return (
+        f"The reported variance is this curve's times {multiplier:.3g}, the arm leverage "
+        "multiplier, which allows for the leverage of the rows that carry an arm's "
+        "inverse-propensity weight."
+    )
+
+
 def _variance_gap(estimate: Any, result: Any, total: float, units: int, rows: int) -> str | None:
     """The note that the reported variance is not this curve's, or ``None`` when it is.
 
     The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
     on ``m`` clusters, as :func:`~cleverly.inference.influence_variance` computes it. Under
     the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
-    gets no note for that divisor alone. A fit whose reported variance differs from the
-    curve's, beyond rounding, gets a note naming the rule the estimate records, or a plain
-    one when it records none.
+    gets no note for that divisor alone. An estimate under the arm leverage correction is
+    compared on its variance before the multiplier, which :func:`_leverage_line` names. A fit
+    whose reported variance differs from the curve's, beyond rounding, gets a note naming the
+    rule the estimate records, or a plain one when it records none.
     """
-    reported = float(getattr(estimate, "variance", float("nan")))
+    reported = float(getattr(estimate, "variance", float("nan"))) / _leverage_multiplier(estimate)
     if not math.isfinite(reported) or units < 2:
         return None
     rule = str(getattr(estimate, "covariance_rule", "centered"))
@@ -2077,6 +2098,9 @@ def influence(
             "(cluster_variance='jackknife'), which refits every model once per cluster, so "
             "this curve is not the reported variance."
         )
+    leverage = _leverage_line(estimate)
+    if leverage is not None:
+        found.append(leverage)
     if not any("not the reported variance" in line for line in found):
         reason = _variance_gap(estimate, result, total, count, np.size(estimate.influence_curve))
         if reason is not None:

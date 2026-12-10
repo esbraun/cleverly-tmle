@@ -49,7 +49,7 @@ import pytest
 from cleverly.estimators import TMLE
 from tests import discrete_law as law
 from tests import regimes as reg
-from tests.conftest import OracleOutcome, OracleTreatment
+from tests.conftest import OracleOutcome, OracleTreatment, uncorrected_variance
 from tests.unit._declaration_support import tmle_module
 
 #: Three folds of the 1,000 rows hold 334, 333 and 333 rows, so the ``n / (V n_v)`` factor of
@@ -328,7 +328,8 @@ class TestTheStratumEstimate:
                     )
                     / N_FOLDS**2
                 )
-                assert fit.estimates[name].variance == pytest.approx(expected, rel=1e-12)
+                variance = uncorrected_variance(fit.estimates[name])
+                assert variance == pytest.approx(expected, rel=1e-12)
 
 
 class TestTheScores:
@@ -437,7 +438,7 @@ class TestTheMarginalEstimate:
             ) + weight * (stratum_psi[rows["s"]] - psi)
             np.testing.assert_allclose(estimate.influence_curve, curve, rtol=0, atol=1e-12)
             assert abs(float(np.mean(estimate.influence_curve))) < EXACT
-            assert estimate.variance == pytest.approx(
+            assert uncorrected_variance(estimate) == pytest.approx(
                 float(np.sum(curve**2)) / fit.data.n**2, rel=1e-12
             )
             assert float(np.mean(fit.cv_targeting.fold_estimates[stem])) == pytest.approx(

@@ -43,7 +43,7 @@ from cleverly.inference import (
     skew_widened_ci,
 )
 from cleverly.inference.delta import wald_ci, wald_statistic
-from cleverly.inference.influence import ParameterEstimate
+from cleverly.inference.influence import ParameterEstimate, apply_leverage
 from tests.conftest import linear_drtmle
 from tests.studies import _option_stopping_laws as laws
 from tests.studies import canonical_tmle
@@ -149,10 +149,34 @@ def half_widths(estimate: ParameterEstimate, interval: tuple[float, float]) -> t
     return center - low, high - center
 
 
+def reference(estimate: ParameterEstimate) -> float | None:
+    """The t df of the symmetric and range-logit intervals, ``None`` for the normal.
+
+    Without arm leverage it is :attr:`reference_df`. Under leverage the record's df caps it:
+    ``min(reference_df, df)`` when there is a reference, and otherwise ``max(df, 5)``, or
+    ``max(min(small_sample_df, df), 5)`` on a curve t reference.
+    """
+    leverage = estimate.leverage
+    if leverage is None:
+        df = estimate.reference_df
+    elif estimate.reference_df is not None:
+        df = min(float(estimate.reference_df), leverage.df)
+    elif estimate.n_clusters < estimate.n:
+        df = leverage.df
+    else:
+        cap = leverage.df
+        if estimate.curve_t_reference and estimate.small_sample_df is not None:
+            cap = min(float(estimate.small_sample_df), cap)
+        df = max(cap, 5.0)
+    return df
+
+
 def critical(estimate: ParameterEstimate) -> float:
-    if estimate.reference_df is None:
+    """The critical value at :func:`reference`."""
+    df = reference(estimate)
+    if df is None:
         return Z
-    return float(stats.t.ppf(0.975, estimate.reference_df))
+    return float(stats.t.ppf(0.975, df))
 
 
 def plain(estimate: ParameterEstimate) -> tuple[float, float]:
@@ -180,10 +204,22 @@ def assert_widened(estimate: ParameterEstimate) -> None:
 
 
 def asymmetric_rule(estimate: ParameterEstimate) -> tuple[float, float]:
-    """The unwidened MOVER or skew-widened interval, from the public inference functions."""
+    """The unwidened MOVER or skew-widened interval, from the public inference functions.
+
+    Under arm leverage each MOVER mean carries the difference's record, so its interval takes
+    the multiplier and the record's t reference as the difference does.
+    """
     if estimate.interval_scale == "mover":
         assert estimate.components is not None
-        one, zero = (replace(arm, rule_widened=False) for arm in estimate.components)
+        arms = [replace(arm, rule_widened=False) for arm in estimate.components]
+        if estimate.leverage is not None:
+            arms = [
+                apply_leverage(arm, estimate.leverage)
+                if arm.leverage is None
+                else replace(arm, leverage=estimate.leverage)
+                for arm in arms
+            ]
+        one, zero = arms
         return mover_ci(
             one.psi,
             one.ci,
@@ -298,18 +334,19 @@ class TestTheSmallSampleReference:
         margin = abs(float(np.mean(estimate.influence_curve)))
         assert margin / estimate.std_error > 1e-3
         center = logit(estimate.psi)
+        df = reference(estimate)
         low, high = wald_ci(
-            center, estimate.std_error * slope, estimate.alpha, margin=margin * slope
+            center, estimate.std_error * slope, estimate.alpha, df=df, margin=margin * slope
         )
         assert estimate.ci == pytest.approx((expit(low), expit(high)), rel=0.0, abs=EXACT)
         below, above = half_widths(estimate, estimate.ci)
-        expected = (Z * estimate.std_error + margin) * slope
+        expected = (critical(estimate) * estimate.std_error + margin) * slope
         assert below == pytest.approx(expected, rel=0.0, abs=EXACT)
         assert above == pytest.approx(expected, rel=0.0, abs=EXACT)
         # Nonzero witness: the slope is at least 4, so a margin added unscaled, or added on the
         # level scale after the map, moves an end by more than the tolerance.
         assert margin * (slope - 1.0) > 1e3 * EXACT
-        unscaled = wald_ci(center, estimate.std_error * slope, estimate.alpha, margin=margin)
+        unscaled = wald_ci(center, estimate.std_error * slope, estimate.alpha, df=df, margin=margin)
         assert abs(expit(unscaled[1]) - estimate.ci[1]) > 1e3 * EXACT
         _, plain_high = plain(estimate)
         assert abs((plain_high + margin) - estimate.ci[1]) > 1e3 * EXACT
@@ -459,7 +496,10 @@ def plain_wald(estimate: ParameterEstimate) -> tuple[float, float]:
     """
     if estimate.interval_scale == "range_logit":
         low, high = wald_ci(
-            logit(estimate.psi), estimate.std_error * interval_slope(estimate), estimate.alpha
+            logit(estimate.psi),
+            estimate.std_error * interval_slope(estimate),
+            estimate.alpha,
+            df=reference(estimate),
         )
         return (expit(low), expit(high))
     if estimate.interval_scale in ("mover", "skew_t"):
@@ -468,7 +508,7 @@ def plain_wald(estimate: ParameterEstimate) -> tuple[float, float]:
         estimate.inference_value,
         estimate.std_error,
         estimate.alpha,
-        df=estimate.reference_df,
+        df=reference(estimate),
     )
     if estimate.transform is not None:
         mapped = sorted(

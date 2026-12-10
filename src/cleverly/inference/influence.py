@@ -2025,11 +2025,13 @@ class ParameterEstimate:
     def _arm_variance(self, arm: ParameterEstimate) -> float:
         """A MOVER mean's variance, times this estimate's leverage multiplier when it has one.
 
-        The components of a difference are built from the raw curves; under :attr:`leverage`
-        each takes the difference's multiplier, as the difference's own variance does.
+        The components a fit builds for a difference are raw curves; under :attr:`leverage`
+        each takes the difference's multiplier, as the difference's own variance does. A
+        component that carries its own record (the corrected means a user contrast reads)
+        already holds its multiplier and keeps its variance.
         """
         variance = arm._default_variance()
-        if self.leverage is not None and self.leverage.scales_variance:
+        if arm.leverage is None and self.leverage is not None and self.leverage.scales_variance:
             variance *= self.leverage.multiplier
         return variance
 

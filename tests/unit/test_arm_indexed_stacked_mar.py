@@ -57,6 +57,7 @@ from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators._nuisance import fit_nuisances
 from cleverly.learners import make_folds, random_partition
 from cleverly.utils.bounds import OutcomeScaler
+from tests.conftest import uncorrected_variance
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 
 #: The first clause of every contract refusal.
@@ -1832,14 +1833,13 @@ def test_w10_the_ate_variance_keeps_the_same_row_covariance() -> None:
         curve = result[f"ey[{level}]"].influence_curve
         ate = result[f"ate[{level} vs 0.0]"]
         joint = float(np.var(curve - reference, ddof=1) / n)
-        assert ate.variance == pytest.approx(joint, rel=1e-12)
+        variance = uncorrected_variance(ate)
+        assert variance == pytest.approx(joint, rel=1e-12)
 
         covariance = float(np.cov(curve, reference)[0, 1])
         assert covariance > 0.0
         dropped = float((np.var(curve, ddof=1) + np.var(reference, ddof=1)) / n)
-        assert abs(dropped - ate.variance) > 0.05 * ate.variance, (
-            "the dropped-covariance mutation vanished"
-        )
+        assert abs(dropped - variance) > 0.05 * variance, "the dropped-covariance mutation vanished"
 
 
 def _max_t_quantile(
@@ -1880,7 +1880,7 @@ def test_w11_the_band_critical_value_uses_the_joint_same_row_curves() -> None:
     estimates = list(result.estimates.values())
     assert len(estimates) == 9
     curves = np.column_stack([estimate.influence_curve for estimate in estimates])
-    std_errors = np.array([estimate.std_error for estimate in estimates])
+    std_errors = np.sqrt([uncorrected_variance(estimate) for estimate in estimates])
     correlation = np.corrcoef(curves, rowvar=False)
     assert np.max(np.abs(correlation - np.eye(9))) > 0.9
 

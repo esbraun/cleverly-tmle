@@ -920,3 +920,70 @@ def test_a_sparse_arm_refit_keeps_its_value_in_the_jackknife_and_the_replicate_r
     for rule in (cluster_jackknife.refit_withheld, replicate.refit_withheld):
         assert not rule(SPARSE_ARM_STATUS)
         assert rule("constant_arm_cell_plugin")
+
+
+def test_a_linearized_restamp_of_a_corrected_estimate_takes_the_multiplier_again() -> None:
+    """Restamping a corrected estimate on a replicate design replaces its variance, and the
+    arm leverage record is applied to the new one, because the multiplier reads the arm's
+    weights and not the design. Mutation control: the restamp that keeps the record but drops
+    the multiplier (the replicate variance alone) is the uncorrected one."""
+    from cleverly.data.replicates import ReplicateDesign, resolve_replicates
+    from cleverly.inference.replicate import replicate_variance, with_linearized
+
+    estimate = _difference()
+    n = estimate.n
+    columns = np.full((n, n), n / (n - 1.0))
+    np.fill_diagonal(columns, 0.0)
+    design = ReplicateDesign(columns=tuple(f"jk{j}" for j in range(n)), type="JK1", combined=False)
+    rw = resolve_replicates(columns, np.ones(n), design, None)
+    record = LeverageCorrection(20.0, 20.0, 2.0)
+    restamped = with_linearized(apply_leverage(estimate, record), rw)
+    uncorrected = replicate_variance(np.asarray(estimate.influence_curve), rw)
+    assert restamped.leverage is not None and restamped.leverage.scales_variance
+    assert restamped.variance == pytest.approx(uncorrected * record.multiplier, rel=1e-14)
+    assert not math.isclose(restamped.variance, uncorrected, rel_tol=1e-6)
+    assert restamped.replicate is not None and restamped.replicate.route == "linearized"
+    # A refit record (scales_variance false) takes the multiplier on the linearized route.
+    refit = with_linearized(apply_leverage(estimate, replace(record, scales_variance=False)), rw)
+    assert refit.variance == pytest.approx(restamped.variance, rel=1e-14)
+    # An estimate without a record is restamped as it was.
+    assert with_linearized(estimate, rw).variance == pytest.approx(uncorrected, rel=1e-14)
+
+
+def test_a_contrast_of_corrected_means_does_not_take_the_multiplier_twice(
+    weighted_fit: tuple[Any, dict[str, Any]],
+) -> None:
+    """A user difference of two corrected means takes its MOVER interval from the means' own
+    corrected variances: each already holds its multiplier, so the difference's record supplies
+    only its df cap. Mutation control: the interval whose means take the difference's
+    multiplier again is a different one."""
+    from cleverly.inference.influence import implied_correlation, mover_ci
+
+    result, _ = weighted_fit
+    difference = result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+    record = difference.leverage
+    assert difference.interval_scale == "mover" and record is not None
+    assert difference.components is not None
+    one, zero = difference.components
+    assert one.leverage is not None and zero.leverage is not None
+
+    def interval(factor: float) -> tuple[float, float]:
+        arms = [
+            replace(arm, variance=arm.variance * factor, leverage=record, rule_widened=False)
+            for arm in (one, zero)
+        ]
+        return mover_ci(
+            arms[0].psi,
+            arms[0].ci,
+            arms[1].psi,
+            arms[1].ci,
+            correlation=implied_correlation(
+                difference.variance, arms[0].variance, arms[1].variance
+            ),
+        )
+
+    margin = difference.residual_margin
+    low, high = interval(1.0)
+    assert difference.ci == pytest.approx((low - margin, high + margin), rel=1e-12, abs=1e-14)
+    twice = interval(record.multiplier)
+    assert not np.allclose(difference.ci, (twice[0] - margin, twice[1] + margin), rtol=1e-7)

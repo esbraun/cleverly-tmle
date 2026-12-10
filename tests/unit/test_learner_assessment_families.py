@@ -21,6 +21,7 @@ from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._reruns_pending import pending_limits
 from cleverly.validation import _learner_families as families
 from cleverly.validation._learner_assessment import learner_assessment
+from tests.conftest import uncorrected_variance
 
 pytestmark = pytest.mark.filterwarnings("ignore::FutureWarning")
 
@@ -2064,8 +2065,9 @@ def test_t9_two_phase_ladder_feeds_the_reference_end_to_end(
     assert design is not None
     name = next(iter(fit.estimates))
     stored = np.asarray(fit[name].influence_curve, dtype=float)
-    se = float(fit[name].plugin_std_error)
-    # The stored curve is on the inference scale: the plug-in SE is its sample SD over sqrt(n).
+    se = math.sqrt(uncorrected_variance(fit[name]))
+    # The stored curve is on the inference scale: the plug-in SE, before the arm leverage
+    # multiplier, is its sample SD over sqrt(n).
     assert se == pytest.approx(np.std(stored, ddof=1) / math.sqrt(stored.size), rel=1e-12)
     calls = _recording_references(monkeypatch)
     check = learner_assessment(fit, estimand=name, checks=("subsample",), random_state=0).checks[0]

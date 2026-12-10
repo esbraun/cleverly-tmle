@@ -417,6 +417,7 @@ class TestNoSilentFallback:
 
     CLUSTERS = 8
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("offset", [0, 1])
     def test_a_point_entry_is_read(self, offset: int, monkeypatch: pytest.MonkeyPatch) -> None:
         entries = {("tmle_in_sample", kind): self.CLUSTERS + offset for kind in ("att", "rr")}
@@ -444,6 +445,7 @@ class TestNoSilentFallback:
             assert read[name] == floors[kind], name
         assert read["ate"] == _inference_status.CLUSTER_INTERVAL_FLOORS[family]
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("clusters", [FEW_CLUSTER_THRESHOLD - 1, FEW_CLUSTER_THRESHOLD])
     def test_a_key_without_an_entry_reads_forty(self, clusters: int) -> None:
         result = point_fit("tmle_in_sample_known", clusters, estimands=BINARY, n_bootstrap=20)

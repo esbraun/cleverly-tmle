@@ -246,7 +246,8 @@ stratum. The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degr
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
 on an unclustered estimate. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
-difference take the difference's factor. As $c$ grows, $m$ tends to 1 and the $t$ to the normal,
+difference take the difference's factor, unless a component already carries its own correction,
+as the corrected means of a user contrast do. As $c$ grows, $m$ tends to 1 and the $t$ to the normal,
 so the plain influence-curve interval is the limit. At $c = 200$ the half-width grows by about
 1.4%, at 50 by about 6% and at 25 by about 11%. `to_frame()` carries `leverage_multiplier`,
 `leverage_df` and `arm_count`, and the point estimate does not change.

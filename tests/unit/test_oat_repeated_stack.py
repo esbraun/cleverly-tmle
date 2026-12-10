@@ -28,6 +28,7 @@ from cleverly.exceptions import DataWarning
 from cleverly.inference import influence as influence_module
 from cleverly.inference.influence import make_estimate, median_estimates
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from tests.conftest import uncorrected_variance
 from tests.studies import oat_per_arm_laws as laws
 
 pytestmark = pytest.mark.xdist_group("oat_repeated_stack")
@@ -91,7 +92,9 @@ class TestRW1PerDrawIdentity:
             np.testing.assert_allclose(
                 record[name].curve, single[name].influence_curve, rtol=1e-12, atol=1e-15
             )
-            assert record[name].se == pytest.approx(single[name].std_error, rel=1e-12)
+            # A draw keeps its curve's SE, before the arm leverage multiplier (X151-F5).
+            expected = np.sqrt(uncorrected_variance(single[name]))
+            assert record[name].se == pytest.approx(expected, rel=1e-12)
             assert record[name].shipped_se == pytest.approx(reference.shipped_se, rel=1e-12)
             assert record[name].status == "influence_curve"
 
@@ -104,10 +107,20 @@ class TestRW1PerDrawIdentity:
             assert single.repeats[0].inference[name].shipped_se < single[name].std_error
 
     def test_the_median_is_the_singles(self, repeated: Any, singles: list[Any]) -> None:
-        combined = median_estimates([single.estimates for single in singles])
+        # The median combines the draws before the arm leverage multiplier (X151-F5), so it
+        # reads each single fit's uncorrected variance.
+        draws = [
+            {
+                name: replace(estimate, variance=uncorrected_variance(estimate), leverage=None)
+                for name, estimate in single.estimates.items()
+            }
+            for single in singles
+        ]
+        combined = median_estimates(draws)
         for name in ESTIMANDS:
             assert repeated[name].psi == pytest.approx(combined[name].psi, rel=1e-12)
-            assert repeated[name].std_error == pytest.approx(combined[name].std_error, rel=1e-12)
+            variance = uncorrected_variance(repeated[name])
+            assert variance == pytest.approx(combined[name].variance, rel=1e-12)
 
     @pytest.mark.parametrize("draw", [0, 1, 2])
     def test_fitted_stack_reads_the_requested_draw(

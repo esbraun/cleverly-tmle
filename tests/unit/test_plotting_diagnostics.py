@@ -44,6 +44,7 @@ from cleverly.plotting import (
     repeats,
 )
 from cleverly.plotting import _diagnostics as diagnostics_module
+from tests.conftest import uncorrected_variance
 from tests.unit.test_plotting_core import assert_no_note_text
 
 pytestmark = pytest.mark.xdist_group("plotting_diagnostics")
@@ -1058,9 +1059,29 @@ def test_v19_fold_evaluated_fit_says_so(single: Any) -> None:
 _NOT_THE_VARIANCE = "so this curve is not the reported variance"
 
 
+def test_v19_names_the_arm_leverage_multiplier(single: Any) -> None:
+    """X151-F5: a corrected estimate names its multiplier, and is compared on the variance
+    before it. Mutation controls: a corrected variance that is not the curve's times the
+    multiplier still gets the gap note, and an estimate without the record names none."""
+    estimate = single["ate"]
+    assert estimate.leverage is not None and estimate.leverage.multiplier > 1.0
+    note = _core.note_text(influence(estimate))
+    assert f"this curve's times {estimate.leverage.multiplier:.3g}, the arm leverage" in note
+    assert _NOT_THE_VARIANCE not in note
+    moved = replace(estimate, variance=estimate.variance * 1.5)
+    assert _NOT_THE_VARIANCE in _core.note_text(influence(moved))
+    plain = replace(estimate, variance=uncorrected_variance(estimate), leverage=None)
+    assert "arm leverage" not in _core.note_text(influence(plain))
+    assert _NOT_THE_VARIANCE not in _core.note_text(influence(plain))
+    unscaled = replace(estimate, leverage=replace(estimate.leverage, scales_variance=False))
+    assert "computed otherwise" in _core.note_text(influence(unscaled))
+
+
 def test_v19_says_when_the_reported_variance_is_not_the_curves(single: Any) -> None:
     """X181-F1: any gap between the reported variance and the curve's gets a note and a reason."""
-    estimate = single["ate"]
+    # The estimate before its arm leverage multiplier, which the test above covers.
+    corrected = single["ate"]
+    estimate = replace(corrected, variance=uncorrected_variance(corrected), leverage=None)
     # control: the in-sample fit reports the curve's own variance, so no note
     assert _NOT_THE_VARIANCE not in _core.note_text(influence(estimate))
     moved = estimate.variance * 1.5

@@ -809,8 +809,14 @@ def with_linearized(
         statuses mapped to the curve's, and ``reference_df`` its design df. A df below 1 takes
         ``"no_cluster_variance_plugin"``, which :func:`replicate_estimates` gives the whole fit.
         An estimate whose PSUs hold concentrated mass (:func:`concentrated_psus`) takes
-        ``"concentrated_psu_plugin"``, which labels the interval and keeps it.
+        ``"concentrated_psu_plugin"``, which labels the interval and keeps it. An estimate
+        that already carries an arm leverage record (X151-F5,
+        :func:`~cleverly.inference.influence.apply_leverage`) takes it again on the linearized
+        variance, multiplier included, because the multiplier reads the arm's weights and not
+        the design.
     """
+    from .influence import apply_leverage
+
     curve = np.asarray(estimate.influence_curve, dtype=float)
     # A curve with no non-zero row (a contrast of two arms that coincide by construction,
     # such as a separable arm and its parent before the first event) has variance zero under
@@ -831,7 +837,7 @@ def with_linearized(
         df=df,
     )
     reference = _reference(df) if supplies_inference(status) else None
-    return replace(
+    linearized = replace(
         estimate,
         replicate=record,
         variance=float(variance),
@@ -844,7 +850,11 @@ def with_linearized(
         estimand_floor=None,
         floor_reason=None,
         support=estimate.support if support_of is None else support_of(status, reference),
+        leverage=None,
     )
+    if estimate.leverage is None:
+        return linearized
+    return apply_leverage(linearized, replace(estimate.leverage, scales_variance=True))
 
 
 def replicate_estimates(
