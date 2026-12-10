@@ -544,13 +544,15 @@ def test_fits_the_bands_do_not_cover_carry_the_reason() -> None:
 
 
 @pytest.mark.parametrize("builder", ["fit_tmle_two_phase", "fit_tmle_case_control"])
-def test_a_sampling_design_carries_its_refusal_as_the_note(builder: str) -> None:
+def test_an_in_sample_sampling_design_carries_the_in_sample_note(builder: str) -> None:
+    # A cross-fitted design fit carries design bands (test_balance_bands_designs); an
+    # in-sample one is refused for its shrunk residuals before the design is read.
     from tests.unit import _capability_sweep_support as support
 
     result = _quiet(getattr(support, builder))
     table = covariate_balance(result)
     _empty_bands(table)
-    assert "sampling design (two-phase or case-control)" in str(table.band_note)
+    assert iw.IW_IN_SAMPLE in str(table.band_note)
     assert "X132" not in str(table.summary())
 
 

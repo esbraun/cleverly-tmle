@@ -1,0 +1,1019 @@
+{
+ "decisions": {
+  "case_control bands (normal_case_control, sandwich variance)": "tested",
+  "case_control member": "numbers_only",
+  "replicate bands (replicate_t)": "tested",
+  "replicate member": "numbers_only",
+  "two_phase bands (normal_two_phase, conservative on the propensity's terms)": "descriptive",
+  "two_phase member": "numbers_only"
+ },
+ "gates": {
+  "cc-estimated bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.0605320075203491,
+   "low": 0.049823192090572656,
+   "pass": true,
+   "rate": 0.055,
+   "rejections": 550,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated bootstrap family-wise": {
+   "ceiling": 0.075,
+   "high": 0.038242313901095656,
+   "low": 0.02973102090485317,
+   "pass": true,
+   "rate": 0.0338,
+   "rejections": 338,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated bootstrap propensity[0] reference": {
+   "high": 0.018840341687768016,
+   "level": 0.0125,
+   "low": 0.012950218164291231,
+   "pass": false,
+   "rate": 0.0157,
+   "rejections": 157,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated bootstrap propensity[1] reference": {
+   "high": 0.018076625543701843,
+   "level": 0.0125,
+   "low": 0.012314696196337028,
+   "pass": true,
+   "rate": 0.015,
+   "rejections": 150,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated bootstrap tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "cc-estimated control bootstrap-no-se": {
+   "floor": 0.018750000000000003,
+   "high": 0.10659922130172654,
+   "level": 0.0125,
+   "low": 0.06478074349915203,
+   "pass": true,
+   "rate": 0.084,
+   "rejections": 84,
+   "replicates": 1000,
+   "role": "stop"
+  },
+  "cc-estimated control sandwich-no-se": {
+   "floor": 0.018750000000000003,
+   "high": 0.1339999449453564,
+   "level": 0.0125,
+   "low": 0.08716617849248355,
+   "pass": true,
+   "rate": 0.109,
+   "rejections": 109,
+   "replicates": 1000,
+   "role": "stop"
+  },
+  "cc-estimated sandwich family-wise": {
+   "ceiling": 0.075,
+   "high": 0.041522306678750925,
+   "low": 0.032648305631091876,
+   "pass": true,
+   "rate": 0.0369,
+   "rejections": 369,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated sandwich propensity[0] reference": {
+   "high": 0.017092376693325535,
+   "level": 0.0125,
+   "low": 0.011499946547684341,
+   "pass": true,
+   "rate": 0.0141,
+   "rejections": 141,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated sandwich propensity[1] reference": {
+   "high": 0.017748843241262982,
+   "level": 0.0125,
+   "low": 0.012042809438558885,
+   "pass": true,
+   "rate": 0.0147,
+   "rejections": 147,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-estimated sandwich tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "cc-matched bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.05865027137704446,
+   "low": 0.0481064354876554,
+   "pass": true,
+   "rate": 0.0532,
+   "rejections": 532,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched bootstrap family-wise": {
+   "ceiling": 0.075,
+   "high": 0.0364396763170338,
+   "low": 0.028135167568297387,
+   "pass": true,
+   "rate": 0.0321,
+   "rejections": 321,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched bootstrap propensity[0] reference": {
+   "high": 0.017201873577415257,
+   "level": 0.0125,
+   "low": 0.011590337062571109,
+   "pass": true,
+   "rate": 0.0142,
+   "rejections": 142,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched bootstrap propensity[1] reference": {
+   "high": 0.016873277106007743,
+   "level": 0.0125,
+   "low": 0.011319272393421492,
+   "pass": true,
+   "rate": 0.0139,
+   "rejections": 139,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched bootstrap tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "cc-matched control sandwich-unit-weights": {
+   "floor": 0.018750000000000003,
+   "high": 1.0,
+   "level": 0.0125,
+   "low": 0.995405417351527,
+   "pass": true,
+   "rate": 1.0,
+   "rejections": 1000,
+   "replicates": 1000,
+   "role": "stop"
+  },
+  "cc-matched sandwich family-wise": {
+   "ceiling": 0.075,
+   "high": 0.04889949696936302,
+   "low": 0.03926507546842631,
+   "pass": true,
+   "rate": 0.0439,
+   "rejections": 439,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched sandwich propensity[0] reference": {
+   "high": 0.01840411895057832,
+   "level": 0.0125,
+   "low": 0.012586874556365625,
+   "pass": true,
+   "rate": 0.0153,
+   "rejections": 153,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched sandwich propensity[1] reference": {
+   "high": 0.019167192530586828,
+   "level": 0.0125,
+   "low": 0.013223044918071181,
+   "pass": false,
+   "rate": 0.016,
+   "rejections": 160,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-matched sandwich tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "cc-unmatched bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.05519604263309845,
+   "low": 0.04496343900711117,
+   "pass": true,
+   "rate": 0.0499,
+   "rejections": 499,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched bootstrap family-wise": {
+   "ceiling": 0.075,
+   "high": 0.035802733231301696,
+   "low": 0.027572646371751823,
+   "pass": true,
+   "rate": 0.0315,
+   "rejections": 315,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched bootstrap propensity[0] reference": {
+   "high": 0.01533537807977917,
+   "level": 0.0125,
+   "low": 0.010058798987856329,
+   "pass": true,
+   "rate": 0.0125,
+   "rejections": 125,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched bootstrap propensity[1] reference": {
+   "high": 0.01599541138039333,
+   "level": 0.0125,
+   "low": 0.010598058197040046,
+   "pass": true,
+   "rate": 0.0131,
+   "rejections": 131,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched bootstrap tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "cc-unmatched sandwich family-wise": {
+   "ceiling": 0.075,
+   "high": 0.04637432164909299,
+   "low": 0.036992307377908124,
+   "pass": true,
+   "rate": 0.0415,
+   "rejections": 415,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched sandwich propensity[0] reference": {
+   "high": 0.01829498606165619,
+   "level": 0.0125,
+   "low": 0.012496116563699271,
+   "pass": true,
+   "rate": 0.0152,
+   "rejections": 152,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched sandwich propensity[1] reference": {
+   "high": 0.016215104332058743,
+   "level": 0.0125,
+   "low": 0.01077813285848319,
+   "pass": true,
+   "rate": 0.0133,
+   "rejections": 133,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "cc-unmatched sandwich tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-boot bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.05865027137704446,
+   "low": 0.0481064354876554,
+   "pass": true,
+   "rate": 0.0532,
+   "rejections": 532,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot coarse family-wise": {
+   "ceiling": 0.075,
+   "high": 0.05330937329870194,
+   "low": 0.04325162884366803,
+   "pass": true,
+   "rate": 0.0481,
+   "rejections": 481,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot coarse propensity[0] reference": {
+   "high": 0.023502558681728652,
+   "level": 0.0125,
+   "low": 0.01688356628237553,
+   "pass": false,
+   "rate": 0.02,
+   "rejections": 200,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot coarse propensity[1] reference": {
+   "high": 0.02533421041485096,
+   "level": 0.0125,
+   "low": 0.018450247130047333,
+   "pass": false,
+   "rate": 0.0217,
+   "rejections": 217,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot coarse tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-boot control null-form": {
+   "floor": 0.018750000000000003,
+   "high": 0.12570051769231208,
+   "level": 0.0125,
+   "low": 0.1149500932595206,
+   "pass": true,
+   "rate": 0.12025,
+   "rejections": 2405,
+   "replicates": 20000,
+   "role": "stop"
+  },
+  "rep-boot default family-wise": {
+   "ceiling": 0.075,
+   "high": 0.054043300458602866,
+   "low": 0.04391710974800489,
+   "pass": true,
+   "rate": 0.0488,
+   "rejections": 488,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot default propensity[0] reference": {
+   "high": 0.02769663696312925,
+   "level": 0.0125,
+   "low": 0.020485714047362658,
+   "pass": false,
+   "rate": 0.0239,
+   "rejections": 239,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot default propensity[1] reference": {
+   "high": 0.02748221232425136,
+   "level": 0.0125,
+   "low": 0.02030032810761116,
+   "pass": false,
+   "rate": 0.0237,
+   "rejections": 237,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-boot default tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-boot design degrees of freedom": {
+   "expected": 60,
+   "pass": true,
+   "role": "stop",
+   "seen": [
+    60
+   ]
+  },
+  "rep-brr bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.06324728814331362,
+   "low": 0.0523057412583699,
+   "pass": true,
+   "rate": 0.0576,
+   "rejections": 576,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr coarse family-wise": {
+   "ceiling": 0.075,
+   "high": 0.043317413612309015,
+   "low": 0.03425171955153441,
+   "pass": true,
+   "rate": 0.0386,
+   "rejections": 386,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr coarse propensity[0] reference": {
+   "high": 0.017311335674725013,
+   "level": 0.0125,
+   "low": 0.011680762708274279,
+   "pass": true,
+   "rate": 0.0143,
+   "rejections": 143,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr coarse propensity[1] reference": {
+   "high": 0.018185821694884356,
+   "level": 0.0125,
+   "low": 0.012405390339915312,
+   "pass": true,
+   "rate": 0.0151,
+   "rejections": 151,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr coarse tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-brr control null-form": {
+   "floor": 0.018750000000000003,
+   "high": 0.031252279758995534,
+   "level": 0.0125,
+   "low": 0.02573588391903751,
+   "pass": true,
+   "rate": 0.0284,
+   "rejections": 568,
+   "replicates": 20000,
+   "role": "stop"
+  },
+  "rep-brr default family-wise": {
+   "ceiling": 0.075,
+   "high": 0.04173362234807653,
+   "low": 0.032836815473186405,
+   "pass": true,
+   "rate": 0.0371,
+   "rejections": 371,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr default propensity[0] reference": {
+   "high": 0.018185821694884356,
+   "level": 0.0125,
+   "low": 0.012405390339915312,
+   "pass": true,
+   "rate": 0.0151,
+   "rejections": 151,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr default propensity[1] reference": {
+   "high": 0.017858136636374783,
+   "level": 0.0125,
+   "low": 0.012133405421130818,
+   "pass": true,
+   "rate": 0.0148,
+   "rejections": 148,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-brr default tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-brr design degrees of freedom": {
+   "expected": 16,
+   "pass": true,
+   "role": "stop",
+   "seen": [
+    16
+   ]
+  },
+  "rep-jkn bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.05969588063484089,
+   "low": 0.049059988356769293,
+   "pass": true,
+   "rate": 0.0542,
+   "rejections": 542,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn coarse family-wise": {
+   "ceiling": 0.075,
+   "high": 0.04183926729325892,
+   "low": 0.03293108333230991,
+   "pass": true,
+   "rate": 0.0372,
+   "rejections": 372,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn coarse propensity[0] reference": {
+   "high": 0.017967397296474164,
+   "level": 0.0125,
+   "low": 0.01222403444947138,
+   "pass": true,
+   "rate": 0.0149,
+   "rejections": 149,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn coarse propensity[1] reference": {
+   "high": 0.017967397296474164,
+   "level": 0.0125,
+   "low": 0.01222403444947138,
+   "pass": true,
+   "rate": 0.0149,
+   "rejections": 149,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn coarse tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-jkn control null-form": {
+   "floor": 0.018750000000000003,
+   "high": 0.03527491713087924,
+   "level": 0.0125,
+   "low": 0.029411574942104578,
+   "pass": true,
+   "rate": 0.03225,
+   "rejections": 645,
+   "replicates": 20000,
+   "role": "stop"
+  },
+  "rep-jkn default family-wise": {
+   "ceiling": 0.075,
+   "high": 0.039618875459288105,
+   "low": 0.030953313363726403,
+   "pass": true,
+   "rate": 0.0351,
+   "rejections": 351,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn default propensity[0] reference": {
+   "high": 0.018076625543701843,
+   "level": 0.0125,
+   "low": 0.012314696196337028,
+   "pass": true,
+   "rate": 0.015,
+   "rejections": 150,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn default propensity[1] reference": {
+   "high": 0.0193849466613847,
+   "level": 0.0125,
+   "low": 0.013405077141161695,
+   "pass": false,
+   "rate": 0.0162,
+   "rejections": 162,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "rep-jkn default tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "rep-jkn design degrees of freedom": {
+   "expected": 30,
+   "pass": true,
+   "role": "stop",
+   "seen": [
+    30
+   ]
+  },
+  "tp augmented family-wise": {
+   "ceiling": 0.075,
+   "high": 0.008054156300208318,
+   "low": 0.004349547560500437,
+   "pass": true,
+   "rate": 0.006,
+   "rejections": 60,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp augmented propensity[0] reference": {
+   "high": 0.008054156300208318,
+   "level": 0.0125,
+   "low": 0.004349547560500437,
+   "pass": false,
+   "rate": 0.006,
+   "rejections": 60,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp augmented propensity[1] reference": {
+   "high": 0.007478905026533259,
+   "level": 0.0125,
+   "low": 0.0039258182670273215,
+   "pass": false,
+   "rate": 0.0055,
+   "rejections": 55,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp augmented tested": {
+   "floor": 0.99,
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "tp bands family-wise": {
+   "ceiling": 0.075,
+   "high": 0.046584909031921355,
+   "low": 0.03718154809952357,
+   "pass": true,
+   "rate": 0.0417,
+   "rejections": 417,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp bands witness W1^2 reference": {
+   "high": 0.028446617049978758,
+   "level": 0.0125,
+   "low": 0.021135073944412924,
+   "pass": false,
+   "rate": 0.0246,
+   "rejections": 246,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp bands witness W2^2 reference": {
+   "high": 0.021881357640187192,
+   "level": 0.0125,
+   "low": 0.015506273997361873,
+   "pass": false,
+   "rate": 0.0185,
+   "rejections": 185,
+   "replicates": 10000,
+   "role": "candidate"
+  },
+  "tp bands witness rows": {
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  },
+  "tp control bands-no-sampling-term": {
+   "floor": 0.018750000000000003,
+   "high": 0.25832914145689656,
+   "level": 0.0125,
+   "low": 0.19587388634231892,
+   "pass": true,
+   "rate": 0.226,
+   "rejections": 226,
+   "replicates": 1000,
+   "role": "stop"
+  },
+  "tp family counted": {
+   "pass": true,
+   "role": "stop",
+   "share": 1.0
+  }
+ },
+ "recorded": {
+  "cc-estimated band references": [
+   "normal_case_control"
+  ],
+  "cc-estimated bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-estimated bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-estimated bootstrap groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "cc-estimated bootstrap omissions": [],
+  "cc-estimated bootstrap references": [
+   "case_control_bootstrap"
+  ],
+  "cc-estimated sandwich groups": {
+   "max": 6.0,
+   "median": 6.0,
+   "min": 4.0,
+   "n": 20000,
+   "q10": 6.0,
+   "q90": 6.0
+  },
+  "cc-estimated sandwich omissions": [],
+  "cc-estimated sandwich references": [
+   "case_control_sandwich"
+  ],
+  "cc-estimated seconds": {
+   "max": 1.5984955389999413,
+   "median": 0.6644364774999758,
+   "min": 0.5320670700002665,
+   "n": 10000,
+   "q10": 0.559417015599729,
+   "q90": 0.87418813649997
+  },
+  "cc-matched band references": [
+   "normal_case_control"
+  ],
+  "cc-matched bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-matched bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-matched bootstrap groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "cc-matched bootstrap omissions": [],
+  "cc-matched bootstrap references": [
+   "case_control_bootstrap"
+  ],
+  "cc-matched sandwich groups": {
+   "max": 6.0,
+   "median": 5.0,
+   "min": 5.0,
+   "n": 20000,
+   "q10": 5.0,
+   "q90": 6.0
+  },
+  "cc-matched sandwich omissions": [],
+  "cc-matched sandwich references": [
+   "case_control_sandwich"
+  ],
+  "cc-matched seconds": {
+   "max": 0.4652141920005306,
+   "median": 0.23944598400021277,
+   "min": 0.18113731700032076,
+   "n": 10000,
+   "q10": 0.19857361530030176,
+   "q90": 0.2895392909002112
+  },
+  "cc-unmatched band references": [
+   "normal_case_control"
+  ],
+  "cc-unmatched bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-unmatched bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "cc-unmatched bootstrap groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "cc-unmatched bootstrap omissions": [],
+  "cc-unmatched bootstrap references": [
+   "case_control_bootstrap"
+  ],
+  "cc-unmatched sandwich groups": {
+   "max": 6.0,
+   "median": 6.0,
+   "min": 6.0,
+   "n": 20000,
+   "q10": 6.0,
+   "q90": 6.0
+  },
+  "cc-unmatched sandwich omissions": [],
+  "cc-unmatched sandwich references": [
+   "case_control_sandwich"
+  ],
+  "cc-unmatched seconds": {
+   "max": 1.054325814999629,
+   "median": 0.596724833000053,
+   "min": 0.5265059910000218,
+   "n": 10000,
+   "q10": 0.5383152087000326,
+   "q90": 0.7062076175999209
+  },
+  "rep-boot band references": [
+   "replicate_t"
+  ],
+  "rep-boot bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-boot bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-boot coarse groups": {
+   "max": 6.0,
+   "median": 6.0,
+   "min": 6.0,
+   "n": 20000,
+   "q10": 6.0,
+   "q90": 6.0
+  },
+  "rep-boot coarse omissions": [],
+  "rep-boot coarse references": [
+   "replicate_f"
+  ],
+  "rep-boot default groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "rep-boot default omissions": [],
+  "rep-boot default references": [
+   "replicate_f"
+  ],
+  "rep-boot seconds": {
+   "max": 0.5225907430000234,
+   "median": 0.12378011699999547,
+   "min": 0.10667892499998288,
+   "n": 10000,
+   "q10": 0.11453640919994541,
+   "q90": 0.18787497150008223
+  },
+  "rep-brr band references": [
+   "replicate_t"
+  ],
+  "rep-brr bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-brr bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-brr coarse groups": {
+   "max": 2.0,
+   "median": 2.0,
+   "min": 2.0,
+   "n": 20000,
+   "q10": 2.0,
+   "q90": 2.0
+  },
+  "rep-brr coarse omissions": [],
+  "rep-brr coarse references": [
+   "replicate_f"
+  ],
+  "rep-brr default groups": {
+   "max": 6.0,
+   "median": 6.0,
+   "min": 6.0,
+   "n": 20000,
+   "q10": 6.0,
+   "q90": 6.0
+  },
+  "rep-brr default omissions": [],
+  "rep-brr default references": [
+   "replicate_f"
+  ],
+  "rep-brr seconds": {
+   "max": 0.05473913400010133,
+   "median": 0.020094763000031435,
+   "min": 0.017910509000103048,
+   "n": 10000,
+   "q10": 0.019106576399929055,
+   "q90": 0.029222816500032424
+  },
+  "rep-jkn band references": [
+   "replicate_t"
+  ],
+  "rep-jkn bands not_finite": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-jkn bands not_psd": {
+   "max": 0.0,
+   "median": 0.0,
+   "min": 0.0,
+   "n": 10000,
+   "q10": 0.0,
+   "q90": 0.0
+  },
+  "rep-jkn coarse groups": {
+   "max": 3.0,
+   "median": 3.0,
+   "min": 3.0,
+   "n": 20000,
+   "q10": 3.0,
+   "q90": 3.0
+  },
+  "rep-jkn coarse omissions": [],
+  "rep-jkn coarse references": [
+   "replicate_f"
+  ],
+  "rep-jkn default groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "rep-jkn default omissions": [],
+  "rep-jkn default references": [
+   "replicate_f"
+  ],
+  "rep-jkn seconds": {
+   "max": 0.1895801370000072,
+   "median": 0.06370883650001247,
+   "min": 0.05768752200003746,
+   "n": 10000,
+   "q10": 0.06038294289997452,
+   "q90": 0.0973234567999782
+  },
+  "tp augmented groups": {
+   "max": 10.0,
+   "median": 10.0,
+   "min": 10.0,
+   "n": 20000,
+   "q10": 10.0,
+   "q90": 10.0
+  },
+  "tp augmented omissions": [],
+  "tp augmented references": [
+   "chi_square_two_phase"
+  ],
+  "tp band references": [
+   "normal_two_phase"
+  ],
+  "tp bands not_finite": {
+   "n": 0
+  },
+  "tp bands not_psd": {
+   "n": 0
+  },
+  "tp seconds": {
+   "max": 6.437842819000252,
+   "median": 0.9699736225002198,
+   "min": 0.6084611010001026,
+   "n": 10000,
+   "q10": 0.7736830843999087,
+   "q90": 1.324474784500035
+  }
+ },
+ "stop": []
+}

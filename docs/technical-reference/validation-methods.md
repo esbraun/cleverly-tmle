@@ -240,6 +240,7 @@ The test is of that printed, clipped number.
 | clustered reference (`"normal_clustered"`) | with clusters the null does not say how treatments depend within a cluster, so redraws would understate the variance. The band is the plug-in centre $\pm z_{1-0.05/(2m)}\,\mathrm{se}$, with $\mathrm{se}^2$ the null-form sum plus the within-cluster cross-products $\sum_c \sum_{i \ne j \in c} (\mathrm{IF}_i - c_i)(\mathrm{IF}_j - c_j)$ over $n^2$, and $p = 2\Phi(-\lvert \mathrm{SMD} - \text{centre}\rvert/\mathrm{se})$. Below 40 clusters the bands are empty |
 | plug-in centre | each Hajek mean with its indicators replaced by the unclipped score: $\sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a) X_i / \sum_i \sum_a s_a(W_i)\, \omega_i(a) G_i(a)$, with $\omega_i(a)$ the clipped weight at arm $a$ and $s_X$ held at its observed value. Without a clip it is exactly 0, because the score cancels the inverse weight; with a binding clip it carries the clip's shift to first order |
 | cost, work cap and large-call reference (`"normal_large"`) | each draw sums every arm's units through one product of the arm's indicator with a block of per-unit columns, $W$ in all: $K(3m' + 3)$ for the ATE, $(K - 1)(3m' + 3)$ for the ATT and $(2m' + 2) + (K - 1)(m' + 1)$ for the ATC, with $m'$ the contrast's columns (covariates and declared functions) and $K$ the arms. A draw is priced at $n(c_u + c_a K + c_w W) + c_b n W / b$ picoseconds, with $b$ the draws per batch, since the columns are rebuilt once per batch; the integer constants are an upper envelope of one-thread timings (`draw_price` in `_balance_bands.py`), so the price is a deterministic count that replays on any machine. $B$ defaults to $\max(2000, 800m)$, reduced so the call's price stays within 30 seconds but to no fewer than $200 m$. A call that would need fewer uses the normal reference with the plug-in centre and the null-form scale; a binary call with one covariate reaches it between $n = 5 \cdot 10^6$ and $10^7$. `draws=` forces redraws past the cap; `draws=0` gives the SMDs alone. Draws run in batches within a 256 MB budget, the per-unit columns and weights built one row chunk at a time |
+| design references | on a point fit with a sampling design, the plug-in centre $\pm$ a critical value times a design standard error of the influence residuals $\mathrm{IF}_i(A_i) - c_i$, $p$ from the same law. `"replicate_t"`: the replicate variance of their totals, with $t_\nu$ at the design's degrees of freedom. `"normal_case_control"`: the stratified sandwich over the case and control strata or the matched sets. `"normal_two_phase"`: the centre moved by the augmentation with the phase-one regression, and the population null term plus the phase-two sampling term. `DESIGN_BAND_FORMS` sets which give findings; P0-C made the replicate and case-control bands tested and left the two-phase bands descriptive ([sampling designs](#inverse-weight-calibration)), where a row outside its band is printed and is not a finding |
 | seed | `random_state=`, else the fit's seed, else fresh entropy; the draws use `SeedSequence([seed, 0x42414C31])`, a tag apart from every named seed tag of the package. `seed` records it, and passing it back replays the bands. The normal references run no draws and resolve no seed |
 | declared functions | `functions={"name": callable}` adds a row per function in every contrast, standardized by its own spread. The callable receives the covariate frame in the data's backend, numeric covariates by name and each categorical covariate as one column of levels, over every row; the recorded-treatment mask is applied after |
 
@@ -956,10 +957,40 @@ of the fits, and an $h$ that omits a confounder of $M$ and $A$ through the compa
 finding on 400 fits of a $g$ without $W_1$). The default and spline learners' rates, readings,
 were 0.045 to 0.085.
 
+**Sampling designs.** On a point fit with a replicate-weight, two-phase or case-control design,
+each member reads the design and prints its statistic and p-value with no finding. A row's
+treatment is no longer a draw from its score alone: the replicate design states its variance
+through the replicate columns, and outcome-dependent sampling breaks the null variance. Design
+pilot P0-C
+([`inverse_weight_calibration_designs_pilot.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/inverse_weight_calibration_designs_pilot.py),
+summary `tests/studies/inverse_weight_calibration_designs_p0c.json`) measured every reference
+at the true score, 10,000 data sets per design, against the gates of the families pilot: rate at
+0.0125 within 0.4 and 1.5 times the level, 99% Clopper-Pearson, and a family-wise 99% upper bound
+of at most 0.075. No member form passed every reference gate, so `_REPLICATE_FORM`,
+`_TWO_PHASE_FORM` and `_CASE_CONTROL_FORM` stay `"descriptive"`. The balance bands of the same
+fit (the [design references](#covariate-balance-and-its-null-bands)) passed on the replicate
+and case-control designs.
+
+| design | member reference | member rate at 0.0125 | band reference and form |
+| --- | --- | --- | --- |
+| replicate weights | `replicate_f`: the Wald statistic with the replicate variance in place of the null variance, referred to $F(G, \nu - G + 1)$, with groups merged until $G \le \nu - 10$ | 0.015 to 0.016 on JKn ($\nu = 30$) and BRR ($\nu = 16$); 0.024 on a Rao-Wu bootstrap ($\nu = 60$), and 0.020 to 0.022 with groups also merged to $G \le \max(2, \lfloor \nu/10 \rfloor)$ | `replicate_t`, tested: family-wise 0.053 to 0.058 |
+| case-control | `case_control_bootstrap`: the Wald statistic with the stratified sandwich, referred to its bootstrap-t law, rows resampled within the case and control strata or whole matched sets, a declared prevalence's standard error drawn into each replicate. Above the cap, `case_control_sandwich`: the chi-square reference, groups of at least 80 expected rows | bootstrap-t 0.0125 to 0.0131 at a known prevalence, 0.015 to 0.016 with it estimated, 0.014 matched; sandwich 0.013 to 0.016 | `normal_case_control`, tested: family-wise 0.050 to 0.055 |
+| two-phase | `chi_square_two_phase`: the augmented population moment (the phase-two moment at the design weight plus its regression on the phase-one columns over the cohort), its Wald statistic with the population null term plus the sampling term, referred to the chi-square | 0.0055 and 0.0060, below the gate's lower edge | `normal_two_phase`, descriptive: witness rows $W_1^2$ and $W_2^2$ 0.025 and 0.019 |
+
+The replicate failure follows from the replicate variance carrying fewer effective degrees of
+freedom than $\nu$ when the PSU effect is large (standard deviation 1 in the pilot), so its tails
+are heavier than the $F$ reference assumes; merging groups leaves $\nu$ as it is and does not
+correct that. On a two-phase design the propensity's fit balances its own terms, so only rows
+outside them can show the band reference at its level. The case-control law carries a treatment
+log odds ratio of 2.5, so that a zero standard error for the estimated prevalence (rate 0.084 and
+0.109) and unit weights on the matched design fail as mutation controls; the replicate control
+(the null form in place of the replicate variance) and the two-phase control (no sampling term)
+failed too. A non-point fit with a design still refuses.
+
 **Refusals.** The test covers TMLE estimators only. A non-TMLE fit is redirected to its TMLE
 counterpart, a dose-response or g-computation fit refuses as an invalid declaration, an exposure
-ranking is redirected to its kept fits, and the two-phase, case-control and replicate-weight
-designs refuse as an implementation gap until the designs part of X132.
+ranking is redirected to its kept fits, and a fit other than a point fit refuses a two-phase,
+case-control or replicate-weight design as an implementation gap.
 [Scope and refusals](scope-and-refusals.md#not-written-yet) lists the records.
 
 **Cost.** `diagnostics.nuisance_models()` is cached per result, and `validate_result`, `run_all`
