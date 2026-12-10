@@ -62,22 +62,24 @@ def _gap(condition: str, alternative: str = _GAP_ALTERNATIVE) -> Refusal:
     )
 
 
-def _design_refusal(what: str, data: Any, *, replicate: bool = False) -> Refusal | None:
+def _design_refusal(what: str, data: Any, *, design_forms: bool = False) -> Refusal | None:
     """The refusal of a sampling or replicate-weight design, on every family that runs.
 
-    ``replicate=True`` lets a replicate-weight design through, for a request whose replicate
-    form is built (a point fit's members, X132 plan C 2.6).
+    ``design_forms=True`` lets a two-phase or replicate-weight design through, for a request
+    whose design forms are built (a point fit's members, X132 plan C 2.6); a case-control
+    sample is refused either way.
     """
     if data is None:
         return None
-    if _sampling_design(data):
+    case_control = getattr(data, "case_control", None) is not None
+    if case_control or (not design_forms and _sampling_design(data)):
         return _gap(
             f"{what} refuses a fit with a sampling design (two-phase or case-control): the "
             "test's null variance treats each row's treatment as a draw from its fitted score, "
             "which sampling on the outcome breaks, and no design-weighted form is built. Part C "
             "of X132 decides it."
         )
-    if not replicate and getattr(data, "replicates", None) is not None:
+    if not design_forms and getattr(data, "replicates", None) is not None:
         return _gap(
             f"{what} refuses a replicate-weight design: the design states its variance through "
             "replicate weights, and the replicate form of the test is not built. Part C of X132 "
@@ -95,7 +97,7 @@ def _redirect(what: str, method: str, alternative: str) -> Refusal:
 
 
 def weight_tools_refusal(
-    result: Any, what: str = "the inverse-weight calibration", *, replicate: bool = False
+    result: Any, what: str = "the inverse-weight calibration", *, design_forms: bool = False
 ) -> Refusal | None:
     """The record that refuses the inverse-weight tools on ``result``, or ``None`` when they run.
 
@@ -105,15 +107,15 @@ def weight_tools_refusal(
         A fitted result.
     what : str
         The request's name in the refusal text.
-    replicate : bool
-        Whether the request has a replicate form, which lets a point fit with a
+    design_forms : bool
+        Whether the request has its design forms, which lets a point fit with a two-phase or
         replicate-weight design through: the members do, and the balance bands do not yet.
 
     Returns
     -------
     Refusal or None
         ``None`` on a point fit of ``TMLE`` (cross-fitted, in sample, repeated, CV-TMLE),
-        ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment and no sampling or replicate
+        ``CTMLE`` or ``DRTMLE`` with an arm-coded treatment and no case-control
         design, and, without such a design, on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
         omit the nodes they cannot read, and on a blip projection, whose node fits and
@@ -172,7 +174,7 @@ def weight_tools_refusal(
                 "no producing fit.",
                 alternative="Refit the curve with its producing fit kept.",
             )
-        return weight_tools_refusal(route[0], what, replicate=replicate)
+        return weight_tools_refusal(route[0], what, design_forms=design_forms)
     if family in ("augmented_trial", "mediation", "continuous_survival", "continuous_longitudinal"):
         # The trial's g, 1 - g and missingness members (plan C 2.5), the mediation members
         # (plan C 2.1), and the continuous-time survival (2.2) and longitudinal (2.4) members.
@@ -180,7 +182,7 @@ def weight_tools_refusal(
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
     data = getattr(result, "data", None)
-    design = _design_refusal(what, data, replicate=replicate)
+    design = _design_refusal(what, data, design_forms=design_forms)
     if design is not None:
         return design
     if data is not None and not bool(getattr(data, "has_arms", True)):

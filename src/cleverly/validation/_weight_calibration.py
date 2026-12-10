@@ -90,9 +90,11 @@ __all__ = [
     "IW_SELECTED",
     "IW_TAG",
     "IW_TOO_FEW",
+    "IW_TWO_PHASE",
     "IW_WEIGHTED",
     "InverseWeightCalibration",
     "InverseWeightTest",
+    "PhaseTwoDesign",
     "Spec",
     "WeightGroup",
     "assemble",
@@ -182,6 +184,11 @@ IW_REPLICATE_MARGIN: Final = 10
 #: finding. The pilot P0-C measures the reference's size on JKn, bootstrap and BRR designs and
 #: sets this; until it passes, the members are numbers only.
 _REPLICATE_FORM: Literal["gated", "descriptive"] = "descriptive"
+
+#: How a two-phase member uses its chi-square reference (X132 plan C sec. 2.6), as
+#: :data:`_REPLICATE_FORM`. The pilot P0-C measures the augmented reference on an
+#: outcome-dependent two-phase design with a fitted sampling model and sets this.
+_TWO_PHASE_FORM: Literal["gated", "descriptive"] = "descriptive"
 
 # ------------------------------------------------------------------ omission reasons
 
@@ -274,6 +281,15 @@ IW_REPLICATE: Final = (
     "member-level rate is in the docs."
 )
 
+#: The two-phase reference's sentence.
+IW_TWO_PHASE: Final = (
+    "On a two-phase sample each group's moment is the augmented population moment, the "
+    "phase-two moment at the design weight with its regression on the phase-one columns "
+    "added back over the cohort, and the p-values refer its Wald statistic, with the "
+    "population null term plus the sampling term as its variance, to the chi-square "
+    "reference; its measured member-level rate is in the docs."
+)
+
 #: The clustered chi-square reference's sentence.
 IW_CLUSTERED: Final = (
     "The p-values use the chi-square reference with the within-cluster term; its measured "
@@ -360,6 +376,8 @@ def iw_cannot_show(
         extra.append(iw_large_note(seconds))
     if "replicate_f" in references:
         extra.append(IW_REPLICATE)
+    if "chi_square_two_phase" in references:
+        extra.append(IW_TWO_PHASE)
     return (*general, *extra)
 
 
@@ -393,7 +411,12 @@ Mechanism = Literal[
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
 Reference = Literal[
-    "redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", "replicate_f"
+    "redraw",
+    "chi_square_clustered",
+    "chi_square_large",
+    "endpoint_redraw",
+    "replicate_f",
+    "chi_square_two_phase",
 ]
 
 
@@ -482,7 +505,7 @@ class InverseWeightTest:
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
     reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", \
-"replicate_f"} or None
+"replicate_f", "chi_square_two_phase"} or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None
@@ -563,7 +586,8 @@ class InverseWeightCalibration:
         the tested members.
     alpha : float
         The family-wise level, split over ``family_size``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large", "replicate_f"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "replicate_f", \
+"chi_square_two_phase"} or None
         The reference of the reading's p-values; ``None`` with ``draws=0`` or when the
         statistics were skipped.
     draws : int or None
@@ -869,7 +893,13 @@ def default_draws(family: int) -> int:
 
 
 def draw_plan(
-    family: int, work_rows: int, draws: int | None, *, clustered: bool, replicated: bool = False
+    family: int,
+    work_rows: int,
+    draws: int | None,
+    *,
+    clustered: bool,
+    replicated: bool = False,
+    two_phase: bool = False,
 ) -> tuple[Reference | None, int | None]:
     """The reference and redraw count of a reading (X132 plan sec. 2.3).
 
@@ -893,18 +923,21 @@ def draw_plan(
     replicated : bool
         Whether the fit has a replicate-weight design, whose reference is
         ``"replicate_f"`` whatever its clusters.
+    two_phase : bool
+        Whether the fit has a two-phase design, whose reference is
+        ``"chi_square_two_phase"``.
 
     Returns
     -------
     tuple
         ``(reference, B)``: ``("redraw", B)``, ``("chi_square_clustered", None)``,
-        ``("chi_square_large", None)``, ``("replicate_f", None)``, or ``(None, None)`` for
-        ``draws=0``.
+        ``("chi_square_large", None)``, ``("replicate_f", None)``,
+        ``("chi_square_two_phase", None)``, or ``(None, None)`` for ``draws=0``.
 
     Raises
     ------
     ValueError
-        When ``draws`` is negative, positive on a clustered or replicate-weight fit, or
+        When ``draws`` is negative, positive on a clustered, replicate-weight or two-phase fit, or
         positive and below ``20 m``, which cannot reach a finding.
     """
     if draws is not None:
@@ -916,6 +949,13 @@ def draw_plan(
                 "refers the statistic to the design's replicate variance instead, because "
                 "independent redraws would ignore the sampling design; leave draws= out, or "
                 "pass draws=0 for the statistics alone."
+            )
+        if draws > 0 and two_phase:
+            raise ValueError(
+                "draws= sets the redraws of each level's indicator, and a two-phase fit refers "
+                "the augmented moment to its design variance instead, because redraws on the "
+                "phase-two rows would ignore the sampling; leave draws= out, or pass draws=0 "
+                "for the statistics alone."
             )
         if draws > 0 and clustered:
             raise ValueError(
@@ -935,6 +975,8 @@ def draw_plan(
         return "redraw", int(draws)
     if replicated:
         return "replicate_f", None
+    if two_phase:
+        return "chi_square_two_phase", None
     if clustered:
         return "chi_square_clustered", None
     wanted = default_draws(family)
@@ -1129,6 +1171,49 @@ def redraw_finding(exceeded: int, draws: int, family: int) -> bool:
     return _INVERSE_ALPHA * family * (1 + exceeded) < draws + 1
 
 
+@dataclass(frozen=True)
+class PhaseTwoDesign:
+    """A two-phase sample's design over a member's rows (X132 plan C sec. 2.6).
+
+    Parameters
+    ----------
+    phase_two : ndarray of bool
+        ``(n,)`` the phase-two indicator :math:`C`.
+    user : ndarray
+        ``(n,)`` the user's probability weights, read on the phase-two rows.
+    sampling : ndarray
+        ``(n,)`` the tilted sampling probability :math:`\\pi^*`, one on the certain rows.
+    augment : callable
+        ``augment(target)`` takes the ``(n, G)`` per-row moments :math:`x e`, zero off the
+        formed phase-two rows, and returns their regression :math:`\\hat G(V)` on the
+        phase-one columns, ``(n, G)`` on every row, cross-fitted on the cohort's folds among
+        the phase-two rows not sampled with certainty.
+    """
+
+    phase_two: BoolArray
+    user: FloatArray
+    sampling: FloatArray
+    augment: Callable[[FloatArray], FloatArray]
+
+
+def _two_phase_moment(
+    target: FloatArray, fitted: FloatArray, design: PhaseTwoDesign
+) -> tuple[FloatArray, FloatArray]:
+    """The augmented moment and its variance's sampling term.
+
+    ``m = sum user [(C/pi*) x e - (C/pi* - 1) G(V)]``; the sampling term is
+    ``sum_{C=1} user^2 (1 - pi*)/pi*^2 (x e - G)(x e - G)'``.
+    """
+    c = design.phase_two.astype(float)
+    ratio = np.where(design.phase_two, 1.0 / design.sampling, 0.0)
+    u = design.user
+    moment = (u * ratio) @ target - (u * (c * ratio - 1.0)) @ fitted
+    residual = (target - fitted)[design.phase_two]
+    pi = design.sampling[design.phase_two]
+    scale = u[design.phase_two] ** 2 * (1.0 - pi) / pi**2
+    return moment, (residual * scale[:, None]).T @ residual
+
+
 def member(
     name: str,
     mechanism: Mechanism,
@@ -1150,6 +1235,7 @@ def member(
     statistics: bool = True,
     fold: IntArray | None = None,
     replicates: ReplicateWeights | None = None,
+    two_phase: PhaseTwoDesign | None = None,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
@@ -1208,6 +1294,12 @@ def member(
         to at most ``nu - IW_REPLICATE_MARGIN`` (:func:`merge_groups`), and refers the
         statistic to ``F(G, nu - G + 1)`` (``reference="replicate_f"``), with ``nu`` the
         design's degrees of freedom over the formed rows. ``None`` for no design.
+    two_phase : PhaseTwoDesign or None
+        The fit's two-phase design over these ``n`` rows. The groups form on the phase-two
+        rows at the user's weights, their counts read the design weight ``user/pi*``, and the
+        statistic is the Wald form of the augmented moment (:class:`PhaseTwoDesign`) with the
+        population null term plus the sampling term as its covariance, referred to the
+        chi-square law (``reference="chi_square_two_phase"``). ``None`` for no design.
 
     Returns
     -------
@@ -1225,10 +1317,17 @@ def member(
     moved = np.asarray(clipped, dtype=bool)
     at_zero, at_one = s <= 0.0, s >= 1.0
     inside = ~(at_zero | at_one)
-    folds = None if fold is None else np.asarray(fold)[inside]
-    codes = groups(s[inside], w[inside], floor, folds)
+    # On a two-phase sample only the phase-two rows carry the level's indicator; the groups
+    # form there at the user's weights, and the counts read the design weight user/pi*.
+    sampled = np.ones(s.size, dtype=bool) if two_phase is None else two_phase.phase_two
+    if two_phase is not None:
+        w = np.where(sampled, two_phase.user / two_phase.sampling, 0.0)
+    eligible_rows = inside & sampled
+    folds = None if fold is None else np.asarray(fold)[eligible_rows]
+    ranking = w if two_phase is None else two_phase.user
+    codes = groups(s[eligible_rows], ranking[eligible_rows], floor, folds)
     formed = codes >= 0
-    rows = np.flatnonzero(inside)[formed]
+    rows = np.flatnonzero(eligible_rows)[formed]
     code = codes[formed]
     # A replicate design states the whole variance, the cluster term included.
     clusters = None if cluster is None or replicates is not None else np.asarray(cluster)
@@ -1250,7 +1349,9 @@ def member(
         reason = IW_TOO_FEW
     tested = reason is None
     contradictions = (
-        int(np.sum(at_zero & (d == 1.0)) + np.sum(at_one & (d == 0.0))) if statistics else 0
+        int(np.sum(sampled & at_zero & (d == 1.0)) + np.sum(sampled & at_one & (d == 0.0)))
+        if statistics
+        else 0
     )
     base = InverseWeightTest(
         name=name,
@@ -1266,9 +1367,9 @@ def member(
         chi_square_error_null=float("nan"),
         groups=(),
         contradictions=contradictions,
-        boundary=int(np.sum(~inside)),
+        boundary=int(np.sum(sampled & ~inside)),
         bound=(float(bound[0]), float(bound[1])),
-        clipped_share=float(np.mean(moved)) if moved.size else float("nan"),
+        clipped_share=float(np.mean(moved[sampled])) if sampled.any() else float("nan"),
         omission=reason,
         design_df=nu,
     )
@@ -1299,11 +1400,20 @@ def member(
         draws,
         clustered=clusters is not None,
         replicated=replicates is not None,
+        two_phase=two_phase is not None,
     )
     moment = _observed_moment(name, ds, ss, ws, code)
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     variance = np.diag(diagonal)
-    if design is not None:
+    if two_phase is not None:
+        # The augmented moment in the user's scale: x e on the formed phase-two rows.
+        target = np.zeros((s.size, count))
+        target[rows, code] = ds / ss - 1.0
+        moment, sampling = _two_phase_moment(target, two_phase.augment(target), two_phase)
+        us = two_phase.user[rows]
+        population = us * us / two_phase.sampling[rows] * (1.0 - ss) / ss
+        variance = np.diag(np.bincount(code, weights=population, minlength=count)) + sampling
+    elif design is not None:
         variance = _replicate_variance(ds, ss, ws, code, design)
     elif clusters is not None:
         x = ds / ss - 1.0
@@ -1335,7 +1445,9 @@ def member(
         for g in range(count)
     )
     statistic, df, psd = _wald(
-        moment, variance, clustered=clusters is not None or design is not None
+        moment,
+        variance,
+        clustered=clusters is not None or design is not None or two_phase is not None,
     )
     if reason in (IW_FEW_CLUSTERS, IW_REPLICATE_DF):
         statistic, df = float("nan"), 0
@@ -1358,6 +1470,9 @@ def member(
         assert nu is not None
         p_value = replicate_p_value(statistic, df, nu)
         finding = eligible and _REPLICATE_FORM == "gated" and p_value < _alpha() / family
+    elif reference == "chi_square_two_phase" and finite:
+        p_value = float(chi2.sf(statistic, df))
+        finding = eligible and _TWO_PHASE_FORM == "gated" and p_value < _alpha() / family
     elif reference in ("chi_square_clustered", "chi_square_large") and finite:
         if reference == "chi_square_clustered" or _LARGE_CALL_FORM != "no_p_value":
             p_value = float(chi2.sf(statistic, df))
@@ -1452,6 +1567,8 @@ def _by(test: InverseWeightTest) -> str:
         return f" by {test.draws:,} redraws"
     if test.reference == "replicate_f":
         return f" by the replicate F reference on {test.design_df} degrees of freedom"
+    if test.reference == "chi_square_two_phase":
+        return " by the chi-square reference of the augmented two-phase moment"
     if test.reference is not None:
         return " by the chi-square reference"
     return ""
@@ -1554,6 +1671,8 @@ def members(
     fitted = IW_IN_SAMPLE if in_sample else None
     cluster = data.cluster
     replicates = getattr(data, "replicates", None)
+    record = getattr(data, "two_phase", None)
+    state = getattr(nuisance, "design", None) if record is not None else None
     weights = np.asarray(data.weights, dtype=float)
     lower = float(config.missingness_bound)
     response_bound = (lower, 1.0)
@@ -1592,6 +1711,7 @@ def members(
                 floor=floor,
                 fold=None if assignment is None or role == "declared" else assignment[rows],
                 replicates=None if replicates is None else replicates.subset(rows),
+                two_phase=None if state is None else _phase_two_design(result, state, name, rows),
             )
         )
 
@@ -1702,6 +1822,7 @@ def members(
         weights=weights,
         clustered=cluster is not None and replicates is None,
         replicated=replicates is not None,
+        two_phase=state is not None,
         in_sample=in_sample,
         n_repeats=result.n_repeats,
         floor=floor,
@@ -1709,6 +1830,62 @@ def members(
         draws=draws,
         statistics=statistics,
         backend=data.backend,
+    )
+
+
+def _phase_two_design(result: Any, state: Any, name: str, rows: BoolArray) -> PhaseTwoDesign:
+    """The two-phase design of a member read on the cohort rows ``rows``.
+
+    Its augmentation regresses each column of the member's per-row moments on the phase-one
+    columns with the fit's ``phase_one_learner``, cross-fitted on the cohort's folds among
+    the phase-two rows not sampled with certainty, as the estimator fits :math:`G_n`. The
+    learner's seed is fixed by the member's name, so a reading is reproducible.
+    """
+    from ..estimators._nuisance import cross_fit_predictions
+    from ..learners.super_learner import resolve_learner
+
+    record = result.data.two_phase
+    estimator = result.estimator
+    index = np.flatnonzero(rows)
+    n = int(rows.size)
+    phase_two = np.asarray(state.phase_two, dtype=bool)
+    fit_mask = phase_two & ~np.asarray(state.certain, dtype=bool) & rows
+    folds = result.nuisance.folds
+    seed = zlib.crc32(name.encode("utf-8"))
+
+    def augment(target: FloatArray) -> FloatArray:
+        out = np.zeros((n, target.shape[1]))
+        if not fit_mask.any():
+            return out[index]
+        learner = resolve_learner(
+            estimator.phase_one_learner,
+            task="regression",
+            n_folds=estimator.learner_folds,
+            random_state=seed,
+        )
+        for column in range(target.shape[1]):
+            full = np.zeros(n)
+            full[index] = target[:, column]
+            predictions, _ = cross_fit_predictions(
+                learner,
+                record.phase_one,
+                full,
+                np.ones(n),
+                folds,
+                task="regression",
+                predict_designs={"g": record.phase_one},
+                fit_mask=fit_mask,
+                n_jobs=estimator.n_jobs,
+                units=np.arange(n, dtype=np.int64),
+            )
+            out[:, column] = predictions["g"]
+        return out[index]
+
+    return PhaseTwoDesign(
+        phase_two=phase_two[index],
+        user=np.asarray(record.user_weights, dtype=float)[index],
+        sampling=np.asarray(state.sampling, dtype=float)[index],
+        augment=augment,
     )
 
 
@@ -1731,6 +1908,7 @@ def assemble(
     notes: Sequence[str] = (),
     balance_tables: bool = True,
     replicated: bool = False,
+    two_phase: bool = False,
 ) -> InverseWeightCalibration:
     """Test ``specs`` in one family with ``slopes`` slope tests.
 
@@ -1775,6 +1953,8 @@ def assemble(
         sentence names no keyword (:data:`IW_LEARNED_NO_TABLE`).
     replicated : bool
         Whether the members carry a replicate-weight design (:func:`draw_plan`).
+    two_phase : bool
+        Whether the members carry a two-phase design (:func:`draw_plan`).
 
     Returns
     -------
@@ -1788,7 +1968,7 @@ def assemble(
     family = slopes + sum(test.tested for test in eligible)
     work_rows = (
         0
-        if clustered or replicated
+        if clustered or replicated or two_phase
         else sum(
             test.work if test.work is not None else sum(group.n for group in test.groups)
             for test in eligible
@@ -1800,7 +1980,12 @@ def assemble(
     root: int | None = None
     if statistics:
         reference, chosen = draw_plan(
-            family, work_rows, draws, clustered=clustered, replicated=replicated
+            family,
+            work_rows,
+            draws,
+            clustered=clustered,
+            replicated=replicated,
+            two_phase=two_phase,
         )
         if reference == "redraw" and work_rows > 0:
             root = (
@@ -1957,7 +2142,7 @@ def inverse_weight_calibration(
     from ._weight_refusals import weight_tools_refusal
     from .nuisance import _nuisance_diagnostics
 
-    refusal = weight_tools_refusal(result, "inverse_weight_calibration()", replicate=True)
+    refusal = weight_tools_refusal(result, "inverse_weight_calibration()", design_forms=True)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     if str(getattr(result, "assessment_family", "point")) in (

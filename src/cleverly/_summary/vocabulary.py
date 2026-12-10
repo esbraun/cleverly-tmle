@@ -1761,6 +1761,11 @@ WEIGHT_REPLICATE: Final = (
     "The p-values use the replicate variance of the design and an F reference on its degrees "
     "of freedom, because independent redraws would ignore the sampling design."
 )
+WEIGHT_TWO_PHASE: Final = (
+    "The p-values use the chi-square reference of the augmented two-phase moment, whose "
+    "variance adds the phase-two sampling term to the indicator's, because the phase-two rows "
+    "alone do not stand for the cohort."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -1769,6 +1774,7 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_large": " by the chi-square reference above the redraw cap",
         "endpoint_redraw": " by {draws} endpoint redraws",
         "replicate_f": " by the replicate F reference",
+        "chi_square_two_phase": " by the two-phase chi-square reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1778,6 +1784,7 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_large": "chi-square, above the cap",
         "endpoint_redraw": "endpoint redraws",
         "replicate_f": "replicate F",
+        "chi_square_two_phase": "chi-square, two-phase",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
