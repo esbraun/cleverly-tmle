@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-weighted-tmle",
-      "cleverly_version": "0.1.0",
-      "cleverly_commit": "a10d1a4a24c10940d8e5679e97bf71b78dfed48c",
-      "cleverly_worktree_clean": false,
-      "python": "3.13.7",
-      "numpy": "2.4.6",
-      "scipy": "1.18.0",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "b47d5024c4d7e4c9296ce91ad39502dac9adb843",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": {
       "implementation": "tmle-r-weighted",
@@ -27,6 +29,10 @@
     "seed": 20261001,
     "resampling_seed": 20261102,
     "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-weighted-tmle": 0.01,
+      "tmle-r-weighted": 0.01
+    },
     "scenarios": {
       "binary_biased_sample": [
         "ey0",
@@ -46,6 +52,7 @@
     "sampling": "exact-size draws from the selected finite law",
     "weight": "inverse known inclusion probability",
     "nuisance_predictions": "exact selected-law values supplied to both implementations",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -73,30 +80,30 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_weighted_tmle.py": "c46a5b0e45564a2675652e5e118b583936082c93695338fce0ff48fb048861e4",
-    "tests/studies/weighted_point_common.py": "80ea559086edd365908f0b8a041a46463f2158eeaa59a732e5fa05a3d4307966",
-    "tests/studies/point_study_helpers.py": "f93086ff07c025d4015f4bf100d95e779844d4f76ec6bb2fc26c54573c2e06bc",
-    "tests/studies/weighted_tmle_properties.py": "51e623526e34f514ff7527f3e4939b9de45915b1bcc75a97e3a8c7a39149897a",
-    "tests/studies/evidence/comparison.py": "e7321ce009ae346926456a0ec8a7ba43fee968a29b816611258b7ec509b13abe",
-    "tests/studies/evidence/inference.py": "357f9f45cc32c0de2fda7fb06d13283086eb2abe66c3a24348f334cfdcec689d",
-    "tests/studies/evidence/performance.py": "9684c6ec9f96341bf8b334e0d5c1024acff779750c621ad9479f45281738fd24",
-    "tests/studies/evidence/properties.py": "5cf5a73ea5ef36d355decc4a832cec9d70953348e8764b2529f2221cccb182b6",
-    "tests/studies/evidence/property_verdicts.py": "7f942785779c152be034c8912726eba4016c231dd7883e09de0dc4fed6fd5242",
-    "tests/studies/evidence/schema.py": "e6861f32f890f64e735aa75f19acd6632a80044630a7ff78609f6d11c5234cdd",
-    "tests/studies/evidence/seeds.py": "141f7ba0b132f9f745deabf61249d5f66eb5ca4118045a0221b660c000761945"
+    "tests/studies/canonical_weighted_tmle.py": "65ef0532ad0e550f553922d989d6a4e361b286f4b2bf9bb8472831994e26488a",
+    "tests/studies/weighted_point_common.py": "90d9ff9f2a876520e246c89bbaa9a5fc637800f422b4d92213698c9809ca476d",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "tests/studies/weighted_tmle_properties.py": "df4ec1be89a6d4df275012eb9f3250d640df0c0cc7af8f5410352f7549817a68",
+    "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {
     "tests/canonical/tmle_mar/Dockerfile": "e1ddb86f1ed8ff57960fea5ade5b5429b9e92d4b86ffcaa7d1a3ef199401c18e",
-    "tests/canonical/tmle_weighted/run_study.R": "2beaab831fc5014786aea578b5431578e7b1e568bc70eae649e25c1ad1663029",
+    "tests/canonical/tmle_weighted/run_study.R": "9f611489f24978f16101258a45ee89d66b8cb49cdeac7fd090b6dfc470dd0553",
     "tests/canonical/tmle_point_adapter.R": "4e8bc374a05764bb97e6219b96d05895a38354cb668af83434065ee1e0d9dbce",
-    "tests/canonical/study_harness.R": "63defdd896ff1c5535bb7ebfccc8599c8dd24b6658896945931299613e9a9878"
+    "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
   },
   "sha256": {
-    "replicates.parquet": "8ef32507291c57600d9f126bb4e6b0991c95ae09039e5066d5a2f6f1a1bea67e",
-    "summary.csv": "46a240f1dab8a1dd6cf5b2632a63e26a90ba56c5914d72318487bc5824c196e5",
-    "equivalence.csv": "21ee6228f3f0fd654bd698961e9471c8cb04edb05e26a8da708a596a1b1c901b",
-    "performance-tests.csv": "6b19c7acac664ba912f0363b6f7f7181e53034fa337a38715f5778562eedd66f",
-    "property-replicates.parquet": "f164d1b4c99026fafc67ed3e0862f535bbdd2c257d780b580105b01f68ab3c23",
-    "properties.csv": "559feb898ef9bb680002199aa4e6c33c1595fa415af77cce70100c313e8ff681"
+    "replicates.parquet": "90f5f3dcd0708fa6fbb68ee13745322e332ef8f5c5f5ca5e3adae9da60d2f523",
+    "summary.csv": "8fafe5aaa088e70abf32e63696efb8c1123588cbce0c3b30cbf42f0cf769a15c",
+    "equivalence.csv": "b99abd6137bdc0e058fb373b38de4d401bb9fbfac22972f96f1ac762a33b7a32",
+    "performance-tests.csv": "d7864465a46e51459e833e8facce0da864b0a87d34aff52dc8d72f7a48f6452d",
+    "property-replicates.parquet": "da7d354db1e3454001efdbf88b1b4b073f3c529e90671b35c75dc15d8713d93c",
+    "properties.csv": "83b4b0ffe245449d7e0810c01a0087d3f3284ec122a4a79314e2f1a79675289b"
   }
 }
