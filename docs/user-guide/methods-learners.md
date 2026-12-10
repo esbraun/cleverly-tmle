@@ -286,7 +286,7 @@ default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as t
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
 says when it helps, what the study found and what the search costs: it runs on one core, and its
 work grows with the square of the covariate count and linearly in the time points, to days per
-time point at 100 covariates. `planned_fits` counts that work before the fit.
+time point at 100,000 rows and 100 covariates. `planned_fits` counts that work before the fit.
 
 ### Sequentially doubly robust estimator
 

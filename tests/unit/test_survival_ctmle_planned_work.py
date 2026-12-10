@@ -117,6 +117,70 @@ def test_planned_work_bounds_the_fit(design: tuple[Any, ...], newton_fits: dict[
         assert {name: high for name, _, high in work.mechanism_fits}["censoring"] == 0
 
 
+def _realized(
+    estimator: SurvivalCTMLE, data: Any, regimens: dict[str, int]
+) -> tuple[Any, int, int]:
+    """The fit's distinct pairs and solves, one count per (arm level, horizon) path."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = estimator.fit(data)
+    assert result.selection is not None
+    paths = {
+        (regimens[label], horizon): record for (label, horizon), record in result.selection.items()
+    }
+    pairs = sum(sum(record.candidate_pairs) for record in paths.values())
+    solves = sum(sum(record.target_solves) for record in paths.values())
+    return result, pairs, solves
+
+
+def test_one_path_per_branch_plans_the_newton_fits_exactly(newton_fits: dict[str, int]) -> None:
+    """With one arm level and one horizon each branch runs one path, so the range closes.
+
+    Both regimens sit on arm 1, so the full branch and each selection fold run a single path,
+    and the planned Newton fits are exact.  A count off by one term set (the empty censoring
+    fit, an empty treatment fit that is not made, a split count) fails here, where a loose
+    range would hide it.
+    """
+    data = _panel(3, 3, -1.2)
+    estimator = SurvivalCTMLE(
+        {"a1": 1, "b1": 1},
+        reference="b1",
+        horizons=(2,),
+        outcome_learner=LogisticRegression(),
+        selection_folds=3,
+        n_folds=2,
+        random_state=0,
+    )
+    (work,) = estimator._planned_fits(data).search_work
+    _, pairs, _ = _realized(estimator, data, {"a1": 1, "b1": 1})
+    assert pairs == work.pairs == 4 * (1 + 7 * 8 // 2)
+    for name, low, high in work.mechanism_fits:
+        assert low == high == newton_fits[name], (name, low, high, newton_fits[name])
+
+
+def test_planned_work_counts_the_covariates_the_fit_keeps(newton_fits: dict[str, int]) -> None:
+    """A constant and a duplicate covariate are dropped before the search and before the count."""
+    frame = _frame(
+        200,
+        3,
+        3,
+        lambda w: 0.4 * w[:, 0],
+        lambda w, a, k: -1.5 + 0.3 * a + 0.2 * w[:, -1],
+        lambda w, a, k: -1.2 + 0.3 * w[:, 0],
+        n_times=3,
+    )
+    frame["W4"], frame["W5"] = 1.0, frame["W1"]
+    with pytest.warns(UserWarning, match="dropped 2 constant or duplicated"):
+        data = _data(frame)
+    estimator = _estimator(ARMS, (2,), 2, 1)
+    (work,) = estimator._planned_fits(data).search_work
+    _, pairs, solves = _realized(estimator, data, ARMS)
+    assert pairs == work.pairs == 2 * 3 * (1 + 7 * 8 // 2)
+    assert work.solves[0] <= solves <= work.solves[1]
+    for name, low, high in work.mechanism_fits:
+        assert low <= newton_fits[name] <= high, (name, newton_fits[name], low, high)
+
+
 @pytest.mark.parametrize("w", [1, 3, 6])
 def test_solve_range_is_what_the_rule_can_reach(w: int) -> None:
     """The rule's fewest and most scores per path are the ends of the planned solve range.
@@ -161,7 +225,7 @@ def test_planned_work_stays_quick_at_the_widest_design() -> None:
     (work,) = estimator._planned_fits(data).search_work
     assert time.perf_counter() - start < 2.0
     assert work.pairs == 2 * 20 * 6 * (1 + 201 * 202 // 2)
-    assert np.isfinite(work.solves[1])
+    assert work.solves == (work.pairs, 2 * 20 * 6 * (1 + 201 * 202))
 
 
 def _three_level_panel() -> Any:

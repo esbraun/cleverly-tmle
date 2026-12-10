@@ -16,7 +16,7 @@ mechanism against the *target parameter* instead.
 | a large adjustment set with unknown structure | a treatment mechanism selected by cross-validated loss on the targeted estimate, so an instrument is left out | one nuisance fit per candidate along the selection path, on top of cross-fitting |
 | near-positivity failure driven by strong treatment predictors | a less adaptive mechanism when the data says a less adaptive one estimates better | selection is data-dependent, and post-selection coverage has not been established |
 | the outcome regression is already good | the *empty* propensity model is a legitimate choice, and the selector will make it | that is not evidence the search discriminates. See the validation section |
-| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
+| a risk curve under right censoring with many covariates | treatment and censoring models selected together against the targeted hazard | a serial search of $1 + M(M + 1)/2$ model pairs per arm, horizon and selection fold, $M = 2w + 1$ for $w$ covariates: days per horizon at 100,000 rows and 100 covariates ([time-to-event outcomes](#time-to-event-outcomes)) |
 
 Reach for a different entry when your worry is the *inference* rather than the *selection*
 ([DR-TMLE](dr-tmle/index.md)), or when the adjustment set is small and you would include all of it
@@ -587,13 +587,19 @@ records report the same counts, and a sum over regimens counts that search once 
 $1 + M(M + 1)/2$ distinct pairs, and a restart can rescore a step once, so its solves lie between
 that and $1 + M(M + 1)$. A fit runs one path per distinct arm, horizon and selection fold plus
 one, serially: `n_jobs` reaches only the outcome learner. Each distinct mechanism term set is one
-Newton fit per outer split, cached across arms and horizons, so the Newton fits lie between the
-term sets one path reaches and the sets every path could reach. `planned_fits` prints the three
-counts in its "Search work outside the learners" table, from the same preflight the fit runs, and
-`PlannedFits.search_work` holds them; the learner count stays exact, since the search fits no
-learner. At $n = 20{,}000$, $w = 100$ and 20 nodes that is 4,872,480 pairs, about 7.9 days per
-horizon on one core counted on pairs and 9.6 counted on solves; at $n = 10{,}000$, 18.8 to 22.8
-hours per horizon. Naming fewer `horizons` cuts the cost linearly.
+Newton fit per split of its branch, cached across arms and horizons, so the Newton fits lie between
+the term sets one path reaches and the sets every path could reach. The full branch fits on each
+outer split and a selection fold once on its training rows; the empty treatment set is a weighted
+share with no fit, while the empty censoring set is fitted, and a censoring split with no fitted
+node makes no fit.
+
+`planned_fits` prints the three counts in its "Search work outside the learners" table, from the
+same preflight the fit runs, and `PlannedFits.search_work` holds them; the learner count stays
+exact, since the search fits no learner. At $n = 100{,}000$, $w = 100$ and 20 nodes that is
+4,872,480 pairs, at least about 7.9 days per horizon on one core counted on pairs and 9.6 counted
+on solves; at $n = 10{,}000$, at least 18.8 to 22.8 hours per horizon. These project a time per
+solve measured at $w \le 20$, which grew linearly in $n$, so they are floors. Naming fewer
+`horizons` cuts the cost linearly.
 
 **Positivity.** The at-risk positivity check of
 [the longitudinal page](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) reads the full-set candidate,

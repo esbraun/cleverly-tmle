@@ -44,8 +44,8 @@ the same kind of reason. The `why` column of `plan.to_frame()` names the reason 
 
 Some work trains no learner and so is not a fit. Collaborative TMLE of a risk curve searches
 pairs of treatment and censoring models, serially, and the search can dwarf the learner fits:
-days per horizon at 100 covariates. Its plan adds a table, "Search work outside the learners",
-with the pairs, the targeting solves and the model fits the search makes, and
+days per horizon at 100,000 rows and 100 covariates. Its plan adds a table, "Search work outside
+the learners", with the pairs, the targeting solves and the model fits the search makes, and
 `plan.search_work` holds the same counts ([let the data choose the treatment and censoring
 models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)).
 

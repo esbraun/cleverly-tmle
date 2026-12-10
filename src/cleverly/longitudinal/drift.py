@@ -95,6 +95,7 @@ from .separable import split_separable
 from .sequential import Mechanism, NodeBound, RegimenFit
 
 if TYPE_CHECKING:
+    from .._planned_fits import PlanBuilder
     from .._summary import Detail, Summary
 
 __all__ = [
@@ -1899,7 +1900,7 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         learners: dict[str, Any],
         counter: Any,
         add: Callable[..., None],
-        builder: Any,
+        builder: PlanBuilder,
     ) -> None:
         """The fits of :meth:`_hazard_block`: the mechanism and the initial hazards.
 

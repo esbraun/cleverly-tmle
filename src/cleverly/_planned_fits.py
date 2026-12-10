@@ -174,9 +174,11 @@ class PlannedFits:
     searches : tuple of tuple
         ``(name, maximum, stops_early, learner_fits)`` per candidate search a method runs.
         Empty for a method that searches nothing.
-    search_work : tuple of SearchWork
+    search_work : tuple
         The pairs, targeting solves and mechanism fits of each search that fits no learner,
-        such as :class:`~cleverly.SurvivalCTMLE`'s selection.  Empty for most methods.
+        such as the selection of :class:`~cleverly.longitudinal.SurvivalCTMLE`, one record per
+        search with ``name``, ``pairs``, ``solves`` as ``(low, high)`` and ``mechanism_fits``
+        as ``(mechanism, low, high)`` per mechanism.  Empty for most methods.
     folds : {"realized", "outer realized", "one draw"}
         ``"realized"`` when an integer ``random_state`` fixes every draw the counts read,
         so they are the folds ``estimate`` uses.  ``"outer realized"`` when a split plan
@@ -317,6 +319,7 @@ class PlannedFits:
                 ("fits", fits if self.exact else f"at most {fits}"),
                 ("candidate fits", self.total_candidate_fits),
                 ("", "exact" if self.exact else "upper bound"),
+                *((work.name + " pairs", work.pairs) for work in self.search_work),
             ),
         )
 

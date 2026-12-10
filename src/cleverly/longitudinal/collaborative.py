@@ -1723,10 +1723,11 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
     runs one path per arm, horizon and selection fold plus one, one after another, so the
     work grows with the square of :math:`w` and linearly in the horizons and
-    ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100
-    covariates and 20 horizons that is 4,872,480 pairs, about 7.9 days per horizon on one
-    core.  ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
-    pairs, solves and Newton fits before any model is fitted.
+    ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
+    rows, 100 covariates and 20 horizons that is 4,872,480 pairs, at least about 7.9 days per
+    horizon on one core.  ``CausalStudy(...).planned_fits(...)`` with
+    ``CollaborativeTMLEMethod()`` counts the pairs, solves and Newton fits before any model
+    is fitted.
 
     Examples
     --------
@@ -2165,7 +2166,10 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             folds,
             self._selection_partition(prepared),
         )
-        builder.search(SELECTION_SEARCH, work.solves[1], True, 0, work=work)
+        # Every path takes all M = 2w + 1 moves: the rule never stops a path early.
+        moves = 2 * len(prepared.baseline_names) + 1
+        paths = work.pairs // (1 + moves * (moves + 1) // 2)
+        builder.search(SELECTION_SEARCH, paths * moves, False, 0, work=work)
         builder.note(SELECTION_NOTE)
         add(
             "outcome",
