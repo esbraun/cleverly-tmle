@@ -1,5 +1,5 @@
 {
- "complete": false,
+ "complete": true,
  "declared": true,
  "head": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
  "index": 5,
@@ -30,8 +30,13 @@
    "scipy": "1.18.1"
   }
  },
- "runs": [],
- "seconds": 0,
+ "runs": [
+  {
+   "seconds": 37053.4,
+   "started": "2026-12-10T00:26:34+00:00"
+  }
+ ],
+ "seconds": 37053.4,
  "shard": "5/8",
  "slug": "continuous-survival-bootstrap-cross-fitted",
  "total": 8
