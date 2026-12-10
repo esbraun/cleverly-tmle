@@ -16,9 +16,10 @@ deterministic learners add the end-to-end route.
 
 A record of an array is its shape, its strides and a sha256 of its bytes in memory order.
 :func:`environment` records the platform
-primitives the walk calls (``exp``, ``log``, ``expit``, ``xlogy``, ``linalg.solve``): where they
-give other bits, every walk record moves with them, which the test reports separately from a
-change in the walk.
+primitives the walk calls (``exp``, ``log``, ``expit``, ``xlogy``, ``linalg.solve``).  They give
+other bits on other CPUs, and then every walk record moves with them, so the golden comparison
+runs only where they give the golden run's bits; elsewhere the blocked walk is compared with the
+walk in one block on the same platform.
 """
 
 from __future__ import annotations
