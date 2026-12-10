@@ -4117,7 +4117,10 @@ class LongitudinalData:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
         blocks = (self.baseline, *self.time_varying[:time])
         size = self.n if index is None else index.size
-        out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
+        # Every row takes the memory order the stacked history has, as in history_rows, so a
+        # learner predicting on it sums in the same order (a row subset is C, as indexing gives).
+        order: Literal["C", "F"] = "C" if index is not None else _stacked_order(self.n, blocks, ())
+        out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float, order=order)
         if finite is None:
             finite = self._finite_covariates()
         self._fill_rows(out, blocks, finite[: time + 1], (), index)

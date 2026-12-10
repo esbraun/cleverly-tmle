@@ -155,6 +155,13 @@ def test_history_rows_equal_the_indexed_design(
         expected = full if index is None else full[index]
         assert rows.shape == expected.shape, name
         assert rows.tobytes() == np.ascontiguousarray(expected).tobytes(), name
+        assert _layout(rows) == _layout(expected), name
+
+
+def _layout(matrix: np.ndarray) -> tuple[bool, bool]:
+    """A matrix's memory order: a learner's sums over a row run in that order, so the same
+    values in another layout predict an ulp apart (the canonical LTMLE slices showed it)."""
+    return bool(matrix.flags.c_contiguous), bool(matrix.flags.f_contiguous)
 
 
 @pytest.mark.parametrize("time", [1, 2, 3])
@@ -169,6 +176,7 @@ def test_covariate_rows_equal_the_indexed_history(time: int) -> None:
         expected = full if index is None else full[index]
         assert rows.shape == expected.shape, name
         assert rows.tobytes() == np.ascontiguousarray(expected).tobytes(), name
+        assert _layout(rows) == _layout(expected), name
 
 
 def test_a_width_that_disagrees_with_the_blocks_raises() -> None:
