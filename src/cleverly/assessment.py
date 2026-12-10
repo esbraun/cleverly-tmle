@@ -84,7 +84,9 @@ from .exceptions import (
 from .inference.influence import spread_name
 from .targets.population_intervention import (
     NATURAL_COURSE_SUPPORT_REFUSAL,
+    OBSERVED_LAW_NUISANCE_REFUSAL,
     is_natural_course_fit,
+    is_observed_law_fit,
 )
 from .utils.frames import emit_frame
 from .utils.memos import without_memos
@@ -1612,11 +1614,16 @@ def assessment_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
     # The learner tools cover TMLE fits only, and a later part of X130 reaches the other
     # TMLE families. The row carries the record ``learners()`` raises, so the two agree.
     refusal = learner_tools_refusal(result, "learners()")
+    refused = (
+        AssessmentStatus.NOT_APPLICABLE
+        if refusal is OBSERVED_LAW_NUISANCE_REFUSAL
+        else AssessmentStatus.UNAVAILABLE
+    )
     return tuple(
         replace(
             row,
             available=refusal is None,
-            status=AssessmentStatus.PASSED if refusal is None else AssessmentStatus.UNAVAILABLE,
+            status=AssessmentStatus.PASSED if refusal is None else refused,
             refusal=refusal,
         )
         if row.operation == "learners" and (refusal is not None or not row.available)
@@ -1645,6 +1652,19 @@ def _family_capabilities(result: Any) -> tuple[AssessmentCapability, ...]:
     if family == "effect_modification":
         # A curve has its own fit-wide rules; none of the point rules below reads a curve.
         return _curve_fit_wide_rules(result, rows)
+    if family == "point" and is_observed_law_fit(result):
+        # The complete-outcome natural-course mean ran no learner: no nuisance to report.
+        rows = tuple(
+            replace(
+                row,
+                available=False,
+                status=AssessmentStatus.NOT_APPLICABLE,
+                refusal=OBSERVED_LAW_NUISANCE_REFUSAL,
+            )
+            if row.operation in ("support", "truncation_curve", "nuisance_models")
+            else row
+            for row in rows
+        )
     if family == "point" and is_natural_course_fit(result):
         rows = tuple(
             replace(
