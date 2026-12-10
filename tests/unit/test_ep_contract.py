@@ -775,34 +775,46 @@ MEASURED = {
 class TestTheSupportLabel:
     """``ep_status`` reads supported only on a configuration a registered study measured."""
 
-    @pytest.mark.parametrize(("scale", "mode", "target"), sorted(ep.EP_MEASURED))
+    MEASURED_CASES = sorted(
+        (scale, mode, target, outcome)
+        for (scale, mode, target), outcomes in ep.EP_MEASURED.items()
+        for outcome in outcomes
+    )
+
+    @pytest.mark.parametrize(("scale", "mode", "target", "outcome"), MEASURED_CASES)
     def test_a_measured_configuration_is_supported(
-        self, scale: str, mode: str, target: str
+        self, scale: str, mode: str, target: str, outcome: str
     ) -> None:
-        outcome = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
         label, reason = ep.ep_status(
             scale=scale, mode=mode, target=target, outcome=outcome, **MEASURED
         )
         assert label == "supported"
-        assert ep.EP_MEASURED[(scale, mode, target)] in reason
+        assert f"The registered {ep.EP_MEASURED[(scale, mode, target)][outcome]} study" in reason
+        assert f"on a {outcome} outcome" in reason
         assert "no interval" in reason
 
-    @pytest.mark.parametrize(("scale", "mode", "target"), sorted(ep.EP_MEASURED))
-    def test_the_other_outcome_type_is_experimental(
-        self, scale: str, mode: str, target: str
-    ) -> None:
-        """X159-F1: each study measured one outcome type; the other reads experimental."""
-        measured = ep.EP_MEASURED_OUTCOME[(scale, mode, target)]
-        other = "binary" if measured == "continuous" else "continuous"
+    def test_an_unmeasured_outcome_type_is_experimental(self) -> None:
+        """X159-F1: ep-crr drew a binary outcome only, and no study drew another for it."""
         label, reason = ep.ep_status(
-            scale=scale, mode=mode, target=target, outcome=other, **MEASURED
+            scale="log_ratio", mode="schedule", target="curve", outcome="continuous", **MEASURED
         )
         assert label == "experimental"
-        assert f"on a {measured} outcome only, and this outcome is {other}" in reason
+        assert (
+            "The registered ep-crr study measures this configuration on a binary outcome only, "
+            "and this outcome is continuous." in reason
+        )
 
-    def test_every_measured_configuration_names_its_outcome_type(self) -> None:
-        assert set(ep.EP_MEASURED_OUTCOME) == set(ep.EP_MEASURED)
-        assert set(ep.EP_MEASURED_OUTCOME.values()) <= {"binary", "continuous"}
+    def test_ep_outcome_types_returned_both_difference_configurations(self) -> None:
+        """X159: the binary curve and the continuous fixed size read supported on its evidence."""
+        assert ep.EP_MEASURED[("difference", "schedule", "curve")] == {
+            "continuous": "ep-cate",
+            "binary": "ep-outcome-types",
+        }
+        assert ep.EP_MEASURED[("difference", "fixed", "projection")] == {
+            "binary": "ep-cate",
+            "continuous": "ep-outcome-types",
+        }
+        assert ep.EP_MEASURED[("log_ratio", "schedule", "curve")] == {"binary": "ep-crr"}
 
     @pytest.mark.parametrize(
         ("change", "words"),
@@ -853,7 +865,8 @@ class TestTheSupportLabel:
         from tests.studies.evidence.registry import registered
 
         slugs = {record.slug for record in registered()}
-        assert set(ep.EP_MEASURED.values()) <= slugs & set(EXEMPT_STUDIES)
+        studies = {study for outcomes in ep.EP_MEASURED.values() for study in outcomes.values()}
+        assert studies <= slugs & set(EXEMPT_STUDIES)
 
     def test_a_fit_reads_its_label_through_the_study_layer(self) -> None:
         settings = {
@@ -863,8 +876,8 @@ class TestTheSupportLabel:
             "random_state": 0,
         }
         schedule = Sieve(Cosine(["W"], 6), size=ep.measured_schedule)
-        # The law's outcome is binary: ep-crr measured the log-ratio curve on one, and ep-cate
-        # measured the difference curve on a continuous outcome only (X159-F1).
+        # The law's outcome is binary: ep-crr measured the log-ratio curve on one, and
+        # ep-outcome-types the difference curve, which ep-cate drew continuous (X159-F1).
         # 999 rows: the measured schedule's 2 terms per component, which the law's three
         # modifier values can carry (X159-F3: only that schedule reads supported).
         rows = law.frame().iloc[:999]
@@ -879,8 +892,10 @@ class TestTheSupportLabel:
             )
         assert by_arm.status == "supported"
         assert pooled.status == "experimental"
-        assert binary_difference.status == "experimental"
-        assert "on a continuous outcome only" in binary_difference.status_reason
+        assert binary_difference.status == "supported", binary_difference.status_reason
+        # The outcome type reaches the label: the binary curve cites the study that drew it.
+        assert "ep-outcome-types study" in binary_difference.status_reason
+        assert "on a binary outcome" in binary_difference.status_reason
 
     def test_a_continuous_difference_curve_reads_supported_through_the_study_layer(self) -> None:
         """The other half of the X159-F1 witness: ep-cate's own outcome type reads supported."""
@@ -902,6 +917,7 @@ class TestTheSupportLabel:
                 random_state=0,
             )
         assert curve.status == "supported", curve.status_reason
+        assert "ep-cate study" in curve.status_reason
 
     def test_a_narrow_bound_makes_the_curve_experimental(self) -> None:
         """The pseudo-outcomes divide by the propensity truncated at ``g_bounds`` (X182-F5)."""
@@ -957,7 +973,7 @@ class TestTheMeasuredSchedule:
     def test_another_schedule_reads_experimental_with_the_measured_one_named(self) -> None:
         key = ("difference", "schedule", "curve")
         base = dict(zip(("scale", "mode", "target"), key, strict=True))
-        base = {**base, **MEASURED, "outcome": ep.EP_MEASURED_OUTCOME[key]}
+        base = {**base, **MEASURED, "outcome": next(iter(ep.EP_MEASURED[key]))}
         assert ep.ep_status(**base)[0] == "supported"
         label, reason = ep.ep_status(**{**base, "measured_rule": False})
         assert label == "experimental"
@@ -968,7 +984,7 @@ class TestTheMeasuredSchedule:
         """The key holds neither the sieve family nor n, so the claim says it rests on theory."""
         key = next(k for k in ep.EP_MEASURED if k[1] == mode)
         base = dict(zip(("scale", "mode", "target"), key, strict=True))
-        label, reason = ep.ep_status(**base, **MEASURED, outcome=ep.EP_MEASURED_OUTCOME[key])
+        label, reason = ep.ep_status(**base, **MEASURED, outcome=next(iter(ep.EP_MEASURED[key])))
         assert label == "supported"
         assert "the sieve family, the modifiers, the law and n are not in the key" in reason
 

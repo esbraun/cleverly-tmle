@@ -190,13 +190,15 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "Eric, 2026-11-10: \"if the bias is not a defect, i don't want to run a repeat "
             "study - that's wasteful. let's make any exception and accept the study as valid.\" "
             "The diagnosis (plans X90-progress.md, S6 red-cell diagnosis 2) found no defect. "
-            "The bias leg of the cross-validated form reads 0.0290 (0.20 SD, 99% interval 0.0215 "
-            "to 0.0364 against the margin of 0.0355), from a finite-sample term of order K/n_v "
+            "The bias leg of the cross-validated form reads 0.0291 (0.20 SD, 99% interval 0.0216 "
+            "to 0.0366 against the margin of 0.0356), from a finite-sample term of order K/n_v "
             "in its targeting step. The projection truth is within 0.0035 of Psi and the "
-            "projection coverage is 0.939. The margin, count, law, seed, learner and label "
-            "are unchanged, and the study was run once under the declaration at c6f9e51c."
+            "projection coverage is 0.945. The margin, count, law, seed, learner and label "
+            "are unchanged since the declaration at c6f9e51c. The study was rerun once at "
+            "65a9ed7f for the interval's degrees of freedom (X148-F11), and that rerun left the "
+            "bias reading as it was, so this entry pins the rerun's replications."
         ),
-        replicates_sha256="52ef091a9a5703205967d9d8ad605d7af5e09aadc705766c67c052cf0454a9cc",
+        replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
     RedKey(
         "stratified-drtmle-foldwise",

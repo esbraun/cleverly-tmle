@@ -331,6 +331,298 @@ class ExposureRankingFacts:
         return tuple(self.cautions)
 
 
+# ----------------------------------------------------------------------- kept fits
+
+#: The design a kept fit holds in place of its own: a ``(0, 0)`` array that marks the data as
+#: stripped. A real design is never ``(0, 0)``, since an empty adjustment set is refused, so
+#: code tells a stripped :class:`~cleverly.data.CausalData` by its shape and never by identity
+#: (a pickle round trip gives each stripped fit its own empty array).
+_NO_DESIGN: Final[np.ndarray] = np.empty((0, 0), dtype=np.float64)
+_NO_DESIGN.setflags(write=False)
+
+#: The store's namespace of a fit's own design, and of the companion rows a DR-TMLE fit
+#: with ``evaluation=`` keeps beside it.
+_DESIGN: Final = "design"
+_COMPANION: Final = "companion"
+
+
+def _bits(values: np.ndarray) -> np.ndarray:
+    """The same memory read as unsigned integers, so that ``-0.0`` and NaN payloads differ."""
+    return values.view(f"u{values.itemsize}")
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """How one candidate's design is put back together from the store's columns.
+
+    Parameters
+    ----------
+    names : tuple of str
+        The candidate's covariate names, in its own column order.
+    rows : int
+        The design's number of rows.
+    dtype : numpy.dtype
+        The prepared design's dtype.
+    order : {"C", "F"}
+        The prepared design's memory order.
+    """
+
+    names: tuple[str, ...]
+    rows: int
+    dtype: np.dtype
+    order: Literal["C", "F"]
+
+
+class _CovariateStore:
+    """One read-only copy of each covariate column the candidates of a run share.
+
+    Every candidate's design is a choice and an order of the same named columns, so the run
+    keeps each column once and rebuilds a design on request. A column stored once is checked
+    byte for byte against every later candidate that names it, so a rebuilt design is the
+    prepared design to the last bit, ``-0.0`` and NaN payloads included.
+
+    Attributes
+    ----------
+    columns : dict
+        One owned, read-only, contiguous column per namespace and covariate name.
+    layout : dict
+        One :class:`_Layout` per namespace, candidate and slot.
+    """
+
+    def __init__(self) -> None:
+        self.columns: dict[tuple[str, str], np.ndarray] = {}
+        self.layout: dict[tuple[str, str, int], _Layout] = {}
+
+    def add(self, namespace: str, candidate: str, data: CausalData, slot: int = 0) -> None:
+        """Record ``data``'s design under ``candidate``, storing each column not yet seen.
+
+        Raises
+        ------
+        RuntimeError
+            When a column already stored under the same name differs in any byte.
+        """
+        design = data.covariates
+        for j, name in enumerate(data.covariate_names):
+            column = design[:, j]
+            stored = self.columns.get((namespace, name))
+            if stored is None:
+                # A copy, never a view: a view would keep the whole design alive.
+                owned = np.array(column)
+                owned.setflags(write=False)
+                self.columns[(namespace, name)] = owned
+            elif stored.dtype != column.dtype or not np.array_equal(_bits(stored), _bits(column)):
+                raise RuntimeError(
+                    f"the prepared data for {candidate!r} holds another column {name!r} than "
+                    "an earlier candidate's, so its design cannot be rebuilt from one store"
+                )
+        order: Literal["C", "F"] = (
+            "F" if design.flags.f_contiguous and not design.flags.c_contiguous else "C"
+        )
+        self.layout[(namespace, candidate, slot)] = _Layout(
+            tuple(data.covariate_names), int(design.shape[0]), design.dtype, order
+        )
+
+    def design(self, namespace: str, candidate: str, slot: int = 0) -> np.ndarray:
+        """A new, writeable design for ``candidate``, filled column by column."""
+        layout = self.layout[(namespace, candidate, slot)]
+        out = np.empty((layout.rows, len(layout.names)), dtype=layout.dtype, order=layout.order)
+        for j, name in enumerate(layout.names):
+            out[:, j] = self.columns[(namespace, name)]
+        return out
+
+    def same(self, other: _CovariateStore) -> bool:
+        """Whether two stores hold the same layouts and the same column bytes."""
+        if self is other:
+            return True
+        if self.layout != other.layout or self.columns.keys() != other.columns.keys():
+            return False
+        return all(
+            column.dtype == other.columns[key].dtype
+            and np.array_equal(_bits(column), _bits(other.columns[key]))
+            for key, column in self.columns.items()
+        )
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {"columns": self.columns, "layout": self.layout}
+
+    def __setstate__(self, state: Mapping[str, Any]) -> None:
+        # Neither pickling nor deepcopy keeps the read-only flag, so the store sets it again.
+        self.columns = dict(state["columns"])
+        self.layout = dict(state["layout"])
+        for column in self.columns.values():
+            column.setflags(write=False)
+
+
+def _map_designs(fit: TMLEResult, convert: Callable[[CausalData, int], CausalData]) -> TMLEResult:
+    """``fit`` with every design-holding :class:`~cleverly.data.CausalData` converted.
+
+    The designs are the fit's own data and, on a DR-TMLE fit with ``evaluation=``, the
+    companion rows each repeat holds at ``nuisance.companion.data`` and at every
+    ``fluctuations[...].reduction.evaluation.data``. Each distinct object is converted once,
+    in a fixed order that numbers its slot (``0`` is ``fit.data``), so two paths that shared
+    an object still share its conversion. Only the objects that change are replaced.
+    """
+    converted: dict[int, CausalData] = {}
+    companions: dict[int, Any] = {}
+
+    def data_of(data: CausalData) -> CausalData:
+        if id(data) not in converted:
+            converted[id(data)] = convert(data, len(converted))
+        return converted[id(data)]
+
+    def companion_of(companion: Any) -> Any:
+        if companion is None:
+            return None
+        if id(companion) not in companions:
+            data = data_of(companion.data)
+            companions[id(companion)] = (
+                companion if data is companion.data else replace(companion, data=data)
+            )
+        return companions[id(companion)]
+
+    data = data_of(fit.data)
+    repeats = []
+    for repeat in fit.repeats:
+        nuisance = repeat.nuisance
+        companion = companion_of(nuisance.companion)
+        if companion is not nuisance.companion:
+            nuisance = replace(nuisance, companion=companion)
+        fluctuations = dict(repeat.fluctuations)
+        moved_any = False
+        for key, fluctuation in repeat.fluctuations.items():
+            reduction: Any = getattr(fluctuation, "reduction", None)
+            evaluation = getattr(reduction, "evaluation", None)
+            moved = companion_of(evaluation)
+            if moved is not evaluation:
+                fluctuations[key] = replace(
+                    fluctuation, reduction=replace(reduction, evaluation=moved)
+                )
+                moved_any = True
+        if nuisance is not repeat.nuisance or moved_any:
+            repeat = replace(repeat, nuisance=nuisance, fluctuations=fluctuations)
+        repeats.append(repeat)
+    if data is fit.data and all(new is old for new, old in zip(repeats, fit.repeats, strict=True)):
+        return fit
+    # ``replace`` drops the fit's memos, each of which would hold the full fit.
+    moved_fit = replace(fit, data=data, repeats=tuple(repeats))
+    # The same cache object, so that an answer filed on one rebuilt fit serves the next.
+    object.__setattr__(moved_fit, "assessment_cache", fit.assessment_cache)
+    return moved_fit
+
+
+def _is_stripped(data: CausalData) -> bool:
+    return np.shape(data.covariates) == (0, 0)
+
+
+def _without_design(
+    fit: TMLEResult,
+    store: _CovariateStore,
+    candidate: str,
+    *,
+    recorded: np.ndarray | None = None,
+) -> TMLEResult:
+    """``fit`` holding no design, each one recorded in ``store`` under ``candidate``.
+
+    ``recorded`` is the design ``store`` rebuilt for this fit. When the fit's own data still
+    holds that very array, the store already has its columns and its layout, and the byte
+    check is not run a second time.
+    """
+
+    def strip(data: CausalData, slot: int) -> CausalData:
+        if _is_stripped(data):
+            return data
+        if slot != 0 or data.covariates is not recorded:
+            store.add(_DESIGN if slot == 0 else _COMPANION, candidate, data, slot)
+        return replace(data, covariates=_NO_DESIGN)
+
+    return _map_designs(fit, strip)
+
+
+def _with_design(fit: TMLEResult, store: _CovariateStore, candidate: str) -> TMLEResult:
+    """The inverse of :func:`_without_design`: each design rebuilt once from ``store``."""
+
+    def rebuild(data: CausalData, slot: int) -> CausalData:
+        if not _is_stripped(data):
+            return data
+        namespace = _DESIGN if slot == 0 else _COMPANION
+        return replace(data, covariates=store.design(namespace, candidate, slot))
+
+    return _map_designs(fit, rebuild)
+
+
+class _KeptFits(Mapping[str, TMLEResult]):
+    """The kept fits of a ranking, each rebuilt from one shared covariate store on read.
+
+    Each candidate's fit is held without its design. Reading ``fits[name]`` rebuilds that
+    one design from the run's :class:`_CovariateStore` and returns a new fit object that
+    equals the fit the run made, bit for bit. A read costs one design of ``n`` rows by the
+    candidate's covariate count, allocated and filled; a DR-TMLE fit with ``evaluation=``
+    also rebuilds its companion rows. The rebuilt fit is the caller's to keep or drop, and
+    writing to its design changes no stored column. ``values()`` and ``items()`` rebuild one
+    fit at a time. Names, ``len``, ``in`` and ``==`` rebuild nothing. Every rebuilt fit of a
+    candidate shares one assessment cache, so an answer computed on one serves the next,
+    including an answer computed after the caller wrote to that fit's design.
+
+    Parameters
+    ----------
+    store : _CovariateStore
+        The run's covariate columns.
+    fits : mapping of str to TMLEResult
+        Each candidate's fit without its design, from :func:`_without_design`.
+    """
+
+    def __init__(self, store: _CovariateStore, fits: Mapping[str, TMLEResult]) -> None:
+        self._store = store
+        self._fits = dict(fits)
+        # Per surface kind, what the candidate composers read that no call's arguments
+        # change (:mod:`cleverly._exposure_ranking_assessment`). It holds no fit or design.
+        self._records: dict[str, dict[str, Any]] = {}
+
+    @classmethod
+    def from_fits(cls, fits: Mapping[str, TMLEResult]) -> _KeptFits:
+        """Store the designs of full fits once and keep the fits without them."""
+        store = _CovariateStore()
+        return cls(store, {name: _without_design(fit, store, name) for name, fit in fits.items()})
+
+    def records(self, kind: str, build: Callable[[str, TMLEResult], Any]) -> dict[str, Any]:
+        """Each candidate's ``build(name, fit)``, computed once per kind, one fit at a time."""
+        found = self._records.get(kind)
+        if found is None:
+            found = {name: build(name, self[name]) for name in self._fits}
+            self._records[kind] = found
+        return found
+
+    def __getitem__(self, name: str) -> TMLEResult:
+        return _with_design(self._fits[name], self._store, name)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._fits)
+
+    def __len__(self) -> int:
+        return len(self._fits)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._fits
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _KeptFits):
+            return NotImplemented
+        return self._fits == other._fits and self._store.same(other._store)
+
+    __hash__ = None  # type: ignore[assignment]
+
+    def __repr__(self) -> str:
+        return f"<kept fits of {list(self._fits)}>"
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {"store": self._store, "fits": self._fits}
+
+    def __setstate__(self, state: Mapping[str, Any]) -> None:
+        self._store = state["store"]
+        self._fits = dict(state["fits"])
+        self._records = {}
+
+
 @dataclass(frozen=True)
 class ExposureRankingResult:
     """Candidate-exposure estimates with multiplicity-adjusted null tests.
@@ -365,7 +657,9 @@ class ExposureRankingResult:
         Dataframe backend :meth:`to_frame` returns.
     kept_fits : mapping of str to TMLEResult
         The fits a run with ``keep_fits=True`` kept, empty otherwise. Read them through
-        :attr:`fits`, which refuses when they were not kept.
+        :attr:`fits`, which refuses when they were not kept. The result holds each fit
+        without its covariate design and keeps one read-only copy of each covariate column
+        for the whole run; any other mapping of fits given here is stored that way too.
     protocol : StudyProtocol or None
         Scientific study protocol the run was given. ``None`` records that no protocol was
         supplied. A full summary prints it as the study description.
@@ -410,6 +704,9 @@ class ExposureRankingResult:
             raise ValueError("a result with keep_fits=True holds one fit per candidate")
         if not self.keep_fits and kept:
             raise ValueError("a result with keep_fits=False holds no fits")
+        if self.keep_fits and not isinstance(self.kept_fits, _KeptFits):
+            # Full fits, from ``dataclasses.replace`` say: one store for their designs too.
+            object.__setattr__(self, "kept_fits", _KeptFits.from_fits(self.kept_fits))
         _check_protocol(self.protocol)
         max_t = (self.method, self.error_rate) == (METHOD_NAMES["max_t"], "fwer")
         bh = (self.method, self.error_rate) == (METHOD_NAMES["bh"], "fdr")
@@ -445,7 +742,15 @@ class ExposureRankingResult:
 
     @property
     def fits(self) -> Mapping[str, TMLEResult]:
-        """The fit behind each candidate.
+        """The fit behind each candidate, rebuilt on each read.
+
+        The result keeps each fit without its covariate design. ``fits[name]`` rebuilds that
+        candidate's design from one shared read-only copy of the run's covariate columns and
+        returns a new fit object, equal bit for bit to the fit the run made. Each read
+        allocates one ``n`` by ``p`` design for that candidate, so keep the fit in a variable
+        to read it more than once. ``values()`` and ``items()`` rebuild one fit at a time,
+        and the names, ``len`` and ``in`` rebuild nothing. Every rebuilt fit of a candidate
+        shares one assessment cache.
 
         Any read refuses on a ``keep_fits=False`` result, ``hasattr(result, "fits")``
         included, which therefore raises rather than returning ``False``.
@@ -1142,11 +1447,16 @@ def rank_exposures(
     id : str or None
         Independent-cluster identifier used for variance estimation.
     keep_fits : bool
-        Whether the result keeps each candidate's fit. ``False`` keeps the estimates, the
-        adjusted p-values and the summary, and releases each candidate's data and fit before
-        the next one starts. Each estimate keeps its length-n influence curve, which the
-        adjustment reads, so memory still grows by one curve per row but no longer by a fit
-        per candidate. Each candidate's data is then prepared a second time for its fit.
+        Whether the result keeps each candidate's fit. Each kept fit is held without its
+        covariate design: the run keeps one read-only copy of each covariate column, shared
+        by every candidate, and :attr:`ExposureRankingResult.fits` rebuilds a candidate's
+        design when the fit is read. A read costs one ``n`` by ``p`` design and returns a
+        new fit object; the diagnostics, the sensitivity analyses, ``validate()`` and
+        ``assess()`` rebuild one candidate's fit at a time. ``False`` keeps the estimates,
+        the adjusted p-values and the summary, and releases each candidate's data and fit
+        before the next one starts; each candidate's data is then prepared a second time for
+        its fit. Either way each estimate keeps its length-n influence curve, which
+        the adjustment reads, so memory grows by one curve per row.
     protocol : StudyProtocol or None
         Scientific study protocol for the whole ranking, recorded on the result and printed
         by ``summary(detail="full")`` as the study description. ``None`` records that no
@@ -1161,6 +1471,11 @@ def rank_exposures(
         largest effect.
     """
     _check_protocol(protocol)
+    # Every candidate's design is a choice of the same columns: with kept fits, the store
+    # keeps each column once, and each candidate keeps its data without the design. Without
+    # kept fits, nothing of the checks is held: each candidate's data is prepared again for
+    # its fit, so that no candidate's data outlives its own turn.
+    store = _CovariateStore()
     prepared: dict[str, tuple[tuple[str, ...], CausalData | None]] = {}
     engines: dict[str, TMLE] = {}
     prepare: Callable[[str, tuple[str, ...]], CausalData] | None = None
@@ -1181,12 +1496,15 @@ def rank_exposures(
         multiplier_draws=multiplier_draws,
         multiplier_seed=multiplier_seed,
     ):
-        # Without kept fits, the data is prepared again for its fit, so no candidate's data
-        # outlives its own turn.
-        prepared[checked.name] = (checked.adjustment_set, checked.data if keep_fits else None)
+        stripped: CausalData | None = None
+        if keep_fits:
+            store.add(_DESIGN, checked.name, checked.data)
+            stripped = replace(checked.data, covariates=_NO_DESIGN)
+        prepared[checked.name] = (checked.adjustment_set, stripped)
         engines[checked.name], prepare = checked.engine, checked.prepare
-        del checked
+        del checked, stripped
     assert prepare is not None  # the candidates are non-empty
+    names = tuple(prepared)
     fits: dict[str, TMLEResult] = {}
     first_fit: Mapping[str, str] = {}
     outcome_name, n_rows, fitted_method = outcome, 0, ""
@@ -1194,15 +1512,20 @@ def rank_exposures(
     raw: list[tuple[str, str, tuple[str, ...], ParameterEstimate]] = []
     cluster: Any = None
     first_engine = next(iter(engines.values()))
-    for candidate in list(prepared):
-        adjustment_set, kept_data = prepared[candidate]
-        if kept_data is None:
-            # The user saw this data's warnings when the pre-pass built it; the fit still
+    for candidate in names:
+        # Popped, so that a fitted candidate's data goes with its turn.
+        adjustment_set, stripped = prepared.pop(candidate)
+        design: np.ndarray | None = None
+        if stripped is None:
+            # The user saw this data's warnings when the checks built it; the fit still
             # records them.
             with muted():
                 kept_data = prepare(candidate, adjustment_set)
         else:
-            prepared[candidate] = (adjustment_set, None)
+            # The stripped data still carries its validation warnings, which the fit records.
+            design = store.design(_DESIGN, candidate)
+            kept_data = replace(stripped, covariates=design)
+        del stripped
         codes = kept_data.cluster
         if not raw:
             cluster = codes
@@ -1228,7 +1551,8 @@ def rank_exposures(
         if warned:
             cautions[candidate] = warned
         if keep_fits:
-            fits[candidate] = result
+            fits[candidate] = _without_design(result, store, candidate, recorded=design)
+        del design
         estimates = [
             estimate
             for name, estimate in result.estimates.items()
@@ -1287,7 +1611,7 @@ def rank_exposures(
         binary_outcome=all(estimate.outcome_family == "binomial" for estimate in estimates),
     )
     facts = ExposureRankingFacts(
-        candidates=tuple(prepared),
+        candidates=names,
         first_fit=first_fit,
         outcome=outcome_name,
         n=n_rows,
@@ -1306,7 +1630,7 @@ def rank_exposures(
         multiplier_draws=int(multiplier_draws) if max_t else None,
         multiplier_seed=int(multiplier_seed) if max_t else None,
         backend=backend_of(as_frame(data)),
-        kept_fits=fits,
+        kept_fits=_KeptFits(store, fits) if keep_fits else {},
         protocol=protocol,
     )
 
@@ -1475,9 +1799,9 @@ def rank_exposures_plan(
     builder = PlanBuilder()
     plans: dict[str, PlannedFits] = {}
     for name, adjustment_set, engine in checked_candidates:
-        # The data is prepared again, one candidate at a time, as under keep_fits=False; the
-        # user saw its warnings in the checks above. ``_planned_fits`` mirrors the run's
-        # ``engine.fit(prepared)`` and fits nothing.
+        # The data is prepared again, one candidate at a time, so that no candidate's design
+        # outlives its turn; the user saw its warnings in the checks above. ``_planned_fits``
+        # mirrors the run's ``engine.fit(prepared)`` and fits nothing.
         with muted():
             candidate_data = prepare(name, adjustment_set)
         plans[name] = engine._planned_fits(candidate_data)
