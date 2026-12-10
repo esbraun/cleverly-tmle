@@ -584,6 +584,8 @@ def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -
         )
     elif reading.reference == "chi_square_clustered":
         sentences.append(vocabulary.WEIGHT_CHI_SQUARE)
+    elif reading.reference == "replicate_f":
+        sentences.append(vocabulary.WEIGHT_REPLICATE)
     elif reading.reference is None and reading.tested:
         sentences.append(vocabulary.WEIGHT_NO_REFERENCE)
     if any(test.role == "declared" for test in reading.tests):

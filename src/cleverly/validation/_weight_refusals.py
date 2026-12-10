@@ -62,8 +62,12 @@ def _gap(condition: str, alternative: str = _GAP_ALTERNATIVE) -> Refusal:
     )
 
 
-def _design_refusal(what: str, data: Any) -> Refusal | None:
-    """The refusal of a sampling or replicate-weight design, on every family that runs."""
+def _design_refusal(what: str, data: Any, *, replicate: bool = False) -> Refusal | None:
+    """The refusal of a sampling or replicate-weight design, on every family that runs.
+
+    ``replicate=True`` lets a replicate-weight design through, for a request whose replicate
+    form is built (a point fit's members, X132 plan C 2.6).
+    """
     if data is None:
         return None
     if _sampling_design(data):
@@ -73,7 +77,7 @@ def _design_refusal(what: str, data: Any) -> Refusal | None:
             "which sampling on the outcome breaks, and no design-weighted form is built. Part C "
             "of X132 decides it."
         )
-    if getattr(data, "replicates", None) is not None:
+    if not replicate and getattr(data, "replicates", None) is not None:
         return _gap(
             f"{what} refuses a replicate-weight design: the design states its variance through "
             "replicate weights, and the replicate form of the test is not built. Part C of X132 "
@@ -91,7 +95,7 @@ def _redirect(what: str, method: str, alternative: str) -> Refusal:
 
 
 def weight_tools_refusal(
-    result: Any, what: str = "the inverse-weight calibration"
+    result: Any, what: str = "the inverse-weight calibration", *, replicate: bool = False
 ) -> Refusal | None:
     """The record that refuses the inverse-weight tools on ``result``, or ``None`` when they run.
 
@@ -101,6 +105,9 @@ def weight_tools_refusal(
         A fitted result.
     what : str
         The request's name in the refusal text.
+    replicate : bool
+        Whether the request has a replicate form, which lets a point fit with a
+        replicate-weight design through: the members do, and the balance bands do not yet.
 
     Returns
     -------
@@ -165,7 +172,7 @@ def weight_tools_refusal(
                 "no producing fit.",
                 alternative="Refit the curve with its producing fit kept.",
             )
-        return weight_tools_refusal(route[0], what)
+        return weight_tools_refusal(route[0], what, replicate=replicate)
     if family in ("augmented_trial", "mediation", "continuous_survival", "continuous_longitudinal"):
         # The trial's g, 1 - g and missingness members (plan C 2.5), the mediation members
         # (plan C 2.1), and the continuous-time survival (2.2) and longitudinal (2.4) members.
@@ -173,7 +180,7 @@ def weight_tools_refusal(
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
     data = getattr(result, "data", None)
-    design = _design_refusal(what, data)
+    design = _design_refusal(what, data, replicate=replicate)
     if design is not None:
         return design
     if data is not None and not bool(getattr(data, "has_arms", True)):

@@ -1062,11 +1062,6 @@ FAMILY_REFUSALS = {
         RefusalReason.IMPLEMENTATION_GAP,
         "X132",
     ),
-    "replicate design": (
-        _stand_in("point", **{**_NO_DESIGN, "replicates": object()}),
-        RefusalReason.IMPLEMENTATION_GAP,
-        "X132",
-    ),
     "longitudinal replicate design": (
         _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "replicates": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
@@ -1118,7 +1113,6 @@ TEXTS = {
     "continuous treatment.",
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "case-control": "refuses a fit with a sampling design (two-phase or case-control)",
-    "replicate design": "refuses a replicate-weight design",
     "longitudinal replicate design": "refuses a replicate-weight design",
     "longitudinal two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "blip replicate design": "refuses a replicate-weight design",

@@ -60,7 +60,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
-from scipy.stats import chi2, rankdata
+from scipy.stats import chi2, f, rankdata
 
 from .._summary import Detail, Summary, check_detail
 from .._typing import BoolArray, FloatArray, IntArray
@@ -69,6 +69,7 @@ from ..exceptions import CapabilityError
 from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from ..data.replicates import ReplicateWeights
     from ..estimators.base import TMLEResult
 
 __all__ = [
@@ -83,6 +84,9 @@ __all__ = [
     "IW_NOT_PSD",
     "IW_NO_TREATMENT",
     "IW_REDRAW",
+    "IW_REPLICATE",
+    "IW_REPLICATE_DF",
+    "IW_REPLICATE_MARGIN",
     "IW_SELECTED",
     "IW_TAG",
     "IW_TOO_FEW",
@@ -102,7 +106,9 @@ __all__ = [
     "iw_stream",
     "member",
     "members",
+    "merge_groups",
     "redraw_finding",
+    "replicate_p_value",
     "weight_finding",
 ]
 
@@ -166,6 +172,17 @@ _RANK_TOLERANCE: Final = 1e-10
 #: Bins the grouping starts from, as the calibration table of the model check.
 _START_BINS: Final = 10
 
+#: The design degrees of freedom a replicate member keeps above its groups: groups merge until
+#: ``G <= nu - IW_REPLICATE_MARGIN``, so the reference ``F(G, nu - G + 1)`` keeps at least 11
+#: denominator degrees of freedom (X132 plan C sec. 2.6).
+IW_REPLICATE_MARGIN: Final = 10
+
+#: How a replicate member uses its ``F`` reference (X132 plan C sec. 2.6). ``"gated"``: its
+#: p-values give findings. ``"descriptive"``: the statistic and its p-value are printed with no
+#: finding. The pilot P0-C measures the reference's size on JKn, bootstrap and BRR designs and
+#: sets this; until it passes, the members are numbers only.
+_REPLICATE_FORM: Literal["gated", "descriptive"] = "descriptive"
+
 # ------------------------------------------------------------------ omission reasons
 
 #: A fitted mechanism read on the rows it was fitted to.
@@ -192,6 +209,13 @@ IW_TOO_FEW: Final = "too few expected rows of the level, or of its complement, t
 #: The clustered null covariance has a negative eigenvalue. This state reads the labels, so
 #: the member stays counted in the family, with no finding.
 IW_NOT_PSD: Final = "the within-cluster covariance under the null is not positive semidefinite"
+
+#: A replicate member whose design keeps fewer than ``IW_REPLICATE_MARGIN + 1`` degrees of
+#: freedom over its rows, so no group survives the merge.
+IW_REPLICATE_DF: Final = (
+    "the replicate design has too few degrees of freedom over these rows for one group: the "
+    "F reference keeps 10 of them above the groups"
+)
 
 #: The natural-course fit estimates no treatment mechanism, so no propensity member exists.
 IW_NO_TREATMENT: Final = (
@@ -240,6 +264,14 @@ IW_REDRAW: Final = (
     "The p-values redraw each indicator from the score, which is exact for a declared "
     "mechanism; on an out-of-fold learned score the redraw holds the score fixed, and its size "
     "is the measured one in the docs."
+)
+
+#: The replicate reference's sentence.
+IW_REPLICATE: Final = (
+    "The p-values refer the Wald statistic, with the design's replicate variance in place of "
+    "the null variance, to F(G, nu - G + 1) on the design's nu degrees of freedom; the "
+    "replicate variance standing in for a scaled Wishart is an assumption, and its measured "
+    "member-level rate is in the docs."
 )
 
 #: The clustered chi-square reference's sentence.
@@ -326,6 +358,8 @@ def iw_cannot_show(
         extra.append(IW_CLUSTERED)
     if "chi_square_large" in references:
         extra.append(iw_large_note(seconds))
+    if "replicate_f" in references:
+        extra.append(IW_REPLICATE)
     return (*general, *extra)
 
 
@@ -358,7 +392,9 @@ Mechanism = Literal[
     "compatibility",
 ]
 Role = Literal["estimated", "declared", "collaborative_working_model"]
-Reference = Literal["redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw"]
+Reference = Literal[
+    "redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", "replicate_f"
+]
 
 
 @dataclass(frozen=True)
@@ -445,7 +481,8 @@ class InverseWeightTest:
         The share of the rows read whose score the bound moved.
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", \
+"replicate_f"} or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None
@@ -458,6 +495,9 @@ class InverseWeightTest:
     work : int or None
         The draws one redraw of the member costs, which the work cap reads, when it is not
         the rows its groups hold (a streamed cumulative member); ``None`` otherwise.
+    design_df : int or None
+        The replicate design's degrees of freedom :math:`\\nu` over the member's rows under
+        ``"replicate_f"``, else ``None``.
     """
 
     name: str
@@ -482,6 +522,7 @@ class InverseWeightTest:
     exceedances: int | None = None
     node: int | None = None
     work: int | None = None
+    design_df: int | None = None
 
     @property
     def largest(self) -> WeightGroup | None:
@@ -522,7 +563,7 @@ class InverseWeightCalibration:
         the tested members.
     alpha : float
         The family-wise level, split over ``family_size``.
-    reference : {"redraw", "chi_square_clustered", "chi_square_large"} or None
+    reference : {"redraw", "chi_square_clustered", "chi_square_large", "replicate_f"} or None
         The reference of the reading's p-values; ``None`` with ``draws=0`` or when the
         statistics were skipped.
     draws : int or None
@@ -776,6 +817,41 @@ def groups(
     return out
 
 
+def merge_groups(code: IntArray, weights: FloatArray, target: int) -> IntArray:
+    """Merge adjacent groups until at most ``target`` remain (X132 plan C sec. 2.6).
+
+    Each step joins the adjacent pair whose summed weight is smallest, the earlier pair on a
+    tie, so the groups stay runs of the score and the rule reads weights only.
+
+    Parameters
+    ----------
+    code : ndarray
+        ``(n,)`` group codes ``0, 1, ...`` from the lowest score up, as :func:`groups` returns
+        them for the formed rows.
+    weights : ndarray
+        ``(n,)`` row weights.
+    target : int
+        The most groups to keep, at least 1.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the merged codes, contiguous from 0.
+    """
+    c = np.asarray(code, dtype=np.int64)
+    count = int(c.max()) + 1 if c.size else 0
+    if count <= target:
+        return c
+    mass = list(np.bincount(c, weights=np.asarray(weights, dtype=float), minlength=count))
+    label = list(range(count))
+    while len(mass) > max(int(target), 1):
+        pair = [mass[i] + mass[i + 1] for i in range(len(mass) - 1)]
+        join = int(np.argmin(pair))
+        mass[join : join + 2] = [pair[join]]
+        label = [g if g <= join else g - 1 for g in label]
+    return np.asarray(label, dtype=np.int64)[c]
+
+
 def default_draws(family: int) -> int:
     """The redraws a member runs below the work cap, ``max(2000, 400 m)``.
 
@@ -793,7 +869,7 @@ def default_draws(family: int) -> int:
 
 
 def draw_plan(
-    family: int, work_rows: int, draws: int | None, *, clustered: bool
+    family: int, work_rows: int, draws: int | None, *, clustered: bool, replicated: bool = False
 ) -> tuple[Reference | None, int | None]:
     """The reference and redraw count of a reading (X132 plan sec. 2.3).
 
@@ -814,22 +890,33 @@ def draw_plan(
         ``draws=``.
     clustered : bool
         Whether the fit has clusters.
+    replicated : bool
+        Whether the fit has a replicate-weight design, whose reference is
+        ``"replicate_f"`` whatever its clusters.
 
     Returns
     -------
     tuple
         ``(reference, B)``: ``("redraw", B)``, ``("chi_square_clustered", None)``,
-        ``("chi_square_large", None)``, or ``(None, None)`` for ``draws=0``.
+        ``("chi_square_large", None)``, ``("replicate_f", None)``, or ``(None, None)`` for
+        ``draws=0``.
 
     Raises
     ------
     ValueError
-        When ``draws`` is negative, positive on a clustered fit, or positive and below
-        ``20 m``, which cannot reach a finding.
+        When ``draws`` is negative, positive on a clustered or replicate-weight fit, or
+        positive and below ``20 m``, which cannot reach a finding.
     """
     if draws is not None:
         if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 0:
             raise ValueError(f"draws must be a non-negative integer or None; got {draws!r}.")
+        if draws > 0 and replicated:
+            raise ValueError(
+                "draws= sets the redraws of each level's indicator, and a replicate-weight fit "
+                "refers the statistic to the design's replicate variance instead, because "
+                "independent redraws would ignore the sampling design; leave draws= out, or "
+                "pass draws=0 for the statistics alone."
+            )
         if draws > 0 and clustered:
             raise ValueError(
                 "draws= sets the redraws of each level's indicator, and a clustered fit uses "
@@ -846,6 +933,8 @@ def draw_plan(
                 f"family level; got {draws}."
             )
         return "redraw", int(draws)
+    if replicated:
+        return "replicate_f", None
     if clustered:
         return "chi_square_clustered", None
     wanted = default_draws(family)
@@ -1060,6 +1149,7 @@ def member(
     work_rows: int | None = None,
     statistics: bool = True,
     fold: IntArray | None = None,
+    replicates: ReplicateWeights | None = None,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
@@ -1112,6 +1202,12 @@ def member(
     fold : ndarray or None
         ``(n,)`` each row's cross-fitting fold, which the groups rank within
         (:func:`fold_key`); ``None`` for a declared or in-sample score.
+    replicates : ReplicateWeights or None
+        The fit's replicate design over these ``n`` rows. It replaces the null variance and
+        the cluster term with the replicate variance of the group moments, merges the groups
+        to at most ``nu - IW_REPLICATE_MARGIN`` (:func:`merge_groups`), and refers the
+        statistic to ``F(G, nu - G + 1)`` (``reference="replicate_f"``), with ``nu`` the
+        design's degrees of freedom over the formed rows. ``None`` for no design.
 
     Returns
     -------
@@ -1134,8 +1230,20 @@ def member(
     formed = codes >= 0
     rows = np.flatnonzero(inside)[formed]
     code = codes[formed]
-    clusters = None if cluster is None else np.asarray(cluster)
+    # A replicate design states the whole variance, the cluster term included.
+    clusters = None if cluster is None or replicates is not None else np.asarray(cluster)
     reason = omission
+    design: ReplicateWeights | None = None
+    nu: int | None = None
+    if replicates is not None and rows.size:
+        from ..data.replicates import replicate_df
+
+        design = replicates.subset(rows)
+        nu = replicate_df(design)
+        if nu - IW_REPLICATE_MARGIN < 1:
+            reason = reason or IW_REPLICATE_DF
+        else:
+            code = merge_groups(code, w[rows], nu - IW_REPLICATE_MARGIN)
     if reason is None and clusters is not None and np.unique(clusters).size < IW_MIN_CLUSTERS:
         reason = IW_FEW_CLUSTERS
     if reason is None and rows.size == 0:
@@ -1162,6 +1270,7 @@ def member(
         bound=(float(bound[0]), float(bound[1])),
         clipped_share=float(np.mean(moved)) if moved.size else float("nan"),
         omission=reason,
+        design_df=nu,
     )
     if rows.size == 0:
         return base
@@ -1189,11 +1298,14 @@ def member(
         rows.size if work_rows is None else work_rows,
         draws,
         clustered=clusters is not None,
+        replicated=replicates is not None,
     )
     moment = _observed_moment(name, ds, ss, ws, code)
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     variance = np.diag(diagonal)
-    if clusters is not None:
+    if design is not None:
+        variance = _replicate_variance(ds, ss, ws, code, design)
+    elif clusters is not None:
         x = ds / ss - 1.0
         _, inverse = np.unique(clusters[rows], return_inverse=True)
         sums = np.zeros((int(inverse.max()) + 1, count))
@@ -1222,8 +1334,10 @@ def member(
         )
         for g in range(count)
     )
-    statistic, df, psd = _wald(moment, variance, clustered=clusters is not None)
-    if reason == IW_FEW_CLUSTERS:
+    statistic, df, psd = _wald(
+        moment, variance, clustered=clusters is not None or design is not None
+    )
+    if reason in (IW_FEW_CLUSTERS, IW_REPLICATE_DF):
         statistic, df = float("nan"), 0
     if not psd and reason is None:
         reason = IW_NOT_PSD
@@ -1240,6 +1354,10 @@ def member(
         exceeded = _exceedances(statistic, _member_draws(lay, chosen, iw_stream(seed, name)))
         p_value = (1 + exceeded) / (chosen + 1)
         finding = eligible and redraw_finding(exceeded, chosen, family)
+    elif reference == "replicate_f" and finite:
+        assert nu is not None
+        p_value = replicate_p_value(statistic, df, nu)
+        finding = eligible and _REPLICATE_FORM == "gated" and p_value < _alpha() / family
     elif reference in ("chi_square_clustered", "chi_square_large") and finite:
         if reference == "chi_square_clustered" or _LARGE_CALL_FORM != "no_p_value":
             p_value = float(chi2.sf(statistic, df))
@@ -1264,6 +1382,54 @@ def member(
     )
 
 
+def _replicate_variance(
+    indicator: FloatArray,
+    score: FloatArray,
+    weights: FloatArray,
+    code: IntArray,
+    design: ReplicateWeights,
+) -> FloatArray:
+    """The replicate covariance of the group moments :math:`M_g = \\sum_g w (D/s - 1)`.
+
+    Each replicate column multiplies the row weights with the score and groups held fixed, so
+    the moment's replicate totals are ``n`` times :func:`~cleverly.inference.replicate.
+    replicate_statistics` of the per-row contributions, and the covariance is ``n**2`` times
+    :func:`~cleverly.inference.replicate.replicate_covariance`.
+    """
+    from ..inference.replicate import replicate_covariance
+
+    count = int(code.max()) + 1
+    curves = np.zeros((code.size, count))
+    curves[np.arange(code.size), code] = weights * (indicator / score - 1.0)
+    return code.size**2 * replicate_covariance(curves, design)
+
+
+def replicate_p_value(statistic: float, groups: int, nu: int) -> float:
+    """The p-value of a Wald statistic under the replicate reference ``F(G, nu - G + 1)``.
+
+    The Wishart approximation reads ``W (nu - G + 1)/(nu G)`` as ``F(G, nu - G + 1)``, with
+    ``G`` the covariance's rank and ``nu`` the design's degrees of freedom.
+
+    Parameters
+    ----------
+    statistic : float
+        The Wald statistic :math:`W`.
+    groups : int
+        The rank :math:`G` of the replicate covariance.
+    nu : int
+        The design's degrees of freedom; ``nu - groups + 1`` must be positive.
+
+    Returns
+    -------
+    float
+        The upper-tail probability.
+    """
+    second = nu - groups + 1
+    if groups < 1 or second < 1:
+        return float("nan")
+    return float(f.sf(statistic * second / (nu * groups), groups, second))
+
+
 def _wald(moment: FloatArray, variance: FloatArray, *, clustered: bool) -> tuple[float, int, bool]:
     """``(M' V^+ M, rank, psd)``; ``(nan, 0, False)`` on a clustered covariance not PSD."""
     if not clustered:
@@ -1284,6 +1450,8 @@ def _by(test: InverseWeightTest) -> str:
     """How the p-value was computed, as a phrase after it."""
     if test.reference == "redraw" and test.draws is not None:
         return f" by {test.draws:,} redraws"
+    if test.reference == "replicate_f":
+        return f" by the replicate F reference on {test.design_df} degrees of freedom"
     if test.reference is not None:
         return " by the chi-square reference"
     return ""
@@ -1385,6 +1553,7 @@ def members(
     in_sample = bool(nuisance.folds.is_single)
     fitted = IW_IN_SAMPLE if in_sample else None
     cluster = data.cluster
+    replicates = getattr(data, "replicates", None)
     weights = np.asarray(data.weights, dtype=float)
     lower = float(config.missingness_bound)
     response_bound = (lower, 1.0)
@@ -1422,6 +1591,7 @@ def members(
                 omission=omission,
                 floor=floor,
                 fold=None if assignment is None or role == "declared" else assignment[rows],
+                replicates=None if replicates is None else replicates.subset(rows),
             )
         )
 
@@ -1530,7 +1700,8 @@ def members(
         omissions,
         slopes=slopes,
         weights=weights,
-        clustered=cluster is not None,
+        clustered=cluster is not None and replicates is None,
+        replicated=replicates is not None,
         in_sample=in_sample,
         n_repeats=result.n_repeats,
         floor=floor,
@@ -1559,6 +1730,7 @@ def assemble(
     seed_root: int | None = None,
     notes: Sequence[str] = (),
     balance_tables: bool = True,
+    replicated: bool = False,
 ) -> InverseWeightCalibration:
     """Test ``specs`` in one family with ``slopes`` slope tests.
 
@@ -1601,6 +1773,8 @@ def assemble(
     balance_tables : bool
         Whether the fit's balance tables take ``functions=``; without them the last general
         sentence names no keyword (:data:`IW_LEARNED_NO_TABLE`).
+    replicated : bool
+        Whether the members carry a replicate-weight design (:func:`draw_plan`).
 
     Returns
     -------
@@ -1614,7 +1788,7 @@ def assemble(
     family = slopes + sum(test.tested for test in eligible)
     work_rows = (
         0
-        if clustered
+        if clustered or replicated
         else sum(
             test.work if test.work is not None else sum(group.n for group in test.groups)
             for test in eligible
@@ -1625,7 +1799,9 @@ def assemble(
     chosen: int | None = None
     root: int | None = None
     if statistics:
-        reference, chosen = draw_plan(family, work_rows, draws, clustered=clustered)
+        reference, chosen = draw_plan(
+            family, work_rows, draws, clustered=clustered, replicated=replicated
+        )
         if reference == "redraw" and work_rows > 0:
             root = (
                 int(seed_root)
@@ -1781,7 +1957,7 @@ def inverse_weight_calibration(
     from ._weight_refusals import weight_tools_refusal
     from .nuisance import _nuisance_diagnostics
 
-    refusal = weight_tools_refusal(result, "inverse_weight_calibration()")
+    refusal = weight_tools_refusal(result, "inverse_weight_calibration()", replicate=True)
     if refusal is not None:
         raise CapabilityError.from_refusal(refusal)
     if str(getattr(result, "assessment_family", "point")) in (

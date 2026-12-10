@@ -1757,6 +1757,10 @@ WEIGHT_CHI_SQUARE: Final = (
     "The p-values use the chi-square reference with the within-cluster term, because "
     "independent redraws would ignore the dependence within a cluster."
 )
+WEIGHT_REPLICATE: Final = (
+    "The p-values use the replicate variance of the design and an F reference on its degrees "
+    "of freedom, because independent redraws would ignore the sampling design."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -1764,6 +1768,7 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
         "endpoint_redraw": " by {draws} endpoint redraws",
+        "replicate_f": " by the replicate F reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1772,6 +1777,7 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
         "endpoint_redraw": "endpoint redraws",
+        "replicate_f": "replicate F",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."

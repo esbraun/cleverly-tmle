@@ -1406,7 +1406,7 @@ def _with_weight_calibration(
     from ._weight_calibration import members
     from ._weight_refusals import weight_tools_refusal
 
-    refusal = weight_tools_refusal(result)
+    refusal = weight_tools_refusal(result, replicate=True)
     if refusal is not None:
         return replace(report, weight_calibration_omission=refusal.message())
     reading = members(
