@@ -281,8 +281,13 @@ status: its corrected interval is shown, labelled experimental. A fit without cr
 read the rows they divide by and overfit a sparse arm, which the leverage does not capture. A
 cross-fitted ATT or ATC reads `ATT_ARM_FLOOR` on its pooled count, provisionally 40, twice the arm
 floor: on simulated laws, ATT fits with a count between 20 and 40 covered
-under the per-cell bar, and a separate selection will choose this floor. A
-development selection on simulated laws with declared learners chose the allowance, the clustered
+under the per-cell bar, and a separate selection will choose this floor. The ATC is the ATT
+with the arms swapped: under symmetric propensity bounds, its counts and label on a fit equal the
+ATT's on the arm-flipped fit (`tests/unit/test_arm_leverage.py`),
+and the selection, which reads ATT laws, sets one floor for both. A clustered ATT or ATC
+inherits the same floor; no selection measured it there.
+
+A development selection on simulated laws with declared learners chose the allowance, the clustered
 term and both floors: the smallest allowance and cross-fitted floor whose corrected intervals met the
 per-cell and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
 sample. All of them stay provisional until the registered `sparse-arm-support` study and a

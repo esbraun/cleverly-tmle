@@ -540,6 +540,52 @@ def test_the_att_label_reads_the_pooled_contrast_column(monkeypatch: pytest.Monk
     assert control_only.inference == SPARSE_ARM_STATUS
 
 
+def _treated_counts(treatment: np.ndarray, p1: np.ndarray) -> dict[str, ArmCount]:
+    """Every arm count of a binary fit with treatment ``treatment`` and propensity ``p1``."""
+    n = treatment.size
+    frame = pd.DataFrame({"x": np.linspace(0.0, 1.0, n), "a": treatment, "y": np.arange(n) % 2})
+    data = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"])
+    counts = arm_counts(_stub(p1), data, WIDE, reference=0.0)  # type: ignore[arg-type]
+    assert counts is not None
+    return counts
+
+
+def test_the_atc_on_arm_flipped_data_reads_as_the_att(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ATC is the ATT with the arms swapped: D7 selects one floor for both on ATT cells.
+
+    Sixty treated rows at 0.5 and a hundred controls, ten of them at odds 3, give the ATT a pooled
+    label count of 26.2, between the arm floor and the ATT floor. Flipping the treatment and the
+    propensity (symmetric bounds) must give the ATC the same factor count, label count and label.
+    The witnesses: the unflipped ATC reads other counts (the swap is not the identity), and the
+    ATC at the arm floor alone loses the label (the ATT floor is the one that sets it).
+    """
+    odds = np.r_[np.full(10, 3.0), np.full(90, 0.1)]
+    treatment = np.r_[np.ones(60, dtype=int), np.zeros(odds.size, dtype=int)]
+    p1 = np.r_[np.full(60, 0.5), odds / (1.0 + odds)]
+    original = _treated_counts(treatment, p1)
+    flipped = _treated_counts(1 - treatment, 1.0 - p1)
+    att, atc = original["att"], flipped["atc"]
+    assert (atc.factor_count, atc.label_count) == pytest.approx(
+        (att.factor_count, att.label_count), rel=1e-12
+    )
+    assert ARM_SUPPORT_FLOOR <= att.label_count < ATT_ARM_FLOOR
+    assert original["atc"].label_count != pytest.approx(att.label_count, rel=1e-3)
+    estimate = _difference()
+    by_att = with_arm_leverage(
+        {"att": estimate}, [{"att": att}], cross_fit=True, classification=None
+    )
+    by_atc = with_arm_leverage(
+        {"atc": estimate}, [{"atc": atc}], cross_fit=True, classification=None
+    )
+    assert by_att["att"].inference == by_atc["atc"].inference == SPARSE_ARM_STATUS
+    assert by_att["att"].ci == by_atc["atc"].ci
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", ARM_SUPPORT_FLOOR)
+    mutated = with_arm_leverage(
+        {"atc": estimate}, [{"atc": atc}], cross_fit=True, classification=None
+    )["atc"]
+    assert mutated.inference == estimate.inference
+
+
 def test_a_dominant_control_row_still_labels_the_att() -> None:
     """One control row at odds 9 against three treated rows: the pooled count stays near 1."""
     factor, label = _att_counts(3, [9.0] + [0.05] * 97)
