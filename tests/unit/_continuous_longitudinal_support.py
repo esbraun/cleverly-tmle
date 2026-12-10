@@ -107,7 +107,7 @@ class MainLogistic(ClassifierMixin, BaseEstimator):
     """The default treatment library's main-terms member, fitted to rounding by Newton steps.
 
     ``stratified=True`` reads the engine's default design, :func:`by_baseline` of the
-    treatment design (the baseline indicator read off the visit count, column ``-2``);
+    treatment design (the baseline indicator is the design's last column, ``1{k = 0}``);
     ``False`` is one main-terms fit pooled over baseline and the visits. The weighted Newton
     solve uses a pseudo-inverse, so collinear columns (a visit count constant over the visit
     rows) leave the fitted probabilities unique.
@@ -120,7 +120,7 @@ class MainLogistic(ClassifierMixin, BaseEstimator):
         from cleverly.survival._longitudinal_nuisance import by_baseline
 
         X = np.asarray(X, dtype=float)
-        Z = by_baseline(X, X[:, -2] == 0) if self.stratified else X
+        Z = by_baseline(X, X[:, -1] == 1) if self.stratified else X
         return np.column_stack([np.ones(len(Z)), Z])
 
     def fit(

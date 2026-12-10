@@ -6,15 +6,21 @@ every model through the window
 
 .. math::
 
-    x_k = \bigl(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k\bigr),
+    x_k = \bigl(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1\{k = 0\}\bigr),
 
-with :math:`A(s_{-1})` read as zero, the treatment first (the hazard learners' contract).  Every
+the treatment first (the hazard learners' contract).  A unit's baseline visit has no previous
+treatment: :math:`A(s_{-1})` is filled with :data:`NO_PREVIOUS`, the midpoint of the codes, and
+the first-visit indicator :math:`1\{k = 0\}` gives those rows a level of their own.  Recoding
+the treatment (:math:`A \to 1 - A`) then maps every column to an affine function of the same
+columns, so the fit is the same whichever level sorts first; a filler at one code would pool "no
+previous visit" with "previously at that level" (X171-F7).  Every
 intensity is a calendar-time model on the segment rows with delayed entry at :math:`s_k` (the
 Andersen-Gill form), pooled over :math:`k`.  The window is a restriction of the observed-data
 model (:data:`HISTORY_RESTRICTION`).
 
-**The default treatment model** reads the treatment design :func:`treatment_design` with a
-baseline indicator interacted with every column (:func:`by_baseline`), so the baseline decision
+**The default treatment model** reads the treatment design :func:`treatment_design` with its
+first-visit indicator interacted with the columns that vary at baseline (:func:`by_baseline`),
+so the baseline decision
 and the visit decisions have their own coefficients.  A treatment mechanism at baseline need not
 be the one at a visit, and one fit pooled over both misweights every clever covariate when they
 differ: on law CT the pooled fit's influence curve ran 7 to 8% wider than the exact one at any
@@ -60,6 +66,7 @@ from .engine import PropensitySelection, _fit_propensity, _stratified_folds
 
 __all__ = [
     "HISTORY_RESTRICTION",
+    "NO_PREVIOUS",
     "VISIT_CAP_MIN_FOLLOWERS",
     "ContinuationModel",
     "Segments",
@@ -71,12 +78,19 @@ __all__ = [
 #: to be modelled (the visit cap :math:`K^*`).
 VISIT_CAP_MIN_FOLLOWERS: Final = 5
 
+#: The previous treatment :math:`A(s_{-1})` the window holds at a unit's baseline visit: the
+#: midpoint of the codes 0 and 1, which recoding the treatment leaves in place.  The window's
+#: first-visit indicator gives the baseline rows their own level, so the value itself is not
+#: estimated on.
+NO_PREVIOUS: Final = 0.5
+
 #: The model restriction the window states, recorded on every fit (X70's
 #: ``markov_restriction`` in continuous time).
 HISTORY_RESTRICTION: Final = (
     "Every intensity, the treatment model and the continuation read a unit's history only "
-    "through the window (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k) at its last visit s_k, the "
-    "treatment model without A(s_k): a statistical-model restriction, not a property of the "
+    "through the window (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k, 1{k = 0}) at its last visit "
+    "s_k, the treatment model without A(s_k): a statistical-model restriction, not a property "
+    "of the "
     "estimator. Add summaries of a longer history (lags of L, cumulative treatment, the time "
     "since the last switch) as time_varying columns to widen it. Past the visit cap K*, "
     "censoring and the hazards read the window of visit K*, not of the unit's later visits, so "
@@ -217,7 +231,8 @@ def design(
     Returns
     -------
     ndarray
-        ``[A(s_k), W, L(s_k), A(s_{k-1}), k, s_k]``.
+        ``[A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}]``, with :math:`A(s_{-1})` at
+        :data:`NO_PREVIOUS`.
     """
     current = coded[visits] if slot is None else np.asarray(slot)
     return np.column_stack([current.astype(float), treatment_design(data, coded, visits)])
@@ -238,10 +253,11 @@ def treatment_design(data: Any, coded: IntArray, visits: IntArray) -> FloatArray
     Returns
     -------
     ndarray
-        ``[W, L(s_k), A(s_{k-1}), k, s_k]``.
+        ``[W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}]``, with :math:`A(s_{-1})` at
+        :data:`NO_PREVIOUS`.
     """
     index = data.visit_index[visits]
-    previous = np.where(index > 0, coded[np.maximum(visits - 1, 0)], 0)
+    previous = np.where(index > 0, coded[np.maximum(visits - 1, 0)], NO_PREVIOUS)
     return np.column_stack(
         [
             data.baseline[data.unit[visits]],
@@ -249,33 +265,39 @@ def treatment_design(data: Any, coded: IntArray, visits: IntArray) -> FloatArray
             previous.astype(float),
             index.astype(float),
             data.visit_time[visits],
+            (index == 0).astype(float),
         ]
     )
 
 
 def by_baseline(X: FloatArray, baseline: np.ndarray) -> FloatArray:
-    """``[X, b, b X]``: the design with a baseline indicator ``b`` interacted with every column.
+    """``[X, b W, b L, b s_k]``: the treatment design with its first-visit indicator ``b``
+    interacted with the columns that vary at baseline.
 
     The default treatment library fits on it, so each of its members gives the baseline rows
-    and the visit rows their own intercept and slopes.  For the unpenalized member that is the
-    two separate fits; a lasso member penalizes the baseline's departure from the visit
-    coefficients, shrinking toward one pooled fit.  At baseline the previous treatment, the
-    visit count and the visit time are zero, so their interactions are zero columns.
+    and the visit rows their own intercept and slopes; the intercept of the baseline rows is the
+    design's own last column, :math:`1\\{k = 0\\}`.  For the unpenalized member that is the two
+    separate fits; a lasso member penalizes the baseline's departure from the visit
+    coefficients, shrinking toward one pooled fit.  At baseline the previous treatment is the
+    constant :data:`NO_PREVIOUS` and the visit count is zero, so their interactions would repeat
+    the indicator or be zero, and are left out.
 
     Parameters
     ----------
     X : ndarray
-        ``(R, p)`` treatment designs.
+        ``(R, p)`` treatment designs, :func:`treatment_design`'s columns.
     baseline : ndarray
-        ``(R,)`` whether each row is a unit's baseline.
+        ``(R,)`` whether each row is a unit's baseline, the design's last column.
 
     Returns
     -------
     ndarray
-        ``(R, 2 p + 1)``.
+        ``(R, 2 p - 3)``.
     """
     b = np.asarray(baseline, dtype=float)[:, None]
-    return np.hstack([X, b, b * X])
+    # treatment_design: [W, L, A(s_{k-1}), k, s_k, 1{k = 0}].
+    varying = np.column_stack([X[:, :-4], X[:, -2]])
+    return np.hstack([X, b * varying])
 
 
 def unit_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:

@@ -52,11 +52,17 @@ verifies the first three.
 window of the last visit,
 
 $$
-x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k\bigr), \qquad A(s_{-1}) = 0,
+x_k = \bigl(A(s_k),\ W,\ L(s_k),\ A(s_{k-1}),\ k,\ s_k,\ 1\{k = 0\}\bigr), \qquad A(s_{-1}) = \tfrac12,
 $$
 
 so the fit identifies $\psi$ when the law is window-Markov in this sense. This is a model
-restriction, stated in `ContinuousLongitudinalRecord.history_restriction`.
+restriction, stated in `ContinuousLongitudinalRecord.history_restriction`. A baseline visit has no
+previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
+and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
+($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
+columns, and a standardized column to its own negative, so every library fits the same model
+whichever level sorts first. A filler at one code pools "no previous visit" with "previously at
+that level", and the estimates then depend on the coding (audit finding X171-F7).
 
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
 every outer training fold holds at least five units (`VISIT_CAP_MIN_FOLLOWERS`) that followed
@@ -168,11 +174,13 @@ take `entry=` for delayed entry. With `cross_fit=True` (the default) every nuisa
 of fold, with folds drawn per unit, so a unit's segment and visit rows share one outer fold and
 one label in each library's inner cross-validation.
 
-The baseline indicator $b$ gives the baseline treatment model coefficients of its own: without it,
+The default treatment model interacts the window's first-visit indicator $b = 1\{k = 0\}$ with
+$W$, $L(s_k)$ and $s_k$, which gives the baseline treatment model coefficients of its own: without it,
 one logistic model pooled over baseline and later visits is misspecified whenever the two mechanisms
 differ, and on the study's law CT that made the influence curve 7 to 8% wider than the Monte Carlo
 spread at every $n$ (`tests/canonical/continuous_time_longitudinal/pilot-diagnosis.md`). At baseline
-$A(s_{k-1})$, $k$ and $s_k$ are zero, so the unpenalized member equals two separate fits; the L1
+$A(s_{k-1})$ is the constant filler and $k$ is zero, so their interactions are left out, and the
+unpenalized member equals two separate fits; the L1
 members penalize the baseline's departure from the visit coefficients. With no visit among the
 training rows the design is $x_k$ alone, so the fit reduces to the baseline engine's. A supplied
 `treatment_learner` reads $x_k$ as it is.

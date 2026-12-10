@@ -120,8 +120,8 @@ RATIO_REASON: Final[str] = (
 #: The limits every estimate states.
 LONGITUDINAL_LIMITS: Final[tuple[str, ...]] = (
     "The hazards, the visit intensity, the censoring hazard and the treatment model read the "
-    "history through the window (A(s_k), W, L(s_k), A(s_{k-1}), k, s_k) of the last visit; the "
-    "risk is identified under that restriction, no unmeasured confounding at each treatment "
+    "history through the window (A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}) of the last "
+    "visit; the risk is identified under that restriction, no unmeasured confounding at each treatment "
     "time, positivity and censoring independent of the outcome given the history.",
     "Visits after the cap K* are not modelled: the regime holds at baseline and the first K* "
     "visits, and the record's past_cap_share bounds the gap to the regime at every visit. Past "

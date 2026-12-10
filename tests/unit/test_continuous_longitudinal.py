@@ -915,7 +915,7 @@ class _Captured(Exception):
 def test_default_treatment_model_reads_the_baseline_interaction(
     frame: pd.DataFrame, monkeypatch: Any
 ) -> None:
-    """The default treatment selection fits on ``[X, b, b X]``; a supplied learner on ``X``."""
+    """The default treatment selection fits on ``[X, b W, b L, b s_k]``; a supplied learner on ``X``."""
     seen: list[Any] = []
 
     def spy(learner: Any, design: Any, *args: Any) -> Any:
@@ -927,12 +927,16 @@ def test_default_treatment_model_reads_the_baseline_interaction(
         _fit(frame)
     learner, design = seen[0]
     assert learner is None
-    p = (design.shape[1] - 1) // 2
-    X, b, bX = design[:, :p], design[:, p], design[:, p + 1 :]
-    # The visit count is the design's second-to-last column; it is zero exactly at baseline.
+    p = (design.shape[1] + 3) // 2
+    X, bX = design[:, :p], design[:, p:]
+    # The first-visit indicator is the design's last column: the visit count (third from the
+    # end) is zero exactly there.  It is interacted with W, L and s_k, the columns that vary at
+    # baseline; the previous treatment there is the constant filler.
+    b = X[:, -1]
     assert set(np.unique(b)) == {0.0, 1.0}
-    np.testing.assert_array_equal(b, (X[:, -2] == 0).astype(float))
-    np.testing.assert_array_equal(bX, b[:, None] * X)
+    np.testing.assert_array_equal(b, (X[:, -3] == 0).astype(float))
+    np.testing.assert_array_equal(X[b == 1, -4], nuisance.NO_PREVIOUS)
+    np.testing.assert_array_equal(bX, b[:, None] * np.column_stack([X[:, :-4], X[:, -2]]))
 
     from sklearn.linear_model import LogisticRegression
 
@@ -943,6 +947,62 @@ def test_default_treatment_model_reads_the_baseline_interaction(
         _fit(frame, treatment_learner=supplied)
     assert seen[0][0] is supplied
     np.testing.assert_array_equal(seen[0][1], X)
+
+
+def _old_window(monkeypatch: Any) -> None:
+    """The window before X171-F7: ``A(s_{-1})`` filled with code 0, no first-visit indicator."""
+
+    def treatment_design(data: Any, coded: Any, visits: Any) -> Any:
+        index = data.visit_index[visits]
+        previous = np.where(index > 0, coded[np.maximum(visits - 1, 0)], 0)
+        return np.column_stack(
+            [
+                data.baseline[data.unit[visits]],
+                data.covariates[visits],
+                previous.astype(float),
+                index.astype(float),
+                data.visit_time[visits],
+            ]
+        )
+
+    def by_baseline(X: Any, baseline: Any) -> Any:
+        b = np.asarray(baseline, dtype=float)[:, None]
+        return np.hstack([X, b, b * X])
+
+    monkeypatch.setattr(nuisance, "treatment_design", treatment_design)
+    monkeypatch.setattr(nuisance, "by_baseline", by_baseline)
+
+
+def test_relabelling_the_arms_leaves_every_estimate_in_place(
+    frame: pd.DataFrame, monkeypatch: Any
+) -> None:
+    """X171-F7 witness: recoding the treatment (``A -> 1 - A``, the regimens' levels swapped)
+    gives the same initial and targeted estimates, to rounding, under the default libraries.
+
+    The window fills the baseline's ``A(s_{-1})`` with the midpoint of the codes and carries a
+    first-visit indicator, so recoding maps each column to an affine function of the same
+    columns, and a standardized column to its negative: the lasso members' penalty does not
+    move either.  Mutation control: the 0 filler without the indicator pools "no previous visit"
+    with "previously at level 0" and moves both the initial and the targeted estimates.
+    """
+    flipped = frame.copy()
+    flipped["A"] = 1 - flipped["A"]
+
+    def gaps() -> tuple[float, float]:
+        settings = {"hazard_library": None, "visit_library": None, "censoring_library": None}
+        a = _fit(frame, **settings)
+        b = _fit(flipped, regimens={"always": 0, "never": 1}, **settings)
+        initial = max(
+            abs(a.initial_estimates[k] - b.initial_estimates[k]) for k in a.initial_estimates
+        )
+        targeted = max(abs(a[k].psi - b[k].psi) for k in a)
+        return initial, targeted
+
+    initial, targeted = gaps()
+    assert initial < 1e-10 and targeted < 1e-10
+    _old_window(monkeypatch)
+    initial, targeted = gaps()
+    assert initial > 1e-4 and targeted > 1e-4
 
 
 def test_continuation_inner_fold_without_events_predicts_the_constant() -> None:
@@ -1424,8 +1484,8 @@ def test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time(
         # The inclusive cut: the window to day 30 with the censorings at it kept.
         assert _censoring_slope(time, censored & (time <= horizon), L) < 0.42
     columns = {**CT_COLUMNS, "baseline": ["W"], "time_varying": ["L"]}
-    unit = np.zeros((2, 6))
-    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k], L one apart
+    unit = np.zeros((2, 7))
+    unit[1, 2] = 1.0  # the window [A, W, L, A_prev, k, s_k, 1{k = 0}], L one apart
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = ContinuousLongitudinalTMLE(

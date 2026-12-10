@@ -12,7 +12,7 @@ one per path, give the efficient influence function, with no clever covariate an
 mechanism product: the check of the engine's influence curve is independent of its formula.
 
 Each factor reads the history only through the engine's window
-:math:`x_k = (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k)` (``A(s_{-1})`` reads zero), so saturated
+:math:`x_k = (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k)` (``A(s_{-1})`` reads one half, with the indicator :math:`1\{k = 0\}` appended), so saturated
 learners on the window are the law's own conditionals, and at the truth the window g-formula
 and the full-history g-formula agree.
 
