@@ -525,13 +525,13 @@ fits. A [second study](../technical-reference/method-evidence/continuous-surviva
 of the default cross-fitted fits on the same population found it covering 93% to 96% of the time,
 close to the usual interval. The label waits on the theory, not on more simulation.
 
-**Rerun pending.** Both bootstrap studies,
-[without](../technical-reference/method-evidence/continuous-survival-bootstrap.md) and
+**Rerun pending.** The bootstrap study
 [with](../technical-reference/method-evidence/continuous-survival-bootstrap-cross-fitted.md)
-cross-fitting, ran before a fix to how the models of each event's rate and of leaving follow-up use
-the data: they are now fitted only up to the last time point you ask about. Each is being rerun on
+cross-fitting ran before a fix to how the models of each event's rate and of leaving follow-up use
+the data: they are now fitted only up to the last time point you ask about. It is being rerun on
 the fixed models ([list of
-reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
+reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)). The
+study without cross-fitting has already been rerun on them.
 
 :::{dropdown} Details: which bootstrap fits a study covers
 For the discrete-time fits of the earlier sections, the registered study covers an in-sample,

@@ -267,9 +267,9 @@ The switched-variance study was rerun on the window fit of [Initial fits](#initi
 figures this section quotes from it are current.
 
 **Rerun pending.** The coverage, standard-error ratios and floors this section quotes from the
-[bootstrap](method-evidence/continuous-survival-bootstrap.md) and
-[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies
-come from runs that predate that window fit. Each regeneration is tracked in
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) study
+come from a run that predates that window fit; the in-sample bootstrap study has been rerun on it.
+The regeneration is tracked in
 [`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 Each interval is a Wald interval. A risk is a mean bounded by 0 and 1, so its interval is formed
@@ -472,7 +472,7 @@ bootstrap](method-evidence/continuous-survival-bootstrap.md)
 on the 12 risks and risk differences at the median and upper quartile, at 3,200 fits, by the
 primary rule: the lower 99% limit of coverage at least 0.90, the 99% interval of the SE ratio
 inside (0.80, 1.20), and bias within 0.2 empirical SDs. All 12 rows pass on 3,199 fits, with
-coverage 0.942 to 0.952 and SE ratio 0.975 to 1.006.
+coverage 0.940 to 0.951 and SE ratio 0.973 to 1.004.
 
 The study reports, with no verdict that stops the run, the calibration rule on the bootstrap standard error (SE-ratio interval inside (0.93, 1.07),
 coverage interval inside (0.92, 0.98)) with a control that shrinks the standard error by 0.85.
@@ -480,8 +480,8 @@ Every percentile and BCa row meets that rule, and the control falls below its ba
 The pilot had predicted 1.2 to 3.1 rows outside the coverage band, from the in-sample fit's own
 Wald coverage of 0.937 to 0.951
 (`tests/canonical/continuous_survival_bootstrap/pilot-diagnosis.md`). On the same fits the mean
-bootstrap SE is 0.985 to 1.030 times the mean Wald SE, and the percentile interval covers within
--0.0034 to +0.0091 of the Wald interval, on the declared run's 3,198 fits. One fit is lost to the
+bootstrap SE is 0.978 to 1.027 times the mean Wald SE, and the percentile interval covers within
+-0.0025 to +0.0069 of the Wald interval. One fit is lost to the
 1% failure rule, inside the declared bound of 32. The study also reports the six first-quartile targets, as the registered
 `continuous-survival` study does.
 
@@ -994,12 +994,12 @@ a draw as a lost replicate. The withheld bootstrap warns and returns the fit, an
 
 ## Evidence
 
-**Rerun pending.** Every study this section names except the main, switched-variance, causes and
-functionals studies, which have been rerun, ran before the window fit of [Initial fits](#initial-fits): the
-[bootstrap](method-evidence/continuous-survival-bootstrap.md) and
-[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) studies.
-Their numbers describe the
-earlier fit until each regeneration lands
+**Rerun pending.** Every study this section names except the main, switched-variance, causes,
+functionals and in-sample bootstrap studies, which have
+been rerun, ran before the window fit of [Initial fits](#initial-fits): the
+[cross-fitted bootstrap](method-evidence/continuous-survival-bootstrap-cross-fitted.md) study.
+Its numbers describe the
+earlier fit until its regeneration lands
 ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 The labels below still follow those studies.
 
