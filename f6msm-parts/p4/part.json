@@ -1,0 +1,44 @@
+{
+ "complete": true,
+ "configurations": [
+  "dose_wrong_identity",
+  "dose_wrong_logit"
+ ],
+ "declared": true,
+ "fits": 3200,
+ "head": "dd485959139d3e001104aa11ccadea9274032db8",
+ "key": "b6d09a63bf57ad36b68e0be2bf2b2cd62d4bf7d24f216fea5012874d063d7090",
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.237.2 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+ },
+ "part": "wrong_outcome",
+ "replicates": null,
+ "run_key": {
+  "declaration": "f874b4700afbbb8a7e7934bfabd3d3e2fabd99e5221fab765717c36834ccbc10",
+  "git": {
+   "clean": true,
+   "head": "dd485959139d3e001104aa11ccadea9274032db8"
+  },
+  "n": 2000,
+  "replicates": 1600,
+  "versions": {
+   "numpy": "2.5.5",
+   "pandas": "3.1.2",
+   "python": "3.13.18",
+   "scikit_learn": "1.10.0",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [
+  {
+   "seconds": 2812.7,
+   "started": "2026-12-10T16:09:07+00:00"
+  }
+ ],
+ "slug": "canonical-stratified-incremental-msm",
+ "smoke": null
+}
