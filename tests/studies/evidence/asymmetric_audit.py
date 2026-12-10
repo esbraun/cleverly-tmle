@@ -228,6 +228,10 @@ CURRENT: dict[str, str] = {
     "the study's own reference intervals from the moments)",
     "replicate-weight-tmle": "run under the shipped intervals (X2 S1 declared run at 9e1de8e9)",
     "replicate-weight-ltmle": "run under the shipped intervals (X2 S2 declared run at 5a7d6609)",
+    # X182-F8: every positive row reads the fit's reported interval (``reported_inference``,
+    # or the reported ratio interval on the log scale) at 40 or more clusters.
+    "clustered-in-sample-tmle": "run under the shipped intervals (X182-F8 declared run at "
+    "0778311f)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
