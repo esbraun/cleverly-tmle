@@ -502,6 +502,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
@@ -1763,6 +1764,7 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": " by {draws} redraws",
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
+        "endpoint_redraw": " by {draws} endpoint redraws",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1770,6 +1772,7 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": "redraws",
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
+        "endpoint_redraw": "endpoint redraws",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
@@ -3584,14 +3587,18 @@ DIAGNOSTICS_NODE: Final = "treatment time"
 DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
+DIAGNOSTICS_RATIO: Final = "identification ratio"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
     "equation's derivative at that time: near zero, the treatment varies little given the "
     "history, or the blip features are nearly collinear given it, so the coefficients are "
-    "weakly identified. near 0 or 1 is the share of rows whose estimated treatment "
-    "probability lies within the positivity margin of 0 or 1; a "
-    "dose has none."
+    "weakly identified. identification ratio is the smallest, over that time's "
+    "coefficients, of the out-of-fold treatment residual's mean square over the feature's "
+    "second moment times the treatment's own variance: near zero, the history nearly "
+    "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
+    "rows whose estimated treatment probability lies within the positivity margin of 0 or "
+    "1; a dose has none."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the
@@ -3804,7 +3811,7 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "reads, so it is not the effective size of the ratios."
         ),
         "degenerate_mechanism": (
-            "The treatment mechanism puts all but 1e-6 of its probability on one level for "
+            "The treatment mechanism puts all but {tolerance} of its probability on one level for "
             "{share} of rows. At those rows a tilt barely moves the mechanism, so the estimate "
             "there is close to the natural course. If the mechanism was estimated, check that "
             "the treatment model is not overfit."
@@ -5444,6 +5451,13 @@ BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "normal_large": (
             "The reference is normal, centred at the plug-in null mean, with the null-form "
             "standard error; no draws or seed."
+        ),
+        "randomization_ipcw": (
+            "The confounding rows' reference is {draws} redraws of the arm from the fitted "
+            "propensity, with the bounded weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands. "
+            "The joint and censoring rows' reference is normal, centred at the plug-in null "
+            "mean in inverse-probability-of-censoring form, with a linearized standard error."
         ),
     }
 )

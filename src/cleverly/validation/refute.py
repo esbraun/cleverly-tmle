@@ -132,11 +132,13 @@ from ._point_generated import (
 )
 from ._point_generated import PlasmodeLaw as _PlasmodeLaw
 from ._readings import (
+    BANDS_SUBCLASS_REFUSAL,
     DEFAULT_BAND_REPLICATES,
     BandReading,
     EquivalenceBands,
     SubsetReading,
     band_readings,
+    calibrated_bands,
     paired_shift,
     placebo_reading,
     subset_reading,
@@ -225,6 +227,13 @@ _DEFAULT_NOISE_REPLICATES = 20
 
 #: The fewest draws at which the equivalence intervals are defined and worth printing.
 _MINIMUM_BAND_DRAWS = 10
+
+#: Why readings against bands other than the default ones carry no verdict.
+_UNCALIBRATED_BANDS_SENTENCE = (
+    "These bands differ from the calibrated ones (bias {0.bias:.2f}, standard-error ratio "
+    "{0.se_ratio[0]:.2f} to {0.se_ratio[1]:.2f}, coverage {0.coverage[0]:.2f} to "
+    "{0.coverage[1]:.2f}), so the readings state no verdict."
+).format(EquivalenceBands())
 
 
 @dataclass(frozen=True)
@@ -1755,9 +1764,9 @@ def _frozen_rule(result: Any) -> FrozenLearnedRule | None:
     A refit that changes no covariate value holds these rules fixed, so it estimates the
     value of the fit's own rules and not of rules relearned on the refit data (X82 part F4).
     """
-    from ..interventions.learned import freeze_learned_rule
+    from ..interventions.learned import frozen_rules_in_place
 
-    return freeze_learned_rule(result) if _is_learned_rule_fit(result) else None
+    return frozen_rules_in_place(result) if _is_learned_rule_fit(result) else None
 
 
 def _is_learned_rule_level(result: Any, estimand: str) -> bool:
@@ -2103,12 +2112,14 @@ def _refuse_learned_rule_splits(result: TMLEResult, request: _RefuteRequest) -> 
 
 
 def _refuse_generated_rule(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
-    """Refuse a generated-outcome test under bands other than the registered ones."""
+    """Refuse a generated-outcome test whose bands are a subclass of ``EquivalenceBands``.
+
+    Other band values are allowed: the test reads them with no verdict, because only the
+    default bands are calibrated.
+    """
     if not request.generated or type(request.outcome_bands) is EquivalenceBands:
         return None
-    return _invalid(
-        "generated-outcome refutations require the exact registered EquivalenceBands declaration"
-    )
+    return _invalid(BANDS_SUBCLASS_REFUSAL)
 
 
 def _refuse_generated_eligibility(result: TMLEResult, request: _RefuteRequest) -> Refusal | None:
@@ -3693,7 +3704,9 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             alternative=f"Declare the working model with a link in {list(PROJECTION_LINKS)}.",
             roadmap="X82",
         )
-    evaluated = MSMSet.evaluate(model, result.data)
+    evaluated = MSMSet.evaluate(
+        model, result.data, density_bins=getattr(result.estimator, "density_bins", None)
+    )
     if key.term not in evaluated.terms:
         raise CapabilityError(
             f"{name} found a parameter key for the term {key.term!r}, which the working "
@@ -3701,8 +3714,8 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             reason=RefusalReason.INVALID_DECLARATION,
         )
     return Projection(
-        design=np.asarray(evaluated.design, dtype=float),
-        weights=np.asarray(evaluated.weights, dtype=float),
+        design=evaluated.coarse_design,
+        weights=evaluated.coarse_weights,
         link=str(model.link),
         term=evaluated.terms.index(key.term),
     )
@@ -4742,7 +4755,11 @@ def _generated_outcome_test(
         readings = tuple(
             reading for reading in shown if reading.name == "bias" or (covariate_part and interval)
         )
-        calibrated = len(values) >= bands.minimum_draws
+        # Only the default bands are calibrated, and only at DEFAULT_BAND_REPLICATES draws or
+        # more (read at call time, so a test may lower it).
+        enough_draws = len(values) >= DEFAULT_BAND_REPLICATES
+        default_bands = calibrated_bands(bands)
+        calibrated = enough_draws and default_bands
         licensed_inside: list[bool] = []
         for reading in readings:
             resolution = _resolve(
@@ -4767,30 +4784,40 @@ def _generated_outcome_test(
                 if plasmode
                 else "Your own outcome law is not this one."
             )
-        elif not calibrated:
+        elif not enough_draws:
             rung = "L1"
             sentences.append(
                 f"{len(values)} draws are below the calibrated minimum of "
-                f"{bands.minimum_draws}, so the readings state no verdict."
+                f"{DEFAULT_BAND_REPLICATES}, so the readings state no verdict."
             )
             resolved.add(sentences[-1])
             if licensed_plain:
                 evidence = (
-                    f"Its {len(values)} repeats are fewer than the {bands.minimum_draws} its "
-                    "simulation study needs, so it gives no pass or fail."
+                    f"Its {len(values)} repeats are fewer than the {DEFAULT_BAND_REPLICATES} "
+                    "its bands were calibrated at, so it gives no pass or fail."
                 )
             else:
                 # No study row covers this fit, so more repeats would not give a verdict either.
                 evidence = (
-                    f"Its {len(values)} repeats are fewer than the {bands.minimum_draws} a "
+                    f"Its {len(values)} repeats are fewer than the {DEFAULT_BAND_REPLICATES} a "
                     "verdict needs, and no simulation study backs a verdict for this kind of "
                     "fit at any count, so it gives no pass or fail."
                 )
             if licensed_plain:
                 withheld = (
                     f"its {len(values):,} repeats are fewer than the "
-                    f"{bands.minimum_draws:,} its study used"
+                    f"{DEFAULT_BAND_REPLICATES:,} its bands were calibrated at"
                 )
+            if licensed_plain and not default_bands:
+                sentences.append(_UNCALIBRATED_BANDS_SENTENCE)
+                resolved.add(sentences[-1])
+        elif licensed_plain and not default_bands:
+            # A study covers this fit, but only on the default bands.
+            rung = "L1"
+            sentences.append(_UNCALIBRATED_BANDS_SENTENCE)
+            resolved.add(sentences[-1])
+            evidence = "Its bands differ from the calibrated ones, so it gives no pass or fail."
+            withheld = "its bands differ from the calibrated ones"
         else:
             sentences.append(_interpretation.DESCRIPTIVE_SENTENCE)
             resolved.add(sentences[-1])
@@ -5417,6 +5444,26 @@ def _bandless(result: Any) -> Any:
     copied = copy.copy(estimator)
     copied.simultaneous = False
     return copied
+
+
+def _in_place_replay(estimator: Any) -> Any:
+    """``estimator`` with a frozen learned rule unbound from its source data (X161-F5).
+
+    A replay of a rule frozen by :func:`~cleverly.interventions.freeze_learned_rule` refuses
+    data that differ from the fit's. The refutations that refit through this estimator keep
+    every row in place and change only treatment or outcome values, which is the in-place
+    replay :func:`~cleverly.interventions.learned.frozen_rules_in_place` allows; a refit on a
+    subset or resample places the rule by its rows instead (:func:`frozen_rule_replay`), or meets
+    the replay's length check.
+    """
+    from ..interventions.learned import FrozenLearnedRule
+
+    rule = getattr(estimator, "learned_rule", None)
+    if not isinstance(rule, FrozenLearnedRule) or rule.source_fingerprint is None:
+        return estimator
+    unbound = copy.copy(estimator)
+    unbound.learned_rule = replace(rule, source_fingerprint=None)
+    return unbound
 
 
 def _control_swaps(estimator: Any, family: str) -> bool:
@@ -6823,6 +6870,8 @@ def _refute_fit(
     measurement_error_rule = request.measurement_error_rule
     requested = request.tests
     estimator = _bandless(result)
+    # Every refit through ``estimator`` below keeps the rows in place (X161-F5).
+    estimator = _in_place_replay(estimator)
     processes = {name: request.process(name) for name in _GENERATED_TESTS}
     # The table admitted each generated test, so this refuses nothing. It reads the contrast
     # direction and builds a longitudinal plasmode's law and truth, once per call.
@@ -7049,7 +7098,8 @@ def _refute_fit(
                 detail += (
                     ". The reference is the TMLE of E_W E(Y | Z = z, W) with the intermediate "
                     "as the treatment, the value of every rule at Z = "
-                    f"{float(result.intermediate_value):g} under the placebo law, estimated on "
+                    f"{result.data.intermediate_label(result.intermediate_value)} under the "
+                    "placebo law, estimated on "
                     "these rows. The reading is descriptive"
                 )
             elif learned:

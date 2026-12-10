@@ -121,14 +121,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 import numpy as np
 import scipy.linalg
 from scipy.special import expit
 
 from ._declarations import FunctionDeclaration, FunctionKind
-from ._typing import FloatArray
+from ._typing import FloatArray, IntArray
 from .data.causal_data import CausalData
 from .exceptions import (
     CapabilityError,
@@ -144,12 +144,18 @@ __all__ = [
     "MSM",
     "Link",
     "MSMLink",
+    "MSMRule",
     "MSMSet",
     "MSMWeightsKind",
     "ProjectionFit",
     "WorkingModelMeans",
+    "check_density_breaks",
     "check_projection_rank",
+    "continuous_msm_memory",
     "link_for",
+    "msm_rule",
+    "quadrature_shift",
+    "refuse_continuous_msm_memory",
     "refuse_msm_functions",
     "refuse_unsupported",
     "register_link",
@@ -175,6 +181,20 @@ MSMWeightsKind = FunctionKind
 #: and the projection they define is not one vector -- so it is refused where the design
 #: is built rather than left to surface as an implausible coefficient.
 _MIN_RCOND = 1e-10
+
+#: Gauss-Legendre nodes on each piece of a continuous MSM's quadrature.  The package's binned
+#: density is log-linear between a bin edge and a bin centre, which are breaks, so ``1/g`` is
+#: smooth on every piece; four nodes integrate an exponential-linear piece to a relative error
+#: of about 1e-9 at a log-density change of 1 across the piece and 4e-7 at 2.3.  The dose
+#: curve uses eight because it holds no per-node arm arrays; the MSM does, so ``K`` sets its
+#: memory.  The doubling check (:data:`QUADRATURE_SHIFT_LIMIT`) guards the rest.
+DEFAULT_NODES_PER_PIECE: Final[int] = 4
+
+#: The largest coefficient change, in standard errors, between a continuous MSM's rule and the
+#: rule with twice the nodes before the fit warns and its intervals lose ``supported``.  The
+#: same line as the dose-response curve's
+#: (:data:`cleverly.estimators.dose_response.QUADRATURE_TOLERANCE`).
+QUADRATURE_SHIFT_LIMIT: Final[float] = 0.05
 
 
 class _DataBoundArmFunction(ABC):
@@ -490,19 +510,17 @@ _DESIGN_DECLARATION = FunctionDeclaration(
 def refuse_continuous_msm_mechanisms(data: CausalData, *, subject: str, missingness: str) -> None:
     """Raise when a continuous-dose MSM fit carries a second mechanism its covariate lacks.
 
-    The clever covariate that this package builds for a continuous-dose MSM
-    (``build_submodel`` in :mod:`cleverly.estimators.targeting`) divides by the treatment
-    density at the observed dose and at each dose of the integration grid, and the
-    fluctuation updates the outcome regression at each grid dose with it.  In that
-    construction a missing outcome needs the response mechanism at each of those doses, and
-    an intermediate variable needs the intermediate mechanism there.  The need belongs to
-    the construction, not to the parameter: a weighted fluctuation, with regression weights
-    :math:`\\Delta / (g \\pi)` and covariate :math:`\\varphi(a)`, needs the second mechanism
-    at the observed dose only.  No targeting step or evidence for either route is written,
-    so the fit refuses at every ``cross_fit`` setting (X10 in ``docs/roadmap.md`` tracks the
-    construction).  The rule keys on ``data.has_missing_outcome``, not on the
-    declaration, as the missing-outcome check of ``CausalStudy.identify`` does: a declared
-    indicator with every outcome observed keeps its fit.
+    The fluctuation that this package fits for a continuous-dose MSM
+    (``build_submodel`` in :mod:`cleverly.estimators.targeting`) is the weighted one: the
+    covariate :math:`h\\varphi(a)`, which moves the outcome regression at each grid dose,
+    and regression weights :math:`1/g(A \\mid W)` at the observed dose.  A missing outcome
+    needs the response mechanism at the observed dose too, in those weights and in the
+    influence curve, and an intermediate variable needs the intermediate mechanism there.
+    No targeting step or evidence for either is written, so the fit refuses at every
+    ``cross_fit`` setting (X10 in ``docs/roadmap.md`` tracks the construction).  The rule
+    keys on ``data.has_missing_outcome``, not on the declaration, as the missing-outcome
+    check of ``CausalStudy.identify`` does: a declared indicator with every outcome observed
+    keeps its fit.
 
     ``TMLE`` runs this before any learner, and ``CausalStudy.identify`` runs it on
     :class:`~cleverly.study.MSMProjection`.  ``build_submodel`` in
@@ -542,11 +560,10 @@ def refuse_continuous_msm_mechanisms(data: CausalData, *, subject: str, missingn
         return
     raise CapabilityError(
         f"{subject} on a continuous dose does not yet support {' and '.join(declared)}, "
-        "in sample or cross-fitted. The clever covariate that this package builds divides "
-        "by the treatment density at the observed dose and at each dose of the integration "
-        "grid. In that construction the covariate must also divide by "
-        f"{' and '.join(mechanisms)} at each of those doses. No targeting step or evidence "
-        "for this composition is written here.",
+        "in sample or cross-fitted. The fluctuation that this package fits is weighted by "
+        "the inverse treatment density at the observed dose. Its weights and its influence "
+        f"curve would also need {' and '.join(mechanisms)} at the observed dose. No "
+        "targeting step or evidence for this composition is written here.",
         reason=RefusalReason.IMPLEMENTATION_GAP,
         alternative="Discretize the dose and fit the arm MSM with delta=.",
         roadmap="X10",
@@ -734,9 +751,23 @@ class MSM:
         a flag on the declaration is what makes that structural rather than lucky.  It
         declares nothing about the design: the design declaration is ``design_kind``.
     doses : tuple of float
-        Increasing dose grid used to integrate a continuous-treatment projection.  Empty
-        on the ordinary finite-arm path.  The grid is part of the estimand, not a random
-        Monte Carlo tuning parameter.
+        On a continuous treatment, the projection's dose range and required break points:
+        at least two strictly increasing doses.  The estimand integrates the projection
+        loss against Lebesgue measure on ``[doses[0], doses[-1]]``; the doses do not weight
+        the integral.  Put every kink or jump of ``h`` or of ``design`` among them, so that
+        the quadrature has a break there.  The fitted dose density must be positive at every
+        node of both quadrature rules wherever ``h > 0``, which is stronger than positivity
+        at the declared doses.  Empty on the finite-arm path.
+    nodes_per_piece : int
+        Gauss-Legendre nodes on each piece of a continuous projection's quadrature
+        (:class:`MSMRule`), default :data:`DEFAULT_NODES_PER_PIECE`.  A setting of the
+        computation, not of the estimand: the fit also projects on a rule with twice the
+        nodes, warns and labels the coefficients experimental when the two differ by more
+        than :data:`QUADRATURE_SHIFT_LIMIT` standard errors.  The fit holds an ``(n, K)``
+        array per quantity at the ``K`` nodes of both rules, so a larger value costs memory:
+        the fit refuses, before any learner, a prediction
+        (:func:`continuous_msm_memory`) above ``max_memory_bytes`` or the memory available.
+        The result keeps those arrays, so a saved result grows with ``K`` too.
     weights_kind : {"known", "estimated"} or None
         The declaration that ``weights`` is a known function.  A callable ``weights``
         needs ``"known"``: a fixed function of the arm and the covariates, chosen without
@@ -745,7 +776,7 @@ class MSM:
         ``h`` a functional of :math:`P` and the reported influence curve omits its
         pathwise derivative.  It is unrelated to
         :data:`cleverly.data.weighting.WeightKind`, which describes observation weights.
-        It follows ``doses``, so ``link`` stays the fourth positional argument.
+        It follows ``nodes_per_piece``, so ``link`` stays the fourth positional argument.
     design_kind : {"known", "estimated"} or None
         The declaration that ``design`` is a known function: a fixed function of the arm
         (or the regimen and horizon) and the covariates, chosen without reading the data.
@@ -764,6 +795,7 @@ class MSM:
     link: MSMLink = "identity"
     from_linear: bool = False
     doses: tuple[float, ...] = ()
+    nodes_per_piece: int = DEFAULT_NODES_PER_PIECE
     weights_kind: MSMWeightsKind | None = None
     design_kind: FunctionKind | None = None
 
@@ -777,9 +809,21 @@ class MSM:
         refuse_msm_functions(self)
         object.__setattr__(self, "terms", terms)
         doses = tuple(float(value) for value in self.doses)
-        if doses and (len(doses) < 3 or np.any(np.diff(doses) <= 0.0)):
-            raise DataError("a continuous MSM needs at least three strictly increasing doses")
+        if doses and (
+            len(doses) < 2 or not np.all(np.isfinite(doses)) or np.any(np.diff(doses) <= 0.0)
+        ):
+            raise DataError(
+                "a continuous MSM needs at least two finite, strictly increasing doses: the "
+                "first and last are the projection's dose range"
+            )
         object.__setattr__(self, "doses", doses)
+        if (
+            isinstance(self.nodes_per_piece, bool)
+            or int(self.nodes_per_piece) != self.nodes_per_piece
+            or self.nodes_per_piece < 2
+        ):
+            raise DataError("nodes_per_piece must be an integer of at least 2")
+        object.__setattr__(self, "nodes_per_piece", int(self.nodes_per_piece))
 
     # ---------------------------------------------------------------- shorthand
 
@@ -793,6 +837,7 @@ class MSM:
         weights_kind: MSMWeightsKind | None = None,
         link: MSMLink = "identity",
         doses: Sequence[float] = (),
+        nodes_per_piece: int = DEFAULT_NODES_PER_PIECE,
     ) -> MSM:
         r"""The usual dose-response model, without writing the design out by hand.
 
@@ -834,8 +879,15 @@ class MSM:
         link : {"identity", "log", "logit"}
             The link, forwarded to :class:`MSM`.
         doses : sequence of float
-            The increasing dose grid of a continuous-treatment projection.  Empty on the
+            On a continuous treatment, the dose range and break points of the projection
+            (at least two increasing doses; see :class:`MSM`).  The fitted dose density
+            must be positive at every node of both quadrature rules.  Empty on the
             finite-arm path.
+        nodes_per_piece : int
+            Gauss-Legendre nodes on each piece of the continuous projection's quadrature,
+            forwarded to :class:`MSM`.  A setting of the computation, not of the estimand;
+            the memory the fit needs, which the fit checks before any learner, and the size
+            of the saved result grow with it.
 
         Returns
         -------
@@ -856,6 +908,7 @@ class MSM:
             link=link,
             from_linear=True,
             doses=tuple(float(value) for value in doses),
+            nodes_per_piece=nodes_per_piece,
         )
 
 
@@ -966,6 +1019,110 @@ def _numeric_dose(level: Any, n: int) -> FloatArray:
 
 
 @dataclass(frozen=True)
+class MSMRule:
+    r"""The quadrature of a continuous-dose projection: a coarse rule and its doubling.
+
+    The projection integrates against Lebesgue measure on ``[doses[0], doses[-1]]``.  Both
+    rules are composite Gauss-Legendre rules on the same partition, broken at the declared
+    doses and at the binned density's edges and bin centres
+    (:func:`cleverly.dose_response.density_breaks`), so that :math:`1/g` is smooth on every
+    piece; the doubled rule has twice the nodes on each piece, and the coefficient change
+    between the two is the fit's ``quadrature_shift``.
+
+    Parameters
+    ----------
+    nodes : ndarray
+        ``(K,)`` the coarse rule's doses.
+    mass : ndarray
+        ``(K,)`` their quadrature masses.
+    fine_nodes : ndarray
+        ``(K_fine,)`` the doubled rule's doses.
+    fine_mass : ndarray
+        ``(K_fine,)`` their quadrature masses.
+    breaks : tuple of float
+        The partition's points: both ends and every break strictly inside, sorted.
+    """
+
+    nodes: FloatArray
+    mass: FloatArray
+    fine_nodes: FloatArray
+    fine_mass: FloatArray
+    breaks: tuple[float, ...] = ()
+
+    @classmethod
+    def build(
+        cls,
+        lower: float,
+        upper: float,
+        breaks: Sequence[float] | FloatArray,
+        nodes_per_piece: int,
+    ) -> MSMRule:
+        """Both rules on ``[lower, upper]`` with the given break points.
+
+        Parameters
+        ----------
+        lower : float
+            The dose range's lower end.
+        upper : float
+            The dose range's upper end.
+        breaks : sequence of float
+            The break points: the declared doses and the density's edges and centres.
+        nodes_per_piece : int
+            The coarse rule's nodes on each piece; the doubled rule has twice as many.
+
+        Returns
+        -------
+        MSMRule
+            The two rules.
+        """
+        from .dose_response import composite_rule
+
+        nodes, mass = composite_rule(lower, upper, breaks, nodes_per_piece)
+        fine_nodes, fine_mass = composite_rule(lower, upper, breaks, 2 * nodes_per_piece)
+        inside = np.asarray(list(breaks), dtype=float)
+        inside = inside[(inside > lower) & (inside < upper)]
+        points = np.unique(np.concatenate([[float(lower), float(upper)], inside]))
+        return cls(nodes, mass, fine_nodes, fine_mass, tuple(float(x) for x in points))
+
+
+def msm_rule(msm: MSM, data: CausalData, density_bins: int | None = None) -> MSMRule:
+    """The quadrature of a continuous-dose projection on ``data``.
+
+    The breaks are the declared doses and the binned density's edges and bin centres, read
+    from the observed doses as the density reads them
+    (:func:`~cleverly.learners.density.bin_edges` with the fit's bin count), so the rule is
+    known before any learner runs.  The fit checks after the density fit that the density
+    used these edges.
+
+    Parameters
+    ----------
+    msm : MSM
+        The declared working model, with ``doses``.
+    data : CausalData
+        The study data, whose observed doses set the bin edges.
+    density_bins : int or None
+        The fit's ``density_bins``; ``None`` is
+        :func:`~cleverly.learners.density.default_density_bins`.
+
+    Returns
+    -------
+    MSMRule
+        The coarse rule and its doubling.
+    """
+    from .dose_response import density_breaks
+    from .learners.density import bin_edges, default_density_bins
+
+    doses = np.asarray(data.treatment, dtype=float)
+    if data.two_phase is not None:
+        # The density reads its edges from the phase-two rows it trains on.
+        doses = doses[np.asarray(data.weights > 0.0)]
+    n_bins = default_density_bins(doses.size) if density_bins is None else int(density_bins)
+    edges = bin_edges(doses, n_bins, name=data.treatment_name)
+    breaks = np.concatenate([np.asarray(msm.doses, dtype=float), density_breaks(edges)])
+    return MSMRule.build(msm.doses[0], msm.doses[-1], breaks, msm.nodes_per_piece)
+
+
+@dataclass(frozen=True)
 class MSMSet:
     r"""A working model evaluated on the data: the design and weights at every arm.
 
@@ -1009,6 +1166,16 @@ class MSMSet:
     observed_design: FloatArray | None = None
     observed_weights: FloatArray | None = None
     dose_values: tuple[float, ...] = ()
+    #: On a continuous dose, how many leading arms are the coarse rule's nodes.  The rest are
+    #: the doubled rule's nodes: arms with weight zero in :attr:`weights`, so that they are
+    #: fluctuated along the coarse fit's path without entering its projection, and with their
+    #: own quadrature weights in :attr:`fine_weights`.  ``None`` means every arm is coarse.
+    n_coarse: int | None = None
+    #: ``(n, K_fine)`` ``h(a, V)`` times the doubled rule's mass at its nodes, or ``None``.
+    fine_weights: FloatArray | None = None
+    #: On a continuous dose, the quadrature's partition points (:attr:`MSMRule.breaks`), so
+    #: the fit can check that every edge of the density it fitted is one of them.
+    quadrature_breaks: tuple[float, ...] | None = None
     linear: bool = False
 
     def __post_init__(self) -> None:
@@ -1058,6 +1225,19 @@ class MSMSet:
             object.__setattr__(self, "observed_design", observed_design)
             object.__setattr__(self, "observed_weights", observed_weights)
         object.__setattr__(self, "dose_values", doses)
+        coarse = len(self.arms) if self.n_coarse is None else int(self.n_coarse)
+        if not 0 < coarse <= len(self.arms):
+            raise DataError("the coarse rule must hold between one and every arm")
+        if self.fine_weights is not None:
+            fine = np.asarray(self.fine_weights, dtype=float)
+            if fine.shape != (design.shape[0], len(self.arms) - coarse):
+                raise DataError("continuous-MSM fine weights must cover the fine nodes")
+            if np.any(weights[:, coarse:] != 0.0):
+                raise DataError("the fine nodes must carry no weight in the coarse projection")
+            object.__setattr__(self, "fine_weights", fine)
+        elif coarse != len(self.arms):
+            raise DataError("fine nodes need their fine weights")
+        object.__setattr__(self, "n_coarse", None if coarse == len(self.arms) else coarse)
         self._check_rank()
 
     def _check_rank(self) -> None:
@@ -1067,8 +1247,20 @@ class MSMSet:
     # ------------------------------------------------------------------ build
 
     @classmethod
-    def evaluate(cls, msm: MSM, data: CausalData) -> MSMSet:
+    def evaluate(
+        cls,
+        msm: MSM,
+        data: CausalData,
+        *,
+        density_bins: int | None = None,
+        rule: MSMRule | None = None,
+    ) -> MSMSet:
         """Evaluate ``msm``'s design and weights at every arm of ``data``.
+
+        On a continuous dose the arms are the nodes of the projection's quadrature
+        (:func:`msm_rule`): the coarse rule's nodes first, weighted by ``h`` times their
+        mass, then the doubled rule's nodes with weight zero and their own masses in
+        :attr:`fine_weights`.
 
         Called once, where the nuisances are fitted, so that a fit and everything
         retargeted from it agree on what the working model is by construction rather than
@@ -1084,6 +1276,11 @@ class MSMSet:
             The declared working model.
         data : CausalData
             Validated study data, which supplies the covariates and the arms.
+        density_bins : int or None
+            The fit's ``density_bins``, which sets the bin edges the rule breaks at on a
+            continuous dose; ``None`` is the density's default.
+        rule : MSMRule or None
+            The rule to use instead, on a continuous dose.
 
         Returns
         -------
@@ -1107,29 +1304,34 @@ class MSMSet:
         if data.is_continuous_treatment:
             if not msm.doses:
                 raise DataError(
-                    "a continuous-treatment MSM needs a declared integration grid; pass "
+                    "a continuous-treatment MSM needs a declared dose range; pass "
                     "doses= to MSM.linear(...)"
                 )
-            grid_designs = [_arm_design(msm, dose, frame, data.n) for dose in msm.doses]
-            raw_weights = [_arm_weights(msm, dose, frame, data.n) for dose in msm.doses]
-            grid = np.asarray(msm.doses, dtype=float)
-            quadrature = np.empty(grid.size)
-            quadrature[0] = (grid[1] - grid[0]) / 2.0
-            quadrature[-1] = (grid[-1] - grid[-2]) / 2.0
-            quadrature[1:-1] = (grid[2:] - grid[:-2]) / 2.0
-            clever = np.column_stack(raw_weights)
+            if rule is None:
+                rule = msm_rule(msm, data, density_bins)
+            nodes = np.concatenate([rule.nodes, rule.fine_nodes])
+            node_designs = [_arm_design(msm, dose, frame, data.n) for dose in nodes]
+            clever = np.column_stack([_arm_weights(msm, dose, frame, data.n) for dose in nodes])
+            coarse = rule.nodes.size
+            mass = np.concatenate([rule.mass, np.zeros(rule.fine_nodes.size)])
+            lower, upper = msm.doses[0], msm.doses[-1]
             observed_weights = _arm_weights(msm, data.treatment, frame, data.n)
-            observed_weights *= (data.treatment >= grid[0]) & (data.treatment <= grid[-1])
+            observed_weights *= (data.treatment >= lower) & (data.treatment <= upper)
             return cls(
                 msm.terms,
-                np.stack(grid_designs, axis=1),
-                clever * quadrature[None, :],
-                tuple(float(code) for code in range(grid.size)),
+                np.stack(node_designs, axis=1),
+                clever * mass[None, :],
+                tuple(float(code) for code in range(nodes.size)),
                 msm.link,
                 clever_weights=clever,
                 observed_design=_arm_design(msm, data.treatment, frame, data.n),
                 observed_weights=observed_weights,
-                dose_values=msm.doses,
+                dose_values=tuple(float(dose) for dose in nodes),
+                n_coarse=coarse,
+                fine_weights=(
+                    clever[:, coarse:] * rule.fine_mass[None, :] if rule.fine_nodes.size else None
+                ),
+                quadrature_breaks=rule.breaks,
                 linear=reads_numeric_levels(msm),
             )
         designs: list[FloatArray] = []
@@ -1201,9 +1403,8 @@ class MSMSet:
         which is a statement about the *design* being one vector's worth of directions and
         not about where the projection lands.
         """
-        return np.einsum(
-            "ijp,ijq,ij->pq", self.design, self.design, self.weights, optimize=True
-        ) / max(self.n, 1)
+        design, weights = self.coarse_design, self.coarse_weights
+        return np.einsum("ijp,ijq,ij->pq", design, design, weights, optimize=True) / max(self.n, 1)
 
     @property
     def weighted_design(self) -> FloatArray:
@@ -1216,6 +1417,36 @@ class MSMSet:
         which is what lets the registry dispatch on the group name alone.
         """
         return np.asarray(self.design * self.weights[:, :, None], dtype=float)
+
+    @property
+    def coarse(self) -> int:
+        """The number of leading arms the projection sums over: every arm, or the coarse rule's."""
+        return len(self.arms) if self.n_coarse is None else int(self.n_coarse)
+
+    @property
+    def coarse_design(self) -> FloatArray:
+        """``(n, K_coarse, p)``: the design at the arms the projection sums over."""
+        return np.asarray(self.design[:, : self.coarse, :], dtype=float)
+
+    @property
+    def coarse_weights(self) -> FloatArray:
+        """``(n, K_coarse)``: the projection weights (``h`` times the quadrature mass)."""
+        return np.asarray(self.weights[:, : self.coarse], dtype=float)
+
+    @property
+    def coarse_arms(self) -> tuple[float, ...]:
+        """The arm codes the projection sums over."""
+        return self.arms[: self.coarse]
+
+    @property
+    def fine_arms(self) -> tuple[float, ...]:
+        """The doubled rule's arm codes, empty off a continuous dose."""
+        return self.arms[self.coarse :]
+
+    @property
+    def fine_design(self) -> FloatArray:
+        """``(n, K_fine, p)``: the design at the doubled rule's nodes."""
+        return np.asarray(self.design[:, self.coarse :, :], dtype=float)
 
     def fitted(self, beta: FloatArray) -> FloatArray:
         r"""``(n, K)`` working-model means :math:`m(a, V; \beta)`, arm by arm."""
@@ -1255,6 +1486,7 @@ class MSMSet:
             design=self.design[idx],
             weights=self.weights[idx],
             clever_weights=np.asarray(self.clever_weights)[idx],
+            fine_weights=None if self.fine_weights is None else self.fine_weights[idx],
             observed_design=(
                 None if self.observed_design is None else np.asarray(self.observed_design)[idx]
             ),
@@ -1262,6 +1494,213 @@ class MSMSet:
                 None if self.observed_weights is None else np.asarray(self.observed_weights)[idx]
             ),
         )
+
+
+def check_density_breaks(msm: MSMSet, edges: FloatArray) -> None:
+    """Check that every density edge inside the dose range is a break of the rule.
+
+    The rule is built before any learner from the bin edges the density will read
+    (:func:`msm_rule`), so that :math:`1/g` is smooth on each piece.  A density whose
+    edges differ would put a kink inside a piece, and the rule would no longer converge at
+    its order; this is an internal invariant, not a user error.
+
+    Parameters
+    ----------
+    msm : MSMSet
+        A continuous working model evaluated with its rule.
+    edges : ndarray
+        The fitted density's bin edges.
+
+    Raises
+    ------
+    RuntimeError
+        If an edge inside the range is not a break.
+    """
+    if not msm.continuous or msm.quadrature_breaks is None:
+        return
+    breaks = np.asarray(msm.quadrature_breaks, dtype=float)
+    lower, upper = breaks[0], breaks[-1]
+    inside = np.asarray(edges, dtype=float)
+    inside = inside[(inside > lower) & (inside < upper)]
+    missing = inside[~np.isin(inside, breaks)]
+    if missing.size:
+        raise RuntimeError(
+            f"the continuous MSM's quadrature does not break at the density edge(s) "
+            f"{missing.tolist()}; the rule and the density were built from different bins"
+        )
+
+
+def quadrature_shift(
+    msm: MSMSet,
+    predictions: FloatArray,
+    weights: FloatArray,
+    rows: Sequence[IntArray],
+) -> tuple[FloatArray, FloatArray]:
+    """The coarse and doubled rules' projections of one set of targeted predictions.
+
+    Parameters
+    ----------
+    msm : MSMSet
+        A continuous working model with a doubled rule (:attr:`MSMSet.fine_weights`).
+    predictions : ndarray
+        ``(n, K)`` targeted predictions on the outcome scale at every arm, coarse nodes
+        first.
+    weights : ndarray
+        ``(n,)`` observation weights.
+    rows : sequence of ndarray
+        The row sets to project on: every row for the marginal coefficients, and each
+        stratum's rows.
+
+    Returns
+    -------
+    coarse : ndarray
+        ``(len(rows), p)`` the coarse rule's coefficients on each row set.
+    fine : ndarray
+        ``(len(rows), p)`` the doubled rule's.
+
+    Raises
+    ------
+    DataError
+        If ``msm`` has no doubled rule.
+    """
+    if msm.fine_weights is None:
+        raise DataError("quadrature_shift needs a continuous working model with a doubled rule")
+    coarse_out: list[FloatArray] = []
+    fine_out: list[FloatArray] = []
+    k = msm.coarse
+    for index in rows:
+        w = np.asarray(weights, dtype=float)[index]
+        w = w / w.mean()
+        coarse_out.append(
+            solve_projection(
+                msm.coarse_design[index],
+                msm.coarse_weights[index],
+                predictions[index, :k],
+                w,
+                str(msm.link),
+            ).beta
+        )
+        fine_out.append(
+            solve_projection(
+                msm.fine_design[index],
+                msm.fine_weights[index],
+                predictions[index, k:],
+                w,
+                str(msm.link),
+            ).beta
+        )
+    return np.vstack(coarse_out), np.vstack(fine_out)
+
+
+def continuous_msm_memory(
+    n: int, n_arms: int, n_terms: int, n_strata: int, *, fold: bool = False
+) -> int:
+    """Predicted peak bytes a continuous MSM fit adds for its quadrature arms.
+
+    The fit holds, at each of the ``K`` arms of both rules, the design ``(n, K, p)``, the
+    weights, the counterfactual predictions and their targeted copies, the scoring and the
+    fitting covariates of the weighted fluctuation and, with ``S`` baseline strata, their
+    block-stacked copies of ``S p`` columns each; fold-wise targeting
+    (``targeting_scheme="fold"``) copies the fitting covariate per fold.  Measured peak growth
+    on the X158-F2 memory probe (``p`` 2 to 6, ``S`` 1 to 5, n 2,000 and 4,000, in sample,
+    cross-fitted and fold-wise) was 0.60 to 0.85 of this prediction.
+
+    Parameters
+    ----------
+    n : int
+        Rows.
+    n_arms : int
+        Quadrature arms of both rules, ``K``.
+    n_terms : int
+        Working-model terms, ``p``.
+    n_strata : int
+        Baseline strata, ``S`` (1 without strata).
+    fold : bool
+        Whether the fit targets fold by fold.
+
+    Returns
+    -------
+    int
+        Bytes.
+    """
+    per_cell = 13 + 4 * n_terms + 10 * max(n_strata - 1, 0) * n_terms + 4 * fold * n_terms
+    return int(n * n_arms * 8 * per_cell)
+
+
+def refuse_continuous_msm_memory(
+    msm: MSM,
+    data: CausalData,
+    density_bins: int | None,
+    *,
+    budget: int | None = None,
+    draws: int = 1,
+    concurrent_replicates: int = 0,
+    fold: bool = False,
+) -> None:
+    """Refuse, before any learner, a continuous MSM whose quadrature arms would not fit in memory.
+
+    The fit keeps every cross-fitting draw's working model, predictions and targeted copies
+    until it reports, so the prediction is :func:`continuous_msm_memory` times ``draws``.  A
+    bootstrap replicate refits one draw at a time, and up to ``n_jobs`` replicates run at
+    once beside the kept draws, so each concurrent replicate adds one draw.  The folds of a
+    draw predict disjoint rows, so running them in parallel adds nothing.
+
+    Parameters
+    ----------
+    msm : MSM
+        The declared working model, with ``doses``.
+    data : CausalData
+        The data of the fit.
+    density_bins : int or None
+        The fit's ``density_bins``.
+    budget : int or None
+        The fit's ``max_memory_bytes``; ``None`` is the memory available now.
+    draws : int
+        The fit's cross-fitting draws, ``repeats``.
+    concurrent_replicates : int
+        The bootstrap replicates that run at once: the smaller of ``n_jobs`` and
+        ``n_bootstrap``, and 0 without a bootstrap.
+    fold : bool
+        Whether the fit targets fold by fold (``targeting_scheme="fold"``).
+
+    Raises
+    ------
+    MethodConfigurationError
+        When :func:`continuous_msm_memory` exceeds the budget.
+    """
+    from .utils.memory import available_memory
+
+    rule = msm_rule(msm, data, density_bins)
+    arms = int(rule.nodes.size + rule.fine_nodes.size)
+    strata = data.n_strata if data.has_strata else 1
+    copies = max(int(draws), 1) + max(int(concurrent_replicates), 0)
+    predicted = copies * continuous_msm_memory(data.n, arms, len(msm.terms), strata, fold=fold)
+    source = "set by max_memory_bytes" if budget is not None else "available now"
+    if budget is None:
+        budget = available_memory()
+    if budget is None or predicted <= budget:
+        return
+    held = (
+        ""
+        if copies == 1
+        else f" for {copies} copies held at once (the cross-fitting draws and the bootstrap "
+        "replicates that run in parallel)"
+    )
+    raise MethodConfigurationError(
+        f"the continuous MSM integrates over {arms:,} quadrature doses ({rule.nodes.size:,} "
+        f"and their doubled rule's {rule.fine_nodes.size:,}), and holding its arrays at "
+        f"{data.n:,} rows{held} would need about {predicted / 1024.0**3:,.1f} GiB, above the "
+        f"{budget / 1024.0**3:,.1f} GiB {source}. The prediction may exceed the true peak "
+        "by up to a factor of 1.7.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=(
+            "Lower nodes_per_piece on the MSM (two is the least), declare fewer density_bins "
+            "or a larger max_memory_bytes where the machine has the memory "
+            "(each bin adds two quadrature pieces), narrow the doses= range, or lower "
+            "repeats= or n_jobs= under a bootstrap. A tiled "
+            "evaluation that removes this limit is planned (X158-F2 part B)."
+        ),
+    )
 
 
 # ------------------------------------------------------------------- the projection

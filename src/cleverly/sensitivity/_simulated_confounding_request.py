@@ -687,9 +687,14 @@ def _validate_binary_parameter_state(
     if type(typed_estimand) is ControlledDirectEffect:
         # A controlled direct effect wraps one arm contrast at a declared intermediate
         # level.  The level must agree across the declaration, the functional, and the fit.
-        if not (
-            typed_estimand.intermediate == functional.intermediate == result.intermediate_value
-        ):
+        # The estimand names a value of the intermediate column; the functional and the fit
+        # hold its 0/1 code, so the declaration is compared through the data's level map.
+        declared = (
+            result.data.intermediate_code(typed_estimand.intermediate)
+            if result.data.has_intermediate
+            else typed_estimand.intermediate
+        )
+        if not (declared == functional.intermediate == result.intermediate_value):
             raise CapabilityError(
                 "simulated_confounding found inconsistent controlled-direct-effect metadata: "
                 f"the estimand fixes the intermediate at {typed_estimand.intermediate!r}, the "

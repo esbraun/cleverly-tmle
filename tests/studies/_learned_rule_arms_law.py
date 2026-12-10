@@ -41,7 +41,8 @@ It declares itself parametric to :func:`cleverly._support.learner_family`.
 The treatment learner is ``LogisticRegression(C=numpy.inf, max_iter=5000)`` on ``(W1, W2)``, the
 covariates of ``g0``'s linear scores: scikit-learn's multinomial model fitted by maximum
 likelihood, a correct model. ``C=numpy.inf`` is the unpenalized fit; scikit-learn 1.8
-deprecated ``penalty=None`` for it.
+deprecated ``penalty=None`` for it, and 1.10 spells it ``alpha=0``, which
+:func:`cleverly.learners._sklearn_logistic.logistic_regression` passes there.
 
 **The target** of a fit is data-adaptive: ``V^-1 sum_v Psi_{d_v}(P0)`` with
 ``Psi_d(P0) = E Qbar0(d(W), W)``. :func:`harness` refits each fold's outcome learner on the fit's
@@ -70,6 +71,7 @@ from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.interventions import LearnedRule
 from cleverly.interventions.learned import fold_rules, realized_arms
 from cleverly.learners._fitting import predict_mean
+from cleverly.learners._sklearn_logistic import logistic_regression
 from tests.studies import _learned_rule_law as base
 
 #: The one law of the study.
@@ -240,7 +242,7 @@ def outcome_learner(terms: str = "declared") -> ArmLogistic:
 
 def treatment_learner() -> LogisticRegression:
     """The declared treatment learner on ``(W1, W2)``: the correct multinomial model, by MLE."""
-    return LogisticRegression(C=np.inf, max_iter=5000)
+    return logistic_regression(C=np.inf, max_iter=5000)
 
 
 # ------------------------------------------------------------------------------ the fit

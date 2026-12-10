@@ -339,7 +339,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 from .._inference_status import (
     STACK_FAILURE_STATUS,
@@ -356,13 +355,14 @@ from ..data.causal_data import CausalData
 from ..data.known_mechanism import known_score_engine_refusal
 from ..exceptions import (
     CapabilityError,
+    DataError,
     DataWarning,
     MethodConfigurationError,
     Refusal,
     RefusalReason,
 )
 from ..fluctuation.iterative import InitialFit, apply_logistic, check_matching_arms
-from ..fluctuation.submodel import Submodel, restrict, weighted_form
+from ..fluctuation.submodel import Submodel, fitting_form, restrict
 from ..inference.cluster import influence_variance
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence, wald_ci
 from ..inference.influence import counterfactual_means
@@ -376,6 +376,7 @@ from ..learners._l1_logistic import (
     nearest_neighbour,
     penalty_path,
 )
+from ..learners._sklearn_logistic import logistic_regression
 from ..learners.crossfit import _POST_DRAW_REMEDY, Folds, check_integrity, make_folds
 from ..learners.parametric import ParametricMechanism, ParametricOutcome
 from ..learners.super_learner import resolve_learner
@@ -561,7 +562,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
 
     Raises
     ------
-    ValueError
+    MethodConfigurationError
         If a name is a covariate of the design that the treatment mechanism does not read.
     """
     if data.treatment_covariate_names is None:
@@ -569,7 +570,7 @@ def _refuse_names_outside_pool(data: CausalData, argument: str, names: Sequence[
     pool = set(data.mechanism_covariate_names)
     outside = list(dict.fromkeys(name for name in names if name not in pool))
     if outside:
-        raise ValueError(f"{argument} names {outside} outside treatment_adjustment=")
+        raise MethodConfigurationError(f"{argument} names {outside} outside treatment_adjustment=")
 
 
 @dataclass(frozen=True, eq=False)
@@ -606,7 +607,7 @@ class PropensityArrays:
     def resolved(
         self, index: int, n: int, arms: Sequence[float], labels: Sequence[Any]
     ) -> tuple[FloatArray, FloatArray]:
-        """Both arrays as ``(n, K)`` probabilities, or ``ValueError`` on a wrong shape.
+        """Both arrays as ``(n, K)`` probabilities, or ``DataError`` on a wrong shape.
 
         Parameters
         ----------
@@ -640,7 +641,7 @@ class PropensityArrays:
             for array in out
         )
         if not valid:
-            raise ValueError(
+            raise DataError(
                 f"PropensityArrays entry {index}: full and cv must each hold {n} rows of "
                 f"probabilities over the {k} arms in arm order {list(labels)}; a vector of "
                 f"P(A = {labels[1]}) is accepted at two arms; got shapes {shapes[0]} and "
@@ -649,7 +650,7 @@ class PropensityArrays:
         for name, array in zip(("full", "cv"), out, strict=True):
             gap = float(np.max(np.abs(np.sum(array, axis=1) - 1.0)))
             if gap > _SIMPLEX_TOLERANCE:
-                raise ValueError(
+                raise DataError(
                     f"PropensityArrays entry {index}: each row of {name} must sum to 1 over "
                     f"the {k} arms, and the largest gap from 1 is {gap:.3g}, above "
                     f"{_SIMPLEX_TOLERANCE:g}. A row that does not sum to 1 is not a "
@@ -871,6 +872,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     ),
     "random_state": (_anything, "any value"),
     "run_id": (_anything, "any value"),
+    "max_memory_bytes": (
+        lambda v: v is None,
+        "max_memory_bytes=None. The memory guard covers only a continuous-dose MSM",
+    ),
     "n_jobs": (_anything, "any value"),
     "threads_per_fit": (_anything, "any value"),
     "preorder": (lambda v: v is None, "preorder=None"),
@@ -3558,7 +3563,7 @@ default="greedy"
         )
         if self.strategy == "ordered" and self.ordering is None and self.preorder == "logistic":
             # The logistic preorder fits each covariate alone on every branch, eagerly.
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=seed_value)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=seed_value)
             preorder = one_set(logistic, folds, None, counter).scaled(p)
             for branch, mask in branches:
                 preorder.add(one_set(logistic, branch, mask, inner_counter), p)
@@ -4661,7 +4666,7 @@ class _Selector:
     def apply(self, initial: InitialFit, submodel: Submodel, epsilon: FloatArray) -> InitialFit:
         """Move the predictions along the submodel by a fitted ``epsilon``."""
         est = self.est
-        moved = weighted_form(submodel, self.data.weights)[0] if est.target_weights else submodel
+        moved = fitting_form(submodel, self.data.weights, target_weights=est.target_weights)[0]
         if est.fluctuation == "linear":
             check_matching_arms(initial, moved)
             return InitialFit(
@@ -5127,7 +5132,7 @@ class _Selector:
 
         if self.est.preorder == "logistic":
             score_values = []
-            logistic = LogisticRegression(C=1e6, max_iter=1000, random_state=self.seed)
+            logistic = logistic_regression(C=1e6, max_iter=1000, random_state=self.seed)
             for name in pool:
                 propensity = self._fit_propensity_with(logistic, (name,), train)
                 submodel = self.submodel(propensity)

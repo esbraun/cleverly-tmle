@@ -175,8 +175,8 @@ from ..interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
     learned_rule_benchmark_refusal,
     natural_course_of,
     reports_optimal_rule,
@@ -4645,7 +4645,7 @@ def _learned_rule_refit(
     """The short refit of a learned-rule fit, with its rules held fixed or relearned.
 
     A learned-rule fit refits with every fold rule of every split frozen on the fit's own
-    folds (``freeze_learned_rule(result, fold_rules=True)``), so the short model evaluates the
+    folds (``frozen_rules_in_place(result, fold_rules=True)``), so the short model evaluates the
     same rules, and the refit's fold rules must equal the fit's.  The value of the optimal rule
     relearns its rule on the short data, with an EP rule's modifiers reduced to the remaining
     covariates.  The known regimes declared beside the rule are evaluated on the short data
@@ -4667,7 +4667,7 @@ def _learned_rule_refit(
     if reports_optimal_rule(result):
         replay = _short_optimal_estimator(estimator, names)
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
-    replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
+    replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(
         short_data,
         intermediate_value=level,

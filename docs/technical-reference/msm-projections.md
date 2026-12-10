@@ -45,9 +45,93 @@ so the score equation is one per coefficient rather than one per arm. The counte
 the arms. What changed is the summary. A **saturated** working model, with one indicator per arm,
 reproduces the per-arm report exactly, at the point estimate and at the influence curve.
 
-On a continuous dose, a trapezoid sum over the declared grid `doses=` replaces the sum over arms.
-The clever covariate then divides by the conditional treatment density at the observed dose and
-at each grid dose. `build_submodel` in `src/cleverly/estimators/targeting.py` builds it.
+On a continuous dose, an integral over the dose range replaces the sum over arms. The estimand
+is the projection on Lebesgue measure over $[d_1, d_K]$, the first and last of the declared
+`doses=`:
+
+$$\int_{d_1}^{d_K} E_W\big[h(a,V)\,\phi(a,V)\,\{\bar Q(a,W) - m(a,V;\beta)\}\big]\,da = 0,$$
+
+with efficient influence function
+$M^{-1}[h\phi(A)\,1\{A\in[d_1,d_K]\}(Y-\bar Q)/g(A\mid W) + \int h\phi\,(\bar Q(a,W) - m)\,da]$ and
+$M = E\int h\,m'\,\phi\phi^\top da$. The declared doses do not weight the integral; they set
+its range and are break points of the rule that computes it. The rule is composite
+Gauss-Legendre with `nodes_per_piece` nodes (default 4) on each piece between the declared doses
+and the binned density's edges and bin centres, so that $1/g$ is smooth on every piece.
+`MSMSet.evaluate` in `src/cleverly/msm.py` builds the rule. Until X158-F2 the package summed
+over the declared grid by the trapezoid rule, which is not a pathwise-differentiable functional.
+
+The clever covariate is $H = h\phi/g$: $h\phi(A)\,1\{A\in[d_1,d_K]\}/g(A\mid W)$ at the observed
+dose and $h\phi(a_k)/g(a_k\mid W)$ at a node $a_k$. The fluctuation is fitted in weighted form,
+along the covariate $h\phi$ with regression weights $w/g(A\mid W)$, which are zero on rows
+outside the dose range:
+$\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsilon^\top h\phi(a,V)$.
+Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
+convergence test and the influence curve read $H$.
+
+The influence curve, and so the standard
+error, uses the targeted residual $Y-\bar Q^*$ with the integral term at $\bar Q^*$. The residual at
+the initial fit would be asymptotically equivalent only when the outcome regression is
+consistent; when it is wrong and the density is right, the fluctuation's $\epsilon$ does not
+vanish, and only the targeted residual centres the influence curve at the estimate.
+
+The fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates
+of $h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The
+linear fluctuation solves the same weighted least squares, and `build_submodel` in `src/cleverly/estimators/targeting.py` builds both
+covariates.
+
+The weighting bounds the plug-in's move. A targeted node prediction moves by
+$h\phi(a_k)^\top\epsilon$ on the logit scale, at most $\lVert\epsilon\rVert\max_k\lVert h\phi(a_k)\rVert$. With $H$ as the
+covariate it moved by $\epsilon^\top H(a_k)$, which grows like $1/g(a_k\mid W)$ and saturates
+the logistic where the density at a node is small. `target_weights=True` asks for this weighted
+form, so it gives the same fit. With an estimated density, the bounded move is what keeps the
+fit's second-order remainder controlled when $1/g$ is large at some nodes. No theorem is cited for
+it here: the remainder is small under the usual conditions, a density fitted without the outcome
+(or cross-fitted), $E[w^2/\hat g]$ bounded in probability, and the product of the outcome and
+density errors $o_P(n^{-1/2})$.
+`tests/unit/test_continuous_msm_weighted_fluctuation.py` checks the fit against an independent
+reimplementation, solves the efficient score with a control that drops the $1/g$ weights, and
+compares the node shift with the old covariate's on a toy with small node densities.
+
+The integral asks more of the data than the grid did. The density must be positive on all of
+$[d_1, d_K]$ wherever $h > 0$, so a range past the observed doses, or one that crosses an empty
+bin, refuses with a `DataError` that names the dose range. $1/g$ at the range's ends is larger.
+
+The rule converges at its order when the outcome regression is smooth in the dose on each piece;
+a learner with steps in the dose (trees, zero-order HAL, binned regressions) leaves a quadrature
+error of order the total variation times the piece width over the node count, which does not
+shrink with $n$. Every fit therefore also projects on the doubled rule, whose nodes are extra
+arms that follow the same fluctuation with no weight in the projection. When a coefficient moves
+by more than 0.05 standard errors between the two rules (`QUADRATURE_SHIFT_LIMIT`), the fit
+raises a `DataWarning`, records the shift in `result.extra["msm_quadrature"]`, and every
+coefficient's interval reads `experimental`; raise `nodes_per_piece` to fix it. The shift is a
+condition of the fit, saved in `result.config.support_conditions`, so a retarget and
+`truncation_curve` keep the label.
+
+Put every kink or jump of $h$ or of the design among `doses=` so the rule breaks there. A declared conditional support (`treatment_support=`) is refused on
+this fit ([Variations](#variations)), so no per-row support bound can put a kink inside a piece.
+Positivity is needed at every node of both rules, since the doubled rule's nodes are arms of the
+fit too. For the same reason the warning of `fluctuation="linear"` about targeted predictions
+outside the outcome's range scans the doubled rule's nodes as well, and can fire on a node that
+carries no weight in the reported projection. `targeting="one_step"` walks the same arms; on a
+simulated fit with linear learners (n 4,000 and 6,000) it took 1.2 to 1.3 times the wall time of
+the iterative fluctuation, at the same peak memory.
+
+The fit holds an `(n, K)` array per arm quantity and an `(n, K, p)` design at the `K` nodes of
+both rules. The result keeps them, so a saved result grows with `K` too: on a simulated fit at
+n = 2,000, `result.save()` wrote about 0.12 and a pickle about 0.3 of the predicted footprint. A
+guard refuses, before any learner and in
+`planned_fits`, a fit whose predicted footprint
+(`cleverly.msm.continuous_msm_memory`, times the `repeats` draws the fit keeps and the bootstrap
+replicates that `n_jobs` runs at once) exceeds `max_memory_bytes`, or the memory available when
+the fit starts if it is `None`.
+
+The ceiling therefore depends on the machine. On the stratified
+L2 law ($p = 2$, three strata, about 1,070 doses in the two rules) one draw is predicted at about
+510 KiB a row, so a default fit tops out near n = 9,000 with 4.5 GiB free and near 33,000 with
+16 GiB free, lower on wider dose ranges. Strata cost the most: each adds a block-stacked copy of the
+scoring and the fitting covariates, and fold-wise targeting copies the fitting covariate per fold.
+On the memory probe the measured peak was 0.60 to 0.85 of the prediction; a tiled evaluation that lifts the limit is X158-F2
+part B.
 A continuous dose can also be read without a working model, as the
 [kernel-smoothed dose-response curve](dose-response.md) at declared doses and bandwidths. That
 curve reports a Wald interval per declared pair and a simultaneous band over the pairs, and its
@@ -278,8 +362,8 @@ Each refusal raises `CapabilityError`. The
 | a `weights=` callable with no `weights_kind` | `invalid_declaration` | the package cannot tell a fixed weight from a weight computed from the sample. The message asks for `weights_kind="known"` |
 | `weights_kind="estimated"`, a "stabilised" MSM | `implementation_gap` | the weight is a functional of $P$, so the influence curve needs a further term for the pathwise derivative through the estimated mechanism. The reported curve does not have it. This is the same argument that gives an incremental intervention its own axis |
 | an array in place of a `weights=` callable | `invalid_declaration` | an array is one evaluation of the weight, and nothing shows that the sample did not set it |
-| a continuous dose with missing outcomes (`delta=`, or `PointTreatment(missingness=...)`) or with `intermediate=`, in sample or cross-fitted | `implementation_gap` | the continuous-dose covariate that the package builds must then also divide by the response or intermediate mechanism at each grid dose. The package does not predict either mechanism at a grid dose. `TMLE` refuses before any learner, and `CausalStudy.identify` refuses `MSMProjection` with a missing outcome. `tests/unit/test_continuous_msm_mechanism_refusals.py` checks both. [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) tracks the construction |
-| a continuous dose with a declared conditional support (`treatment_support=`) or declared dose atoms | `DataError` | the projection evaluates the outcome regression at every grid dose on every row and reads no declared support, so `TMLE` refuses the declaration without `policies=` before any learner, covering or not. `tests/unit/test_dose_response_study.py::test_a_continuous_msm_with_a_declared_support_is_refused_before_any_learner` checks it on `MSMProjection` |
+| a continuous dose with missing outcomes (`delta=`, or `PointTreatment(missingness=...)`) or with `intermediate=`, in sample or cross-fitted | `implementation_gap` | the weighted fluctuation would then also need the response or intermediate mechanism at the observed dose, in its regression weights and in the influence curve. No targeting step or evidence for it is written. `TMLE` refuses before any learner, and `CausalStudy.identify` refuses `MSMProjection` with a missing outcome. `tests/unit/test_continuous_msm_mechanism_refusals.py` checks both. [X10](../roadmap.md#x10-continuous-dose-msm-with-a-second-mechanism) tracks the construction |
+| a continuous dose with a declared conditional support (`treatment_support=`) or declared dose atoms | `DataError` | the projection evaluates the outcome regression at every quadrature dose on every row and reads no declared support, so `TMLE` refuses the declaration without `policies=` before any learner, covering or not. `tests/unit/test_dose_response_study.py::test_a_continuous_msm_with_a_declared_support_is_refused_before_any_learner` checks it on `MSMProjection` |
 
 A malformed input raises `DataError`. The table gives the four cases.
 
@@ -411,6 +495,16 @@ guidance rather than an optional extra.
 | [cross-fitted longitudinal repeated-sampling study](method-evidence/cross-fitted-longitudinal-msm-projection.md) | projected joint cross-fitted R `lmtp` curves, the same families at five folds, logit-link calibration, a fully grown tree pair, and a simultaneous band |
 | [hazard working-model study](method-evidence/hazard-msm.md) | the hazard fit's coefficients on one cause and two competing causes: exact truths and efficiency bounds, calibration, a simultaneous band, robustness to a wrong hazard learner, targeting necessity, the root-n rate and power, and its agreement with the iterated-mean fit, reported with no verdict |
 
-The registered rows cover fixed projections. In sample they cover the identity link. Under
-cross-fitting they cover the identity link and the calibration of a logit link. The continuous-dose
-test still uses a linear truth, and a nonlinear continuous-dose Gateaux oracle remains absent.
+The registered rows cover fixed projections. In sample they cover the identity link, and the
+stratified incremental MSM study below adds the logit link. Under
+cross-fitting they cover the identity link and the calibration of a logit link. The
+[stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) calibrates the
+continuous-dose interval at n = 8,000 on the identity and logit links, with the interval-normal
+hazard, and gates the dose slopes under a wrong outcome model. The continuous-dose
+integral has an exact witness: `tests/unit/test_continuous_msm_integral.py` recovers the
+integral truth from a wrong outcome regression on an exact law under every link, checks the
+reported curve against a complex-step Gateaux derivative of the nonlinear integral functional
+along `W`, `A | W` and `Y | A, W` scores, and makes four deliberate mutations (the trapezoid,
+a rule without the density's breaks, the quadrature mass in the clever covariate, the
+observed-dose indicator dropped) each miss. `tests/unit/test_continuous_msm_weighted_fluctuation.py` checks the
+weighted fluctuation as [the algorithm as implemented](#the-algorithm-as-implemented) describes.

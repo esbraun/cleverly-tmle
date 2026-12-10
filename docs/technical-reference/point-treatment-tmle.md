@@ -267,7 +267,13 @@ each one by name. The default and `"all"` target lists drop them. Fixed weights,
 strata and the bootstrap are admitted, with the rules of the next section.
 
 For a declared intermediate $Z$, `ControlledDirectEffect(intermediate=z)` targets the treatment
-contrast with $Z$ fixed at $z$. Its clever covariate composes the treatment, intermediate, and
+contrast with $Z$ fixed at $z$. The intermediate is binary, and $z$ is one of its column's two
+values: the data codes the column to 0/1 by sorted value, and the fit maps $z$ onto its code, so
+`intermediate=1` on a 1/2 column holds $Z$ at 1. A value the column does not take raises
+`DataError`. `result.intermediate_value` is the code; `summary()` and the `intermediate` column of
+`to_frame()` report the column value.
+
+Its clever covariate composes the treatment, intermediate, and
 observation mechanisms. This is a controlled direct effect at a specified level. It is not a
 mediation decomposition. Its projection onto a basis of baseline modifiers,
 `ControlledDirectEffect(intermediate=z, contrast=ConditionalContrast(..., model=basis))`, is in
@@ -810,7 +816,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | --- | --- | --- |
 | `fluctuation="logistic"` or `"linear"` | the submodel the outcome regression is fluctuated along | no. Both solve the same score |
 | `algorithm="iterative"` or `"one_step"` | Newton iteration, or the universal least-favorable submodel of van der Laan and Gruber (2016) | no. The two are pinned to agree by an exact identity |
-| `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation |
+| `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation. A continuous-dose MSM always fits the weighted form, so the option leaves it unchanged ([MSM projections](msm-projections.md#the-algorithm-as-implemented)) |
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
@@ -1811,7 +1817,7 @@ fit reuses the regime fluctuation and the fold-evaluated CV-TMLE. The table give
 | estimate | $\psi^*_n = (1/V) \sum_v \psi^*_{nv}$, where $\psi^*_{nv}$ is the mean of $\bar Q^*_{nv}(d_i, W_i)$ over the validation rows of fold $v$ | Montoya (2023b), Section 3.2 |
 | influence curve | $D_i = H_i\,(Y_i - \bar Q^*_{nv}(A_i, W_i)) + \bar Q^*_{nv}(d_i, W_i) - \psi^*_{nv}$, centred at each fold's own estimate | Montoya (2023b), Section 4.2 |
 | variance | $V^{-2} \sum_v n_v^{-2} \sum_{i \in v} D_i^2$ | JCI, Section 7.2, at equal folds |
-| interval | the Wald interval at the 0.975 normal quantile | Montoya (2023b), Section 4.2 |
+| interval | the Wald interval at the 0.975 normal quantile, formed on the logit scale for a binary outcome ([inference](inference.md), the range-logit rule) and on the identity scale otherwise | Montoya (2023b), Section 4.2 |
 
 "JCI" is van der Laan and Luedtke (2015). "Montoya (2023b)" is Montoya, van der Laan, Skeem and
 Petersen (2023), *International Journal of Biostatistics* 19(1):239–259. The
@@ -2822,7 +2828,7 @@ the other level as a fit of its own when it passes. `tests/unit/test_learned_rul
 | `LearnedRuleValue(intermediate=z)` beside `PointTreatment(intermediate=...)` | runs: the method layer fits the engine's level-$z$ result, the same numbers bit for bit. A learned-rule estimand without `intermediate=` on such a design, or with it on a design without one, refuses as a declaration error. `OptimalRuleValue(intermediate=z)` runs the same way |
 | the omitted-variable bound of every name of the fit | runs, with its limits. At level $z$ the representer is $1\{Z = z\} g^\star_z(A \mid W) / (g(A \mid W)\, q(z \mid A, W))$ |
 | `simulated_confounding` and the E-value | a method-layer fit (`LearnedRuleValue(intermediate=z)`) replays the rules frozen at the level, and `OptimalRuleValue(intermediate=z)` relearns them, with every cell holding $Z = z$; a treatment strength keeps the F15 refusal. An engine fit records no identification metadata for `simulated_confounding`. The E-value keeps its F27 row |
-| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
+| `refute`, and a `FrozenLearnedRule` replay | run at the level the rules were frozen from. The replay holds each row's rule by position, so `freeze_learned_rule` records the fit's data fingerprint, and a replay on other data, such as the same rows in another order, raises `DataError` before any learner. A replay at another level, or `TMLE.fit` with `intermediate=` and a frozen rule, refuses, because each level learns its own rules. The placebo permutes $A$ alone, so every rule's value at $z$ is $E_W E(Y \mid Z = z, W)$, not $E[Y]$; the placebo of a level, a known-regime value beside it or a stratum alias reads against a TMLE of that value with $Z$ as the treatment, and the reading is descriptive ([refutation operations](validation-methods.md#refutation-operations)). The placebo of a contrast beside a known regime runs against 0. `random_common_cause` and `subset` run |
 
 Each level's result records its rules under `result.extra["learned_rule"]`, whose
 `intermediate_name` and `intermediate_level` name the level, and whose summary line says that the

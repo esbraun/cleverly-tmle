@@ -34,6 +34,7 @@ that reading adds.
    cleverly.MSMProjection
    cleverly.msm.MSM
    cleverly.msm.working_model_means
+   cleverly.msm.continuous_msm_memory
    cleverly.DoseResponseCurve
    cleverly.dose_response.DoseResponse
    cleverly.estimators.DoseResponseTMLE

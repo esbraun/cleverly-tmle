@@ -57,8 +57,8 @@ from cleverly.interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
 )
 from cleverly.plotting import confounding, sensitivity
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
@@ -1388,7 +1388,7 @@ class TestTheRelearningReplayWithStrata:
         def mutated(fit: Any, estimand: str, key: Any) -> Any:
             replay, folds, kind = validate(fit, estimand, key)
             if mutation == "freezes_the_rules":
-                return frozen_rule_replay(replay, freeze_learned_rule(fit)), folds, kind
+                return frozen_rule_replay(replay, frozen_rules_in_place(fit)), folds, kind
             if mutation == "redraws_the_folds":
                 return replay, None, kind
             return replay, folds, kind
@@ -1519,7 +1519,7 @@ class TestTheRelearningReplayBesideComparators:
         learned = fold_rules(manual.repeats[0].nuisance)
         assert float(np.mean(learned != fold_rules(result.repeats[0].nuisance))) > 0.02
         folds = [repeat.nuisance.folds for repeat in result.repeats]
-        frozen = frozen_rule_replay(result.estimator, freeze_learned_rule(result)).refit(
+        frozen = frozen_rule_replay(result.estimator, frozen_rules_in_place(result)).refit(
             data, random_state=0, frozen_folds=folds
         )
         for alias in (
@@ -1762,7 +1762,7 @@ class TestTheRelearningReplayAtALevel:
                 result.repeats[0].nuisance
             )
             assert float(np.mean(changed)) > 0.02
-            frozen = frozen_rule_replay(result.estimator, freeze_learned_rule(result)).refit(
+            frozen = frozen_rule_replay(result.estimator, frozen_rules_in_place(result)).refit(
                 table, intermediate_value=z, random_state=0, frozen_folds=[result.nuisance.folds]
             )
             assert abs(frozen[alias].psi - cell.estimate) > W_J4O3_GAP

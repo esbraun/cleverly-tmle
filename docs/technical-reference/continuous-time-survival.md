@@ -742,7 +742,14 @@ horizon=k)` draws it at `result.horizons[k]`.
 ### Covariate balance
 
 `covariate_balance(result)` returns a `BalanceOverTime` with three diagnostics, each over the
-baseline covariates $W$, unweighted and weighted, with no interval. The general definitions and
+baseline covariates $W$, unweighted and weighted. The [inverse-weight
+calibration](validation-methods.md#inverse-weight-calibration) members of the propensity and,
+per arm, of the cumulative weight over the censoring steps are read by
+`cleverly.validation.inverse_weight_calibration(result)` and by the calibration check of
+`diagnostics.learners()`, in one family with the propensity's slope. The weighted rows carry
+[null bands](validation-methods.md#covariate-balance-and-its-null-bands): an exact redraw on the
+confounding rows and a normal band in inverse-probability-of-censoring form on the joint and
+censoring rows. The general definitions and
 the averages are in [covariate balance over time](longitudinal-tmle.md#covariate-balance-over-time).
 
 | diagnostic | rows | compares | weight |

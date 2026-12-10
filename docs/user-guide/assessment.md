@@ -392,12 +392,12 @@ small chances, that version flagged the true chances of one arm 1.28% of the tim
 The same doubled learner gives these findings, one per arm:
 
 ```text
-propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 65.2 on
+propensity[0]: the inverse weights are not calibrated within groups of the score (Wald 69.2 on
 10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
-z 4.93, is in the scores 0.0876 to 0.289. Review the learner before you change the model
-propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 66.3 on
+z 4.21, is in the scores 0.0876 to 0.333. Review the learner before you change the model
+propensity[1]: the inverse weights are not calibrated within groups of the score (Wald 64.9 on
 10 groups, p 0.0005 by 2,000 redraws, below the family level 0.0125); the largest departure,
-z 4.59, is in the scores 0.115 to 0.307. Review the learner before you change the model
+z 4.65, is in the scores 0.115 to 0.337. Review the learner before you change the model
 ```
 
 The family level is 0.05 split over the four tested models, and the score range names the group
@@ -407,7 +407,10 @@ same p-value. The test catches what the slope cannot: a logistic model that leav
 out an interaction has a slope of 1 at any sample size, yet its weights can be wrong in the groups
 where the predictions are smallest. Read `nuisance.weight_calibration_frame()` for one row per
 test and `nuisance.weight_groups_frame("propensity[1]")` for its groups, or call
-`cleverly.validation.inverse_weight_calibration(result)`.
+`cleverly.validation.inverse_weight_calibration(result)`. On a mediation, trial with external data,
+continuous-time survival or continuous-time longitudinal fit, only that call and the calibration
+check of `diagnostics.learners()` hold the test: there `nuisance_models()` carries no reading of
+its own.
 
 No result says a model passed: agreement within groups is necessary for correct weights, not
 enough. A fit without cross-fitting reads its fitted models without a test, because a model read on
@@ -628,7 +631,14 @@ are recorded only for people still free of the event.
 
 A continuous-time survival fit has one treatment, at baseline. It compares the covariates across the
 arms at baseline. At each target time it also compares the arms among the people whose status is
-known (an event seen, or follow-up past that time), and those people with their whole arm. The
+known (an event seen, or follow-up past that time), and those people with their whole arm.
+
+On a cross-fitted fit the baseline comparison gets a redraw band, as a single-time table does. The two
+comparisons at a target time print their standard error but no band and no finding. A person
+censored before that time does not show when their event would have happened, so their treatment
+cannot be redrawn with the rest, and the normal-approximation band that could replace the redraw
+flagged balanced data too often in a pilot, most at late target times and on the covariates that
+drive censoring. Read those rows as sizes of imbalance with their standard errors. The
 [plotting reference](../api/plotting.md#fits-over-time-and-with-external-data) describes each view.
 
 ### Overlap at each time point

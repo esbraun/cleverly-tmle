@@ -113,7 +113,7 @@ from scipy.special import expit, xlogy
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
-from ..estimators._nuisance import cross_fit_predictions
+from ..estimators._nuisance import Design, cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     ConvergenceWarning,
@@ -136,7 +136,7 @@ from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
-from .data import LongitudinalData
+from .data import LongitudinalData, PlanRows
 from .msm import MSMRegimenFit, RegimenMSM
 from .pooled_hazards import refuse_pooled_designs, stacked_design
 from .ratio_trim import TrimmedWeights, trimmed_level_weights
@@ -1466,15 +1466,19 @@ def fit_hazards(
     no_events: list[tuple[int, int]] = []
     diagnostics: list[tuple[object, ...]] = []
     for time in range(1, data.n_times + 1):
+        # One read-only observed design for the fit, and each level's design by row from it
+        # (PlanRows), not one full design per level (X163-F9).
         design = data.history_design(time, include_current=True)
-        predict = {
-            plan.label: data.history_design(time, treatment=plan.values, include_current=True)
-            for plan in levels
-        }
+        design.flags.writeable = False
+        predict: dict[str, Design] = dict(
+            data.plan_designs(
+                time, {plan.label: plan.values for plan in levels}, design, include_current=True
+            )
+        )
         # Not ``keys``: the slot loop below binds that name for each slot entry.
         level_keys = tuple(plan.label for plan in levels)
         if current_levels:
-            predict.update(_current_level_designs(data, time))
+            predict.update(_current_level_designs(data, time, design))
             level_keys = tuple(
                 current_level_label(code) for code in range(len(data.treatment_levels[time - 1]))
             )
@@ -1650,22 +1654,23 @@ def current_level_label(code: int) -> str:
     return f"\x00hazard-current-{code}"
 
 
-def _current_level_designs(data: LongitudinalData, time: int) -> dict[str, FloatArray]:
+def _current_level_designs(
+    data: LongitudinalData, time: int, design: FloatArray
+) -> dict[str, FloatArray | PlanRows]:
     """Node ``time``'s design at each of its levels, the earlier treatments as observed.
 
     The treatment matrix is the observed one with column ``time - 1`` set to the level's code;
     a missing earlier entry fills with code 0 in :meth:`LongitudinalData.history_design`, on a
-    row that no fit or score reads.
+    row that no fit or score reads.  Each is built by row from ``design``, the node's
+    observed design (:class:`~cleverly.longitudinal.data.PlanRows`).
     """
     observed = np.asarray(data.treatment, dtype=float)
-    out: dict[str, FloatArray] = {}
+    assignments: dict[str, np.ndarray] = {}
     for code in range(len(data.treatment_levels[time - 1])):
         values = np.array(observed, copy=True)
         values[:, time - 1] = float(code)
-        out[current_level_label(code)] = data.history_design(
-            time, treatment=values, include_current=True
-        )
-    return out
+        assignments[current_level_label(code)] = values
+    return data.plan_designs(time, assignments, design, include_current=True)
 
 
 def _slot_predictions(
@@ -1673,7 +1678,7 @@ def _slot_predictions(
     time: int,
     slots: Sequence[MTPSlots],
     design: FloatArray,
-    predict: dict[str, FloatArray],
+    predict: dict[str, Design],
 ) -> dict[str, tuple[str, ...]]:
     """Add each policy slot's design at node ``time`` to ``predict``; the keys by policy.
 
@@ -2322,7 +2327,7 @@ def _codes_of(data: LongitudinalData, time: int, column: object, label: str) -> 
 
 def _hazard_columns(data: LongitudinalData) -> int:
     """Columns of the last node's hazard design, the widest on a design without later covariates."""
-    return int(data.history_design(data.n_times, include_current=True).shape[1])
+    return data.history_width(data.n_times, include_current=True)
 
 
 def path_slots(
@@ -4459,6 +4464,9 @@ def _cell_fits(
             base = frozen(np.where(inputs.at_risk, weighted[r], 0.0))
         else:
             base = frozen(np.where(inputs.at_risk, q[r][:, None] * inverse, 0.0))
+        # A policy node keeps the rows whose observed arm the policy can draw, which the
+        # at-risk positivity check reads; the support is the plan's, not the numerator's.
+        support = plan.support(data) if plan.has_policy else None
         unbounded, bounded = (
             observed_cumulative
             if trimmed is None
@@ -4488,6 +4496,7 @@ def _cell_fits(
                     hazard_boundary=inputs.boundary_cells(r, t),
                     cumulative_numerator=numerator,
                     node_ratio=node_ratio,
+                    at_risk_support=support,
                 )
     return out
 

@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-adaptive-tmle-selective",
-      "cleverly_version": "0.2.0",
-      "cleverly_commit": "11e46810540f55369781ad8471c6a7a5e916b732",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "65a9ed7fe5c720d8af54b15e8d00fc79b4af69de",
       "cleverly_worktree_clean": true,
       "python": "3.13.16",
       "numpy": "2.5.4",
       "scipy": "1.18.1",
       "pandas": "3.1.1",
-      "scikit_learn": "1.9.1"
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -90,28 +92,28 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/adaptive_tmle_selective.py": "1f02afeee32a09ece072b6c502e18b8fa3ca3cab9b1b9fdc55b6316f5034d61c",
+    "tests/studies/adaptive_tmle_selective.py": "43cd6f0a426e338aee3aca56fae37f3591dedffc46449083e3ee9ee150adf234",
     "tests/studies/adaptive_tmle_selective_properties.py": "b0b059a6e56fdb9eba9a0653e021ff9948f867732140280a8a3269eee9fd5f15",
     "tests/studies/adaptive_tmle_trial.py": "b65375efe8c5a1993516a775b9afe723807ec7576c4e58c7f11c4fe0b1dd9537",
     "tests/studies/_atmle_laws.py": "04311fe3a4871211e44652d5787283cbe5eb07a84122120e7c2b59fcb343140d",
-    "src/cleverly/estimators/atmle.py": "5f05aaea4d5ea9901db534e16a15c819a165699bd20167bf449f433d6053139f",
-    "src/cleverly/estimators/atmle_result.py": "5efce9d8ac454fdc719a30da8f91a6e2f8ba731ee3a163f8954f8f13bae07f2f",
-    "src/cleverly/estimators/_working_basis.py": "0c4f7c990808a5af15057db1304a4b0d547bee378ca900e6114160b8a513d03d",
-    "tests/studies/evidence/performance.py": "1a4da928575bdbd0ba547b5edfbae19f85bc09e8bc9385952a08fcfd79ce5cdc",
-    "tests/studies/evidence/properties.py": "878ae87721b9512fa60dcba3d039858c7761c3d9a7d8a3b2f3c98ef338f99b85",
-    "tests/studies/evidence/property_verdicts.py": "c23ec6ca777d6bd662b759bdf3e09bd98afef526ba9ef7f2b3527e8a83146fea",
+    "src/cleverly/estimators/atmle.py": "56fe11ec8ad624d31f858f70cb88a327bc67fc22fdb1f06868dce8c85e2dc8a8",
+    "src/cleverly/estimators/atmle_result.py": "91211a3a2aba2b283191fcf46f02a046510b9d78bc7f65abfdd14b4e4816e811",
+    "src/cleverly/estimators/_working_basis.py": "f0f42680724a7072f773ebca64ddc62ae28ff54c6fe046ec42709bb05a597db2",
+    "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
+    "tests/studies/evidence/properties.py": "37834c2e9cf8739a4342537a84df3682270236f716f11fe6bf659db311082232",
+    "tests/studies/evidence/property_verdicts.py": "13b2ae5b55b01717281555c803928c5a0a097b8a82aadf5cad6b6998f9ea94cb",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "52ef091a9a5703205967d9d8ad605d7af5e09aadc705766c67c052cf0454a9cc",
-    "summary.csv": "8970b183b98189530ab2e37f1126e822f14f1aba8372daa7738f09d5eee4a504",
+    "replicates.parquet": "c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
+    "summary.csv": "16900a5515906c292c1cf32ad0089c8a890dc399d6d585ef05cc424b930ef9a0",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "1a0c5cfde3c51b8042488e54f505367d0a5ebb07c7d4072d44865830158a887b",
+    "performance-tests.csv": "2a6f7052b8b670d381d42267c093964cac21edb9379490866c81a34ef8f96a85",
     "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
     "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "reported.csv": "6a59cfe05329227fb281bc447b4128a44b2e4e754f29af0e521da3cae9c96a1d",
-    "controls.csv": "20cee4e5ed871033b26bc574ddc9639d332002d73c539d79c3d740cfdf7a1cd7"
+    "reported.csv": "e49cb3c10db283e3fc1a76fbd582b7f8c1977423fb1b160d88a572b33001ae0c",
+    "controls.csv": "709b37a6547d3efa423c43950acb42fe32486a6f67d3da1670ce365d3954981a"
   }
 }
