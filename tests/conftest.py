@@ -1158,6 +1158,18 @@ def assert_estimate_coherent(
     assert 0.0 <= pvalue <= 1.0, f"{name}: p={pvalue}"
 
 
+def uncorrected_variance(estimate: Any) -> float:
+    """``estimate``'s variance before its arm leverage multiplier (X151-F5).
+
+    The variance its influence curve gives, for a test whose subject is the rule that builds
+    that variance. A refit variance (``scales_variance`` false) takes no multiplier and is
+    returned as it is.
+    """
+    leverage = estimate.leverage
+    factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+    return float(estimate.variance) / float(factor)
+
+
 @pytest.fixture
 def without_sparse_arm_label(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set both arm support floors to zero, for a test whose subject is another label.

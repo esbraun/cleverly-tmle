@@ -417,8 +417,15 @@ def test_an_out_of_range_member_keeps_the_rule_it_had() -> None:
 
 @pytest.fixture(scope="module")
 def constant_cell_fit() -> Any:
+    # The in-sample fit's `ey[0][V=2]` sits on about 56 effective rows, below the in-sample
+    # arm floor, and the sparse-arm label (X151-F5) would mask the label these tests read.
+    from cleverly.estimators import _arm_leverage
+
     frame = law.sample(500, CONSTANT_CELL_SEED)
-    return stratified_tmle.fit_cleverly(frame, simultaneous=True)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+        return stratified_tmle.fit_cleverly(frame, simultaneous=True)
 
 
 def test_the_constant_cell_witness_withholds_the_mean_and_its_contrast(
@@ -500,8 +507,12 @@ def test_a_ratio_that_reads_the_constant_arm_is_withheld() -> None:
         _ = fit["rr[V=2]"].ci
 
 
-def test_a_ratio_check_gated_on_bounds_shows_the_ratio(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_ratio_check_gated_on_bounds_shows_the_ratio(
+    monkeypatch: pytest.MonkeyPatch, without_sparse_arm_label: None
+) -> None:
     # The mutation the builder once carried: a target without bounds skipped the check.
+    # The ratio's control arm in `V=2` is below the in-sample arm floor (X151-F5), whose
+    # label would mask the shown ratio.
     module = _tmle_module()
     shipped = module.bounded_status
 

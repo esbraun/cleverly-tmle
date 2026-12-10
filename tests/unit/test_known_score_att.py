@@ -41,6 +41,7 @@ from tests.conftest import (
     OracleMissingness,
     OracleOutcome,
     OracleTreatment,
+    uncorrected_variance,
 )
 from tests.unit._exact_sensitivity_support import REFERENCE, multi_first_row_of
 from tests.unit._natural_course_support import NeverFit
@@ -272,9 +273,11 @@ class TestTheVarianceWitness:
         p = law.PROBS if probs is None else np.asarray(probs)
         p_w = p.sum(axis=(1, 2))
         gain = float((p_w * g * (1 - g) * (tau - psi) ** 2).sum() / share**2)
-        # The reported variance is the sample variance (ddof=1) over n.
+        # The curve's variance is the sample variance (ddof=1) over n, before the arm leverage
+        # multiplier (X151-F5), which the gain does not carry.
         n = law.N
-        reported = (n - 1) * (arm_mean.std_error**2 - known.std_error**2)
+        arm_variance, known_variance = uncorrected_variance(arm_mean), uncorrected_variance(known)
+        reported = (n - 1) * (arm_variance - known_variance)
         return reported, gain, known.std_error / arm_mean.std_error
 
     def test_the_gap_is_the_known_score_gain(self) -> None:

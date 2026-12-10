@@ -42,6 +42,7 @@ from cleverly.exposure_ranking import (
 )
 from cleverly.inference import make_estimate
 from cleverly.inference.cluster import influence_covariance
+from tests.conftest import uncorrected_variance
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 
 # ------------------------------------------------------------------ the procedure
@@ -385,14 +386,15 @@ class TestTheRun:
 
     def test_fixed_weight_curves_carry_their_weights(self) -> None:
         """The joint covariance reads each weighted curve unweighted, so each curve must
-        already carry its weights: its centred variance is the estimate's variance."""
+        already carry its weights: its centred variance is the estimate's variance before
+        the arm leverage multiplier (X151-F5)."""
         frame = _frame()
         frame["wt"] = np.random.default_rng(3).uniform(0.5, 2.0, len(frame))
         result = _run(frame, weights="wt")
         for entry in result:
             curve = entry.estimate.influence_curve[:, None]
             assert influence_covariance(curve)[0, 0] == pytest.approx(
-                entry.estimate.variance, rel=1e-2
+                uncorrected_variance(entry.estimate), rel=1e-2
             )
         assert result.adjustment_support.label == "experimental"
         assert "weights=" in result.adjustment_support.reason
@@ -506,7 +508,8 @@ class TestTheRefusalsAfterTheFits:
 
         80 clusters of 15 share a cluster-level confounder, so the rows' curves correlate
         within a cluster. The correlation must be the cluster-sum one, whose diagonal is each
-        estimate's own variance; the row correlation differs from it by more than 0.2.
+        estimate's own variance before the arm leverage multiplier (X151-F5), which leaves the
+        correlation unchanged; the row correlation differs from it by more than 0.2.
         """
         rng = np.random.default_rng(0)
         clusters, size = 80, 15
@@ -522,7 +525,7 @@ class TestTheRefusalsAfterTheFits:
         entries = list(result)
         curves = np.column_stack([entry.estimate.influence_curve for entry in entries])
         clustered = influence_covariance(curves, cluster)
-        variances = np.array([entry.estimate.variance for entry in entries])
+        variances = np.array([uncorrected_variance(entry.estimate) for entry in entries])
         np.testing.assert_allclose(np.diag(clustered), variances, rtol=1e-8)
         scale = np.sqrt(np.diag(clustered))
         np.testing.assert_allclose(
