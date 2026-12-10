@@ -37,7 +37,7 @@ from cleverly import _support
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import UNCLASSIFIED, SupportRow, structural_key
-from cleverly.exceptions import CapabilityError, RefusalReason
+from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, snmm
 from cleverly.longitudinal import structural as module
@@ -332,6 +332,21 @@ class TestTheStatusesKeepTheirIntervals:
             _ = estimate.ci
         assert two.simultaneous is None
         assert "support" in two.summary()
+
+    def test_two_clusters_cross_fitted_over_eleven_splits_withhold_the_interval(self) -> None:
+        """Two clusters realize two folds: one split is refused, eleven fit and withhold."""
+        with pytest.raises(MethodConfigurationError, match="one split of 2 folds"):
+            fit(_simulated(clusters=2), id="id", simultaneous=False)
+        two = fit(_simulated(clusters=2), id="id", repeats=11, simultaneous=False)
+        assert two.n_repeats == 11
+        assert {repeat.folds.n_folds for repeat in two.repeats} == {2}
+        assert two.inference_status == "no_cluster_variance_plugin"
+        estimate = two["ey_regimen[always]"]
+        assert estimate.support.label == "experimental"
+        assert not estimate.supplies_inference
+        with pytest.raises(CapabilityError):
+            _ = estimate.ci
+        assert two.simultaneous is None
 
     def test_an_in_sample_adaptive_fit_withholds_the_interval(self) -> None:
         adaptive = fit(

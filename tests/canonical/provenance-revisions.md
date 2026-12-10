@@ -1582,3 +1582,13 @@ library's own logistic fits pass `alpha=1/C` on 1.10 through
 `cleverly.learners._sklearn_logistic`, which fits the objective `C` fits there (coefficients
 equal to the last bit on the binary, L1 and multinomial checks of the port). No cell, seed or
 published byte moved, so each manifest's `study_module_sha256` keeps the bytes that ran.
+
+## The SNMM cell-floor pilot's fold-floor hook (2026-12-10)
+
+`StructuralNestedMean` now refuses a single split with two to four realized folds. The 2-fold
+pilot arms of `tests/studies/snmm_cell_floor.py` measure that setting, so the module's private
+`_pilot_fold_floor` context manager lowers `_MIN_SINGLE_SPLIT_FOLDS` to the arm's fold count
+while one pilot fit runs and restores it on exit. The edit is result-neutral: the refusal stops
+a fit before any computation, so a fit the hook lets through draws the same folds and seeds,
+fits the same cells and runs the same arithmetic it ran before the refusal existed. No cell,
+seed or published byte moved, so a manifest's `study_module_sha256` keeps the bytes that ran.

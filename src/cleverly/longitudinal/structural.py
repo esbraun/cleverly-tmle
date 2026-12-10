@@ -201,8 +201,8 @@ _ENFORCE_CELL_FLOOR = True
 #: :data:`_MIN_REPEATS` splits (:func:`_refuse_few_fold_split`).  One split at two folds adds a
 #: variance that the influence-curve standard error and the Satterthwaite degrees of freedom do
 #: not see, and its intervals under-cover at moderate n; Chernozhukov et al. (2018, Remark 3.1)
-#: find that moderate K such as 4 or 5 works better than K = 2.  ``n_folds=1`` fits in sample
-#: and is not refused.
+#: find that few folds do worse than a moderate number.  The floor of five is the library's own
+#: measured floor for one split.  ``n_folds=1`` fits in sample and is not refused.
 _MIN_SINGLE_SPLIT_FOLDS = 5
 
 #: The fewest cross-fitting splits that a fit with two to four realized folds combines
@@ -1022,6 +1022,21 @@ class StructuralRepeat:
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
 
 
+class _FitSplits(tuple[Folds, ...]):
+    """The splits of a fit, sliced to the rows of a refuter's refit, as ``frozen_folds``.
+
+    :func:`cleverly.validation._structural_refute.structural_frozen_folds` returns them.  A
+    subset or a clustered resample keeps each drawn unit's fold label and compacts the labels
+    the draw leaves empty, so a split of a valid five-fold fit can realize four folds in the
+    refit.  The fold floor (:func:`_refuse_few_fold_split`) protects the interval of the fit
+    that a user reports.  A refuter's refit reports no interval of its own: it measures how far
+    the estimate moves on the fit's own splits.  :meth:`StructuralNestedMean.refit` therefore
+    exempts these splits from the floor.  Frozen splits in any other sequence still meet it.
+    """
+
+    __slots__ = ()
+
+
 def _combined_diagnostics(parts: Sequence[StructuralDiagnostics]) -> StructuralDiagnostics:
     """The diagnostics a repeated fit reports: the worst value of each measure over draws.
 
@@ -1059,8 +1074,9 @@ def _median_coefficients(
     """The coefficient matrices and the joint curve of a repeated fit, from its estimates.
 
     Each blip coefficient is the median over the splits that its reported estimate holds, and
-    its curve is the reported estimate's: the central split's.  The matrices and the columns
-    of the curve keep the layout of one split's (node, then feature, then level).
+    its curve is the reported estimate's, from each coefficient's central split, so the columns
+    can come from different splits.  The matrices and the columns of the curve keep the layout
+    of one split's (node, then feature, then level).
 
     Parameters
     ----------
@@ -1250,9 +1266,9 @@ class StructuralNestedMean:
         is the median over the splits on its inference scale, and its variance is the median
         rule of Chernozhukov et al. (2018, equation 3.14),
         :math:`\\operatorname{median}_r\\{\\hat\\sigma_r^2 + (\\hat t_r - \\tilde t)^2\\}`, so it
-        carries the spread between splits that one split's standard error omits.  The marginal
-        influence curve and the degrees of freedom come from the central split.  A regimen
-        contrast is computed in each split and then combined, and so is every
+        carries the spread between splits that one split's standard error omits.  Each
+        estimate's influence curve and degrees of freedom come from its own central split.
+        A regimen contrast is computed in each split and then combined, and so is every
         :meth:`StructuralNestedMeanResult.contrast` and
         :meth:`StructuralNestedMeanResult.covariance`: the median of the per-split contrasts,
         not the contrast of the medians.  A fit that realizes two to four folds needs
@@ -1358,6 +1374,9 @@ class StructuralNestedMean:
     _frozen_folds: tuple[Folds, ...] | None = None
     #: The seed of each of a refit's splits and default learners, in place of the drawn seeds.
     _frozen_seeds: tuple[int | None, ...] | None = None
+    #: Whether a refit's frozen splits skip the fold floor: set only for the splits of a fit
+    #: that a refuter slices (:class:`_FitSplits`).
+    _exempt_fold_floor: bool = False
 
     def __init__(
         self,
@@ -1632,6 +1651,7 @@ class StructuralNestedMean:
         template = copy.copy(self)
         template._frozen_folds = None
         template._frozen_seeds = None
+        template._exempt_fold_floor = False
         return template
 
     def _fit_draw(
@@ -1805,20 +1825,37 @@ class StructuralNestedMean:
         ).seeds()
         return [_fresh_seed() if seed is None else int(seed) for seed in planned]
 
-    def _replacement_seeds(self, count: int) -> Iterator[int]:
+    def _replacement_seeds(self, count: int, used: Sequence[int]) -> Iterator[int]:
         """The seeds of the splits that replace drawn ones a repeated fit cannot use.
 
         A seeded fit spawns them from ``random_state`` and :data:`_REDRAW_ENTROPY`, so it
-        replaces the same splits on every run.  An unseeded fit draws each one fresh.
+        replaces the same splits on every run.  An unseeded fit draws each one fresh.  No seed
+        repeats one in ``used``, the fit's planned seeds, or an earlier replacement, so no
+        replacement duplicates a split the fit already holds.
         """
         extra = (_REDRAW_FACTOR - 1) * count
+        seen = {int(seed) for seed in used}
         if self.random_state is None:
             for _ in range(extra):
-                yield _fresh_seed()
+                seed = _fresh_seed()
+                while seed in seen:
+                    seed = _fresh_seed()
+                seen.add(seed)
+                yield seed
             return
+        # A longer ``generate_state`` extends the same stream, so the margin moves no seed
+        # that does not collide.
         state = np.random.SeedSequence([int(self.random_state), _REDRAW_ENTROPY])
-        for value in state.generate_state(extra):
-            yield int(value) % (2**31 - 1)
+        yielded = 0
+        for value in state.generate_state(2 * extra + len(seen)):
+            seed = int(value) % (2**31 - 1)
+            if seed in seen:
+                continue
+            seen.add(seed)
+            yield seed
+            yielded += 1
+            if yielded == extra:
+                return
 
     def _multiplier_seed(self, count: int) -> int | None:
         """The seed of the multiplier draws of every split's band on a repeated fit."""
@@ -1896,7 +1933,9 @@ class StructuralNestedMean:
                 for planned, given in zip(seeds, frozen_seeds, strict=True)
             ]
         replaceable = count > 1 and frozen_folds is None and frozen_seeds is None
-        replacements = self._replacement_seeds(count) if replaceable else iter(())
+        # One pool serves every split, so a split that needs several replacements can use up
+        # draws another split would have had; each split's result records its own redraws.
+        replacements = self._replacement_seeds(count, seeds) if replaceable else iter(())
         draws: list[tuple[Folds, int, int]] = []
         for index, seed in enumerate(seeds):
             redraws = 0
@@ -1909,7 +1948,8 @@ class StructuralNestedMean:
                         )
                 else:
                     folds = self._folds(data, seed)
-                _refuse_few_fold_split(folds, count)
+                if not self._exempt_fold_floor:
+                    _refuse_few_fold_split(folds, count)
                 check_integrity(folds, cluster=data.cluster)
                 try:
                     _refuse_unidentified_training_folds(data, nodes, folds)
@@ -2004,7 +2044,9 @@ class StructuralNestedMean:
             ``data`` holds.
         MethodConfigurationError
             When a frozen or a drawn split cross-fits with two to four folds and the refit
-            combines fewer than eleven splits.
+            combines fewer than eleven splits.  The splits of a fit that
+            :func:`cleverly.validation.refute` slices to a subset or a resample are exempt:
+            the refit measures that fit, which met the floor.
         """
         settings = self._refit_settings(random_state, frozen_folds, frozen_seeds)
         with _suppressed():
@@ -2028,8 +2070,11 @@ class StructuralNestedMean:
             folds = tuple(frozen_folds)
             if not folds:
                 raise ValueError("frozen_folds must hold at least one split")
-            for split in folds:
-                _refuse_few_fold_split(split, len(folds))
+            # A refuter's slice of a fit's own splits measures that fit, which met the floor.
+            settings._exempt_fold_floor = isinstance(frozen_folds, _FitSplits)
+            if not settings._exempt_fold_floor:
+                for split in folds:
+                    _refuse_few_fold_split(split, len(folds))
             settings._frozen_folds = folds
             settings.repeats = len(folds)
         if frozen_seeds is not None:
@@ -2183,7 +2228,8 @@ class StructuralNestedMean:
                     )
             else:
                 split = self._folds(prepared, seed)
-            _refuse_few_fold_split(split, count)
+            if not self._exempt_fold_floor:
+                _refuse_few_fold_split(split, count)
             splits.append((split, seed))
         repeated = count > 1
         why = (
@@ -2803,7 +2849,8 @@ def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
         f"the fit cross-fits {combined} of {folds.n_folds} folds. A split with few folds adds "
         "variance that the influence-curve standard error and the Satterthwaite degrees of "
         "freedom do not see, and its intervals under-cover; Chernozhukov et al. (2018, Remark "
-        "3.1) find that moderate numbers of folds such as 4 or 5 work better than 2. A "
+        "3.1) find that few folds do worse than a moderate number. The library's coverage "
+        f"measurements set the floor of one split at {_MIN_SINGLE_SPLIT_FOLDS} folds: a "
         f"structural fit needs at least {_MIN_SINGLE_SPLIT_FOLDS} realized folds, or at least "
         f"{_MIN_REPEATS} combined splits, whose median-rule variance carries the spread "
         "between splits. The row count and the cluster count cap the folds a request realizes.",
@@ -3070,8 +3117,9 @@ class StructuralNestedMeanResult:
         one row per feature and one column per coding component.  On a repeated fit each is
         the reported median.
     psi_curve : ndarray
-        The ``(n, P)`` influence curves of the stacked coefficients, the central split's on a
-        repeated fit.
+        The ``(n, P)`` influence curves of the stacked coefficients.  On a repeated fit each
+        column is the curve of that coefficient's central split, so columns can come from
+        different splits.
     data : LongitudinalData
         The prepared data.
     config : StructuralConfig
@@ -3435,7 +3483,7 @@ class StructuralNestedMeanResult:
         *,
         q_bounds: tuple[float, float] | None = None,
         rank_floor: float = RANK_FLOOR,
-        n_splits: int = 5,
+        n_splits: int | None = None,
     ) -> StructuralModelCheck:
         """Compare the structural contrasts with the nonparametric contrasts.
 
@@ -3459,8 +3507,8 @@ class StructuralNestedMeanResult:
         noise.  An in-sample fit has no split, and its check reads the curves of the fit.
         A repeated fit already holds independent splits: the check reads each split's
         structural estimates and curves (:attr:`repeats`), fits the nonparametric estimator on
-        each of those splits, and refits no structural estimator, so ``n_splits`` does not
-        apply.
+        each of those splits, and refits no structural estimator, so it refuses an
+        ``n_splits`` other than its own count of splits.
 
         The covariance is itself an estimate.  Under weak positivity a few rows carry large
         inverse weights and most of the variance, so the covariance has few effective degrees
@@ -3483,11 +3531,12 @@ class StructuralNestedMeanResult:
             eigenvalue of the two contrast covariances, below which the check reports no
             test.  A feature map that saturates the contrasts makes the two curves nearly
             equal.
-        n_splits : int, default=5
-            The fold splits of a cross-fitted check, the fit's own included.  It must be at
-            least 2, because one split cannot estimate the between-split covariance.  Each
-            further split refits both estimators.  An in-sample fit ignores it, and so does a
-            repeated fit, whose check takes its own splits.
+        n_splits : int or None, default=None
+            The fold splits of a cross-fitted check, the fit's own included; ``None`` takes 5
+            on a one-split fit.  It must be at least 2, because one split cannot estimate the
+            between-split covariance.  Each further split refits both estimators.  An
+            in-sample fit ignores it.  A repeated fit uses its own ``R`` splits, so it takes
+            ``None`` or ``R`` only.
 
         Returns
         -------
@@ -3502,10 +3551,21 @@ class StructuralNestedMeanResult:
             inference (``INFERENCE_GAP``), fewer than two regimens, or a cross-fitted
             continuous outcome with no ``q_bounds``.
         ValueError
-            For ``n_splits`` below 2.
+            For ``n_splits`` below 2, or for an ``n_splits`` other than ``R`` on a fit of
+            ``R`` splits.
         """
-        if isinstance(n_splits, bool) or not isinstance(n_splits, int) or n_splits < 2:
+        if n_splits is not None and (
+            isinstance(n_splits, bool) or not isinstance(n_splits, int) or n_splits < 2
+        ):
             raise ValueError(f"n_splits must be an integer of at least 2; got {n_splits!r}")
+        if self.n_repeats > 1 and n_splits is not None and n_splits != self.n_repeats:
+            raise ValueError(
+                f"the check of a repeated fit uses the fit's {self.n_repeats} splits, so it "
+                f"takes no n_splits={n_splits}. Omit n_splits, or refit with "
+                f"repeats={n_splits}."
+            )
+        if n_splits is None:
+            n_splits = 5
         data = self.data
         if self.config.reads_covariates:
             raise CapabilityError.from_refusal(_COVARIATE_FEATURE_REFUSAL)

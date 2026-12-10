@@ -147,13 +147,15 @@ def structural_frozen_folds(result: Any, index: np.ndarray | None = None) -> tup
     Returns
     -------
     tuple of Folds
-        One split per split of the fit.
+        One split per split of the fit.  The refit exempts these splits from the fold floor
+        that the fit met, since compacting can leave a sliced split with fewer folds.
     """
     from ..learners.crossfit import Folds
+    from ..longitudinal.structural import _FitSplits
 
     splits = tuple(repeat.folds for repeat in result.repeats)
     if index is None:
-        return splits
+        return _FitSplits(splits)
     rows = np.asarray(index)
     out: list[Folds] = []
     for folds in splits:
@@ -163,7 +165,7 @@ def structural_frozen_folds(result: Any, index: np.ndarray | None = None) -> tup
         labels = np.asarray(folds.assignment)[rows]
         _, compact = np.unique(labels, return_inverse=True)
         out.append(Folds(compact.astype(np.int64), int(compact.max()) + 1))
-    return tuple(out)
+    return _FitSplits(out)
 
 
 def structural_fit_seeds(result: Any) -> tuple[int, ...] | None:

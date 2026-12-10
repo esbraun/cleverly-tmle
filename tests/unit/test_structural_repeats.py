@@ -285,6 +285,31 @@ def test_the_redraw_stops_at_three_draws_per_split(monkeypatch: pytest.MonkeyPat
     assert len(calls) == 1 + 2 * 11
 
 
+def test_a_replacement_seed_never_repeats_a_planned_seed() -> None:
+    """A collision with a planned seed is skipped; every other replacement keeps its place."""
+    estimator = _estimator(repeats=4)
+    free = list(estimator._replacement_seeds(4, []))
+    assert len(free) == len(set(free)) == 2 * 4
+    planned = estimator._planned_seeds(4)
+    # A planned seed equal to the second replacement must be skipped, not drawn twice.
+    clashing = [*planned, free[1]]
+    drawn = list(estimator._replacement_seeds(4, clashing))
+    assert free[1] not in drawn
+    assert not set(drawn) & set(clashing)
+    assert len(drawn) == len(set(drawn)) == 2 * 4
+    assert drawn[0] == free[0]
+    assert drawn[1:7] == free[2:]
+
+
+def test_an_unseeded_replacement_never_repeats_a_used_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fresh = iter([7, 7, 8, 9, 7, 10, 11, 12, 13, 14])
+    monkeypatch.setattr(module, "_fresh_seed", lambda: next(fresh))
+    drawn = list(_estimator(random_state=None, repeats=2)._replacement_seeds(2, [9]))
+    assert drawn == [7, 8, 10, 11]
+
+
 def test_one_split_is_never_redrawn(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _failing_draws(monkeypatch, 1)
     with pytest.raises(DataError):
@@ -338,6 +363,13 @@ def test_a_refit_on_one_few_fold_split_is_refused(repeated: StructuralNestedMean
         repeated.estimator.refit(repeated.data, frozen_folds=(repeated.repeats[0].folds,))
 
 
+def test_the_model_check_of_a_repeated_fit_refuses_another_split_count(
+    repeated: StructuralNestedMeanResult,
+) -> None:
+    with pytest.raises(ValueError, match="uses the fit's 11 splits"):
+        repeated.check_model(n_splits=5)
+
+
 def test_the_model_check_reads_the_recorded_splits(
     repeated: StructuralNestedMeanResult, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -347,8 +379,10 @@ def test_the_model_check_reads_the_recorded_splits(
     monkeypatch.setattr(StructuralNestedMeanResult, "_refit", no_refit)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        check = repeated.check_model(n_splits=2)
+        check = repeated.check_model()
+        same = repeated.check_model(n_splits=11)
     assert np.isfinite(check.statistic) or check.reason is not None
+    assert check.n_splits == same.n_splits == 11
 
 
 def test_the_refuters_reuse_every_split(

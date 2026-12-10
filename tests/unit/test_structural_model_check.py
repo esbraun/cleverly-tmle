@@ -167,14 +167,15 @@ def _calibration(gaps: Sequence[Any], covariances: Sequence[Any]) -> float:
     return float(np.mean([_wald(gap, average) for gap in gaps]))
 
 
-def test_the_check_holds_its_size_at_five_folds(five_folds: list[dict[str, Any]]) -> None:
-    checks = [row["check"] for row in five_folds]
+def _assert_the_size_holds(rows: list[dict[str, Any]]) -> None:
+    """The mean statistic and the calibration hold the limit, and each check reads its splits."""
+    checks = [row["check"] for row in rows]
     assert np.mean([check.statistic for check in checks]) <= _limit(REPLICATES)
     calibration = _calibration(
         [check.difference for check in checks], [check.covariance for check in checks]
     )
     assert calibration <= _limit(REPLICATES)
-    for row in five_folds:
+    for row in rows:
         check = row["check"]
         assert check.n_splits == SPLITS
         assert np.allclose(check.difference, row["differences"].mean(axis=0), atol=1e-12)
@@ -192,6 +193,10 @@ def test_the_check_holds_its_size_at_five_folds(five_folds: list[dict[str, Any]]
         )
 
 
+def test_the_check_holds_its_size_at_five_folds(five_folds: list[dict[str, Any]]) -> None:
+    _assert_the_size_holds(five_folds)
+
+
 def test_the_one_split_check_fails_the_size_limit(two_folds: list[dict[str, Any]]) -> None:
     """The check before the fix: the fit's own split and the covariance of its own curve."""
     gaps = [row["differences"][0] for row in two_folds]
@@ -204,8 +209,7 @@ def test_the_one_split_check_fails_the_size_limit(two_folds: list[dict[str, Any]
 
 def test_the_check_holds_its_size_at_two_folds(two_folds: list[dict[str, Any]]) -> None:
     """The averaged check holds its size on the fits where the one-split check fails it."""
-    checks = [row["check"] for row in two_folds]
-    assert np.mean([check.statistic for check in checks]) <= _limit(REPLICATES)
+    _assert_the_size_holds(two_folds)
 
 
 def _two_splits() -> tuple[Any, list[Any], Any]:
