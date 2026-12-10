@@ -427,6 +427,20 @@ ARMS: dict[str, str] = {
         )
         for key, words in (("intercept", "intercept coefficient"), ("a", "dose coefficient"))
     },
+    # X158-F2: the calibration labels ``dose_<link>_n<n>_<scope>_<term>`` and the
+    # wrong-outcome labels ``dose_<link>_<scope>_<term>``.
+    **{
+        f"dose_{link}{size}_{scope}_{key}": (
+            f"{words} of the {link}-link dose MSM (1, a), {where}{at}"
+        )
+        for link in ("identity", "logit")
+        for size, at in (("_n8000", ", at n = 8,000"), ("_n2000", ", at n = 2,000"), ("", ""))
+        for scope, where in (
+            ("marginal", "marginal"),
+            *((f"v{stratum}", f"in stratum V = {stratum}") for stratum in (0, 1, 2)),
+        )
+        for key, words in (("intercept", "intercept coefficient"), ("a", "dose coefficient"))
+    },
     **{
         f"identity_{scope}_{key}": f"{words} of the identity MSM (1, a, W), {where}"
         for scope, where in (
@@ -7622,6 +7636,74 @@ STUDY_ARM_CELLS.update(
 
 
 #: ``learned-rule-strata`` (X11 PR E2, X11 (m)): the learned-rule value inside baseline strata.
+# X158-F2: the continuous-dose MSM interval-calibration and wrong-outcome cells of the
+# stratified incremental and MSM study.  Every n = 2,000 calibration cell, every intercept
+# under the wrong outcome model, and the logit v1 slope's control are diagnostic readings.
+_DOSE_SLUG = "canonical-stratified-incremental-msm"
+_DOSE_SCOPES = ("marginal", "v0", "v1", "v2")
+_DOSE_FIT = (
+    "the in-sample dose MSM fit with the correct outcome regression on (A, W, V, A V) and the "
+    "interval-normal hazard, which contains the law's binned dose density"
+)
+STUDY_ARM_CELLS.update(
+    {
+        (_DOSE_SLUG, "interval_calibration", f"dose_{link}_n{n}_{scope}_{term}", control): (
+            tested,
+            required if n == 8000 else _DIAGNOSTIC_REQUIRED,
+        )
+        for link in ("identity", "logit")
+        for n in (8000, 2000)
+        for scope in _DOSE_SCOPES
+        for term in ("intercept", "a")
+        for control, tested, required in (
+            (
+                "correctly_specified",
+                _DOSE_FIT,
+                "SE ratio and coverage intervals both inside their calibration bands",
+            ),
+            (
+                "shrunken_se_control",
+                "the same fits with the reported standard errors multiplied by a declared "
+                "factor below one",
+                "the SE-ratio interval must fall below the calibration band",
+            ),
+            (
+                "noise_control",
+                "the same fits with independent noise, sized by the efficiency-bound spread, "
+                "added to each estimate",
+                "the SE-ratio interval must fall below the calibration band",
+            ),
+        )
+    }
+)
+STUDY_ARM_CELLS.update(
+    {
+        (_DOSE_SLUG, "double_robustness", f"dose_{link}_{scope}_{term}", "treatment_correct"): (
+            "the outcome regression sees only (A, W), so it omits V and A V, while the "
+            "interval-normal hazard is correct; n = 2,000",
+            "bias interval inside the equivalence margin, with the reported standard error on "
+            "the scale of the empirical spread"
+            if term == "a"
+            else _DIAGNOSTIC_REQUIRED,
+        )
+        for link in ("identity", "logit")
+        for scope in _DOSE_SCOPES
+        for term in ("intercept", "a")
+    }
+)
+STUDY_ARM_CELLS.update(
+    {
+        (_DOSE_SLUG, "double_robustness", f"dose_{link}_{scope}_{term}", "untargeted"): (
+            "the untargeted initial projection of the same wrong outcome model",
+            "bias interval must fall entirely outside the margin"
+            if term == "a" and (link, scope) != ("logit", "v1")
+            else _DIAGNOSTIC_REQUIRED,
+        )
+        for link in ("identity", "logit")
+        for scope in _DOSE_SCOPES
+        for term in ("intercept", "a")
+    }
+)
 _LEARNED_STRATA_SLUG = "learned-rule-strata"
 IMPLEMENTATIONS["cleverly-learned-rule-strata"] = (
     "`cleverly` fold-evaluated learned-rule value with baseline strata: each stratum estimate "

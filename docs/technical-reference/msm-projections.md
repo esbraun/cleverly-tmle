@@ -493,7 +493,10 @@ guidance rather than an optional extra.
 | [hazard working-model study](method-evidence/hazard-msm.md) | the hazard fit's coefficients on one cause and two competing causes: exact truths and efficiency bounds, calibration, a simultaneous band, robustness to a wrong hazard learner, targeting necessity, the root-n rate and power, and its agreement with the iterated-mean fit, reported with no verdict |
 
 The registered rows cover fixed projections. In sample they cover the identity link. Under
-cross-fitting they cover the identity link and the calibration of a logit link. The continuous-dose
+cross-fitting they cover the identity link and the calibration of a logit link. The
+[stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) calibrates the
+continuous-dose interval at n = 8,000 on the identity and logit links, with the interval-normal
+hazard, and gates the dose slopes under a wrong outcome model. The continuous-dose
 integral has an exact witness: `tests/unit/test_continuous_msm_integral.py` recovers the
 integral truth from a wrong outcome regression on an exact law under every link, checks the
 reported curve against a complex-step Gateaux derivative of the nonlinear integral functional
