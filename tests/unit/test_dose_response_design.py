@@ -23,7 +23,13 @@ from scipy.special import expit, logit
 from scipy.stats import norm
 from sklearn.linear_model import LogisticRegression
 
-from cleverly.dose_response import equivalent_kernel, pair_name
+from cleverly.dose_response import (
+    DEFAULT_SUPPORT_FLOOR,
+    DoseResponse,
+    equivalent_kernel,
+    node_kish,
+    pair_name,
+)
 from cleverly.learners.density import _equal_mass_edges, default_density_bins
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import dose_response as study
@@ -255,16 +261,19 @@ class TestTheTruthsWithAnIndependentKernel:
 class TestTheTailDose:
     def test_the_tail_dose_puts_the_expected_kish_size_just_above_the_floor(self) -> None:
         floor = study.SCENARIOS[study.TAIL].curve.support_floor
-        assert floor == 50.0
+        assert floor == DEFAULT_SUPPORT_FLOOR == 60.0
         kish = law.expected_kish(study.TAIL_BANDWIDTH, study.TAIL_DOSE, study.TAIL_N)
-        assert 55.0 <= kish <= 65.0
+        assert floor < kish <= floor + 5.0
         assert kish == pytest.approx(62.26, abs=0.01)
-        # The declared dose is the one on the 0.05 grid whose Kish size lands in [55, 65].
+        # The declared dose is the one on the 0.05 grid whose node Kish size (X158-F6) lands
+        # in (floor, floor + 5].
         grid = np.round(np.arange(0.25, 1.0001, 0.05), 2)
         inside = [
             float(dose)
             for dose in grid
-            if 55.0 <= law.expected_kish(study.TAIL_BANDWIDTH, float(dose), study.TAIL_N) <= 65.0
+            if floor
+            < law.expected_kish(study.TAIL_BANDWIDTH, float(dose), study.TAIL_N)
+            <= floor + 5.0
         ]
         assert inside == [study.TAIL_DOSE]
 
@@ -275,6 +284,23 @@ class TestTheTailDose:
         clever = equivalent_kernel(a, a0, h, law.SUPPORT) / law.density(a, w)
         kish = np.abs(clever).sum() ** 2 / (clever * clever).sum()
         assert kish / len(frame) == pytest.approx(law.expected_kish(h, a0, 1), rel=0.02)
+
+    def test_the_node_kish_formula_is_its_monte_carlo(self) -> None:
+        # The fit's node Kish size (X158-F6) read with the true density over a large sample of
+        # W is the same population quantity.
+        h, a0 = study.TAIL_BANDWIDTH, study.TAIL_DOSE
+        rule = DoseResponse((a0,), (h,), law.SUPPORT).quadrature()
+        weights = rule.weights[0]
+        node_weight = equivalent_kernel(rule.nodes, a0, h, law.SUPPORT)
+        frame = law.sample(200_000, stream_seed(study.STUDY, "design", "node-kish"))
+        w = frame[list(study.COVARIATES)].to_numpy()
+        inverse = sum(
+            float(weights[k] * node_weight[k] * np.sum(1.0 / law.density(np.full(len(w), a), w)))
+            for k, a in enumerate(rule.nodes)
+            if weights[k] != 0.0
+        )
+        kish = node_kish(len(frame), weights, inverse)
+        assert kish / len(frame) == pytest.approx(law.expected_kish(h, a0, 1), rel=0.01)
 
     def test_the_tail_pair_is_a_boundary_pair(self) -> None:
         # Its kernel reaches below D, so the weight is the truncated boundary kernel: it puts

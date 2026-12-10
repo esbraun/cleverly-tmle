@@ -8,6 +8,7 @@ apart from the package's composite rule.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 
 import numpy as np
@@ -18,6 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._support import UNCLASSIFIED
 from cleverly.dose_response import (
+    DEFAULT_SUPPORT_FLOOR,
     DoseResponse,
     equivalent_kernel,
     influence_curve,
@@ -349,16 +351,44 @@ def test_linear_fluctuation_solves_its_score() -> None:
 
 
 def test_a_measured_configuration_reads_supported(fitted) -> None:  # type: ignore[no-untyped-def]
-    assert not any(cell.below_floor for cell in fitted.pair_support)
-    for estimate in fitted.estimates.values():
+    # The dose-4 pairs sit in the density's tail, below the node Kish floor (X158-F6); every
+    # other pair is supported.
+    below = {cell.name for cell in fitted.pair_support if cell.below_floor}
+    assert below == {pair_name(h, 4.0) for h in FIT_CURVE.bandwidths}
+    for name, estimate in fitted.estimates.items():
+        if name in below:
+            assert estimate.support.label == "experimental"
+            assert estimate.inference == "low_dose_support_plugin"
+            continue
         assert estimate.support.label == "supported"
         assert estimate.support.evidence == (DOSE_RESPONSE_STUDY,)
-    # The band cell measured the Mammen multiplier at 10,000 draws on the identity scale.
-    assert fitted.band.support.label == "supported"
-    assert fitted.band.support.evidence == (DOSE_RESPONSE_STUDY,)
-    assert "identity scale" in fitted.band.support.reason
+    # A band that covers a pair below the floor is experimental for the same reason.
+    assert fitted.band.support.label == "experimental"
+    assert "below the declared floor" in fitted.band.support.reason
     assert fitted.band.kind == "mammen"
     assert fitted.band.n_replicates == DOSE_RESPONSE_BAND_DRAWS == 10_000
+
+
+def test_a_curve_whose_pairs_clear_the_floor_reads_a_supported_band() -> None:
+    # The same sample without the tail dose: every pair clears the floor, and the band cell
+    # measured the Mammen multiplier at 10,000 draws on the identity scale.
+    curve = DoseResponse(doses=(1.0, 2.5), bandwidths=(0.6, 1.0), support=(0.5, 4.5))
+    result = _fit(_sample(1200, 3), curve)
+    assert not any(cell.below_floor for cell in result.pair_support)
+    assert result.band.support.label == "supported"
+    assert result.band.support.evidence == (DOSE_RESPONSE_STUDY,)
+    assert "identity scale" in result.band.support.reason
+
+
+def test_the_support_floor_is_user_settable(fitted) -> None:  # type: ignore[no-untyped-def]
+    # Node Kish of the dose-4 pairs is about 40 and 50 at this sample, every other pair's above
+    # 130: a floor of 30 clears all of them, and the default reads the dose-4 pairs low.
+    assert FIT_CURVE.support_floor == DEFAULT_SUPPORT_FLOOR == 60.0
+    lowered = dataclasses.replace(FIT_CURVE, support_floor=30.0)
+    result = _fit(_sample(1200, 3), lowered)
+    assert not any(cell.below_floor for cell in result.pair_support)
+    kish = {cell.name: cell.kish for cell in fitted.pair_support}
+    assert {cell.name: cell.kish for cell in result.pair_support} == pytest.approx(kish)
 
 
 def test_the_band_is_not_range_bounded(fitted) -> None:  # type: ignore[no-untyped-def]
@@ -662,16 +692,16 @@ def _mutated(monkeypatch: pytest.MonkeyPatch, mutation: str) -> None:
     import cleverly.estimators.dose_response as module
 
     observed = module._clever_observed
-    at_nodes = module._clever_nodes
 
     def capped(h: np.ndarray) -> np.ndarray:
         return np.sign(h) * np.minimum(np.abs(h), 1.0)
 
     if mutation == "drop_inverse_density":
+        # The score weight loses its 1/g: the fluctuation then solves a different score.
         monkeypatch.setattr(module, "_clever_observed", lambda *a: capped(observed(*a)))
-        monkeypatch.setattr(module, "_clever_nodes", lambda *a: capped(at_nodes(*a)))
     elif mutation == "untargeted_nodes":
-        monkeypatch.setattr(module, "_clever_nodes", lambda *a: np.zeros_like(at_nodes(*a)))
+        # The node pass is the engine's only reader of the submodel; the solver has its own.
+        monkeypatch.setattr(module, "_fluctuate", lambda q, *a: q)
 
 
 @pytest.mark.parametrize("mutation", ["drop_inverse_density", "untargeted_nodes", "node_offset"])
@@ -970,7 +1000,7 @@ def test_the_node_memory_prediction_covers_the_measured_peak(
 
 
 def test_the_support_report_reads_the_clever_covariate(fitted) -> None:  # type: ignore[no-untyped-def]
-    """Kish size and largest covariate from H = w/g, recomputed from the fit's own rows."""
+    """Kish sizes and largest covariate from H = w/g, recomputed from the fit's own rows."""
     frame = _sample(1200, 3)
     for cell in fitted.pair_support:
         weight = FIT_CURVE.weight(cell.bandwidth, cell.dose, frame["A"].to_numpy())
@@ -979,7 +1009,10 @@ def test_the_support_report_reads_the_clever_covariate(fitted) -> None:  # type:
         # |H| = |w| / g, so the largest covariate is at least the largest weight over the
         # largest density and does not scale with the outcome.
         assert cell.max_covariate >= np.abs(weight).max() / 1.0
-        assert 1.0 <= cell.kish <= cell.rows
+        assert 1.0 <= cell.sample_kish <= cell.rows
+        # (int |w|)^2 <= int w^2/g for each row (Cauchy-Schwarz, g a density), so the node
+        # Kish is at most the row count, up to the quadrature.
+        assert 1.0 <= cell.kish <= len(frame) * (1.0 + 1e-6)
 
 
 def test_a_quadrature_or_support_note_is_also_a_warning() -> None:

@@ -57,6 +57,7 @@ __all__ = [
     "equivalent_kernel",
     "influence_curve",
     "kernel",
+    "node_kish",
     "pair_name",
     "plug_in",
     "target_pair",
@@ -74,8 +75,10 @@ MAX_PAIRS: Final[int] = 200
 #: moment matrix has degree at most 8 and 16 nodes integrate it exactly.
 _MOMENT_NODES: Final[int] = 16
 
-#: The default Kish effective-size floor below which a pair's interval carries a label.
-DEFAULT_SUPPORT_FLOOR: Final[float] = 50.0
+#: The default node Kish floor below which a pair's interval carries a label
+#: (:func:`node_kish`).  Provisional: the smallest floor the X158-F6 band rule does not reject on
+#: the A1 laws; the acceptance study decides it.
+DEFAULT_SUPPORT_FLOOR: Final[float] = 60.0
 
 
 def kernel(name: KernelName, u: FloatArray) -> FloatArray:
@@ -275,8 +278,8 @@ class DoseResponse:
     nodes_per_piece : int
         Gauss-Legendre nodes on each piece of the quadrature partition.
     support_floor : float
-        The Kish effective size below which a pair's interval carries the
-        ``"low_dose_support_plugin"`` label.
+        The node Kish effective size (:func:`node_kish`) below which a pair's interval carries
+        the ``"low_dose_support_plugin"`` label.
 
     Examples
     --------
@@ -486,7 +489,7 @@ class PairTarget:
     epsilon : float
         The fluctuation coefficient.
     score : float
-        The weighted mean of the clever covariate times the residual at the solution.
+        The weighted mean of the clever covariate times the targeted residual at the solution.
     converged : bool
         Whether the score reached the tolerance.
     """
@@ -502,6 +505,7 @@ class PairTarget:
 class _PairSupport:
     rows: int
     kish: float
+    sample_kish: float
     min_density: float
     max_covariate: float
 
@@ -535,7 +539,14 @@ def influence_curve(
     psi: float,
     row_weights: FloatArray | None = None,
 ) -> FloatArray:
-    r"""The influence curve :math:`H(A, W)\{Y - \bar Q(A, W)\} + \int_D w\bar Q(\cdot, W) - \psi`.
+    r"""The influence curve :math:`H\{Y - \bar Q(A, W)\} - c + \int_D w\bar Q(\cdot, W) - \psi`.
+
+    The residual is taken at the regression passed, the initial one in the estimator, whose
+    weighted mean :math:`c = P_n \omega H\{Y - \bar Q\}` is not zero; with ``row_weights``
+    :math:`c` is taken off so the curve has weighted mean zero, as the one-step's sample
+    variance does, and a row with zero weight (outside a stratum) keeps a zero curve.  Without
+    ``row_weights`` the curve is the population one, :math:`c = 0`, as an exact-law check
+    integrates it.
 
     Parameters
     ----------
@@ -550,17 +561,19 @@ def influence_curve(
     psi : float
         The parameter value.
     row_weights : ndarray or None
-        ``(n,)`` observation weights normalised to mean one, or ``None`` for equal weights.
+        ``(n,)`` observation weights normalised to mean one, or ``None`` for the population
+        curve, uncentred.
 
     Returns
     -------
     ndarray
         ``(n,)`` influence curve.
     """
-    curve = h_obs * (y - q_obs) + integral - psi
-    if row_weights is not None:
-        curve = row_weights * curve
-    return np.asarray(curve, dtype=float)
+    residual = h_obs * (y - q_obs)
+    if row_weights is None:
+        return np.asarray(residual + integral - psi, dtype=float)
+    centre = float(np.mean(row_weights * residual)) / float(np.mean(row_weights))
+    return np.asarray(row_weights * (residual - centre + integral - psi), dtype=float)
 
 
 #: The clip applied to a scaled regression before the logit of the logistic fluctuation.
@@ -581,7 +594,8 @@ def target_pair(
     q_obs: FloatArray,
     q_nodes: FloatArray,
     h_obs: FloatArray,
-    h_nodes: FloatArray,
+    w_obs: FloatArray,
+    w_nodes: FloatArray,
     pair_weights: FloatArray,
     row_weights: FloatArray,
     *,
@@ -590,14 +604,18 @@ def target_pair(
     tol: float = 1e-10,
     max_iter: int = 100,
 ) -> PairTarget:
-    r"""One pooled one-dimensional fluctuation for one pair, and its plug-in and influence curve.
+    r"""One pooled one-dimensional weighted fluctuation for one pair, its plug-in and its curve.
 
     The submodel is :math:`\mathrm{logit}\,\bar Q_\varepsilon(a, W) = \mathrm{logit}\,\bar Q(a, W)
-    + \varepsilon H(a, W)` with :math:`H(a, W) = w(a)/\hat g(a \mid W)`, one function of
-    :math:`(a, W)`.  :math:`\varepsilon` solves the weighted score
+    + \varepsilon w(a)`, fitted with row weights :math:`\omega_i H_i / w(A_i)`, where
+    :math:`H(a, W) = w(a)/\hat g(a \mid W)`.  :math:`\varepsilon` solves
     :math:`\sum_i \omega_i H(A_i, W_i)\{Y_i - \bar Q_\varepsilon(A_i, W_i)\} = 0` over all rows,
-    and the plug-in reads the same function at the quadrature doses.  ``"linear"`` uses
-    :math:`\bar Q + \varepsilon H`.
+    the efficient score, and the plug-in reads the same submodel at the quadrature doses.  The
+    shift at a node is :math:`\varepsilon w(a_k)`, bounded by the kernel, so a small density
+    cannot saturate it.  ``"linear"`` uses :math:`\bar Q + \varepsilon w`.
+
+    The influence curve takes its residual at the initial regression,
+    :math:`H\{Y - \bar Q(A, W)\} + \int_D w\bar Q_\varepsilon(\cdot, W) - \psi`.
 
     Parameters
     ----------
@@ -608,9 +626,11 @@ def target_pair(
     q_nodes : ndarray
         ``(n, K)`` initial regression at the quadrature doses, scaled.
     h_obs : ndarray
-        ``(n,)`` clever covariate at the observed dose.
-    h_nodes : ndarray
-        ``(n, K)`` clever covariate at the quadrature doses.
+        ``(n,)`` clever covariate :math:`w(A)/\hat g(A \mid W)` at the observed dose.
+    w_obs : ndarray
+        ``(n,)`` the pair's weight :math:`w(A)` at the observed dose.
+    w_nodes : ndarray
+        ``(K,)`` the pair's weight at the quadrature doses.
     pair_weights : ndarray
         ``(K,)`` the pair's row of :attr:`QuadratureRule.weights`.
     row_weights : ndarray
@@ -632,13 +652,20 @@ def target_pair(
     omega = np.asarray(row_weights, dtype=float)
     omega = omega / omega.mean()
     epsilon, score, converged = solve_fluctuation(
-        y, q_obs, h_obs, omega, fluctuation=fluctuation, bound=bound, tol=tol, max_iter=max_iter
+        y,
+        q_obs,
+        h_obs,
+        w_obs,
+        omega,
+        fluctuation=fluctuation,
+        bound=bound,
+        tol=tol,
+        max_iter=max_iter,
     )
-    targeted_obs = _fluctuate(q_obs, h_obs, epsilon, fluctuation, bound)
-    targeted_nodes = _fluctuate(q_nodes, h_nodes, epsilon, fluctuation, bound)
+    targeted_nodes = _fluctuate(q_nodes, w_nodes, epsilon, fluctuation, bound)
     integral = plug_in(targeted_nodes, pair_weights, omega)
     psi = float(np.mean(omega * integral))
-    curve = influence_curve(y, targeted_obs, h_obs, integral, psi, omega)
+    curve = influence_curve(y, q_obs, h_obs, integral, psi, omega)
     return PairTarget(psi, curve, float(epsilon), score, converged)
 
 
@@ -646,6 +673,7 @@ def solve_fluctuation(
     y: FloatArray,
     q_obs: FloatArray,
     h_obs: FloatArray,
+    w_obs: FloatArray,
     omega: FloatArray,
     *,
     fluctuation: Literal["logistic", "linear"] = "logistic",
@@ -655,6 +683,12 @@ def solve_fluctuation(
 ) -> tuple[float, float, bool]:
     r""":func:`target_pair`'s :math:`\varepsilon`, which reads the observed dose only.
 
+    The covariate is :math:`w(A)` and the score weight :math:`H = w(A)/\hat g(A \mid W)`: the
+    score is :math:`P_n \omega H\{Y - \bar Q_\varepsilon\}`, its derivative
+    :math:`-P_n \omega H w \bar Q_\varepsilon(1 - \bar Q_\varepsilon)` (``"logistic"``) or
+    :math:`-P_n \omega H w` (``"linear"``, solved in closed form).  :math:`H w = w^2/\hat g`
+    is never negative, so the score is monotone in :math:`\varepsilon`.
+
     Parameters
     ----------
     y : ndarray
@@ -662,7 +696,9 @@ def solve_fluctuation(
     q_obs : ndarray
         ``(n,)`` initial regression at the observed dose, scaled.
     h_obs : ndarray
-        ``(n,)`` clever covariate at the observed dose.
+        ``(n,)`` clever covariate at the observed dose, the score weight.
+    w_obs : ndarray
+        ``(n,)`` the pair's weight at the observed dose, the covariate.
     omega : ndarray
         ``(n,)`` observation weights normalised to mean one.
     fluctuation : {"logistic", "linear"}
@@ -681,41 +717,78 @@ def solve_fluctuation(
     """
     epsilon = 0.0
     converged = False
-    initial = h_obs * (y - _fluctuate(q_obs, h_obs, 0.0, fluctuation, bound))
+    initial = h_obs * (y - _fluctuate(q_obs, w_obs, 0.0, fluctuation, bound))
     score = float(np.mean(omega * initial))
     # The score need only be small next to its own standard error; an absolute tolerance
     # alone can sit below float precision when the clever covariate is large (a small h).
     tol = max(tol, 1e-6 * float(np.sqrt(np.mean(omega * initial * initial) / y.size)))
+    product = h_obs * w_obs
     if fluctuation == "linear":
-        denominator = float(np.mean(omega * h_obs * h_obs))
+        denominator = float(np.mean(omega * product))
         epsilon = score / denominator if denominator > 0.0 else 0.0
-        fitted = _fluctuate(q_obs, h_obs, epsilon, fluctuation, bound)
+        fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
         score = float(np.mean(omega * h_obs * (y - fitted)))
         converged = denominator > 0.0
     else:
         for _ in range(max_iter):
-            fitted = _fluctuate(q_obs, h_obs, epsilon, fluctuation, bound)
+            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
             score = float(np.mean(omega * h_obs * (y - fitted)))
             if abs(score) <= tol:
                 converged = True
                 break
-            information = float(np.mean(omega * h_obs * h_obs * fitted * (1.0 - fitted)))
+            information = float(np.mean(omega * product * fitted * (1.0 - fitted)))
             if information <= 0.0:
                 break
             step = score / information
             # Halve the step until the absolute score falls, so a far start cannot overshoot.
             for _half in range(40):
-                trial = _fluctuate(q_obs, h_obs, epsilon + step, fluctuation, bound)
+                trial = _fluctuate(q_obs, w_obs, epsilon + step, fluctuation, bound)
                 trial_score = float(np.mean(omega * h_obs * (y - trial)))
                 if abs(trial_score) < abs(score):
                     break
                 step *= 0.5
             epsilon += step
         else:
-            fitted = _fluctuate(q_obs, h_obs, epsilon, fluctuation, bound)
+            fitted = _fluctuate(q_obs, w_obs, epsilon, fluctuation, bound)
             score = float(np.mean(omega * h_obs * (y - fitted)))
             converged = abs(score) <= tol
     return float(epsilon), score, converged
+
+
+def node_kish(rows: int, pair_weights: FloatArray, inverse_sum: float) -> float:
+    r"""The node Kish effective size of one pair in one stratum.
+
+    :math:`n\,(\int_D |w|)^2 / P_n \int_D w^2/\hat g(\cdot \mid W)`, the population Kish
+    size :math:`n\,(E|H|)^2/E H^2` of the clever covariate written as integrals over the dose
+    interval, so it reads the fitted density at the quadrature nodes and not the sampled
+    doses.  Rows count equally.  The sample Kish of :math:`H` at the observed doses runs high
+    under a heavy-tailed :math:`H`, because a sample rarely holds the rows that set
+    :math:`E H^2`; the node Kish integrates over them.
+
+    Parameters
+    ----------
+    rows : int
+        Rows in the stratum, :math:`n`.
+    pair_weights : ndarray
+        ``(K,)`` the pair's row of :attr:`QuadratureRule.weights`, :math:`m_k w(a_k)`.
+    inverse_sum : float
+        :math:`\sum_i \sum_k m_k w(a_k)^2/\hat g(a_k \mid W_i)` over the stratum's rows,
+        the pair's weights times :math:`w(a_k)/\hat g(a_k \mid W_i)` summed.
+
+    Returns
+    -------
+    float
+        The node Kish size; zero when the sum is not positive.
+    """
+    if inverse_sum <= 0.0:
+        return 0.0
+    total = float(np.abs(pair_weights).sum())
+    return float(rows) * float(rows) * total * total / float(inverse_sum)
+
+
+def inverse_density(g: FloatArray) -> FloatArray:
+    r""":math:`1/\hat g`, zero where the density is not positive (such a used node refuses)."""
+    return np.divide(1.0, g, out=np.zeros_like(g), where=g > 0.0)
 
 
 def pair_support(
@@ -724,25 +797,41 @@ def pair_support(
     g_nodes: FloatArray,
     weight_obs: FloatArray,
     pair_weights: FloatArray,
+    node_weight: FloatArray,
 ) -> _PairSupport:
-    """One pair's support: loaded rows, Kish size, smallest density, largest covariate."""
+    """One pair's support: loaded rows, node and sample Kish, smallest density, largest covariate.
+
+    ``node_weight`` is the pair's weight :math:`w(a_k)` at the nodes.
+    """
     used = pair_weights != 0.0
     block = g_nodes[:, used]
-    return support_from(h_obs, g_obs, weight_obs, float(block.min()) if block.size else None)
+    inverse_sum = float((inverse_density(block) @ (pair_weights * node_weight)[used]).sum())
+    return support_from(
+        h_obs,
+        g_obs,
+        weight_obs,
+        float(block.min()) if block.size else None,
+        node_kish(h_obs.size, pair_weights, inverse_sum),
+    )
 
 
 def support_from(
-    h_obs: FloatArray, g_obs: FloatArray, weight_obs: FloatArray, node_minimum: float | None
+    h_obs: FloatArray,
+    g_obs: FloatArray,
+    weight_obs: FloatArray,
+    node_minimum: float | None,
+    kish: float,
 ) -> _PairSupport:
-    """:func:`pair_support` given the smallest density at the used nodes (``None``: none)."""
+    """:func:`pair_support` given the smallest density at the used nodes and the node Kish."""
     loaded = weight_obs != 0.0
     rows = int(loaded.sum())
     absolute = np.abs(h_obs)
     total = float(absolute.sum())
     squares = float((h_obs * h_obs).sum())
-    kish = total * total / squares if squares > 0.0 else 0.0
+    sample = total * total / squares if squares > 0.0 else 0.0
     densities = [float(g_obs[loaded].min())] if rows else []
     if node_minimum is not None:
         densities.append(node_minimum)
     smallest = float(min(densities)) if densities else float("nan")
-    return _PairSupport(rows, kish, smallest, float(absolute.max()) if absolute.size else 0.0)
+    largest = float(absolute.max()) if absolute.size else 0.0
+    return _PairSupport(rows, kish, sample, smallest, largest)

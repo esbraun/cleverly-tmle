@@ -89,7 +89,6 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
     q_obs = nuisance.outcome.observed
     q_nodes = nuisance.node_predictions.block(np.arange(n), offset, offset + rule.n_nodes)
     g_obs = nuisance.density.density_at(data.treatment)
-    g_nodes = np.column_stack([nuisance.density.density_at(np.full(n, d)) for d in rule.nodes])
     y = nuisance.scaler.scale(data.outcome)
     out = {}
     for code in range(data.n_strata):
@@ -101,18 +100,13 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
                 weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0
             )
             node_weight = CURVE.weight(h, a0, rule.nodes)
-            h_nodes = np.divide(
-                np.broadcast_to(node_weight, g_nodes.shape),
-                g_nodes,
-                out=np.zeros_like(g_nodes),
-                where=(node_weight != 0.0)[None, :] & (g_nodes > 0.0),
-            )
             fitted = target_pair(
                 y,
                 q_obs,
                 q_nodes,
                 h_obs,
-                h_nodes,
+                weight_obs,
+                node_weight,
                 rule.weights[p],
                 data.weights * mask,
                 fluctuation="linear",
@@ -449,6 +443,14 @@ def test_the_support_minimum_reads_each_stratums_rows(
             want = min(node_min, float(g_obs[loaded].min())) if loaded.any() else node_min
             got = by_name[engine._pair_cell_name(h, a0, label)].min_density
             assert got == want
+            # The node Kish over the stratum's rows, written out from every row's density.
+            weights = rule.weights[p]
+            node_weight = CURVE.weight(h, a0, rule.nodes)
+            inverse = (weights * node_weight)[used] / g_nodes[np.ix_(rows, used)]
+            kish = rows.sum() ** 2 * np.abs(weights).sum() ** 2 / inverse.sum()
+            assert by_name[engine._pair_cell_name(h, a0, label)].kish == pytest.approx(
+                kish, rel=1e-12
+            )
             checked += node_min < float(g_obs[loaded].min()) if loaded.any() else 1
     # Nonzero witness: the node minimum decides the reported minimum somewhere.
     assert checked > 0

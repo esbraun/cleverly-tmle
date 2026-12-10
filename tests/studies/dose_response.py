@@ -20,7 +20,8 @@ scenario      n       declaration and estimands
                       declared :data:`Q_BOUNDS`; the five doses at bandwidth 1.0
 ``tail``      1,000   one pair, bandwidth 0.5 at :data:`TAIL_DOSE` = 0.4, whose expected Kish size
                       under the true density is 62.3 at n = 1,000, just above the default floor
-                      of 50 (``tests/unit/test_dose_response_design.py`` recomputes it).  It
+                      of 60 (the node Kish size, X158-F6, whose population value is the same;
+                      ``tests/unit/test_dose_response_design.py`` recomputes it).  It
                       measures this one pair's interval near the floor, labelled or not; it
                       does not validate the floor, because the pilot's coverage did not track
                       the fitted Kish size (see the support artifact below)

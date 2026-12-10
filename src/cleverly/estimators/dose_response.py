@@ -39,6 +39,8 @@ from ..dose_response import (
     _fluctuate,
     density_breaks,
     influence_curve,
+    inverse_density,
+    node_kish,
     pair_name,
     solve_fluctuation,
     support_from,
@@ -123,16 +125,6 @@ def _clever_observed(weight_obs: FloatArray, g_obs: FloatArray) -> FloatArray:
     return np.divide(weight_obs, g_obs, out=np.zeros_like(weight_obs), where=weight_obs != 0.0)
 
 
-def _clever_nodes(node_weight: FloatArray, g_block: FloatArray) -> FloatArray:
-    """The clever covariate at the nodes, for a block of rows (zero where unweighted)."""
-    return np.divide(
-        np.broadcast_to(node_weight, g_block.shape),
-        g_block,
-        out=np.zeros_like(g_block),
-        where=(node_weight != 0.0)[None, :] & (g_block > 0.0),
-    )
-
-
 @dataclass(eq=False)
 class _Cell:
     """One pair in one stratum, with the scalars the observed dose determines.
@@ -182,12 +174,18 @@ class _CellRows:
 
 @dataclass(frozen=True)
 class _NodeReading:
-    """One rule's node pass: plug-ins per solved cell, and the density's support facts."""
+    r"""One rule's node pass: plug-ins per solved cell, and the density's support facts.
+
+    ``inverse[s, p]`` is :math:`\sum_i \sum_k m_k w_p(a_k)^2/\hat g(a_k \mid W_i)` over
+    stratum ``s``'s rows, the node Kish's denominator
+    (:func:`~cleverly.dose_response.node_kish`).
+    """
 
     integral: dict[int, FloatArray]
     untargeted: dict[int, FloatArray]
     zero: Any
     minimum: Any
+    inverse: Any
 
 
 def _tile_height(rule_nodes: int) -> int:
@@ -241,6 +239,7 @@ def _node_pass(
     }
     zero = np.zeros(k, dtype=bool)
     minimum = np.full((n_strata, k), np.inf)
+    inverse = np.zeros((n_strata, rule.weights.shape[0]))
     by_pair: dict[int, list[int]] = {}
     for i, cell in enumerate(cells):
         by_pair.setdefault(cell.pair, []).append(i)
@@ -255,22 +254,24 @@ def _node_pass(
                 np.minimum(minimum[s], g_block.min(axis=0), out=minimum[s])
             elif chosen.any():
                 np.minimum(minimum[s], g_block[chosen].min(axis=0), out=minimum[s])
-        # Pair by pair, so one pair's clever covariate is held at a time and serves its strata.
+        inverse_block = inverse_density(g_block)
+        # Pair by pair: the shift at a node is epsilon w(a_k), the same for every row.
         for pair, members in by_pair.items():
             weights = rule.weights[pair]
-            h_block = None
+            node_weight = node_weights[pair]
+            inverse[:, pair] += np.bincount(
+                tile_codes, weights=inverse_block @ (weights * node_weight), minlength=n_strata
+            )
             for i in members:
                 if i in untargeted:
                     untargeted[i][rows] = q_block @ weights
                 if i not in integral:
                     continue
-                if h_block is None:
-                    h_block = _clever_nodes(node_weights[pair], g_block)
-                targeted = _fluctuate(q_block, h_block, cells[i].epsilon, fluctuation, BOUND)
+                targeted = _fluctuate(q_block, node_weight, cells[i].epsilon, fluctuation, BOUND)
                 integral[i][rows] = targeted @ weights
                 del targeted
-            del h_block
-    return _NodeReading(integral, untargeted, zero, minimum)
+        del inverse_block
+    return _NodeReading(integral, untargeted, zero, minimum, inverse)
 
 
 def node_memory(
@@ -346,7 +347,11 @@ class PairSupport:
     rows : int
         Rows whose observed dose gets a nonzero weight.
     kish : float
-        The Kish effective size of the clever covariate.
+        The node Kish effective size of the clever covariate
+        (:func:`~cleverly.dose_response.node_kish`), which the label reads.
+    sample_kish : float
+        The Kish effective size of the clever covariate at the observed doses, a diagnostic: it
+        runs high when the covariate is heavy-tailed.
     min_density : float
         The smallest fitted density over the loaded observed doses and the pair's nodes.
     max_covariate : float
@@ -361,6 +366,7 @@ class PairSupport:
     stratum: str | None
     rows: int
     kish: float
+    sample_kish: float
     min_density: float
     max_covariate: float
     below_floor: bool
@@ -702,7 +708,7 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
 class DoseResponseSupportReport:
     """The support of every declared pair: the fit's stored records, restated.
 
-    No pair passes or fails: the Kish floor is provisional (roadmap X95), and a pair below it
+    No pair passes or fails: the node Kish floor is provisional (roadmap X95), and a pair below it
     already carries the experimental ``low_dose_support_plugin`` interval.
 
     Parameters
@@ -710,7 +716,7 @@ class DoseResponseSupportReport:
     pairs : tuple of PairSupport
         One record per reported estimate, in report order.
     support_floor : float
-        The declaration's Kish floor.
+        The declaration's node Kish floor.
     quadrature_shift : float
         The largest change of an estimate, in standard errors, when the quadrature nodes are
         doubled.
@@ -725,16 +731,16 @@ class DoseResponseSupportReport:
 
     @property
     def below_floor(self) -> int:
-        """The number of pairs whose Kish size is below the floor."""
+        """The number of pairs whose node Kish size is below the floor."""
         return sum(1 for pair in self.pairs if pair.below_floor)
 
     @property
     def min_kish(self) -> float:
-        """The smallest Kish effective size of any pair."""
+        """The smallest node Kish effective size of any pair."""
         return min(float(pair.kish) for pair in self.pairs)
 
     def to_frame(self, backend: str | None = None) -> Any:
-        """One row per pair: its rows, Kish size, smallest density and largest covariate.
+        """One row per pair: its rows, Kish sizes, smallest density and largest covariate.
 
         Parameters
         ----------
@@ -744,8 +750,9 @@ class DoseResponseSupportReport:
         Returns
         -------
         DataFrame
-            Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish``,
-            ``min_density``, ``max_covariate`` and ``below_floor``.
+            Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish`` (the node
+            Kish the label reads), ``sample_kish``, ``min_density``, ``max_covariate`` and
+            ``below_floor``.
         """
         names = (
             "name",
@@ -754,6 +761,7 @@ class DoseResponseSupportReport:
             "stratum",
             "rows",
             "kish",
+            "sample_kish",
             "min_density",
             "max_covariate",
             "below_floor",
@@ -1681,7 +1689,8 @@ class DoseResponseTMLE:
         low = [s.name for s in supports if s.below_floor]
         if low:
             notes.append(
-                f"{len(low)} pair(s) have a Kish effective size below {curve.support_floor:g}; "
+                f"{len(low)} pair(s) have a node Kish effective size below "
+                f"{curve.support_floor:g}; "
                 "their intervals are labelled low_dose_support_plugin"
             )
             warn(notes[-1], DataWarning, stacklevel=3)
@@ -1783,7 +1792,7 @@ class DoseResponseTMLE:
             if cell.observed_zero:
                 continue
             cell.epsilon, cell.score, cell.converged = solve_fluctuation(
-                y, q_obs, rows.h_obs, rows.omega, fluctuation=self.fluctuation
+                y, q_obs, rows.h_obs, rows.weight_obs, rows.omega, fluctuation=self.fluctuation
             )
             del rows
         observing = _untargeted_observer is not None
@@ -1839,8 +1848,9 @@ class DoseResponseTMLE:
                 integral = found.integral[cell.index]
                 omega = rows.omega
                 psi = float(np.mean(omega * integral))
-                targeted_obs = _fluctuate(q_obs, rows.h_obs, cell.epsilon, self.fluctuation, BOUND)
-                influence = influence_curve(y, targeted_obs, rows.h_obs, integral, psi, omega)
+                # The residual at the initial regression (X158-F6): the targeted residual's
+                # variance runs short when the fluctuation moves the regression far.
+                influence = influence_curve(y, q_obs, rows.h_obs, integral, psi, omega)
                 inside = rows.mask > 0.0
                 minimum = found.minimum[cell.stratum, used]
                 report = support_from(
@@ -1848,6 +1858,9 @@ class DoseResponseTMLE:
                     g_obs[inside],
                     rows.weight_obs[inside],
                     float(minimum.min()) if minimum.size and inside.any() else None,
+                    node_kish(
+                        int(inside.sum()), weights, float(found.inverse[cell.stratum, cell.pair])
+                    ),
                 )
                 below = report.kish < curve.support_floor
                 supports.append(
@@ -1858,6 +1871,7 @@ class DoseResponseTMLE:
                         label,
                         report.rows,
                         report.kish,
+                        report.sample_kish,
                         report.min_density,
                         report.max_covariate,
                         below,
