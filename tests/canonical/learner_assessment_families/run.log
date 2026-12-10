@@ -1,39 +1,22 @@
 === learner-assessment-families declared run
-command: /home/user/d-merge/.venv/bin/python /home/user/d-merge/tests/canonical/learner_assessment_families/regenerate.py --output /tmp/dr-merged --jobs 4
-commit: f203d7a3c833a616cfea093f64c7b1408ff9e52c; upstream f203d7a3c833a616cfea093f64c7b1408ff9e52c
+command: /tmp/lafam/.venv/bin/python /tmp/lafam/tests/canonical/learner_assessment_families/regenerate.py --output /tmp/lafam-merge/out --jobs 4
+commit: a21bc432a81c69f93e0ce24aa61e88ce0c98767e; upstream a21bc432a81c69f93e0ce24aa61e88ce0c98767e
 clean tree: True
-cleverly 0.2.10 from /home/user/d-merge/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 2814b43aaf9cf339ecd6561d45dd447151bbd11d9ef20284e805573604e2ad5a
+cleverly 0.2.10 from /tmp/lafam/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-03T21:59:20+00:00
-finished: 2026-12-03T21:59:40+00:00
-wall seconds: 19.9
+started: 2026-12-10T01:32:52+00:00
+finished: 2026-12-10T01:33:06+00:00
+wall seconds: 14.1
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: cf9516aae0f42b3b8e461fc9d07282e8d72c8098113b7044eb0e92a3568cd553
+sha256 manifest.json: 878b0d9e2477c1fd69bc81988a1cb290425855ddafc6f0af50159ba55dfadc97
 sha256 performance-tests.csv: 47a84e7944c130fc0e55c11b63d05910901c466eb68429b9ffd7a2ecc10bfc21
-sha256 printed.csv: 187d7399083b1e29a0e9b66cd444c7a81951eea7487084490071acd3b815f8b8
-sha256 properties.csv: 0514389fd2cbd762dbea3d8c711bbbb92189e1c91cc43afb0e9bb4b91cc362a3
-sha256 property-replicates.parquet: 066472fd0b42dc672e514b0bd952eefae434e52fbb6235d245396bf9b65b81bf
+sha256 printed.csv: be99950465b0027871532d3cafe237fa9243733155b4406290feb404f42ad9ba
+sha256 properties.csv: 719639fdcc9bfadcf95890b76a5bde9f096630e0f594065000fc997405aff458
+sha256 property-replicates.parquet: 30136576b88314bf4291eefa1d3854acda6ec70a8ea16cb8da61fd3052460350
 sha256 replicates.parquet: b2ab9673b9b038461ae6b4b56a84617c4ffc623773721426a5e59f50fb5027a5
 sha256 summary.csv: b7f1fa4b4991a90ff2889e35f41fdec924cf115fee502bfea9010eefe97d0c92
 
-targeted family regeneration (targeted_family_regeneration) at fd8e13af6a3adcc0df903c7f79a7983a54735dda
-replaced keys: 600; witnesses: 129; replay misses: 0
-moved flags: {"P-gdrop-L1__slope": {"to_covered": 1, "to_rejected": 0}, "P-ok-L1__slope": {"to_covered": 7, "to_rejected": 0}}
-changed verdicts: []
-sha256 printed.csv: db0d69ab0d0533277568ed9734a2cf2e5ba6d651d04777a55d0b7132e45056bf
-sha256 properties.csv: dcde95c4476f3b4803ce1ccbf53b2fdd1e0764ef17ccb52be2cae5cf78050ffb
-sha256 property-replicates.parquet: 5f2219438ac3a9321ba5ac7194b978457ded0bb59c8e05efdf9b9418f4945463
-sha256 manifest.json: 62553420dc24ccc9fd5f89f24e0fd340d4012ccadf5697f98156a33f98c29535
-
-targeted family regeneration (targeted_family_regeneration, stage C) at e04be98c3a37b85d6d26867bacc5223775a73ee5
-replaced keys: 600; witnesses: 81; replay misses: 0
-moved flags: {}
-changed verdicts: []
-sha256 printed.csv: db0d69ab0d0533277568ed9734a2cf2e5ba6d651d04777a55d0b7132e45056bf
-sha256 properties.csv: dcde95c4476f3b4803ce1ccbf53b2fdd1e0764ef17ccb52be2cae5cf78050ffb
-sha256 property-replicates.parquet: 5f2219438ac3a9321ba5ac7194b978457ded0bb59c8e05efdf9b9418f4945463
-sha256 manifest.json: 00dc9d3238c9d6273e14ed35e630f801c515c38931fca8d1dd928762b43677f4

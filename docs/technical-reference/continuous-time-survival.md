@@ -609,10 +609,6 @@ study's size rule tolerates more than the 17-of-200 rule does (no more than 122 
 trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
-**Rerun pending.** The [families](method-evidence/learner-assessment-families.md) study this section
-quotes ran before the window fit of [Initial fits](#initial-fits), so its numbers describe the
-earlier fit until its regeneration lands ([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
 ([learner checks on the remaining families](validation-methods.md#refutation-operations)). The propensity enters the remainder only
@@ -622,7 +618,7 @@ units, so drift includes their response, and its 80 refits on a default-library 
 On the law of the [families study](method-evidence/learner-assessment-families.md) at $n = 1000$ with four baseline covariates, the
 history test flagged a propensity fitted on two of the four on all 200 data sets. Its ladder at
 the 0.7 rung gives no verdict: a cross-fitted pipeline with five folds and interaction Cox
-hazards rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5% of data sets, beside the
+hazards rejected with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% of data sets, beside the
 subset rule's 0.076 to 0.093 above, which was measured with ten folds and the default learners.
 
 The test's witnesses are a failed walk that fails the score row, a binding floor that warns on the

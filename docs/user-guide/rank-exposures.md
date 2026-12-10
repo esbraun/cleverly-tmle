@@ -72,7 +72,7 @@ candidate and no one having it, the average treatment effect. Pass another `esti
 Each candidate is fitted as a treatment with a few levels. A candidate with more than two levels
 gets one row for each level against the lowest (the first in sorted order for text), so a
 three-level candidate gives two rows. The `parameter` column names the levels, such as
-`ate[2 vs 0]`.
+`ate[2.0 vs 0.0]`; whole-number levels print as decimals.
 
 A row is not that candidate's share of one combined effect. It is a separate causal question,
 and it needs its own conditions: no unmeasured cause of both that candidate and the outcome, and
@@ -114,7 +114,8 @@ The adjustment is a *step-down max-T* (`adjustment="max_t"`, the default). Every
 uses the same rows, so the estimates move together. The adjustment measures how strongly they move
 together from each fit's per-row contributions to its estimate, then simulates 10,000 sets of test
 statistics with that pattern and no real effects (`multiplier_draws=`, seeded by
-`multiplier_seed=0`, so a rerun gives the same p-values). A row's adjusted p-value is the share of
+`multiplier_seed=0`, so a rerun gives the same p-values, whatever order the candidates are
+listed in). A row's adjusted p-value is the share of
 those simulated sets whose largest statistic, among the rows not yet called significant, reaches
 the row's own. The guarantee is a large-sample one: it holds as the number of people grows, with the
 list of candidates fixed, when each candidate's own test is correct. Because the p-values come from

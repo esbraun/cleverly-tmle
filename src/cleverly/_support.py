@@ -3417,8 +3417,20 @@ def score_reason(check: Any) -> str | None:
     True
     >>> score_reason(SimpleNamespace(rows=())) is None
     True
+
+    A zero score with a zero threshold (a zero standard error) is solved:
+
+    >>> solved = SimpleNamespace(name="mean", kind="fluctuation", passed=False, score=0.0,
+    ...                          threshold=0.0)
+    >>> score_reason(SimpleNamespace(rows=(solved,))) is None
+    True
     """
-    failed = [row for row in check.rows if not row.passed and row.kind not in _NOT_AN_EQUATION]
+    # A zero score meets any threshold, a zero one included: that equation is solved.
+    failed = [
+        row
+        for row in check.rows
+        if not row.passed and row.kind not in _NOT_AN_EQUATION and float(row.score) != 0.0
+    ]
     if not failed:
         return None
     ratios = [
@@ -3428,9 +3440,18 @@ def score_reason(check: Any) -> str | None:
     names = [str(row.name) for row in failed]
     shown = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     largest = max(ratios)
-    size = "far" if not math.isfinite(largest) else f"{largest:.3g} times"
+    if math.isfinite(largest):
+        size = f"{largest:.3g} times its threshold"
+    elif any(float(row.threshold) == 0.0 for row in failed):
+        size = (
+            "above its threshold, which is zero because the standard error it is scaled "
+            "from is zero"
+        )
+    else:
+        # An infinite or undefined score against a positive threshold.
+        size = "not finite, so it cannot meet its threshold"
     return (
-        f"{SCORE_OPENING}{shown}: the largest score is {size} its threshold. The estimate is "
+        f"{SCORE_OPENING}{shown}: the largest score is {size}. The estimate is "
         f"not fully targeted, and its interval may be wrong. {SCORE_ALTERNATIVE}"
     )
 

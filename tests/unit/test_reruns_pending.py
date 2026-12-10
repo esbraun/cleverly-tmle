@@ -61,10 +61,6 @@ RULE_PAGES = frozenset({DOCS / "development" / "method-benchmarking.md"})
 EXEMPT: dict[str, str] = {
     "roadmap.md": "contributor page; fix 5 owns and links the reruns; its X6 and X130 rows quote "
     "the pre-window runs",
-    "technical-reference/mediation.md": "it cites the families study for law S, which no "
-    "continuous-time engine fits",
-    "technical-reference/point-treatment-tmle.md": "it cites the families study for law L1, "
-    "which no continuous-time engine fits",
 }
 ROWS = tuple(pending().values())
 

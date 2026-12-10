@@ -26,4 +26,3 @@ The `moved` column says which results the change moves. The `owner` column names
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
 | `continuous_survival_bootstrap_cross_fitted` | `9042de45eca972207a81e97c2169bd8b22fd2dcdeb07b88e65b1933175fb99bf` | `continuous-survival-bootstrap-cross-fitted.md#continuous-time-survival-full-refit-bootstrap-cross-fitted` | every fit and every bootstrap refit (Fix-21) | fix 5 |
-| `learner_assessment_families` | `00dc9d3238c9d6273e14ed35e630f801c515c38931fca8d1dd928762b43677f4` | `learner-assessment-families.md#learner-assessment-readings-on-the-remaining-families` | the law CS cells only, and the gates that read them; laws S and L1 fit no continuous-time engine (Fix-21) | fix 5 |
