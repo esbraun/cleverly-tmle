@@ -535,6 +535,30 @@ def test_rule_outside_the_levels_refuses(frame: pd.DataFrame) -> None:
         _fit(frame, regimes={"bad": _known(lambda f: [None] * len(f)), "never": 0})
 
 
+def test_mistakes_raise_the_library_errors(frame: pd.DataFrame, result: Any) -> None:
+    """X171-F1: a static level outside the levels and a short rule are data errors; settings and
+    contrast names are configuration errors, so code catching ``CleverlyError`` sees them all."""
+    with pytest.raises(DataError, match="sets the treatment to 2"):
+        _fit(frame, regimes={"always": 2, "never": 0})
+    with pytest.raises(DataError, match="returned 1 values"):
+        _fit(frame, regimes={"short": _known(lambda f: [1]), "never": 0})
+    for settings in (
+        {"regimes": ("always", "never")},
+        {"regimes": REGIMES, "norm": "max"},
+        {"regimes": REGIMES, "reference": "sometimes"},
+    ):
+        with pytest.raises(MethodConfigurationError):
+            ContinuousLongitudinalTMLE([10.0], **settings)
+    for horizons in ([], [-1.0], [20.0, 10.0]):
+        with pytest.raises(MethodConfigurationError, match="horizons"):
+            ContinuousLongitudinalTMLE(horizons, regimes=REGIMES)
+    name = "cif_regimen[always, 1 @ t=10]"
+    with pytest.raises(MethodConfigurationError, match="not a reported estimate"):
+        result.contrast(lambda x: x[0], ["nope"])
+    with pytest.raises(MethodConfigurationError, match="not one string"):
+        result.contrast(lambda x: x[0], name)
+
+
 def test_follow_up_and_first_events_refuse(frame: pd.DataFrame) -> None:
     """C11 past the follow-up, C12 with no event of a cause by the first target time."""
     with pytest.raises(DataError, match="followed only to"):

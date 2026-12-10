@@ -490,7 +490,7 @@ def _read_regimes(regimes: Any) -> list[_Regime]:
     from ..interventions.base import _RULE_DECLARATION, refuse_regime_densities
 
     if not isinstance(regimes, Mapping) or len(regimes) < 2:
-        raise ValueError(
+        raise MethodConfigurationError(
             "regimes is a mapping of at least two labels to a static level or a rule, such as "
             "{'always': 1, 'never': 0}"
         )
@@ -716,18 +716,22 @@ class ContinuousLongitudinalTMLE:
     ) -> None:
         times = tuple(float(t) for t in horizons)
         if not times or any(not np.isfinite(t) or t <= 0 for t in times):
-            raise ValueError("horizons are positive finite target times, at least one")
+            raise MethodConfigurationError(
+                "horizons are positive finite target times, at least one"
+            )
         if any(b <= a for a, b in pairwise(times)):
-            raise ValueError("horizons are strictly increasing")
+            raise MethodConfigurationError("horizons are strictly increasing")
         if norm not in ("covariance", "variance", "euclidean"):
-            raise ValueError("norm is 'covariance', 'variance' or 'euclidean'")
+            raise MethodConfigurationError("norm is 'covariance', 'variance' or 'euclidean'")
         self.horizons = times
         self._regimes = _read_regimes(regimes)
         self.regimes = dict(regimes)
         labels = [r.label for r in self._regimes]
         self.reference = labels[0] if reference is None else str(reference)
         if self.reference not in labels:
-            raise ValueError(f"reference {self.reference!r} is not one of the regimes {labels}")
+            raise MethodConfigurationError(
+                f"reference {self.reference!r} is not one of the regimes {labels}"
+            )
         self.causes = None if causes is None else {int(k): str(v) for k, v in causes.items()}
         self.cross_fit = bool(cross_fit)
         self.n_folds = int(n_folds)
@@ -1270,7 +1274,7 @@ class _Fit:
             out = np.full(V, -1, dtype=int)
             if regime.rule is None:
                 if regime.level not in self.level_index:
-                    raise ValueError(
+                    raise DataError(
                         f"regime {regime.label!r} sets the treatment to {regime.level!r}, which "
                         f"is not one of its levels {self.levels}"
                     )
@@ -1279,7 +1283,7 @@ class _Fit:
                 at = np.flatnonzero(decision)
                 given = np.asarray(regime.rule(rule_frame(data, at)), dtype=object).reshape(-1)
                 if given.size != at.size:
-                    raise ValueError(
+                    raise DataError(
                         f"rule {regime.label!r} returned {given.size} values for {at.size} visits"
                     )
                 bad = [

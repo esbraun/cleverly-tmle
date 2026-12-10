@@ -16,7 +16,7 @@ from .._reruns_pending import pending_limits
 from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning
-from ..exceptions import CapabilityError
+from ..exceptions import CapabilityError, MethodConfigurationError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
 from ..inference.results import ratio_contrast, smooth_contrast
@@ -1414,6 +1414,17 @@ class _TargetedRisks:
         gradient: Callable[[FloatArray], FloatArray] | None = None,
         transform: Transform | None = None,
     ) -> ParameterEstimate:
+        if isinstance(names, str):
+            raise MethodConfigurationError(
+                f"names is a sequence of reported estimate names, not one string: {names!r}; "
+                f"pass [{names!r}]"
+            )
+        unknown = [key for key in names if key not in self.estimates]
+        if unknown:
+            raise MethodConfigurationError(
+                f"{unknown[0]!r} is not a reported estimate; the reported names are "
+                f"{list(self.estimates)}"
+            )
 
         def run(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
             return smooth_contrast(
