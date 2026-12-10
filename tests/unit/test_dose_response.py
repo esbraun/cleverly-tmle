@@ -355,6 +355,10 @@ def test_a_measured_configuration_reads_supported(fitted) -> None:  # type: igno
     # other pair is supported.
     below = {cell.name for cell in fitted.pair_support if cell.below_floor}
     assert below == {pair_name(h, 4.0) for h in FIT_CURVE.bandwidths}
+    # Their sample Kish sizes clear the floor, so a label read from the sample Kish fails here.
+    for cell in fitted.pair_support:
+        if cell.name in below:
+            assert cell.kish < FIT_CURVE.support_floor <= cell.sample_kish
     for name, estimate in fitted.estimates.items():
         if name in below:
             assert estimate.support.label == "experimental"
