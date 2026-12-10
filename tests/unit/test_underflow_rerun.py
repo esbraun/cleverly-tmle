@@ -20,7 +20,6 @@ import pytest
 
 from tests.studies import continuous_survival_underflow_rerun as underflow
 
-
 #: The last composite the rerun installed (the cross-fitted bootstrap's, retired when the Fix-21
 #: rerun regenerated that record), kept so the mutation controls still have a subject.
 FIXTURE = Path(__file__).parent / "underflow_fixtures" / "cross-fitted-composite-manifest.json"
