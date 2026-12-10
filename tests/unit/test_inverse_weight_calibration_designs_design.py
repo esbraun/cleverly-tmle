@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly.validation import _weight_calibration as wc
 from tests.studies import _inverse_weight_designs_laws as laws
 from tests.studies import inverse_weight_calibration_designs_pilot as pilot
 
@@ -34,14 +35,14 @@ def test_the_case_control_weights_recover_the_population_prevalence() -> None:
     assert np.average(drawn["case"].astype(float), weights=w) == pytest.approx(
         laws.cc_prevalence(), abs=1e-12
     )
-    assert abs(np.mean(drawn["case"]) - laws.cc_prevalence()) > 0.2
+    assert abs(np.mean(drawn["case"]) - laws.cc_prevalence()) > 0.1
     assert drawn["prevalence"] == pytest.approx(laws.cc_prevalence())
 
 
 def test_the_estimated_prevalence_carries_its_standard_error() -> None:
     drawn = laws.case_control_draw("cc-estimated", 5)
     q = drawn["prevalence"]
-    assert drawn["se"] == pytest.approx(np.sqrt(q * (1 - q) / 5_000))
+    assert drawn["se"] == pytest.approx(np.sqrt(q * (1 - q) / laws.PREVALENCE_SAMPLE))
     matched = laws.case_control_draw("cc-matched", 5)
     assert matched["prevalence"] is None
     assert np.unique(matched["sets"]).size == 500
@@ -67,6 +68,11 @@ def test_one_record_of_a_group_reads_the_shipped_code(group: str) -> None:
     if spec.kind == "replicate":
         assert payload["bands"]["df"] == payload["nu"]
         assert payload["bands"]["reference"] == "replicate_t"
+        default = {m["groups"] for m in payload["forms"]["default"].values()}
+        coarse = {m["groups"] for m in payload["forms"]["coarse"].values()}
+        ceiling = max(2, payload["nu"] // wc.IW_REPLICATE_COARSE)
+        assert max(coarse) <= ceiling < min(default)
+        assert set(payload["controls"]) == {"null-form"}
     else:
         assert payload["bands"]["reference"] == "normal_case_control"
 
@@ -93,9 +99,9 @@ def _member(p: float, design_df: int | None = None) -> dict:
 
 def _replicate(rng: np.random.Generator, hot_default: float, nu: int = 30) -> dict:
     """One planted replicate key: the default form's treated member below 0.0125 at
-    ``hot_default``, the floor-40 form at its level."""
+    ``hot_default``, the coarse form at its level."""
     forms = {}
-    for form, rate in (("default", hot_default), ("floor-40", 0.0125)):
+    for form, rate in (("default", hot_default), ("coarse", 0.0125)):
         forms[form] = {
             name: _member(0.001 if rng.random() < rate else 0.5, nu)
             for name in ("propensity[1]", "propensity[0]")
@@ -125,7 +131,7 @@ def test_a_twice_too_often_form_falls_back_to_the_next() -> None:
     rng = np.random.default_rng(2)
     out = pilot.summarize(_records("rep-jkn", [_replicate(rng, 0.03) for _ in range(10_000)]))
     assert not out["gates"]["rep-jkn default propensity[1] reference"]["pass"]
-    assert out["decisions"]["replicate member"] == "replicate_f_floor_40"
+    assert out["decisions"]["replicate member"] == "replicate_f_coarse"
 
 
 def test_bands_above_the_family_ceiling_stay_descriptive() -> None:
@@ -163,3 +169,81 @@ def test_the_smoke_run_merges_and_summarizes(tmp_path: Path) -> None:
     assert len(frame) == len(pilot.GROUPS)
     decisions = pilot.summarize(frame)["decisions"]
     assert {f"{kind} member" for kind in pilot.PARTS} <= set(decisions)
+
+
+def _case_control(rng: np.random.Generator, hot_bootstrap: float) -> dict:
+    """One planted case-control key: the bootstrap form below 0.0125 at ``hot_bootstrap``,
+    the sandwich form at its level."""
+    forms = {}
+    for form, rate in (("bootstrap", hot_bootstrap), ("sandwich", 0.0125)):
+        forms[form] = {
+            name: _member(0.001 if rng.random() < rate else 0.5)
+            for name in ("propensity[1]", "propensity[0]")
+        }
+    bands = {"p": [0.5, 0.5, 0.5], "family": 3, "reference": "normal_case_control"}
+    return {"forms": forms, "bands": bands}
+
+
+def test_a_twice_too_often_bootstrap_ships_the_sandwich() -> None:
+    rng = np.random.default_rng(6)
+    out = pilot.summarize(
+        _records("cc-unmatched", [_case_control(rng, 0.03) for _ in range(10_000)])
+    )
+    assert not out["gates"]["cc-unmatched bootstrap propensity[1] reference"]["pass"]
+    assert out["decisions"]["case_control member"] == "case_control_sandwich"
+
+
+def _two_phase(rng: np.random.Generator, rate: float, slope_se: float = 0.05) -> dict:
+    """One planted two-phase key: its members below 0.0125 at ``rate`` and two calibration
+    slopes at 1 with standard error ``slope_se``."""
+    members = {
+        name: _member(0.001 if rng.random() < rate else 0.5)
+        for name in ("propensity[1]", "propensity[0]")
+    }
+    slopes = [{"slope": 1.0, "se": slope_se}, {"slope": 1.0, "se": slope_se}]
+    bands = {"p": [0.5, 0.5], "family": 2, "reference": "normal_two_phase"}
+    return {"forms": {"augmented": members}, "slopes": slopes, "family": 4, "bands": bands}
+
+
+def test_a_two_phase_form_off_its_level_reports_numbers_only() -> None:
+    rng = np.random.default_rng(7)
+    out = pilot.summarize(_records("tp", [_two_phase(rng, 0.03) for _ in range(10_000)]))
+    assert out["decisions"]["two_phase member"] == "numbers_only"
+    assert out["stop"] == []
+
+
+def test_the_two_phase_family_wise_gate_reads_the_slopes() -> None:
+    """Members at their level pass; the same members with a slope that finds on every key
+    fail the family-wise gate (a nonzero witness that the slopes are counted)."""
+    rng = np.random.default_rng(8)
+    payloads = [_two_phase(rng, 0.0125) for _ in range(10_000)]
+    assert pilot.summarize(_records("tp", payloads))["decisions"]["two_phase member"] == (
+        "chi_square_two_phase"
+    )
+    for p in payloads:
+        p["slopes"][0] = {"slope": 0.5, "se": 0.05}
+    out = pilot.summarize(_records("tp", payloads))
+    assert not out["gates"]["tp augmented family-wise"]["pass"]
+    assert out["decisions"]["two_phase member"] == "numbers_only"
+
+
+def test_a_miscounted_two_phase_family_stops_the_pilot() -> None:
+    rng = np.random.default_rng(9)
+    payloads = [_two_phase(rng, 0.0125) for _ in range(200)]
+    payloads[0]["family"] = 3
+    assert "tp family counted" in pilot.summarize(_records("tp", payloads))["stop"]
+
+
+@pytest.mark.parametrize(("rate", "stops"), [(0.06, False), (0.0125, True)])
+def test_a_control_that_cannot_fail_stops_the_pilot(rate: float, stops: bool) -> None:
+    rng = np.random.default_rng(10)
+    payloads = [_replicate(rng, 0.0125) for _ in range(1_000)]
+    for p in payloads[: pilot.CONTROL_KEYS]:
+        p["controls"] = {
+            "null-form": {
+                name: _member(0.001 if rng.random() < rate else 0.5, 30)
+                for name in ("propensity[1]", "propensity[0]")
+            }
+        }
+    out = pilot.summarize(_records("rep-jkn", payloads))
+    assert ("rep-jkn control null-form" in out["stop"]) is stops

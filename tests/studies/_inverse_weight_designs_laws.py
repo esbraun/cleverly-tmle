@@ -28,8 +28,10 @@ import pandas as pd
 from scipy.linalg import hadamard
 from scipy.special import expit
 
-#: The random effect's standard deviation in the treatment's log-odds.
-U_SD: Final[float] = 0.5
+#: The random effect's standard deviation in the treatment's log-odds. At 1.0 the PSU effect is
+#: large enough that a replicate variance which drops the clustering (the null-form control)
+#: shows its failure at the pilot's key counts.
+U_SD: Final[float] = 1.0
 #: Gauss-Hermite nodes of the score's integral over the random effect.
 NODES: Final[int] = 40
 
@@ -161,8 +163,13 @@ def replicate_draw(name: str, seed: int) -> dict[str, Any]:
 
 # ---- case-control -------------------------------------------------------------------------------
 
-#: The size of the outside sample that estimates the prevalence in ``cc-estimated``.
-PREVALENCE_SAMPLE: Final[int] = 5_000
+#: The size of the outside sample that estimates the prevalence in ``cc-estimated``. At 200
+#: (with :data:`CC_EFFECT`) the prevalence term is about a third of the score's variance, so a
+#: reference that drops it (the no-se controls) fails visibly.
+PREVALENCE_SAMPLE: Final[int] = 200
+#: The treatment's log-odds ratio in the outcome's law. A strong effect makes the weighted
+#: score lean on the prevalence, so the prevalence term and the matched-weight witness bind.
+CC_EFFECT: Final[float] = 2.5
 
 
 def cc_propensity(w1: Any, w2: Any) -> Any:
@@ -174,7 +181,7 @@ def cc_outcome(a: Any, w1: Any, w2: Any) -> Any:
     """``P(Y = 1 | A, W)`` in the population."""
     return expit(
         -2.2
-        + 0.7 * np.asarray(a, dtype=float)
+        + CC_EFFECT * np.asarray(a, dtype=float)
         + 0.6 * np.asarray(w2, dtype=float)
         + 0.5 * np.asarray(w1, dtype=float)
     )

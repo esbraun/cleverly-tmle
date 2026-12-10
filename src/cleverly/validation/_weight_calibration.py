@@ -85,6 +85,7 @@ __all__ = [
     "IW_NO_TREATMENT",
     "IW_REDRAW",
     "IW_REPLICATE",
+    "IW_REPLICATE_COARSE",
     "IW_REPLICATE_DF",
     "IW_REPLICATE_DF_BAND",
     "IW_REPLICATE_MARGIN",
@@ -179,6 +180,18 @@ _START_BINS: Final = 10
 #: ``G <= nu - IW_REPLICATE_MARGIN``, so the reference ``F(G, nu - G + 1)`` keeps at least 11
 #: denominator degrees of freedom (X132 plan C sec. 2.6).
 IW_REPLICATE_MARGIN: Final = 10
+
+#: The share of the design degrees of freedom a replicate member's groups keep under the
+#: coarse grouping: groups merge until ``G <= max(2, nu // IW_REPLICATE_COARSE)`` (and the
+#: margin rule), so the reference reads few groups against ``nu`` when the replicate
+#: variance carries fewer effective degrees of freedom than ``nu`` (X132 plan C sec. 2.6).
+IW_REPLICATE_COARSE: Final = 10
+
+#: How a replicate member merges its groups (X132 plan C sec. 2.6). ``"margin"``: to at most
+#: ``nu - IW_REPLICATE_MARGIN``. ``"coarse"``: also to at most
+#: ``max(2, nu // IW_REPLICATE_COARSE)``. The pilot P0-C measures both and sets this with
+#: :data:`_REPLICATE_FORM`.
+_REPLICATE_GROUPING: Literal["margin", "coarse"] = "margin"
 
 #: How a replicate member uses its ``F`` reference (X132 plan C sec. 2.6). ``"gated"``: its
 #: p-values give findings. ``"descriptive"``: the statistic and its p-value are printed with no
@@ -1481,6 +1494,7 @@ def member(
     replicates: ReplicateWeights | None = None,
     two_phase: PhaseTwoDesign | None = None,
     case_control: CaseControlDesign | None = None,
+    grouping: Literal["margin", "coarse"] | None = None,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
@@ -1552,6 +1566,9 @@ def member(
         or, under the sandwich method or above the work cap, to the chi-square law
         (``reference="case_control_sandwich"``); the sandwich method raises the floor to
         :data:`IW_CASE_CONTROL_SANDWICH_FLOOR`. ``None`` for no design.
+    grouping : {"margin", "coarse"} or None
+        How a replicate member merges its groups (:data:`_REPLICATE_GROUPING`, which ``None``
+        reads). ``"coarse"`` also merges to at most ``max(2, nu // IW_REPLICATE_COARSE)``.
 
     Returns
     -------
@@ -1601,7 +1618,10 @@ def member(
         if nu - IW_REPLICATE_MARGIN < 1:
             reason = reason or IW_REPLICATE_DF
         else:
-            code = merge_groups(code, w[rows], nu - IW_REPLICATE_MARGIN)
+            ceiling = nu - IW_REPLICATE_MARGIN
+            if (grouping or _REPLICATE_GROUPING) == "coarse":
+                ceiling = min(ceiling, max(2, nu // IW_REPLICATE_COARSE))
+            code = merge_groups(code, w[rows], ceiling)
     if reason is None and clusters is not None and np.unique(clusters).size < IW_MIN_CLUSTERS:
         reason = IW_FEW_CLUSTERS
     if reason is None and rows.size == 0:

@@ -9,8 +9,9 @@ measures their size at the truth. Every key draws from :data:`PILOT_STREAM` (a s
 group             keys    what it reads
 ================  ======  =========================================================================
 ``rep-jkn``       10,000  a stratified cluster sample (30 strata of 2 PSUs, JKn replicates,
-                          ``nu = 30``) at the true score: both arms' members at the default floor
-                          and at floor 40 (``F(G, nu - G + 1)``), and the ``t(nu)`` bands
+                          ``nu = 30``, PSU effect ``U_SD = 1``) at the true score: both arms'
+                          members with the default and the coarse grouping
+                          (``F(G, nu - G + 1)``), and the ``t(nu)`` bands
 ``rep-boot``      10,000  the same with 30 strata of 3 PSUs and 200 Rao-Wu bootstrap replicates
                           (``nu = 60``)
 ``rep-brr``       10,000  the same with 16 strata of 2 PSUs and BRR replicates (``nu = 16``)
@@ -18,22 +19,35 @@ group             keys    what it reads
                           prevalence known) at the true propensity: both arms' members by the
                           bootstrap-t and by the stratified sandwich, and the sandwich bands
 ``cc-estimated``  10,000  the same with the prevalence estimated from an outside sample of
-                          5,000 (its standard error declared)
+                          200 (its standard error declared, about a third of the variance)
 ``cc-matched``    10,000  500 sets of one case and three controls matched on ``W1``
-``tp``            10,000  a cross-fitted two-phase fit (``n = 4000``, correct learners): every
-                          member's augmented chi-square p-value and the bands' p-values
+``tp``            10,000  a cross-fitted two-phase fit (``n = 4000``; logistic propensity and
+                          sampling, which are correct, and a linear phase-one regression
+                          ``G_hat`` on ``(W1, Y)``, which is misspecified for the decile
+                          indicator): every member's augmented chi-square p-value, the
+                          calibration slopes of its family, and the bands' p-values
 ================  ======  =========================================================================
 
-**Gates.** :func:`summarize` reads every gate. A *candidate* gate decides whether a form ships:
-each member form's reference gate (its rate below 0.0125 within 0.4 and 1.5 times the level,
-99% Clopper-Pearson, for every member of every group of its design) and family-wise gate (any
-member below 0.05 over the family, 99% upper bound at most 0.075), and each design band's
-family-wise gate (any row below 0.05 over the family, the same ceiling). Its failure selects the
-declared fallback of plan C section 2.6: replicate, ``F`` at the default floor, else ``F`` at
-floor 40, else numbers only; case-control, the bootstrap-t, else the sandwich, else numbers
-only; two-phase, the augmented chi-square, else numbers only. A *stop* gate checks the pilot
-itself: every design's members are tested in at least 99% of keys, and every replicate key
-reads its design's degrees of freedom. ``stop`` lists the stop gates that failed.
+**Gates.** :func:`summarize` reads every gate of every form. A *candidate* gate decides whether
+a form ships: each member form's reference gate (its rate below 0.0125 within 0.4 and 1.5 times
+the level, 99% Clopper-Pearson, for every member of every group of its design) and family-wise
+gate (any test of the family below 0.05 over the family, 99% upper bound at most 0.075; the
+two-phase family holds its calibration slopes too), and each design band's family-wise gate
+(any row below 0.05 over the family, the same ceiling). The first form whose candidate gates
+all pass ships, in the declared order of plan C section 2.6: replicate, ``F`` with the default
+grouping (to ``G <= nu - 10``), else ``F`` with the coarse grouping (also
+``G <= max(2, nu // 10)``), else numbers only; case-control, the bootstrap-t, else the
+sandwich, else numbers only; two-phase, the augmented chi-square, else numbers only.
+
+A *stop* gate checks the pilot itself: every design's members are tested in at least 99% of
+keys, every replicate key reads its design's degrees of freedom, every two-phase key's family
+counts its slopes and members, and every mutation control fails. The replicate control runs
+on every key: the replicate variance replaced by the null form (no clustering), which at
+``U_SD = 1`` rejects about 3% of members at 0.0125, so it needs all 20,000 member tests to
+clear its floor. The case-control controls fail by a wider margin and run on the first
+:data:`CONTROL_KEYS` keys: the estimated prevalence's standard error set to zero (both forms),
+and the matched design at unit weights. A control fails when its rate below 0.0125 has a 99%
+lower bound above 1.5 times the level. ``stop`` lists the stop gates that failed.
 
 **Running.** ``python -m tests.studies.inverse_weight_calibration_designs_pilot run --output
 DIR --jobs J --part replicate|case_control|two_phase [--shard i/k] [--count K --smoke]``,
@@ -63,6 +77,7 @@ from tests.studies import _inverse_weight_designs_laws as laws
 from tests.studies.inverse_weight_calibration_families_pilot import (
     ALPHA,
     FAMILY_CEILING,
+    HIGH,
     REFERENCE_LEVEL,
     _family_gate,
     _payloads,
@@ -78,8 +93,8 @@ from tests.studies.inverse_weight_calibration_families_pilot import (
 
 PILOT_STREAM: Final[str] = "x132-p0c-designs"
 SMOKE_STREAM: Final[str] = "x132-p0c-designs-smoke"
-#: The floor of the replicate member's fallback form.
-REPLICATE_FALLBACK_FLOOR: Final[float] = 40.0
+#: The keys of each case-control group that also run its mutation controls.
+CONTROL_KEYS: Final[int] = 500
 #: The share of keys whose members must be tested.
 TESTED_SHARE: Final[float] = 0.99
 #: The two-phase cohort's size.
@@ -190,16 +205,39 @@ def _bands(
 def replicate_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
     drawn = laws.replicate_draw(spec.name, sample_seed(stream, spec.name, index))
     a, g, w, rw = drawn["A"], drawn["g"], drawn["weights"], drawn["replicates"]
-    payload = {
+    payload: dict[str, Any] = {
         "nu": drawn["nu"],
         "n": int(a.size),
         "forms": {
-            "default": _arms(a, g, w, replicates=rw),
-            "floor-40": _arms(a, g, w, replicates=rw, floor=REPLICATE_FALLBACK_FLOOR),
+            "default": _arms(a, g, w, replicates=rw, grouping="margin"),
+            "coarse": _arms(a, g, w, replicates=rw, grouping="coarse"),
         },
         "bands": _bands(a, g, w, drawn["matrix"], replicates=rw),
     }
+    payload["controls"] = {"null-form": _null_form_arms(a, g, w, rw)}
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
+
+
+def _null_form_variance(
+    indicator: np.ndarray, score: np.ndarray, weights: np.ndarray, code: np.ndarray, design: Any
+) -> np.ndarray:
+    """The null-form covariance of the group moments, which ignores the replicate design."""
+    del design
+    count = int(code.max()) + 1
+    return np.diag(np.bincount(code, weights=weights**2 * (1.0 - score) / score, minlength=count))
+
+
+def _null_form_arms(a: np.ndarray, g: np.ndarray, w: np.ndarray, rw: Any) -> dict[str, Any]:
+    """The control: both arms' default members with the replicate variance replaced by the
+    null form, which a clustered design must reject."""
+    from cleverly.validation import _weight_calibration as wc
+
+    shipped = wc._replicate_variance
+    wc._replicate_variance = _null_form_variance
+    try:
+        return _arms(a, g, w, replicates=rw, grouping="margin")
+    finally:
+        wc._replicate_variance = shipped
 
 
 def case_control_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any]:
@@ -210,17 +248,17 @@ def case_control_record(spec: PilotGroup, index: int, stream: str) -> dict[str, 
     a, w = drawn["A"], drawn["weights"]
     e = np.asarray(laws.cc_propensity(drawn["W1"], drawn["W2"]), dtype=float)
 
-    def design(method: str) -> Any:
+    def design(method: str, se: float | None = None) -> Any:
         return wc.CaseControlDesign(
             case=drawn["case"],
             sets=drawn["sets"],
             prevalence=drawn["prevalence"],
-            prevalence_se=drawn["se"],
+            prevalence_se=drawn["se"] if se is None else se,
             method=method,  # type: ignore[arg-type]
         )
 
     matrix = np.column_stack([drawn["W1"], drawn["W2"]])
-    payload = {
+    payload: dict[str, Any] = {
         "n": int(a.size),
         "forms": {
             "bootstrap": _arms(a, e, w, case_control=design("bootstrap"), seed=seed),
@@ -228,6 +266,16 @@ def case_control_record(spec: PilotGroup, index: int, stream: str) -> dict[str, 
         },
         "bands": _bands(a, e, w, matrix, case_control=design("sandwich")),
     }
+    if index < CONTROL_KEYS and spec.name == "cc-estimated":
+        payload["controls"] = {
+            "bootstrap-no-se": _arms(a, e, w, case_control=design("bootstrap", 0.0), seed=seed),
+            "sandwich-no-se": _arms(a, e, w, case_control=design("sandwich", 0.0)),
+        }
+    if index < CONTROL_KEYS and spec.name == "cc-matched":
+        unit = np.ones_like(w)
+        payload["controls"] = {
+            "sandwich-unit-weights": _arms(a, e, unit, case_control=design("sandwich"))
+        }
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
 
 
@@ -261,10 +309,18 @@ def two_phase_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any
         ).single()
         reading = inverse_weight_calibration(result, random_state=seed)
         table = covariate_balance(result)
+        report = result.diagnostics.nuisance_models()
     payload = {
         "n": TWO_PHASE_N,
         "forms": {"augmented": {t.name: _test(t) for t in reading.tests}},
         "family": int(reading.family_size),
+        "slopes": [
+            {
+                "slope": float(m.metrics["calibration_slope"]),
+                "se": float(m.metrics["calibration_slope_se"]),
+            }
+            for m in report._calibration_tested
+        ],
         "bands": {
             "p": [
                 float(r.smd_weighted_p) if math.isfinite(r.smd_weighted_p) else None
@@ -397,7 +453,7 @@ def merge(output: Path, directories: Sequence[Path], count: int | None = None) -
 
 #: Each design's member forms in fallback order, the last one shipping numbers only.
 FORMS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = {
-    "replicate": (("default", "replicate_f"), ("floor-40", "replicate_f_floor_40")),
+    "replicate": (("default", "replicate_f"), ("coarse", "replicate_f_coarse")),
     "case_control": (
         ("bootstrap", "case_control_bootstrap"),
         ("sandwich", "case_control_sandwich"),
@@ -406,7 +462,7 @@ FORMS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = {
 }
 BAND_REFERENCES: Final[Mapping[str, str]] = {
     "replicate": "replicate_t",
-    "case_control": "normal_case_control",
+    "case_control": "normal_case_control, sandwich variance",
     "two_phase": "normal_two_phase",
 }
 
@@ -429,6 +485,35 @@ def _any_below(members: Mapping[str, Any], family: int) -> bool:
     )
 
 
+def _slope_finding(slope: Mapping[str, float], family: int) -> bool:
+    """Whether a calibration slope finds at the family's level: its Bonferroni interval lies
+    above 0 and excludes 1 (the model check's rule)."""
+    from scipy.stats import norm
+
+    half = float(norm.ppf(1.0 - ALPHA / (2.0 * family))) * slope["se"]
+    low, high = slope["slope"] - half, slope["slope"] + half
+    return low > 0.0 and not low <= 1.0 <= high
+
+
+def _family_hit(payload: Mapping[str, Any], form: str) -> bool:
+    """Whether any test of a key's family finds: its members of ``form`` and, for a two-phase
+    key, its calibration slopes, each at the level the family shares."""
+    family = int(payload.get("family", 2))
+    return _any_below(payload["forms"][form], family) or any(
+        _slope_finding(s, family) for s in payload.get("slopes", ())
+    )
+
+
+def _control_hits(payloads: list[dict[str, Any]], control: str) -> list[bool]:
+    """Whether each tested member of a control is below the reference level."""
+    return [
+        m["p"] is None or m["p"] < REFERENCE_LEVEL
+        for p in payloads
+        for m in p.get("controls", {}).get(control, {}).values()
+        if m["tested"]
+    ]
+
+
 def summarize(records: pd.DataFrame) -> dict[str, Any]:
     """Every gate of the design pilot, read by code, and the decision each one makes.
 
@@ -448,8 +533,8 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
         present = {g: v for g, v in present.items() if v}
         if not present:
             continue
-        shipped = "numbers_only"
-        for form, label in FORMS[kind]:
+        passed: dict[str, bool] = {}
+        for form, _label in FORMS[kind]:
             verdicts = []
             for group, payloads in present.items():
                 names = sorted({n for p in payloads for n in p["forms"][form]})
@@ -473,13 +558,7 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                             _reference_gate(rate, REFERENCE_LEVEL),
                         )
                     )
-                families = [p.get("family", 2) for p in payloads]
-                rate = _rate(
-                    [
-                        _any_below(p["forms"][form], f)
-                        for p, f in zip(payloads, families, strict=True)
-                    ]
-                )
+                rate = _rate([_family_hit(p, form) for p in payloads])
                 verdicts.append(
                     gate(
                         f"{group} {form} family-wise",
@@ -502,10 +581,20 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                 recorded[f"{group} {form} references"] = sorted(
                     {str(m["reference"]) for p in payloads for m in p["forms"][form].values()}
                 )
-            if verdicts and all(verdicts):
-                shipped = label
-                break
-        decisions[f"{kind} member"] = shipped
+            passed[form] = bool(verdicts) and all(verdicts)
+        decisions[f"{kind} member"] = next(
+            (label for form, label in FORMS[kind] if passed[form]), "numbers_only"
+        )
+
+        for group, payloads in present.items():
+            for control in sorted({c for p in payloads for c in p.get("controls", {})}):
+                rate = _rate(_control_hits(payloads, control))
+                gate(
+                    f"{group} control {control}",
+                    "stop",
+                    {**rate, "level": REFERENCE_LEVEL, "floor": HIGH * REFERENCE_LEVEL},
+                    rate["replicates"] > 0 and rate["low"] > HIGH * REFERENCE_LEVEL,
+                )
 
         band_verdicts = []
         for group, payloads in present.items():
@@ -526,6 +615,10 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
             recorded[f"{group} band references"] = sorted(
                 {str(p["bands"]["reference"]) for p in payloads}
             )
+            for field in ("not_psd", "not_finite"):
+                recorded[f"{group} bands {field}"] = _spread(
+                    [p["bands"].get(field) for p in payloads]
+                )
             recorded[f"{group} seconds"] = _spread(
                 records.loc[records["group"] == group, "seconds"].tolist()
             )
@@ -551,6 +644,19 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                     "stop",
                     {"seen": seen, "expected": expected},
                     seen == [expected],
+                )
+        if kind == "two_phase":
+            for group, payloads in present.items():
+                counted = [
+                    p["family"]
+                    == len(p["slopes"]) + sum(m["tested"] for m in p["forms"]["augmented"].values())
+                    for p in payloads
+                ]
+                gate(
+                    f"{group} family counted",
+                    "stop",
+                    {"share": float(np.mean(counted))},
+                    all(counted),
                 )
     out["stop"] = [
         name for name, entry in gates.items() if entry["role"] == "stop" and not entry["pass"]
