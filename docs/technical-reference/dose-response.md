@@ -163,13 +163,13 @@ inputs are the canonical gradient and the second-order remainder above.
    the initial out-of-fold regression's, and the band from the stacked curves by the studentized
    max-$t$ multiplier bootstrap (`simultaneous_bands`).
 
-**Why the submodel moves along $w$.** Until X158-F6 the fluctuation moved along $H$ itself. A small
+**Why the submodel moves along $w$.** In earlier releases the fluctuation moved along $H$ itself. A small
 fitted density then made $\varepsilon H$ reach hundreds on the logit scale at some nodes, the
 logistic map saturated there, and the plug-in moved by amounts no expansion in $\varepsilon$
 describes: at tail doses the point was pushed one way by 0.1 to 0.2 standard errors and spread
 more than its standard error. Along $w$ the shift at node $a_k$ is $\varepsilon w_{h,a_0}(a_k)$, the
 same for every row and bounded by $\lvert\varepsilon\rvert \max w$. On the logistic path the plug-in
-moves by at most $\lvert\varepsilon\rvert \int_D \lvert w \rvert / 4$ from the initial one, and on
+moves by at most $\lvert\varepsilon\rvert \int_D w^2 / 4$ from the initial one, and on
 the linear path the estimate is exactly a normalised one-step,
 
 $$
@@ -189,7 +189,7 @@ values of a one-parameter regression whose weights concentrate on the rows with 
 so they run low exactly where those rows decide the variance. The initial out-of-fold residual
 has no such fitting bias. It is centred, $P_n H(Y - \bar Q)$ being taken off, so the curve has
 mean zero. When $\bar Q$ is consistent the two residuals give the same asymptotic variance; when it
-is not they estimate different variances, and neither is claimed conservative. In the X158-F6
+is not they estimate different variances, and neither is claimed conservative. In the coverage
 pilots the initial residual's interval covered 0.01 to 0.02 more at tail doses than the targeted
 one.
 
@@ -278,9 +278,9 @@ that the normal approximation behind the interval rests on few effective rows.
 The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
 integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
 sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
-that set $E H^2$; X158-F6 found tail pairs whose sample Kish sat far above the floor while their
-intervals under-covered. The default floor of 60 is provisional: it is the smallest floor the
-X158-F6 band rule did not reject on the A1 laws, and the acceptance study, on fresh seeds, decides
+that set $E H^2$; the coverage pilots found tail pairs whose sample Kish sat far above the floor while their
+intervals under-covered. The default floor of 60 is provisional: it is the smallest floor a
+band rule on the coverage pilots did not reject, and the acceptance study, on fresh seeds, decides
 it. Even above the floor, on heavy-tailed laws at node Kish 60 to 120 the interval covers about
 0.92 to 0.93, with the misses in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.

@@ -4447,18 +4447,17 @@ def msm_coefficients(
         The targeted arms ``design`` is keyed by, in order, when it covers only some of
         them: a continuous dose's coarse rule (:attr:`~cleverly.msm.MSMSet.coarse_arms`).
         ``None`` means every targeted arm.
-    initial:
+    initial : FloatArray or None
         A continuous dose's initial outcome regression at the observed dose, on the scaled
         outcome, as the fluctuation started from it: out of fold when cross-fitted, and
         bounded as the logistic solver bounds it.  Given, the curve's residual is
         :math:`Y - \bar Q` rather than :math:`Y - \bar Q^*`, with the node term still at
-        :math:`\bar Q^*` (X158-F6).  The weighted fluctuation moves the observed rows by
+        :math:`\bar Q^*`.  The weighted fluctuation moves the observed rows by
         :math:`\epsilon^\top h\varphi(A)`, which is :math:`O(1)` under a misspecified
-        :math:`\bar Q`, and the targeted residual it leaves runs the standard error 1 to
-        3% short of the replicate spread; the initial residual is the dose-response curve's
-        choice and the one-step's, and matches the spread.  ``None`` keeps the targeted
-        residual: the arm MSMs, whose clever covariate is bounded by the arm positivity
-        floor.
+        :math:`\bar Q`, and the targeted residual it leaves runs the standard error short of
+        the replicate spread (``docs/technical-reference/msm-projections.md``).  ``None`` keeps
+        the targeted residual: the arm MSMs, whose clever covariate is bounded by the arm
+        positivity floor.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the

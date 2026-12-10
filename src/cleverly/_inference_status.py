@@ -1461,8 +1461,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             reason=(
                 "A smoothed dose-response estimate whose clever covariate has a node Kish "
                 "effective size below the declaration's support_floor reports its interval "
-                "with the experimental label. The floor of 60 is provisional until the X158-F6 "
-                "acceptance study measures the intervals near it. The estimate stays in the "
+                "with the experimental label. The floor of 60 is provisional until an "
+                "acceptance study on fresh seeds measures the intervals near it. The estimate "
+                "stays in the "
                 "simultaneous band. "
                 "X95 in docs/roadmap.md holds the measurements below the floor."
             ),

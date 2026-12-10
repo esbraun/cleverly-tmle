@@ -42,13 +42,15 @@ def _frame(n: int, seed: int = 3, v_share: float = 0.4) -> pd.DataFrame:
     return frame
 
 
-def _nuisance(n: int, v_share: float = 0.4) -> tuple[DoseResponseTMLE, Any, Any, list[Any]]:
+def _nuisance(
+    n: int, v_share: float = 0.4, fluctuation: str = "linear"
+) -> tuple[DoseResponseTMLE, Any, Any, list[Any]]:
     estimator = DoseResponseTMLE(
         CURVE,
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(max_iter=1000),
         q_bounds=(-6.0, 7.0),
-        fluctuation="linear",
+        fluctuation=fluctuation,  # type: ignore[arg-type]
         random_state=0,
     )
     engine_ = estimator._engine()
@@ -109,24 +111,25 @@ def _untiled(estimator: DoseResponseTMLE, data: Any, nuisance: Any, rule: Any, o
                 node_weight,
                 rule.weights[p],
                 data.weights * mask,
-                fluctuation="linear",
+                fluctuation=estimator.fluctuation,
             )
             name = engine._pair_cell_name(h, a0, data.stratum_label(code))
             out[name] = (fitted.psi, fitted.influence_curve)
     return out
 
 
+@pytest.mark.parametrize("fluctuation", ["linear", "logistic"])
 @pytest.mark.parametrize("n", [1_001, 1_025])
 @pytest.mark.parametrize("tile_bytes", [1, 10**6, engine.TILE_BYTES])
 def test_tiles_give_the_untiled_numbers_bitwise(
-    monkeypatch: pytest.MonkeyPatch, tile_bytes: int, n: int
+    monkeypatch: pytest.MonkeyPatch, tile_bytes: int, n: int, fluctuation: str
 ) -> None:
     # n is not a multiple of 64, so the kernel's tail rows sit in the last tile (one tail row
     # at n = 1,025, which a one-row tile would hand to a dot product); the smallest budget
     # cuts 64-row tiles, which cross fold boundaries.
     monkeypatch.setattr(engine, "TILE_BYTES", tile_bytes)
     with thread_limit(1):
-        estimator, data, nuisance, rules = _nuisance(n)
+        estimator, data, nuisance, rules = _nuisance(n, fluctuation=fluctuation)
         found = estimator._target(
             data, nuisance, [(rules[0], 0), (rules[1], rules[0].n_nodes)], UNCLASSIFIED
         )

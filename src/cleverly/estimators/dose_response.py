@@ -43,6 +43,7 @@ from ..dose_response import (
     node_kish,
     pair_name,
     solve_fluctuation,
+    starting_regression,
     support_from,
 )
 from ..exceptions import CapabilityError, DataError, DataWarning, RefusalReason
@@ -1772,6 +1773,7 @@ class DoseResponseTMLE:
         scaler = nuisance.scaler
         y = scaler.scale(data.outcome)
         q_obs = np.asarray(nuisance.outcome.observed, dtype=float)
+        q_start = starting_regression(q_obs, self.fluctuation)
         g_obs = density.density_at(data.treatment)
         if data.strata is None:
             labels: list[str | None] = [None]
@@ -1842,15 +1844,15 @@ class DoseResponseTMLE:
                     # (cleverly.validation._failures).
                     raise DataError(
                         f"{name}: the fluctuation did not solve its score on this sample "
-                        f"(score {cell.score:.3g}); the pair's clever covariate is too large for "
-                        "the submodel, so widen the bandwidth or narrow the dose interval"
+                        f"(score {cell.score:.3g}); the score weights w(A)/g(A | W) are too uneven "
+                        "for the Newton steps, so widen the bandwidth or narrow the dose interval"
                     )
                 integral = found.integral[cell.index]
                 omega = rows.omega
                 psi = float(np.mean(omega * integral))
-                # The residual at the initial regression (X158-F6): the targeted residual's
-                # variance runs short when the fluctuation moves the regression far.
-                influence = influence_curve(y, q_obs, rows.h_obs, integral, psi, omega)
+                # The residual at the regression the fluctuation started from: the targeted
+                # residual's variance runs short when the fluctuation moves the regression far.
+                influence = influence_curve(y, q_start, rows.h_obs, integral, psi, omega)
                 inside = rows.mask > 0.0
                 minimum = found.minimum[cell.stratum, used]
                 report = support_from(

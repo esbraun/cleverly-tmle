@@ -76,8 +76,8 @@ MAX_PAIRS: Final[int] = 200
 _MOMENT_NODES: Final[int] = 16
 
 #: The default node Kish floor below which a pair's interval carries a label
-#: (:func:`node_kish`).  Provisional: the smallest floor the X158-F6 band rule does not reject on
-#: the A1 laws; the acceptance study decides it.
+#: (:func:`node_kish`).  Provisional: the smallest floor a band rule on the coverage pilots does
+#: not reject; an acceptance study on fresh seeds decides it (X95 in ``docs/roadmap.md``).
 DEFAULT_SUPPORT_FLOOR: Final[float] = 60.0
 
 
@@ -580,6 +580,17 @@ def influence_curve(
 BOUND: Final[float] = 1e-5
 
 
+def starting_regression(
+    q: FloatArray, fluctuation: Literal["logistic", "linear"], bound: float = BOUND
+) -> FloatArray:
+    """The regression the fluctuation starts from, clipped to ``[bound, 1 - bound]`` if logistic.
+
+    The influence curve takes its residual here, so the residual and the score start at the same
+    regression.
+    """
+    return _fluctuate(q, np.zeros_like(q), 0.0, fluctuation, bound)
+
+
 def _fluctuate(
     q: FloatArray, h: FloatArray, epsilon: float, kind: Literal["logistic", "linear"], bound: float
 ) -> FloatArray:
@@ -665,7 +676,8 @@ def target_pair(
     targeted_nodes = _fluctuate(q_nodes, w_nodes, epsilon, fluctuation, bound)
     integral = plug_in(targeted_nodes, pair_weights, omega)
     psi = float(np.mean(omega * integral))
-    curve = influence_curve(y, q_obs, h_obs, integral, psi, omega)
+    initial = starting_regression(q_obs, fluctuation, bound)
+    curve = influence_curve(y, initial, h_obs, integral, psi, omega)
     return PairTarget(psi, curve, float(epsilon), score, converged)
 
 
@@ -791,30 +803,6 @@ def inverse_density(g: FloatArray) -> FloatArray:
     return np.divide(1.0, g, out=np.zeros_like(g), where=g > 0.0)
 
 
-def pair_support(
-    h_obs: FloatArray,
-    g_obs: FloatArray,
-    g_nodes: FloatArray,
-    weight_obs: FloatArray,
-    pair_weights: FloatArray,
-    node_weight: FloatArray,
-) -> _PairSupport:
-    """One pair's support: loaded rows, node and sample Kish, smallest density, largest covariate.
-
-    ``node_weight`` is the pair's weight :math:`w(a_k)` at the nodes.
-    """
-    used = pair_weights != 0.0
-    block = g_nodes[:, used]
-    inverse_sum = float((inverse_density(block) @ (pair_weights * node_weight)[used]).sum())
-    return support_from(
-        h_obs,
-        g_obs,
-        weight_obs,
-        float(block.min()) if block.size else None,
-        node_kish(h_obs.size, pair_weights, inverse_sum),
-    )
-
-
 def support_from(
     h_obs: FloatArray,
     g_obs: FloatArray,
@@ -822,7 +810,7 @@ def support_from(
     node_minimum: float | None,
     kish: float,
 ) -> _PairSupport:
-    """:func:`pair_support` given the smallest density at the used nodes and the node Kish."""
+    """One pair's support: loaded rows, node and sample Kish, least density, largest covariate."""
     loaded = weight_obs != 0.0
     rows = int(loaded.sum())
     absolute = np.abs(h_obs)

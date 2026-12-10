@@ -350,7 +350,7 @@ def test_linear_fluctuation_solves_its_score() -> None:
     assert "linear fluctuation" in result[FIT_CURVE.names[0]].support.reason
 
 
-def test_a_measured_configuration_reads_supported(fitted) -> None:  # type: ignore[no-untyped-def]
+def test_node_kish_below_floor_while_sample_kish_above(fitted) -> None:  # type: ignore[no-untyped-def]
     # The dose-4 pairs sit in the density's tail, below the node Kish floor (X158-F6); every
     # other pair is supported.
     below = {cell.name for cell in fitted.pair_support if cell.below_floor}

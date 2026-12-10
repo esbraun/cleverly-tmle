@@ -9435,7 +9435,7 @@ class TMLE:
         corrections = self._corrections(data, nuisance, fluctuation, targeted, scaled, submodel)
         known_score = self._known_score(data, group)
         # A continuous-dose MSM's curve reads the residual at the initial fit the
-        # fluctuation started from (`msm_coefficients`, `initial`; X158-F6).
+        # fluctuation started from (`msm_coefficients`, `initial`).
         msm_initial = (
             None
             if msm is None or not data.is_continuous_treatment

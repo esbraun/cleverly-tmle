@@ -76,7 +76,7 @@ fold's own held-out prediction under `targeting_scheme="fold"`, bounded as the f
 bounds it. The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
 When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
-they estimate different variances. In the X158-F6 residual probe (alarm law, a misspecified
+they estimate different variances. In a residual probe (alarm law, a misspecified
 logistic $\bar Q$, R = 2,000 per cell) the $Y-\bar Q^*$ standard error ran 1 to 3% below the
 replicate standard deviation and the initial-residual one within 2% of it, with a paired
 coverage gain of +0.0025 to +0.0105. A check through the library's own cross-fitted path
