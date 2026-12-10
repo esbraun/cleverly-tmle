@@ -267,7 +267,7 @@ def _glm_ltmle(**kwargs: Any) -> LTMLE:
     return LTMLE(
         REGIMENS,
         outcome_learner=GLM(family="binomial"),
-        treatment_learner=LogisticRegression(penalty=None, max_iter=1000),
+        treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
         n_folds=1,
         random_state=0,
         **kwargs,

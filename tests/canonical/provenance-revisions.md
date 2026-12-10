@@ -1535,3 +1535,19 @@ and `main` modes, so each arm read the default bands at the calibrated count bef
 edit, and the readings, verdicts and draws are unchanged. Only the smoke stream (`smoke(draws=10)`),
 which has no committed artifact, now reads at `L1` instead of through `minimum_draws=10`. No cell, seed or fit moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The scikit-learn 1.10 keyword edit (2026-12-10)
+
+scikit-learn 1.10 removes `LogisticRegression`'s `penalty` keyword, so `penalty=None` raises a
+`TypeError` there. The study modules that built an unpenalized fit with `penalty=None` now pass
+`C=numpy.inf`: `boundary_node_ltmle`, `canonical_known_mechanism`, `canonical_point_survival`,
+`conditional_projection`, `known_node_mechanisms_properties`, `known_score_att_law`,
+`long_horizon_properties`, `longitudinal_mtp_common` and `policy_point_mtp_properties`, all under
+`tests/studies/`. The edit is result-neutral: scikit-learn 1.8 and 1.9, which wrote every
+committed record, map `penalty=None` to `C=inf` before the solver runs, so both spellings fit the
+same objective by the same path (`test_c_infinity_is_the_penalty_none_fit` in
+`tests/unit/test_learned_rule_arms_harness.py` compares the coefficients at `atol=1e-12`). The
+library's own logistic fits pass `alpha=1/C` on 1.10 through
+`cleverly.learners._sklearn_logistic`, which fits the objective `C` fits there (coefficients
+equal to the last bit on the binary, L1 and multinomial checks of the port). No cell, seed or
+published byte moved, so each manifest's `study_module_sha256` keeps the bytes that ran.

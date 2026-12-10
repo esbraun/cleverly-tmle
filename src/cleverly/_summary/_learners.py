@@ -94,7 +94,9 @@ def is_parametric(learner: Any) -> bool:
     if type(learner).__name__ not in vocabulary.PARAMETRIC_LEARNERS:
         return False
     # An l1 or elastic-net penalty selects covariates from the data, as a lasso does.
-    penalty = getattr(learner, "penalty", None)
+    # scikit-learn 1.10 removes LogisticRegression's ``penalty``; ``l1_ratio`` alone then says
+    # whether the fit selects, so a missing ``penalty`` reads as the deprecated default.
+    penalty = getattr(learner, "penalty", "deprecated")
     l1_ratio = getattr(learner, "l1_ratio", None)
     if penalty in ("l1", "elasticnet"):
         return False

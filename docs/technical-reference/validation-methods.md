@@ -2248,7 +2248,7 @@ a pickle round trip and `save`. The table compares the two classes of fit.
 | --- | --- | --- |
 | model | a declared known mechanism, or `LogisticRegression` | `SuperLearner`, even with `LogisticRegression` in its library; `LogisticRegressionCV`; any other learner |
 | treatment classes | two arms, or more than two | none |
-| penalty | none (`C=numpy.inf` or `penalty=None`), or L2 with a fixed C | L1 or elastic net |
+| penalty | none (`C=numpy.inf`, `alpha=0`, or `penalty=None` before scikit-learn 1.10), or L2 with a fixed C or `alpha` | L1 or elastic net |
 | solver and weights | any solver except `liblinear`; `class_weight=None` | `solver="liblinear"`; any `class_weight` |
 | pipeline | none, or `StandardScaler` and `"passthrough"` steps before the model | any other step; `screen_treatment=True` |
 
@@ -2263,7 +2263,7 @@ qualify". The remedy of a key without its own remedy is `nu2_estimator="doubly_r
 | `unrecorded` | the nuisance holds no per-fold record of the fitted treatment learner. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `treatment_design` | the treatment model read a covariate set that differs from the design the stack rebuilds. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `screened` | `screen_treatment=True` and the screen kept every covariate. A screen that drops a covariate gives `treatment_design` | `nu2_estimator="doubly_robust"` |
-| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C by cross-validation | pass `LogisticRegression` with a fixed C |
+| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C (or `alpha`) by cross-validation | pass `LogisticRegression` with a fixed C or `alpha` |
 | `super_learner` | the learner is a `SuperLearner` | `nu2_estimator="doubly_robust"` |
 | `other_learner` | the final model is any other learner | `nu2_estimator="doubly_robust"` |
 | `pipeline` | a step before the final model is not exactly `StandardScaler` or `"passthrough"` | transform the covariates before the fit, or pass the bare model |

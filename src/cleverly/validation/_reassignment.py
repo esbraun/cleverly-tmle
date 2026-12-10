@@ -238,6 +238,8 @@ def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import PolynomialFeatures, SplineTransformer, StandardScaler
 
+    from ..learners._sklearn_logistic import logistic_regression
+
     return (
         ("main", LogisticRegression(max_iter=2000)),
         (
@@ -245,7 +247,7 @@ def default_library(seed: int) -> tuple[tuple[str, Any], ...]:
             make_pipeline(
                 StandardScaler(),
                 PolynomialFeatures(2, interaction_only=True, include_bias=False),
-                LogisticRegression(C=100.0, max_iter=5000),
+                logistic_regression(C=100.0, max_iter=5000),
             ),
         ),
         (
