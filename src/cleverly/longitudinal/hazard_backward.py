@@ -1638,6 +1638,7 @@ def _regimen_fits(
     cumulative = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
     at_risk, _ = event_indicators(data)
     numerator = plan.cumulative_numerator(data)
+    support = plan.support(data) if plan.has_policy else None
     ratio = node_ratios(data, plan, mechanism)
     out: dict[tuple[str, str | None, int], RegimenFit] = {}
     # One read-only clever weight for the pass; each cause and horizon keeps its view.
@@ -1670,5 +1671,6 @@ def _regimen_fits(
                 hazard_constant_nodes=constant,
                 cumulative_numerator=numerator,
                 node_ratio=ratio,
+                at_risk_support=support,
             )
     return out
