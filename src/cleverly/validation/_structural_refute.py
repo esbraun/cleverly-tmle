@@ -130,10 +130,12 @@ def structural_null(result: Any, estimand: str) -> float | None:
 
 
 def structural_frozen_folds(result: Any, index: np.ndarray | None = None) -> tuple[Folds, ...]:
-    """The original split of the rows a refit fits, as the one-entry ``frozen_folds``.
+    """The original splits of the rows a refit fits, as ``frozen_folds``.
 
-    A subset or a resample keeps each drawn unit's original fold label, so no refit redraws
-    the split. Labels that a draw leaves empty are compacted.
+    One entry per split the fit combined (:attr:`StructuralNestedMeanResult.repeats`), so a
+    refit of a repeated fit combines the same splits.  A subset or a resample keeps each drawn
+    unit's original fold label in every split, so no refit redraws a split. Labels that a draw
+    leaves empty are compacted.
 
     Parameters
     ----------
@@ -145,25 +147,31 @@ def structural_frozen_folds(result: Any, index: np.ndarray | None = None) -> tup
     Returns
     -------
     tuple of Folds
-        One split.
+        One split per split of the fit.
     """
     from ..learners.crossfit import Folds
 
-    folds = result.folds
+    splits = tuple(repeat.folds for repeat in result.repeats)
     if index is None:
-        return (folds,)
-    if folds.is_single:
-        return (Folds.single(int(np.asarray(index).size)),)
-    labels = np.asarray(folds.assignment)[np.asarray(index)]
-    _, compact = np.unique(labels, return_inverse=True)
-    return (Folds(compact.astype(np.int64), int(compact.max()) + 1),)
+        return splits
+    rows = np.asarray(index)
+    out: list[Folds] = []
+    for folds in splits:
+        if folds.is_single:
+            out.append(Folds.single(int(rows.size)))
+            continue
+        labels = np.asarray(folds.assignment)[rows]
+        _, compact = np.unique(labels, return_inverse=True)
+        out.append(Folds(compact.astype(np.int64), int(compact.max()) + 1))
+    return tuple(out)
 
 
 def structural_fit_seeds(result: Any) -> tuple[int, ...] | None:
-    """The seed the fit drew its split and seeded its learners with, as ``frozen_seeds``.
+    """The seed each split of the fit drew it and seeded its learners with, as ``frozen_seeds``.
 
-    A refit given it reproduces the original learner seeds as well as the split, so a paired
-    shift carries no seed noise on an unseeded fit.
+    A refit given them reproduces the original learner seeds as well as the splits, so a
+    paired shift carries no seed noise on an unseeded fit.  A repeated fit gives one seed per
+    split, the seed of the draw it kept.
 
     Parameters
     ----------
@@ -173,10 +181,12 @@ def structural_fit_seeds(result: Any) -> tuple[int, ...] | None:
     Returns
     -------
     tuple of int or None
-        One seed, or ``None`` on a result that records none.
+        One seed per split, or ``None`` on a result that records none.
     """
-    seed = getattr(getattr(result, "config", None), "fit_seed", None)
-    return None if seed is None else (int(seed),)
+    repeats = getattr(result, "repeats", None)
+    if not repeats:
+        return None
+    return tuple(int(repeat.seed) for repeat in repeats)
 
 
 def structural_subset_refusal(result: Any, draws: Any) -> Refusal | None:
@@ -197,7 +207,8 @@ def structural_subset_refusal(result: Any, draws: Any) -> Refusal | None:
     Returns
     -------
     Refusal or None
-        The refusal, or ``None`` when every fold of every draw holds two units of each level.
+        The refusal, or ``None`` when every fold of every split of every draw holds two units
+        of each level.
     """
     data = result.data
     treatment = np.asarray(data.treatment, dtype=float)
@@ -207,24 +218,26 @@ def structural_subset_refusal(result: Any, draws: Any) -> Refusal | None:
     if not categorical:
         return None
     for index in draws:
-        (folds,) = structural_frozen_folds(result, index)
-        labels = np.asarray(folds.assignment) if not folds.is_single else np.zeros(index.size)
-        for label in np.unique(labels):
-            # Every row of the fold enters each node's equation: the estimator refuses
-            # censoring and events, so no node has a smaller risk set.
-            rows = np.asarray(index)[labels == label]
-            for time in categorical:
-                levels = len(data.treatment_levels[time - 1])
-                counts = np.bincount(treatment[rows, time - 1].astype(np.int64), minlength=levels)
-                if counts.min() < 2:
-                    return Refusal(
-                        RefusalReason.INVALID_DECLARATION,
-                        f"a subset draw leaves a fold with {int(counts.min())} unit(s) of a "
-                        f"level of node {time} ({data.treatment_names[time - 1]}). Each "
-                        "subset row keeps its original fold, so the refit would have no "
-                        "treatment variation to solve the node's blip from. Raise "
-                        "subset_fraction, or drop subset from tests=.",
+        for folds in structural_frozen_folds(result, index):
+            labels = np.asarray(folds.assignment) if not folds.is_single else np.zeros(index.size)
+            for label in np.unique(labels):
+                # Every row of the fold enters each node's equation: the estimator refuses
+                # censoring and events, so no node has a smaller risk set.
+                rows = np.asarray(index)[labels == label]
+                for time in categorical:
+                    levels = len(data.treatment_levels[time - 1])
+                    counts = np.bincount(
+                        treatment[rows, time - 1].astype(np.int64), minlength=levels
                     )
+                    if counts.min() < 2:
+                        return Refusal(
+                            RefusalReason.INVALID_DECLARATION,
+                            f"a subset draw leaves a fold with {int(counts.min())} unit(s) of "
+                            f"a level of node {time} ({data.treatment_names[time - 1]}). Each "
+                            "subset row keeps its original fold, so the refit would have no "
+                            "treatment variation to solve the node's blip from. Raise "
+                            "subset_fraction, or drop subset from tests=.",
+                        )
     return None
 
 
@@ -265,6 +278,7 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
         )
     )
     folds = int(result.config.n_folds)
+    repeats = int(result.config.repeats)
     if data.has_continuous_node:
         treatment_kind = "continuous"
     elif any(len(columns) > 1 for columns in data.treatment_components):
@@ -284,7 +298,13 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
         treatment_kind=treatment_kind,
         learners=learners,
         coarsened=bool(data.has_censoring),
-        cross_fitting=f"folds={folds}" if folds > 1 else "off",
+        cross_fitting=(
+            "off"
+            if folds <= 1
+            else f"folds={folds},repeats={repeats}"
+            if repeats > 1
+            else f"folds={folds}"
+        ),
         inference=str(estimate.inference),
         known_mechanism=False,
         n=n,

@@ -1287,7 +1287,7 @@ EXPECTED: dict[str, dict[str, str]] = {
         "balance": "CapabilityError: covariate_balance weighs the covariates by",
         "learners": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
         "calibration": "CapabilityError: diagnostic 'nuisance_models' is unavailable: a",
-        "repeats": "CapabilityError: repeats() draws the estimate of",
+        "repeats": "ValueError: this fit has one cross-fitting",
         "bootstrap": "ValueError: this fit holds no bootstrap",
     },
     "blip_projection": {

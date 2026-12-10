@@ -147,7 +147,8 @@ class FitConfiguration:
         One :func:`learner_fingerprint` per nuisance learner. A record of the fit, not a
         scope axis: no row pins the learners (X129 PR 4).
     cross_fitting : str
-        ``"off"``, or ``"folds=<k>"``.
+        ``"off"``, ``"folds=<k>"``, or ``"folds=<k>,repeats=<R>"`` for a structural fit that
+        combines ``R`` splits.
     inference : str
         The inference status of the estimate.
     known_mechanism : bool

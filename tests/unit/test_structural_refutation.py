@@ -326,10 +326,18 @@ def test_refit_with_the_fit_seed_reproduces_an_unseeded_fit() -> None:
     assert np.array_equal(again.folds.assignment, result.folds.assignment)
 
 
-def test_refit_refuses_more_than_one_split(structural_result) -> None:  # type: ignore[no-untyped-def]
-    folds = structural_result.folds
-    with pytest.raises(ValueError, match="one split"):
-        structural_result.estimator.refit(structural_result.data, frozen_folds=(folds, folds))
+def test_refit_refuses_frozen_seeds_that_do_not_match_the_splits(structural_result) -> None:  # type: ignore[no-untyped-def]
+    folds = structural_result.repeats[0].folds
+    seed = structural_result.repeats[0].seed
+    with pytest.raises(ValueError, match="frozen"):
+        structural_result.estimator.refit(
+            structural_result.data, frozen_folds=(folds, folds), frozen_seeds=(seed,)
+        )
+
+
+def test_refit_refuses_an_empty_frozen_split_sequence(structural_result) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(ValueError, match="frozen"):
+        structural_result.estimator.refit(structural_result.data, frozen_folds=())
 
 
 class _Columns(BaseEstimator):
