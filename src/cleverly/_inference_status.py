@@ -231,11 +231,12 @@ ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 160.0
 #: The cross-fitted floor of an ATT or an ATC, on its pooled label count. The registered
 #: ``sparse-arm-support`` design review (X151-F15) found ATT fits with a pooled label count in
 #: ``[ARM_SUPPORT_FLOOR, 2 ARM_SUPPORT_FLOOR)`` covering about 0.932, under the 0.935 per-cell bar.
-#: Provisional at ``2 ARM_SUPPORT_FLOOR`` until the D7 selection (X151-F5, plans
-#: ``rows/X151/fixes/F5/d7``) picks the smallest of 20, 24, 28, 32 and 40 that passes. An ATT or
-#: ATC reads the larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit
-#: keeps :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
-ATT_ARM_FLOOR: Final[float] = 2.0 * ARM_SUPPORT_FLOOR
+#: The D7 development selection (X151-F5, plans ``rows/X151/fixes/F5/d7``, key
+#: ``3b952a27cf_17bbd63c2b``) chose 24, the smallest of 20, 24, 28, 32 and 40 at which it and every
+#: larger candidate passed the per-cell bar and the pooled 0.945 bar. An ATT or ATC reads the
+#: larger of this and its fit's floor (:func:`sparse_arm_floor`), so an in-sample fit keeps
+#: :data:`ARM_SUPPORT_FLOOR_IN_SAMPLE`.
+ATT_ARM_FLOOR: Final[float] = 24.0
 
 #: The fewest clusters with positive weight mass for which a Student t reference has a positive
 #: degree of freedom, ``J - 2 >= 1``. A fit that reads fewer takes ``"no_cluster_variance_plugin"``

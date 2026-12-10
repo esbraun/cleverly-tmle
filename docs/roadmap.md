@@ -2838,12 +2838,13 @@ An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 `sparse_arm_plugin` status: its corrected interval is shown and experimental. The development
 selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
 selection (D6) chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
-within clusters. A cross-fitted ATT or ATC reads `ATT_ARM_FLOOR`, provisionally 40, until its own
-selection runs. These are exploratory development selections, not registered validation: every
-constant stays provisional, and no interval near a floor carries a validated coverage claim, until
-the registered `sparse-arm-support` study pins them (X151-F5). The development runs left three
-gaps that X151 owns: the ATT and ATC between 20 and 40 (X151-F15), the steepest propensity tails
-(X151-F16), and the cells at the floor itself (X151-F17).
+within clusters. A third development selection (D7) chose `ATT_ARM_FLOOR` = 24 for a
+cross-fitted ATT or ATC. These are exploratory development selections, not registered validation:
+every constant stays provisional, and no interval near a floor carries a validated coverage claim,
+until the registered `sparse-arm-support` study pins them (X151-F5). The development runs left
+three gaps that X151 owns: the ATT and ATC just above the floor in the steep-tail and mixture
+families (X151-F15), the steepest propensity tails (X151-F16), and the cells at the floor itself
+(X151-F17).
 
 The correction is derived to first order in $1/c$, the summed squared leverage of the
 fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above

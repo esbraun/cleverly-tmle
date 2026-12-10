@@ -290,9 +290,10 @@ An estimate whose row count is below `ARM_SUPPORT_FLOOR` (20) takes the `sparse_
 status: its corrected interval is shown, labelled experimental. A fit without cross-fitting
 (`cross_fit=False`) reads `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) instead, because its nuisance fits
 read the rows they divide by and overfit a sparse arm, which the leverage does not capture. A
-cross-fitted ATT or ATC reads `ATT_ARM_FLOOR` on its pooled count, provisionally 40, twice the arm
-floor: on simulated laws, ATT fits with a count between 20 and 40 covered
-under the per-cell bar, and a separate selection will choose this floor. The ATC is the ATT
+cross-fitted ATT or ATC reads `ATT_ARM_FLOOR` (24) on its pooled count: on simulated laws, ATT
+fits with a count just above 20 covered under the per-cell bar, and a development selection (D7)
+chose 24, the smallest of 20, 24, 28, 32 and 40 at which it and every larger candidate met the
+per-cell bar and a pooled bar of 0.945. The ATC is the ATT
 with the arms swapped: under symmetric propensity bounds, its counts and label on a fit equal the
 ATT's on the arm-flipped fit (`tests/unit/test_arm_leverage.py`),
 and the selection, which reads ATT laws, sets one floor for both. A clustered ATT or ATC
@@ -301,8 +302,8 @@ inherits the same floor; no selection measured it there.
 A development selection on simulated laws with declared learners chose the allowance, the clustered
 term and both floors: the smallest allowance and cross-fitted floor whose corrected intervals met the
 per-cell and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
-sample. All of them stay provisional until the registered `sparse-arm-support` study and a
-selection of the ATT and ATC floor pin them
+sample, and D7 chose the ATT and ATC floor. All of them stay provisional until the registered
+`sparse-arm-support` study pins them
 ([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). In the
 measured laws a parsimonious, correctly specified propensity learner, or an unpenalized one,
 restored coverage on its own; that is a hint, not a guarantee for another law.
@@ -313,8 +314,9 @@ near a floor therefore carries no validated coverage claim of its own: below its
 `sparse_arm_plugin`, and above it the estimate keeps the label of its method's registered study,
 which measured the interval before the correction widened it. In the development runs, fits just
 above the floor still covered slightly under the per-cell bar in a few law families: the steepest
-propensity tails, the cells at the floor itself, and the ATT just above 20, which the provisional
-`ATT_ARM_FLOOR` now labels.
+propensity tails, the cells at the floor itself, and the ATT just above 20, which
+`ATT_ARM_FLOOR` now labels. At 24, D7 still found ATT fits just above the floor covering under
+the bar in the steep-tail and mixture families (X151-F15, X151-F16).
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
