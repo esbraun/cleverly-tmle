@@ -67,6 +67,7 @@ from ..estimators._nuisance import cross_fit_predictions
 from ..exceptions import (
     CapabilityError,
     DataError,
+    MethodConfigurationError,
     PositivityWarning,
     Refusal,
     RefusalReason,
@@ -178,6 +179,14 @@ CELL_INFORMATION_FLOOR = 5
 #: calibrates the floor, which must fit below it; the cell rule and the training-fold check
 #: run either way.  Nothing in the package sets it.
 _ENFORCE_CELL_FLOOR = True
+
+#: The fewest realized outer folds of a cross-fitted fit that draws one split
+#: (:func:`_refuse_few_fold_single_split`).  One split at two folds adds a variance that the
+#: influence-curve standard error and the Satterthwaite degrees of freedom do not see, and its
+#: intervals under-cover at moderate n; Chernozhukov et al. (2018, Remark 3.1) find that
+#: moderate K such as 4 or 5 works better than K = 2.  ``n_folds=1`` fits in sample and is not
+#: refused.
+_MIN_SINGLE_SPLIT_FOLDS = 5
 
 #: The kinds of reported parameter.
 _KINDS = ("blip", "reference", "level", "contrast")
@@ -1083,7 +1092,10 @@ class StructuralNestedMean:
         binary outcome with a dose node or a continuous feature needs this setting when
         ``outcome_learner`` is a classifier.
     n_folds : int, default=10
-        The outer folds, drawn over trajectories.  ``1`` fits in sample.
+        The outer folds, drawn over trajectories.  ``1`` fits in sample.  A cross-fitted fit
+        needs at least five realized folds: the row count and the cluster count cap a request,
+        and a fit that realizes two to four folds is refused, because one split with that few
+        folds gives intervals that under-cover.
     learner_folds : int, default=5
         The inner folds of a default Super Learner.
     positivity_margin : float, default=0.01
@@ -1140,6 +1152,8 @@ class StructuralNestedMean:
     ------
     CapabilityError
         When a refused setting is passed, with the reason code of the refusal.
+    MethodConfigurationError
+        When :meth:`fit` or :meth:`refit` realizes two to four outer folds.
 
     See Also
     --------
@@ -1157,7 +1171,7 @@ class StructuralNestedMean:
     ...     {"always": 1, "never": 0},
     ...     outcome_learner=GLM(family="binomial"),
     ...     treatment_learner=GLM(family="binomial"),
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ... ).fit(
     ...     frame,
@@ -1358,6 +1372,7 @@ class StructuralNestedMean:
         _refuse_weak_cells(prepared, nodes)
         fit_seed = self._fit_seed()
         folds = self._folds(prepared, fit_seed)
+        _refuse_few_fold_single_split(folds)
         check_integrity(folds, cluster=prepared.cluster)
         _refuse_unidentified_training_folds(prepared, nodes, folds)
         # No refusal of this estimator is a composition that the code computes and no study
@@ -1624,6 +1639,8 @@ class StructuralNestedMean:
         ValueError
             When ``frozen_folds`` or ``frozen_seeds`` holds other than one entry, or a frozen
             split labels another number of rows than ``data`` holds.
+        MethodConfigurationError
+            When the frozen or the drawn split cross-fits with two to four folds.
         """
         settings = self._refit_settings(random_state, frozen_folds, frozen_seeds)
         with _suppressed():
@@ -1649,6 +1666,7 @@ class StructuralNestedMean:
                 raise ValueError(
                     f"a structural fit draws one split; frozen_folds holds {len(folds)}"
                 )
+            _refuse_few_fold_single_split(folds[0])
             settings._frozen_folds = folds[0]
         if frozen_seeds is not None:
             seeds = tuple(frozen_seeds)
@@ -1777,6 +1795,7 @@ class StructuralNestedMean:
         # An unseeded fit draws its seed when it runs, so the preview counts one draw.
         seed = self._fit_seed()
         folds = self._folds(prepared, seed)
+        _refuse_few_fold_single_split(folds)
         learners = _Learners(
             self.outcome_learner,
             self.treatment_learner,
@@ -2343,6 +2362,39 @@ def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
             "identified for an interval.",
             alternative="Drop the feature, merge treatment levels, or collect more data.",
         )
+
+
+def _refuse_few_fold_single_split(folds: Folds) -> None:
+    """Refuse one cross-fitted split with fewer than :data:`_MIN_SINGLE_SPLIT_FOLDS` folds.
+
+    The check reads the realized split, so a request that the row count or the cluster count
+    caps below the floor is refused too: ``n_folds=10`` over three clusters realizes three
+    folds.  An in-sample fit passes.
+
+    Parameters
+    ----------
+    folds : Folds
+        The realized outer split of the fit.
+
+    Raises
+    ------
+    MethodConfigurationError
+        If the split cross-fits with fewer than :data:`_MIN_SINGLE_SPLIT_FOLDS` folds.
+    """
+    if folds.is_single or folds.n_folds >= _MIN_SINGLE_SPLIT_FOLDS:
+        return
+    raise MethodConfigurationError(
+        f"the fit cross-fits one split of {folds.n_folds} folds. A single split with few "
+        "folds adds variance that the influence-curve standard error and the Satterthwaite "
+        "degrees of freedom do not see, and its intervals under-cover; Chernozhukov et al. "
+        "(2018, Remark 3.1) find that moderate numbers of folds such as 4 or 5 work better "
+        f"than 2. A structural fit needs at least {_MIN_SINGLE_SPLIT_FOLDS} realized folds, "
+        "and the row count and the cluster count cap the folds a request realizes.",
+        alternative=(
+            f"Pass n_folds >= {_MIN_SINGLE_SPLIT_FOLDS} with at least "
+            f"{_MIN_SINGLE_SPLIT_FOLDS} clusters, or n_folds=1 to fit in sample."
+        ),
+    )
 
 
 def _refuse_unidentified_training_folds(
@@ -3316,7 +3368,7 @@ def snmm(
     ...     time_varying=[[], ["L2"]],
     ...     outcome_learner=GLM(family="binomial"),
     ...     treatment_learner=GLM(family="binomial"),
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ... )
     >>> "ey_reference" in result

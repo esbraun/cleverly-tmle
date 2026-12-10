@@ -381,7 +381,7 @@ def _structural_nested_mean() -> Any:
         {"always": 1, "never": 0},
         outcome_learner=GLM(family="binomial"),
         treatment_learner=GLM(family="binomial"),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
     ).fit(
         frame,

@@ -7,11 +7,12 @@ negligible against either estimator but not against the difference.  At 2 folds 
 read the curves of one split rejected a correct model at 14 % to 18 % at the 5 % level.
 
 The check now averages the difference over several splits and adds the between-split
-covariance.  The size tests run the shipped check at 2 folds on a correct model.  The mean Wald
-statistic must stay under the one-sided 0.999 upper limit of a mean of chi-squared draws.  The
-same limit applies to the mean of each gap against the mean reported covariance, which removes
-the co-movement of a replicate's gap and its own covariance.  The one-split statistic of the
-same fits must exceed that limit, so the instrument detects the defect that it guards against.
+covariance.  The size tests run the shipped check at 5 folds, and at 2 folds with the fold floor
+lowered, on a correct model.  The mean Wald statistic must stay under the one-sided 0.999 upper
+limit of a mean of chi-squared draws.  The same limit applies to the mean of each gap against the
+mean reported covariance, which removes the co-movement of a replicate's gap and its own
+covariance.  The one-split statistic of the 2-fold fits must exceed that limit, so the instrument
+detects the defect that it guards against.  At 5 folds the one-split statistic stays under it.
 
 Under weak positivity a few rows carry large inverse weights and most of the covariance, so
 the covariance has few effective degrees of freedom.  The check reads a Hotelling law with the
@@ -136,8 +137,24 @@ def _run(
 
 
 @pytest.fixture(scope="module")
-def two_folds() -> list[dict[str, Any]]:
+def five_folds() -> list[dict[str, Any]]:
     monkeypatch = pytest.MonkeyPatch()
+    try:
+        return _run(monkeypatch, n_folds=5)
+    finally:
+        monkeypatch.undo()
+
+
+@pytest.fixture(scope="module")
+def two_folds() -> list[dict[str, Any]]:
+    """The 2-fold fits on which a one-split check is too liberal.
+
+    A shipped fit refuses one split of 2 folds, so the floor is lowered here.  At 5 folds the
+    split's remainder is too small for the one-split check to fail the limit, so the control
+    that the instrument detects the defect needs the 2-fold fits.
+    """
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(module, "_MIN_SINGLE_SPLIT_FOLDS", 2)
     try:
         return _run(monkeypatch, n_folds=2)
     finally:
@@ -150,14 +167,14 @@ def _calibration(gaps: Sequence[Any], covariances: Sequence[Any]) -> float:
     return float(np.mean([_wald(gap, average) for gap in gaps]))
 
 
-def test_the_check_holds_its_size_at_two_folds(two_folds: list[dict[str, Any]]) -> None:
-    checks = [row["check"] for row in two_folds]
+def test_the_check_holds_its_size_at_five_folds(five_folds: list[dict[str, Any]]) -> None:
+    checks = [row["check"] for row in five_folds]
     assert np.mean([check.statistic for check in checks]) <= _limit(REPLICATES)
     calibration = _calibration(
         [check.difference for check in checks], [check.covariance for check in checks]
     )
     assert calibration <= _limit(REPLICATES)
-    for row in two_folds:
+    for row in five_folds:
         check = row["check"]
         assert check.n_splits == SPLITS
         assert np.allclose(check.difference, row["differences"].mean(axis=0), atol=1e-12)
@@ -183,6 +200,12 @@ def test_the_one_split_check_fails_the_size_limit(two_folds: list[dict[str, Any]
         for row in two_folds
     ]
     assert _calibration(gaps, covariances) > _limit(REPLICATES)
+
+
+def test_the_check_holds_its_size_at_two_folds(two_folds: list[dict[str, Any]]) -> None:
+    """The averaged check holds its size on the fits where the one-split check fails it."""
+    checks = [row["check"] for row in two_folds]
+    assert np.mean([check.statistic for check in checks]) <= _limit(REPLICATES)
 
 
 def _two_splits() -> tuple[Any, list[Any], Any]:
@@ -231,7 +254,7 @@ def test_an_in_sample_check_reads_one_split_and_n_splits_is_validated() -> None:
 
 
 def test_a_seeded_check_is_reproducible() -> None:
-    result = _fit(_draw(N, 1), n_folds=2, seed=1)
+    result = _fit(_draw(N, 1), n_folds=5, seed=1)
     first = result.check_model(q_bounds=Q_BOUNDS, n_splits=3)
     second = result.check_model(q_bounds=Q_BOUNDS, n_splits=3)
     assert first.n_splits == 3
@@ -249,7 +272,7 @@ SPARSE_SCALE = 3.0
 def sparse() -> list[dict[str, Any]]:
     monkeypatch = pytest.MonkeyPatch()
     try:
-        return _run(monkeypatch, n_folds=2, n=SPARSE_N, scale=SPARSE_SCALE)
+        return _run(monkeypatch, n_folds=5, n=SPARSE_N, scale=SPARSE_SCALE)
     finally:
         monkeypatch.undo()
 

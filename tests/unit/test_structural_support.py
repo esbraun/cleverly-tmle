@@ -55,7 +55,7 @@ BOUNDS = (-15.0, 15.0)
 
 def fit(frame: Any = None, **settings: Any) -> Any:
     """A cross-fitted GLM fit with two static regimens and its default bands."""
-    options = {"regimens": REGIMENS, "n_folds": 2, **GLMS, "simultaneous": True} | settings
+    options = {"regimens": REGIMENS, "n_folds": 5, **GLMS, "simultaneous": True} | settings
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return snmm(_simulated() if frame is None else frame, **options, **SIM)
@@ -323,7 +323,7 @@ class TestTheStatusesKeepTheirIntervals:
         assert_shows_interval(few, "few_cluster_plugin", 6)
 
     def test_two_clusters_withhold_the_interval(self) -> None:
-        two = fit(_simulated(clusters=2), id="id", simultaneous=False)
+        two = fit(_simulated(clusters=2), id="id", n_folds=1, simultaneous=False)
         assert two.inference_status == "no_cluster_variance_plugin"
         estimate = two["ey_regimen[always]"]
         assert estimate.support.label == "experimental"
@@ -364,7 +364,7 @@ class TestTheModelCheckCarriesTheLabel:
         assert shown in check.support.reason
 
     def test_a_withheld_status_still_refuses_the_check(self) -> None:
-        two = fit(_simulated(clusters=2), id="id", simultaneous=False)
+        two = fit(_simulated(clusters=2), id="id", n_folds=1, simultaneous=False)
         with pytest.raises(CapabilityError) as raised:
             two.check_model()
         assert raised.value.refusal.reason == RefusalReason.INFERENCE_GAP

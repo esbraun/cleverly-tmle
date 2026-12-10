@@ -30,7 +30,7 @@ from scipy import stats
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 
 import cleverly
-from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.exceptions import CapabilityError, DataError, MethodConfigurationError, RefusalReason
 from cleverly.inference.cluster import cluster_sums, influence_covariance
 from cleverly.inference.multiplier import multiplier_critical_value, simultaneous_bands
 from cleverly.interventions import Shift, Stochastic
@@ -642,7 +642,7 @@ REGIMENS = {"always": [1, 1], "never": [0, 0]}
 
 
 def test_w6_the_structural_label_survives_save_and_load(tmp_path: Any) -> None:
-    result = snmm(_simulated(), regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     frame = result.to_frame()
     assert set(frame["model"]) == {module.SNMM_LABEL}
     assert len(frame["model"]) == len(result)
@@ -661,7 +661,7 @@ def test_w6_the_structural_label_survives_save_and_load(tmp_path: Any) -> None:
 
 def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
     frame = _simulated()
-    cross = snmm(frame, regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    cross = snmm(frame, regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     assert cross.inference_status == "influence_curve"
     insample = snmm(frame, regimens=REGIMENS, n_folds=1, **GLMS, **SIM)
     assert insample.inference_status == "influence_curve"
@@ -683,7 +683,7 @@ def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
     cross_adaptive = snmm(
         frame,
         regimens=REGIMENS,
-        n_folds=2,
+        n_folds=5,
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
@@ -699,13 +699,13 @@ def test_status_follows_the_fold_count_the_learners_and_the_weights() -> None:
         estimated = snmm(
             weighted,
             regimens=REGIMENS,
-            n_folds=2,
+            n_folds=5,
             weights="w",
             weights_estimated=True,
             **GLMS,
             **SIM,
         )
-        few = snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=2, id="id", **GLMS, **SIM)
+        few = snmm(_simulated(clusters=8), regimens=REGIMENS, n_folds=5, id="id", **GLMS, **SIM)
     assert_shows_interval(estimated, "estimated_weight_plugin", None)
     assert_shows_interval(few, "few_cluster_plugin", 6)
 
@@ -734,7 +734,7 @@ def test_weights_and_clusters() -> None:
     ):
         assert abs(weighted.psi(name) - replicated.psi(name)) < 1e-9, name
     clustered = snmm(
-        _simulated(400, clusters=40), regimens=REGIMENS, n_folds=4, id="id", **GLMS, **SIM
+        _simulated(400, clusters=40), regimens=REGIMENS, n_folds=5, id="id", **GLMS, **SIM
     )
     assignment = clustered.folds.assignment
     labels = clustered.data.cluster
@@ -1158,7 +1158,7 @@ def test_a_regression_learner_fits_a_dose_node_with_a_binary_outcome() -> None:
     classifiers = {
         "outcome_learner": GLM(family="binomial"),
         "treatment_learner": GLM(family="binomial"),
-        "n_folds": 2,
+        "n_folds": 5,
         "random_state": 0,
         "simultaneous": False,
     }
@@ -1186,7 +1186,7 @@ def test_check_model_scope_and_rank_rule() -> None:
     assert "Structural model check" in check.summary()
     single = snmm(frame, regimens={"only": [1, 1]}, n_folds=1, **GLMS, **SIM)
     _refused(RefusalReason.INVALID_DECLARATION, single.check_model)
-    cross = snmm(frame, regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    cross = snmm(frame, regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
     _refused(RefusalReason.INVALID_DECLARATION, cross.check_model)
     assert cross.check_model(q_bounds=(-30.0, 30.0)).tested
     strict = result.check_model(rank_floor=10.0)
@@ -1197,12 +1197,12 @@ def test_check_model_uses_the_folds_of_the_structural_fit() -> None:
     """The nonparametric fit draws no split of its own: the shared folds are the fit's."""
     # Without a seed each fit would draw a different split, so only sharing makes them equal.
     result = snmm(
-        _simulated(500), regimens=REGIMENS, n_folds=3, **{**GLMS, "random_state": None}, **SIM
+        _simulated(500), regimens=REGIMENS, n_folds=5, **{**GLMS, "random_state": None}, **SIM
     )
     check = result.check_model(q_bounds=(-30.0, 30.0))
     assert np.array_equal(check.ltmle.folds.assignment, result.folds.assignment)
     assert isinstance(check.ltmle, cleverly.longitudinal.LongitudinalResult)
-    assert check.ltmle.config.n_folds == 3
+    assert check.ltmle.config.n_folds == 5
     assert isinstance(LTMLE, type)
 
 
@@ -1348,7 +1348,7 @@ def test_check_model_covariance_degrees_of_freedom_and_clusters(clustered: bool)
 
 def test_the_one_call_form_equals_the_class() -> None:
     frame = _simulated(200)
-    kwargs = {**GLMS, "n_folds": 2}
+    kwargs = {**GLMS, "n_folds": 5}
     by_class = StructuralNestedMean(REGIMENS, **kwargs).fit(frame, **SIM)
     by_call = snmm(frame, regimens=REGIMENS, **kwargs, **SIM)
     assert list(by_class) == list(by_call)
@@ -1357,7 +1357,7 @@ def test_the_one_call_form_equals_the_class() -> None:
 
 def test_the_summary_prints_the_condition_and_the_bands() -> None:
     result = snmm(
-        _simulated(300), regimens=REGIMENS, n_folds=2, **{**GLMS, "simultaneous": True}, **SIM
+        _simulated(300), regimens=REGIMENS, n_folds=5, **{**GLMS, "simultaneous": True}, **SIM
     )
     summary = result.summary()
     assert summary.table("Simultaneous 95% bands").rows
@@ -1481,7 +1481,7 @@ def test_f1_a_zero_weight_row_does_not_count_toward_a_level() -> None:
         blip_features={2: ["A1"]},
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
     )
     error = _data_refused(
@@ -1579,7 +1579,7 @@ def test_f1_a_continuous_feature_does_not_hide_a_deficient_discrete_block() -> N
             blip_features={2: ["A1", "W"]},
             outcome_learner=_Unfit(),
             treatment_learner=_UnfitClassifier(),
-            n_folds=2,
+            n_folds=5,
         ).fit(_complement(), family="gaussian", **_ONCE_ON),
     )
     assert "no row with A1 = 0 takes level 0" in str(error)
@@ -1609,7 +1609,7 @@ def test_f1_a_determined_reference_category_of_a_one_hot_baseline_is_refused() -
             blip_features={2: ["C1", "C2"]},
             outcome_learner=_Unfit(),
             treatment_learner=_UnfitClassifier(),
-            n_folds=2,
+            n_folds=5,
         ).fit(frame, family="gaussian", **{**_ONCE_ON, "baseline": ["W", "C1", "C2"]}),
     )
     assert "no row with C1 = 0, C2 = 0 takes level 0" in str(error)
@@ -1628,7 +1628,7 @@ def test_f1_three_level_sets_that_each_identify_alone_can_fail_together() -> Non
             blip_features={2: ["A1", "B"]},
             outcome_learner=_Unfit(),
             treatment_learner=_UnfitClassifier(),
-            n_folds=2,
+            n_folds=5,
         ).fit(_cells(allowed), family="gaussian", **_WITH_B),
     )
     assert "take only levels" in str(error)
@@ -1645,7 +1645,7 @@ def test_f1_a_three_level_additive_design_with_one_restricted_cell_still_fits() 
             blip_features={2: ["A1", "B"]},
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(_cells(allowed), family="gaussian", **_WITH_B)
     assert np.isfinite(result["blip[A2:2:B]"].psi)
@@ -1661,7 +1661,7 @@ def test_f1_an_additive_design_with_a_determined_joint_cell_still_fits() -> None
             blip_features={2: ["A1", "B"]},
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(_complement(additive=True), family="gaussian", **_WITH_B)
     assert np.isfinite(result["blip[A2:1:B]"].psi)
@@ -1695,7 +1695,7 @@ def test_f1_the_intercept_alone_on_such_a_design_still_fits() -> None:
         result = StructuralNestedMean(
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(_once_on(2), family="gaussian", **_ONCE_ON)
     assert np.isfinite(result["blip[A2:1:intercept]"].psi)
@@ -1923,7 +1923,7 @@ def test_an_additive_law_whose_joint_cell_is_empty_or_determined_is_not_refused(
             blip_features={2: ["A1", "B"]},
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(frame, family="gaussian", **_WITH_B)
     a1, b, a2 = (frame[c].to_numpy() for c in ("A1", "B", "A2"))
@@ -2004,7 +2004,7 @@ def test_the_glm_still_separates_on_a_history_where_every_cell_varies() -> None:
         StructuralNestedMean(
             outcome_learner=GLM(),
             treatment_learner=GLM(family="binomial"),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(frame, family="gaussian", **_ONCE_ON)
     message = str(raised.value)
@@ -2012,12 +2012,12 @@ def test_the_glm_still_separates_on_a_history_where_every_cell_varies() -> None:
 
 
 def _thin_in_one_fold() -> tuple[pd.DataFrame, Folds]:
-    """Eight rows of level 0 in the A1 = 1 cell, every one of them in fold 0 of three."""
+    """Eight rows of level 0 in the A1 = 1 cell, every one of them in fold 0 of five."""
     frame = _thin(8)
     thin = (frame["A1"] == 1).to_numpy() & (frame["A2"] == 0).to_numpy()
-    assignment = np.arange(len(frame)) % 3
+    assignment = np.arange(len(frame)) % 5
     assignment[thin] = 0
-    return frame, Folds(assignment.astype(np.int64), 3)
+    return frame, Folds(assignment.astype(np.int64), 5)
 
 
 def _glm_fit(frame: pd.DataFrame) -> StructuralNestedMeanResult:
@@ -2029,7 +2029,7 @@ def _glm_fit(frame: pd.DataFrame) -> StructuralNestedMeanResult:
             blip_features={2: ["A1"]},
             outcome_learner=LinearRegression(),
             treatment_learner=GLM(family="binomial"),
-            n_folds=3,
+            n_folds=5,
             random_state=0,
         ).fit(frame, family="gaussian", **_ONCE_ON)
 
@@ -2095,7 +2095,7 @@ def test_the_documented_example_is_not_refused() -> None:
         blip_features=features,
         outcome_learner=GLM(family="binomial"),
         treatment_learner=GLM(family="binomial"),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
         **design,
     )
@@ -2141,7 +2141,7 @@ def _edge_estimator(blip: dict[int, list[Any]]) -> StructuralNestedMean:
         blip_features=blip,
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=2,
+        n_folds=5,
         random_state=0,
     )
 
@@ -2216,7 +2216,7 @@ def test_f3_a_binomial_glm_regressing_a_continuous_target_is_refused_with_the_re
             blip_features={2: ["L2"]},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(frame, **binary),
     )
@@ -2236,7 +2236,7 @@ def test_f3_a_binomial_glm_still_regresses_a_target_on_the_unit_interval() -> No
             blip_features={2: ["L2"]},
             outcome_learner=GLM(family="binomial"),
             treatment_learner=GLM(family="binomial"),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(frame, **{**_EDGE, "family": "binomial"})
     assert np.isfinite(result.estimates["blip[A2:1:L2]"].psi)
@@ -2254,7 +2254,7 @@ def test_f4_the_band_note_does_not_say_a_blip_has_no_interval() -> None:
             blip_features={2: ["W"]},
             outcome_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
-            n_folds=2,
+            n_folds=5,
             random_state=0,
         ).fit(_edge_frame(), **_EDGE)
     text = " ".join(str(result.summary()).split())
@@ -2263,3 +2263,65 @@ def test_f4_the_band_note_does_not_say_a_blip_has_no_interval() -> None:
     assert all(result.estimates[name].supplies_inference for name in blips)
     assert "which have no interval" not in text
     assert "lie outside the family the bands cover" in text
+
+
+# ------------------------------------------------------------ the single-split fold floor
+
+
+def _few_fold_refused(call: Callable[[], Any], realized: int) -> MethodConfigurationError:
+    with pytest.raises(MethodConfigurationError) as raised, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        call()
+    assert raised.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    message = str(raised.value)
+    assert f"one split of {realized} folds" in message
+    assert "Remark 3.1" in message
+    assert "n_folds >= 5" in message and "n_folds=1" in message
+    return raised.value
+
+
+def test_the_single_split_fold_floor_is_five() -> None:
+    assert module._MIN_SINGLE_SPLIT_FOLDS == 5
+
+
+@pytest.mark.parametrize("n_folds", [2, 3, 4])
+def test_a_single_split_of_two_to_four_folds_is_refused(n_folds: int) -> None:
+    _few_fold_refused(
+        lambda: snmm(_simulated(), regimens=REGIMENS, n_folds=n_folds, **GLMS, **SIM), n_folds
+    )
+
+
+def test_a_request_capped_below_the_floor_by_the_clusters_is_refused() -> None:
+    """Ten folds over three clusters realize three, and the check reads the realized split."""
+    _few_fold_refused(
+        lambda: snmm(_simulated(clusters=3), regimens=REGIMENS, n_folds=10, id="id", **GLMS, **SIM),
+        3,
+    )
+
+
+def test_a_refit_on_a_frozen_two_fold_split_is_refused() -> None:
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
+    folds = Folds((np.arange(result.data.n) % 2).astype(np.int64), 2)
+    _few_fold_refused(lambda: result.estimator.refit(result.data, frozen_folds=(folds,)), 2)
+
+
+@pytest.mark.parametrize("n_folds", [1, 5])
+def test_in_sample_and_five_fold_fits_pass_the_floor(n_folds: int) -> None:
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=n_folds, **GLMS, **SIM)
+    assert result.folds.n_folds == n_folds
+
+
+def test_without_the_floor_a_two_fold_fit_runs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deliberate-mutation control: at a floor of two the refused fit goes through."""
+    monkeypatch.setattr(module, "_MIN_SINGLE_SPLIT_FOLDS", 2)
+    result = snmm(_simulated(), regimens=REGIMENS, n_folds=2, **GLMS, **SIM)
+    assert result.folds.n_folds == 2
+
+
+def test_a_five_fold_fits_own_refits_read_its_folds() -> None:
+    """The model check and a planned refit on the fit's own folds both pass the floor."""
+    result = snmm(_simulated(500), regimens=REGIMENS, n_folds=5, **GLMS, **SIM)
+    check = result.check_model(q_bounds=(-30.0, 30.0))
+    assert check.ltmle.folds.n_folds == 5
+    plan = result.estimator._planned_refit(result.data, frozen_folds=(result.folds,))
+    assert plan is not None

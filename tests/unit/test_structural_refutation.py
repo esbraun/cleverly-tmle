@@ -48,7 +48,7 @@ def _fit(frame: pd.DataFrame, **settings: object) -> object:
     options: dict[str, object] = {
         "outcome_learner": GLM(family="binomial"),
         "treatment_learner": GLM(family="binomial"),
-        "n_folds": 2,
+        "n_folds": 5,
         "random_state": 0,
         "simultaneous": False,
     }
@@ -431,7 +431,7 @@ def test_the_structural_configuration_reads_the_fit(structural_result) -> None: 
     assert fit.method == "StructuralNestedMean"
     assert fit.estimand_kind == "blip"
     assert fit.nodes == 2
-    assert fit.cross_fitting == "folds=2"
+    assert fit.cross_fitting == "folds=5"
     assert fit.outcome_family == "binomial"
     assert fit.min_event_count is not None
     # The unset regression learner resolves to the outcome learner, not the default library.
