@@ -480,8 +480,8 @@ class PanelTokens:
         numpy.ndarray
             ``(len(rows), S, token_width)`` values.
         """
-        index = slice(None) if rows is None else np.asarray(rows)
-        size = self.n if rows is None else len(index)
+        index: slice | np.ndarray = slice(None) if rows is None else np.asarray(rows)
+        size = self.n if rows is None else len(np.asarray(rows))
         shape = (size, self.length, self.token_width)
         if out is None:
             buffer = np.zeros(shape)
@@ -722,8 +722,9 @@ class TDTransformer(BaseEstimator):
         ``train_fn(module, data, *, generator) -> TrainingRecord | None`` replaces the whole
         training loop.  ``data`` is a :class:`~cleverly.learners.torch.TrainingData` whose
         ``loss`` is the joint loss and whose ``batch(rows)`` builds the training tensors of
-        those units on demand (:meth:`joint_loss` lists them).  It cannot be combined with ``param_groups``,
-        ``optimizer``, ``lr_scheduler``, ``train_step`` or ``keep_optimizer_state=True``.
+        those units on demand (:meth:`joint_loss` lists them).  It cannot be combined with
+        ``param_groups``, ``optimizer``, ``lr_scheduler``, ``train_step`` or
+        ``keep_optimizer_state=True``.
     keep_optimizer_state : bool, default=False
         Keep the optimizer's ``state_dict`` at the kept epoch as ``optimizer_state_``.
     predict_batch_size : int or None, default=None
