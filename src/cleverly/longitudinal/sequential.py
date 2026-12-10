@@ -3737,15 +3737,25 @@ def _require_regimen_followers(
         "no unit there can be regressed on or weighted. The regimen is not "
         "supported by this sample."
     )
-    raise LongitudinalError(
-        opening
-        + (
-            ""
-            if outer_fold is None
-            else " " + _CROSS_FIT_NODE_REMEDY.format(alternative="choose a supported regimen")
+    from .learned import LearnedRegimen
+
+    if outer_fold is None:
+        remedy = ""
+    elif isinstance(plan.regimen, LearnedRegimen):
+        # A learned regimen refuses the in-sample fit, so the general remedy would point at
+        # a refusal (X165-F9).
+        remedy = (
+            " A learned regimen fits each node's regression on the training rows of every "
+            "treatment prefix, so every branch needs followers in every training fold, and "
+            "a learned regimen has no in-sample fit. This branch has no followers in that "
+            "training fold, so the learned regimen is not supported by this sample: every "
+            "branch has to be observed in every training fold. The fold count is not a "
+            "remedy, because choosing it after this refusal picks the split by the data."
         )
-        + _risk_set_hint(data, plan, time)
-        + _rule_hint(plan, data, at_risk, time)
+    else:
+        remedy = " " + _CROSS_FIT_NODE_REMEDY.format(alternative="choose a supported regimen")
+    raise LongitudinalError(
+        opening + remedy + _risk_set_hint(data, plan, time) + _rule_hint(plan, data, at_risk, time)
     )
 
 

@@ -591,12 +591,12 @@ def test_an_unconverged_calibration_is_not_called_separation(
     rng = np.random.default_rng(8)
     design = rng.normal(size=(200, 2))
     target = (design[:, 0] + rng.normal(size=200) > 0.0).astype(float)
-    original = surface_module.LogisticRegression
+    original = surface_module.logistic_regression
 
     def stalled(**kwargs: Any) -> Any:
         return original(**{**kwargs, "max_iter": 1})
 
-    monkeypatch.setattr(surface_module, "LogisticRegression", stalled)
+    monkeypatch.setattr(surface_module, "logistic_regression", stalled)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         strength, method = _binary_calibration(design, target, [0], np.ones(200))

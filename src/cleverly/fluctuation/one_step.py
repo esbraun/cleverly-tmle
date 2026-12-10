@@ -56,7 +56,7 @@ from .iterative import (
     _rule_state,
     apply_logistic,
 )
-from .submodel import Submodel, weighted_form
+from .submodel import Submodel, fitting_form
 
 __all__ = ["solve_one_step"]
 
@@ -127,7 +127,7 @@ def solve_one_step(
         raise ValueError(f"step_size must be positive; got {step_size}")
 
     scoring_h = submodel.observed
-    fit_submodel, fit_weights = weighted_form(submodel, w) if target_weights else (submodel, w)
+    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
     epsilon = np.zeros(fit_submodel.dim)
@@ -239,7 +239,7 @@ def _solve_one_step_ruled(
         raise ValueError(f"step_size must be positive; got {step_size}")
 
     scoring_h = submodel.observed
-    fit_submodel, fit_weights = weighted_form(submodel, w) if target_weights else (submodel, w)
+    fit_submodel, fit_weights = fitting_form(submodel, w, target_weights=target_weights)
 
     current = initial.shrunk(alpha)
     epsilon = np.zeros(fit_submodel.dim)

@@ -288,13 +288,16 @@ def test_an_unconverged_target_reports_nan_for_every_covariate_as_the_baseline(
     from tests.unit import _simulated_confounding_support as support
 
     surface_module = importlib.import_module("cleverly.sensitivity.simulated_confounding")
-    original = LogisticRegression
+    library_fit = surface_module.logistic_regression
 
     def stalled(**kwargs: Any) -> Any:
-        return original(**{**kwargs, "max_iter": 1})
+        return LogisticRegression(**{**kwargs, "max_iter": 1})
+
+    def library_stalled(**kwargs: Any) -> Any:
+        return library_fit(**{**kwargs, "max_iter": 1})
 
     fit = _binary_weighted_fit()
-    monkeypatch.setattr(surface_module, "LogisticRegression", stalled)
+    monkeypatch.setattr(surface_module, "logistic_regression", library_stalled)
     monkeypatch.setattr(support, "LogisticRegression", stalled)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

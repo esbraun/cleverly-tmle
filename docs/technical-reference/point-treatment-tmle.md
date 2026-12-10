@@ -95,11 +95,26 @@ $$
 $$
 
 The intervention mean uses the targeted arm mean. With complete outcomes, the natural-course mean
-uses the empirical distribution. PAF is undefined when the observed outcome risk is zero. The
-complete-data construction follows Díaz Muñoz and van der Laan (2012). Hubbard and van der Laan
-(2008), Equation (2), give the two transforms. The missing-outcome natural-course construction is
-stated below, and [PAR and PAF with missing outcomes](#par-and-paf-with-missing-outcomes) gives the
-attributable stack.
+uses the empirical distribution: the estimate is the weighted mean of $Y$, and its influence curve
+is $w\{Y-\hat\psi\}$. The complete-data construction follows Díaz Muñoz and van der Laan (2012).
+Hubbard and van der Laan (2008), Equation (2), give the two transforms. The missing-outcome
+natural-course construction is stated below, and
+[PAR and PAF with missing outcomes](#par-and-paf-with-missing-outcomes) gives the attributable
+stack.
+
+A TMLE fit whose only target is the complete-outcome natural-course mean, with no baseline
+strata, reads the observed law alone. It fits no outcome regression and no treatment mechanism,
+and `planned_fits()` counts no learner fit. Beside an arm target, with missing outcomes, or with
+baseline strata (whose per-stratum means and simultaneous band take the stratified route), the
+mean is reported from a fit that runs the nuisances the other targets need. A diagnostic that
+reads a nuisance (`support()`, `truncation_curve()`, `learners()`, `nuisance_models()`) does not
+apply to the learner-free fit and raises `CapabilityError`.
+
+PAF is undefined when the observed outcome risk is zero, and raises `DataError` there. A binary
+outcome with one value on every row the outcome regression is fitted on raises `DataError` before
+any learner, because there is no regression to learn. When that value is zero and PAF is
+requested, the message first says that PAF is undefined at zero observed risk. The learner-free natural-course mean of such
+an outcome reports the constant, with its interval withheld at the boundary.
 
 The [population-impact example](../examples/population-impact.ipynb) fits the natural-course mean,
 PAR and PAF with missing outcomes, cross-fitted, and the controlled direct effect below in sample.
@@ -132,6 +147,14 @@ $\|\hat\pi-\pi_0\|_{P_0}\|\hat m^\star-m_0\|_{P_0}=o_P(n^{-1/2})$.
 
 The efficiency claim also requires the bounded response fit to converge to $\pi_0$. Clipping cannot
 supply that condition below the true response probability on a set with positive probability.
+
+**An arm with no respondent.** Response positivity fails in the sample when an arm holds
+positive-weight rows but none of them has an observed outcome. Then $m(a,W)$ is not identified at
+that arm, and $\pi(a,W)$ is zero there. Every missing-outcome fit that reads the arm refuses with
+a `DataError` before any learner, in sample and cross-fitted: the natural-course mean, PAR and PAF
+read every arm a row takes, and an arm-indexed target reads the arms it reports. The same check
+runs in each baseline stratum, over the arms the target reads there. A target that does not read
+the arm, such as `ey1` alone with no respondent at arm 0, still fits, with or without strata.
 
 #### Stacked CV-TMLE for this target
 
@@ -170,7 +193,8 @@ raises `DataError`.
 
 | failure | what the message tells you to do |
 | --- | --- |
-| the sample holds fewer than two respondents or fewer than two nonrespondents | use the in-sample estimator. No fold count or `random_state` can succeed |
+| the sample holds fewer than two nonrespondents | use the in-sample estimator. No fold count or `random_state` can succeed |
+| the sample holds fewer than two respondents | none: some arm then has no respondent, which [the identification refusal](#missing-outcomes-and-controlled-direct-effects) states for the in-sample fit too |
 | one training complement holds no respondent or no nonrespondent | use the in-sample estimator, or collect more observations at the rare level |
 
 Both messages name the in-sample estimator as `CrossFitting(enabled=False)`. The engine form is
@@ -465,7 +489,7 @@ In that column, "in sample" is `CrossFitting(enabled=False)`. The engine form is
 
 | scope | minimum content | remedy the message names |
 | --- | --- | --- |
-| sample | two respondents, two nonrespondents, and two respondents in each arm | fit in sample |
+| sample | two respondents, two nonrespondents, and two respondents in each arm | fit in sample. An arm the target reads with no respondent meets [the identification refusal](#missing-outcomes-and-controlled-direct-effects) first, which names no in-sample remedy |
 | sample, binary outcome | two respondents with each outcome | fit in sample. With no respondent at one outcome, no remedy: an in-sample fit sees the same single class |
 | sample, each role whose learner is a package `SuperLearner` with a classification task | three rows in each class of the role target | replace that learner. With exactly two rows in the class, the message also names fit in sample |
 | each training complement | one respondent, one nonrespondent, one row in each arm, and one respondent in each arm | fit in sample, or collect more observations at the rare level |
@@ -816,7 +840,7 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | --- | --- | --- |
 | `fluctuation="logistic"` or `"linear"` | the submodel the outcome regression is fluctuated along | no. Both solve the same score |
 | `algorithm="iterative"` or `"one_step"` | Newton iteration, or the universal least-favorable submodel of van der Laan and Gruber (2016) | no. The two are pinned to agree by an exact identity |
-| `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation |
+| `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation. A continuous-dose MSM always fits the weighted form, so the option leaves it unchanged ([MSM projections](msm-projections.md#the-algorithm-as-implemented)) |
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
 | `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |

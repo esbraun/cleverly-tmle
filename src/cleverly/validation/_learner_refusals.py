@@ -116,9 +116,18 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
         treatment or of a continuous dose (alone or as a component of a vector), and on a
         longitudinal ``LTMLE``, ``SDR``, ``IPSI`` or ``RieszLTMLE`` fit and the collaborative
         and drift-corrected survival variants, with or without a sampling design (two-phase,
-        case-control or replicate weights; X130 Part D plan, 1.2.7).
+        case-control or replicate weights; X130 Part D plan, 1.2.7). A point fit of the
+        complete-outcome natural-course mean alone ran no learner, and is refused.
     """
+    from ..targets.population_intervention import (
+        OBSERVED_LAW_NUISANCE_REFUSAL,
+        is_observed_law_fit,
+    )
+
     family = str(getattr(result, "assessment_family", "point"))
+    if family == "point" and is_observed_law_fit(result):
+        # The complete-outcome natural-course mean ran no learner to assess.
+        return OBSERVED_LAW_NUISANCE_REFUSAL
     method = _fitted_method(result)
     redirect = _REDIRECTS.get((family, method))
     if redirect is not None:

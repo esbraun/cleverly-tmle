@@ -2279,7 +2279,7 @@ a pickle round trip and `save`. The table compares the two classes of fit.
 | --- | --- | --- |
 | model | a declared known mechanism, or `LogisticRegression` | `SuperLearner`, even with `LogisticRegression` in its library; `LogisticRegressionCV`; any other learner |
 | treatment classes | two arms, or more than two | none |
-| penalty | none (`C=numpy.inf` or `penalty=None`), or L2 with a fixed C | L1 or elastic net |
+| penalty | none (`C=numpy.inf`, `alpha=0`, or `penalty=None` before scikit-learn 1.10), or L2 with a fixed C or `alpha` | L1 or elastic net |
 | solver and weights | any solver except `liblinear`; `class_weight=None` | `solver="liblinear"`; any `class_weight` |
 | pipeline | none, or `StandardScaler` and `"passthrough"` steps before the model | any other step; `screen_treatment=True` |
 
@@ -2294,7 +2294,7 @@ qualify". The remedy of a key without its own remedy is `nu2_estimator="doubly_r
 | `unrecorded` | the nuisance holds no per-fold record of the fitted treatment learner. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `treatment_design` | the treatment model read a covariate set that differs from the design the stack rebuilds. No roadmap item | `nu2_estimator="doubly_robust"` |
 | `screened` | `screen_treatment=True` and the screen kept every covariate. A screen that drops a covariate gives `treatment_design` | `nu2_estimator="doubly_robust"` |
-| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C by cross-validation | pass `LogisticRegression` with a fixed C |
+| `cv_penalty` | the final model is `LogisticRegressionCV`, which selects C (or `alpha`) by cross-validation | pass `LogisticRegression` with a fixed C or `alpha` |
 | `super_learner` | the learner is a `SuperLearner` | `nu2_estimator="doubly_robust"` |
 | `other_learner` | the final model is any other learner | `nu2_estimator="doubly_robust"` |
 | `pipeline` | a step before the final model is not exactly `StandardScaler` or `"passthrough"` | transform the covariates before the fit, or pass the bare model |
@@ -2842,9 +2842,11 @@ It invokes the existing complete projection and targeting solver in each cell.
 Movement remains a coefficient difference, including coefficients on log or logit scales.
 It never substitutes a ratio-scale coefficient view.
 
-For continuous treatment, the declared integration grid stays fixed after $A'=A+k_AU$.
-The replay freezes raw grid weights. The estimator applies its existing trapezoid rule once.
-The observed-dose design, raw weights, and support mask are recomputed at $A'$.
+For continuous treatment, the estimand is the integral over the declared dose range in every cell.
+Each cell builds its own quadrature from its own doses $A'=A+k_AU$, as a fresh fit does, because
+the density's bin edges, which the rule breaks at, move with the doses. The known design and
+weight are evaluated at the cell's nodes on the original baseline rows, and a cell on other rows
+is refused. The observed-dose design, raw weights, and support mask are recomputed at $A'$.
 Freezing these observed arrays would evaluate the score at the original treatment.
 
 Deterministic callbacks must accept the new dose vector. Callback and outcome-support failures remain recorded in their cells.
@@ -5708,10 +5710,14 @@ with more than two levels gives one contrast per non-reference level, each a row
 multiplicity adjustment counts rows. Before any fit, a `protocol=` that is not a
 `StudyProtocol` or `None` is refused (`TypeError`). `_checked_candidates` then refuses an unknown
 `adjustment=` (`ValueError`), a `multiplier_draws` or `multiplier_seed` that is not an integer
-(`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws (`ValueError`), data that
+(`TypeError`), fewer than `MINIMUM_MULTIPLIER_DRAWS = 1,000` draws and a negative
+`multiplier_seed`, under either adjustment (`ValueError`), data that
 is not a dataframe (`TypeError`), empty or repeated candidates (`ValueError`), and the outcome named
-as a candidate (`DataError`). The estimator's fold-policy and declaration refusals then run once.
-Each candidate in turn then meets the empty-adjustment and missing-value refusals (`DataError`;
+as a candidate (`DataError`); a bare string names one candidate, or one covariate. The
+estimator's fold-policy and declaration refusals then run once. Every candidate is then checked
+for presence in the frame and for missing values, a polars `NaN` included, before the first
+preparation reads the other candidates as covariates, so the refusal names the candidate role
+(`DataError`). Each candidate in turn then meets the empty-adjustment refusal (`DataError`;
 `tests/unit/test_rank_exposures.py`), the discrete preparation's limit of 20 levels, which
 refuses a continuous candidate, the outcome-scale refusal, so a cross-fitted fit of a continuous
 outcome needs a declared `q_bounds`, and the inference-status refusal below. Under
@@ -5736,10 +5742,14 @@ statistic; for an ordinary Wald row $t_j = |\hat\psi_j - \psi_{0j}| / \widehat{\
 $\hat R$ is the correlation of the rows' estimates from `estimate_covariance` on their influence
 curves, centred and cluster-aware, which every fit computes on the same $n$ rows. $B$ =
 `multiplier_draws` (default 10,000) draws $|Z^{(b)}|$, $Z^{(b)} \sim N(0, \hat R)$, by Cholesky
-from `default_rng(multiplier_seed)` give, for the rows ranked $t_{(1)} \ge \dots \ge t_{(m)}$,
+from `default_rng(multiplier_seed)` on the rows sorted by their `"candidate: parameter"` labels,
+digit runs compared as numbers (`X2` before `X10`), give, for the rows ranked $t_{(1)} \ge \dots \ge t_{(m)}$,
 $\tilde p_{(k)} = \max_{i \le k} B^{-1} \sum_b 1\{\max_{l \ge i} |Z^{(b)}_{(l)}| \ge t_{(i)}\}$,
 then $\min(1, \max(\tilde p_{(k)}, p_{(k)}))$. The floor at the row's own p-value changes a value
-only by Monte Carlo error.
+only by Monte Carlo error. Drawing in label order, with ties in $t$ broken in that order too,
+leaves the adjusted p-values unchanged by any reordering of `candidates=`; a draw in fit order
+would hand the same normal vectors to other rows and move them by Monte Carlo error
+(`tests/unit/test_rank_exposures_max_t.py`).
 
 The draws are the exact conditional law of the Gaussian-multiplier
 bootstrap of the studentized curves (Chernozhukov, Chetverikov and Kato 2013, Theorem 5.1).
