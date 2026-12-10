@@ -112,15 +112,15 @@ PROPERTY_CELLS = {
 
 #: The support row the registering change adds, declared before any run.
 #:
-#: ``learned``: row ``G66``, the key of every fit of this study: ``LTMLE``, an end-of-study binary
-#: outcome at three binary nodes, censoring, cross-fitted, no weights, no clusters, no known
-#: factor and every option at its default. It licenses ``point`` and ``wald``. It is added if,
-#: and only if, these verdicts pass as declared: the primary performance tests (bias leg,
-#: coverage floor, SE sanity); the ``interval_calibration`` verdicts, the positive and both
+#: ``learned``: row ``G47.three_node``, the key of every fit of this study: ``LTMLE``, an
+#: end-of-study binary outcome at three binary nodes, censoring, cross-fitted, no weights, no
+#: clusters, no known factor and every option at its default. It licenses ``point`` and ``wald``. It
+#: is added if, and only if, these verdicts pass as declared: the primary performance tests (bias
+#: leg, coverage floor, SE sanity); the ``interval_calibration`` verdicts, the positive and both
 #: controls; the ``conservative_coverage`` verdicts, the positive and its control; the
 #: ``targeting_necessity`` verdicts of both labels; and the ``fold_locality`` verdicts. Neither
-#: ``n`` nor the fold count is in the key, so the limits must name ten folds and n = 3,200. The
-#: node count is in the key, so the row covers three nodes and not four or more.
+#: ``n`` nor the fold count is in the key, so the limits must name ten folds and n = 3,200. The node
+#: count is in the key, so the row covers three nodes and not four or more.
 #:
 #: The row would not cover a continuous outcome, declared node bounds, ``ratio_trim=``, an
 #: uncensored panel or a known mechanism, a stopping rule, nor a misspecified treatment or
@@ -129,7 +129,7 @@ PROPERTY_CELLS = {
 #: ``reporting`` with an owner row, and the row is not added.
 SUPPORT_ROWS = {
     "learned": {
-        "row": "G66",
+        "row": "G47.three_node",
         "regimens": ("learned",),
         "splitting": ("cross_fitted",),
         "missing": ("censoring",),

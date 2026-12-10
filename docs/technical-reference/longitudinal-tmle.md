@@ -224,6 +224,22 @@ own curve, which carries both regimens' remainders. When a node misses its
 rule, a `score_unsolved` warning names each node over its threshold once for each stacked solve. A
 `LongitudinalResult` has no `score_check()`, so the summary note is its report.
 
+A targeting `TMLE` fit whose node walk leaves a score unsolved reads experimental and keeps its
+row. Under the default rule a row of `diagnostics.score_equations()` is unsolved when its
+relative score exceeds the report's tolerance, 0.001 (not the solver's `tol=`); under a declared
+rule, when its rule ratio exceeds one. The reason names the unsolved nodes, for example a
+`step_bound=` too short to finish within `max_iter`. One verdict covers every draw of a
+cross-fitted or repeated fit, and the band, the contrasts and the bootstrap interval carry it. A
+truncation replay keeps the verdict of the fit it replays.
+
+The label reads the score alone, so it can differ from the report's `passed`. A row passes the
+report only when its node also converged and its relative score is at most 0.001. A node that
+solved its score but stopped on another criterion (a separated cell, a step failure at a tiny
+residual) fails the report and keeps the label, because its fit is the targeted estimator. A fit
+that met its declared rule with a relative score above 0.001 fails the report and keeps the label
+too, as a point fit under a declared rule is judged by its rule ratio. `tests/unit/test_longitudinal_score_label.py` checks the bounded
+fit, the declared-rule exception on the `G55` law and a mutation that drops the verdict.
+
 `tests/unit/test_stopping_rule_longitudinal.py` computes the threshold and the ratio of every node
 by hand with `pandas`. It covers a single fold, cross-fitting, survival, competing risks, every
 repeated-outcome composition, a long panel, clusters and stacked MSM nodes. The crafted-node
@@ -1363,7 +1379,8 @@ Both algorithms take the targeting rules of point-treatment TMLE.
 | ignored settings | `step_size` is accepted and unused, as on point `TMLE` | `max_iter` |
 
 A fit that stops short sets `converged` to false and raises `ConvergenceWarning`. Its record names
-the failure class.
+the failure class. A walk that stops with a score unsolved reads experimental
+([targeting options at each node](#targeting-options-at-each-node)).
 
 The accepted $\Sigma$-norm trace of a walk never rises. The walk loss is the negative weighted
 log-likelihood at each unbounded node plus the quasi-binomial loss at each bounded node, as
@@ -2069,7 +2086,8 @@ summary prints the target and these shares.
 | two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
 | two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| more than two nodes, with every option at its default | experimental. The node count is part of the support key, so G47 does not cover it, and no study cell measures it yet. The construction at three and four nodes is checked below |
+| three nodes, with every option at its default | supported, row `G47.three_node` of the [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md) |
+| four or more nodes, with every option at its default | experimental. The node count is part of the support key, and no study cell measures four or more nodes. The construction at four nodes is checked below |
 | one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
 | a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source for these compositions was read, and no construction of them is checked |
 | `repeats` above 1 | refused (X11 (b2)). The median over draws estimates no defined parameter. Use `repeats=1` |
@@ -3944,6 +3962,15 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | $T U$ |  |  |  |  |  |  |  | 8.04 |  |
 | $T U J$ |  |  |  |  |  |  |  | 16.6 |  |
 | $U p$ |  |  |  |  |  |  |  | 2.85 |  |
+
+A treatment or censoring node holds one read-only history design at the observed arms, and each
+regimen's design is built from it by row: the observed design with the regimen's arm columns
+written over its own, for the rows a fold fits or predicts (`PlanRows` in
+`cleverly.longitudinal.data`). The constants were fitted when every regimen held a whole design,
+so the $R p$ terms now over-count. Rechecked on 86 node-wise cells of the `ltmle`, `sdr`, `ipsi`,
+`hazard_one_node`, `hazard_backward` and `hazard_separable` families at 5,000 to 100,000 units, the
+prediction is 1.37 to 3.38 times the traced peak, under the factor 3.5 the refusal states, and no
+constant changed.
 
 `tests/diagnostics/x106_j2d_memory/generate.py` writes this table, the route families' table below,
 the two tables of [calibrated ranges](#calibrated-ranges) and the guard's literals from the
