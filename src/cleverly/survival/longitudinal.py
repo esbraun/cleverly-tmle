@@ -469,7 +469,7 @@ class _Regime:
     rule: Callable[[Any], Any] | None = None
 
 
-def _read_regimes(regimes: Any) -> list[_Regime]:
+def _read_regimens(regimens: Any) -> list[_Regime]:
     """The regimes as static levels or declared rules; C7 for any other policy.
 
     A rule is a :class:`~cleverly.interventions.Rule` declared ``rule_kind="known"``, as
@@ -489,13 +489,13 @@ def _read_regimes(regimes: Any) -> list[_Regime]:
     )
     from ..interventions.base import _RULE_DECLARATION, refuse_regime_densities
 
-    if not isinstance(regimes, Mapping) or len(regimes) < 2:
+    if not isinstance(regimens, Mapping) or len(regimens) < 2:
         raise MethodConfigurationError(
-            "regimes is a mapping of at least two labels to a static level or a rule, such as "
+            "regimens is a mapping of at least two labels to a static level or a rule, such as "
             "{'always': 1, 'never': 0}"
         )
     out = []
-    for label, value in regimes.items():
+    for label, value in regimens.items():
         if isinstance(value, Static):
             out.append(_Regime(str(label), level=value.level))
         elif isinstance(value, Stochastic):
@@ -566,7 +566,7 @@ class ContinuousLongitudinalTMLE:
     ----------
     horizons : sequence of float
         The target times :math:`\tau_1 < \dots < \tau_K`.
-    regimes : mapping of str to level, Static or Rule
+    regimens : mapping of str to level, Static or Rule
         Each regime: a treatment level held at every decision visit, or a
         :class:`~cleverly.interventions.Rule` declared ``rule_kind="known"`` whose function
         takes a frame of the decision visits (``time``, ``visit``, the covariates by name and
@@ -662,7 +662,7 @@ class ContinuousLongitudinalTMLE:
         >>> cox = [CoxHazard("main")]
         >>> fit = ContinuousLongitudinalTMLE(
         ...     [2.0, 6.0],
-        ...     regimes={"always": 1, "never": 0},
+        ...     regimens={"always": 1, "never": 0},
         ...     reference="never",
         ...     cross_fit=False,
         ...     hazard_library=cox,
@@ -691,7 +691,7 @@ class ContinuousLongitudinalTMLE:
         self,
         horizons: Sequence[float],
         *,
-        regimes: Mapping[str, Any],
+        regimens: Mapping[str, Any],
         reference: str | None = None,
         causes: Mapping[int, str] | None = None,
         cross_fit: bool = True,
@@ -724,13 +724,13 @@ class ContinuousLongitudinalTMLE:
         if norm not in ("covariance", "variance", "euclidean"):
             raise MethodConfigurationError("norm is 'covariance', 'variance' or 'euclidean'")
         self.horizons = times
-        self._regimes = _read_regimes(regimes)
-        self.regimes = dict(regimes)
-        labels = [r.label for r in self._regimes]
+        self._regimens = _read_regimens(regimens)
+        self.regimens = dict(regimens)
+        labels = [r.label for r in self._regimens]
         self.reference = labels[0] if reference is None else str(reference)
         if self.reference not in labels:
             raise MethodConfigurationError(
-                f"reference {self.reference!r} is not one of the regimes {labels}"
+                f"reference {self.reference!r} is not one of the regimens {labels}"
             )
         self.causes = None if causes is None else {int(k): str(v) for k, v in causes.items()}
         self.cross_fit = bool(cross_fit)
@@ -1270,7 +1270,7 @@ class _Fit:
         self.followed: list[np.ndarray] = []
         heads = data.visit_index == 0
         unit_start = np.flatnonzero(heads)
-        for regime in self.est._regimes:
+        for regime in self.est._regimens:
             out = np.full(V, -1, dtype=int)
             if regime.rule is None:
                 if regime.level not in self.level_index:
@@ -1318,7 +1318,7 @@ class _Fit:
         data = self.data
         first = data.first_visit
         tau0, last = self.est.horizons[0], self.est.horizons[-1]
-        for r, regime in enumerate(self.est._regimes):
+        for r, regime in enumerate(self.est._regimens):
             follow = self.followed[r][first]
             T, D = data.time[follow], data.event[follow]
             for code, label in self.causes.items():
@@ -1343,7 +1343,7 @@ class _Fit:
         data = self.data
         last = self.est.horizons[-1]
         self.caps: list[int] = []
-        for r, regime in enumerate(self.est._regimes):
+        for r, regime in enumerate(self.est._regimens):
             cap, fold, count = nuisance.visit_cap(
                 data, self.followed[r], self.folds, last, self.est.cross_fit
             )
@@ -1865,7 +1865,7 @@ class _Fit:
                 )
         passes = labels.size if est.cross_fit else 2
         folds = max(2, inner)
-        for r in range(len(est._regimes)):
+        for r in range(len(est._regimens)):
             for _ in range(passes * self.caps[r] * len(self.codes)):
                 if est.continuation_learner is not None:
                     count = count_learner(seed_unset(est.continuation_learner, seed), None)
@@ -1881,7 +1881,7 @@ class _Fit:
                     count,
                     upper=why + "; a node no unit reaches fits no continuation",
                 )
-        builder.multiply("regimes", len(est._regimes))
+        builder.multiply("regimes", len(est._regimens))
         builder.defer("check_longitudinal_memory")
         return builder.build("realized" if est.random_state is not None else "one draw")
 
@@ -1921,7 +1921,7 @@ class _Fit:
             visit_times=self.visit_grid.size,
             targets=len(self.targets),
             bins=len(est.horizons),
-            units=n * len(est._regimes),
+            units=n * len(est._regimens),
             covariates=covariates,
             block_cells=targeting.NODE_CELLS,
             jobs=est.n_jobs,
@@ -1930,7 +1930,7 @@ class _Fit:
             design_width=design_width(libraries, covariates),
             generic_continuation=est.continuation_learner is not None,
             stratified=any(isinstance(m, StratifiedNelsonAalen) for m in libraries),
-            regimes=len(est._regimes),
+            regimes=len(est._regimens),
             step_pairs=self._segment_cells(visits_kept),
             folds=est.n_folds if est.cross_fit else 1,
         )
@@ -1938,7 +1938,7 @@ class _Fit:
         self.resident, self.predicted = memory.resident(est.max_memory_bytes)
         if self.forced is not None:
             self.resident = self.forced[0]
-        cells = sum(node_rows) * self.grid.size * len(est._regimes)
+        cells = sum(node_rows) * self.grid.size * len(est._regimens)
         _LOG.info(
             "continuous-time longitudinal fit: about %d walked cells per pass over the nodes "
             "(about %.0f s per pass at 5 us a cell), predicted peak %.2f GiB, %s",
@@ -1962,7 +1962,7 @@ class _Fit:
         converged = True
         totals: list[FloatArray] = []
         death_rows = visit_rows = total_rows = underflow_rows = 0
-        for r, _regime in enumerate(est._regimes):
+        for r, _regime in enumerate(est._regimens):
             fit = fits[self.caps[r]]
             if est.cross_fit:
                 stitched: list[list[Any]] = [[None] * fit.labels.size for _ in range(fit.cap + 1)]
@@ -2039,7 +2039,7 @@ class _Fit:
             visit=first.records.get("visit"),
             censoring=first.records["censoring"],
             propensity=first.records.get("propensity"),
-            regimes=tuple(r.label for r in est._regimes),
+            regimes=tuple(r.label for r in est._regimens),
             caps=tuple(self.caps),
             past_cap_share=shares,
             followers_at_last=at_last,
@@ -2156,7 +2156,7 @@ class _Fit:
         last = est.horizons[-1]
         out = []
         kept = nuisance.kept_visits(data, last)
-        for r, regime in enumerate(est._regimes):
+        for r, regime in enumerate(est._regimens):
             ok = np.ones(data.n, dtype=bool)
             np.logical_and.at(ok, data.unit[kept], self.followed[r][kept])
             count = int(np.count_nonzero(ok & (data.time >= last)))
@@ -2175,7 +2175,7 @@ class _Fit:
         r"""Per regime and target time, :math:`\hat P^{G_r}(N^v(\tau) > K^*)` (W2)."""
         data, est = self.data, self.est
         out = []
-        for r, regime in enumerate(est._regimes):
+        for r, regime in enumerate(est._regimens):
             fit = fits[self.caps[r]]
             K = fit.cap
             prefix = self._prefix(fit, r, np.ones(data.n, dtype=bool), None)

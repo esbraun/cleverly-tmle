@@ -3397,7 +3397,7 @@ def fit_continuous_longitudinal() -> Any:
         warnings.simplefilter("ignore")
         return ContinuousLongitudinalTMLE(
             [8.0, 16.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=False,
             hazard_library=cox,

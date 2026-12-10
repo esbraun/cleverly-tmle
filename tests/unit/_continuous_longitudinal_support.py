@@ -201,7 +201,7 @@ def saturated(
         "random_state": 0,
     }
     settings.update(kwargs)
-    return ContinuousLongitudinalTMLE(horizons, regimes=regimes, **settings)
+    return ContinuousLongitudinalTMLE(horizons, regimens=regimes, **settings)
 
 
 #: The learner settings of the exact-law tests: saturated, or one side omitting ``L``.

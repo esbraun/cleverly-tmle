@@ -924,7 +924,7 @@ def cl_fit() -> Any:
         warnings.simplefilter("ignore")
         return ContinuousLongitudinalTMLE(
             [10.0, 20.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=True,
             random_state=0,

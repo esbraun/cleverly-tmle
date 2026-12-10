@@ -298,7 +298,7 @@ def test_the_engine_leaves_out_the_step_at_the_last_target_time() -> None:
         warnings.simplefilter("ignore")
         result = ContinuousLongitudinalTMLE(
             [8.0, 16.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=False,
             hazard_library=cox,
@@ -354,7 +354,7 @@ def test_a_cross_fitted_fit_cuts_its_groups_within_folds(monkeypatch: pytest.Mon
         warnings.simplefilter("ignore")
         result = ContinuousLongitudinalTMLE(
             [8.0, 16.0],
-            regimes={"always": 1, "never": 0},
+            regimens={"always": 1, "never": 0},
             reference="never",
             cross_fit=True,
             n_folds=2,

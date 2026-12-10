@@ -54,7 +54,7 @@ REGIMES = {"always": 1, "never": 0}
 
 def _fit(frame: pd.DataFrame, horizons: Any = (10.0, 20.0), **kwargs: Any) -> Any:
     settings: dict[str, Any] = {
-        "regimes": REGIMES,
+        "regimens": REGIMES,
         "reference": "never",
         "cross_fit": False,
         "random_state": 0,
@@ -117,7 +117,7 @@ def test_reduces_to_the_baseline_engine(end: float) -> None:
             ).fit_data(data.baseline_view())
             engine = ContinuousLongitudinalTMLE(
                 [10.0, 20.0],
-                regimes={"0": 0, "1": 1},
+                regimens={"0": 0, "1": 1},
                 cross_fit=False,
                 random_state=0,
                 max_iter=steps,
@@ -182,7 +182,7 @@ def test_saturated_fits_reduce_to_the_baseline_engine(monkeypatch: Any) -> None:
         baseline = baseline_estimator.fit_data(data.baseline_view())
         engine = ContinuousLongitudinalTMLE(
             [10.0, 20.0],
-            regimes={"0": 0, "1": 1},
+            regimens={"0": 0, "1": 1},
             cross_fit=False,
             visit_library=[CellHazard()],
             continuation_learner=CellRegressor(),
@@ -225,7 +225,7 @@ def test_initial_estimates_follow_the_arms(frame: pd.DataFrame) -> None:
     The record keeps the regimes in the order given and the result puts the reference first;
     here the two orders differ, so reading the record in the result's order would swap them.
     """
-    fit = _fit(frame, regimes={"never": 0, "always": 1}, reference="always", max_iter=0)
+    fit = _fit(frame, regimens={"never": 0, "always": 1}, reference="always", max_iter=0)
     assert fit.arms == ("always", "never")
     assert fit.record.regimes == ("never", "always")
     initial = fit.initial_estimates
@@ -483,7 +483,7 @@ def test_threads_and_memory_budget_do_not_change_the_fit(frame: pd.DataFrame) ->
 def test_other_policies_refuse(value: Any, kind: str) -> None:
     """C7: every policy other than a static level or a deterministic rule."""
     with pytest.raises(CapabilityError, match=kind) as caught:
-        ContinuousLongitudinalTMLE([10.0], regimes={"a": value, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"a": value, "never": 0})
     assert "not built in continuous time" in str(caught.value)
 
 
@@ -497,23 +497,23 @@ def test_rules_need_the_known_declaration(frame: pd.DataFrame) -> None:
     def treat_when_l(f: Any) -> Any:
         return (f["L"] == 1).astype(int)
 
-    fit = _fit(frame, regimes={"rule": _known(treat_when_l), "never": 0})
+    fit = _fit(frame, regimens={"rule": _known(treat_when_l), "never": 0})
     assert fit.arms == ("never", "rule")
     with pytest.raises(CapabilityError, match="needs a declaration") as caught:
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": treat_when_l, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": treat_when_l, "never": 0})
     assert caught.value.refusal.reason.value == "invalid_declaration"
     # A Rule whose declaration was changed after it was built refuses at the estimator.
     undeclared = _known(treat_when_l)
     object.__setattr__(undeclared, "rule_kind", None)
     with pytest.raises(CapabilityError, match="needs a declaration"):
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": undeclared, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": undeclared, "never": 0})
     object.__setattr__(undeclared, "rule_kind", "estimated")
     with pytest.raises(CapabilityError, match="learned from the analysis sample"):
-        ContinuousLongitudinalTMLE([10.0], regimes={"rule": undeclared, "never": 0})
+        ContinuousLongitudinalTMLE([10.0], regimens={"rule": undeclared, "never": 0})
 
 
 def test_static_intervention_reads_its_level(frame: pd.DataFrame) -> None:
-    fit = _fit(frame, regimes={"always": Static(1), "never": Static(0)})
+    fit = _fit(frame, regimens={"always": Static(1), "never": Static(0)})
     assert fit.arms == ("never", "always")
 
 
@@ -524,34 +524,34 @@ def test_continuous_and_multilevel_treatments_refuse(frame: pd.DataFrame) -> Non
         _fit(continuous)
     three = frame.assign(A=np.where(frame["L"] == 1, 2, frame["A"]))
     with pytest.raises(CapabilityError, match="treatment with 3 levels is not built"):
-        _fit(three, regimes={"always": 1, "never": 0})
+        _fit(three, regimens={"always": 1, "never": 0})
 
 
 def test_rule_outside_the_levels_refuses(frame: pd.DataFrame) -> None:
     """C10."""
     with pytest.raises(DataError, match="rule 'bad' returned 2 at"):
-        _fit(frame, regimes={"bad": _known(lambda f: np.full(len(f), 2)), "never": 0})
+        _fit(frame, regimens={"bad": _known(lambda f: np.full(len(f), 2)), "never": 0})
     with pytest.raises(DataError, match="returned None"):
-        _fit(frame, regimes={"bad": _known(lambda f: [None] * len(f)), "never": 0})
+        _fit(frame, regimens={"bad": _known(lambda f: [None] * len(f)), "never": 0})
 
 
 def test_mistakes_raise_the_library_errors(frame: pd.DataFrame, result: Any) -> None:
     """X171-F1: a static level outside the levels and a short rule are data errors; settings and
     contrast names are configuration errors, so code catching ``CleverlyError`` sees them all."""
     with pytest.raises(DataError, match="sets the treatment to 2"):
-        _fit(frame, regimes={"always": 2, "never": 0})
+        _fit(frame, regimens={"always": 2, "never": 0})
     with pytest.raises(DataError, match="returned 1 values"):
-        _fit(frame, regimes={"short": _known(lambda f: [1]), "never": 0})
+        _fit(frame, regimens={"short": _known(lambda f: [1]), "never": 0})
     for settings in (
-        {"regimes": ("always", "never")},
-        {"regimes": REGIMES, "norm": "max"},
-        {"regimes": REGIMES, "reference": "sometimes"},
+        {"regimens": ("always", "never")},
+        {"regimens": REGIMES, "norm": "max"},
+        {"regimens": REGIMES, "reference": "sometimes"},
     ):
         with pytest.raises(MethodConfigurationError):
             ContinuousLongitudinalTMLE([10.0], **settings)
     for horizons in ([], [-1.0], [20.0, 10.0]):
         with pytest.raises(MethodConfigurationError, match="horizons"):
-            ContinuousLongitudinalTMLE(horizons, regimes=REGIMES)
+            ContinuousLongitudinalTMLE(horizons, regimens=REGIMES)
     name = "cif_regimen[always, 1 @ t=10]"
     with pytest.raises(MethodConfigurationError, match="not a reported estimate"):
         result.contrast(lambda x: x[0], ["nope"])
@@ -573,9 +573,9 @@ def test_user_learners_in_sample_refuse() -> None:
 
     with pytest.raises(MethodConfigurationError, match="Lemma S8"):
         ContinuousLongitudinalTMLE(
-            [10.0], regimes=REGIMES, cross_fit=False, treatment_learner=LogisticRegression()
+            [10.0], regimens=REGIMES, cross_fit=False, treatment_learner=LogisticRegression()
         )
-    ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, cross_fit=True, treatment_learner=None)
+    ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=True, treatment_learner=None)
 
 
 def test_visit_cap_below_one_refuses() -> None:
@@ -590,7 +590,7 @@ def test_few_followers_and_past_cap_warn() -> None:
     frame = simulate_ct(150, 11, visit_rate=0.4)
     with pytest.warns(UserWarning) as caught:
         ContinuousLongitudinalTMLE(
-            [10.0, 20.0], regimes=REGIMES, cross_fit=False, random_state=0, **COX
+            [10.0, 20.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(frame, **CT_COLUMNS)
     texts = [str(w.message) for w in caught]
     assert any("fewer than 30" in t and "experimental" in t for t in texts)
@@ -735,7 +735,7 @@ def test_visit_cap_under_cross_fitting(monkeypatch: Any) -> None:
 
     horizons = [10.0, 20.0, 30.0]
     estimator = ContinuousLongitudinalTMLE(
-        horizons, regimes=REGIMES, reference="never", n_folds=10, random_state=0, **COX
+        horizons, regimens=REGIMES, reference="never", n_folds=10, random_state=0, **COX
     )
     with monkeypatch.context() as patch, warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -805,7 +805,7 @@ def test_visit_jump_bound(monkeypatch: Any) -> None:
     assert all(np.isfinite(e.std_error) for e in scheduled.values())
     with pytest.warns(PositivityWarning, match="a visit jump of one or more"):
         ContinuousLongitudinalTMLE(
-            [4.0, 10.0], regimes=REGIMES, cross_fit=False, random_state=0, **COX
+            [4.0, 10.0], regimens=REGIMES, cross_fit=False, random_state=0, **COX
         ).fit(_scheduled(True), **CT_COLUMNS)
     skipped = _fit(_scheduled(True), horizons=(4.0, 10.0))
     assert skipped.record.visit_bound_share > 0.0
@@ -833,7 +833,7 @@ def test_visit_jump_bound_under_cross_fitting(monkeypatch: Any) -> None:
 
     monkeypatch.setattr(longitudinal, "scheduled_parts", spy)
     estimator = ContinuousLongitudinalTMLE(
-        [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
+        [4.0, 10.0], regimens=REGIMES, n_folds=5, random_state=0, **COX
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)
@@ -864,7 +864,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
     from cleverly.survival import _longitudinal_targeting as T
 
     estimator = ContinuousLongitudinalTMLE(
-        [4.0, 10.0], regimes=REGIMES, n_folds=5, random_state=0, **COX
+        [4.0, 10.0], regimens=REGIMES, n_folds=5, random_state=0, **COX
     )
 
     def fitted() -> Any:
@@ -903,7 +903,7 @@ def test_scheduled_visits_are_judged_over_the_whole_node(monkeypatch: Any) -> No
 
 def test_in_sample_fits_take_the_default_libraries(monkeypatch: Any) -> None:
     """C13 lets the shipped hazard learners through in sample."""
-    estimator = ContinuousLongitudinalTMLE([10.0], regimes=REGIMES, cross_fit=False, **COX)
+    estimator = ContinuousLongitudinalTMLE([10.0], regimens=REGIMES, cross_fit=False, **COX)
     assert estimator._default_nuisances_only()
     assert longitudinal.IN_SAMPLE_LEARNER_TEXT.startswith("an in-sample fit")
 
@@ -983,7 +983,7 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
     from cleverly._planned_fits import refit_plan
 
     settings: dict[str, Any] = {
-        "regimes": REGIMES,
+        "regimens": REGIMES,
         "reference": "never",
         "cross_fit": False,
         "random_state": 0,
@@ -1083,7 +1083,7 @@ def _traced_guard_fit(
         patch.setattr(L, "longitudinal_memory", recorded)
         patch.setattr(L._Fit, "run", forced)
         settings: dict[str, Any] = {
-            "regimes": REGIMES,
+            "regimens": REGIMES,
             "reference": "never",
             "cross_fit": False,
             "random_state": 0,
@@ -1429,7 +1429,26 @@ def test_the_nuisances_are_fitted_on_the_window_up_to_the_last_target_time(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = ContinuousLongitudinalTMLE(
-            [horizon], regimes=REGIMES, reference="never", cross_fit=False, max_iter=0, **COX
+            [horizon], regimens=REGIMES, reference="never", cross_fit=False, max_iter=0, **COX
         ).fit(frame, **columns)
     slope = float(np.diff(fit.record.censoring.model.linear_predictor(unit))[0])
     assert slope == pytest.approx(0.6, abs=0.12)
+
+
+def test_a_refit_on_the_same_data_records_the_same_digests(
+    frame: pd.DataFrame, result: Any
+) -> None:
+    """X171-F2: the result carries its provenance, and a refit reads the same data and folds."""
+    first = result.provenance
+    assert first is not None
+    assert first.n == result.n
+    assert first.random_state == 0
+    assert {"numpy", "sklearn"} <= set(first.package_versions)
+    again = _fit(frame).provenance
+    assert again.data_fingerprint == first.data_fingerprint
+    assert again.fold_fingerprint == first.fold_fingerprint
+    assert again.design_fingerprint == first.design_fingerprint
+    other = _fit(frame.assign(W1=frame["W1"] + 1.0)).provenance
+    assert other.data_fingerprint != first.data_fingerprint
+    folded = _fit(frame, cross_fit=True, n_folds=2).provenance
+    assert folded.fold_fingerprint != first.fold_fingerprint
