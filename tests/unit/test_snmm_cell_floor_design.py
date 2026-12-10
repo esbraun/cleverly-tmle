@@ -143,7 +143,7 @@ def test_sizing_pooled_per_arm_and_law() -> None:
     weaker = _pilot(study.PILOT_KEPT)
     weaker.loc[weaker["law"] == "r04", "coverage"] = 0.94
     plan = study.sizing(weaker)
-    assert plan["rule"] == "pooled" and 2_400 < plan["replicates"] <= 6_000
+    assert plan["rule"] == "pooled" and plan["replicates"] == 2_800
     # Pooling's blind spot: one cell at 0.93 per arm among 47 at 0.9525 pools to about 0.9497
     # and sizes at the floor.  The recorded per-cell plug-in final passes see the weak cells.
     mixed = _pilot(study.PILOT_KEPT, 0.9525)

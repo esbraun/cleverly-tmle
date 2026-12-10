@@ -42,11 +42,20 @@ Design:
   spline basis with linear extrapolation (outcome on the same basis with
   ``LinearRegression``), each cross-fitted at ``n_folds`` 2 and 10, plus an in-sample ``GLM``
   arm.  Every arm of a draw fits the same data (common random numbers).  The rule gates the
-  in-sample and 10-fold arms (:data:`FAMILY_ARMS`).  The pilot fits all five; it read the 2-fold
-  arms' shipped interval below nominal at every band, with no trend in ``k_eff`` (a defect of the
-  2-fold variance estimate, which no floor repairs), so those arms are reported, gate nothing,
-  and are not fitted in the primary; their pilot cells, extended to :data:`PILOT_EXTENSION` kept
-  fits, are the baseline of the 2-fold interval fix's own study.
+  in-sample and 10-fold arms (:data:`FAMILY_ARMS`), so K is calibrated at ``n_folds`` 1 and 10
+  (10 is the default).  This is an amendment made after the pilot, which fits all five arms: it
+  read the 2-fold arms' shipped interval below nominal in every band, pooled over laws (spline
+  0.931 at ``[5, 10)`` to 0.940 at ``[10, 20)``, glm 0.933 to 0.942, against 0.947 to 0.952 for
+  the gated arms), an offset that thick bands keep plus a smaller thinness component (``[5, 10)``
+  against ``[10, 20)``, z about 4 for spline).  glm_k2's deficit sits in ``balanced`` and
+  ``additive``; it reads 0.947 to 0.954 on three laws.  A floor cannot repair the offset, so the
+  2-fold arms are reported, gate nothing, and are not fitted in the primary.  The 2-fold interval
+  fix has its own study, which re-reads the floor on 2-fold arms rather than inherit this K;
+  these pilot cells, extended to :data:`PILOT_EXTENSION` kept fits, are its baseline.  The
+  primary's draws come from their own seed stream, so dropping arms after the pilot inflates no
+  cell's error rate.  Gating the boundary control on these arms has a cost: the gated arms read
+  about 0.947 even at ``[5, 10)``, so the boundary screen and confirmation (which must find a
+  below-nominal cell under K) may well not confirm, and the plan then returns to review.
 * **Bands.** A band ``[K', 2K')`` is read for each ``K' >= K`` at the candidate under test, and
   the boundary band ``[K/2, K)`` of the candidate chosen.  ``c`` is tuned per (law, record,
   band) (:func:`tune_choice`) to the grid value with the largest admitted yield: in-band mass
@@ -215,15 +224,16 @@ Design:
   hides ``A1V`` from ``product``'s learners reads about 0.8 at the same settings and fails.
 
 Budget, from the smoke run's seconds per fit (:data:`SMOKE_SECONDS`) and the tuning's yields
-(:func:`cpu_hours`; every one of the 84 units tuned): tuning about 0.3 CPU-h, the pilot about 7
-CPU-h (about 28 more if the fallback extends every cell), the primary on the three gated arms
-about 32 CPU-h at R = 2,400 (a calibrated pilot's size), 37 at 2,800, 58 at 4,400 and 95 at
-7,200, plus about 2.9 for the ``[2.5, 5)`` screen it always reads and 2.4 to 3.0 for any other
-boundary band screened.  A top-up costs 0.14 to 2.3 CPU-h per unresolved cell at 8,000 kept fits
-(median 0.5; a unit's arms share their draws, so several arms of one unit cost less than their
-sum); a calibrated pilot expects 0.7 topped-up cells, the committed pilot 1.7 cells and 1.7 CPU-h,
-and one with r04's arms at 0.94 about 3.3 cells.  A confirmed unit costs 0.06 to 1.1 CPU-h at
-3,000 kept fits of its one arm.
+(:func:`cpu_hours`; every one of the 84 units tuned): tuning about 0.3 CPU-h, the pilot about 10
+CPU-h (10.3 as run; about 28 more if the fallback extends every cell), the primary on the three
+gated arms about 32 CPU-h at R = 2,400 (a calibrated pilot's size; nearer 24, since the
+:data:`FOLD_LOSS` discount is for 2-fold refusals the gated arms rarely make), 37 at 2,800, 58
+at 4,400 and 95 at 7,200, plus about 2.9 for the ``[2.5, 5)`` screen it always reads and 2.4 to
+3.0 for any other boundary band screened. A top-up costs 0.14 to 2.3 CPU-h per unresolved cell
+at 8,000 kept fits (median 0.5; a unit's arms share their draws, so several arms of one unit
+cost less than their sum); a calibrated pilot expects 0.7 topped-up cells, the committed pilot
+1.7 cells and 1.7 CPU-h, and one with r04's arms at 0.94 about 3.3 cells. A confirmed unit costs
+0.06 to 1.1 CPU-h at 3,000 kept fits of its one arm.
 
 Seed streams (:data:`STREAMS`) are distinct: tuning, pilot, extension, primary, top-up,
 confirmation, bootstrap and the design test never share a draw.  The driver is
@@ -319,6 +329,8 @@ LOWER_SHARE: Final[float] = 0.5
 #: The design test's thick-cell bias gate: the record, the draws per law, the arms, the record
 #: whose SD the bias is read in, the bias it bounds in those units, and each law's tuning value
 #: (``balanced``'s is its cell's rows at :data:`THICK_REFERENCE_N`, scaled with n).
+#: ``spline_k2`` stays in the gate although the rule does not read it: the gate checks that the
+#: learners are unbiased at thick cells, which the 2-fold interval defect does not touch.
 THICK_N: Final[int] = 200_000
 THICK_DRAWS: Final[int] = 4
 THICK_ARMS: Final[tuple[str, ...]] = ("glm_k1", "spline_k2")
@@ -589,13 +601,12 @@ ARMS: Final[tuple[Arm, ...]] = (
     Arm("glm_k1", "glm", 1),
 )
 
-#: The arms the rule gates: in-sample and 10-fold cross-fitting.  The 2-fold arms are drawn on
-#: the same data and read and reported cell by cell, but gate nothing.  The pilot showed their
-#: shipped interval undercovering at every ``k_eff`` band (glm 0.933 to 0.942, spline 0.931 to
-#: 0.940 pooled, against 0.947 to 0.952 for the gated arms), with no trend in the band: at 2-fold
-#: cross-fitting the variance estimate misses the fold-to-fold variation of the nuisance fits, a
-#: defect of the 2-fold interval that no cell floor repairs.  Its fix has its own study, gated on
-#: these arms; this study's 2-fold cells are its baseline.
+#: The arms the rule gates: in-sample and 10-fold cross-fitting, so K is calibrated at those
+#: fold counts.  The 2-fold arms are drawn on the same data in the pilot and reported cell by
+#: cell, but gate nothing: the pilot read their shipped interval below nominal in every
+#: ``k_eff`` band, an offset thick bands keep plus a smaller thinness trend, against 0.947 to
+#: 0.952 for the gated arms.  A cell floor cannot repair the offset.  The 2-fold interval fix
+#: has its own study, which re-reads the floor on 2-fold arms; these cells are its baseline.
 FAMILY_ARMS: Final[tuple[str, ...]] = ("glm_k1", "glm_k10", "spline_k10")
 REPORTED_ARMS: Final[tuple[str, ...]] = tuple(
     arm.name for arm in ARMS if arm.name not in FAMILY_ARMS

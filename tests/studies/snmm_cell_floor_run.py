@@ -557,7 +557,9 @@ def pilot(args: argparse.Namespace) -> None:
     cells = _write_outputs(directory, rows, bands, kept)
     family = len(study.family_cells(study.CANDIDATES[0]))
     if not args.smoke and len(study.gated(cells)) < family:
-        raise SystemExit(f"the pilot read {len(cells)} of {family} cells: untuned or empty cells")
+        raise SystemExit(
+            f"the pilot read {len(study.gated(cells))} of {family} gated cells: untuned or empty"
+        )
     plan = study.sizing(cells, tuning)
     all_rows = rows
     if plan["extend"]:
@@ -729,6 +731,10 @@ def primary(args: argparse.Namespace) -> None:
     else:
         plan = json.loads(args.sizing.read_text())
         replicates = plan["replicates"]
+        family = len(study.family_cells(study.CANDIDATES[0]))
+        if plan.get("family_cells") != family:
+            raise SystemExit(f"{args.sizing} was not sized on the {family}-cell gated family: "
+                             "run the resize stage")  # fmt: skip
         if replicates is None:
             raise SystemExit(f"the sizing rule is {plan['rule']!r} with no R up to the cap: "
                              "the plan returns to review")  # fmt: skip
