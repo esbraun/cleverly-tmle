@@ -183,8 +183,10 @@ IW_REPLICATE_MARGIN: Final = 10
 
 #: The share of the design degrees of freedom a replicate member's groups keep under the
 #: coarse grouping: groups merge until ``G <= max(2, nu // IW_REPLICATE_COARSE)`` (and the
-#: margin rule), so the reference reads few groups against ``nu`` when the replicate
-#: variance carries fewer effective degrees of freedom than ``nu`` (X132 plan C sec. 2.6).
+#: margin rule). It stands in for plan C sec. 2.6's fallback of at least 40 rows per group,
+#: which never merges a group at the pilot's sizes. Fewer groups make the statistic rest on
+#: fewer, larger moments. They leave the reference's ``nu`` as it is, so they do not correct a
+#: replicate variance that carries fewer effective degrees of freedom than ``nu``.
 IW_REPLICATE_COARSE: Final = 10
 
 #: How a replicate member merges its groups (X132 plan C sec. 2.6). ``"margin"``: to at most

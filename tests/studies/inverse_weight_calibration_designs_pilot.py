@@ -25,7 +25,9 @@ group             keys    what it reads
                           sampling, which are correct, and a linear phase-one regression
                           ``G_hat`` on ``(W1, Y)``, which is misspecified for the decile
                           indicator): every member's augmented chi-square p-value, the
-                          calibration slopes of its family, and the bands' p-values
+                          calibration slopes of its family, and the bands' p-values,
+                          with witness rows ``W1^2`` and ``W2^2`` outside the propensity's
+                          terms
 ================  ======  =========================================================================
 
 **Gates.** :func:`summarize` reads every gate of every form. A *candidate* gate decides whether
@@ -33,7 +35,9 @@ a form ships: each member form's reference gate (its rate below 0.0125 within 0.
 the level, 99% Clopper-Pearson, for every member of every group of its design) and family-wise
 gate (any test of the family below 0.05 over the family, 99% upper bound at most 0.075; the
 two-phase family holds its calibration slopes too), and each design band's family-wise gate
-(any row below 0.05 over the family, the same ceiling). The first form whose candidate gates
+(any row below 0.05 over the family, the same ceiling). The two-phase bands also pass a
+reference gate on their witness rows: the propensity's fit balances ``W1`` and ``W2``, so those
+rows never reject at the truth, and only the witness rows can show the reference at its level. The first form whose candidate gates
 all pass ships, in the declared order of plan C section 2.6: replicate, ``F`` with the default
 grouping (to ``G <= nu - 10``), else ``F`` with the coarse grouping (also
 ``G <= max(2, nu // 10)``), else numbers only; case-control, the bootstrap-t, else the
@@ -41,13 +45,39 @@ sandwich, else numbers only; two-phase, the augmented chi-square, else numbers o
 
 A *stop* gate checks the pilot itself: every design's members are tested in at least 99% of
 keys, every replicate key reads its design's degrees of freedom, every two-phase key's family
-counts its slopes and members, and every mutation control fails. The replicate control runs
-on every key: the replicate variance replaced by the null form (no clustering), which at
-``U_SD = 1`` rejects about 3% of members at 0.0125, so it needs all 20,000 member tests to
-clear its floor. The case-control controls fail by a wider margin and run on the first
-:data:`CONTROL_KEYS` keys: the estimated prevalence's standard error set to zero (both forms),
-and the matched design at unit weights. A control fails when its rate below 0.0125 has a 99%
-lower bound above 1.5 times the level. ``stop`` lists the stop gates that failed.
+counts its slopes and members, and every mutation control fails. A control fails when its rate
+below 0.0125 has a 99% lower bound above 1.5 times the level. The replicate control replaces
+the replicate variance by the null form (no clustering) on every key. At ``U_SD = 1`` it
+rejects about 3% of members on ``rep-jkn`` and ``rep-brr`` and about 13% on ``rep-boot``; a
+group's two arms are correlated, and about 5,000 member tests already clear the floor. The
+case-control controls fail by a wider margin and run on the first :data:`CONTROL_KEYS` keys:
+the estimated prevalence's standard error set to zero (both forms, about 9-11%), and the
+matched design at unit weights (all keys). ``stop`` lists the stop gates that failed.
+
+**Expected decisions.** A design at level passes one reference gate with probability about
+0.997 and all of its gates with probability about 0.98 (0.99 for two-phase), so some design
+falls back falsely with probability about 4%, and a design at level ends at numbers only with
+probability about 0.03%. The probes behind this declaration expect these outcomes:
+
+- Replicate: numbers only. At ``U_SD = 1`` the replicate variance carries fewer effective
+  degrees of freedom than ``nu``, and its tails are heavier than ``F(G, nu - G + 1)``: the
+  default grouping rejects 0.017-0.022 on ``rep-jkn`` and ``rep-brr`` and about 0.03 on
+  ``rep-boot``. The coarse grouping stands in for plan C section 2.6's floor of 40 rows per
+  group, which never merges a group at these sizes. It reads fewer groups against the same
+  ``nu``, so it does not correct the degrees of freedom, and ``rep-boot`` stays at about 0.03.
+  The decision depends on the PSU effect: at ``U_SD = 0.5`` the default ``rep-jkn`` was at
+  level.
+- Case-control: likely numbers only. The treatment's log odds ratio
+  (:data:`~tests.studies._inverse_weight_designs_laws.CC_EFFECT`) rose from 0.7 to 2.5 so
+  that the zero-standard-error controls can fail. The size cells keep that law, which tests
+  the references where the prevalence term and the matching weigh more than in a milder
+  law; a form that passes there is not passed by a law chosen to suit it. In that law the
+  sandwich rejects 0.020-0.025 on ``cc-estimated`` and ``cc-matched``, and the
+  bootstrap-t 0.016-0.017 on one arm of each, so it ships with probability about 0.2-0.4.
+- Two-phase: the augmented chi-square ships with probability about 0.8-1.0. The calibration
+  slopes of this law spread far less across keys than their standard errors (0.003-0.015
+  against 0.04-0.08), so the family-wise rate comes from the members. The bands' witness
+  rows rejected about 0.01-0.02 at 0.0125 in a probe of 300 keys, too few to call the gate.
 
 **Running.** ``python -m tests.studies.inverse_weight_calibration_designs_pilot run --output
 DIR --jobs J --part replicate|case_control|two_phase [--shard i/k] [--count K --smoke]``,
@@ -99,6 +129,21 @@ CONTROL_KEYS: Final[int] = 500
 TESTED_SHARE: Final[float] = 0.99
 #: The two-phase cohort's size.
 TWO_PHASE_N: Final[int] = 4_000
+
+
+def _square_w1(frame: Any) -> Any:
+    return frame["W1"] ** 2
+
+
+def _square_w2(frame: Any) -> Any:
+    return frame["W2"] ** 2
+
+
+#: The two-phase bands' witness rows: functions outside the logistic propensity's main terms.
+#: That propensity's score equations balance ``W1`` and ``W2`` themselves, so their bands are
+#: conservative by construction (a probe of 300 keys read no ``p`` below 0.05), and only rows
+#: the fit does not balance can show whether the band's reference is at its level.
+TWO_PHASE_WITNESSES: Final[Mapping[str, Any]] = {"W1^2": _square_w1, "W2^2": _square_w2}
 
 
 @dataclass(frozen=True)
@@ -308,7 +353,7 @@ def two_phase_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any
             phase_one=["W1", "Y"],
         ).single()
         reading = inverse_weight_calibration(result, random_state=seed)
-        table = covariate_balance(result)
+        table = covariate_balance(result, functions=dict(TWO_PHASE_WITNESSES))
         report = result.diagnostics.nuisance_models()
     payload = {
         "n": TWO_PHASE_N,
@@ -329,6 +374,11 @@ def two_phase_record(spec: PilotGroup, index: int, stream: str) -> dict[str, Any
             "family": int(table.family_size),
             "reference": table.reference,
             "df": None if table.df is None else int(table.df),
+            "witness": [
+                float(r.smd_weighted_p) if math.isfinite(r.smd_weighted_p) else None
+                for r in table.rows
+                if r.covariate in TWO_PHASE_WITNESSES
+            ],
         },
     }
     return {"payload": json.dumps(clean(payload), sort_keys=True)}
@@ -463,7 +513,7 @@ FORMS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = {
 BAND_REFERENCES: Final[Mapping[str, str]] = {
     "replicate": "replicate_t",
     "case_control": "normal_case_control, sandwich variance",
-    "two_phase": "normal_two_phase",
+    "two_phase": "normal_two_phase, conservative on the propensity's terms",
 }
 
 
@@ -505,9 +555,10 @@ def _family_hit(payload: Mapping[str, Any], form: str) -> bool:
 
 
 def _control_hits(payloads: list[dict[str, Any]], control: str) -> list[bool]:
-    """Whether each tested member of a control is below the reference level."""
+    """Whether each tested member of a control is below the reference level; a tested member
+    with no p-value counts as not below it, so a control cannot fail on missing values."""
     return [
-        m["p"] is None or m["p"] < REFERENCE_LEVEL
+        m["p"] is not None and m["p"] < REFERENCE_LEVEL
         for p in payloads
         for m in p.get("controls", {}).get(control, {}).values()
         if m["tested"]
@@ -612,6 +663,36 @@ def summarize(records: pd.DataFrame) -> dict[str, Any]:
                     _family_gate(rate),
                 )
             )
+            if kind == "two_phase":
+                witness = [
+                    v is None or v < REFERENCE_LEVEL
+                    for p in payloads
+                    for v in p["bands"]["witness"]
+                ]
+                rate = _rate(witness)
+                band_verdicts.append(
+                    gate(
+                        f"{group} bands witness reference",
+                        "candidate",
+                        {**rate, "level": REFERENCE_LEVEL},
+                        _reference_gate(rate, REFERENCE_LEVEL),
+                    )
+                )
+                gate(
+                    f"{group} bands witness rows",
+                    "stop",
+                    {
+                        "share": float(
+                            np.mean(
+                                [
+                                    len(p["bands"]["witness"]) == len(TWO_PHASE_WITNESSES)
+                                    for p in payloads
+                                ]
+                            )
+                        )
+                    },
+                    all(len(p["bands"]["witness"]) == len(TWO_PHASE_WITNESSES) for p in payloads),
+                )
             recorded[f"{group} band references"] = sorted(
                 {str(p["bands"]["reference"]) for p in payloads}
             )

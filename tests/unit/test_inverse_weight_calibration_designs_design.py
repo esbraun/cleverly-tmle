@@ -56,7 +56,7 @@ def test_the_two_phase_law_leaves_phase_two_columns_missing_off_phase_two() -> N
     assert 0.3 < (~off).mean() < 0.55
 
 
-@pytest.mark.parametrize("group", ["rep-jkn", "rep-brr", "cc-matched"])
+@pytest.mark.parametrize("group", ["rep-jkn", "rep-brr", "cc-matched", "tp"])
 def test_one_record_of_a_group_reads_the_shipped_code(group: str) -> None:
     spec = pilot.GROUPS[group]
     payload = json.loads(pilot.READERS[spec.kind](spec, 0, pilot.SMOKE_STREAM)["payload"])
@@ -73,6 +73,11 @@ def test_one_record_of_a_group_reads_the_shipped_code(group: str) -> None:
         ceiling = max(2, payload["nu"] // wc.IW_REPLICATE_COARSE)
         assert max(coarse) <= ceiling < min(default)
         assert set(payload["controls"]) == {"null-form"}
+    elif spec.kind == "two_phase":
+        assert payload["bands"]["reference"] == "normal_two_phase"
+        assert len(payload["bands"]["witness"]) == len(pilot.TWO_PHASE_WITNESSES)
+        assert payload["bands"]["family"] == 2 + len(pilot.TWO_PHASE_WITNESSES)
+        assert payload["family"] == len(payload["slopes"]) + 2
     else:
         assert payload["bands"]["reference"] == "normal_case_control"
 
@@ -193,15 +198,24 @@ def test_a_twice_too_often_bootstrap_ships_the_sandwich() -> None:
     assert out["decisions"]["case_control member"] == "case_control_sandwich"
 
 
-def _two_phase(rng: np.random.Generator, rate: float, slope_se: float = 0.05) -> dict:
+def _two_phase(
+    rng: np.random.Generator, rate: float, slope_se: float = 0.05, witness_rate: float = 0.0125
+) -> dict:
     """One planted two-phase key: its members below 0.0125 at ``rate`` and two calibration
-    slopes at 1 with standard error ``slope_se``."""
+    slopes at 1 with standard error ``slope_se``, and its two band witness rows below 0.0125 at
+    ``witness_rate``."""
     members = {
         name: _member(0.001 if rng.random() < rate else 0.5)
         for name in ("propensity[1]", "propensity[0]")
     }
     slopes = [{"slope": 1.0, "se": slope_se}, {"slope": 1.0, "se": slope_se}]
-    bands = {"p": [0.5, 0.5], "family": 2, "reference": "normal_two_phase"}
+    witness = [0.001 if rng.random() < witness_rate else 0.5 for _ in range(2)]
+    bands = {
+        "p": [0.5, 0.5, *witness],
+        "family": 4,
+        "reference": "normal_two_phase",
+        "witness": witness,
+    }
     return {"forms": {"augmented": members}, "slopes": slopes, "family": 4, "bands": bands}
 
 
@@ -247,3 +261,31 @@ def test_a_control_that_cannot_fail_stops_the_pilot(rate: float, stops: bool) ->
         }
     out = pilot.summarize(_records("rep-jkn", payloads))
     assert ("rep-jkn control null-form" in out["stop"]) is stops
+
+
+BANDS = "two_phase bands (normal_two_phase, conservative on the propensity's terms)"
+
+
+@pytest.mark.parametrize(("rate", "decision"), [(0.0125, "tested"), (0.0, "descriptive")])
+def test_the_two_phase_bands_ship_only_when_their_witness_rows_are_at_level(
+    rate: float, decision: str
+) -> None:
+    """Bands whose witness rows never reject are conservative, not tested: the reference gate
+    on the witness rows reads them, which the family-wise ceiling alone cannot."""
+    rng = np.random.default_rng(11)
+    payloads = [_two_phase(rng, 0.0125, witness_rate=rate) for _ in range(10_000)]
+    out = pilot.summarize(_records("tp", payloads))
+    assert out["decisions"][BANDS] == decision
+    assert out["stop"] == []
+
+
+def test_a_two_phase_key_without_its_witness_rows_stops_the_pilot() -> None:
+    rng = np.random.default_rng(12)
+    payloads = [_two_phase(rng, 0.0125) for _ in range(200)]
+    payloads[0]["bands"]["witness"] = []
+    assert "tp bands witness rows" in pilot.summarize(_records("tp", payloads))["stop"]
+
+
+def test_a_control_member_without_a_p_value_does_not_fail_the_control() -> None:
+    payloads = [{"controls": {"null-form": {"m": {"tested": True, "p": None}}}}]
+    assert pilot._control_hits(payloads, "null-form") == [False]
