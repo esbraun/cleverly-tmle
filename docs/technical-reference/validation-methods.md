@@ -4666,7 +4666,7 @@ On law S the ladder rejected an in-sample pipeline, whose SE is about 11% short,
 on 50.5% of data sets, against 5.5% for the cross-fitted one. On law CS no SE-short pipeline was
 found, so the continuous-time survival ladder gives no verdict. The valid pipeline rejected with
 $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5% at the 0.7 rung, with five folds. The
-registered refutation study's 0.080 to 0.095 for the subset rule was measured with ten folds and
+registered refutation study's 0.076 to 0.093 for the subset rule was measured with ten folds and
 the default learners, so the two are not one configuration. Every other family and design runs
 with exact wiring tests and no rate claimed.
 
@@ -4953,14 +4953,9 @@ user treatment learner or sklearn hazard member (through `seed_unset`), the off-
 band. `refute()` refits the stored estimator on a perturbed copy of the data. The
 [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)
 calibrates the placebo `t` and the subset `rho` on a risk difference, and a fit inside its scope
-gets a verdict. The subset rule's measured false-alarm rate there is 0.080 to 0.095, above the
-nominal 0.05, inside the study's declared tolerance of 68 rejections in 600 trials. Every other
+gets a verdict. The subset rule's measured false-alarm rate there is 0.076 to 0.093, above the
+nominal 0.05, inside the study's declared tolerance of 122 rejections in 1,000 trials. Every other
 reading is descriptive: `passed` is `None`.
-
-**Rerun pending.** The [continuous-time survival refutation
-study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which
-fits every continuous-time hazard only up to the last target time, and is tracked in
-[`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md).
 
 | test | draw | reference |
 | --- | --- | --- |
@@ -5336,7 +5331,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
 | `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 68 rejections in 600 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.080 to 0.095. Rerun pending: the [study](method-evidence/refuter-calibration-continuous-survival.md) ran before the window fit, which fits every continuous-time hazard only up to the last target time |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio

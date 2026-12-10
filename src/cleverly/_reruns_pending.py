@@ -25,15 +25,7 @@ WINDOW_FIT: Final[str] = (
 #: Each registered study whose rerun is pending, and the change its committed run predates.
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "continuous-time-survival": WINDOW_FIT,
-        "continuous-survival-bootstrap": WINDOW_FIT,
         "continuous-survival-bootstrap-cross-fitted": WINDOW_FIT,
-        "continuous-survival-causes": WINDOW_FIT,
-        "continuous-survival-early-interval": WINDOW_FIT,
-        "continuous-survival-functionals": WINDOW_FIT,
-        "continuous-survival-variance": WINDOW_FIT,
-        "continuous-time-longitudinal": WINDOW_FIT,
-        "refuter-calibration-continuous-survival": WINDOW_FIT,
     }
 )
 
@@ -56,7 +48,7 @@ def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
     >>> from cleverly._reruns_pending import pending_limits
     >>> pending_limits(["canonical-tmle"])
     ()
-    >>> len(pending_limits(["continuous-time-survival"]))
+    >>> len(pending_limits(["continuous-survival-bootstrap-cross-fitted"]))
     1
     """
     return tuple(

@@ -93,7 +93,7 @@ def _carried_table(manifest: dict[str, Any]) -> None:
     ids=lambda mutate: mutate.__name__.lstrip("_"),
 )
 def test_the_composite_gate_refuses_each_mutation(mutate: Any) -> None:
-    manifest, plan_raw = _composite(underflow.B1)
+    manifest, plan_raw = _composite(underflow.B2)
     altered = copy.deepcopy(manifest)
     mutate(altered)
     with pytest.raises(ValueError):
@@ -102,10 +102,10 @@ def test_the_composite_gate_refuses_each_mutation(mutate: Any) -> None:
 
 def test_a_moved_carried_row_changes_the_receipt() -> None:
     """The carried-rows digest the evidence test compares moves with one row by 1e-12."""
-    entry = json.loads(underflow.PLAN_PATH.read_bytes())["studies"][underflow.VARIANCE]
+    entry = json.loads(underflow.PLAN_PATH.read_bytes())["studies"][underflow.B2]
     from tests.studies.evidence.registry import registered
 
-    record = next(r for r in registered() if r.slug == underflow.VARIANCE)
+    record = next(r for r in registered() if r.slug == underflow.B2)
     rows = underflow.read_row_file(entry["kind"], record.artifacts / entry["row_file"])
     assert (
         underflow.carried_digest(entry["kind"], rows, entry["keys"])
