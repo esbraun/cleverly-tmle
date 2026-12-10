@@ -647,7 +647,9 @@ def _first_hazard_fit(frame: pd.DataFrame, monkeypatch: Any) -> tuple[Any, Any, 
         outer.append(original_folds(event, n_folds, rng))
         return outer[-1]
 
-    def fit_hazard(library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any):
+    def fit_hazard(
+        library: Any, X: Any, time: Any, event: Any, entry: Any, folds: Any, w: Any, rows=None
+    ):
         calls.append(folds.copy())
         raise _Stop
 
@@ -919,7 +921,8 @@ def test_default_treatment_model_reads_the_baseline_interaction(
     seen: list[Any] = []
 
     def spy(learner: Any, design: Any, *args: Any) -> Any:
-        seen.append((learner, design))
+        # The design is built per row set (X171-F8): read the training rows' design.
+        seen.append((learner, design(np.flatnonzero(args[1]))))
         raise _Captured
 
     monkeypatch.setattr(nuisance, "_fit_propensity", spy)
@@ -1068,6 +1071,14 @@ def test_the_fit_preview_bounds_the_fits_it_counts(frame: pd.DataFrame, monkeypa
             return _o(self, *args, **kwargs)
 
         monkeypatch.setattr(cls, "fit", counted_kw)
+    # The library fits read their rows in place through ``_fit_rows`` (X171-F8): one fit each.
+    original_rows = CoxHazard._fit_rows
+
+    def counted_rows(self: Any, *args: Any, **kwargs: Any) -> Any:
+        calls["CoxHazard"] += 1
+        return original_rows(self, *args, **kwargs)
+
+    monkeypatch.setattr(CoxHazard, "_fit_rows", counted_rows)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         result = estimator.fit(frame, **CT_COLUMNS)

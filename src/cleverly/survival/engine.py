@@ -466,16 +466,24 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
 
 def _fit_propensity(
     learner: Any,
-    L: FloatArray,
+    L: FloatArray | Callable[[IntArray], FloatArray],
     A: IntArray,
     train: Any,
     predict: Any,
     folds: IntArray,
     random_state: int | None,
 ) -> tuple[FloatArray, PropensitySelection | None]:
-    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows."""
+    """``P(A = 1 | L)`` on the prediction rows, from a model fitted on the training rows.
+
+    ``L`` is the design, or a callable that builds the design of given row indices.  The
+    callable route builds each fold's design once and never holds the design of all rows, so
+    the selection's peak memory is about one training design rather than several; its fits,
+    losses and predictions are bit-equal to those of the array route on the same design.
+    """
     from sklearn.base import clone
 
+    if callable(L):
+        return _fit_propensity_rows(learner, L, A, train, predict, folds, random_state)
     Lt, At = L[train], A[train]
     if learner is not None:
         # A user learner left unseeded takes the fit's seed, so a seeded fit is a function of
@@ -497,6 +505,61 @@ def _fit_propensity(
     model = clone(candidates[chosen][1]).fit(Lt, At)
     selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
     return model.predict_proba(L[predict])[:, 1], selection
+
+
+def _row_indices(rows: Any) -> IntArray:
+    """The indices a boolean mask or an index array selects."""
+    rows = np.asarray(rows)
+    return np.flatnonzero(rows) if rows.dtype == bool else rows.astype(np.intp, copy=False)
+
+
+def _fit_propensity_rows(
+    learner: Any,
+    build: Callable[[IntArray], FloatArray],
+    A: IntArray,
+    train: Any,
+    predict: Any,
+    folds: IntArray,
+    random_state: int | None,
+) -> tuple[FloatArray, PropensitySelection | None]:
+    """:func:`_fit_propensity` on designs built per row set by ``build``.
+
+    The loops run folds outside and candidates inside, so each fold's design is built once;
+    every loss term is stored and summed afterwards in the array route's fold order, so the
+    losses are the same floats.
+    """
+    from sklearn.base import clone
+
+    train_rows, predict_rows = _row_indices(train), _row_indices(predict)
+    At = A[train_rows]
+    if learner is not None:
+        Lt = build(train_rows)
+        model = clone(seed_unset(learner, random_state)).fit(Lt, At)
+        del Lt
+        return model.predict_proba(build(predict_rows))[:, 1], None
+    candidates = _logistic_candidates(random_state)
+    terms: list[list[float]] = [[] for _ in candidates]
+    for fold in np.unique(folds):
+        fit_rows = folds != fold
+        D_fit, D_out = build(train_rows[fit_rows]), build(train_rows[~fit_rows])
+        y = At[~fit_rows]
+        for c, (_, candidate) in enumerate(candidates):
+            model = clone(candidate).fit(D_fit, At[fit_rows])
+            p = np.clip(model.predict_proba(D_out)[:, 1], 1e-12, 1 - 1e-12)
+            terms[c].append(float(np.sum(y * np.log(p) + (1 - y) * np.log1p(-p))))
+        del D_fit, D_out
+    losses = []
+    for fold_terms in terms:
+        loss = 0.0
+        for term in fold_terms:
+            loss -= term
+        losses.append(loss)
+    chosen = int(np.argmin(losses))
+    Lt = build(train_rows)
+    model = clone(candidates[chosen][1]).fit(Lt, At)
+    del Lt
+    selection = PropensitySelection(tuple(name for name, _ in candidates), tuple(losses), chosen)
+    return model.predict_proba(build(predict_rows))[:, 1], selection
 
 
 def _stratified_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:

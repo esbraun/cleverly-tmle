@@ -1391,30 +1391,38 @@ class _Fit:
         decide = np.zeros(data.visit_time.size, dtype=bool)
         decide[seg.visit] = True
         decide &= np.asarray(data.decision, dtype=bool)
-        TX = nuisance.treatment_design(data, self.coded, np.arange(data.visit_time.size))
         weight = data._weight
         row_weight = None if weight is None else weight[seg.unit]
         visit_weight = None if weight is None else weight[data.unit]
         has_visit = cap > 0
         visit_rows = seg.k < cap
+        stop_v = np.where(exit_code > 0, stop - delta, stop)
+        stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
         labels = np.unique(self.folds) if est.cross_fit else np.array([0])
         hazards, visits, censors, p1s = [], [], [], []
         records: dict[str, Any] = {}
+        # The hazards of every fold are fitted first, reading the rows of the segment design in
+        # place, so the design is freed before the treatment fits build theirs (X171-F8). The
+        # inner labels are drawn in the same order as fold by fold.
+        inners = []
         for position, fold in enumerate(labels):
             train_units = self.folds != fold if est.cross_fit else np.ones(data.n, dtype=bool)
             inner = self._inner(np.flatnonzero(train_units))
+            inners.append((train_units, inner))
             train = by_unit(train_units, seg.unit)
+            train_rows = np.flatnonzero(train)
             inner_rows = by_unit(inner, seg.unit)
             fold_hazards = []
             for code in self.codes:
                 selection = nuisance.fit_hazard(
                     hazard_library,
-                    X[train],
+                    X,
                     stop[train],
                     (exit_code[train] == code).astype(float),
                     seg.entry[train],
                     inner_rows[train],
                     None if row_weight is None else row_weight[train],
+                    rows=train_rows,
                 )
                 fold_hazards.append(selection.model)
                 if position == 0:
@@ -1422,41 +1430,47 @@ class _Fit:
             hazards.append(fold_hazards)
             if has_visit:
                 rows = train & visit_rows
-                stop_v = np.where(exit_code > 0, stop - delta, stop)
                 selection = nuisance.fit_hazard(
                     visit_library,
-                    X[rows],
+                    X,
                     stop_v[rows],
                     (exit_code[rows] == -1).astype(float),
                     seg.entry[rows],
                     inner_rows[rows],
                     None if row_weight is None else row_weight[rows],
+                    rows=np.flatnonzero(rows),
                 )
                 visits.append(selection.model)
                 if position == 0:
                     records["visit"] = selection
             else:
                 visits.append(None)
-            stop_c = np.where((exit_code != 0) & (exit_code != _NO_EXIT), stop - delta, stop)
             selection = nuisance.fit_hazard(
                 censoring_library,
-                X[train],
+                X,
                 stop_c[train],
                 censored[train].astype(float),
                 seg.entry[train] - delta,
                 inner_rows[train],
                 None if row_weight is None else row_weight[train],
+                rows=train_rows,
             )
             censors.append(selection.model)
             if position == 0:
                 records["censoring"] = selection
+        del X
+        predict = np.zeros(data.visit_time.size, dtype=bool)
+        predict[seg.visit] = True
+
+        def window(visits: IntArray, interacted: bool) -> FloatArray:
+            return nuisance.treatment_rows(data, self.coded, visits, interacted)
+
+        for position, (train_units, inner) in enumerate(inners):
             train_visits = decide & by_unit(train_units, data.unit)
-            predict = np.zeros(data.visit_time.size, dtype=bool)
-            predict[seg.visit] = True
             p1 = np.full(data.visit_time.size, np.nan)
             values, chosen = nuisance.fit_treatment(
                 est.treatment_learner,
-                TX,
+                window,
                 self.coded,
                 train_visits,
                 predict,
@@ -1470,7 +1484,6 @@ class _Fit:
             if position == 0:
                 records["propensity"] = chosen
         records["decide"] = decide
-        records["window"] = TX
         return _CapFits(cap, seg, segment_of_visit, hazards, visits, censors, p1s, labels, records)
 
     # .......................................................... nodes
@@ -2148,7 +2161,7 @@ class _Fit:
             treatment=self.coded[rows].astype(int),
             p1=p1,
             fold=fold.astype(int),
-            window=np.asarray(fits.records["window"][rows], dtype=float),
+            window=nuisance.treatment_design(data, self.coded, rows),
         )
 
     def _followers_at_last(self) -> tuple[int, ...]:

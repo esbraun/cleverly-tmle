@@ -107,6 +107,47 @@ def _design(X: FloatArray, terms: CoxTerms) -> FloatArray:
     return np.hstack([X, X[:, :1] * X[:, 1:]])
 
 
+def _gathered_design(X: FloatArray, rows: IntArray, terms: CoxTerms) -> FloatArray:
+    """``_design(X[rows], terms)`` as a new C-ordered array, without a copy of ``X[rows]``
+    beside it: the interaction design is filled a block of rows at a time."""
+    if terms == "treatment":
+        return X[rows, :1]
+    if terms == "main":
+        return X[rows]
+    p = X.shape[1]
+    Z = np.empty((rows.size, 2 * p - 1))
+    step = _block_rows(2 * p - 1)
+    for lo in range(0, rows.size, step):
+        block = Z[lo : lo + step]
+        block[:, :p] = X[rows[lo : lo + step]]
+        np.multiply(block[:, :1], block[:, 1:p], out=block[:, p:])
+    return Z
+
+
+def _column_std(Z: FloatArray, center: FloatArray) -> FloatArray:
+    """``Z.std(axis=0)`` given ``center = Z.mean(axis=0)``, summed a block of rows at a time.
+
+    NumPy reduces a C-ordered ``(n, q)`` array over its rows in row order when ``q > 1``, so
+    carrying the running column sums from block to block adds the same numbers in the same
+    order: the result is bit-equal, without NumPy's ``(n, q)`` temporary ``Z - mean``.  Any
+    other layout falls back to NumPy.
+    """
+    n = Z.shape[0]
+    if Z.ndim != 2 or Z.shape[1] < 2 or n == 0 or not Z.flags.c_contiguous:
+        return Z.std(axis=0)
+    step = _block_rows(Z.shape[1])
+    total = None
+    for lo in range(0, n, step):
+        square = Z[lo : lo + step] - center
+        square *= square
+        total = (
+            square.sum(axis=0)
+            if total is None
+            else np.concatenate([total[None, :], square]).sum(axis=0)
+        )
+    return np.sqrt(total / n)
+
+
 @dataclass(frozen=True)
 class _RiskSets:
     """Event times and the rows at risk at each, for the Breslow partial likelihood."""
@@ -399,16 +440,17 @@ class CoxHazard:
         out /= self.scale_
         return out
 
-    def _standardized_eta(self, X: FloatArray) -> FloatArray:
-        """``standardize(design(X)) @ beta`` a block of rows at a time, so no ``(n, q)`` design."""
+    def _standardized_eta(self, X: FloatArray, rows: IntArray | None = None) -> FloatArray:
+        """``standardize(design(X[rows])) @ beta`` a block of rows at a time, so no ``(n, q)``
+        design and no copy of ``X[rows]``; ``rows=None`` reads every row."""
         X = np.asarray(X, dtype=float)
         q = int(self.center_.size)
-        out = np.empty(X.shape[0])
+        n = X.shape[0] if rows is None else rows.size
+        out = np.empty(n)
         step = _block_rows(q)
-        for lo in range(0, X.shape[0], step):
-            out[lo : lo + step] = self._standardize(_design(X[lo : lo + step], self.terms)) @ (
-                self._zs_beta
-            )
+        for lo in range(0, n, step):
+            block = X[lo : lo + step] if rows is None else X[rows[lo : lo + step]]
+            out[lo : lo + step] = self._standardize(_design(block, self.terms)) @ self._zs_beta
         return out
 
     def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxHazard:
@@ -451,6 +493,38 @@ class CoxHazard:
             Zs -= self.center_
             Zs /= self.scale_
         del Z
+        return self._fit_standardized(Zs, time, event, entry, np.asarray(X).shape[1])
+
+    def _fit_rows(
+        self, X: FloatArray, rows: IntArray, time: Any, event: Any, entry: Any
+    ) -> CoxHazard:
+        """:meth:`fit` on ``X[rows]``, without the copy of ``X[rows]`` or a temporary the size of
+        the design.
+
+        The design is this fit's own array, gathered from ``rows`` a block at a time and
+        standardized in place; its column spreads are summed a block of rows at a time.  Every
+        number is the one :meth:`fit` on ``X[rows]`` computes (``tests/unit/test_cox_rows.py``).
+        ``time``, ``event`` and ``entry`` are those of the rows.
+        """
+        X = np.asarray(X, dtype=float)
+        if X.ndim != 2 or X.shape[1] < 1:
+            raise ValueError("a hazard learner reads X as a 2-D array whose first column is A")
+        rows = np.asarray(rows)
+        time = np.asarray(time, dtype=float)
+        event = np.asarray(event, dtype=float)
+        entry = _entries(time, entry)
+        Zs = _gathered_design(X, rows, self.terms)
+        self.center_ = Zs.mean(axis=0)
+        scale = _column_std(Zs, self.center_)
+        self.scale_ = np.where(scale > 0, scale, 1.0)
+        Zs -= self.center_
+        Zs /= self.scale_
+        return self._fit_standardized(Zs, time, event, entry, X.shape[1])
+
+    def _fit_standardized(
+        self, Zs: FloatArray, time: FloatArray, event: FloatArray, entry: FloatArray, p: int
+    ) -> CoxHazard:
+        """The Newton fit and the Breslow baseline on the standardized design ``Zs``."""
         sets = _risk_sets(time, event, entry)
         beta = np.zeros(Zs.shape[1])
         converged = sets.times.size == 0
@@ -552,7 +626,7 @@ class CoxHazard:
                 else np.zeros(beta.size, bool)
             )
         if boundary:
-            names = _column_names(self.terms, np.asarray(X).shape[1])
+            names = _column_names(self.terms, p)
             diverging = ", ".join(n for n, r in zip(names, runaway, strict=True) if r)
             _warn(
                 f"{self!r} has a monotone partial likelihood: the coefficients of {diverging} may "
@@ -644,7 +718,7 @@ class CoxHazard:
 
 
 def partial_log_likelihood(
-    model: CoxHazard, X: Any, time: Any, event: Any, entry: Any = None
+    model: CoxHazard, X: Any, time: Any, event: Any, entry: Any = None, rows: Any = None
 ) -> float:
     """The Breslow log partial likelihood of fitted coefficients on a data set.
 
@@ -660,6 +734,9 @@ def partial_log_likelihood(
         ``(n,)`` 0/1 indicators.
     entry : array-like or None
         ``(n,)`` delayed-entry times, as :meth:`CoxHazard.fit` takes them.
+    rows : ndarray or None
+        Integer rows of ``X`` the data set is, read without copying them; ``time``, ``event``
+        and ``entry`` are then those of the rows.  ``None`` reads every row of ``X``.
 
     Returns
     -------
@@ -673,7 +750,7 @@ def partial_log_likelihood(
     )
     if sets.times.size == 0:
         return 0.0
-    eta = model._standardized_eta(X)
+    eta = model._standardized_eta(X) if rows is None else model._standardized_eta(X, rows)
     shift = float(np.max(eta)) if eta.size else 0.0
     risk = np.exp(eta - shift)
     s0 = _at_risk(risk, risk[sets.order], sets)
@@ -921,6 +998,7 @@ def select_hazard(
     event: Any,
     folds: IntArray | None,
     entry: Any = None,
+    rows: IntArray | None = None,
 ) -> HazardSelection:
     """Select one hazard learner by cross-validated partial likelihood and refit it.
 
@@ -941,6 +1019,11 @@ def select_hazard(
         ``(n,)`` delayed-entry times, as :meth:`CoxHazard.fit` takes them; every member then
         reads them, so a user member's ``fit`` must accept ``entry=``.  ``None`` enters every
         row at zero and calls each member as before.
+    rows : ndarray or None
+        Integer rows of ``X`` to fit on; ``time``, ``event``, ``folds`` and ``entry`` are then
+        those of the rows.  A :class:`CoxHazard` member reads the rows without a copy of
+        ``X[rows]`` (:meth:`CoxHazard._fit_rows`), to the same numbers; any other member is
+        fitted on the copy.  ``None`` fits on every row of ``X``.
 
     Returns
     -------
@@ -962,15 +1045,25 @@ def select_hazard(
     event = np.asarray(event, dtype=float)
     start = None if entry is None else np.asarray(entry, dtype=float)
 
+    base = None if rows is None else np.asarray(rows)
+
     def fitted(member: Any, rows: Any) -> Any:
+        if base is not None and type(member).fit is CoxHazard.fit:
+            # A subclass that overrides fit is called as it is, on the copy.
+            entries = None if start is None else start[rows]
+            return _clone(member)._fit_rows(X, base[rows], time[rows], event[rows], entries)
+        Xr = X[rows] if base is None else X[base[rows]]
         if start is None:
-            return _clone(member).fit(X[rows], time[rows], event[rows])
-        return _clone(member).fit(X[rows], time[rows], event[rows], entry=start[rows])
+            return _clone(member).fit(Xr, time[rows], event[rows])
+        return _clone(member).fit(Xr, time[rows], event[rows], entry=start[rows])
 
     def likelihood(model: Any, rows: Any) -> float:
-        return partial_log_likelihood(
-            model, X[rows], time[rows], event[rows], None if start is None else start[rows]
-        )
+        entries = None if start is None else start[rows]
+        if base is None:
+            return partial_log_likelihood(model, X[rows], time[rows], event[rows], entries)
+        if type(model)._standardized_eta is not CoxHazard._standardized_eta:
+            return partial_log_likelihood(model, X[base[rows]], time[rows], event[rows], entries)
+        return partial_log_likelihood(model, X, time[rows], event[rows], entries, base[rows])
 
     every = slice(None)
     if len(library) == 1:

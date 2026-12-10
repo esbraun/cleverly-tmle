@@ -93,6 +93,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly.survival._longitudinal_nuisance", "fit"): _CONTINUOUS,
     ("cleverly.survival.cox", "select_hazard.fitted"): _CONTINUOUS,
     ("cleverly.survival.engine", "_fit_propensity"): _CONTINUOUS,
+    ("cleverly.survival.engine", "_fit_propensity_rows"): _CONTINUOUS,
     ("cleverly.survival.longitudinal", "_fit_continuation"): _CONTINUOUS,
     ("cleverly.validation._band_placebo", "prepare"): _CHECK,
     ("cleverly.validation._density_checks", "coverage_basis"): (
