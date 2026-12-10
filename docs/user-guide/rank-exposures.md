@@ -195,7 +195,8 @@ training data, such as k-nearest neighbours, keeps no copy of the covariates eit
 `ranking.fits[candidate]` rebuilds that candidate's fit, covariates included, each time you read
 it, and returns a new object; hold it in a variable to use it more than once. `validate()`,
 `assess()` and each `diagnostics` and `sensitivity` call rebuild one candidate's fit at a time,
-so they never hold more than one candidate's covariates. A `diagnostics` or `sensitivity` call
+so they never hold more than one candidate's covariates. On Linux they also give the freed memory
+back to the system after each candidate, so the run's resident memory stays near its fitted level. A `diagnostics` or `sensitivity` call
 rebuilds each candidate twice; the result keeps its answer, so the same call again rebuilds
 nothing.
 
