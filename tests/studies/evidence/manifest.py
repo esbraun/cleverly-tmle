@@ -259,11 +259,21 @@ def write_spooled_rows(spooled: Path, path: Path, dtype: Mapping[str, Any] | Non
                             out.write_batch(pa.record_batch([chunk], schema=schema))
                 del table
                 pa.default_memory_pool().release_unused()
-            for position in range(len(names)):
-                mapped = pa.ipc.open_file(pa.memory_map(str(Path(scratch) / f"{position}.arrow")))
-                columns.append(mapped.read_all().column(0))
-            _write_table(pa.Table.from_arrays(columns, names=names), path)
-            del columns
+            # Windows refuses to delete a file that a live map still views, so every map and
+            # every array on one is released before the directory's cleanup.
+            maps = [
+                pa.memory_map(str(Path(scratch) / f"{position}.arrow"))
+                for position in range(len(names))
+            ]
+            try:
+                for source in maps:
+                    columns.append(pa.ipc.open_file(source).read_all().column(0))
+                _write_table(pa.Table.from_arrays(columns, names=names), path)
+            finally:
+                columns.clear()
+                for source in maps:
+                    source.close()
+                del maps
     finally:
         spooled.unlink(missing_ok=True)
 
