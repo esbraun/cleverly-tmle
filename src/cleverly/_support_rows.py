@@ -7171,8 +7171,8 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #: ``IPSI`` (``G37``), the continuous-dose price and tuned-cap rows (``G39`` to ``G41``), the
 #: structural nested mean model (``G42``), the categorical tilt (``G43``) and the long-horizon
 #: studies of ``LTMLE`` and ``SDR`` at three to five decisions (``G46``) and the learned regimens
-#: at two and three nodes (``G47``, ``G66``), the eliminated competing event (``G48``), separable
-#: effects (``G49``),
+#: at two and three nodes (``G47``, ``G47.three_node``), the eliminated competing event
+#: (``G48``), separable effects (``G49``),
 #: collaborative TMLE of a risk curve (``G50``), the drift-corrected survival TMLE (``G51``),
 #: the working model over the hazard curve (``G60``), a modified treatment policy on the
 #: hazard path (``G61``), hazards with a treatment at several nodes (``G62``) and hazards with
@@ -7181,19 +7181,19 @@ def _long_horizon_rows() -> tuple[SupportRow, ...]:
 #:
 def _learned_regimen_rows() -> tuple[SupportRow, ...]:
     """The learned regimens of ``learned-regimen-ltmle`` (X11 (b), X11 PR K): ``G47`` at two nodes,
-    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G66`` at three.
+    and of ``learned-regimen-ltmle-three-node`` (X11 (b2)(1)): ``G47.three_node`` at three.
 
     The row keys the regimen kind ``learned`` on the cross-fitted censored two-node fit with
     every option at its default. It was added because every declared verdict passed: the
     primary tests (bias leg, coverage floor, SE sanity), ``interval_calibration`` (the positive
     and both controls), ``conservative_coverage`` (the positive and its control),
     ``targeting_necessity`` (both labels) and ``fold_locality``. The numbers are the committed
-    results (``tests/canonical/learned_regimen_ltmle``). ``G66`` was added on the same rule, every
-    declared verdict of the three-node study passing, and its numbers are that study's committed
-    results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence also holds
-    ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a data-adaptive
-    sieve, added on the same rule (its primary tests and ``interval_calibration``, the positive and
-    both controls, passing); its numbers are that study's committed results
+    results (``tests/canonical/learned_regimen_ltmle``). ``G47.three_node`` was added on the same
+    rule, every declared verdict of the three-node study passing, and its numbers are that
+    study's committed results (``tests/canonical/learned_regimen_ltmle_three_node``). Its evidence
+    also holds ``learned-regimen-ltmle-three-node-adaptive``, the same fit with every nuisance a
+    data-adaptive sieve, added on the same rule (its primary tests and ``interval_calibration``,
+    the positive and both controls, passing); its numbers are that study's committed results
     (``tests/canonical/learned_regimen_ltmle_three_node_adaptive``).
     """
     return (
@@ -7234,14 +7234,14 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "A continuous outcome with q_bounds=, declared node bounds, ratio_trim=, an "
                 "uncensored panel and a known mechanism are keyed apart and read experimental; a "
                 "stopping rule is keyed apart and reads experimental. More than two "
-                "nodes are keyed apart (G66 at three); repeats above 1, n_folds=1, weights and "
-                "clusters refuse. "
+                "nodes are keyed apart (G47.three_node at three); repeats above 1, n_folds=1, "
+                "weights and clusters refuse. "
                 "No comparator: "
                 "no maintained package fits a learned two-node regimen by cross-validated TMLE.",
             ],
         ),
         long_row(
-            "G66",
+            "G47.three_node",
             ["learned-regimen-ltmle-three-node", "learned-regimen-ltmle-three-node-adaptive"],
             regimens=("learned",),
             splitting=("cross_fitted",),
@@ -8366,9 +8366,9 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and its node count is the length of the treatment axis. The row ``G47`` of the
 #: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
-#: option at its default, and ``G66`` of ``learned-regimen-ltmle-three-node`` the same fit at
-#: three nodes; every other composition of that kind, four or more nodes included, matches no
-#: row and reads experimental.
+#: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
+#: fit at three nodes; every other composition of that kind, four or more nodes included, matches
+#: no row and reads experimental.
 LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
     (
         *_long_rows(),

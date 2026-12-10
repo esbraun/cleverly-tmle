@@ -1,5 +1,9 @@
 """The drift correction's carried products and kernel scan keep the baseline's arithmetic.
 
+X168-F7 stores the fixed products ``r`` and ``l`` packed (their zero columns dropped) and frees
+the reductions and the previous fit early; its tests below compare the packed code against
+verbatim copies of the full-width ``fit_coefficients`` and ``clever_covariates``.
+
 X106 part J3a.  ``fit_coefficients`` carries each ``B_k`` and ``D_k`` product forward one factor
 per horizon step and releases every fitted regression once it is multiplied in; the kernel
 smoother bins with one ``bincount`` and scans the bandwidths with a shared right-bin index.  Each
@@ -10,8 +14,10 @@ comparison can fail.
 
 from __future__ import annotations
 
+import gc
 import pickle
 import tracemalloc
+import weakref
 from typing import Any
 
 import numpy as np
@@ -69,6 +75,42 @@ def _baseline_fit_coefficients(
             hits["D"] += int(np.sum(d_full < floor))
             c[:, t - 1] = e_a / (q * np.maximum(d_full, floor) * np.maximum(b_full, floor))
     return drift._Coefficients(a, tuple(r), tuple(l_terms), c, hits)
+
+
+def _baseline_clever_covariates(
+    state: drift._State, coefficients: drift._Coefficients, tau: int, g_bounds: tuple[float, float]
+) -> drift.Covariates:
+    """``clever_covariates`` as it stood before X168-F7 (main 90ae450c): full-width ``r``, ``l``."""
+    raw = state.pi(tau)
+    pi = drift.bound(raw, *g_bounds)
+    hits = int(np.sum(pi[:, 1:] != raw[:, 1:]))
+    survival = state.survival(tau)
+    n = raw.shape[0]
+    h_a = (coefficients.a / pi[:, 1:]).sum(axis=1)
+    h_r = np.zeros((n, tau))
+    for k in range(tau):
+        weight = raw[:, k : k + 1] / (pi[:, k + 1 : k + 2] * pi[:, 1:])
+        h_r[:, k] = (coefficients.r[k] * weight).sum(axis=1)
+    h_l = np.zeros((n, tau))
+    for t in range(1, tau + 1):
+        inner = (
+            drift._ratio(survival[:, t - 1 : t], survival[:, :t]) * coefficients.l[t - 1][:, :t]
+        ).sum(axis=1) + survival[:, t - 1] * coefficients.c[:, t - 1]
+        h_l[:, t - 1] = drift._ratio(survival[:, tau], survival[:, t]) * inner
+    z = drift._ratio(survival[:, tau : tau + 1], survival[:, 1:]) / pi[:, 1:]
+    return drift.Covariates(h_a, h_r, h_l, z, hits)
+
+
+def _unpacked(packed: drift._Coefficients) -> drift._Coefficients:
+    """The packed ``r``, ``l`` laid back out full width, zeros where the packing dropped them."""
+    n, tau = packed.a.shape
+    r = [np.zeros((n, tau)) for _ in range(tau)]
+    l_terms = [np.zeros((n, tau)) for _ in range(tau)]
+    for k, block in enumerate(packed.r):
+        r[k][:, k:] = block
+    for t, block in enumerate(packed.l, start=1):
+        l_terms[t - 1][:, :t] = block
+    return drift._Coefficients(packed.a, tuple(r), tuple(l_terms), packed.c, packed.hits)
 
 
 def _baseline_bin(
@@ -182,6 +224,9 @@ def _pair(view: drift.PaperView, tau: int) -> tuple[Any, Any, Any, Any]:
 
 
 def _assert_same(new: drift._Coefficients, old: drift._Coefficients) -> None:
+    assert [x.shape for x in new.r] == [(old.a.shape[0], len(old.r) - k) for k in range(len(old.r))]
+    assert [x.shape for x in new.l] == [(old.a.shape[0], t + 1) for t in range(len(old.l))]
+    new = _unpacked(new)
     assert new.a.tobytes() == old.a.tobytes()
     assert new.c.tobytes() == old.c.tobytes()
     assert [x.tobytes() for x in new.r] == [x.tobytes() for x in old.r]
@@ -223,7 +268,7 @@ def test_held_factors_skip_the_same_branches(
     if treatment:
         assert not np.any(new.c)
     for k in censoring:
-        assert all(not np.any(x[:, k]) for x in new.l)
+        assert all(not np.any(x[:, k]) for x in _unpacked(new).l)
 
 
 def test_the_comparison_sees_a_one_ulp_factor(
@@ -293,7 +338,8 @@ def test_regressions_are_released_after_the_products(monkeypatch: pytest.MonkeyP
         return len(reductions._cache), held[0], peak
 
     array = 8 * n
-    fixed = 2 * tau * tau * array
+    fixed = tau * (tau + 1) * array  # packed r and l (X168-F7)
+    theirs_fixed = 2 * tau * tau * array  # full width
     left, most, peak = run(drift.fit_coefficients)
     theirs_left, _, theirs_peak = run(_baseline_fit_coefficients)
     assert left <= 2 * tau + 2  # e_L, e_R, e_A and q only
@@ -302,7 +348,7 @@ def test_regressions_are_released_after_the_products(monkeypatch: pytest.MonkeyP
     # The traced bounds leave room for a library's extra temporary; the entry counts above
     # are the exact guard.
     assert peak - fixed <= 16 * tau * array
-    assert theirs_peak - fixed > 1.5 * (peak - fixed)
+    assert theirs_peak - theirs_fixed > 1.5 * (peak - fixed)
 
 
 def test_the_loo_shortcut_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -407,8 +453,9 @@ def _baseline_loo_wrapper(
 
 
 def _with_baseline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Swap in the verbatim baseline code of every function J3a changed."""
+    """Swap in the verbatim baseline code of every function J3a and X168-F7 changed."""
     monkeypatch.setattr(drift, "fit_coefficients", _baseline_fit_coefficients_entry)
+    monkeypatch.setattr(drift, "clever_covariates", _baseline_clever_covariates)
     monkeypatch.setattr(_kernel, "_bin", _baseline_bin)
     monkeypatch.setattr(_kernel, "_loo_error", _baseline_loo_wrapper)
 
@@ -417,7 +464,7 @@ def _baseline_fit_coefficients_entry(
     reductions: drift._Reductions, tau: int, g_lower: float, *, drift: bool = True
 ) -> drift._Coefficients:
     if not drift:
-        return _ORIGINAL_FIT_COEFFICIENTS(reductions, tau, g_lower, drift=False)
+        return _unpacked(_ORIGINAL_FIT_COEFFICIENTS(reductions, tau, g_lower, drift=False))
     return _baseline_fit_coefficients(reductions, tau, g_lower)
 
 
@@ -534,3 +581,175 @@ def test_another_e_a_index_reads_the_baseline_ranges(
     new, old, _, _ = _pair(nine_node_views[1], 5)
     _assert_same(new, old)
     assert np.any(new.c != 0.0)
+
+
+# ------------------------------------------------------------ X168-F7: packed r and l, freed state
+
+
+def _synthetic_view(n: int, tau: int, seed: int) -> drift.PaperView:
+    """A view with every factor estimated and nonzero, so every product carries weight."""
+    rng = np.random.default_rng(seed)
+    k = tau + 1
+    return drift.PaperView(
+        arm=rng.binomial(1, 0.5, n).astype(float),
+        g_a=rng.uniform(0.3, 0.7, n),
+        g_r=rng.uniform(0.0, 0.1, (n, k)),
+        h=rng.uniform(0.05, 0.2, (n, k)),
+        at_risk=np.ones((n, k), dtype=bool),
+        events=rng.binomial(1, 0.1, (n, k)).astype(float),
+        eligible=np.ones((n, k), dtype=bool),
+        censored=rng.binomial(1, 0.05, (n, k)).astype(float),
+        held_treatment=False,
+        held_censoring=np.zeros(k, dtype=bool),
+        held_hazard=np.zeros(k, dtype=bool),
+    )
+
+
+def _regress(x: np.ndarray, y: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    return np.clip(0.4 * x + 0.02 * np.sin(7.0 * x) + 0.01, 0.0, 1.0)
+
+
+def _coefficient_pair(view: drift.PaperView, tau: int) -> tuple[Any, Any, drift._State]:
+    def reductions() -> drift._Reductions:
+        state = drift._State(view.g_a.copy(), view.g_r.copy(), view.h.copy())
+        return drift._Reductions(view, state, tau, GB, _regress)
+
+    new = drift.fit_coefficients(reductions(), tau, GB[0])
+    old = _baseline_fit_coefficients(reductions(), tau, GB[0])
+    # A state off the initial one, as the loop's later iterations see.
+    state = drift._State(view.g_a * 0.97, view.g_r * 1.1, view.h * 0.93)
+    return new, old, state
+
+
+def _covariate_bytes(covariates: drift.Covariates) -> tuple[bytes, ...]:
+    return (
+        covariates.h_a.tobytes(),
+        covariates.h_r.tobytes(),
+        covariates.h_l.tobytes(),
+        covariates.z.tobytes(),
+        str(covariates.floor_hits).encode(),
+    )
+
+
+@pytest.mark.parametrize("tau", [4, 9, 12, 20])
+def test_packed_covariates_are_the_full_width_covariates(tau: int) -> None:
+    """Eq. (9) from the packed products is the full-width code's, bit for bit (sign bits too).
+
+    tau 9 and up is where dropping the zero columns would regroup NumPy's pairwise row sum.
+    """
+    view = _synthetic_view(1500, tau, 40 + tau)
+    new, old, state = _coefficient_pair(view, tau)
+    _assert_same(new, old)
+    # Nonzero witness: the products the packing moves carry weight.
+    assert all(np.any(block != 0.0) for block in new.r) and np.any(new.l[-1] != 0.0)
+    ours = drift.clever_covariates(state, new, tau, GB)
+    theirs = _baseline_clever_covariates(state, old, tau, GB)
+    assert _covariate_bytes(ours) == _covariate_bytes(theirs)
+
+
+def test_summing_the_packed_block_alone_is_seen() -> None:
+    """Mutation control: the row sum over the packed block, without the full-width scratch,
+    is not the baseline's sum at tau 9."""
+    tau = 9
+    view = _synthetic_view(1500, tau, 49)
+    new, old, state = _coefficient_pair(view, tau)
+    theirs = _baseline_clever_covariates(state, old, tau, GB)
+    raw = state.pi(tau)
+    pi = drift.bound(raw, *GB)
+    h_r = np.zeros_like(theirs.h_r)
+    for k in range(tau):
+        weight = raw[:, k : k + 1] / (pi[:, k + 1 : k + 2] * pi[:, 1:])
+        h_r[:, k] = (new.r[k] * weight[:, k:]).sum(axis=1)
+    np.testing.assert_allclose(h_r, theirs.h_r, rtol=1e-12)  # the same value to rounding
+    assert h_r.tobytes() != theirs.h_r.tobytes()  # but not the same bits
+
+
+def test_skipping_the_leading_zero_columns_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: a scratch whose leading columns are not rewritten for each k (stale
+    products from the previous k left in them) changes H_R."""
+    tau = 9
+    view = _synthetic_view(1500, tau, 50)
+    new, old, state = _coefficient_pair(view, tau)
+    theirs = _baseline_clever_covariates(state, old, tau, GB)
+    original = np.multiply
+
+    def skip_zero_writes(a: Any, b: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(a, float) and a == 0.0 and "out" in kwargs:
+            return kwargs["out"]
+        return original(a, b, *args, **kwargs)
+
+    monkeypatch.setattr(drift.np, "multiply", skip_zero_writes)
+    ours = drift.clever_covariates(state, new, tau, GB)
+    monkeypatch.undo()
+    assert ours.h_r.tobytes() != theirs.h_r.tobytes()
+
+
+def test_the_packed_products_hold_tau_tau_plus_one_columns() -> None:
+    """Memory witness (X168-F7): ``a``, ``c``, ``r`` and ``l`` own exactly
+    8 n (tau (tau + 1) + 2 tau) bytes, 180 n floats at tau 12; the full-width layout held
+    2 n tau^2 + 2 n tau, 312 n floats."""
+    n, tau = 2000, 12
+    new, old, _ = _coefficient_pair(_synthetic_view(n, tau, 60), tau)
+    arrays = [new.a, new.c, *new.r, *new.l]
+    assert all(array.base is None for array in arrays)  # owned, not views of a full array
+    assert sum(array.nbytes for array in arrays) == 8 * n * (tau * (tau + 1) + 2 * tau)
+    assert sum(array.nbytes for array in [old.a, old.c, *old.r, *old.l]) == 8 * n * 312
+
+
+def test_the_reductions_die_before_the_targeting_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``target_drift`` holds no reference to its ``_Reductions`` once eq. (9) is formed."""
+    refs: list[weakref.ref[drift._Reductions]] = []
+    alive: list[bool] = []
+    fit_original, covariates_original = drift.fit_coefficients, drift.clever_covariates
+
+    def fit_spy(reductions: drift._Reductions, *args: Any, **kwargs: Any) -> Any:
+        refs.append(weakref.ref(reductions))
+        return fit_original(reductions, *args, **kwargs)
+
+    def covariates_spy(*args: Any, **kwargs: Any) -> Any:
+        gc.collect()
+        alive.append(refs[-1]() is not None)
+        return covariates_original(*args, **kwargs)
+
+    monkeypatch.setattr(drift, "fit_coefficients", fit_spy)
+    monkeypatch.setattr(drift, "clever_covariates", covariates_spy)
+    drift.target_drift(
+        _synthetic_view(800, 6, 70),
+        6,
+        label="a1",
+        g_bounds=GB,
+        alpha=0.9995,
+        max_iter=5,
+        n_folds=2,
+        warn=False,
+        regress=_regress,
+    )
+    assert alive and not any(alive)
+
+
+@pytest.mark.filterwarnings("ignore::cleverly.SparseInfluenceWarning")
+def test_the_previous_fit_dies_before_the_next_horizon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_drift`` drops each horizon's ``DriftFit`` before the next horizon's loop."""
+    fits: list[weakref.ref[drift.DriftFit]] = []
+    alive_at_entry: list[bool] = []
+    original = drift.target_drift
+
+    def spy(*args: Any, **kwargs: Any) -> drift.DriftFit:
+        gc.collect()
+        alive_at_entry.append(bool(fits) and fits[-1]() is not None)
+        fit = original(*args, **kwargs)
+        fits.append(weakref.ref(fit))
+        return fit
+
+    monkeypatch.setattr(drift, "target_drift", spy)
+    SurvivalDRTMLE(
+        ARMS,
+        reference="a0",
+        horizons=(2, 4),
+        outcome_learner=glm(),
+        treatment_learner=glm(),
+        censoring_learner=glm(),
+        n_folds=2,
+        random_state=0,
+    ).fit(container(sample_frame(400, 31, n_times=4)))
+    assert len(alive_at_entry) == 4 and not any(alive_at_entry)
