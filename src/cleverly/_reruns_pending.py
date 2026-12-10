@@ -48,7 +48,7 @@ def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
     >>> from cleverly._reruns_pending import pending_limits
     >>> pending_limits(["canonical-tmle"])
     ()
-    >>> len(pending_limits(["learner-assessment-families"]))
+    >>> len(pending_limits(["continuous-survival-bootstrap-cross-fitted"]))
     1
     """
     return tuple(
