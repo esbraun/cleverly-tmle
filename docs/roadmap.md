@@ -939,8 +939,8 @@ a limit rule without a margin. Node bounds, `ratio_trim=`, a stopping rule, a kn
 uncensored panel and a continuous outcome read experimental, and part (b2) holds the refused
 compositions. The gated
 [three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node.md)
-calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G66`), and the gated
-[adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
+calibrates the same fit at three nodes on one censored law at n = 3,200 (row `G47.three_node`),
+and the gated [adaptive three-node study](technical-reference/method-evidence/learned-regimen-ltmle-three-node-adaptive.md)
 measures it with every nuisance a data-adaptive sieve; four or more nodes read experimental.
 
 The learned-rule value now also runs with fold-specific targeting, known observation weights and
