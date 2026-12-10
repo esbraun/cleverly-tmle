@@ -87,7 +87,7 @@ Each control fails as declared.
 
 The support row was declared before the run. It needed the primary bias leg, coverage floor and SE
 sanity and every `interval_calibration` verdict to pass. They did, so this study joins the evidence
-of `G66` beside the three-node study. The row's key is unchanged and reads no learner.
+of `G47.three_node` beside the three-node study. The row's key is unchanged and reads no learner.
 
 ### The calibration positive
 

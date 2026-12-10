@@ -169,7 +169,8 @@ about three times as long on threads as in processes. Keep the default processes
 ## Set a memory limit
 
 Two kinds of fit check their memory before they train anything: treatments over time (`LTMLE`,
-`SDR`, `IPSI`) and fits with exact event times. They estimate what the whole fit needs and stop
+`SDR`, `IPSI`, and the drift-corrected survival fit `SurvivalDRTMLE`) and fits with exact event
+times. They estimate what the whole fit needs and stop
 with an error when that is more than the memory the machine has free. Pass `max_memory_bytes=` to
 `estimate` to set the limit yourself, higher or lower; where the system does not report free
 memory, as on macOS, only a limit you set is checked. Every other fit refuses the keyword, as the

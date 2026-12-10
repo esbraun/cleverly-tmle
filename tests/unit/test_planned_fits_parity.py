@@ -545,6 +545,16 @@ def _called(run: Callable[[], Any]) -> set[types.CodeType]:
     return out
 
 
+#: Refusing functions whose only refusal the preview runs through another function, by the
+#: name of that function.  The memory guard reads a history design's width from the block
+#: sizes (``history_width``) instead of building the design, and checks the same node range
+#: the design's builders check; ``test_the_shared_guards_refuse_alike`` pins that.
+_SAME_GUARD: dict[str, str] = {
+    "LongitudinalData.window_covariates": "LongitudinalData.history_width",
+    "LongitudinalData.covariate_history": "LongitudinalData.history_width",
+}
+
+
 def deferred(fit: Callable[[], Any], preview: Callable[[], Any]) -> set[str]:
     """The checks ``fit`` runs after the preview's stop that the preview never runs.
 
@@ -554,6 +564,9 @@ def deferred(fit: Callable[[], Any], preview: Callable[[], Any]) -> set[str]:
     """
     calls, stack = _window(fit)
     previewed = _called(preview)
+    covered = {
+        name for name, guard in _SAME_GUARD.items() if guard in {c.co_qualname for c in previewed}
+    }
     callers: list[types.CodeType] = []
     for code in stack:
         if code in previewed:
@@ -561,8 +574,35 @@ def deferred(fit: Callable[[], Any], preview: Callable[[], Any]) -> set[str]:
         if _in_package(code):
             callers.append(code)
     return {
-        code.co_qualname for code in {*calls, *callers} if code not in previewed and _refuses(code)
+        code.co_qualname
+        for code in {*calls, *callers}
+        if code not in previewed and code.co_qualname not in covered and _refuses(code)
     }
+
+
+def test_the_shared_guards_refuse_alike() -> None:
+    """Each function of ``_SAME_GUARD`` refuses only what its preview guard refuses."""
+    from cleverly.exceptions import DataError
+    from cleverly.longitudinal.data import LongitudinalData
+
+    data = lawq.sample(60, 3)
+    panel = LongitudinalData.from_frame(
+        data,
+        outcome="Y",
+        treatment=["A1", "A2"],
+        baseline=["W"],
+        time_varying=[[], ["L2"]],
+        continuous_treatment=["A1", "A2"],
+    )
+    for name, guard in _SAME_GUARD.items():
+        method = getattr(panel, name.split(".")[1])
+        code = getattr(LongitudinalData, name.split(".")[1]).__code__
+        assert _REFUSING & set(code.co_names) == {"DataError"}, name
+        for time in (0, panel.n_times + 1):
+            with pytest.raises(DataError, match="outside"):
+                method(time)
+            with pytest.raises(DataError, match="outside"):
+                getattr(panel, guard.split(".")[1])(time)
 
 
 def _point() -> tuple[Callable[[], Any], Callable[[], Any]]:
