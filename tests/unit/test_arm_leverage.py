@@ -114,7 +114,7 @@ def test_the_count_is_exact_on_the_sparse_arm_vectors() -> None:
 
 
 def test_the_constants_are_the_provisional_selection() -> None:
-    """Pinned so a change to the D4 selection is a reviewed edit (TODO(X151-F5) in the module)."""
+    """Pinned so a change to the D5 selection is a reviewed edit (TODO(X151-F5) in the module)."""
     assert ARM_LEVERAGE_ALLOWANCE == 1.0
     assert ARM_SUPPORT_FLOOR == 15.0
     assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 60.0

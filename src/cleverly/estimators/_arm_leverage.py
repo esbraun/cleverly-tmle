@@ -5,7 +5,9 @@ An inverse-propensity arm estimate reads the arm's weight ``h``: ``w / g_a`` on 
 an ATT of ``a`` against the reference ``r``, ``w g_a / g_r`` on the reference rows, or
 ``w g_r / g_a`` on the rows of ``a`` for the ATC. :func:`arm_counts` reads the count of rows that
 weight's variance sits on (:func:`~cleverly.inference.influence.arm_variance_share`) for every
-built-in arm estimand of one draw, the smallest over the arms the estimand reads.
+built-in arm estimand of one draw, the smallest over the arms the estimand reads. The label count
+of an ATT or an ATC pools that weight with the flat weight ``w`` on the arm it does not reweight,
+and its factor count reads the reweighted arm alone.
 :func:`with_arm_leverage` applies :class:`~cleverly.inference.influence.LeverageCorrection` at those
 counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor.
 ``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule.
@@ -49,6 +51,9 @@ _REFERENCE_STEMS = ("par", "paf")
 #: One block of an estimand: the rows a weight lives on and the weight on them.
 _Block = tuple[BoolArray, FloatArray]
 
+#: The blocks an estimand's factor count reads, and the blocks its label count reads.
+_Members = tuple[list[_Block], list[_Block]]
+
 
 def sparse_arm_floor(cross_fit: bool) -> float:
     """The count below which an arm estimate takes the sparse-arm label.
@@ -76,8 +81,13 @@ def _estimand_blocks(
     column: Mapping[float, int],
     reference: float,
     rows: BoolArray,
-) -> dict[str, list[_Block]]:
-    """Every built-in arm estimand's weight blocks, on ``rows``."""
+) -> dict[str, _Members]:
+    """Every built-in arm estimand's factor and label weight blocks, on ``rows``.
+
+    An estimand's two lists are the same except for the ATT and the ATC. Their factor reads the
+    reweighted arm's block, and their label reads that block pooled with the flat block of the
+    other arm, ``w`` (divided by the observation probability on a fit with missing outcomes).
+    """
     treatment = np.asarray(data.treatment, dtype=float)
     weights = np.asarray(data.weights, dtype=float)
     observed = (
@@ -94,31 +104,49 @@ def _estimand_blocks(
             h = h * numerator[mask]
         return mask, h
 
+    def flat(arm: float) -> _Block:
+        mask = rows & observed & (treatment == arm)
+        h = weights[mask]
+        if missingness is not None:
+            h = h / missingness[mask, column[arm]]
+        return mask, h
+
+    def pooled(first: _Block, second: _Block) -> _Block:
+        mask = first[0] | second[0]
+        h = np.zeros(data.n)
+        h[first[0]] = first[1]
+        h[second[0]] = second[1]
+        return mask, h[mask]
+
     label = data.arm_label
     arm_block = {arm: block(arm, propensity) for arm in column}
-    out: dict[str, list[_Block]] = {}
+    out: dict[str, _Members] = {}
     for arm in column:
-        out[parameter_name("ey", arm=label(arm))] = [arm_block[arm]]
+        out[parameter_name("ey", arm=label(arm))] = ([arm_block[arm]],) * 2
     if data.is_binary_treatment:
         for arm, name in ((1.0, "ey1"), (0.0, "ey0")):
             if arm in arm_block:
-                out[name] = [arm_block[arm]]
+                out[name] = ([arm_block[arm]],) * 2
     for name in _names("par", label(reference)) + _names("paf", label(reference)):
-        out[name] = [arm_block[reference]]
+        out[name] = ([arm_block[reference]],) * 2
     for arm in column:
         if arm == reference:
             continue
         for stem in _DIFFERENCE_STEMS:
             for name in _names(stem, label(arm), label(reference)):
-                out[name] = [arm_block[arm], arm_block[reference]]
+                out[name] = ([arm_block[arm], arm_block[reference]],) * 2
         # The ATT reads the reference arm's rows at g_a / g_r, the ATC the arm's rows at
-        # g_r / g_a, both at the conditional bounds: the control block of each.
+        # g_r / g_a, both at the conditional bounds: the control block of each. The label pools
+        # it with the flat block of the other arm.
         att = block(reference, conditional, conditional[:, column[arm]])
         atc = block(arm, conditional, conditional[:, column[reference]])
+        # TODO(X151-F5): provisional. The D5 selection reads the pooled label count.
+        att_label = pooled(flat(arm), att)
+        atc_label = pooled(flat(reference), atc)
         for name in _names("att", label(arm), label(reference)):
-            out[name] = [att]
+            out[name] = ([att], [att_label])
         for name in _names("atc", label(arm), label(reference)):
-            out[name] = [atc]
+            out[name] = ([atc], [atc_label])
     return out
 
 
@@ -146,7 +174,9 @@ def arm_counts(
     dict of str to tuple of float, or None
         ``(factor_count, label_count)`` keyed by every name a built-in arm estimand of the fit
         can take, stratum names included: the smallest count over the arms the estimand reads,
-        with the cluster-level count as the factor count on a clustered fit. ``None`` when the
+        with the cluster-level count as the factor count on a clustered fit. The label count of
+        an ATT or an ATC reads its control weight pooled with the flat weight of the other arm,
+        and its factor count the control weight alone. ``None`` when the
         draw exposes no fitted treatment mechanism.
     """
     if nuisance.riesz is not None or isinstance(nuisance.propensity, UnfittedPropensity):
@@ -170,12 +200,12 @@ def arm_counts(
         blocks = _estimand_blocks(
             data, propensity, conditional, missingness, column, reference, rows
         )
-        for name, members in blocks.items():
-            label_count = min(_share(h) for _, h in members)
+        for name, (factor_members, label_members) in blocks.items():
+            label_count = min(_share(h) for _, h in label_members)
             factor_count = (
-                label_count
+                min(_share(h) for _, h in factor_members)
                 if cluster is None
-                else min(_share(h, cluster[mask]) for mask, h in members)
+                else min(_share(h, cluster[mask]) for mask, h in factor_members)
             )
             key = name if stratum is None else stratum_alias(name, stratum)
             out[key] = (factor_count, label_count)

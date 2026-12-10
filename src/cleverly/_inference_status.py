@@ -176,14 +176,14 @@ DOMINANCE_INFLATION: Final[float] = 1.07
 #: :class:`cleverly.inference.influence.LeverageCorrection`). The ``2`` is the HC3 leverage
 #: term; ``b`` covers what the first-order derivation leaves out, such as learner shrinkage of the
 #: propensity in the sparse stratum (X151-F5, plan section 6b.2).
-#: TODO(X151-F5): provisional. The D4 selection (rows/X151/fixes/F5/d4, ``d4_select.py``) sets it,
+#: TODO(X151-F5): provisional. The D5 selection (rows/X151/fixes/F5/d5, ``d5_select.py``) sets it,
 #: and the registered ``sparse-arm-support`` declaration pins it.
 ARM_LEVERAGE_ALLOWANCE: Final[float] = 1.0
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
 #: coverage bar (X151-F5, plan section 6b.5).
-#: TODO(X151-F5): provisional. The D4 selection sets it, and the registered
+#: TODO(X151-F5): provisional. The D5 selection sets it, and the registered
 #: ``sparse-arm-support`` declaration pins it.
 ARM_SUPPORT_FLOOR: Final[float] = 15.0
 
@@ -192,7 +192,7 @@ ARM_SUPPORT_FLOOR: Final[float] = 15.0
 #: the in-sample development reading (``probes/out/r52_insample.txt``) reaches a worst cell of
 #: 0.935 at a count of 60 and 0.945 at 120, so 60 is the smallest rung that meets the per-cell
 #: bar of 0.935.
-#: TODO(X151-F5): provisional. The D4 selection sets it, or ``inf`` when its in-sample group
+#: TODO(X151-F5): provisional. The D5 selection sets it, or ``inf`` when its in-sample group
 #: selects no rung.
 ARM_SUPPORT_FLOOR_IN_SAMPLE: Final[float] = 60.0
 
