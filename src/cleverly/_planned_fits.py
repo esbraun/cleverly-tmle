@@ -188,6 +188,30 @@ class PlannedFitRow:
 
 
 @dataclass(frozen=True)
+class SerialWork:
+    """Priced work of a method's own that runs on one core, outside any learner fit.
+
+    A serial search inside the method, such as a greedy candidate selection whose steps each
+    wait on the last, takes its CPU time as wall time whatever cores the fit has.  The method's
+    ``_planned_fits`` prices it; :mod:`cleverly._cost_check` adds it to the best-case wall time
+    undivided.
+
+    Parameters
+    ----------
+    name : str
+        What the work is, in plain words, such as ``"the greedy candidate selection"``.
+    core_seconds : tuple of float
+        ``(point, low, high)`` single-thread CPU seconds.
+    why : str
+        One sentence on what the price counts.
+    """
+
+    name: str
+    core_seconds: tuple[float, float, float]
+    why: str
+
+
+@dataclass(frozen=True)
 class PlannedFits:
     """The learner fits an ``estimate`` call would make, counted before any learner runs.
 
@@ -227,6 +251,9 @@ class PlannedFits:
     threads : tuple of tuple
         ``(member, threads)``: the native threads each priced default-library member's fits
         were priced on.
+    serial_work : tuple of SerialWork
+        Priced work of the method's own that runs on one core, such as a serial search.
+        Empty for most methods.
 
     Attributes
     ----------
@@ -242,6 +269,7 @@ class PlannedFits:
     shape_unknown : bool
     member_hours : tuple of tuple
     member_core_hours : tuple of tuple
+    serial_core_hours : tuple of float or None
 
     See Also
     --------
@@ -280,6 +308,7 @@ class PlannedFits:
     notes: tuple[str, ...] = ()
     backend: str | None = None
     threads: tuple[tuple[str, int], ...] = ()
+    serial_work: tuple[SerialWork, ...] = ()
 
     @property
     def total_fits(self) -> int:
@@ -317,6 +346,20 @@ class PlannedFits:
             sum(item[0] for item in costs) / 3600.0,
             sum(item[1] for item in costs) / 3600.0,
             sum(item[2] for item in costs) / 3600.0,
+        )
+
+    @property
+    def serial_core_hours(self) -> tuple[float, float, float] | None:
+        """``(point, low, high)`` CPU hours of :attr:`serial_work`, or ``None`` when empty.
+
+        The work runs on one core, so these hours are also its wall time.
+        """
+        if not self.serial_work:
+            return None
+        return (
+            sum(item.core_seconds[0] for item in self.serial_work) / 3600.0,
+            sum(item.core_seconds[1] for item in self.serial_work) / 3600.0,
+            sum(item.core_seconds[2] for item in self.serial_work) / 3600.0,
         )
 
     @property

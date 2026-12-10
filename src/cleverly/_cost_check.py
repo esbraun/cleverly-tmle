@@ -213,7 +213,12 @@ def fit_threads(estimator: Any) -> dict[str, int]:
 
 
 def best_wall_hours(
-    record: PlannedFits, estimator: Any, cores: int, *, end: str = "point"
+    record: PlannedFits,
+    estimator: Any,
+    cores: int,
+    *,
+    end: str = "point",
+    serial: bool = True,
 ) -> float:
     """The shortest wall time the priced fits can take on the fit's thread settings, in hours.
 
@@ -231,6 +236,9 @@ def best_wall_hours(
         :func:`fit_cores` of the engine.
     end : {"point", "low"}, default="point"
         Which end of the estimate: its point or, member by member, its low end.
+    serial : bool, default=True
+        Whether to add the record's :attr:`~cleverly._planned_fits.PlannedFits.serial_work`,
+        at the same end and undivided, since it runs on one core whatever the fit has.
 
     Returns
     -------
@@ -244,6 +252,9 @@ def best_wall_hours(
         k = max(1, threads.get(member, 1))
         concurrency = max(1, min(jobs, cores // k))
         total += (price.wall if end == "point" else price.wall_low) / concurrency
+    hours = record.serial_core_hours
+    if serial and hours is not None:
+        total += hours[0] if end == "point" else hours[1]
     return total
 
 
@@ -327,7 +338,12 @@ def _plan_quietly(plan: Callable[[], PlannedFits]) -> PlannedFits | None:
 
 
 def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None:
-    """Warn when the default library's priced fits pass :data:`LINE_HOURS` at best.
+    """Warn when the priced fits and serial work pass :data:`LINE_HOURS` at best.
+
+    The record's default-library fits are priced over the cores their thread settings use,
+    and its :attr:`~cleverly._planned_fits.PlannedFits.serial_work` on one core.  An engine
+    whose class sets ``_cost_serial_work = True`` is planned whatever its learner slots
+    hold, since its serial work is priced apart from them.
 
     Parameters
     ----------
@@ -339,26 +355,28 @@ def check(estimator: Any, plan: Callable[[], PlannedFits]) -> PlannedFits | None
     Returns
     -------
     PlannedFits or None
-        The record read, or ``None`` when no slot can use the default library or the plan
-        step raised.
+        The record read, or ``None`` when no slot can use the default library (and the
+        engine prices no serial work) or the plan step raised.
     """
     from .learners import _cost
 
-    if not _cost.COSTS or not may_use_default(estimator):
+    serial = bool(getattr(type(estimator), "_cost_serial_work", False))
+    if not _cost.COSTS or not (serial or may_use_default(estimator)):
         return None
     record = _plan_quietly(plan)
-    if record is None or record.default_core_hours is None:
+    if record is None or (record.default_core_hours is None and record.serial_core_hours is None):
         return record
     cores = fit_cores(estimator)
     best = best_wall_hours(record, estimator, cores)
     if best > LINE_HOURS:
-        shortest = best_wall_hours(record, estimator, cores, end="low")
+        shortest = best_wall_hours(record, estimator, cores, end="low", serial=False)
+        together = best_wall_hours(record, estimator, cores, end="low")
         from . import _warnings
         from .exceptions import CostWarning
         from .learners._cost import warning_text
 
         _warnings.warn(
-            warning_text(record, cores, shortest),
+            warning_text(record, cores, shortest, together=together),
             CostWarning,
             stacklevel=_user_stacklevel(),
             record=False,

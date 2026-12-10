@@ -566,24 +566,66 @@ def cost_lines(
     return cpu, wall, tuple(notes)
 
 
-def warning_text(plan: Any, cores: int, best: float | None = None) -> str:
+def serial_lines(plan: Any) -> tuple[str, tuple[str, ...]]:
+    """The stated cost of a record's serial work: CPU and one sentence per piece of work.
+
+    Parameters
+    ----------
+    plan : PlannedFits
+        A record whose :attr:`~cleverly.PlannedFits.serial_work` is not empty.
+
+    Returns
+    -------
+    tuple
+        ``(cpu, notes)``: the core-hours text of the whole and a sentence per piece of work.
+    """
+    cpu = core_hours_text(*plan.serial_core_hours)
+    notes = tuple(
+        f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
+        f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))} on one core: "
+        f"its steps run in turn, so more cores do not shorten it. {work.why}"
+        for work in plan.serial_work
+    )
+    return cpu, notes
+
+
+def _serial_sentences(plan: Any) -> str:
+    return " ".join(
+        f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
+        f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))}, a wall time of "
+        f"{duration_text(work.core_seconds[1] / 3600.0)} to "
+        f"{duration_text(work.core_seconds[2] / 3600.0)} on one core whatever the fit has, "
+        "since its steps run in turn."
+        for work in plan.serial_work
+    )
+
+
+def warning_text(
+    plan: Any, cores: int, best: float | None = None, *, together: float | None = None
+) -> str:
     """The :class:`~cleverly.exceptions.CostWarning` message for a record over the line.
 
     Parameters
     ----------
     plan : PlannedFits
-        The fit's record.
+        The fit's record: its default-library fits are priced, its serial work is, or both.
     cores : int
         The cores the fit may keep busy.
     best : float or None, default=None
-        The shortest wall time of the CPU range's low end on the fit's thread settings, in
-        hours.
+        The shortest wall time of the default-library CPU range's low end on the fit's thread
+        settings, in hours.
+    together : float or None, default=None
+        The shortest wall time of the default-library fits and the serial work together, at
+        their low ends, in hours; stated when the record has both.
 
     Returns
     -------
     str
         The message.
     """
+    serial = _serial_sentences(plan) if plan.serial_work else ""
+    if plan.default_core_hours is None:
+        return f"{serial} Price a change with planned_fits() before fitting."
     cpu, wall, _ = cost_lines(plan, cores, best)
     point = plan.default_core_hours[0]
     members = plan.member_core_hours
@@ -596,11 +638,16 @@ def warning_text(plan: Any, cores: int, best: float | None = None) -> str:
         )
     caveats = extrapolation_notes(plan)
     extrapolated = f" ({' '.join(caveats)})" if caveats else ""
+    both = ""
+    if serial:
+        both = f" {serial}"
+        if together is not None:
+            both += f" Together the fit takes at least {duration_text(together)}."
     return (
         f"The default learner library's {plan.priced_fits:,} planned candidate fits "
         f"are estimated at {cpu}{extrapolated}: a wall time of "
         f"{wall} (from the CPU range's low end with every core its thread settings let each "
-        f"learner use busy, out of {cores}, to its high end on one thread).{lead} "
+        f"learner use busy, out of {cores}, to its high end on one thread).{lead}{both} "
         "Cheaper options: "
         "threads_per_fit= and n_jobs= use more cores and change no number; a SuperLearner "
         "whose library leaves out the random forest; or one "

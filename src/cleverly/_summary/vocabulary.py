@@ -5670,6 +5670,7 @@ PLANNED_NO_NOTES: Final = (
 )
 PLANNED_COST: Final = "Default CPU"
 SECTION_PLANNED_COST: Final = "What the time estimate covers"
+PLANNED_SERIAL: Final = "Serial CPU"
 # ----------------------------------------------------------------- planned refits (X106 G2)
 
 PLANNED_REFITS_TITLE: Final = "Planned refutation refits"
@@ -5693,6 +5694,7 @@ HEADER_LABELS = HEADER_LABELS | {
     PLANNED_BOUND,
     PLANNED_FOLDS,
     PLANNED_COST,
+    PLANNED_SERIAL,
 }
 
 # ----------------------------------------------------------------- dose-response curve (X123)

@@ -412,6 +412,7 @@ def test_the_best_wall_follows_the_priced_threads(monkeypatch: pytest.MonkeyPatc
             ("random_forest", MemberPrice(4.0, 2.0, 12.0, 4.0, 2.0)),
         ),
         threads=(("hist_gradient_boosting", 4), ("random_forest", 1)),
+        serial_core_hours=None,
     )
     best = _cost_check.best_wall_hours
     # Boosting on 4 threads: 2 fits at once fill 8 cores; the forest: 2 fits (n_jobs).
@@ -440,6 +441,85 @@ def test_the_fit_threads_follow_the_settings(monkeypatch: pytest.MonkeyPatch) ->
     assert threads["random_forest"] == threads["lasso"] == 1
     monkeypatch.setattr(_cost_check, "_openmp_threads", lambda cores: 2)
     assert _cost_check.fit_threads(Engine(None, None))["hist_gradient_boosting"] == 2
+
+
+def _serial_record(**fields: Any) -> cleverly.PlannedFits:
+    from cleverly._planned_fits import SerialWork
+
+    work = SerialWork(
+        name="the greedy candidate selection",
+        core_seconds=(3 * 3600.0, 2 * 3600.0, 6 * 3600.0),
+        why="It counts one fit per candidate step.",
+    )
+    return cleverly.PlannedFits(rows=(), serial_work=(work,), **fields)
+
+
+def test_serial_work_is_priced_on_one_core() -> None:
+    """Serial work adds its hours undivided, at the same end as the learner fits (X169-F1)."""
+    record = _serial_record()
+    assert record.serial_core_hours == pytest.approx((3.0, 2.0, 6.0))
+    assert cleverly.PlannedFits(rows=()).serial_core_hours is None
+
+    class Engine:
+        threads_per_fit = None
+        n_jobs = None
+
+    best = _cost_check.best_wall_hours
+    assert best(record, Engine(), 64) == pytest.approx(3.0)
+    assert best(record, Engine(), 64, end="low") == pytest.approx(2.0)
+    assert best(record, Engine(), 64, serial=False) == 0.0
+
+
+@pytest.mark.usefixtures("expensive")
+def test_serial_work_warns_whatever_the_slots_hold() -> None:
+    """An engine marked ``_cost_serial_work`` is planned with explicit learners and warns."""
+
+    class Engine:
+        _cost_serial_work = True
+        outcome_learner = LinearRegression()
+        threads_per_fit = None
+        n_jobs = None
+
+    assert not _cost_check.may_use_default(Engine())
+    with pytest.warns(cleverly.CostWarning) as caught:
+        record = _cost_check.check(Engine(), _serial_record)
+    assert record is not None
+    text = str(caught[0].message)
+    assert text.startswith("The greedy candidate selection is estimated at")
+    assert "on one core whatever the fit has" in text
+    assert text.endswith("Price a change with planned_fits() before fitting.")
+
+    class Unmarked(Engine):
+        _cost_serial_work = False
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", cleverly.CostWarning)
+        assert _cost_check.check(Unmarked(), _serial_record) is None
+
+
+@pytest.mark.usefixtures("expensive")
+def test_short_serial_work_is_silent() -> None:
+    from cleverly._planned_fits import SerialWork
+
+    class Engine:
+        _cost_serial_work = True
+        outcome_learner = LinearRegression()
+
+    def short() -> cleverly.PlannedFits:
+        work = SerialWork("the search", (600.0, 300.0, 1200.0), "One fit per step.")
+        return cleverly.PlannedFits(rows=(), serial_work=(work,))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", cleverly.CostWarning)
+        assert _cost_check.check(Engine(), short) is not None
+
+
+def test_serial_work_appears_in_the_record_summary() -> None:
+    from cleverly._summary.vocabulary import PLANNED_SERIAL
+
+    text = str(_serial_record().summary())
+    assert PLANNED_SERIAL in text
+    assert "more cores do not shorten it" in text
 
 
 def test_the_wall_time_spans_the_cpu_range() -> None:

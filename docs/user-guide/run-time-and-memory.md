@@ -96,6 +96,12 @@ threads (`OMP_NUM_THREADS` caps them). The warning states the cost and names che
 not stored on the result, and
 `warnings.filterwarnings("ignore", category=cleverly.CostWarning)` silences it.
 
+A method can also price serial work of its own, outside any learner fit, such as a search whose
+steps each wait on the last. `plan.serial_work` lists it, `plan.serial_core_hours` gives its CPU
+range, and the summary shows it as Serial CPU. Since it runs on one core, it adds to the wall time
+undivided, and a method that prices it checks the cost whichever learners you pass. For most
+methods `plan.serial_work` is empty.
+
 A refit of a fitted result, such as a refutation's, does not check again. The continuous-time
 survival estimators do not check at all, because their defaults are hazard and logistic models
 rather than the default library. The cheaper options, in the order the warning gives them:
