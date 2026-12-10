@@ -220,6 +220,37 @@ declared blip features". The label appears in the summary, in the `model` column
 `to_frame()`, and on every level and contrast row. It survives `save()` and `load()`. The status
 says the interval is an influence-curve interval. The label says what the interval is valid for.
 
+### Repeated splits
+
+`repeats=R` draws R independent splits into folds. Each split is a complete fit, nuisances
+included, at its own seed: `random_state` when `R = 1`, else the seeds `CrossFitPlan` spawns
+from `random_state`, or fresh seeds per split on an unseeded fit. Draw $r$ reports estimates
+$\hat t_r$ with variances $\hat\sigma_r^2$. The fit reports, on each estimate's inference scale,
+
+$$
+\tilde t = \operatorname{median}_r \hat t_r, \qquad
+\tilde\sigma^2 = \operatorname{median}_r\{\hat\sigma_r^2 + (\hat t_r - \tilde t)^2\},
+$$
+
+the rule of Chernozhukov et al. (2018, equation 3.14) that `LTMLE` applies too. A regimen level, a
+regimen contrast and a `contrast()` are computed in each draw and combined by the same rule, so
+a contrast is the median of the draws' contrasts and not the difference of the median levels.
+`covariance()` is the matrix form of the rule. The degrees of freedom are those of the central
+draw. `result.repeats[r]` holds draw $r$'s folds, seed, estimates, coefficients and diagnostics;
+`result.blip(node)` reads the median coefficients. The positivity diagnostics report the weakest
+draw, and the learner record comes from draw 1.
+
+A split whose training rows cannot identify a blip (the training-fold check of
+[refusals](#refusals)) is drawn again with a new seed. The fit holds $2R$ replacement draws, so at
+most $3R$ draws in all, and `result.repeats[r].redraws` counts the draws split $r$ replaced. Past
+the cap the last refusal is raised. A fit of one split, and a refit with frozen folds or seeds,
+draws nothing again.
+
+`refit(frozen_folds=, frozen_seeds=)` takes one entry per split and reproduces the fit. The
+refuters and the planned refits pass every split and seed, and `check_model()` reads the
+recorded splits and refits no structural estimator. A repeated fit reads `experimental` on its
+splitting ([support label](#support-label)).
+
 With `id=`, the default longitudinal floor of 20 positive-mass clusters applies; only `LTMLE` without repeated splits has lower measured floors ([few clusters](inference.md#few-clusters)). No study measures the floor for this estimator.
 
 ### Support label
@@ -244,8 +275,9 @@ and the Wald interval. The study fits no simultaneous band, so a band reads `exp
 | `G42.weighted` | two binary nodes with known weights. Law `S2W` |
 | `G42.clustered` | two binary nodes with 40 or more clusters. Law `S2C` |
 
-A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights
-and fewer than 40 clusters. No row names a learner: the analyst brings the outcome, treatment and
+A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
+fewer than 40 clusters and a fit of more than one split, whose splitting reads
+`("cross_fitted", "repeated")`. No row names a learner: the analyst brings the outcome, treatment and
 regression learners and checks them on their own data
 ([nuisance learners](nuisance-learners.md)). The study fits `GLM` learners on laws where they
 are correct, and its law `N` one early-stopped booster, which passed. The row's limits say so,
@@ -363,8 +395,10 @@ that returns a misleading number. The last column classifies each refusal of thi
 | a feature that reads a later covariate, a later treatment, or an unknown column | `invalid_declaration` | a feature of the history through node $t$ | invalid declaration |
 | a feature on a column the covariate screen dropped (constant, or a duplicate of another column), or on a categorical column any of whose indicators it dropped | `invalid_declaration` | drop the feature, or name the column it duplicates | misleading. A dropped column has no coefficient, and fitting a categorical's remaining indicators folds the dropped levels into the intercept, a different feature from the one declared |
 | a binomial or multinomial `GLM` regressing a target outside $[0, 1]$ (a non-binary outcome, a dose, or a product with a dose or a continuous feature) | `invalid_declaration` | a regressor as `regression_learner=` | invalid declaration. The family fits a mean on $[0, 1]$ only |
+| `repeats` above 1 with `n_folds=1` | `invalid_declaration` (`ValueError`) | `n_folds > 1`, or `repeats=1` | invalid declaration. An in-sample fit has no split to draw again |
+| `result.folds` or `result.fitted_learners` on a fit of more than one split | `invalid_declaration` (`CapabilityError`) | `result.repeats[r].folds` and `result.repeats[r].fitted_learners` | invalid declaration. No one split is the fit's |
 | `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check under the experimental label |
-| a single cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. The pilot of the cell-floor study (`tests/studies/snmm_cell_floor.py`) read two-fold coverage below nominal at n = 500 (0.942 with `GLM` and 0.931 with a spline learner, against 0.951 and 0.948 at ten folds), and Chernozhukov et al. (2018, Remark 3.1) find that moderate numbers of folds such as 4 or 5 work better than 2. The floor is the module constant `_MIN_SINGLE_SPLIT_FOLDS`. The check reads the realized split, in a fit and in a refit with frozen folds. An in-sample fit runs |
+| a cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three), in a fit of fewer than 11 splits (`repeats`) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, `repeats >= 11`, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. The pilot of the cell-floor study (`tests/studies/snmm_cell_floor.py`) read two-fold coverage below nominal at n = 500 (0.942 with `GLM` and 0.931 with a spline learner, against 0.951 and 0.948 at ten folds), and Chernozhukov et al. (2018, Remark 3.1) find that moderate numbers of folds such as 4 or 5 work better than 2. The floor is the module constant `_MIN_SINGLE_SPLIT_FOLDS`. At `_MIN_REPEATS` (11) splits the median rule carries the split spread into the variance ([repeated splits](#repeated-splits)), so the check passes. The check reads every realized split, in a fit and in a refit with frozen folds. An in-sample fit runs |
 
 The refusals that the data decide, from the per-feature count to the training-fold check, raise `DataError`. A refusal raised in a placebo or subset refit of `refute()` names the refit.
 
