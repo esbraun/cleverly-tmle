@@ -2140,27 +2140,27 @@ def check_fit(estimator: Any, data: Any, **counts: Any) -> Prediction:
 
 # -- SurvivalCTMLE's collaborative selection (X169-F2)
 
-#: The constants of :func:`selection_prediction`, fitted to whole-fit ``tracemalloc`` peaks of
+#: The constants of :func:`selection_prediction`, fitted to whole-fit peaks of
 #: :class:`~cleverly.longitudinal.SurvivalCTMLE` with a binomial GLM outcome learner (X169-F2,
-#: ``rows/X169`` of the plans repository): ``c0`` in bytes; the others in doubles of ``n T``
-#: (``n`` units, ``T`` nodes), per fit (``base``), per static arm (``plan``), per selected
-#: position kept for an arm and horizon (``kept``), per baseline covariate column (``width``)
-#: and per covariate column of a ``hazard_pooling="pooled"`` initial fit (``pooled``); and
-#: ``stack`` doubles per stacked censoring row.
+#: ``rows/X169`` of the plans repository), in doubles of ``n T`` (``n`` units, ``T`` nodes):
+#: per fit (``base``), per static arm (``plan``), per selected position kept for an arm and
+#: horizon (``kept``) and per baseline covariate column (``width``); and ``stack`` doubles per
+#: stacked censoring row (its row vectors: target, weights, linear predictor, mean).  The
+#: censoring fits' design block (at most ``_G2_BLOCK_ROWS x (T + w)``), a
+#: ``hazard_pooling="pooled"`` initial fit and two outer folds added nothing to a measured peak,
+#: so none has a term, and no peak needed a constant in bytes.
 SELECTION: dict[str, float] = {
-    "c0": 0.0,
-    "base": 0.0,
-    "plan": 0.0,
-    "kept": 0.0,
-    "width": 0.0,
-    "pooled": 0.0,
+    "base": 55.0,
+    "plan": 4.06,
+    "kept": 20.5,
+    "width": 1.02,
     "stack": 4.0,
 }
 
 #: The bounds the selection constants were measured over; a fit outside them is an
 #: extrapolation, which the refusal states.
 SELECTION_RANGE: dict[str, tuple[int, int]] = {
-    "n": (1_000, 30_000),
+    "n": (2_000, 30_000),
     "T": (20, 20),
     "width": (7, 20),
     "kept": (1, 4),
@@ -2202,8 +2202,7 @@ class SelectionPrediction:
         The selection state's bytes: the positions a search holds and the kept ones, before
         :data:`MARGIN`.
     censoring : float
-        The pooled censoring fits' bytes: the stacked row vectors and one block of the
-        design, before :data:`MARGIN`.
+        The pooled censoring fits' bytes: the stacked row vectors, before :data:`MARGIN`.
     workers : float
         The worker processes' baseline at ``n_jobs > 1`` with outer folds, before
         :data:`MARGIN`; 0 otherwise.
@@ -2249,7 +2248,6 @@ def selection_prediction(
     jobs: int,
     pooled: bool,
     stack_rows: int,
-    block_rows: int,
 ) -> SelectionPrediction:
     """The predicted peak of a ``SurvivalCTMLE`` call, with :data:`MARGIN`.
 
@@ -2258,13 +2256,14 @@ def selection_prediction(
     inputs, each ``n x T`` per treatment level) only while it can still read it: the latest
     accepted position, the best of the pass in progress and the one being scored.  The
     selected full-data position of each arm and horizon is kept until the end.  The pooled
-    censoring fits read the design one block of ``block_rows`` rows at a time beside four
-    doubles per stacked row (target, weights, linear predictor, mean), and their cached fits
-    keep only coefficients.  So the call is
+    censoring fits read the design one block of rows at a time beside four doubles per stacked
+    row (target, weights, linear predictor, mean), and their cached fits keep only
+    coefficients; the block added nothing to a measured peak, which the selection's
+    positions set, so only the row vectors count.  So the call is
 
-        MARGIN * (c0 + 8 n T (base + plan * plans + width * w [+ pooled * w])
+        MARGIN * (8 n T (base + plan * plans + width * w)
                   + 8 n T kept * plans * horizons
-                  + 8 stack * stack_rows + 3 * 8 block_rows (T + w)
+                  + 8 stack * stack_rows
                   + workers)
 
     with the constants of :data:`SELECTION`, ``workers`` the baseline of ``min(jobs, folds)``
@@ -2292,8 +2291,6 @@ def selection_prediction(
         Whether the initial hazard fit is pooled over nodes.
     stack_rows : int
         Rows of the pooled censoring design over every node.
-    block_rows : int
-        The most rows of one block of that design.
 
     Returns
     -------
@@ -2302,14 +2299,10 @@ def selection_prediction(
     """
     c = SELECTION
     cells = 8.0 * n * n_times
-    hazard = c["c0"] + cells * (
-        c["base"] + c["plan"] * plans + c["width"] * width + (c["pooled"] * width if pooled else 0)
-    )
+    hazard = cells * (c["base"] + c["plan"] * plans + c["width"] * width)
     kept = plans * horizons
     selection = cells * c["kept"] * kept
-    censoring = 8.0 * c["stack"] * stack_rows + 3 * 8.0 * min(block_rows, stack_rows) * (
-        n_times + width
-    )
+    censoring = 8.0 * c["stack"] * stack_rows
     workers = 0.0
     if jobs > 1 and folds > 1:
         workers = min(jobs, folds) * WORKER_BYTES + HELPER_BYTES
@@ -2355,8 +2348,6 @@ def _selection_outside(prediction: SelectionPrediction) -> str | None:
     ]
     if prediction.jobs > 1 and prediction.folds > 1:
         reasons.append(f"n_jobs {prediction.jobs}, measured at 1")
-    if prediction.pooled:
-        reasons.append("hazard_pooling='pooled', measured at one size")
     return "; ".join(reasons) or None
 
 
@@ -2471,7 +2462,7 @@ def check_selection(
         When the prediction exceeds the budget.
     """
     from ..utils.memory import available_memory
-    from .collaborative import _G2_BLOCK_ROWS, eligible_censoring
+    from .collaborative import eligible_censoring
 
     eligible, _ = eligible_censoring(data)
     prediction = selection_prediction(
@@ -2484,7 +2475,6 @@ def check_selection(
         jobs=effective_jobs(estimator.n_jobs),
         pooled=getattr(estimator, "hazard_pooling", "node") == "pooled",
         stack_rows=int(eligible[:, 1:].sum()),
-        block_rows=_G2_BLOCK_ROWS,
     )
     explicit = estimator.max_memory_bytes is not None
     budget = estimator.max_memory_bytes if explicit else available_memory()

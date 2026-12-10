@@ -45,11 +45,25 @@ from cleverly.utils import memory as memory_module
 
 ARMS = {"a1": 1, "a0": 0}
 
-#: Whole-fit ``tracemalloc`` peaks above the start of the fit, from the X169-F2 calibration
+#: Whole-fit peaks above the start of the fit, from the X169-F2 calibration
 #: (``rows/X169/fixes/F2/cal`` of the plans repository): ``discrete_survival`` of the audit
-#: harness with a binomial GLM outcome learner, 20 nodes, one worker.  Fields: units, covariate
+#: harness with a binomial GLM outcome learner, 20 nodes, one worker; ``tracemalloc`` peaks
+#: (``p07``) and, for the larger cells, resident-set peaks (``p06``).  Fields: units, covariate
 #: columns, arms, horizons, outer folds, pooled, stacked censoring rows, peak bytes.
-RECORDS: tuple[tuple[int, int, int, int, int, bool, int, int], ...] = ()
+RECORDS: tuple[tuple[int, int, int, int, int, bool, int, int], ...] = (
+    (8_000, 7, 2, 1, 1, False, 89_834, 196_000_000),  # RSS
+    (8_000, 7, 2, 2, 1, False, 89_834, 242_900_000),  # RSS
+    (30_000, 7, 2, 1, 1, False, 333_904, 710_600_000),  # RSS
+    (8_000, 20, 2, 1, 1, False, 89_617, 206_700_000),  # RSS
+    (2_000, 20, 2, 1, 1, False, 22_417, 54_700_000),  # traced
+    (2_000, 7, 2, 1, 1, True, 22_209, 40_600_000),  # traced
+    (2_000, 7, 2, 1, 2, False, 22_209, 40_600_000),  # traced
+    (4_000, 7, 2, 1, 1, False, 44_976, 88_700_000),  # traced
+    (2_000, 20, 1, 1, 1, False, 22_417, 44_100_000),  # traced
+    (4_000, 7, 2, 1, 1, True, 44_976, 88_700_000),  # traced
+    (2_000, 20, 2, 2, 1, False, 22_417, 72_400_000),  # traced
+    (2_000, 20, 2, 1, 1, True, 22_417, 54_700_000),  # traced
+)
 
 
 class _Touched(Exception):
@@ -115,7 +129,6 @@ def _predict(**changes: Any) -> SelectionPrediction:
         "jobs": 1,
         "pooled": False,
         "stack_rows": 20_000,
-        "block_rows": module._G2_BLOCK_ROWS,
         **changes,
     }
     return selection_prediction(**counts)
@@ -152,8 +165,9 @@ def test_the_records_span_every_fitted_constant() -> None:
     assert {r[2] for r in RECORDS} >= {1, 2}  # plan
     assert len({r[3] for r in RECORDS}) >= 2  # kept
     assert len({r[1] for r in RECORDS}) >= 2  # width
-    assert {r[5] for r in RECORDS} == {False, True}  # pooled
-    assert len({r[0] for r in RECORDS}) >= 2  # c0 against the n T terms
+    assert {r[5] for r in RECORDS} == {False, True}  # pooled, which has no term
+    assert {r[4] for r in RECORDS} == {1, 2}  # folds, which have no term
+    assert len({r[0] for r in RECORDS}) >= 2  # the n T scaling
 
 
 def test_every_term_moves_the_prediction() -> None:
@@ -162,20 +176,20 @@ def test_every_term_moves_the_prediction() -> None:
     assert _predict(horizons=2).selection > base.selection > 0
     assert _predict(plans=1).hazard < base.hazard
     assert _predict(width=20).hazard > base.hazard
-    assert _predict(pooled=True).hazard > base.hazard
+    assert _predict(pooled=True) == replace(base, pooled=True)
     assert _predict(stack_rows=40_000).censoring > base.censoring > 0
     assert _predict(n=4_000).hazard > base.hazard
     assert base.workers == 0
     parallel = _predict(jobs=4, folds=2)
     assert parallel.workers == 2 * _memory_guard.WORKER_BYTES + _memory_guard.HELPER_BYTES
     assert _predict(jobs=4, folds=1).workers == 0
-    for name in ("c0", "base", "plan", "kept", "width", "pooled", "stack"):
+    for name in ("base", "plan", "kept", "width", "stack"):
         assert SELECTION[name] > 0, name
 
 
-def test_the_censoring_term_counts_one_block_not_the_stack() -> None:
-    """The blocked g2 fit reads one block of the design: the term is linear in the rows with
-    four doubles each, plus a bounded block, not the stacked design's ``rows x (T + w)``."""
+def test_the_censoring_term_counts_row_vectors_not_the_stack() -> None:
+    """The blocked g2 fit never stacks the design: the term is linear in the rows with four
+    doubles each, not the stacked design's ``rows x (T + w)``."""
     small = _predict(stack_rows=10 * module._G2_BLOCK_ROWS)
     large = _predict(stack_rows=20 * module._G2_BLOCK_ROWS)
     per_row = (large.censoring - small.censoring) / (10 * module._G2_BLOCK_ROWS)
