@@ -872,6 +872,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     ),
     "random_state": (_anything, "any value"),
     "run_id": (_anything, "any value"),
+    "max_memory_bytes": (
+        lambda v: v is None,
+        "max_memory_bytes=None. The memory guard covers only a continuous-dose MSM",
+    ),
     "n_jobs": (_anything, "any value"),
     "threads_per_fit": (_anything, "any value"),
     "preorder": (lambda v: v is None, "preorder=None"),
