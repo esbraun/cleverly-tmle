@@ -32,7 +32,6 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
-from scipy import stats
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..inference.delta import reference_quantiles, two_sided_pvalues
@@ -1699,9 +1698,9 @@ def _normal(
         z = critical_value(empty.family)
         p = normal_p(observed, form.centre, form.se)
     else:
-        z = float(stats.t.isf(BALANCE_ALPHA / (2 * empty.family), nu))
+        z = float(reference_quantiles(BALANCE_ALPHA / empty.family, nu))
         with np.errstate(divide="ignore", invalid="ignore"):
-            p = 2.0 * stats.t.sf(np.abs(observed - form.centre) / form.se, nu)
+            p = two_sided_pvalues((observed - form.centre) / form.se, nu)
     low = np.where(member, form.centre - z * form.se, np.nan)
     high = np.where(member, form.centre + z * form.se, np.nan)
     return replace(
