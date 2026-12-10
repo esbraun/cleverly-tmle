@@ -66,14 +66,17 @@ along the covariate $h\phi$ with regression weights $w/g(A\mid W)$, which are ze
 outside the dose range:
 $\operatorname{logit}\bar Q_\epsilon(a,W)=\operatorname{logit}\bar Q(a,W)+\epsilon^\top h\phi(a,V)$.
 Its score is $P_n[w\,H\,(Y-\bar Q^*)]$, the efficient score, so the reported score, the
-convergence test and the influence curve read $H$. The influence curve, and so the standard
+convergence test and the influence curve read $H$.
+
+The influence curve, and so the standard
 error, uses the targeted residual $Y-\bar Q^*$ with the integral term at $\bar Q^*$. The residual at
 the initial fit would be asymptotically equivalent only when the outcome regression is
 consistent; when it is wrong and the density is right, the fluctuation's $\epsilon$ does not
-vanish, and only the targeted residual centres the influence curve at the estimate. The
-fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates of
-$h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The linear fluctuation solves the same weighted
-least squares, and `build_submodel` in `src/cleverly/estimators/targeting.py` builds both
+vanish, and only the targeted residual centres the influence curve at the estimate.
+
+The fluctuation's $\epsilon$, its standard error and its condition number are in the coordinates
+of $h\phi$, so on this fit they are not comparable with those of a fluctuation along $H$. The
+linear fluctuation solves the same weighted least squares, and `build_submodel` in `src/cleverly/estimators/targeting.py` builds both
 covariates.
 
 The weighting bounds the plug-in's move. A targeted node prediction moves by
