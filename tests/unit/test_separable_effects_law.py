@@ -386,8 +386,7 @@ def test_a_cell_that_starts_at_the_clip_moves_in_when_its_rows_hold_events() -> 
     beta_d[w == 0, 2, 0] = inputs.bounds[0]
     state = SeparableState(beta_d, exact.beta_y)
     targets = _saturating_targets()
-    covariates = [separable_module._covariates(state, inputs, target) for target in targets]
-    delta = separable_module._factor_fit(state, inputs, targets, 0, covariates)
+    delta = separable_module._factor_fit(state, inputs, targets, 0)
     moved = state.moved(delta, np.zeros_like(delta), inputs.bounds)
     np.testing.assert_allclose(moved.lam_d[w == 0, 2, 0], hazard, rtol=1e-6)
 

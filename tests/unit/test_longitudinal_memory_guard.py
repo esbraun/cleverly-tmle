@@ -115,8 +115,21 @@ def test_the_reference_quotes_the_copied_calibration_outputs() -> None:
         "twin",
         "variants",
     }
-    assert len(in_range) == 97
+    # 97 rows less the three hazard_separable checked cells, which ``separable/`` reads instead.
+    assert len(in_range) == 94
     assert "plans repository" not in text
+
+
+def test_the_reference_quotes_the_separable_refit() -> None:
+    # The hazard_separable constants come from ``separable/``, retraced on the row-blocked walk
+    # over the part D cells, and the reference quotes its readings.
+    text = " ".join(REFERENCE.read_text().split())
+    missing = [phrase for phrase in generate.separable_phrases() if phrase not in text]
+    assert not missing, missing
+    assert set(generate.separable_constants()) == set(generate.RETRACED)
+    assert generate.separable_readings()["cells"] == (98, 3)
+    low, high = generate.separable_readings()["fitted"]
+    assert low >= 1.35 and high <= 3.5
 
 
 def test_the_predicate_reads_extbox_out_with_one_documented_correction() -> None:
