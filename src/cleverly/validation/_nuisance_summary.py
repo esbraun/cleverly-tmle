@@ -588,6 +588,10 @@ def _weight_notes(reading: InverseWeightCalibration, *, findings: bool = True) -
         sentences.append(vocabulary.WEIGHT_REPLICATE)
     elif reading.reference == "chi_square_two_phase":
         sentences.append(vocabulary.WEIGHT_TWO_PHASE)
+    elif reading.reference == "case_control_bootstrap":
+        sentences.append(vocabulary.WEIGHT_CASE_CONTROL_BOOTSTRAP)
+    elif reading.reference == "case_control_sandwich":
+        sentences.append(vocabulary.WEIGHT_CASE_CONTROL_SANDWICH)
     elif reading.reference is None and reading.tested:
         sentences.append(vocabulary.WEIGHT_NO_REFERENCE)
     if any(test.role == "declared" for test in reading.tests):

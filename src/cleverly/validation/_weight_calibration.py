@@ -190,6 +190,21 @@ _REPLICATE_FORM: Literal["gated", "descriptive"] = "descriptive"
 #: outcome-dependent two-phase design with a fitted sampling model and sets this.
 _TWO_PHASE_FORM: Literal["gated", "descriptive"] = "descriptive"
 
+#: How a case-control member uses its reference (X132 plan C sec. 2.6), as
+#: :data:`_REPLICATE_FORM`. The pilot P0-C measures both candidate references on unmatched
+#: and matched designs and sets this with :data:`_CASE_CONTROL_METHOD`.
+_CASE_CONTROL_FORM: Literal["gated", "descriptive"] = "descriptive"
+
+#: The candidate reference a case-control member runs (X132 plan C sec. 2.6).
+#: ``"bootstrap"``: the bootstrap-t of the Wald statistic, resampling rows within outcome
+#: strata (unmatched) or whole matched sets (matched). ``"sandwich"``: the stratified
+#: sandwich at the floor :data:`IW_CASE_CONTROL_SANDWICH_FLOOR`, referred to chi-square.
+_CASE_CONTROL_METHOD: Literal["bootstrap", "sandwich"] = "bootstrap"
+
+#: The expected-count floor of the groups under the stratified-sandwich reference: the
+#: sandwich's chi-square reference needs larger groups than the redraw does.
+IW_CASE_CONTROL_SANDWICH_FLOOR: Final = 80.0
+
 # ------------------------------------------------------------------ omission reasons
 
 #: A fitted mechanism read on the rows it was fitted to.
@@ -290,6 +305,25 @@ IW_TWO_PHASE: Final = (
     "reference; its measured member-level rate is in the docs."
 )
 
+#: The case-control bootstrap-t reference's sentence.
+IW_CASE_CONTROL_BOOTSTRAP: Final = (
+    "On a case-control sample the outcome fixes the sampling, so no row's indicator has a "
+    "null law of its own; the p-values refer the Wald statistic, with the stratified "
+    "sandwich as its variance, to its bootstrap-t law, resampling rows within the case and "
+    "control strata or whole matched sets with the score and groups held fixed, and a "
+    "declared prevalence's standard error drawn into each replicate; its measured "
+    "member-level rate is in the docs."
+)
+
+#: The case-control stratified-sandwich reference's sentence.
+IW_CASE_CONTROL_SANDWICH: Final = (
+    "On a case-control sample the outcome fixes the sampling, so no row's indicator has a "
+    "null law of its own; the p-values refer the Wald statistic, with the sandwich variance "
+    "stratified on the case and control strata or taken over the matched sets, to the "
+    "chi-square reference, with groups of at least 80 expected rows; its measured "
+    "member-level rate is in the docs."
+)
+
 #: The clustered chi-square reference's sentence.
 IW_CLUSTERED: Final = (
     "The p-values use the chi-square reference with the within-cluster term; its measured "
@@ -378,6 +412,10 @@ def iw_cannot_show(
         extra.append(IW_REPLICATE)
     if "chi_square_two_phase" in references:
         extra.append(IW_TWO_PHASE)
+    if "case_control_bootstrap" in references:
+        extra.append(IW_CASE_CONTROL_BOOTSTRAP)
+    if "case_control_sandwich" in references:
+        extra.append(IW_CASE_CONTROL_SANDWICH)
     return (*general, *extra)
 
 
@@ -417,6 +455,8 @@ Reference = Literal[
     "endpoint_redraw",
     "replicate_f",
     "chi_square_two_phase",
+    "case_control_bootstrap",
+    "case_control_sandwich",
 ]
 
 
@@ -505,13 +545,16 @@ class InverseWeightTest:
     omission : str or None
         Why the member is not in the family or carries no statistic, or ``None``.
     reference : {"redraw", "chi_square_clustered", "chi_square_large", "endpoint_redraw", \
-"replicate_f", "chi_square_two_phase"} or None
+"replicate_f", "chi_square_two_phase", "case_control_bootstrap", "case_control_sandwich"} \
+or None
         The law the statistic is referred to; ``None`` without a p-value reference
         (``draws=0``, or the statistics skipped).
     draws : int or None
-        The redraws ``B`` under ``"redraw"``, else ``None``.
+        The redraws ``B`` under ``"redraw"``, or the bootstrap replicates under
+        ``"case_control_bootstrap"``, else ``None``.
     exceedances : int or None
-        The redraws ``k`` whose statistic reached the observed one, else ``None``.
+        The redraws or replicates ``k`` whose statistic reached the observed one, else
+        ``None``.
     node : int or None
         The node, counted from one, of a longitudinal member; ``None`` on a point fit and on
         a cumulative member.
@@ -587,11 +630,12 @@ class InverseWeightCalibration:
     alpha : float
         The family-wise level, split over ``family_size``.
     reference : {"redraw", "chi_square_clustered", "chi_square_large", "replicate_f", \
-"chi_square_two_phase"} or None
+"chi_square_two_phase", "case_control_bootstrap", "case_control_sandwich"} or None
         The reference of the reading's p-values; ``None`` with ``draws=0`` or when the
         statistics were skipped.
     draws : int or None
-        The redraws ``B`` each member ran under ``"redraw"``, else ``None``.
+        The redraws ``B`` each member ran under ``"redraw"``, or the bootstrap replicates
+        under ``"case_control_bootstrap"``, else ``None``.
     seed : int or None
         The seed of the redraws, else ``None``. Passing it to
         :func:`inverse_weight_calibration` as ``random_state=`` replays the p-values.
@@ -900,6 +944,7 @@ def draw_plan(
     clustered: bool,
     replicated: bool = False,
     two_phase: bool = False,
+    case_control: Literal["bootstrap", "sandwich"] | None = None,
 ) -> tuple[Reference | None, int | None]:
     """The reference and redraw count of a reading (X132 plan sec. 2.3).
 
@@ -907,8 +952,10 @@ def draw_plan(
     ``B`` times ``work_rows``, stay within :data:`_IW_DRAW_CAP`. Above the cap ``B`` is
     reduced to the largest count within it, down to ``200 m`` draws; below that the reading
     falls back to the chi-square reference (``"chi_square_large"``). A clustered fit uses the
-    chi-square reference with the within-cluster term whatever the size. ``draws=`` forces
-    that many redraws past the cap; ``draws=0`` asks for the statistics alone.
+    chi-square reference with the within-cluster term whatever the size. A case-control fit
+    runs the bootstrap-t under the same cap, falling back to its stratified sandwich, or the
+    sandwich alone when that is its method. ``draws=`` forces that many redraws or bootstrap
+    replicates past the cap; ``draws=0`` asks for the statistics alone.
 
     Parameters
     ----------
@@ -926,19 +973,23 @@ def draw_plan(
     two_phase : bool
         Whether the fit has a two-phase design, whose reference is
         ``"chi_square_two_phase"``.
+    case_control : {"bootstrap", "sandwich"} or None
+        The method of a case-control fit (:data:`_CASE_CONTROL_METHOD`), or ``None``.
 
     Returns
     -------
     tuple
         ``(reference, B)``: ``("redraw", B)``, ``("chi_square_clustered", None)``,
         ``("chi_square_large", None)``, ``("replicate_f", None)``,
-        ``("chi_square_two_phase", None)``, or ``(None, None)`` for ``draws=0``.
+        ``("chi_square_two_phase", None)``, ``("case_control_bootstrap", B)``,
+        ``("case_control_sandwich", None)``, or ``(None, None)`` for ``draws=0``.
 
     Raises
     ------
     ValueError
-        When ``draws`` is negative, positive on a clustered, replicate-weight or two-phase fit, or
-        positive and below ``20 m``, which cannot reach a finding.
+        When ``draws`` is negative, positive on a clustered, replicate-weight, two-phase or
+        case-control sandwich fit, or positive and below ``20 m``, which cannot reach a
+        finding.
     """
     if draws is not None:
         if isinstance(draws, bool) or not isinstance(draws, (int, np.integer)) or draws < 0:
@@ -957,6 +1008,12 @@ def draw_plan(
                 "phase-two rows would ignore the sampling; leave draws= out, or pass draws=0 "
                 "for the statistics alone."
             )
+        if draws > 0 and case_control == "sandwich":
+            raise ValueError(
+                "draws= sets the bootstrap replicates of a case-control fit, and this one "
+                "refers the statistic to its stratified sandwich and the chi-square reference "
+                "instead; leave draws= out, or pass draws=0 for the statistics alone."
+            )
         if draws > 0 and clustered:
             raise ValueError(
                 "draws= sets the redraws of each level's indicator, and a clustered fit uses "
@@ -972,20 +1029,23 @@ def draw_plan(
                 f"{family} tests in the family); fewer redraws cannot reach a finding at the "
                 f"family level; got {draws}."
             )
-        return "redraw", int(draws)
+        return ("case_control_bootstrap" if case_control else "redraw"), int(draws)
+    if case_control == "sandwich":
+        return "case_control_sandwich", None
     if replicated:
         return "replicate_f", None
     if two_phase:
         return "chi_square_two_phase", None
     if clustered:
         return "chi_square_clustered", None
+    drawn: Reference = "case_control_bootstrap" if case_control else "redraw"
     wanted = default_draws(family)
     if work_rows <= 0 or wanted * work_rows <= _IW_DRAW_CAP:
-        return "redraw", wanted
+        return drawn, wanted
     allowed = _IW_DRAW_CAP // work_rows
     if allowed >= _IW_FEWEST_DRAWS_PER_MEMBER * family:
-        return "redraw", int(allowed)
-    return "chi_square_large", None
+        return drawn, int(allowed)
+    return ("case_control_sandwich" if case_control else "chi_square_large"), None
 
 
 def forced_seconds(family: int, work_rows: int) -> float:
@@ -1214,6 +1274,179 @@ def _two_phase_moment(
     return moment, (residual * scale[:, None]).T @ residual
 
 
+@dataclass(frozen=True)
+class CaseControlDesign:
+    """A case-control sample's design over a member's rows (X132 plan C sec. 2.6).
+
+    Parameters
+    ----------
+    case : ndarray of bool
+        ``(n,)`` whether each row is a case, the stratum of an unmatched design.
+    sets : ndarray of int or None
+        ``(n,)`` the matched-set codes ``0..S-1`` of a matched design, or ``None`` for an
+        unmatched one.
+    prevalence : float or None
+        The declared prevalence :math:`q_0` of an unmatched design, which scales a case's
+        weight; ``None`` on a matched design.
+    prevalence_se : float
+        The declared prevalence's standard error, 0 when it is known.
+    method : {"bootstrap", "sandwich"}
+        The reference the member runs (:data:`_CASE_CONTROL_METHOD`).
+    """
+
+    case: BoolArray
+    sets: IntArray | None
+    prevalence: float | None
+    prevalence_se: float
+    method: Literal["bootstrap", "sandwich"]
+
+    def subset(self, rows: BoolArray) -> CaseControlDesign:
+        """The design of the rows ``rows``, its matched sets coded afresh.
+
+        Parameters
+        ----------
+        rows : ndarray of bool
+            ``(n,)`` the kept rows.
+
+        Returns
+        -------
+        CaseControlDesign
+            The design of those rows.
+        """
+        sets = None
+        if self.sets is not None:
+            sets = np.unique(np.asarray(self.sets)[rows], return_inverse=True)[1].astype(np.int64)
+        return replace(self, case=np.asarray(self.case, dtype=bool)[rows], sets=sets)
+
+
+def _case_control_units(
+    curves: FloatArray, design: CaseControlDesign
+) -> tuple[FloatArray, IntArray, BoolArray]:
+    """``(U, strata, case)``: the resampling units' moment vectors, strata and case flags.
+
+    An unmatched design resamples rows within the case and control strata; a matched design
+    resamples whole sets in one stratum, each set's vector the sum of its rows'. ``curves`` is
+    ``(n, G)``, zero on the rows no group holds, so those rows stay units with a zero vector.
+    """
+    if design.sets is None:
+        case = np.asarray(design.case, dtype=bool)
+        return curves, case.astype(np.int64), case
+    count = int(design.sets.max()) + 1
+    units = np.zeros((count, curves.shape[1]))
+    np.add.at(units, design.sets, curves)
+    return units, np.zeros(count, dtype=np.int64), np.zeros(count, dtype=bool)
+
+
+def _stratified_sandwich(units: FloatArray, strata: IntArray) -> FloatArray:
+    """``sum_h n_h/(n_h - 1) [sum_h U U' - n_h u_h u_h']``, the stratified covariance of the total.
+
+    A stratum of one unit adds nothing: it has no spread to estimate.
+    """
+    count = units.shape[1]
+    out = np.zeros((count, count))
+    for h in np.unique(strata):
+        block = units[strata == h]
+        size = block.shape[0]
+        if size < 2:
+            continue
+        centred = block - block.mean(axis=0)
+        out += size / (size - 1.0) * (centred.T @ centred)
+    return out
+
+
+def _prevalence_gradient(units: FloatArray, case: BoolArray, prevalence: float) -> FloatArray:
+    """``J = m_case/q0 - m_control/(1 - q0)``, the moment's derivative in the prevalence."""
+    return units[case].sum(axis=0) / prevalence - units[~case].sum(axis=0) / (1.0 - prevalence)
+
+
+def _case_control_variance(
+    units: FloatArray, strata: IntArray, case: BoolArray, design: CaseControlDesign
+) -> FloatArray:
+    """The stratified sandwich, plus ``se^2 J J'`` for an estimated unmatched prevalence."""
+    variance = _stratified_sandwich(units, strata)
+    if design.sets is None and design.prevalence_se > 0.0:
+        assert design.prevalence is not None
+        gradient = _prevalence_gradient(units, case, design.prevalence)
+        variance = variance + design.prevalence_se**2 * np.outer(gradient, gradient)
+    return variance
+
+
+def _case_control_draws(
+    units: FloatArray,
+    strata: IntArray,
+    case: BoolArray,
+    design: CaseControlDesign,
+    moment: FloatArray,
+    rank: int,
+    draws: int,
+    rng: np.random.Generator,
+) -> FloatArray:
+    r"""The bootstrap-t law of the Wald statistic, ``inf`` where a replicate cannot be read.
+
+    Each replicate draws counts of the units within their strata (a multinomial of the
+    stratum's size over its units), so its moment is ``C U`` and its sandwich reads ``C`` on
+    the units' outer products. On an unmatched design with an estimated prevalence it draws
+    :math:`q_0^* \sim N(q_0, se^2)`, scales cases by :math:`q_0^*/q_0` and controls by
+    :math:`(1 - q_0^*)/(1 - q_0)`, and adds :math:`se^2 J^* J^{*\prime}`. The statistic is
+    :math:`(m^* - m)' V^{*+} (m^* - m)`. A replicate whose sandwich has a rank below the
+    observed ``rank``, or whose :math:`q_0^*` falls outside ``(0, 1)``, is ``inf``: it counts
+    in the tail. The replicates run in batches within :data:`_IW_MEMORY_BUDGET`.
+    """
+    count = units.shape[1]
+    products = (units[:, :, None] * units[:, None, :]).reshape(units.shape[0], count * count)
+    levels = [np.flatnonzero(strata == h) for h in np.unique(strata)]
+    estimated = design.sets is None and design.prevalence_se > 0.0
+    q0 = float(design.prevalence) if estimated else float("nan")  # type: ignore[arg-type]
+    batch = max(1, _IW_MEMORY_BUDGET // (8 * 4 * (units.shape[0] + count * count)))
+    out = np.empty(draws)
+    done = 0
+    while done < draws:
+        size = min(batch, draws - done)
+        totals: list[FloatArray] = []
+        spreads: list[FloatArray] = []
+        for index in levels:
+            n_h = index.size
+            counts = rng.multinomial(n_h, np.full(n_h, 1.0 / n_h), size=size).astype(float)
+            total = counts @ units[index]
+            second = (counts @ products[index]).reshape(size, count, count)
+            spread = np.zeros_like(second)
+            if n_h > 1:
+                spread = n_h / (n_h - 1.0) * (second - total[:, :, None] * total[:, None, :] / n_h)
+            totals.append(total)
+            spreads.append(spread)
+        valid = np.ones(size, dtype=bool)
+        if estimated:
+            drawn = rng.normal(q0, design.prevalence_se, size=size)
+            valid = (drawn > 0.0) & (drawn < 1.0)
+            # levels are sorted by stratum code: 0 the controls, 1 the cases.
+            scale = {0: (1.0 - drawn) / (1.0 - q0), 1: drawn / q0}
+            codes = [int(strata[index[0]]) for index in levels]
+            cases = sum(
+                (t for c, t in zip(codes, totals, strict=True) if c == 1), np.zeros((size, count))
+            )
+            controls = sum(
+                (t for c, t in zip(codes, totals, strict=True) if c == 0), np.zeros((size, count))
+            )
+            totals = [t * scale[c][:, None] for c, t in zip(codes, totals, strict=True)]
+            spreads = [
+                v * (scale[c] ** 2)[:, None, None] for c, v in zip(codes, spreads, strict=True)
+            ]
+            gradient = cases / q0 - controls / (1.0 - q0)
+            spreads.append(design.prevalence_se**2 * gradient[:, :, None] * gradient[:, None, :])
+        centred = sum(totals) - moment
+        variance = sum(spreads)
+        values, vectors = np.linalg.eigh((variance + np.swapaxes(variance, 1, 2)) / 2.0)
+        largest = np.max(np.abs(values), axis=1, keepdims=True)
+        keep = values > _RANK_TOLERANCE * largest
+        projected = np.einsum("bgk,bg->bk", vectors, centred)
+        safe = np.where(keep, values, 1.0)
+        statistic = np.sum(np.where(keep, projected**2 / safe, 0.0), axis=1)
+        readable = valid & (keep.sum(axis=1) >= rank) & (largest[:, 0] > 0.0)
+        out[done : done + size] = np.where(readable, statistic, np.inf)
+        done += size
+    return out
+
+
 def member(
     name: str,
     mechanism: Mechanism,
@@ -1236,6 +1469,7 @@ def member(
     fold: IntArray | None = None,
     replicates: ReplicateWeights | None = None,
     two_phase: PhaseTwoDesign | None = None,
+    case_control: CaseControlDesign | None = None,
 ) -> InverseWeightTest:
     """The inverse-weight calibration of one mechanism level on the rows it reads.
 
@@ -1300,6 +1534,13 @@ def member(
         statistic is the Wald form of the augmented moment (:class:`PhaseTwoDesign`) with the
         population null term plus the sampling term as its covariance, referred to the
         chi-square law (``reference="chi_square_two_phase"``). ``None`` for no design.
+    case_control : CaseControlDesign or None
+        The fit's case-control design over these ``n`` rows. The statistic's variance is the
+        stratified sandwich of the group moments over the design's resampling units, and the
+        statistic is referred to its bootstrap-t law (``reference="case_control_bootstrap"``)
+        or, under the sandwich method or above the work cap, to the chi-square law
+        (``reference="case_control_sandwich"``); the sandwich method raises the floor to
+        :data:`IW_CASE_CONTROL_SANDWICH_FLOOR`. ``None`` for no design.
 
     Returns
     -------
@@ -1311,6 +1552,8 @@ def member(
     ValueError
         When ``draws`` is invalid (:func:`draw_plan`), or redraws run without a seed.
     """
+    if case_control is not None and case_control.method == "sandwich":
+        floor = max(floor, IW_CASE_CONTROL_SANDWICH_FLOOR)
     d = np.asarray(indicator, dtype=float)
     s = np.asarray(score, dtype=float)
     w = np.asarray(weights, dtype=float)
@@ -1329,8 +1572,13 @@ def member(
     formed = codes >= 0
     rows = np.flatnonzero(eligible_rows)[formed]
     code = codes[formed]
-    # A replicate design states the whole variance, the cluster term included.
-    clusters = None if cluster is None or replicates is not None else np.asarray(cluster)
+    # A replicate design states the whole variance, the cluster term included; a case-control
+    # design's matched sets are its resampling units, not clusters.
+    clusters = (
+        None
+        if cluster is None or replicates is not None or case_control is not None
+        else np.asarray(cluster)
+    )
     reason = omission
     design: ReplicateWeights | None = None
     nu: int | None = None
@@ -1401,6 +1649,7 @@ def member(
         clustered=clusters is not None,
         replicated=replicates is not None,
         two_phase=two_phase is not None,
+        case_control=None if case_control is None else case_control.method,
     )
     moment = _observed_moment(name, ds, ss, ws, code)
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
@@ -1415,6 +1664,11 @@ def member(
         variance = np.diag(np.bincount(code, weights=population, minlength=count)) + sampling
     elif design is not None:
         variance = _replicate_variance(ds, ss, ws, code, design)
+    elif case_control is not None:
+        curves = np.zeros((s.size, count))
+        curves[rows, code] = ws * (ds / ss - 1.0)
+        units, strata, cases = _case_control_units(curves, case_control)
+        variance = _case_control_variance(units, strata, cases, case_control)
     elif clusters is not None:
         x = ds / ss - 1.0
         _, inverse = np.unique(clusters[rows], return_inverse=True)
@@ -1447,7 +1701,10 @@ def member(
     statistic, df, psd = _wald(
         moment,
         variance,
-        clustered=clusters is not None or design is not None or two_phase is not None,
+        clustered=clusters is not None
+        or design is not None
+        or two_phase is not None
+        or case_control is not None,
     )
     if reason in (IW_FEW_CLUSTERS, IW_REPLICATE_DF):
         statistic, df = float("nan"), 0
@@ -1470,6 +1727,29 @@ def member(
         assert nu is not None
         p_value = replicate_p_value(statistic, df, nu)
         finding = eligible and _REPLICATE_FORM == "gated" and p_value < _alpha() / family
+    elif reference == "case_control_bootstrap" and finite:
+        assert chosen is not None and case_control is not None
+        if seed is None:
+            raise ValueError("the case-control bootstrap needs a resolved seed.")
+        drawn = _case_control_draws(
+            units, strata, cases, case_control, moment, df, chosen, iw_stream(seed, name)
+        )
+        exceeded = _exceedances(statistic, drawn)
+        p_value = (1 + exceeded) / (chosen + 1)
+        finding = (
+            eligible and _CASE_CONTROL_FORM == "gated" and redraw_finding(exceeded, chosen, family)
+        )
+    elif reference == "case_control_sandwich" and finite:
+        assert case_control is not None
+        p_value = float(chi2.sf(statistic, df))
+        # The fallback above the cap reads groups at the redraw floor, so only the sandwich
+        # method, whose groups hold IW_CASE_CONTROL_SANDWICH_FLOOR, gives findings.
+        finding = (
+            eligible
+            and _CASE_CONTROL_FORM == "gated"
+            and case_control.method == "sandwich"
+            and p_value < _alpha() / family
+        )
     elif reference == "chi_square_two_phase" and finite:
         p_value = float(chi2.sf(statistic, df))
         finding = eligible and _TWO_PHASE_FORM == "gated" and p_value < _alpha() / family
@@ -1492,7 +1772,7 @@ def member(
         groups=found,
         omission=reason,
         reference=reference,
-        draws=chosen if reference == "redraw" else None,
+        draws=chosen if reference in ("redraw", "case_control_bootstrap") else None,
         exceedances=exceeded,
     )
 
@@ -1569,6 +1849,10 @@ def _by(test: InverseWeightTest) -> str:
         return f" by the replicate F reference on {test.design_df} degrees of freedom"
     if test.reference == "chi_square_two_phase":
         return " by the chi-square reference of the augmented two-phase moment"
+    if test.reference == "case_control_bootstrap" and test.draws is not None:
+        return f" by {test.draws:,} case-control bootstrap-t replicates"
+    if test.reference == "case_control_sandwich":
+        return " by the chi-square reference of the stratified case-control sandwich"
     if test.reference is not None:
         return " by the chi-square reference"
     return ""
@@ -1669,7 +1953,10 @@ def members(
     recorded = data.treatment_recorded if data.has_missing_treatment else every
     in_sample = bool(nuisance.folds.is_single)
     fitted = IW_IN_SAMPLE if in_sample else None
-    cluster = data.cluster
+    sampled = getattr(data, "case_control", None)
+    # A case-control fit's cluster column holds its matched sets, its resampling units.
+    cluster = data.cluster if sampled is None else None
+    case_control = None if sampled is None else _case_control_design(data, sampled)
     replicates = getattr(data, "replicates", None)
     record = getattr(data, "two_phase", None)
     state = getattr(nuisance, "design", None) if record is not None else None
@@ -1712,6 +1999,7 @@ def members(
                 fold=None if assignment is None or role == "declared" else assignment[rows],
                 replicates=None if replicates is None else replicates.subset(rows),
                 two_phase=None if state is None else _phase_two_design(result, state, name, rows),
+                case_control=None if case_control is None else case_control.subset(rows),
             )
         )
 
@@ -1823,6 +2111,7 @@ def members(
         clustered=cluster is not None and replicates is None,
         replicated=replicates is not None,
         two_phase=state is not None,
+        case_control=None if case_control is None else case_control.method,
         in_sample=in_sample,
         n_repeats=result.n_repeats,
         floor=floor,
@@ -1830,6 +2119,18 @@ def members(
         draws=draws,
         statistics=statistics,
         backend=data.backend,
+    )
+
+
+def _case_control_design(data: Any, record: Any) -> CaseControlDesign:
+    """The case-control design of a fit's rows, at :data:`_CASE_CONTROL_METHOD`."""
+    matched = record.design == "matched"
+    return CaseControlDesign(
+        case=np.asarray(data.outcome, dtype=float) == 1.0,
+        sets=np.asarray(data.cluster, dtype=np.int64) if matched else None,
+        prevalence=None if matched else float(record.prevalence),
+        prevalence_se=0.0 if matched else float(record.prevalence_se),
+        method=_CASE_CONTROL_METHOD,
     )
 
 
@@ -1909,6 +2210,7 @@ def assemble(
     balance_tables: bool = True,
     replicated: bool = False,
     two_phase: bool = False,
+    case_control: Literal["bootstrap", "sandwich"] | None = None,
 ) -> InverseWeightCalibration:
     """Test ``specs`` in one family with ``slopes`` slope tests.
 
@@ -1955,6 +2257,8 @@ def assemble(
         Whether the members carry a replicate-weight design (:func:`draw_plan`).
     two_phase : bool
         Whether the members carry a two-phase design (:func:`draw_plan`).
+    case_control : {"bootstrap", "sandwich"} or None
+        The method of the members' case-control design (:func:`draw_plan`), or ``None``.
 
     Returns
     -------
@@ -1986,8 +2290,9 @@ def assemble(
             clustered=clustered,
             replicated=replicated,
             two_phase=two_phase,
+            case_control=case_control,
         )
-        if reference == "redraw" and work_rows > 0:
+        if reference in ("redraw", "case_control_bootstrap") and work_rows > 0:
             root = (
                 int(seed_root)
                 if seed is None and seed_root is not None
@@ -2023,7 +2328,7 @@ def assemble(
         family_size=family,
         alpha=CALIBRATION_FAMILY_ALPHA,
         reference=reference,
-        draws=chosen if reference == "redraw" else None,
+        draws=chosen if reference in ("redraw", "case_control_bootstrap") else None,
         seed=root,
         backend=backend,
     )
@@ -2044,7 +2349,10 @@ def _cannot_show(
         extra.append(IW_DRTMLE)
     if any(test.clipped_share > 0.0 for test in tests):
         extra.append(IW_CLIPPED)
-    if weights.size and not np.allclose(weights, weights[0]):
+    # A case-control reading's variance is its design's, not the null variance the sentence
+    # qualifies.
+    case_control = reference in ("case_control_bootstrap", "case_control_sandwich")
+    if weights.size and not np.allclose(weights, weights[0]) and not case_control:
         extra.append(IW_WEIGHTED)
     return (*iw_cannot_show((reference,), seconds=seconds), *extra)
 

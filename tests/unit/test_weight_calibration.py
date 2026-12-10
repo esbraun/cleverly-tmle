@@ -1052,8 +1052,8 @@ FAMILY_REFUSALS = {
         None,
     ),
     "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
-    "case-control": (
-        _stand_in("point", **{**_NO_DESIGN, "case_control": object()}),
+    "longitudinal case-control": (
+        _stand_in("longitudinal", "tmle", **{**_NO_DESIGN, "case_control": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
         "X132",
     ),
@@ -1106,7 +1106,7 @@ TEXTS = {
     "effect curve without a fit": "this curve keeps no producing fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
-    "case-control": "refuses a fit with a sampling design (two-phase or case-control)",
+    "longitudinal case-control": "refuses a fit with a sampling design (two-phase or case-control)",
     "longitudinal replicate design": "refuses a replicate-weight design",
     "longitudinal two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
     "blip replicate design": "refuses a replicate-weight design",

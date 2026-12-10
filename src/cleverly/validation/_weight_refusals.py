@@ -65,14 +65,12 @@ def _gap(condition: str, alternative: str = _GAP_ALTERNATIVE) -> Refusal:
 def _design_refusal(what: str, data: Any, *, design_forms: bool = False) -> Refusal | None:
     """The refusal of a sampling or replicate-weight design, on every family that runs.
 
-    ``design_forms=True`` lets a two-phase or replicate-weight design through, for a request
-    whose design forms are built (a point fit's members, X132 plan C 2.6); a case-control
-    sample is refused either way.
+    ``design_forms=True`` lets a two-phase, case-control or replicate-weight design through,
+    for a request whose design forms are built (a point fit's members, X132 plan C 2.6).
     """
     if data is None:
         return None
-    case_control = getattr(data, "case_control", None) is not None
-    if case_control or (not design_forms and _sampling_design(data)):
+    if not design_forms and _sampling_design(data):
         return _gap(
             f"{what} refuses a fit with a sampling design (two-phase or case-control): the "
             "test's null variance treats each row's treatment as a draw from its fitted score, "

@@ -1766,6 +1766,14 @@ WEIGHT_TWO_PHASE: Final = (
     "variance adds the phase-two sampling term to the indicator's, because the phase-two rows "
     "alone do not stand for the cohort."
 )
+WEIGHT_CASE_CONTROL_BOOTSTRAP: Final = (
+    "The p-values use a bootstrap-t reference that resamples within the outcome strata, or "
+    "whole matched sets, because the case-control rows were sampled on the outcome."
+)
+WEIGHT_CASE_CONTROL_SANDWICH: Final = (
+    "The p-values use the chi-square reference of the stratified case-control sandwich, "
+    "because the case-control rows were sampled on the outcome."
+)
 WEIGHT_NO_REFERENCE: Final = "The statistics carry no p-value: draws=0 was passed."
 WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -1775,6 +1783,8 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "endpoint_redraw": " by {draws} endpoint redraws",
         "replicate_f": " by the replicate F reference",
         "chi_square_two_phase": " by the two-phase chi-square reference",
+        "case_control_bootstrap": " by {draws} case-control bootstrap-t replicates",
+        "case_control_sandwich": " by the case-control sandwich chi-square reference",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1785,6 +1795,8 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "endpoint_redraw": "endpoint redraws",
         "replicate_f": "replicate F",
         "chi_square_two_phase": "chi-square, two-phase",
+        "case_control_bootstrap": "case-control bootstrap-t",
+        "case_control_sandwich": "chi-square, case-control sandwich",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
