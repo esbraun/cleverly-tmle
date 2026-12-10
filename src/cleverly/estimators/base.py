@@ -530,10 +530,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     bootstrap : BootstrapResult or None
         Optional refit-bootstrap draws and failure counts.
     intermediate_value : float or None
-        The level of the intermediate variable this fit targets, or ``None`` for an
-        ordinary point-treatment fit.  It is part of the *estimand*, not a setting: every
-        estimate here is a controlled direct effect holding ``Z`` at this level, and the
-        same data yields a different parameter at the other one.  See
+        The level of the intermediate variable this fit targets, as its 0/1 code, or
+        ``None`` for an ordinary point-treatment fit. On a column not coded 0/1 the code
+        stands for a column value, ``data.intermediate_levels[int(intermediate_value)]``,
+        which ``summary()`` and the ``intermediate`` column of ``to_frame()`` report. It is
+        part of the *estimand*, not a setting: every estimate here is a controlled direct
+        effect holding ``Z`` at this level, and the same data yields a different parameter
+        at the other one.  See
         :mod:`cleverly.estimators.direct_effect`.
     extra : dict
         Method-specific fitted artifacts.
@@ -1515,7 +1518,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # Only on a repeated projection fit, which also prints it in the summary.
             payload["se_without_displacement"] = [without.get(name) for name in self.estimates]
         if self.intermediate_value is not None:
-            payload["intermediate"] = [self.intermediate_value] * len(rows)
+            # The column's own value, which the reader declared, not the engine's 0/1 code.
+            level = self.data.intermediate_levels[round(self.intermediate_value)]
+            if isinstance(level, (int, float, np.integer, np.floating)) and not isinstance(
+                level, (bool, np.bool_)
+            ):
+                level = float(level)
+            payload["intermediate"] = [level] * len(rows)
         if self.config.treatment_mechanism == "known":
             # Only on a fit that divided by a declared mechanism, so an ordinary frame
             # keeps its columns.
@@ -1873,7 +1882,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     ""
                     if self.intermediate_value is None
                     else f", with the intermediate {self.data.intermediate_name or 'Z'} held "
-                    f"at {self.intermediate_value:g}"
+                    f"at {self.data.intermediate_label(self.intermediate_value)}"
                 )
             ),
             inference_status=str(self.inference_status),

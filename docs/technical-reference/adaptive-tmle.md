@@ -322,9 +322,10 @@ owns a testable oracle condition. The fit reports `result.working_models` for ev
 reader can see which columns carried the bias.
 
 An unclustered estimate of a continuous outcome takes the skew-widened $t$ of [small-sample
-scale](inference.md#small-sample-scale). An effect on a binary outcome records no bounds and no arm
-components, so it keeps the identity normal interval; the `interval_scale` column of `to_frame()`
-names the one each estimate used.
+scale](inference.md#small-sample-scale). On the cross-validated form its df and acceleration
+read each row's deviation from its validation fold's mean, the terms the variance sums. An effect
+on a binary outcome records no bounds and no arm components, so it keeps the identity normal
+interval; the `interval_scale` column of `to_frame()` names the one each estimate used.
 
 ## Exact reductions
 
@@ -440,7 +441,11 @@ A study can measure coverage of $\Psi$ only on its own laws, so no result moves 
 **The fit checks are the four diagnostics.** No refutation or truncation curve is derived, because a
 refit selects its own working model, and no sensitivity bound, because the bounds assume a
 point-treatment fit and not a projection onto a selected working model ([Refusals](#refusals)). `support()`, `score_equations()`, `nuisance_models()` and
-`corrections()` read the stored fit, and `result.assess()` collects them.
+`corrections()` read the stored fit, and `result.assess()` collects them. `inverse_weight_calibration(result)`
+and the calibration check of `diagnostics.learners()` read the
+[inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members of $g$,
+$1 - g$ and the missingness model, which the trial-membership covariates and the
+augmented outcome divide by.
 
 **The learner checks hold the working model.** `result.diagnostics.learners()` reads the outcome,
 treatment, source and missingness learners. Its refits hold the fit's selected working models
@@ -474,9 +479,14 @@ Two registered studies and exact-law unit tests check the method. Study A, `adap
 has a committed result, recorded in the [method-evidence page](method-evidence/adaptive-tmle-trial.md).
 Study S6, `adaptive-tmle-selective`, has a committed result, recorded in the
 [study page](method-evidence/adaptive-tmle-selective.md). `s6_pooled` is inside every margin. `s6_cv`
-covers in 0.937 of replications, and its bias is 0.0290 (0.20 error SDs), from a finite-sample term
-of its targeting step with no defect. The study is accepted with that reading by a named exception,
-`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`, and was not rerun. The label of every fit stays
+covers in 0.944 of replications, and its bias is 0.0291 (0.20 error SDs), from a finite-sample term
+of its targeting step with no defect.
+
+The study is accepted with that reading by a named exception,
+`ACCEPTED_BY_EXCEPTION` in `tests/studies/evidence/red_cells.py`. It was rerun once, for the
+interval's df (X148-F11), and the bias reading did not change.
+
+The label of every fit stays
 experimental. No support row covers the method, and a row would not change the label: the
 `working_model_projection` status keeps an estimate experimental inside any row until F40 closes
 (see Inference status).
@@ -559,12 +569,12 @@ All 16 gated tests passed, with coverage of the gated target from 0.931 to 0.953
 
 | item | result |
 | --- | --- |
-| study A, gated scenarios | 16 of 16 tests pass. Coverage 0.9314 to 0.9525, SE ratio 0.946 to 1.023, largest standardized bias 0.151 (the n = 1,000 ladder rung) |
+| study A, gated scenarios | 16 of 16 tests pass. Coverage 0.9325 to 0.9550, SE ratio 0.946 to 1.023, largest standardized bias 0.151 (the n = 1,000 ladder rung) |
 | study A, reported row `b1y` | coverage of $\Psi$ 0.884, of the projection 0.942, standardized bias -0.46, SE ratio 0.896. Reported, not gated |
 | efficiency contrast | RMSE ratio 0.677 on `a0` (99% interval 0.651 to 0.703), gated. 1.022 on `a1a` and 1.056 on `a1b`, reported |
-| K1 to K3, K5 | naive pooled $\Psi$ coverage 0.846 on `a1b`; main-terms $\Psi$ coverage 0.0146 beside projection coverage 0.948 on `e1`; coverage 0.931 with the $\Pi$ step and 0.529 without it on `a3_pi`; pooled fit against $\Psi_2$ 0.0221 |
-| K4 ladder on `e1` | bias over SE of $\Psi$ 1.80, 2.78 and 4.07 at n = 1,000, 2,000 and 4,000, as expected for a fixed projection offset, with projection coverage 0.935, 0.948 and 0.948 |
-| study S6 | `s6_pooled` inside every margin; `s6_cv` coverage 0.937 and bias 0.0290, whose 99% upper end, 0.0364, is above the 0.0355 margin, so the study was accepted by a named exception ([study page](method-evidence/adaptive-tmle-selective.md)) |
+| K1 to K3, K5 | naive pooled $\Psi$ coverage 0.846 on `a1b`; main-terms $\Psi$ coverage 0.0175 beside projection coverage 0.954 on `e1`; coverage 0.933 with the $\Pi$ step and 0.531 without it on `a3_pi`; pooled fit against $\Psi_2$ 0.0225 |
+| K4 ladder on `e1` | bias over SE of $\Psi$ 1.80, 2.78 and 4.07 at n = 1,000, 2,000 and 4,000, as expected for a fixed projection offset, with projection coverage 0.946, 0.952 and 0.954 |
+| study S6 | `s6_pooled` inside every margin; `s6_cv` coverage 0.944 and bias 0.0291, whose 99% upper end, 0.0366, is above the 0.0356 margin, so the study was accepted by a named exception ([study page](method-evidence/adaptive-tmle-selective.md)) |
 | R `atmle` pairing | pending; declared, not blocking |
 
 The [study A page](method-evidence/adaptive-tmle-trial.md) lists every row of study A. The study declares no

@@ -91,6 +91,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._inference_status import (
     CONSTANT_ARM_CELL_STATUS,
@@ -150,7 +151,7 @@ from .._typing import (
 from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
-from ..data.causal_data import CausalData, TreatmentKind, arm_share
+from ..data.causal_data import CausalData, TreatmentKind, _level_repr, arm_share
 from ..data.known_mechanism import (
     KNOWN_CTMLE_REFUSAL,
     KNOWN_POLICY_CLASSIFIER_REFUSAL,
@@ -371,7 +372,16 @@ from ..learners.crossfit import (
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
 from ..learners.super_learner import SuperLearner, resolve_learner
-from ..msm import MSM, MSMSet, refuse_continuous_msm_mechanisms, refuse_msm_functions
+from ..msm import (
+    MSM,
+    QUADRATURE_SHIFT_LIMIT,
+    MSMSet,
+    check_density_breaks,
+    quadrature_shift,
+    refuse_continuous_msm_mechanisms,
+    refuse_continuous_msm_memory,
+    refuse_msm_functions,
+)
 from ..provenance import data_fingerprint
 from ..provenance import record as provenance_record
 from ..targets import (
@@ -396,7 +406,8 @@ from ..utils.bounds import (
     resolve_g_bounds,
 )
 from ..utils.frames import as_frame, is_dataframe
-from ..utils.parallel import map_parallel
+from ..utils.memory import check_max_memory_bytes
+from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -1520,6 +1531,12 @@ class TMLE:
         ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
         result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         ``False`` (default) keeps none. Keeping changes no reported number.
+    max_memory_bytes:
+        The memory, in bytes, a continuous-dose MSM's quadrature arms may need
+        (:func:`~cleverly.msm.continuous_msm_memory`).  ``None`` (default) is the memory
+        available now.  A fit predicted above it is refused before any learner, and
+        :meth:`planned_fits` refuses it too.  Any other fit refuses a value, since it runs
+        no memory guard.
 
     Notes
     -----
@@ -1769,6 +1786,7 @@ class TMLE:
         phase_one_learner: Learner | None = None,
         sampling_bounds: float | None = None,
         keep_learners: bool = False,
+        max_memory_bytes: int | None = None,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
             raise MethodConfigurationError(
@@ -1867,6 +1885,7 @@ class TMLE:
         self.n_jobs = n_jobs
         self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
         self._validate_settings()
@@ -3472,7 +3491,8 @@ class TMLE:
                     return tail[0].upper() + tail[1:] + "."
                 return (
                     "Estimate the other level alone, with the study estimand at "
-                    f"intermediate={other:g} or TMLE.refit(data, intermediate_value="
+                    f"intermediate={_level_repr(data.intermediate_levels[round(other)])} or "
+                    "TMLE.refit(data, intermediate_value="
                     f"{other:g}); or {tail}."
                 )
 
@@ -4546,6 +4566,16 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
+        estimates, quadrature, condition = self._msm_quadrature_check(data, repeats[0], estimates)
+        if quadrature is not None:
+            extra = {**extra, "msm_quadrature": quadrature}
+        if condition is not None and classification is not None:
+            # A condition of the fit, so that every later rebuild of a label (the replicate
+            # refit, the jackknife, the band, a retarget and the truncation curve, which read
+            # ``config.support_conditions``) carries it.
+            classification = replace(
+                classification, conditions=(*classification.conditions, condition)
+            )
         if data.replicates is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
                 data,
@@ -4620,6 +4650,11 @@ class TMLE:
                     estimand=stem,
                     intermediate_name=data.intermediate_name,
                     intermediate_level=intermediate_value,
+                    intermediate_label=(
+                        None
+                        if intermediate_value is None or not data.has_intermediate
+                        else data.intermediate_label(intermediate_value)
+                    ),
                     weighted=data.is_weighted,
                     strata=data.strata_names,
                     known_regimes=[str(item.name) for item in self.interventions],
@@ -4688,6 +4723,95 @@ class TMLE:
             )
         record_fit(classification, result, source="TMLE._fit_single")
         return result
+
+    def _msm_quadrature_check(
+        self,
+        data: CausalData,
+        draw: RepeatFit,
+        estimates: dict[str, ParameterEstimate],
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Any] | None, Refusal | None]:
+        """Compare a continuous MSM's coefficients on its rule and on the doubled rule.
+
+        The doubled rule's nodes are arms of the fit with no weight in the projection, so
+        they carry the targeted predictions of the same fluctuation
+        (:meth:`cleverly.msm.MSMSet.evaluate`).  The largest coefficient change over its
+        standard error, on the first draw, is the fit's ``quadrature_shift``.  Above
+        :data:`~cleverly.msm.QUADRATURE_SHIFT_LIMIT` the fit warns and every coefficient
+        reads ``experimental``: the influence curve does not cover quadrature error.
+
+        The record, ``result.extra["msm_quadrature"]``, holds the shift, the limit and the
+        doubled rule's coefficient for every coefficient checked; ``None`` without a doubled
+        rule.  Above the limit the check also returns a condition of the fit, which the
+        caller adds to the classification so that every later label carries it; the returned
+        estimates already carry its sentence.
+        """
+        msm = draw.nuisance.msm
+        fluctuation = draw.fluctuations.get("msm")
+        if msm is None or msm.fine_weights is None or fluctuation is None:
+            return estimates, None, None
+        targeted = fluctuation.targeted
+        predictions = draw.nuisance.scaler.unscale_levels(
+            np.column_stack([targeted.arms[arm] for arm in msm.arms])
+        )
+        row_sets: list[tuple[str, IntArray]] = [("", np.arange(data.n, dtype=np.int64))]
+        if data.has_strata:
+            assert data.strata is not None
+            for code in range(data.n_strata):
+                row_sets.append(
+                    (
+                        f"[{data.stratum_label(code)}]",
+                        np.flatnonzero(data.strata == code).astype(np.int64),
+                    )
+                )
+        coarse, fine = quadrature_shift(
+            msm, predictions, data.weights, [rows for _, rows in row_sets]
+        )
+        shift = 0.0
+        doubled: dict[str, float] = {}
+        for position, (suffix, _) in enumerate(row_sets):
+            for j, term in enumerate(msm.terms):
+                name = f"msm[{term}]{suffix}"
+                estimate = estimates.get(name)
+                if estimate is None:
+                    continue
+                doubled[name] = float(fine[position, j])
+                if not estimate.std_error > 0.0:
+                    continue
+                change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
+                shift = max(shift, float(change))
+        record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
+        if shift <= QUADRATURE_SHIFT_LIMIT:
+            return estimates, record, None
+        note = (
+            f"doubling the continuous MSM's quadrature nodes moves a coefficient by {shift:.3f} "
+            "standard errors, and the influence curve does not cover quadrature error; raise "
+            "nodes_per_piece"
+        )
+        _warn(note, DataWarning, stacklevel=4)
+        condition = Refusal(
+            RefusalReason.INFERENCE_GAP,
+            f"{note[0].upper()}{note[1:]}, so the interval is experimental.",
+            alternative="Raise nodes_per_piece on the MSM until the shift is below the limit.",
+        )
+
+        def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            # The sentence support_for adds for a condition; a supported label's own
+            # sentence ("Row ... covers this configuration.") no longer holds.
+            reason = (
+                condition.condition
+                if estimate.support.label == "supported"
+                else f"{estimate.support.reason} {condition.condition}"
+            )
+            return replace(
+                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+            )
+
+        # Every estimate of a continuous MSM fit is a coefficient of the projection.
+        return (
+            {name: relabelled(estimate) for name, estimate in estimates.items()},
+            record,
+            condition,
+        )
 
     def _with_simultaneous(
         self,
@@ -5202,7 +5326,36 @@ class TMLE:
                 raise CapabilityError.from_refusal(refusal)
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
-        check_stratified_targets(data, incremental=bool(self.incremental), msm=self.msm)
+        continuous_msm = self.msm is not None and self.msm.doses and data.is_continuous_treatment
+        if self.max_memory_bytes is not None and not continuous_msm:
+            from ..methods import memory_budget_refusal
+
+            raise MethodConfigurationError.from_refusal(
+                memory_budget_refusal("A point-treatment fit without a continuous-dose MSM")
+            )
+        if continuous_msm:
+            assert self.msm is not None
+            n_bootstrap = int(self.n_bootstrap or 0)
+            refuse_continuous_msm_memory(
+                self.msm,
+                data,
+                self.density_bins,
+                budget=self.max_memory_bytes,
+                draws=int(self.repeats),
+                concurrent_replicates=(
+                    min(effective_n_jobs(resolve_n_jobs(self.n_jobs)), n_bootstrap)
+                    if n_bootstrap
+                    else 0
+                ),
+                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
+            )
+        # After the memory guard, which reads the rule's size without building its arms.
+        check_stratified_targets(
+            data,
+            incremental=bool(self.incremental),
+            msm=self.msm,
+            density_bins=self.density_bins,
+        )
         conditions: list[Refusal] = []
         estimands = self._resolve_natural_course_contract(data, conditions)
         self._resolve_arm_indexed_missing_contract(data, estimands, conditions)
@@ -7043,6 +7196,9 @@ class TMLE:
             regimes = regimes_by_level[primary]
         else:
             regimes = self._regimes(data, estimates, seed=seed)
+        if msm is not None and msm.continuous and estimates.density is not None:
+            # The rule was built before any learner from the bins the density reads.
+            check_density_breaks(msm, np.asarray(getattr(estimates.density, "edges", ())))
         return replace(
             estimates,
             regimes=regimes,
@@ -7095,7 +7251,9 @@ class TMLE:
 
     def _msm(self, data: CausalData) -> MSMSet | None:
         """The declared working model evaluated on ``data``, or ``None`` if none was."""
-        return None if self.msm is None else MSMSet.evaluate(self.msm, data)
+        if self.msm is None:
+            return None
+        return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
 
     def _regimes(
         self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None
@@ -7521,7 +7679,7 @@ class TMLE:
         if nuisance.intermediate is not None and intermediate_value is not None:
             candidates.append(
                 (
-                    f"P(Z = {intermediate_value:.0f} | A, W)",
+                    f"P(Z = {data.intermediate_label(intermediate_value)} | A, W)",
                     nuisance.intermediate_density(intermediate_value, 0.0),
                 )
             )
@@ -9012,8 +9170,9 @@ class TMLE:
             policy_rows=None if policies is None else policies.component_rows,
             policy_terms=None if policies is None else policies.curve_terms,
             incremental=incremental,
-            msm_design=None if msm is None else msm.design,
-            msm_weights=None if msm is None else msm.weights,
+            msm_design=None if msm is None else msm.coarse_design,
+            msm_weights=None if msm is None else msm.coarse_weights,
+            msm_arms=None if msm is None else msm.coarse_arms,
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(

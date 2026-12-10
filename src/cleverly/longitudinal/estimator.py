@@ -61,6 +61,8 @@ fluctuation is pooled across the regimens where the point-treatment one is not.
 from __future__ import annotations
 
 import copy
+import numbers
+import warnings
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -121,11 +123,13 @@ from .._support import (
     classify_longitudinal_fit,
     combine_support,
     longitudinal_bound_reason,
+    longitudinal_score_reason,
     record_fit,
     regimen_kinds,
     regimen_tilt_measures,
     replay_support,
     support_for,
+    with_score_condition,
 )
 from .._typing import (
     BoolArray,
@@ -631,7 +635,8 @@ def _policy_variance_design_conflicts(
         ("separable", separable),
         ("tuned", tuned),
         ("cluster", data.cluster is not None),
-        ("survival", data.is_survival or data.is_repeated),
+        ("survival", data.is_survival),
+        ("repeated", data.is_repeated),
         ("censoring", bool(data.censoring_names)),
         ("weights", data.is_weighted),
         ("held", data.treatment_held),
@@ -659,8 +664,12 @@ POLICY_VARIANCE_REFUSALS: Mapping[str, Refusal] = MappingProxyType(
             "a cluster-level policy-weighted variance is not derived."
         ),
         "survival": _policy_variance_refusal(
-            "the hazard recursion has no policy-weighted variance here. It applies to an "
-            "end-of-study outcome."
+            "a survival curve, from a survival panel or the hazard recursion, has no "
+            "policy-weighted variance here. It applies to an end-of-study outcome."
+        ),
+        "repeated": _policy_variance_refusal(
+            "a repeated-outcome curve has no policy-weighted variance here. It applies to "
+            "an end-of-study outcome."
         ),
         "simultaneous": _policy_variance_refusal(
             "a band needs a joint covariance matrix, and the option defines variances of "
@@ -989,6 +998,19 @@ MONTE_CARLO_WARN_SHARE = 0.10
 #: Match the point-treatment estimator's warning threshold.  The exact share remains
 #: available in ``diagnostics()`` below this value; the warning is only the interruption.
 _TRUNCATION_WARN_FRACTION = 0.05
+
+
+def _arm_phrase(value: object) -> str:
+    """`` under its arm A=<label>`` for a warning, a numeric label written as a number.
+
+    A NumPy integer is not an ``int``, so ``isinstance(value, int)`` alone would send it to
+    the text branch; the abstract number types take every integer and real alike.
+    """
+    if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+        return f" under its arm A={int(value)}"
+    if isinstance(value, numbers.Real):
+        return f" under its arm A={float(value):g}"
+    return f" under its arm A={value}"
 
 
 #: What each point-treatment keyword would need before this estimator could take it.
@@ -2116,6 +2138,11 @@ class LongitudinalRepeat:
     fitted_learners : FittedLearners or None
         The draw's fitted fold learners under ``keep_learners=True``
         (:class:`~cleverly.learners.kept.FittedLearners`), and ``None`` when nothing was kept.
+    at_risk_mechanism : Mechanism or None
+        On a collaborative survival fit, the full-set candidate mechanism, which the at-risk
+        positivity check reads in place of the selected :attr:`mechanism`
+        (:func:`~cleverly.longitudinal.collaborative.full_set_mechanism`).  ``None`` on
+        every other fit, whose check reads :attr:`mechanism`.
     """
 
     folds: Folds
@@ -2131,6 +2158,7 @@ class LongitudinalRepeat:
     learned_regimen: LearnedRegimenRecord | None = None
     joint: JointFit | None = None
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
+    at_risk_mechanism: Mechanism | None = None
 
 
 @contextmanager
@@ -2183,6 +2211,9 @@ class _HazardBlock(NamedTuple):
     parametric: bool
     #: One projection per cause of a working-model fit, empty without one.
     msm_fits: tuple[MSMRegimenFit, ...] = ()
+    #: The mechanism the at-risk positivity check reads in place of :attr:`mechanism`: a
+    #: collaborative fit's full-set candidate, ``None`` on every other fit.
+    at_risk_mechanism: Mechanism | None = None
 
 
 def _tuned_regimen(regimen: Any) -> bool:
@@ -5619,7 +5650,7 @@ def _rule_widened(fit: RegimenFit) -> bool:
 def _support_of(
     classification: Classification | None,
     status: InferenceStatus,
-    reference_df: int | None,
+    reference_df: float | None,
     *,
     policy: bool = False,
 ) -> Support:
@@ -5631,6 +5662,100 @@ def _support_of(
     if classification is None:
         return UNCLASSIFIED
     return support_for(classification, status, reference_df, policy=policy)
+
+
+def _with_score_verdict(
+    classification: Classification | None,
+    estimator: str,
+    data: LongitudinalData,
+    scaler: Any,
+    model: Any,
+    repeats: tuple[LongitudinalRepeat, ...],
+    unprojected: dict[str, ParameterEstimate] | None,
+    *,
+    policy: bool,
+) -> tuple[
+    Classification | None,
+    tuple[LongitudinalRepeat, ...],
+    dict[str, ParameterEstimate] | None,
+]:
+    """The classification and the draws' estimates with the score condition of the fit.
+
+    A fit with an unsolved score row in any draw (:func:`~cleverly._support._unsolved_row`:
+    a relative score above the report's tolerance, or under a declared rule a rule ratio
+    above one) reads experimental and names the unsolved nodes (X182-F10, the longitudinal
+    analogue of X150-F6). The label reads the score alone, not the row's ``passed``, which
+    also asks the node to have converged. One verdict over every draw labels the fit, as the
+    report reads every draw, so the median over draws carries it. Each draw's estimates and the
+    unprojected levels are stamped again from the new classification, so every record equals
+    what a later :func:`~cleverly._support.support_for` call builds, and the band, the
+    bootstrap, the replicate variance and :func:`~cleverly._support.record_fit` read it. The
+    report is the one ``diagnostics.score_equations()`` builds, so a fit whose report cannot
+    be built raises here rather than keeping a label nothing checked.
+
+    Parameters
+    ----------
+    classification : Classification or None
+        The fit's classification.
+    estimator : str
+        The fitted method. Only ``"tmle"`` fits a fluctuation at its nodes: SDR, IPSI and the
+        baselines have no score rows.
+    data : LongitudinalData
+        The analysis panel.
+    scaler : OutcomeScaler
+        The fit's outcome scaler.
+    model : EvaluatedMSM or None
+        The fit's working model.
+    repeats : tuple of LongitudinalRepeat
+        The fit's draws.
+    unprojected : mapping of str to ParameterEstimate or None
+        The first draw's levels before the isotonic projection.
+    policy : bool
+        Whether the draws' estimates read ``variance="policy_weighted"``.
+
+    Returns
+    -------
+    tuple
+        The classification, the draws and the unprojected levels, unchanged when every node
+        solved its score.
+    """
+    if classification is None or estimator != "tmle":
+        return classification, repeats, unprojected
+    from ..validation.longitudinal import _fitted_scores
+    from ..validation.score import DEFAULT_TOLERANCE
+
+    reason = longitudinal_score_reason(
+        _fitted_scores(data, scaler, model, repeats, tolerance=DEFAULT_TOLERANCE)
+    )
+    updated = with_score_condition(classification, reason)
+    if updated == classification:
+        return classification, repeats, unprojected
+
+    def restamped(estimate: ParameterEstimate, *, policy: bool) -> ParameterEstimate:
+        # A contrast's components carry their own labels, which the report reads too.
+        components = estimate.components
+        if components is not None:
+            components = (
+                restamped(components[0], policy=policy),
+                restamped(components[1], policy=policy),
+            )
+        return replace(
+            estimate,
+            support=_support_of(updated, estimate.inference, estimate.reference_df, policy=policy),
+            components=components,
+        )
+
+    def stamp(
+        items: Mapping[str, ParameterEstimate], *, policy: bool
+    ) -> dict[str, ParameterEstimate]:
+        return {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
+
+    repeats = tuple(
+        replace(repeat, estimates=stamp(repeat.estimates, policy=policy)) for repeat in repeats
+    )
+    if unprojected is not None:
+        unprojected = stamp(unprojected, policy=False)
+    return updated, repeats, unprojected
 
 
 @dataclass(frozen=True)
@@ -7493,13 +7618,28 @@ class _SequentialEstimator:
         status = outcomes[0].status
         unprojected = outcomes[0].unprojected
         moves = repeats[0].isotonic_moves
+        # Before every reader of the classification: an unsolved node makes the fit
+        # experimental (X182-F10).
+        classification, repeats, unprojected = _with_score_verdict(
+            classification,
+            self._estimator,
+            prepared,
+            scaler,
+            model,
+            repeats,
+            unprojected,
+            policy=self.variance == "policy_weighted" and model is None,
+        )
 
         if self._estimator not in ("gcomp", "parametric_gformula"):
             # A g-computation estimate divides by no mechanism, so a bound moves none of it.
             self._warn_on_truncation([repeat.fits for repeat in repeats])
         # Not a bound but the data: a g-computation estimate extrapolates for those units too.
         self._warn_on_at_risk_positivity(
-            repeats, at_risk_threshold(bounds[0], prepared.effective_n), bool(prepared.eliminated)
+            repeats,
+            at_risk_threshold(bounds[0], prepared.effective_n),
+            prepared,
+            bool(prepared.eliminated),
         )
 
         config = LongitudinalConfig(
@@ -8898,9 +9038,11 @@ class _SequentialEstimator:
                     role, label = roles[key]
                     builder.add(
                         role,
-                        "frequency-weighted regression, per bootstrap replicate",
+                        "frequency-weighted regression, per bootstrap replicate and the "
+                        "identity check",
                         label,
-                        count.scaled(replicates),
+                        # The identity resample's replicate checks the fast path first.
+                        count.scaled(replicates + 1),
                         upper=(
                             "a frequency-weighted replicate's regression fits nothing when its "
                             "target is one value on the rows the resample holds"
@@ -9275,6 +9417,7 @@ class _SequentialEstimator:
         joint: JointFit | None = None
         msm_fits: tuple[MSMRegimenFit, ...]
         fold_mechanisms: tuple[FoldMechanism, ...] = ()
+        at_risk_mechanism: Mechanism | None = None
         if hazard and rules is None:
             # The mechanism fit, the initial hazards and the targeting of a hazard fit, as one
             # block that a collaborative survival fit replaces (X91 part (b)).
@@ -9301,6 +9444,7 @@ class _SequentialEstimator:
             mechanism, fits, initial = block.mechanism, block.fits, block.initial
             replay_recipe, plans, parametric = block.replay_recipe, block.plans, block.parametric
             msm_fits = block.msm_fits
+            at_risk_mechanism = block.at_risk_mechanism
         else:
             supplied: dict[str, Any] = {}
             if self.joint_learner is not None:
@@ -9501,6 +9645,7 @@ class _SequentialEstimator:
             initial_hazards=initial,
             learned_regimen=learned_record,
             joint=None if joint is None else replace(joint, supplied=None),
+            at_risk_mechanism=at_risk_mechanism,
         )
         return _DrawOutcome(
             draw,
@@ -9547,6 +9692,9 @@ class _SequentialEstimator:
             g_bounds=g_bounds,
             names=tuple(result.estimates),
         )
+        if fast is not None and not _replicates_the_fit(fast, result, prepared.n):
+            # A setting the count-weighted replicate does not reproduce: refit instead.
+            fast = None
         # Spawned from ``random_state`` inside the run, so the stream draws nothing the fit
         # used: its split and its multiplier band are unchanged.
         if fast is not None:
@@ -9650,6 +9798,11 @@ class _SequentialEstimator:
             and not hazard
             and not self.isotonic
             and self.node_bounds is None
+            # The trim threshold is a quantile of each replicate's own ratios, which the
+            # count-weighted replicate does not recompute (X164-F1).
+            and self.ratio_trim is None
+            # Another stopping rule reads a stop context of the replicate's own rows.
+            and self._targeting().get("stopping", "relative") == "relative"
             and model is None
             and folds.is_single
             and prepared.cluster is None
@@ -10279,7 +10432,10 @@ class _SequentialEstimator:
 
     @staticmethod
     def _warn_on_at_risk_positivity(
-        draws: Sequence[LongitudinalRepeat], lower: float, eliminated: bool = False
+        draws: Sequence[LongitudinalRepeat],
+        lower: float,
+        data: LongitudinalData,
+        eliminated: bool = False,
     ) -> None:
         """Warn once for each plan node where many units at risk could not follow the plan.
 
@@ -10289,19 +10445,25 @@ class _SequentialEstimator:
         them have a probability of the plan's treatment, or of staying uncensored, below
         ``lower`` (:func:`~cleverly.longitudinal.sequential.at_risk_threshold`) is a node
         where the data hold almost no followers like them.  On a
-        repeated fit the share is the largest over the draws.
+        repeated fit the share is the largest over the draws.  A hazard fit reads its rows
+        from ``data``, a separable run names the level whose static arm a record reads, and
+        a collaborative survival fit reads its draw's full-set candidate
+        (:attr:`LongitudinalRepeat.at_risk_mechanism`).
         """
-        found: dict[tuple[str, int, str], tuple[float, bool]] = {}
-        exceeded: dict[tuple[str, int, str], set[int]] = {}
+        found: dict[tuple[str, int, int, str], tuple[float, bool]] = {}
+        exceeded: dict[tuple[str, int, int, str], set[int]] = {}
+        memo: dict[Any, Any] = {}
         for index, draw in enumerate(draws, start=1):
+            mechanism = draw.mechanism if draw.at_risk_mechanism is None else draw.at_risk_mechanism
             for fit in draw.fits.values():
-                records = at_risk_positivity(fit, draw.mechanism, lower)
+                records = at_risk_positivity(fit, mechanism, lower, data, memo=memo)
                 for record in records or ():
                     for part, share, known in (
                         ("treatment", record.treatment, record.treatment_known),
                         ("censoring", record.censoring, record.censoring_known),
                     ):
-                        key = (fit.regimen.label, record.time, part)
+                        level = -1 if record.level is None else record.level
+                        key = (fit.regimen.label, record.time, level, part)
                         found[key] = (max(found.get(key, (0.0, known))[0], share), known)
                         if share > _TRUNCATION_WARN_FRACTION:
                             exceeded.setdefault(key, set()).add(index)
@@ -10309,8 +10471,8 @@ class _SequentialEstimator:
             return
         total = len(draws)
         details = []
-        for label, time, part in sorted(exceeded):
-            share, known = found[(label, time, part)]
+        for label, time, level, part in sorted(exceeded):
+            share, known = found[(label, time, level, part)]
             source = "a known" if known else "an estimated"
             what = (
                 "the plan's treatment"
@@ -10323,11 +10485,18 @@ class _SequentialEstimator:
                 ""
                 if total == 1
                 else " in draw(s) "
-                + ", ".join(str(i) for i in sorted(exceeded[(label, time, part)]))
+                + ", ".join(str(i) for i in sorted(exceeded[(label, time, level, part)]))
                 + f" of {total}"
             )
+            # A separable record's level is a code of the first node's levels, which only a
+            # categorical node holds; any other node prints no arm rather than read them.
+            arm = (
+                _arm_phrase(data.treatment_levels[0][level])
+                if level >= 0 and data.node_kind(1) == "categorical"
+                else ""
+            )
             details.append(
-                f"plan {label!r} at t={time}: {share:.1%} have {source} probability of "
+                f"plan {label!r} at t={time}{arm}: {share:.1%} have {source} probability of "
                 f"{what} below {lower:.3g}{where}"
             )
         _warn(
@@ -10720,7 +10889,8 @@ class _SequentialEstimator:
             )
         if self.n_bootstrap:
             raise CapabilityError(
-                "target='fold_average' refuses the full-refit bootstrap (n_bootstrap=0). Each "
+                f"target='fold_average' refuses the full-refit bootstrap "
+                f"(n_bootstrap={self.n_bootstrap}). Each "
                 "resample refits every fold's map, so each draw has a different target.",
                 reason=RefusalReason.INFERENCE_GAP,
                 alternative=(
@@ -13422,6 +13592,46 @@ class _BoundReplay:
     fits: dict[str, RegimenFit]
     msm_fits: tuple[MSMRegimenFit, ...]
     contributors: dict[str, tuple[RegimenFit, ...]]
+
+
+def _replicates_the_fit(replicate: FrequencyReplicate, result: LongitudinalResult, n: int) -> bool:
+    """Whether the fast replicate of the identity resample returns the fit's own estimates.
+
+    The identity resample holds every row once, so the count-weighted replicate must return
+    every reported estimate of the fit.  A fit setting that the replicate does not reproduce
+    fails this check, and the bootstrap then refits each resample (X164-F1, X164-F3).  So
+    does a replicate that raises here, since the refit path drops and counts a failed
+    replicate.  ``planned_fits()`` prices the fast path; after a fallback the refits it runs
+    are not in that count.
+
+    Parameters
+    ----------
+    replicate : FrequencyReplicate
+        The fast replicate of the fit.
+    result : LongitudinalResult
+        The fit.
+    n : int
+        The number of rows of the prepared panel.
+
+    Returns
+    -------
+    bool
+        ``True`` when every estimate agrees to rounding.
+    """
+    # The check is no draw of the fit: keep no learner, as for every bootstrap replicate.
+    with warnings.catch_warnings(), not_kept("bootstrap identity check"):
+        warnings.simplefilter("ignore")
+        try:
+            identity = replicate(np.arange(n))
+        except KeepingError:
+            raise  # a defect in cleverly, never a failed replicate
+        except Exception:  # A replicate that fails here takes the refit.
+            return False
+    for name, (value, _) in identity.items():
+        reported = result.estimates[name].psi
+        if not np.isclose(value, reported, rtol=1e-9, atol=1e-12):
+            return False
+    return True
 
 
 def _mechanism_declared(data: LongitudinalData) -> bool:

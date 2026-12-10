@@ -267,7 +267,7 @@ def fit_pooled(
         The fit.  A node whose rows carry one class is held at it (clipped for a binary
         target), and a node with no rows is predicted by the pooled fit.
     """
-    from sklearn.linear_model import LogisticRegression
+    from ..learners._sklearn_logistic import logistic_regression
 
     n_times = rows.shape[1]
     held: dict[int, np.ndarray[Any, Any]] = {}
@@ -294,7 +294,7 @@ def fit_pooled(
     design = person_node_design(baseline[unit], treatment[unit], node_index, n_times)
     y = target[unit, node_index].astype(int)
     row_weights = weights[unit]
-    model = LogisticRegression(C=PENALTY_C, max_iter=MAX_ITER, tol=TOLERANCE)
+    model = logistic_regression(C=PENALTY_C, max_iter=MAX_ITER, tol=TOLERANCE)
     model.fit(design, y, sample_weight=row_weights)
     converged = int(np.max(model.n_iter_)) < MAX_ITER
     return PooledModel(name, model, held, n_classes, n_times, converged, design, y, row_weights)

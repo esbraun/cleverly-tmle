@@ -28,6 +28,7 @@ marginal MSM is the projection over the law of ``(W, V)``, with ``V`` outside th
 from __future__ import annotations
 
 import functools
+import itertools
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -279,25 +280,33 @@ piece      definition
 ``Yd``     binary, ``expit(-0.5 + 0.6 A + 0.4 W + 0.5 V - 0.3 A V)``, for the logit link
 =========  =====================================================================
 
-The working model is ``phi = (1, a)`` with ``h = 1`` over the declared dose grid
-:data:`GRID`, integrated by the trapezoid rule the package uses
-(:meth:`cleverly.msm.MSMSet.evaluate`).  Inside a stratum the identity truth is exact, because
+The working model is ``phi = (1, a)`` with ``h = 1``, projected on Lebesgue measure over the
+declared dose range ``[GRID[0], GRID[-1]]`` (the estimand of :meth:`cleverly.msm.MSMSet.evaluate`
+since X158-F2); the truths integrate on :func:`quadrature`, a fine Gauss-Legendre rule.  Inside a stratum the identity truth is exact, because
 ``E[Yc | a, V = s]`` is linear in ``a``.  The logit truth is a genuine projection: averaging
 ``expit`` over ``W`` leaves a curve that is not logit-linear.
 """
 
-#: The declared dose grid of the continuous working model.
+#: The declared doses of the continuous working model: its range and break points.
 GRID = (-1.25, -0.625, 0.0, 0.625, 1.25)
 
 
-def quadrature(grid: tuple[float, ...] = GRID) -> np.ndarray:
-    """The trapezoid weights :meth:`cleverly.msm.MSMSet.evaluate` puts on each dose."""
+def quadrature(
+    grid: tuple[float, ...] = GRID, nodes_per_piece: int = 32
+) -> tuple[np.ndarray, np.ndarray]:
+    """A Gauss-Legendre rule for Lebesgue measure on ``[grid[0], grid[-1]]``.
+
+    ``nodes_per_piece`` nodes between each pair of declared doses.  Every integrand here is
+    smooth on the range, so 32 nodes per piece agree with 64 to machine precision
+    (``tests/unit/test_stratified_alternating_design.py``).
+    """
+    x, wq = np.polynomial.legendre.leggauss(nodes_per_piece)
     doses = np.asarray(grid, dtype=float)
-    weights = np.empty(doses.size)
-    weights[0] = (doses[1] - doses[0]) / 2.0
-    weights[-1] = (doses[-1] - doses[-2]) / 2.0
-    weights[1:-1] = (doses[2:] - doses[:-2]) / 2.0
-    return weights
+    nodes = np.concatenate(
+        [0.5 * (r - l) * x + 0.5 * (r + l) for l, r in itertools.pairwise(doses)]
+    )
+    mass = np.concatenate([0.5 * (r - l) * wq for l, r in itertools.pairwise(doses)])
+    return nodes, mass
 
 
 def dose_mean(w: Any, v: Any) -> Any:
@@ -340,16 +349,15 @@ def _link(link: str) -> tuple[Any, Any]:
     return discrete_law.MSM_LINKS[link]
 
 
-def l2_beta(link: str, stratum: int | None = None) -> np.ndarray:
-    """The grid projection of ``E[Y_d | V]`` on ``(1, d)``, inside a stratum or marginal.
+def l2_beta(link: str, stratum: int | None = None, *, nodes_per_piece: int = 32) -> np.ndarray:
+    """The integral projection of ``E[Y_d | V]`` on ``(1, d)``, inside a stratum or marginal.
 
-    The minimiser of the link's quasi-likelihood (cumulant) loss over the grid.
+    The minimiser of the link's quasi-likelihood (cumulant) loss integrated over the range.
     """
     inverse, slope = _link(link)
     w, v, mass = _l2_cells(stratum)
-    doses = np.asarray(GRID)
+    doses, weights = quadrature(nodes_per_piece=nodes_per_piece)
     phi = np.column_stack([np.ones_like(doses), doses])
-    weights = quadrature()
     q = np.array(
         [[l2_outcome(link, d, wi, vi) for d in doses] for wi, vi in zip(w, v, strict=True)]
     )
@@ -367,17 +375,16 @@ def l2_efficiency_sd(link: str, stratum: int | None = None, *, points: int = 400
     """The SD of the influence curve the package reports for each coefficient, at the law.
 
     The curve is ``M^-1 [h 1{A in range} phi(A) / g(A | W) {Y - Q(A, W)} +
-    sum_j w_j phi_j {Q(d_j, W) - m_j}]``, divided by ``P(V = s)`` on the stratum's rows
-    inside a stratum.  ``M = sum_j w_j m'_j phi_j phi_j'`` is the projection Jacobian.  The two terms
+    int phi(a) {Q(a, W) - m(a)} da]``, divided by ``P(V = s)`` on the stratum's rows
+    inside a stratum.  ``M = int m'(a) phi(a) phi(a)' da`` is the projection Jacobian.  The two terms
     are uncorrelated, so the variance is the sum of an integral over the dose range and a sum
     over the ``(W, V)`` cells.  The integral runs on ``points`` trapezoid nodes.
     """
     inverse, slope = _link(link)
     w, v, mass = _l2_cells(stratum)
     beta = l2_beta(link, stratum)
-    doses = np.asarray(GRID)
+    doses, weights = quadrature()
     phi = np.column_stack([np.ones_like(doses), doses])
-    weights = quadrature()
     m = inverse(phi @ beta)
     q = np.array(
         [[l2_outcome(link, d, wi, vi) for d in doses] for wi, vi in zip(w, v, strict=True)]

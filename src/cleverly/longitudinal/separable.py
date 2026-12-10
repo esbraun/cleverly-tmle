@@ -1359,6 +1359,9 @@ def target_separable(
             hazard=record,
             hazard_clever=clever,
             hazard_constant_nodes=_constant_nodes(held, target),
+            # The assignment above is the observed arm, so the at-risk positivity check
+            # reads each level's static arm instead: ``(a,)`` or ``(a_D, a_Y)``.
+            at_risk_levels=tuple(dict.fromkeys(target.levels)),
         )
     return out
 

@@ -94,6 +94,7 @@ stacked-point-treatment-cv-tmle
 
 clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
+clustered-in-sample-tmle
 clustered-point-treatment-cv-tmle
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
@@ -205,6 +206,7 @@ conditional-projection
 ep-assessment
 ep-cate
 ep-crr
+ep-outcome-types
 learned-regimen-ltmle
 learned-regimen-ltmle-three-node
 learned-regimen-ltmle-three-node-adaptive
@@ -328,6 +330,7 @@ variable-importance
 calibration-slope-warning
 evalue-limit-coverage
 inverse-weight-calibration
+inverse-weight-calibration-families
 inverse-weight-calibration-longitudinal
 learned-rule-ovb-limits
 learner-assessment-dose

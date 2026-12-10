@@ -456,6 +456,12 @@ clustered-few-cluster-tmle,few_cluster_reference,bias equivalent,bias
 clustered-few-cluster-tmle,few_cluster_reference,coverage floor,se_low
 clustered-few-cluster-tmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
 clustered-few-cluster-tmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+clustered-in-sample-tmle,few_cluster_reference,bias equivalent,bias
+clustered-in-sample-tmle,few_cluster_reference,coverage floor,se_low
+clustered-in-sample-tmle,few_cluster_reference,coverage in calibration band at the band counts,coverage/0.925
+clustered-in-sample-tmle,few_cluster_reference,paired iid/cluster se ratio under its ceiling,pair_collapse
+clustered-in-sample-tmle,few_cluster_reference,paired positive se ratio at most the sanity ceiling,se_high
+clustered-in-sample-tmle,few_cluster_reference,se ratio in calibration band at the band counts,affine
 clustered-tmle,clustered_inference,control se ratio under its ceiling,se_high
 clustered-tmle,clustered_inference,coverage gain,coverage/0.94
 clustered-tmle,clustered_inference,coverage in calibration band,bias
@@ -693,6 +699,9 @@ ep-assessment,risk_comparison,assessment reading,control_concentrated
 ep-cate,bias,bias equivalent,bias
 ep-cate,oracle_comparison,oracle comparison bound,contract
 ep-crr,oracle_comparison,oracle comparison bound,bias
+ep-outcome-types,bias,bias discriminated,control_diffuse
+ep-outcome-types,bias,bias equivalent,bias
+ep-outcome-types,oracle_comparison,oracle comparison bound,contract
 few-cluster-adaptive-learners,adaptive_learners,bias equivalent,mixed/1
 few-cluster-adaptive-learners,adaptive_learners,must fail,se_high
 few-cluster-adaptive-learners,adaptive_learners,paired iid/cluster se ratio under its ceiling,pair_collapse
@@ -773,6 +782,10 @@ inverse-weight-calibration,balance,ceiling: 99% upper bound at most its ceiling,
 inverse-weight-calibration,balance,floor: 99% lower bound at least (S3c: above) its floor,se_low
 inverse-weight-calibration,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
 inverse-weight-calibration,inverse_weight,floor: 99% lower bound at least (S3c: above) its floor,se_low
+inverse-weight-calibration-families,balance,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-families,balance,floor: 99% lower bound at least its floor,se_low
+inverse-weight-calibration-families,inverse_weight,ceiling: 99% upper bound at most its ceiling,none
+inverse-weight-calibration-families,inverse_weight,floor: 99% lower bound at least its floor,se_low
 inverse-weight-calibration-longitudinal,balance,ceiling: 99% upper bound at most its ceiling,none
 inverse-weight-calibration-longitudinal,balance,floor: 99% lower bound at least its floor,se_low
 inverse-weight-calibration-longitudinal,inverse_weight,ceiling: 99% upper bound at most its ceiling,none

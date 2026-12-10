@@ -326,6 +326,13 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/estimators/targeting.py",
+        "stacking a submodel that carries a fitting form is not supported",
+    ): "stacked-submodel internal invariant (X158-F2): no reduction pairs with the "
+    "continuous-dose working model, the one submodel with a fitting form, and map_arms and "
+    "_stacked refuse that composition with a coded error before stacking, so reaching this "
+    "raise is a malformed private call",
+    (
         "src/cleverly/sensitivity/positivity.py",
         "bounds is empty, so the curve has no row to evaluate",
     ): "truncation_curve malformed argument (X177-F2): an explicit empty grid names no bound "

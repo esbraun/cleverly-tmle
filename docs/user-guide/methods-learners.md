@@ -646,7 +646,7 @@ without fitting.
 | `"ratio_balance"` | on a dose fit, whether the estimated policy ratio balances bounded functions of the dose and the covariates | none | a ratio wrong only along functions it does not read |
 | `"history"` | on a fit over time, whether each estimated yes-or-no or categorical treatment, censoring or competing-event model is calibrated given the declared history window; on a point, mediation or continuous-time survival fit, the same for each estimated yes-or-no treatment, missingness or mediator model given its covariates | none | a miscalibration along a direction the history basis does not read, such as an interaction |
 | `"subsample"` | whether the reported standard error matches the scatter of refits on random subsets of the rows, at 70% and at a small share | 120 per subset size | bias |
-| `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus 70 model fits to build the simulation | a pass: it reports a confident fail or nothing |
+| `"reassignment"` | whether your whole analysis recovers a known effect on your own rows and outcomes, with the treatment redrawn ([below](#check-your-pipeline-on-your-own-outcomes)) | 400, plus up to 70 model fits to build the simulation (fewer on very wide data, where the selection skips models too large to fit) | a pass: it reports a confident fail or nothing |
 
 The first four run by default, on a dose fit the density and balance checks too, and the history
 test on a fit over time and on each estimated yes-or-no model of a point fit, where they apply. `checks="all"` adds the two expensive ones, the subset ladder of the
@@ -667,6 +667,13 @@ selected treatment model is read with numbers only, because the estimator chose 
 mediation fit the test reads the treatment model and the models of the treatment and the
 mediator-outcome confounder given the mediators; on a continuous-time survival fit, the
 treatment model.
+
+The calibration check on a mediation, continuous-time survival or longitudinal, or trial with
+external data fit also tests one over each predicted chance the estimator divides by, within groups
+of that chance, in the same family as the slopes
+([read an inverse-weight finding](assessment.md#read-an-inverse-weight-finding)). On the
+continuous-time fits that includes the running product over the censoring steps. These tests are
+checked on small exact examples; their study is pending.
 
 A simulation study measured these checks at three settings only
 ([the families study](../technical-reference/method-evidence/learner-assessment-families.md)).
