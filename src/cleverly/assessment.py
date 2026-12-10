@@ -5094,6 +5094,7 @@ def _dose_score_item(report: Any) -> AssessmentItem:
 def _score_item(
     report: Any, result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .estimators._mediation_assessment import MediationScoreReport
     from .estimators.dose_response import DoseResponseScoreReport
     from .estimators.ep import DebiasingScores
 
@@ -5108,6 +5109,8 @@ def _score_item(
     if isinstance(report, DoseResponseScoreReport):
         return _dose_score_item(report)
     ratios = []
+    if isinstance(report, MediationScoreReport):
+        ratios = [float(value) / float(report.tolerance) for value in report.scores]
     for row in getattr(report, "rows", ()):
         if hasattr(row, "ratio"):
             ratios.append(float(row.ratio))
