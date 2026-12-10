@@ -212,9 +212,10 @@ these rows. With a Gaussian outcome and an outcome model that can fit the simula
 analysis still fails one of the three numbers by chance in roughly one run of fifteen, usually a
 bias just past its band edge. An outcome model that cannot fit the simulated mean can fail the bias
 in most runs, even though the estimate is right on average over new samples. A yes/no or bounded
-outcome that reads the standard-error ratio fails by chance a little more often. A study of correct
-analyses measured one run in fifteen to one in thirteen without cross-fitting, and up to about one
-in eleven with it (the rates are under "Verdicts and evidence" in
+outcome that reads the standard-error ratio fails by chance a little more often. In the
+configurations a study measured, a yes/no outcome without cross-fitting failed in one run in
+fifteen to one in thirteen, and cross-fitted yes/no and bounded analyses failed in up to about one
+run in eleven (the rates are under "Verdicts and evidence" in
 [refutation operations](../technical-reference/validation-methods.md#refutation-operations)).
 Before you read a failure as a problem, run the test again with another `random_state` and see
 whether it repeats.

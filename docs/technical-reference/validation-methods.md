@@ -5349,14 +5349,18 @@ interval at $z = 2.865$, Bonferroni over the twelve non-Gaussian rows; the Gauss
 | bounded `dummy_outcome`, flat, cross-fitted | 0.086 | 0.072 to 0.101 |
 | bounded `plasmode`, flat, cross-fitted | 0.088 | 0.075 to 0.104 |
 
-Every row passes with probability at least 0.90 except the last two, whose intervals reach above
-0.10, so they meet that level only to within the interval. The excess sits on the upper edge of the standard-error ratio band in cross-fitted
-fits, whose reported standard error runs about 0.8% above the spread of the draws relative to the
-Gaussian anchor; that edge is the nearer one on the log scale. On one held design the reported
-interval of the ratio matches the seed-to-seed spread, and the ratio does not move measurably
-across designs. The shift halves from `n = 1000` to `n = 4000` on the bounded process, and the
-yes-or-no process shows no excess at either size. Multi-arm designs, the identity link with a
-covariate part, odds ratios and other learners were not measured.
+Every interval except the last two lies at or below 0.10, so those rows meet the 0.90 pass level.
+The last two reach above 0.10 and meet it only to within the interval. Most of their excess fails
+cross the upper edge of the standard-error ratio band, which is the nearer edge on the log scale.
+Relative to the Gaussian anchor, the reported standard error of the cross-fitted fits at
+`n = 1000` is about 0.8% larger than the spread of the draws. Cross-fitting goes with this shift on
+the yes-or-no law too, while the yes-or-no `dummy_outcome` without cross-fitting shows no shift at
+either size.
+
+On one held design the reported interval of the ratio is consistent with the seed-to-seed spread.
+The study bounds any between-design standard deviation of the ratio at about 0.01. The shift
+roughly halves from `n = 1000` to `n = 4000` on the bounded process. Multi-arm designs, the
+identity link with a covariate part, odds ratios and other learners were not measured.
 
 A `placebo` fit that declared a known treatment mechanism keeps one on the placebo law. The
 placebo law draws treatment independently of the covariates, so the exact mechanism is the arm
