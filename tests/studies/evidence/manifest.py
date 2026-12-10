@@ -242,7 +242,6 @@ def write_spooled_rows(spooled: Path, path: Path, dtype: Mapping[str, Any] | Non
         # A column read back takes about as many bytes as its text.
         per_pass = max(1, SPOOL_PASS_BYTES * len(names) // max(1, spooled.stat().st_size))
         with tempfile.TemporaryDirectory(prefix=".columns-", dir=spooled.parent) as scratch:
-            columns: list[pa.ChunkedArray] = []
             for start in range(0, len(names), per_pass):
                 positions = list(range(start, min(start + per_pass, len(names))))
                 part = pd.read_csv(
@@ -259,23 +258,24 @@ def write_spooled_rows(spooled: Path, path: Path, dtype: Mapping[str, Any] | Non
                             out.write_batch(pa.record_batch([chunk], schema=schema))
                 del table
                 pa.default_memory_pool().release_unused()
-            # Windows refuses to delete a file that a live map still views, so every map and
-            # every array on one is released before the directory's cleanup.
-            maps = [
-                pa.memory_map(str(Path(scratch) / f"{position}.arrow"))
-                for position in range(len(names))
-            ]
-            try:
-                for source in maps:
-                    columns.append(pa.ipc.open_file(source).read_all().column(0))
-                _write_table(pa.Table.from_arrays(columns, names=names), path)
-            finally:
-                columns.clear()
-                for source in maps:
-                    source.close()
-                del maps
+            _write_table(_mapped_table(Path(scratch), names), path)
     finally:
         spooled.unlink(missing_ok=True)
+
+
+def _mapped_table(scratch: Path, names: list[str]) -> pa.Table:
+    """The table of the column files :func:`write_spooled_rows` wrote to ``scratch``.
+
+    Each file is memory-mapped and its map closed once its column is read; the columns keep
+    the mapped pages alive until the table is dropped.  No reader outlives this call, so once
+    the caller drops the table nothing holds a file open.  Windows cannot delete a file that
+    is still open, and a reader left open made the scratch folder's removal fail (WinError 32).
+    """
+    columns: list[pa.ChunkedArray] = []
+    for position in range(len(names)):
+        with pa.memory_map(str(scratch / f"{position}.arrow")) as source:
+            columns.append(pa.ipc.open_file(source).read_all().column(0))
+    return pa.Table.from_arrays(columns, names=names)
 
 
 def _write_table(table: pa.Table, path: Path) -> None:
