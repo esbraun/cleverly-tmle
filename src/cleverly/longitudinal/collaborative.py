@@ -51,7 +51,7 @@ inference.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple
 
@@ -70,7 +70,7 @@ from ..inference.multiplier import (
     DEFAULT_N_REPLICATES,
 )
 from ..learners.crossfit import Folds, make_folds
-from ..learners.glm import _active_columns
+from ..learners.glm import _active_columns, _active_columns_blocked
 from ..utils.bounds import bound
 from ._fit_cache import frozen
 from .data import LongitudinalData
@@ -131,6 +131,8 @@ _GLM_MAX_ITER: Final = 100
 _GLM_TOL: Final = 1e-10
 _SEPARATION_ETA: Final = 30.0
 _GLM_HALVINGS: Final = 30
+#: The most rows of one block of the pooled censoring design (:class:`_StackedDesign`).
+_G2_BLOCK_ROWS: Final = 65_536
 #: The treatment column's name in the censoring pool.
 TREATMENT_TERM: Final = "A"
 
@@ -604,17 +606,136 @@ def _logistic(design: FloatArray, target: FloatArray, weights: FloatArray) -> _L
         return _newton(design, target, weights)
 
 
+def _logistic_blocked(
+    design: _StackedDesign, target: FloatArray, weights: FloatArray
+) -> _Logistic:
+    """:func:`_logistic` of a design held as row blocks (:func:`_newton_blocked`)."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return _newton_blocked(design, target, weights)
+
+
+class _StackedDesign:
+    """The pooled censoring design of one fit, made one row block at a time.
+
+    The stack has one row per member of each fitted node, node by node in node order: the
+    intercept, one indicator per fitted node after the first, then the terms
+    (:meth:`_Mechanisms._g2_design` at the observed treatment).  It holds only references to
+    the baseline, the observed treatment and each node's member rows, and fills a block of at
+    most ``block_rows`` rows into one reused buffer, so the stack is never built.  A block
+    yielded by :meth:`blocks` is valid only until the next one is made.
+
+    Parameters
+    ----------
+    baseline : FloatArray
+        The ``(n, w)`` baseline covariates.
+    observed : numpy.ndarray
+        Each unit's observed treatment level.
+    members : list of numpy.ndarray
+        Per fitted node, the indices of its member rows.
+    fitted : tuple of int
+        The fitted nodes, in node order.
+    columns : list of int or None
+        Per term, its baseline column, or ``None`` for the treatment term.
+    block_rows : int
+        The most rows of one block.
+    """
+
+    def __init__(
+        self,
+        baseline: FloatArray,
+        observed: Any,
+        members: list[Any],
+        fitted: tuple[int, ...],
+        columns: list[int | None],
+        block_rows: int = _G2_BLOCK_ROWS,
+    ) -> None:
+        self.baseline = baseline
+        self.observed = observed
+        self.members = members
+        self.fitted = fitted
+        self.columns = columns
+        self.block_rows = int(block_rows)
+        self.n_columns = len(fitted) + len(columns)
+        self.n_rows = int(sum(len(rows) for rows in members))
+
+    def blocks(self, active: BoolArray | None) -> Iterator[tuple[slice, FloatArray]]:
+        """``(stack rows, design block)``, of the ``active`` columns (every column if ``None``)."""
+        keep = np.ones(self.n_columns, dtype=bool) if active is None else active
+        width = int(np.count_nonzero(keep))
+        buffer = np.empty((min(self.block_rows, max(self.n_rows, 1)), width))
+        indicators = len(self.fitted) - 1
+        start = 0
+        for position, (node, rows) in enumerate(zip(self.fitted, self.members, strict=True)):
+            for low in range(0, len(rows), self.block_rows):
+                chunk = rows[low : low + self.block_rows]
+                size = len(chunk)
+                block = buffer[:size]
+                out = 0
+                for column in range(self.n_columns):
+                    if not keep[column]:
+                        continue
+                    if column == 0:
+                        block[:, out] = 1.0
+                    elif column <= indicators:
+                        block[:, out] = float(position == column)
+                    else:
+                        source = self.columns[column - 1 - indicators]
+                        if source is None:
+                            block[:, out] = self.observed[chunk]
+                        else:
+                            block[:, out] = self.baseline[chunk, source]
+                    out += 1
+                yield slice(start, start + size), block
+                start += size
+
+
 def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Logistic:
     full = np.column_stack([np.ones(design.shape[0]), design])
     active = _active_columns(full, weights)
     x = full[:, active]
-    coef = np.zeros(x.shape[1])
+
+    def blocks() -> Iterator[tuple[slice, FloatArray]]:
+        yield slice(None), x
+
+    return _newton_passes(blocks, active, target, weights)
+
+
+def _newton_blocked(design: _StackedDesign, target: FloatArray, weights: FloatArray) -> _Logistic:
+    """:func:`_newton` on a design held as row blocks, never stacked.
+
+    The aliasing is :func:`~cleverly.learners.glm._active_columns_blocked` and each Newton
+    pass sums the blocks' information, score and deviance, so the iteration is the one of
+    :func:`_newton` and only the order of its sums differs.
+    """
+    active = _active_columns_blocked(
+        ((xb, weights[at]) for at, xb in design.blocks(None)), design.n_columns
+    )
+    return _newton_passes(lambda: design.blocks(active), active, target, weights)
+
+
+def _newton_passes(
+    blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
+    active: BoolArray,
+    target: FloatArray,
+    weights: FloatArray,
+) -> _Logistic:
+    """Newton's iteration of :func:`_newton` over a design's row blocks of the active columns.
+
+    ``blocks()`` yields ``(rows, x)``, ``x`` the active columns of the design on ``rows``.  A
+    design passed as one block gives the sums of a dense fit bit for bit.
+    """
+    width = int(np.count_nonzero(active))
+    coef = np.zeros(width)
     converged = False
-    deviance = _deviance(x, coef, target, weights)
+    deviance = _deviance_blocks(blocks, coef, target, weights)
     for _ in range(_GLM_MAX_ITER):
-        mu = expit(x @ coef)
-        score = x.T @ (weights * (target - mu))
-        information = (x * (weights * mu * (1.0 - mu))[:, None]).T @ x
+        score = np.zeros(width)
+        information = np.zeros((width, width))
+        for at, x in blocks():
+            mu = expit(x @ coef)
+            w = weights[at]
+            score += x.T @ (w * (target[at] - mu))
+            information += (x * (w * mu * (1.0 - mu))[:, None]).T @ x
         try:
             move = np.linalg.solve(information, score)
         except np.linalg.LinAlgError:
@@ -624,7 +745,7 @@ def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Log
         # Halve a step whose deviance is not finite; a finite full step is taken as Newton
         # takes it, so a well-posed fit follows the GLM iteration exactly.
         for _ in range(_GLM_HALVINGS):
-            trial = _deviance(x, coef + move, target, weights)
+            trial = _deviance_blocks(blocks, coef + move, target, weights)
             if np.isfinite(trial):
                 break
             move = move / 2.0
@@ -637,18 +758,32 @@ def _newton(design: FloatArray, target: FloatArray, weights: FloatArray) -> _Log
             break
     if not np.isfinite(deviance):
         converged = False
-    eta = x @ coef
-    if np.any(np.abs(eta[weights > 0]) > _SEPARATION_ETA):
-        converged = False
+    for at, x in blocks():
+        eta = x @ coef
+        if np.any(np.abs(eta[weights[at] > 0]) > _SEPARATION_ETA):
+            converged = False
+            break
     return _Logistic(np.asarray(coef, dtype=float), np.asarray(active, dtype=bool), converged)
 
 
 def _deviance(x: FloatArray, coef: FloatArray, target: FloatArray, weights: FloatArray) -> float:
     """The weighted binomial deviance at ``coef``, ``inf`` where any term is not finite."""
+    return _deviance_blocks(lambda: iter([(slice(None), x)]), coef, target, weights)
+
+
+def _deviance_blocks(
+    blocks: Callable[[], Iterator[tuple[slice, FloatArray]]],
+    coef: FloatArray,
+    target: FloatArray,
+    weights: FloatArray,
+) -> float:
+    """The weighted binomial deviance at ``coef``, summed over blocks, ``inf`` if not finite."""
+    total = 0.0
     with np.errstate(all="ignore"):
-        eta = x @ coef
-        terms = weights * (np.logaddexp(0.0, eta) - target * eta)
-        value = float(2.0 * np.sum(terms))
+        for at, x in blocks():
+            eta = x @ coef
+            total += np.sum(weights[at] * (np.logaddexp(0.0, eta) - target[at] * eta))
+        value = float(2.0 * total)
     return value if np.isfinite(value) else np.inf
 
 
@@ -787,6 +922,8 @@ class _Mechanisms:
         #: A mutation hook for the full-set check: evaluate the censoring model at each unit's
         #: observed treatment rather than at every level.  Never set by a fit.
         self.evaluate_at_observed = evaluate_at_observed
+        #: The most rows of one block of the pooled censoring design; a test lowers it.
+        self.block_rows = _G2_BLOCK_ROWS
         self._g1: dict[tuple[str, tuple[str, ...]], _TreatmentFits] = {}
         self._g2: dict[tuple[str, tuple[str, ...]], _RetentionFits] = {}
         self._split_memo: dict[
@@ -925,15 +1062,23 @@ class _Mechanisms:
                 if not fitted:
                     parts.append((predict, tuple(all_censored), None, ()))
                     continue
-                design_rows, target, weights = [], [], []
-                for k in fitted:
-                    members = np.flatnonzero(self.eligible[:, k] & fit_rows)
-                    design_rows.append(self._g2_design(members, k, fitted, terms, None))
-                    target.append(self.censored[members, k].astype(float))
-                    weights.append(data.weights[members])
-                fit = _logistic(
-                    np.vstack(design_rows), np.concatenate(target), np.concatenate(weights)
+                members = [np.flatnonzero(self.eligible[:, k] & fit_rows) for k in fitted]
+                design = _StackedDesign(
+                    data.baseline,
+                    self.observed,
+                    members,
+                    tuple(fitted),
+                    [
+                        None if term == TREATMENT_TERM else self.covariates.index(term)
+                        for term in terms
+                    ],
+                    self.block_rows,
                 )
+                target = np.concatenate(
+                    [self.censored[rows, k] for rows, k in zip(members, fitted, strict=True)]
+                ).astype(float)
+                weights = np.concatenate([data.weights[rows] for rows in members])
+                fit = _logistic_blocked(design, target, weights)
                 converged = converged and fit.converged
                 indicators = len(fitted) - 1
                 dropped = max(dropped, int(np.count_nonzero(~fit.active[1 + indicators :])))
