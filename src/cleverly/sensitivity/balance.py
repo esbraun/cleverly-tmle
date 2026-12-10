@@ -24,7 +24,9 @@ from .._typing import FloatArray
 from ..exceptions import CapabilityError, DataError
 from ..utils.random import resolve_assessment_seed
 from ._balance_bands import (
+    DESIGN_BAND_FORMS,
     BalanceLayout,
+    BandDesign,
     Bands,
     Contrast,
     check_draws,
@@ -168,10 +170,17 @@ class CovariateBalance:
         The p-value's resolution ``1 / (draws + 1)`` under redraws.
     seed : int or None, default=None
         The seed of the redraws; passing it back as ``random_state=`` replays the bands.
-    reference : {"randomization", "normal_clustered", "normal_large"} or None, default=None
+    df : int or None, default=None
+        The replicate design's degrees of freedom under ``"replicate_t"``, else ``None``.
+    reference : {"randomization", "normal_clustered", "normal_large", "replicate_t", \
+"normal_case_control", "normal_two_phase"} or None, default=None
         The null law of the bands: treatment redraws from the score, the normal reference
         with the within-cluster cross-products on a clustered fit, or the normal reference
-        of a call above the work cap for redraws. ``None`` when no band is computed.
+        of a call above the work cap for redraws. On a fit with a survey design, the band
+        uses the design's variance: the replicate variance against ``t`` on the design's
+        degrees of freedom, the case-control stratified sandwich, or the two-phase
+        sampling variance. Those three are descriptive, so their rows are never findings.
+        ``None`` when no band is computed.
 
     Attributes
     ----------
@@ -199,7 +208,18 @@ class CovariateBalance:
     draws: int | None = None
     resolution: float | None = None
     seed: int | None = None
-    reference: Literal["randomization", "normal_clustered", "normal_large"] | None = None
+    df: int | None = None
+    reference: (
+        Literal[
+            "randomization",
+            "normal_clustered",
+            "normal_large",
+            "replicate_t",
+            "normal_case_control",
+            "normal_two_phase",
+        ]
+        | None
+    ) = None
 
     @property
     def findings(self) -> tuple[BalanceRow, ...]:
@@ -342,14 +362,21 @@ class CovariateBalance:
                 ("estimand", self.estimand),
                 ("covariates", len({row.covariate for row in self.rows})),
                 ("contrasts", len(self.contrasts)),
-                ("findings", len(self.findings) if self.reference else "no band"),
+                (
+                    "findings",
+                    "descriptive"
+                    if DESIGN_BAND_FORMS.get(str(self.reference)) == "descriptive"
+                    else len(self.findings)
+                    if self.reference
+                    else "no band",
+                ),
             ),
         )
 
 
 def _is_finding(balance: CovariateBalance, row: BalanceRow) -> bool:
     """Whether a row lies strictly outside its null band; the bands agree with ``p < 0.05/m``."""
-    if balance.reference is None:
+    if balance.reference is None or DESIGN_BAND_FORMS.get(balance.reference) == "descriptive":
         return False
     low, high, value = row.smd_null_low, row.smd_null_high, row.smd_weighted
     if not (math.isfinite(value) and not math.isnan(low) and not math.isnan(high)):
@@ -929,8 +956,13 @@ def covariate_balance(
         threshold=float(threshold),
         functions=tuple(declared[0]),
     )
-    cluster = None if data.cluster is None else np.asarray(data.cluster)[recorded]
-    omission = _band_omission(result, propensity, lay, cluster, draws)
+    design = _band_design(result, recorded)
+    # A case-control fit's cluster column holds its matched sets, which its design reads; a
+    # survey design's variance replaces the cluster's.
+    cluster = (
+        None if data.cluster is None or design is not None else np.asarray(data.cluster)[recorded]
+    )
+    omission = _band_omission(result, propensity, lay, cluster, draws, design)
     if omission is not None:
         return replace(table, band_note=_no_band(omission))
     bands = compute_bands(
@@ -940,6 +972,7 @@ def covariate_balance(
         cluster=cluster,
         draws=draws,
         seed_of=lambda: resolve_assessment_seed(result, random_state),
+        design=design,
     )
     clipped = (
         0.0
@@ -973,17 +1006,19 @@ def _band_omission(
     lay: BalanceLayout,
     cluster: Any,
     draws: int | None,
+    design: BandDesign | None = None,
 ) -> str | None:
     """Why a point fit's table carries no band, or ``None`` when it does (X132 plan sec. 2.7)."""
     from ..validation._weight_calibration import (
         IW_FEW_CLUSTERS,
         IW_IN_SAMPLE,
         IW_MIN_CLUSTERS,
+        IW_REPLICATE_DF_BAND,
         IW_SELECTED,
     )
     from ..validation._weight_refusals import weight_tools_refusal
 
-    refusal = weight_tools_refusal(result, "the balance tests")
+    refusal = weight_tools_refusal(result, "the balance tests", design_forms=True)
     if refusal is not None:
         return refusal.message()
     if _collaborative_working(result):
@@ -995,8 +1030,30 @@ def _band_omission(
         return NOT_ON_SIMPLEX
     if cluster is not None and np.unique(cluster).size < IW_MIN_CLUSTERS:
         return IW_FEW_CLUSTERS
+    if design is not None and design.replicates is not None:
+        from ..data.replicates import replicate_df
+
+        if replicate_df(design.replicates) < 1:
+            return IW_REPLICATE_DF_BAND
     if draws == 0:
         return NO_DRAWS
+    return None
+
+
+def _band_design(result: Any, recorded: Any) -> BandDesign | None:
+    """The survey design of a point fit's recorded rows, or ``None`` without one (plan C 2.6)."""
+    from ..validation._weight_calibration import _case_control_design, _phase_two_design
+
+    data = result.data
+    replicates = getattr(data, "replicates", None)
+    if replicates is not None:
+        return BandDesign(replicates=replicates.subset(recorded))
+    sampled = getattr(data, "case_control", None)
+    if sampled is not None:
+        return BandDesign(case_control=_case_control_design(data, sampled).subset(recorded))
+    if getattr(data, "two_phase", None) is not None:
+        state = result.nuisance.design
+        return BandDesign(two_phase=_phase_two_design(result, state, "balance", recorded))
     return None
 
 
@@ -1064,6 +1121,7 @@ def _with_bands(
         family_size=bands.family,
         band_note=" ".join(sentences) or None,
         draws=bands.draws,
+        df=bands.df,
         resolution=resolution(bands.draws),
         seed=bands.seed,
         reference=bands.reference,

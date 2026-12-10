@@ -86,6 +86,7 @@ __all__ = [
     "IW_REDRAW",
     "IW_REPLICATE",
     "IW_REPLICATE_DF",
+    "IW_REPLICATE_DF_BAND",
     "IW_REPLICATE_MARGIN",
     "IW_SELECTED",
     "IW_TAG",
@@ -237,6 +238,13 @@ IW_NOT_PSD: Final = "the within-cluster covariance under the null is not positiv
 IW_REPLICATE_DF: Final = (
     "the replicate design has too few degrees of freedom over these rows for one group: the "
     "F reference keeps 10 of them above the groups"
+)
+
+#: A balance table whose replicate design keeps no degree of freedom over its rows, so the
+#: band's ``t`` reference has none.
+IW_REPLICATE_DF_BAND: Final = (
+    "the replicate design has no degrees of freedom over these rows, so the band's t "
+    "reference has none"
 )
 
 #: The natural-course fit estimates no treatment mechanism, so no propensity member exists.

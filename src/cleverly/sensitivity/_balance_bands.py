@@ -29,12 +29,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 import numpy as np
+from scipy import stats
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..inference.delta import reference_quantiles, two_sided_pvalues
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from ..data.replicates import ReplicateWeights
+    from ..validation._weight_calibration import CaseControlDesign, PhaseTwoDesign
 
 __all__ = [
     "BALANCE_ALPHA",
@@ -104,7 +109,23 @@ _BLOCK: Final = 2**22
 #: cache, and the column sums continue across chunks in row order (:func:`_continue_sum`).
 _NULL_CHUNK: Final = 2**15
 
-Reference = Literal["randomization", "normal_clustered", "normal_large"]
+Reference = Literal[
+    "randomization",
+    "normal_clustered",
+    "normal_large",
+    "replicate_t",
+    "normal_case_control",
+    "normal_two_phase",
+]
+
+#: How each design's band is read (X132 plan C sec. 2.6). Every design band is descriptive
+#: until the P0-C pilots measure its size: it is printed, but a row outside it is not a
+#: finding.
+DESIGN_BAND_FORMS: Final[dict[str, Literal["descriptive", "tested"]]] = {
+    "replicate_t": "descriptive",
+    "normal_case_control": "descriptive",
+    "normal_two_phase": "descriptive",
+}
 
 
 @dataclass(frozen=True)
@@ -1245,6 +1266,178 @@ def _centre(lay: BalanceLayout, contrast: Contrast, moments: _Moments) -> FloatA
     return (expected((contrast.group,)) - expected(contrast.rest)) / moments.spread
 
 
+# ------------------------------------------------------------------ a survey design's bands
+
+
+@dataclass(frozen=True)
+class BandDesign:
+    """A survey design whose variance replaces the null form (X132 plan C sec. 2.6).
+
+    Exactly one field is set. The band keeps the null form's centre and linearization,
+    ``SMD - centre ~ sum_i e_i / n`` with ``e_i = IF_i(A_i) - c_i``, and reads the variance
+    of that sum from the design.
+
+    Parameters
+    ----------
+    replicates : ReplicateWeights or None
+        Replicate weights over the layout's rows: the replicate variance, with ``t(nu)``
+        critical values at the design's degrees of freedom.
+    case_control : CaseControlDesign or None
+        A case-control design over the layout's rows: the stratified sandwich of the
+        resampling units, with the declared prevalence's term when it is estimated.
+    two_phase : PhaseTwoDesign or None
+        A two-phase design over the layout's rows: the augmented sum's two-term variance,
+        the phase-one population term plus the phase-two sampling term.
+    """
+
+    replicates: ReplicateWeights | None = None
+    case_control: CaseControlDesign | None = None
+    two_phase: PhaseTwoDesign | None = None
+
+    def __post_init__(self) -> None:
+        count = sum(
+            part is not None for part in (self.replicates, self.case_control, self.two_phase)
+        )
+        if count != 1:
+            raise ValueError(f"a band design sets exactly one design; got {count}")
+
+    @property
+    def reference(self) -> Reference:
+        """The reference the design's bands use."""
+        if self.replicates is not None:
+            return "replicate_t"
+        if self.case_control is not None:
+            return "normal_case_control"
+        return "normal_two_phase"
+
+
+def _residual_block(
+    lay: BalanceLayout,
+    moments: _Moments,
+    contrast: Contrast,
+    block: slice,
+    treatment: IntArray,
+    rate: FloatArray | None,
+) -> tuple[FloatArray, FloatArray]:
+    """``(e, population)`` of one block: ``e_i = IF_i(A_i) - c_i``, ``(n, b)``, and
+    ``sum_i r_i sum_a s_a (IF_i(a) - c_i)^2`` with the row rates ``r`` (zeros without them).
+    """
+    n = lay.n
+    mean = np.zeros((n, block.stop - block.start))
+    observed = np.zeros_like(mean)
+    for arm in range(lay.arms):
+        at = _influence_at(lay, moments, contrast, arm, block)
+        weight = lay.score[:, arm][:, None]
+        mean += np.where(weight > 0, weight * at, 0.0)
+        mask = treatment == arm
+        observed[mask] = at[mask]
+    population = np.zeros(block.stop - block.start)
+    if rate is not None:
+        for arm in range(lay.arms):
+            at = _influence_at(lay, moments, contrast, arm, block)
+            weight = (lay.score[:, arm] * rate)[:, None]
+            population += np.sum(np.where(weight > 0, weight * (at - mean) ** 2, 0.0), axis=0)
+    return observed - mean, population
+
+
+def _design_variance(
+    residual: FloatArray, population: FloatArray, design: BandDesign
+) -> tuple[FloatArray, FloatArray]:
+    """``(se^2, shift)`` of one block's rows under ``design``.
+
+    - Replicates: ``scale sum_r rscale_r (t_r - t)^2`` of ``t_r = sum_i m_ri e_i / n``,
+      already on the scale of ``se^2``.
+    - Case-control: the diagonal of the units' stratified sandwich of ``e``, over ``n^2``.
+    - Two-phase: ``e`` in the user's scale is ``x = e pi* / user`` on the phase-two rows,
+      and the augmented sum ``m = sum user [(C/pi*) x - (C/pi* - 1) G(V)]`` replaces
+      ``sum e``, so the centre moves by ``(sum e - m) / n``; ``se^2`` is the population term
+      plus the diagonal of the sampling term, over ``n^2``.
+
+    The shift is zero off the two-phase design.
+    """
+    from ..validation._weight_calibration import (
+        _case_control_units,
+        _case_control_variance,
+        _two_phase_moment,
+    )
+
+    n = residual.shape[0]
+    shift = np.zeros(residual.shape[1])
+    if design.replicates is not None:
+        from ..inference.replicate import _centre as replicate_centre
+        from ..inference.replicate import replicate_statistics
+
+        rw = design.replicates
+        totals, full = replicate_statistics(residual, rw)
+        deviation = replicate_centre(totals, full, rw)
+        return np.asarray(rw.scale * (rw.rscales @ deviation**2), dtype=float), shift
+    if design.case_control is not None:
+        units, strata, cases = _case_control_units(residual, design.case_control)
+        variance = _case_control_variance(units, strata, cases, design.case_control)
+        return np.diag(variance) / n**2, shift
+    tp = design.two_phase
+    assert tp is not None
+    held = tp.phase_two & (tp.user > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        scale = np.where(held, tp.sampling / tp.user, 0.0)
+    target = residual * scale[:, None]
+    moment, sampling = _two_phase_moment(target, tp.augment(target), tp)
+    shift = (residual.sum(axis=0) - moment) / n
+    return (population + np.diag(sampling)) / n**2, shift
+
+
+def design_form(
+    lay: BalanceLayout, treatment: IntArray, design: BandDesign
+) -> tuple[NullForm, int | None]:
+    """The centre and standard error of every row under a survey design.
+
+    The centre is the null form's (:func:`null_form`), moved by the augmentation on a
+    two-phase design; the standard error is :func:`_design_variance`'s. A design variance is
+    a sum of squares, so it is never flagged as not positive semi-definite: a zero variance
+    leaves its row out of the family.
+
+    Parameters
+    ----------
+    lay : BalanceLayout
+        The layout, on the design's rows.
+    treatment : IntArray
+        ``(n,)`` observed arm indices.
+    design : BandDesign
+        The design.
+
+    Returns
+    -------
+    tuple
+        The :class:`NullForm`, and the replicate degrees of freedom (``None`` off a replicate
+        design).
+    """
+    n, columns = lay.n, lay.matrix.shape[1]
+    centre = np.full(lay.rows, np.nan)
+    se = np.full(lay.rows, np.nan)
+    rate = None if design.two_phase is None else np.asarray(design.two_phase.sampling, float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for index, contrast in enumerate(lay.contrasts):
+            if not all(np.any((treatment == arm) & (lay.base > 0)) for arm in contrast.spread):
+                continue  # as in null_form: the contrast's moments are undefined
+            moments = _moments(lay, treatment, contrast)
+            start = index * columns
+            centre[start : start + columns] = _centre(lay, contrast, moments)
+            for block in _blocks(columns, n):
+                residual, population = _residual_block(
+                    lay, moments, contrast, block, treatment, rate
+                )
+                variance, shift = _design_variance(residual, population, design)
+                part = slice(start + block.start, start + block.stop)
+                centre[part] += shift
+                se[part] = np.where(variance > 0, np.sqrt(np.maximum(variance, 0.0)), np.nan)
+    nu = None
+    if design.replicates is not None:
+        from ..data.replicates import replicate_df
+
+        nu = replicate_df(design.replicates)
+    return NullForm(centre=centre, se=se, not_psd=np.zeros(lay.rows, dtype=bool)), nu
+
+
 def normal_p(observed: FloatArray, centre: FloatArray, se: FloatArray) -> FloatArray:
     """``2 Phi(-|SMD - centre| / se)``.
 
@@ -1318,8 +1511,9 @@ class Bands:
     family : int
         ``m``.
     reference : str or None
-        ``"randomization"``, ``"normal_clustered"``, ``"normal_large"``, or ``None`` with
-        ``draws=0``.
+        ``"randomization"``, ``"normal_clustered"``, ``"normal_large"``, a design's
+        ``"replicate_t"``, ``"normal_case_control"`` or ``"normal_two_phase"``, or ``None``
+        with ``draws=0``.
     draws : int or None
         ``B`` under redraws.
     seed : int or None
@@ -1333,6 +1527,8 @@ class Bands:
         Rows whose clustered variance is not positive.
     forced_seconds : float or None
         Under ``"normal_large"``, the seconds the default redraws would take.
+    df : int or None
+        Under ``"replicate_t"``, the replicate design's degrees of freedom.
     """
 
     se: FloatArray
@@ -1347,6 +1543,7 @@ class Bands:
     not_finite: tuple[int, ...] = ()
     not_psd: tuple[int, ...] = ()
     forced_seconds: float | None = None
+    df: int | None = None
 
 
 def check_draws(draws: object) -> int | None:
@@ -1379,6 +1576,7 @@ def compute_bands(
     cluster: FloatArray | None,
     draws: int | None,
     seed_of: Callable[[], int],
+    design: BandDesign | None = None,
 ) -> Bands:
     """The band columns of a covered call.
 
@@ -1396,6 +1594,9 @@ def compute_bands(
         ``draws=``, already checked by :func:`check_draws`.
     seed_of : callable
         Called with no argument to resolve the seed, only when redraws run.
+    design : BandDesign or None, default=None
+        A survey design whose variance replaces the null form (:func:`design_form`); the
+        cluster is then ignored, because the design states the whole variance.
 
     Returns
     -------
@@ -1405,11 +1606,22 @@ def compute_bands(
     Raises
     ------
     ValueError
-        When ``draws`` is positive and below ``40 m``, or positive on a clustered fit.
+        When ``draws`` is positive and below ``40 m``, or positive on a clustered fit or
+        a design.
     """
     rows = lay.rows
     nan = np.full(rows, np.nan)
-    form = null_form(lay, treatment, cluster)
+    nu: int | None = None
+    if design is not None:
+        if draws is not None and draws > 0:
+            raise ValueError(
+                "draws= sets the treatment redraws, and a survey design's bands use the "
+                "design variance instead, because no exact redraw exists under a sampling "
+                "design; leave draws= out, or pass draws=0 for the differences alone."
+            )
+        form, nu = design_form(lay, treatment, design)
+    else:
+        form = null_form(lay, treatment, cluster)
     spread_ok = np.isfinite(observed)
     not_finite = tuple(int(i) for i in np.flatnonzero(~np.isfinite(observed)))
     scale_ok = np.isfinite(form.se) & (form.se > 0)
@@ -1438,6 +1650,8 @@ def compute_bands(
         )
     if draws == 0 or family == 0:
         return empty
+    if design is not None:
+        return _normal(empty, observed, form, member, design.reference, nu)
     if draws is not None and draws < _INVERSE_HALF_ALPHA * family:
         raise ValueError(
             f"draws must be 0 or at least {_INVERSE_HALF_ALPHA * family} (40 times the "
@@ -1472,17 +1686,30 @@ def compute_bands(
 
 
 def _normal(
-    empty: Bands, observed: FloatArray, form: NullForm, member: BoolArray, reference: Reference
+    empty: Bands,
+    observed: FloatArray,
+    form: NullForm,
+    member: BoolArray,
+    reference: Reference,
+    nu: int | None = None,
 ) -> Bands:
-    z = critical_value(empty.family)
+    """The normal bands, or ``t(nu)`` bands at a replicate design's degrees of freedom."""
+    if nu is None:
+        z = critical_value(empty.family)
+        p = normal_p(observed, form.centre, form.se)
+    else:
+        z = float(stats.t.isf(BALANCE_ALPHA / (2 * empty.family), nu))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            p = 2.0 * stats.t.sf(np.abs(observed - form.centre) / form.se, nu)
     low = np.where(member, form.centre - z * form.se, np.nan)
     high = np.where(member, form.centre + z * form.se, np.nan)
     return replace(
         empty,
         low=low,
         high=high,
-        p=np.where(member, normal_p(observed, form.centre, form.se), np.nan),
+        p=np.where(member, p, np.nan),
         reference=reference,
+        df=nu,
     )
 
 

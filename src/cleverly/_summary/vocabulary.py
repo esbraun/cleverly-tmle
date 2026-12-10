@@ -5354,8 +5354,40 @@ BALANCE_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "each arm indicator replaced by its score), with the null-form standard error; "
             "no draws or seed."
         ),
+        "replicate_t": (
+            "The reference is t on the replicate design's {df} degrees of freedom, centred at "
+            "the plug-in null mean (the difference with each arm indicator replaced by its "
+            "score), with the replicate variance of each row's residual from that mean; no "
+            "draws or seed."
+        ),
+        "normal_case_control": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score), with the case-control design's "
+            "stratified sandwich variance of each row's residual from that mean, over the "
+            "design's strata or matched sets; no draws or seed."
+        ),
+        "normal_two_phase": (
+            "The reference is normal, centred at the plug-in null mean (the difference with "
+            "each arm indicator replaced by its score) moved by the phase-one augmentation, "
+            "with the two-phase variance: the cohort's null spread plus the phase-two sampling "
+            "variance; no draws or seed."
+        ),
     }
 )
+#: The family sentence of a table whose design band is descriptive.
+BALANCE_FAMILY_DESCRIPTIVE: Final = (
+    "Each band holds {level} of the design reference, a Bonferroni level of {alpha} over the "
+    "{family} rows with a finite difference and scale. No study has checked the band's size "
+    "under this design yet, so the band is descriptive and a difference outside it is not "
+    "called a finding."
+)
+#: The reading's added sentence on a table with descriptive design bands.
+BALANCE_DESCRIPTIVE_READING: Final = (
+    " {outside} of {family} differences after weighting lie outside their design bands, "
+    "which are descriptive."
+)
+#: The findings header cell of a table with descriptive design bands.
+BALANCE_FINDINGS_DESCRIPTIVE: Final = "none called (descriptive bands)"
 #: The reading's added sentence on a table with bands.
 BALANCE_TESTED_READING: Final = (
     " {findings} of {family} differences after weighting lie outside their null bands."

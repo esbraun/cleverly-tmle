@@ -66,7 +66,8 @@ def _design_refusal(what: str, data: Any, *, design_forms: bool = False) -> Refu
     """The refusal of a sampling or replicate-weight design, on every family that runs.
 
     ``design_forms=True`` lets a two-phase, case-control or replicate-weight design through,
-    for a request whose design forms are built (a point fit's members, X132 plan C 2.6).
+    for a request whose design forms are built (a point fit's members and balance bands,
+    X132 plan C 2.6).
     """
     if data is None:
         return None
@@ -74,14 +75,14 @@ def _design_refusal(what: str, data: Any, *, design_forms: bool = False) -> Refu
         return _gap(
             f"{what} refuses a fit with a sampling design (two-phase or case-control): the "
             "test's null variance treats each row's treatment as a draw from its fitted score, "
-            "which sampling on the outcome breaks, and no design-weighted form is built. Part C "
-            "of X132 decides it."
+            "which sampling on the outcome breaks, and no design-weighted form is built for this "
+            "fit. A point fit's members and balance bands read the design."
         )
     if not design_forms and getattr(data, "replicates", None) is not None:
         return _gap(
             f"{what} refuses a replicate-weight design: the design states its variance through "
-            "replicate weights, and the replicate form of the test is not built. Part C of X132 "
-            "decides it."
+            "replicate weights, and the replicate form of the test is not built for this fit. A "
+            "point fit's members and balance bands read the design."
         )
     return None
 
@@ -107,7 +108,8 @@ def weight_tools_refusal(
         The request's name in the refusal text.
     design_forms : bool
         Whether the request has its design forms, which lets a point fit with a two-phase or
-        replicate-weight design through: the members do, and the balance bands do not yet.
+        case-control or replicate-weight design through: a point fit's members and balance
+        bands have them.
 
     Returns
     -------
