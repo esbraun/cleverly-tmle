@@ -33,6 +33,8 @@ __all__ = [
     "ARM_SUPPORT_FLOOR_IN_SAMPLE",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
+    "CLUSTER_ARM_ALLOWANCE",
+    "CLUSTER_ARM_TRANSFER",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
@@ -180,6 +182,25 @@ DOMINANCE_INFLATION: Final[float] = 1.07
 #: the smallest allowance whose grid point passes its rules, and its calibration (6b.6) raised no
 #: flag. The registered ``sparse-arm-support`` declaration pins it.
 ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
+
+#: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies
+#: within a cluster, the allowance of the arm leverage correction adds
+#: :func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`. With
+#: :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa (1 - c / r)``, so the factor gains
+#: ``kappa (1/c - 1/r)``, where ``c`` is the cluster-level factor count and ``r`` the row-level
+#: count of the same weights: the Student t term ``kappa / count`` of the interval moved from the
+#: row count, on which the reference stays, to the cluster count, the Satterthwaite degrees of
+#: freedom of the cluster-summed variance. ``kappa = (z^2 + 1) / 2`` at the interval's level is
+#: that term to first order. Without :data:`CLUSTER_ARM_TRANSFER` the term is ``kappa`` itself.
+#: 0 turns the term off.
+#: TODO(X151-F5 D6): provisional. rows/X151/fixes/F5/d6 selects the coefficient and the shape;
+#: until its selection the term is off, which is the D5 selection's rule.
+CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
+
+#: Whether the clustered arm term is the transfer ``kappa (1 - c / r)`` (``True``) or the constant
+#: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``.
+#: TODO(X151-F5 D6): provisional, with :data:`CLUSTER_ARM_ALLOWANCE`.
+CLUSTER_ARM_TRANSFER: Final[bool] = True
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its

@@ -9,7 +9,10 @@ built-in arm estimand of one draw, the smallest over the arms the estimand reads
 of an ATT or an ATC pools that weight with the flat weight ``w`` on the arm it does not reweight,
 and its factor count reads the reweighted arm alone.
 :func:`with_arm_leverage` applies :class:`~cleverly.inference.influence.LeverageCorrection` at those
-counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor.
+counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor. On a
+clustered fit whose treatment varies within a cluster the allowance adds
+:func:`cluster_arm_allowance`, which is 0 while
+:data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE` is.
 ``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule.
 """
 
@@ -18,7 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
@@ -26,6 +29,8 @@ from .._inference_status import (
     ARM_LEVERAGE_ALLOWANCE,
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
+    CLUSTER_ARM_ALLOWANCE,
+    CLUSTER_ARM_TRANSFER,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
     precedent_status,
@@ -39,7 +44,14 @@ from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
 from ._nuisance import NuisanceEstimates, UnfittedPropensity
 
-__all__ = ["NO_ARM_COUNT_REASON", "arm_counts", "sparse_arm_floor", "with_arm_leverage"]
+__all__ = [
+    "NO_ARM_COUNT_REASON",
+    "ArmCount",
+    "arm_counts",
+    "cluster_arm_allowance",
+    "sparse_arm_floor",
+    "with_arm_leverage",
+]
 
 #: The reason an estimate takes the sparse-arm label without a count.
 NO_ARM_COUNT_REASON = "The arm count is not available for this estimator."
@@ -53,6 +65,81 @@ _Block = tuple[BoolArray, FloatArray]
 
 #: The blocks an estimand's factor count reads, and the blocks its label count reads.
 _Members = tuple[list[_Block], list[_Block]]
+
+
+class ArmCount(NamedTuple):
+    """The counts of one arm estimand of one draw.
+
+    Parameters
+    ----------
+    factor_count : float
+        The count the multiplier reads: the row count on an unclustered fit and the cluster-level
+        count on a clustered one.
+    label_count : float
+        The row count the degrees of freedom and the label read.
+    row_factor_count : float
+        The row count of the factor's weights, which equals ``factor_count`` on an unclustered
+        fit.
+    varies_within_clusters : bool
+        Whether the fit is clustered and its treatment varies within a cluster of two or more
+        rows.
+    """
+
+    factor_count: float
+    label_count: float
+    row_factor_count: float
+    varies_within_clusters: bool
+
+
+def cluster_arm_allowance(
+    count: ArmCount,
+    coefficient: float | None = None,
+    transfer: bool | None = None,
+) -> float:
+    """The clustered arm term the allowance of the leverage correction adds.
+
+    The cluster-summed variance's Satterthwaite degrees of freedom are the cluster-level count
+    ``c`` rather than the row count ``r``, so the Student t term ``kappa / count`` of the interval,
+    which the reference reads at ``r``, misses ``kappa (1/c - 1/r)``. Added to the allowance, the
+    transfer ``kappa (1 - c / r)`` restores it in the factor ``1 + (2 + b + term) / c``. The
+    bracket ``kappa`` instead reads the whole t term at ``c``. The term is 0 unless the treatment
+    varies within a cluster: where it is assigned by cluster the cluster rule already reads it.
+
+    Parameters
+    ----------
+    count : ArmCount
+        The estimand's counts.
+    coefficient : float or None, default=None
+        ``kappa``; ``None`` reads :data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE`.
+    transfer : bool or None, default=None
+        The transfer (``True``) or the bracket (``False``); ``None`` reads
+        :data:`~cleverly._inference_status.CLUSTER_ARM_TRANSFER`.
+
+    Returns
+    -------
+    float
+        The term, never negative.
+    """
+    kappa = CLUSTER_ARM_ALLOWANCE if coefficient is None else coefficient
+    shape = CLUSTER_ARM_TRANSFER if transfer is None else transfer
+    if kappa == 0.0 or not count.varies_within_clusters:
+        return 0.0
+    if not shape:
+        return kappa
+    if not count.row_factor_count > 0.0:
+        return 0.0
+    return kappa * max(1.0 - count.factor_count / count.row_factor_count, 0.0)
+
+
+def _varies_within_clusters(treatment: FloatArray, cluster: Any) -> bool:
+    """Whether some cluster of two or more rows holds two treatment values."""
+    _, inverse, sizes = np.unique(cluster, return_inverse=True, return_counts=True)
+    low = np.full(sizes.size, np.inf)
+    high = np.full(sizes.size, -np.inf)
+    np.minimum.at(low, inverse, treatment)
+    np.maximum.at(high, inverse, treatment)
+    big = sizes >= 2
+    return bool(np.any(low[big] != high[big]))
 
 
 def sparse_arm_floor(cross_fit: bool) -> float:
@@ -155,7 +242,7 @@ def arm_counts(
     data: CausalData,
     config: Any,
     reference: float,
-) -> dict[str, tuple[float, float]] | None:
+) -> dict[str, ArmCount] | None:
     """The factor and label counts of every built-in arm estimand of one draw.
 
     Parameters
@@ -171,13 +258,13 @@ def arm_counts(
 
     Returns
     -------
-    dict of str to tuple of float, or None
-        ``(factor_count, label_count)`` keyed by every name a built-in arm estimand of the fit
-        can take, stratum names included: the smallest count over the arms the estimand reads,
-        with the cluster-level count as the factor count on a clustered fit. The label count of
-        an ATT or an ATC reads its control weight pooled with the flat weight of the other arm,
-        and its factor count the control weight alone. ``None`` when the
-        draw exposes no fitted treatment mechanism.
+    dict of str to ArmCount, or None
+        The counts keyed by every name a built-in arm estimand of the fit can take, stratum
+        names included: the smallest count over the arms the estimand reads, with the
+        cluster-level count as the factor count on a clustered fit. The label count of an ATT or
+        an ATC reads its control weight pooled with the flat weight of the other arm, and its
+        factor count the control weight alone. ``None`` when the draw exposes no fitted
+        treatment mechanism.
     """
     if nuisance.riesz is not None or isinstance(nuisance.propensity, UnfittedPropensity):
         return None
@@ -191,24 +278,28 @@ def arm_counts(
     missing = nuisance.bounded_missingness(config.missingness_bound)
     missingness = None if missing is None else np.asarray(missing, dtype=float)
     cluster = None if data.cluster is None else np.asarray(data.cluster)
+    varies = cluster is not None and _varies_within_clusters(
+        np.asarray(data.treatment, dtype=float), cluster
+    )
     scopes: list[tuple[str | None, BoolArray]] = [(None, np.ones(data.n, dtype=bool))]
     if data.strata is not None:
         strata = np.asarray(data.strata)
         scopes += [(data.stratum_label(code), strata == code) for code in range(data.n_strata)]
-    out: dict[str, tuple[float, float]] = {}
+    out: dict[str, ArmCount] = {}
     for stratum, rows in scopes:
         blocks = _estimand_blocks(
             data, propensity, conditional, missingness, column, reference, rows
         )
         for name, (factor_members, label_members) in blocks.items():
             label_count = min(_share(h) for _, h in label_members)
+            row_factor_count = min(_share(h) for _, h in factor_members)
             factor_count = (
-                min(_share(h) for _, h in factor_members)
+                row_factor_count
                 if cluster is None
                 else min(_share(h, cluster[mask]) for mask, h in factor_members)
             )
             key = name if stratum is None else stratum_alias(name, stratum)
-            out[key] = (factor_count, label_count)
+            out[key] = ArmCount(factor_count, label_count, row_factor_count, varies)
     return out
 
 
@@ -252,7 +343,7 @@ def _labelled(
 
 def with_arm_leverage(
     estimates: Mapping[str, ParameterEstimate],
-    counts: Sequence[Mapping[str, tuple[float, float]] | None],
+    counts: Sequence[Mapping[str, ArmCount] | None],
     *,
     cross_fit: bool,
     classification: Classification | None,
@@ -275,7 +366,8 @@ def with_arm_leverage(
     -------
     dict of str to ParameterEstimate
         The report, with each arm estimate corrected at the smallest count over the draws, and
-        labelled where its label count is under the floor. Every other estimate is unchanged.
+        labelled where its label count is under the floor. The allowance adds
+        :func:`cluster_arm_allowance` at those counts. Every other estimate is unchanged.
     """
     floor = sparse_arm_floor(cross_fit)
     out = dict(estimates)
@@ -287,11 +379,17 @@ def with_arm_leverage(
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
         if not per_draw or not supplies_inference(estimate.inference):
             continue
-        factor_count = min(pair[0] for pair in per_draw)
-        label_count = min(pair[1] for pair in per_draw)
+        count = ArmCount(
+            min(draw.factor_count for draw in per_draw),
+            min(draw.label_count for draw in per_draw),
+            min(draw.row_factor_count for draw in per_draw),
+            any(draw.varies_within_clusters for draw in per_draw),
+        )
+        factor_count, label_count = count.factor_count, count.label_count
         if not (math.isfinite(factor_count) and math.isfinite(label_count)):
             continue
-        record = LeverageCorrection(factor_count, label_count, ARM_LEVERAGE_ALLOWANCE)
+        allowance = ARM_LEVERAGE_ALLOWANCE + cluster_arm_allowance(count)
+        record = LeverageCorrection(factor_count, label_count, allowance)
         corrected = apply_leverage(estimate, record)
         if label_count < floor:
             note = (
