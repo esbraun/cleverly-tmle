@@ -479,6 +479,10 @@ class TargetContext:
     #: values are ``phi' beta``, so neither can be recovered from ``h * phi`` alone.
     msm_design: FloatArray | None = None
     msm_weights: FloatArray | None = None
+    #: The arm codes ``msm_design`` is keyed by, when they are fewer than the targeted arms:
+    #: a continuous dose's coarse rule, whose doubled rule's nodes are fluctuated too but
+    #: enter only the quadrature check.  ``None`` means every targeted arm.
+    msm_arms: tuple[float, ...] | None = None
     #: The working model's link, by name.  ``"identity"`` makes the projection least
     #: squares; another link makes it the link's quasi-likelihood (cumulant) loss.  The
     #: clever covariate ``h * phi / g`` is free of ``beta`` under every link.
@@ -604,6 +608,7 @@ class TargetContext:
                 self.scaler,
                 self.observed,
                 self.msm_link,
+                arms=self.msm_arms,
             )
         if self.incremental is not None:
             return ipsi_means(

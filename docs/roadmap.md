@@ -868,17 +868,13 @@ and the survey rows hold.
 ### X10. Continuous-dose MSM with a second mechanism
 
 `refuse_continuous_msm_mechanisms` in `src/cleverly/msm.py` refuses a continuous-dose MSM fit with a
-missing outcome or an intermediate variable, in sample and cross-fitted. The clever covariate that
-the package builds divides by the treatment density at the observed dose and at each dose of the
-integration grid. `build_submodel` in `src/cleverly/estimators/targeting.py` builds it. In that
-construction, a second mechanism must also divide the covariate at each of those doses. The package
-does not predict either mechanism at a grid dose. `_mechanism_designs` and `_mechanism_columns` in
-`src/cleverly/estimators/_nuisance.py` predict a mechanism at each arm, or at the observed and
-shifted doses, and they have no branch for the grid.
-
-The need for the grid doses belongs to that construction, not to the parameter. A weighted
-fluctuation takes the regression weights $\Delta / (g \pi)$ at the observed dose and the covariate
-$\varphi(a)$. It needs the second mechanism at the observed dose only. It is the candidate design.
+missing outcome or an intermediate variable, in sample and cross-fitted. The package fits the
+continuous-dose fluctuation in weighted form: the covariate $h\varphi(a)$ and the regression weights
+$1/g(A \mid W)$ at the observed dose (`build_submodel` in `src/cleverly/estimators/targeting.py`).
+The candidate design extends those weights to $\Delta / (g \pi)$, so it needs the second mechanism
+at the observed dose only, which `_mechanism_designs` and `_mechanism_columns` in
+`src/cleverly/estimators/_nuisance.py` already predict. The targeting step, the influence curve and
+the evidence for it are not written.
 
 This item is unwritten work rather than a hard stop. The parameter is well posed. The table gives
 the sources that the source audit starts from, and what this project has checked in each.

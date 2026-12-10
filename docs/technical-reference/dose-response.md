@@ -142,6 +142,9 @@ inputs are the canonical gradient and the second-order remainder above.
    each piece and $\log \hat g$ is linear there, so $1/\hat g$ is smooth on every piece and the
    rule integrates it with $\bar Q$ and the logistic map
    (`tests/unit/test_density_reconstruction.py::test_the_dose_response_rule_breaks_at_the_bin_centres`).
+   The rule is `cleverly.dose_response.composite_rule` on the breaks
+   `cleverly.dose_response.density_breaks` reads from the bin edges, the same helpers the
+   continuous-dose working model integrates with ([MSM projections](msm-projections.md)).
 3. For each pair, fit one pooled one-dimensional fluctuation over all rows, with the out-of-fold
    clever covariate $H(A, W) = w_{h,a_0}(A)/\hat g(A \mid W)$:
    $\operatorname{logit} \bar Q^*(a, W) = \operatorname{logit} \bar Q(a, W) + \varepsilon H(a, W)$

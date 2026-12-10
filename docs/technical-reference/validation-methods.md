@@ -2811,9 +2811,11 @@ It invokes the existing complete projection and targeting solver in each cell.
 Movement remains a coefficient difference, including coefficients on log or logit scales.
 It never substitutes a ratio-scale coefficient view.
 
-For continuous treatment, the declared integration grid stays fixed after $A'=A+k_AU$.
-The replay freezes raw grid weights. The estimator applies its existing trapezoid rule once.
-The observed-dose design, raw weights, and support mask are recomputed at $A'$.
+For continuous treatment, the estimand is the integral over the declared dose range in every cell.
+Each cell builds its own quadrature from its own doses $A'=A+k_AU$, as a fresh fit does, because
+the density's bin edges, which the rule breaks at, move with the doses. The known design and
+weight are evaluated at the cell's nodes on the original baseline rows, and a cell on other rows
+is refused. The observed-dose design, raw weights, and support mask are recomputed at $A'$.
 Freezing these observed arrays would evaluate the score at the original treatment.
 
 Deterministic callbacks must accept the new dose vector. Callback and outcome-support failures remain recorded in their cells.
