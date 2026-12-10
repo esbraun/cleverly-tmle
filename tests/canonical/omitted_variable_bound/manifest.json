@@ -5,14 +5,16 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-omitted-variable-bound",
-      "cleverly_version": "0.1.2",
-      "cleverly_commit": "8db70ff90a8b6ab88bb04bf0563c31c815875979",
-      "cleverly_worktree_clean": false,
-      "python": "3.11.13",
-      "numpy": "2.4.6",
-      "scipy": "1.17.1",
-      "pandas": "3.0.5",
-      "scikit_learn": "1.9.0"
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "c04518a93150d60f32f9610a75998b5de8d10b9b",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.5",
+      "scipy": "1.18.1",
+      "pandas": "3.1.2",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
     "reference": null
   },
@@ -22,6 +24,9 @@
     "seed": 20262201,
     "resampling_seed": 20262202,
     "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly-omitted-variable-bound": 0.01
+    },
     "scenarios": {
       "linear": [
         "att_lower",
@@ -40,9 +45,10 @@
       "cf_d": 0.3,
       "rho": 1.0
     },
-    "primary_row": "estimate = the bound; std_error = (lower - ci_lower) / z_0.95 for a lower bound and (ci_upper - upper) / z_0.95 for an upper bound; interval = estimate +/- 1.959964 std_error",
+    "primary_row": "estimate = the bound; std_error = the influence standard error of the bound's own curve, which reproduces the reported one-sided limit under the estimate's interval rule; interval = estimate +/- 1.959964 std_error",
     "control": "the same fits, with the standard error from the curve of nu^2 without the conditioning-share term, which is the curve before RM22",
     "truth": "closed form: nu2 = 4 exp(0.07) for att and atc, 2 + 2 exp(0.07) for ate, sigma2 = 1, effect 1.5",
+    "property_failure_bound": 0.01,
     "margins": {
       "confidence_level": 0.99,
       "alpha": 0.05,
@@ -70,20 +76,20 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/omitted_variable_bound.py": "8184e8e1aba9445ba5943adb15840bb29de5649b7fab644f0d3a7f6f5c33d862",
-    "tests/studies/omitted_variable_bound_properties.py": "9f900e4bc9f86137810912b86d6d60c0a5d2d8ea5f643b1b49a5a8ceac04eb7b",
-    "tests/studies/evidence/properties.py": "276dabf582abae126f1ad00900e8eb3ab53eff8d50decab476e5d7c4d84d4296",
-    "tests/studies/evidence/property_verdicts.py": "335c61d3bed687eb74a4d2d3e37c8c5dea1d78f67bdf5cc84c8cdfb57ce35822",
-    "tests/studies/evidence/schema.py": "e278cf870eccda458f47e6d635c1e9e9b9a678e142d9aeee446d85148642b94d",
-    "tests/studies/evidence/seeds.py": "34abef03afd187540b6f9c163beb261b7a71eb1a1ff545de6a2dcc1ec8c3a1b9"
+    "tests/studies/omitted_variable_bound.py": "26e3e8766b490ef48d6f09a50680b59843b4f36bde4a310818d29994815dc30a",
+    "tests/studies/omitted_variable_bound_properties.py": "867392c071b9df1bced51793ee7c4fc3c6e6ae13aa0436875ca71e28161b3611",
+    "tests/studies/evidence/properties.py": "bafffb50ed873a30050fc2d5f1e57c4feaab9daa8d1463521c5edd62fd92ee5b",
+    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
+    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "bce39e2f243b52fbe07d33fdba03f66ebc16aa5859c209d49696d57684ec5470",
-    "summary.csv": "fb3643b2402bb4408ae870ce6f9e6c95b0e0fc14b1c5a77e4185a425d691b1c2",
+    "replicates.parquet": "f57d846390512aa89129d812af87a648ed807a7f0e67c66cd700c22c6ee0cc7c",
+    "summary.csv": "ea2fe0d6128d6cab4196c19bdd49fd8aa9985ee94d5ff0bd5fa02ecb8982d069",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "8cb2b31450d30a9c9666d8ede4c09214f63822f97a5711092dbb71e94157294c",
-    "property-replicates.parquet": "e0b6ef5c568599b1e1c7c1bfca84ec03e312fb572e893c1d1c7e7b3cd0758386",
-    "properties.csv": "f140e0c3affbbef317ed0161dacf04239b491dc60c430a4c4e343a1f581643a4"
+    "performance-tests.csv": "fb5c9fde282d3571a814985612f469c88eee5825c0ae482a54fe8624e65f8174",
+    "property-replicates.parquet": "159b7736fc63bebafd816ac1c808f3aa5368bf180ce5d9d327c8851720e71d92",
+    "properties.csv": "a581169f826f883e1c7a83a7f6ebfade3f61671469478ff2149f82e5f3352a0b"
   }
 }
