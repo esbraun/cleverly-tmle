@@ -1,0 +1,11 @@
+RESULT n=2000 p=20 w=20 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=22417 wall=917s above=54.7MB units=85.45
+RESULT n=2000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=pooled stack_rows=22209 wall=165s above=40.6MB units=63.36
+RESULT n=2000 p=5 w=7 T=20 H=1 arms=2 folds=2 pooling=node stack_rows=22209 wall=168s above=40.6MB units=63.49
+RESULT n=4000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=44976 wall=211s above=88.7MB units=69.29
+RESULT n=2000 p=20 w=20 T=20 H=1 arms=1 folds=1 pooling=node stack_rows=22417 wall=519s above=44.1MB units=68.88
+RESULT n=4000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=pooled stack_rows=44976 wall=207s above=88.7MB units=69.26
+RESULT n=2000 p=20 w=20 T=20 H=2 arms=2 folds=1 pooling=node stack_rows=22417 wall=1894s above=72.4MB units=113.09
+RESULT n=2000 p=20 w=20 T=20 H=1 arms=2 folds=1 pooling=pooled stack_rows=22417 wall=960s above=54.7MB units=85.49
+RESULT n=2000 p=5 w=7 T=20 H=10 arms=2 folds=1 pooling=node stack_rows=22209 wall=985s above=149.3MB units=233.22
+RESULT n=2000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=22209 wall=100s above=40.4MB units=63.17
+RESULT n=2000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=22209 wall=119s above=46.0MB units=71.86

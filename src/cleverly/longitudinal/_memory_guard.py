@@ -2141,37 +2141,41 @@ def check_fit(estimator: Any, data: Any, **counts: Any) -> Prediction:
 # -- SurvivalCTMLE's collaborative selection (X169-F2)
 
 #: The constants of :func:`selection_prediction`, fitted to whole-fit peaks of
-#: :class:`~cleverly.longitudinal.SurvivalCTMLE` with a binomial GLM outcome learner (X169-F2,
-#: ``rows/X169`` of the plans repository), in doubles of ``n T`` (``n`` units, ``T`` nodes):
-#: per fit (``base``), per static arm (``plan``), per selected position kept for an arm and
-#: horizon (``kept``) and per baseline covariate column (``width``); and ``stack`` doubles per
-#: stacked censoring row (its row vectors: target, weights, linear predictor, mean).  The
-#: censoring fits' design block (at most ``_G2_BLOCK_ROWS x (T + w)``), a
-#: ``hazard_pooling="pooled"`` initial fit and two outer folds added nothing to a measured peak,
-#: so none has a term, and no peak needed a constant in bytes.  As for the other families, the
-#: draw before :data:`MARGIN` covers each ``tracemalloc`` peak and the margin covers the resident
-#: set over it; a resident-set record is covered by the margined prediction.
+#: :class:`~cleverly.longitudinal.SurvivalCTMLE` with a binomial GLM outcome learner (X169-F2;
+#: ``tests/diagnostics/x169_f2_memory/``, whose ``fit.py`` solves them from the guard test's
+#: records), in doubles of ``n T`` (``n`` units, ``T`` nodes): per fit (``base``), per static
+#: arm (``plan``), per selected position kept for an arm and horizon (``kept``) and per baseline
+#: covariate column (``width``).  ``stack`` is not fitted: it counts the four row vectors each
+#: stacked censoring row holds (target, weights, linear predictor, mean).  The censoring fits'
+#: design block (at most ``_G2_BLOCK_ROWS x (T + w)``), a ``hazard_pooling="pooled"`` initial
+#: fit, two outer folds, ten selection folds and ``penalty=False`` added nothing to a measured
+#: peak, so none has a term, and no peak needed a constant in bytes.  As for the other families,
+#: the draw before :data:`MARGIN` covers each ``tracemalloc`` peak and the margin covers the
+#: resident set over it; a resident-set record is covered by the margined prediction.
 SELECTION: dict[str, float] = {
-    "base": 52.68,
-    "plan": 5.47,
-    "kept": 27.66,
-    "width": 2.49,
+    "base": 11.3,
+    "plan": 34.64,
+    "kept": 17.94,
+    "width": 3.59,
     "stack": 4.0,
 }
 
 #: The bounds the selection constants were measured over; a fit outside them is an
-#: extrapolation, which the refusal states.
+#: extrapolation, which the refusal states.  ``kept`` reaches 40, two arms at every horizon of
+#: 20 nodes (the default ``horizons=None``).
 SELECTION_RANGE: dict[str, tuple[int, int]] = {
     "n": (2_000, 30_000),
-    "T": (20, 20),
+    "T": (5, 40),
     "width": (7, 20),
-    "kept": (1, 4),
+    "kept": (1, 40),
     "folds": (1, 2),
 }
 
-#: How far the margined selection prediction may exceed the traced peak over its measured
-#: cells, which the refusal states.
-SELECTION_FACTOR = 1.5
+#: How far the margined selection prediction may exceed a measured peak over its cells, which
+#: the refusal states.  The widest reading (1.90) is the 40-node, 20-column cell: the width term
+#: is per ``n T`` cell, which the traced 20-node cells need, and it overstates the resident set
+#: at 40 nodes.
+SELECTION_FACTOR = 1.9
 
 
 @dataclass(frozen=True)
@@ -2381,7 +2385,7 @@ def _selection_tail(prediction: SelectionPrediction) -> str:
     return (
         "The prediction counts the arrays the estimator holds, calibrated with a GLM outcome "
         "learner; the outcome learner's own working memory is not counted. At one worker it "
-        f"can exceed the traced peak by up to {SELECTION_FACTOR:g} times.{extrapolated}"
+        f"can exceed the measured peak by up to {SELECTION_FACTOR:g} times.{extrapolated}"
     )
 
 

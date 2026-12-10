@@ -1,0 +1,10 @@
+RESULT n=4000 p=5 w=7 T=40 H=1 arms=2 folds=1 pooling=node stack_rows=57286 stack_all=61286 wall=459s start=245MB above=167.4MB 
+RESULT n=4000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=44976 stack_all=48976 wall=140s start=243MB above=85.3MB 
+RESULT n=4000 p=5 w=7 T=10 H=10 arms=2 folds=1 pooling=node stack_rows=27760 stack_all=31760 wall=709s start=240MB above=168.4MB 
+RESULT n=4000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=44976 stack_all=48976 wall=240s start=242MB above=86.6MB selection_folds=10
+RESULT n=4000 p=5 w=7 T=20 H=1 arms=2 folds=1 pooling=node stack_rows=44976 stack_all=48976 wall=135s start=242MB above=85.9MB penalty=False
+RESULT n=4000 p=5 w=7 T=5 H=5 arms=2 folds=1 pooling=node stack_rows=14166 stack_all=18166 wall=157s start=240MB above=56.8MB 
+RESULT n=4000 p=5 w=7 T=5 H=1 arms=2 folds=1 pooling=node stack_rows=14166 stack_all=18166 wall=28s start=240MB above=25.7MB 
+RESULT n=4000 p=20 w=20 T=5 H=1 arms=2 folds=1 pooling=node stack_rows=14175 stack_all=18175 wall=209s start=243MB above=30.6MB 
+RESULT n=2000 p=5 w=7 T=20 H=20 arms=2 folds=1 pooling=node stack_rows=22209 stack_all=24209 wall=1395s start=240MB above=283.2MB 
+RESULT n=4000 p=20 w=20 T=40 H=1 arms=2 folds=1 pooling=node stack_rows=56533 stack_all=60533 wall=2625s start=249MB above=172.7MB 

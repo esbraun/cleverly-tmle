@@ -1881,9 +1881,10 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: A constant node keeps the constant-node status: the mechanism is selected along the
     #: fit, and no study measures the boundary-node supplement with that selection.
     _boundary_kind: ClassVar[str | None] = "collaborative"
-    #: Its memory is its own (X106 J1), outside the J2d calibration: :meth:`_memory_check`
-    #: checks the selection's model instead (X169-F2).
-    _retention_guard: ClassVar[bool] = True
+    #: Its memory is its own (X106 J1), outside the J2d calibration, so the base class's
+    #: retention check is off; :meth:`_memory_check` checks the selection's model instead
+    #: (X169-F2).
+    _retention_guard: ClassVar[bool] = False
 
     def __init__(
         self,

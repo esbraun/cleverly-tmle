@@ -37,6 +37,7 @@ from cleverly.longitudinal._memory_guard import (
     MARGIN,
     SELECTION,
     SELECTION_FACTOR,
+    SELECTION_RANGE,
     LongitudinalMemoryError,
     SelectionPrediction,
     selection_prediction,
@@ -46,23 +47,38 @@ from cleverly.utils import memory as memory_module
 ARMS = {"a1": 1, "a0": 0}
 
 #: Whole-fit peaks above the start of the fit, from the X169-F2 calibration
-#: (``rows/X169/fixes/F2/cal`` of the plans repository): ``discrete_survival`` of the audit
-#: harness with a binomial GLM outcome learner, 20 nodes, one worker; ``tracemalloc`` peaks
-#: (``p07``) and, for the larger cells, resident-set peaks (``p06``).  Fields: units, covariate
-#: columns, arms, horizons, outer folds, pooled, stacked censoring rows, peak bytes.
-RECORDS: tuple[tuple[int, int, int, int, int, bool, int, int], ...] = (
-    (8_000, 7, 2, 1, 1, False, 89_834, 196_000_000),  # RSS
-    (8_000, 7, 2, 2, 1, False, 89_834, 242_900_000),  # RSS
-    (30_000, 7, 2, 1, 1, False, 333_904, 710_600_000),  # RSS
-    (8_000, 20, 2, 1, 1, False, 89_617, 206_700_000),  # RSS
-    (2_000, 20, 2, 1, 1, False, 22_417, 54_700_000),  # traced
-    (2_000, 7, 2, 1, 1, True, 22_209, 40_600_000),  # traced
-    (2_000, 7, 2, 1, 2, False, 22_209, 40_600_000),  # traced
-    (4_000, 7, 2, 1, 1, False, 44_976, 88_700_000),  # traced
-    (2_000, 20, 1, 1, 1, False, 22_417, 44_100_000),  # traced
-    (4_000, 7, 2, 1, 1, True, 44_976, 88_700_000),  # traced
-    (2_000, 20, 2, 2, 1, False, 22_417, 72_400_000),  # traced
-    (2_000, 20, 2, 1, 1, True, 22_417, 54_700_000),  # traced
+#: (``tests/diagnostics/x169_f2_memory/``): ``discrete_survival`` of the audit harness with a
+#: binomial GLM outcome learner and one worker; ``tracemalloc`` peaks (``p07``) and resident-set
+#: peaks (``p06``, ``p08``).  Fields: units, nodes, covariate columns, arms, horizons, outer
+#: folds, pooled, stacked censoring rows, peak bytes, kind.  ``fit.py`` refits ``SELECTION``.
+RECORDS: tuple[tuple[int, int, int, int, int, int, bool, int, int, str], ...] = (
+    (8_000, 20, 7, 2, 1, 1, False, 89_834, 196_000_000, "rss"),
+    (8_000, 20, 7, 2, 2, 1, False, 89_834, 242_900_000, "rss"),
+    (30_000, 20, 7, 2, 1, 1, False, 333_904, 710_600_000, "rss"),
+    (8_000, 20, 20, 2, 1, 1, False, 89_617, 206_700_000, "rss"),
+    (2_000, 20, 20, 2, 1, 1, False, 22_417, 54_700_000, "traced"),
+    (2_000, 20, 7, 2, 1, 1, True, 22_209, 40_600_000, "traced"),
+    (2_000, 20, 7, 2, 1, 2, False, 22_209, 40_600_000, "traced"),
+    (4_000, 20, 7, 2, 1, 1, False, 44_976, 88_700_000, "traced"),
+    (2_000, 20, 20, 1, 1, 1, False, 22_417, 44_100_000, "traced"),
+    (4_000, 20, 7, 2, 1, 1, True, 44_976, 88_700_000, "traced"),
+    (2_000, 20, 20, 2, 2, 1, False, 22_417, 72_400_000, "traced"),
+    (2_000, 20, 20, 2, 1, 1, True, 22_417, 54_700_000, "traced"),
+    # p08: other node counts, every horizon (the default), and selection settings.
+    (2_000, 20, 7, 2, 20, 1, False, 22_209, 283_200_000, "rss"),  # horizons=None
+    (4_000, 10, 7, 2, 10, 1, False, 27_760, 168_400_000, "rss"),  # horizons=None
+    (4_000, 5, 7, 2, 5, 1, False, 14_166, 56_800_000, "rss"),  # horizons=None
+    (4_000, 5, 7, 2, 1, 1, False, 14_166, 25_700_000, "rss"),
+    (4_000, 5, 20, 2, 1, 1, False, 14_175, 30_600_000, "rss"),
+    (4_000, 40, 7, 2, 1, 1, False, 57_286, 167_400_000, "rss"),
+    (4_000, 20, 7, 2, 1, 1, False, 44_976, 85_300_000, "rss"),
+    (4_000, 20, 7, 2, 1, 1, False, 44_976, 86_600_000, "rss"),  # selection_folds=10
+    (4_000, 20, 7, 2, 1, 1, False, 44_976, 85_900_000, "rss"),  # penalty=False
+    (4_000, 40, 20, 2, 1, 1, False, 56_533, 172_700_000, "rss"),
+    # p07 at the shortest and the longest horizon, and at horizons 1 to 10.
+    (2_000, 20, 7, 2, 1, 1, False, 22_209, 40_400_000, "traced"),  # horizons=[1]
+    (2_000, 20, 7, 2, 1, 1, False, 22_209, 46_000_000, "traced"),  # horizons=[20]
+    (2_000, 20, 7, 2, 10, 1, False, 22_209, 149_300_000, "traced"),  # horizons=[1..10]
 )
 
 
@@ -143,13 +159,16 @@ def _fit_quietly(estimator: SurvivalCTMLE, data: LongitudinalData) -> Any:
 # ------------------------------------------------------------------ constants and terms
 
 
-@pytest.mark.parametrize("record", RECORDS, ids=lambda r: f"n{r[0]}-w{r[1]}-a{r[2]}-h{r[3]}")
+@pytest.mark.parametrize(
+    "record", RECORDS, ids=lambda r: f"n{r[0]}-T{r[1]}-w{r[2]}-a{r[3]}-h{r[4]}-{r[9]}"
+)
 def test_each_record_is_covered_within_the_factor(
-    record: tuple[int, int, int, int, int, bool, int, int],
+    record: tuple[int, int, int, int, int, int, bool, int, int, str],
 ) -> None:
-    n, width, arms, horizons, folds, pooled, stack_rows, peak = record
+    n, n_times, width, arms, horizons, folds, pooled, stack_rows, peak, kind = record
     prediction = _predict(
         n=n,
+        n_times=n_times,
         width=width,
         plans=arms,
         horizons=horizons,
@@ -158,21 +177,30 @@ def test_each_record_is_covered_within_the_factor(
         stack_rows=stack_rows,
     )
     assert peak <= prediction.predicted <= SELECTION_FACTOR * peak
-    if n <= 4_000:
-        # The records at 4,000 units and below are the traced ones. A traced peak is covered
-        # before the margin, which is kept for the resident set over it, as for the other
-        # families.
+    assert _memory_guard._selection_outside(prediction) is None  # inside SELECTION_RANGE
+    if kind == "traced":
+        # A traced peak is covered before the margin, which is kept for the resident set over
+        # it, as for the other families.
         assert prediction.predicted / MARGIN >= peak
 
 
-def test_the_records_span_every_fitted_constant() -> None:
+def test_the_records_span_every_fitted_constant_and_the_range() -> None:
     """A constant no record moves could hold any value; each one is measured."""
-    assert {r[2] for r in RECORDS} >= {1, 2}  # plan
-    assert len({r[3] for r in RECORDS}) >= 2  # kept
-    assert len({r[1] for r in RECORDS}) >= 2  # width
-    assert {r[5] for r in RECORDS} == {False, True}  # pooled, which has no term
-    assert {r[4] for r in RECORDS} == {1, 2}  # folds, which have no term
-    assert len({r[0] for r in RECORDS}) >= 2  # the n T scaling
+    assert {r[3] for r in RECORDS} >= {1, 2}  # plan
+    assert len({r[3] * r[4] for r in RECORDS}) >= 2  # kept
+    assert len({r[2] for r in RECORDS}) >= 2  # width
+    assert {r[6] for r in RECORDS} == {False, True}  # pooled, which has no term
+    assert {r[5] for r in RECORDS} == {1, 2}  # folds, which have no term
+    assert len({r[0] * r[1] for r in RECORDS}) >= 2  # the n T scaling
+    assert {r[9] for r in RECORDS} == {"rss", "traced"}
+    spans = {
+        "n": [r[0] for r in RECORDS],
+        "T": [r[1] for r in RECORDS],
+        "width": [r[2] for r in RECORDS],
+        "kept": [r[3] * r[4] for r in RECORDS],
+        "folds": [r[5] for r in RECORDS],
+    }
+    assert {name: (min(v), max(v)) for name, v in spans.items()} == SELECTION_RANGE
 
 
 def test_every_term_moves_the_prediction() -> None:
@@ -321,7 +349,7 @@ def test_the_default_budget_reads_the_memory_available(monkeypatch: pytest.Monke
 def test_a_traced_fit_is_within_the_factor_of_its_prediction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    data = _data(1_000, 5, 20, seed=2)
+    data = _data(2_000, 5, 20, seed=2)  # inside SELECTION_RANGE
     estimator = _estimator(
         outcome_learner=GLM(family="binomial"), horizons=[5], max_memory_bytes=2**62
     )
