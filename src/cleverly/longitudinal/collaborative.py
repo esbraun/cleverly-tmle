@@ -606,9 +606,7 @@ def _logistic(design: FloatArray, target: FloatArray, weights: FloatArray) -> _L
         return _newton(design, target, weights)
 
 
-def _logistic_blocked(
-    design: _StackedDesign, target: FloatArray, weights: FloatArray
-) -> _Logistic:
+def _logistic_blocked(design: _StackedDesign, target: FloatArray, weights: FloatArray) -> _Logistic:
     """:func:`_logistic` of a design held as row blocks (:func:`_newton_blocked`)."""
     with np.errstate(over="ignore", invalid="ignore"):
         return _newton_blocked(design, target, weights)
@@ -665,7 +663,7 @@ class _StackedDesign:
         buffer = np.empty((min(self.block_rows, max(self.n_rows, 1)), width))
         indicators = len(self.fitted) - 1
         start = 0
-        for position, (node, rows) in enumerate(zip(self.fitted, self.members, strict=True)):
+        for position, rows in enumerate(self.members):
             for low in range(0, len(rows), self.block_rows):
                 chunk = rows[low : low + self.block_rows]
                 size = len(chunk)
