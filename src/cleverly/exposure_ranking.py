@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import re
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
@@ -32,6 +33,7 @@ from .learners._keeping import LATER_RELEASE_REFUSAL, refuse_keeping
 from .protocol import StudyProtocol
 from .targets import parameter_stem
 from .utils.frames import as_frame, backend_of, emit_frame, has_nulls, is_dataframe
+from .utils.memory import return_freed_heap
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ._planned_fits import PlannedFits
@@ -589,7 +591,13 @@ class _KeptFits(Mapping[str, TMLEResult]):
         """Each candidate's ``build(name, fit)``, computed once per kind, one fit at a time."""
         found = self._records.get(kind)
         if found is None:
-            found = {name: build(name, self[name]) for name in self._fits}
+            found = {}
+            for name in self._fits:
+                fit = self[name]
+                released = weakref.ref(fit)
+                found[name] = build(name, fit)
+                del fit
+                return_freed_heap(released)
             self._records[kind] = found
         return found
 
