@@ -1,0 +1,2 @@
+implementation,group_id,scenarios,replicates,attempt,class,stage,call,message,seed
+cleverly-continuous-survival-bootstrap,primary/b1_in_sample/r000000027,b1_in_sample,27,1,fitting_failure,cleverly fit,tests.studies.continuous_survival_bootstrap:bootstrap_fit,DataError: the bootstrap was withheld: 9 of 500 refits failed,916177716
