@@ -447,6 +447,10 @@ class LongitudinalScoreRow:
 
     ``draw`` is the one-based draw of the cross-fitting split on a fit with ``repeats > 1``,
     whose report holds one row per node and draw.  ``None`` on a fit with one draw.
+
+    ``rule_ratio`` is, under a declared stopping rule (``scaled_var``, ``sample_size``), the
+    largest score over the threshold the walk stopped at; the rule is met when it is at most
+    one.  ``None`` under ``stopping="relative"``.
     """
 
     regimen: str | None
@@ -462,6 +466,7 @@ class LongitudinalScoreRow:
     n_iter: int
     failure: str | None
     draw: int | None = None
+    rule_ratio: float | None = None
 
 
 @dataclass(frozen=True)
@@ -1193,6 +1198,7 @@ def _msm_score_rows(
                         int(fluctuation.n_iter),
                         fluctuation.failure,
                         draw,
+                        getattr(fluctuation, "rule_ratio", None),
                     )
                 )
     return rows
@@ -1229,6 +1235,7 @@ def _hazard_msm_score_rows(
                 int(record.n_iter),
                 record.failure,
                 draw,
+                getattr(record, "rule_ratio", None),
             )
         )
     return rows
@@ -1250,6 +1257,18 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
     # the row reports the factor whose relative score is larger.
     key = (fit.regimen.label, fit.cause, fit.horizon)
     indices = [i for i, entry in enumerate(record.targets) if tuple(entry[:3]) == key]
+    if not indices:
+        # A regimen that shares another's walk (``SurvivalCTMLE`` runs one search per arm,
+        # so two regimens on one arm hold the same record) reads the targets filed under the
+        # regimen that ran it, at its own cause and horizon.
+        owners = {entry[0] for entry in record.targets if tuple(entry[1:3]) == key[1:]}
+        if len(owners) != 1:
+            raise ValueError(
+                f"the targeting record of {fit.regimen.label!r} holds no target at cause "
+                f"{fit.cause!r} and horizon {fit.horizon} that one regimen owns"
+            )
+        key = (owners.pop(), fit.cause, fit.horizon)
+        indices = [i for i, entry in enumerate(record.targets) if tuple(entry[:3]) == key]
     scores = [abs(float(record.score[i])) for i in indices]
     relatives = [
         score / max(float(record.score_scale[i]), 1e-300)
@@ -1280,6 +1299,7 @@ def _hazard_score_row(result: Any, fit: Any, *, tolerance: float) -> Longitudina
         converged and relative <= tolerance,
         int(record.n_iter),
         record.failure,
+        rule_ratio=getattr(record, "rule_ratio", None),
     )
 
 
@@ -1308,6 +1328,37 @@ def _longitudinal_scores(result: Any, *, tolerance: float) -> LongitudinalScoreD
     for draw, fits in _draw_artifacts(result, "fits"):
         rows.extend(_score_rows(result, fits, tolerance=tolerance, draw=draw))
     return LongitudinalScoreDiagnostics(tuple(rows), tolerance, result.data.backend)
+
+
+@dataclass(frozen=True)
+class _FittedDraws:
+    """The parts of a longitudinal fit its score rows read, before the result is built."""
+
+    data: Any
+    scaler: Any
+    msm: Any
+    repeats: tuple[Any, ...]
+
+    @property
+    def fits(self) -> Any:
+        return self.repeats[0].fits
+
+    @property
+    def msm_fits(self) -> Any:
+        return self.repeats[0].msm_fits
+
+
+def _fitted_scores(
+    data: Any, scaler: Any, msm: Any, repeats: Sequence[Any], *, tolerance: float
+) -> LongitudinalScoreDiagnostics:
+    """The score rows of a fit's draws, as ``diagnostics.score_equations()`` reports them.
+
+    The fit reads them before it builds its result, so its support label states the verdict
+    of the report a caller sees (X182-F10).
+    """
+    return _longitudinal_scores(
+        _FittedDraws(data, scaler, msm, tuple(repeats)), tolerance=tolerance
+    )
 
 
 def _score_rows(
@@ -1339,6 +1390,7 @@ def _score_rows(
                     int(fluctuation.n_iter),
                     fluctuation.failure,
                     draw,
+                    getattr(fluctuation, "rule_ratio", None),
                 )
             )
     return rows
