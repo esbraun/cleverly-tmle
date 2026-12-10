@@ -51,6 +51,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -252,8 +253,7 @@ def make_heart_failure(
     >>> round(float(high["death"].iloc[0]), 4)
     0.361
     """
-    if n < 1:
-        raise ValueError("n must be positive")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     older = rng.binomial(1, _P_OLDER, n)
     prior = rng.integers(0, len(_PRIOR), n)
