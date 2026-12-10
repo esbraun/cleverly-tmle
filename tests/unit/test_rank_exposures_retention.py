@@ -44,6 +44,7 @@ from cleverly.exposure_ranking import (
     _CovariateStore,
     _KeptFits,
 )
+from cleverly.utils import memory as memory_module
 
 # The memory fixture is computed once and shared by its controls.
 pytestmark = pytest.mark.xdist_group("rank-exposures-retention")
@@ -1368,6 +1369,34 @@ def test_a_gate_refusal_comes_first_in_declared_order_and_before_any_run() -> No
     assert messages[0] == messages[1]
 
 
+def _trims_once_designs_are_gone(patch: pytest.MonkeyPatch) -> tuple[list[Any], list[int]]:
+    """Patch the store and the heap trim: each trim records the designs built so far.
+
+    The trim asserts that the last design is already unreachable, so a trim made while a
+    visit still holds its fit, or before any design, fails.
+    """
+    designs: list[weakref.ref[np.ndarray]] = []
+    original = _CovariateStore.design
+
+    def design(self: _CovariateStore, *args: Any, **kwargs: Any) -> np.ndarray:
+        built: np.ndarray = original(self, *args, **kwargs)
+        designs.append(weakref.ref(built))
+        return built
+
+    trimmed: list[int] = []
+
+    def trim(pad: int) -> int:
+        assert pad == 0
+        assert designs, "the heap is returned before any design is built"
+        assert designs[-1]() is None, "the heap is returned while the design is still held"
+        trimmed.append(len(designs))
+        return 1
+
+    patch.setattr(_CovariateStore, "design", design)
+    patch.setattr(memory_module, "_malloc_trim", lambda: trim)
+    return designs, trimmed
+
+
 @pytest.mark.parametrize("fixture", list(REBUILT))
 def test_each_visit_returns_the_freed_heap_once_its_design_is_gone(fixture: str) -> None:
     """A composed pass hands the freed heap back after every rebuild, not before or never.
@@ -1375,31 +1404,52 @@ def test_each_visit_returns_the_freed_heap_once_its_design_is_gone(fixture: str)
     On glibc, the reports a pass keeps between candidates pin the heap, and each rebuilt
     design's freed pages stayed resident: ``assess`` over 100 candidates at 100,000 rows rose
     about 1.7 GB above its live bytes (X160-F2 reruns). Each visit and each record therefore
-    returns the freed heap once its design is unreachable. Dropping either call, or making it
-    while the design is still held, fails here.
+    returns the freed heap once its design is unreachable. With the cycle collector off,
+    ``assess`` must also free every fit by reference counting alone: a closure over the fit
+    handed to scipy's root finders (which wrap it in a self-referencing closure) needed a
+    collection, and this fails if one comes back.
     """
     frame, extra = REBUILT[fixture]()
+    result = _run(frame, keep_fits=True, **extra)
+    collections: list[str] = []
+
+    def watch(phase: str, info: dict[str, Any]) -> None:
+        if phase == "start":
+            collections.append(phase)
+
     with pytest.MonkeyPatch.context() as patch:
-        designs: list[weakref.ref[np.ndarray]] = []
-        original = _CovariateStore.design
-
-        def design(self: _CovariateStore, *args: Any, **kwargs: Any) -> np.ndarray:
-            built: np.ndarray = original(self, *args, **kwargs)
-            designs.append(weakref.ref(built))
-            return built
-
-        returned: list[int] = []
-
-        def spy() -> None:
-            assert designs, "the heap is returned before any design is built"
-            assert designs[-1]() is None, "the heap is returned while the design is still held"
-            returned.append(len(designs))
-
-        patch.setattr(_CovariateStore, "design", design)
-        patch.setattr(composer, "return_freed_heap", spy)
-        patch.setattr(ranking_module, "return_freed_heap", spy)
-        result = _run(frame, keep_fits=True, **extra)
-        designs.clear()
-        result.assess()
+        designs, trimmed = _trims_once_designs_are_gone(patch)
+        gc.collect()
+        gc.disable()
+        gc.callbacks.append(watch)
+        try:
+            result.assess()
+        finally:
+            gc.callbacks.remove(watch)
+            gc.enable()
     assert designs
-    assert returned == list(range(1, len(designs) + 1))
+    assert trimmed == list(range(1, len(designs) + 1))
+    assert collections == []
+
+
+def test_a_fit_held_by_a_cycle_is_collected_before_the_heap_is_returned() -> None:
+    """``tipping_gamma``'s crossing search keeps the fit in a recursive closure.
+
+    Only the cycle collector frees such a fit, so the visit collects it before trimming;
+    otherwise its design's pages would wait for a later collection and trim.
+    """
+    frame = _frame(n=300)
+    missing = np.random.default_rng(1).random(len(frame)) < 0.2
+    frame["D"] = (~missing).astype(int)
+    frame.loc[missing, "Y"] = np.nan
+    result = _run(frame, keep_fits=True, delta="D")
+    with pytest.MonkeyPatch.context() as patch:
+        designs, trimmed = _trims_once_designs_are_gone(patch)
+        gc.collect()
+        gc.disable()
+        try:
+            result.sensitivity.tipping_gamma()
+        finally:
+            gc.enable()
+    assert designs
+    assert trimmed[-1] == len(designs)

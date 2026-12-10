@@ -10,7 +10,10 @@ that limit and not on ``MemAvailable``.
 
 from __future__ import annotations
 
+import gc
+import os
 import sys
+import weakref
 from pathlib import Path
 
 import pytest
@@ -199,12 +202,43 @@ def test_return_freed_heap_trims_every_arena(monkeypatch: pytest.MonkeyPatch) ->
     assert calls == [0]
 
 
+def test_return_freed_heap_collects_a_released_object_a_cycle_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The object is freed before the trim, which then finds its pages free."""
+
+    class Node:
+        pass
+
+    node = Node()
+    node.self = node  # type: ignore[attr-defined]
+    released = weakref.ref(node)
+    del node
+    seen: list[bool] = []
+    monkeypatch.setattr(memory, "_malloc_trim", lambda: lambda pad: seen.append(released() is None))
+    gc.disable()
+    try:
+        assert released() is not None
+        memory.return_freed_heap(released)
+    finally:
+        gc.enable()
+    assert seen == [True]
+
+
 def _resident_bytes() -> int:
     with open("/proc/self/statm", encoding="ascii") as handle:
-        return int(handle.read().split()[1]) * memory.os.sysconf("SC_PAGE_SIZE")
+        return int(handle.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+#: Settings under which glibc does not serve the test's arrays from its heap.
+_ALLOCATOR_SETTINGS = ("GLIBC_TUNABLES", "MALLOC_MMAP_THRESHOLD_", "LD_PRELOAD")
 
 
 @pytest.mark.skipif(memory._malloc_trim() is None, reason="needs glibc's malloc_trim")
+@pytest.mark.skipif(
+    any(name in os.environ for name in _ALLOCATOR_SETTINGS),
+    reason="the allocator is tuned or replaced, so the arrays may not come from the heap",
+)
 def test_return_freed_heap_gives_back_pages_that_kept_arrays_pin() -> None:
     """The pattern of a pass over candidates: a large array freed, smaller ones kept between.
 

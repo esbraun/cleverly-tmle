@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 import re
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
@@ -592,8 +593,11 @@ class _KeptFits(Mapping[str, TMLEResult]):
         if found is None:
             found = {}
             for name in self._fits:
-                found[name] = build(name, self[name])
-                return_freed_heap()
+                fit = self[name]
+                released = weakref.ref(fit)
+                found[name] = build(name, fit)
+                del fit
+                return_freed_heap(released)
             self._records[kind] = found
         return found
 

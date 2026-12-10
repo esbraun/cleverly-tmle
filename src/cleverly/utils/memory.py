@@ -25,12 +25,19 @@ its resident size grows with the items although its live bytes do not.
 from __future__ import annotations
 
 import functools
+import gc
 import operator
 import os
 import sys
+import weakref
 from typing import Any
 
-__all__ = ["available_memory", "check_max_memory_bytes", "check_memory_budget"]
+__all__ = [
+    "available_memory",
+    "check_max_memory_bytes",
+    "check_memory_budget",
+    "return_freed_heap",
+]
 
 #: The Linux file that :func:`available_memory` reads ``MemAvailable`` from.
 MEMINFO = "/proc/meminfo"
@@ -206,11 +213,10 @@ def _malloc_trim() -> Any:
     if not sys.platform.startswith("linux"):
         return None
     import ctypes
-    import ctypes.util
 
     try:
-        library = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6")
-        trim = library.malloc_trim
+        # The C library the interpreter already loaded: no search, no subprocess.
+        trim = ctypes.CDLL(None).malloc_trim
     except (AttributeError, OSError):
         return None
     trim.argtypes = [ctypes.c_size_t]
@@ -218,15 +224,25 @@ def _malloc_trim() -> Any:
     return trim
 
 
-def return_freed_heap() -> None:
+def return_freed_heap(released: weakref.ref[Any] | None = None) -> None:
     """Return the heap pages this process has freed to the system, where the C library can.
 
     glibc raises its threshold for serving an allocation by its own memory map each time such
-    a map is freed, so after the first large array is freed, the smaller arrays of the next
-    item come from the heap. Results kept between items then pin the heap's top, and the pages
-    freed below them stay resident. ``malloc_trim(0)`` releases every free page of every arena.
-    Elsewhere (musl, macOS, Windows) this does nothing.
+    a map of at most 32 MB (on a 64-bit system) is freed, so after one large array is freed,
+    the smaller arrays of the next item come from the heap. Results kept between items then
+    pin the heap's top, and the pages freed below them stay resident. ``malloc_trim(0)``
+    releases every free page of every arena. Elsewhere (musl, macOS, Windows) this does
+    nothing.
+
+    Parameters
+    ----------
+    released : weakref.ref, optional
+        A weak reference to the object whose memory the caller has just let go. When a
+        reference cycle still keeps that object alive, a cycle collection frees it first, so
+        its pages are free when the heap is trimmed.
     """
+    if released is not None and released() is not None:
+        gc.collect()
     trim = _malloc_trim()
     if trim is not None:
         trim(0)
