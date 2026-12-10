@@ -284,7 +284,9 @@ with a correct outcome model and `hazard_pooling="pooled"`; other settings are m
 Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
 default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
-says when it helps and what the study found.
+says when it helps, what the study found and what the search costs: it runs on one core, and its
+work grows with the square of the covariate count and linearly in the time points, to days per
+time point at 100 covariates. `planned_fits` counts that work before the fit.
 
 ### Sequentially doubly robust estimator
 

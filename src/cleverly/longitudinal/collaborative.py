@@ -1718,6 +1718,16 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     a repeated split, a non-greedy strategy, a learner for the mechanisms, a projection and a
     targeting rule each have no source here.  ``loss="loglik"`` equals the default ``"auto"``.
 
+    The search is serial and its cost grows fast.  With :math:`w` baseline covariates the
+    pools hold :math:`M = 2w + 1` terms, and each path targets :math:`1 + M(M + 1)/2` distinct
+    candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
+    runs one path per arm, horizon and selection fold plus one, one after another, so the
+    work grows with the square of :math:`w` and linearly in the horizons and
+    ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100
+    covariates and 20 horizons that is 4,872,480 pairs, about 7.9 days per horizon on one
+    core.  ``CausalStudy(...).planned_fits(...)`` with ``CollaborativeTMLEMethod()`` counts the
+    pairs, solves and Newton fits before any model is fitted.
+
     Examples
     --------
     >>> import numpy as np
