@@ -1,0 +1,15 @@
+=== canonical-stratified-incremental-msm part calibration_n2000
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/npcausal_stratified_incremental/parts.py --part calibration_n2000 --output /root/f6msm/p2 --jobs 4
+commit: dd485959139d3e001104aa11ccadea9274032db8; upstream dd485959139d3e001104aa11ccadea9274032db8
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.10.0; joblib 1.6.0
+installed distributions: 118, sha256 76a5a062184c5e590255d9988d0412187d7896e3296d16fa013c215e01560ada
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-10T16:56:26+00:00
+finished: 2026-12-10T17:36:31+00:00
+wall seconds: 2405.3
+exit code: 0
+sha256 part.json: 3ca89548e1a7777a1e658145583d801c114de85a73b5be46cf6530b24cc805d6
+
