@@ -73,7 +73,9 @@ regression, $Y-\bar Q$, with the integral term at $\bar Q^*$, as the
 [dose-response curve's](dose-response.md#the-estimator) does. The initial regression is the
 out-of-fold prediction when the fit is cross-fitted, the full-sample fit otherwise, and the
 fold's own held-out prediction under `targeting_scheme="fold"`, bounded as the fluctuation
-bounds it. The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
+bounds it.
+
+The targeted residuals $Y-\bar Q^*$ are fitted values of a regression whose weights
 $1/g$ concentrate on a few rows, so they run low exactly where those rows decide the variance.
 When $\bar Q$ is consistent the two residuals give the same asymptotic variance. When it is not,
 they estimate different variances. In a residual probe (alarm law, a misspecified
