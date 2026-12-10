@@ -251,10 +251,9 @@ def test_a_candidate_that_refuses_inside_a_call_makes_it_refuse(
 ) -> None:
     """No partial report: a candidate's own refusal raises, named after the candidate."""
     original = DiagnosticsFacade.support
-    target = clean.fits["X2"]
 
     def refusing(self: Any) -> Any:
-        if self._result is target:
+        if self._result.data.treatment_name == "X2":
             raise CapabilityError("no support here", reason=RefusalReason.INVALID_DECLARATION)
         return original(self)
 
@@ -288,11 +287,10 @@ def test_the_composed_refit_preview_names_itself(
 ) -> None:
     """X124 B5: a candidate's preview refusal keeps the preview's name in the composed call."""
     original = DiagnosticsFacade.planned_refits
-    target = clean.fits["X2"]
     preview = "diagnostic 'planned_refits' previews 'refute', which is unavailable: "
 
     def refusing(self: Any, **kwargs: Any) -> Any:
-        if self._result is target:
+        if self._result.data.treatment_name == "X2":
             raise CapabilityError(
                 f"{preview}no refit here", reason=RefusalReason.INVALID_DECLARATION
             )

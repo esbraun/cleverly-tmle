@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import replace
 from typing import Any
 
+import numpy as np
 import pytest
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegressionCV
@@ -909,6 +910,145 @@ class TestTheoryAndOptions:
         # truncation condition (X182-F5), so ``g_bounds`` is not an option a study covers at
         # every value.
         assert "g_bounds" not in OPTION_ALLOWLIST
+
+
+class TestTheClusteredInSampleRowAtTheThreshold:
+    """X182-F8: an in-sample clustered fit keeps its label across the 40-cluster threshold.
+
+    At 40 clusters the fit reads the normal reference, key ``dependence="clustered"``, and row
+    ``T12`` (``clustered-in-sample-tmle``) covers it with every ``P1`` and ``P2`` estimand. At 39
+    it reads t with 37 degrees of freedom, and ``T11.in_sample`` covers its ``P1`` estimands;
+    ``T11`` is ``P1`` only, so the same fit with ``rr`` and ``or`` stays experimental there. The
+    mutation control removes ``T12`` and requires the 40-cluster fit to read experimental, so the
+    label at 40 is ``T12``'s alone.
+
+    ``T12`` measured clusters of at most 18 rows, none holding more than 6.5% of the rows. A fit
+    with a larger or a dominant cluster carries ``large_clusters``, which no ``P1`` or ``P2``
+    in-sample row declares, and reads experimental; the mutation control that turns the
+    qualifier off requires the same fit to read ``T12``.
+    """
+
+    ESTIMANDS = ("ate", "ey1", "ey0", "rr", "or")
+
+    @staticmethod
+    def fit(clusters: int, estimands: tuple[str, ...], sizes: tuple[int, ...] | None = None) -> Any:
+        from sklearn.linear_model import LogisticRegression
+
+        from cleverly.estimators import TMLE
+        from cleverly.learners import GLM
+
+        if sizes is None:
+            data = frame(n=10 * clusters, clusters=clusters)
+        else:
+            assert len(sizes) == clusters
+            data = frame(n=sum(sizes))
+            data["cluster"] = np.repeat(np.arange(clusters), sizes)
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(C=1e6, max_iter=1000),
+                treatment_learner=GLM(family="binomial"),
+                cross_fit=False,
+                estimands=estimands,
+                simultaneous=False,
+            )
+            .fit(
+                data,
+                outcome="Y",
+                treatment="A",
+                covariates=["W1", "W2"],
+                id="cluster",
+            )
+            .single()
+        )
+
+    def test_forty_clusters_read_supported_by_t12(self) -> None:
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T12"), name
+            assert result[name].reference_df is None, name
+
+    def test_thirty_nine_clusters_read_supported_by_t11_in_sample(self) -> None:
+        result = self.fit(39, ("ate", "ey1", "ey0"))
+        for name in ("ate", "ey1", "ey0"):
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T11.in_sample"), name
+            assert result[name].reference_df == 37, name
+        ratios = self.fit(39, self.ESTIMANDS)
+        assert {ratios[name].support.label for name in self.ESTIMANDS} == {"experimental"}
+
+    def test_mutation_without_t12_forty_clusters_read_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly import _support
+
+        rows = tuple(row for row in _support.registered_rows() if row.id != "T12")
+        monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+        result = self.fit(40, self.ESTIMANDS)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert support.label == "experimental", name
+            assert support.row is None, name
+            assert "dependence" in support.reason, name
+
+    #: One cluster of 200 rows beside 39 of 10: past both the 18-row and the 7% bound.
+    LARGE: tuple[int, ...] = (200,) + (10,) * 39
+    #: One cluster of 18 rows beside 39 of 2: within 18 rows, but 19% of the rows.
+    DOMINANT: tuple[int, ...] = (18,) + (2,) * 39
+
+    @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
+    def test_large_or_dominant_cluster_reads_experimental(self, sizes: tuple[int, ...]) -> None:
+        result = self.fit(40, self.ESTIMANDS, sizes)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("experimental", None), name
+            assert "large_clusters" in support.reason, name
+
+    @pytest.mark.parametrize("sizes", [LARGE, DOMINANT], ids=["large", "dominant"])
+    def test_mutation_without_the_qualifier_reads_t12(
+        self, sizes: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from cleverly import _support
+
+        monkeypatch.setattr(_support, "_large_clusters", lambda data: False)
+        result = self.fit(40, self.ESTIMANDS, sizes)
+        for name in self.ESTIMANDS:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", "T12"), name
+
+    def test_the_row_quotes_the_study_limits(self) -> None:
+        from tests.studies import clustered_in_sample_tmle as study
+
+        row = next(row for row in ALL_ROWS if row.id == "T12")
+        assert set(study.LIMITS) <= set(row.limits)
+
+    def test_the_share_bound_is_above_every_measured_draw(self) -> None:
+        # The property draws of both unequal laws take their sizes first, uniform on 2 to 18,
+        # from the replicate's seed; the equal law holds 10 rows per cluster.
+        from cleverly._support import MEASURED_CLUSTER_ROWS, MEASURED_CLUSTER_SHARE
+        from tests.studies import clustered_in_sample_properties as properties
+        from tests.studies import clustered_in_sample_tmle as study
+        from tests.studies.clustered_unequal_laws import SIZES
+
+        low, high = int(SIZES.min()), int(SIZES.max())
+        assert high == MEASURED_CLUSTER_ROWS
+        largest = 0.0
+        for law in sorted(set(study.LAWS) - study.EQUAL_LAWS):
+            for clusters in study.CLUSTER_COUNTS:
+                drawn = study.draw(
+                    law,
+                    clusters,
+                    properties.sample_seed(properties.PROPERTY_STREAM, law, clusters, 0),
+                )
+                for replicate in range(study.PROPERTY_REPLICATES):
+                    seed = properties.sample_seed(
+                        properties.PROPERTY_STREAM, law, clusters, replicate
+                    )
+                    sizes = np.random.default_rng(seed).integers(low, high + 1, size=clusters)
+                    if replicate == 0:
+                        assert np.array_equal(np.bincount(drawn["cluster"]), sizes)
+                    largest = max(largest, sizes.max() / sizes.sum())
+        assert 0.06 < largest < MEASURED_CLUSTER_SHARE
 
 
 def test_the_counts() -> None:

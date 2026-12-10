@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from .._refusal import Refusal, RefusalReason
-from ._learner_refusals import _REDIRECTS, _fitted_method
+from ._learner_refusals import _REDIRECTS, _fitted_method, with_article
 
 __all__ = [
     "CONTINUOUS_TREATMENT_CONDITION",
@@ -33,7 +33,8 @@ __all__ = [
     "weight_tools_refusal",
 ]
 
-#: The condition of every non-TMLE refusal, after ``"{what} refuses a {method} fit: "``.
+#: The condition of every non-TMLE refusal, after ``"{what} refuses a {method} fit: "``
+#: (``"an"`` before a vowel).
 NON_TMLE_WEIGHT_CONDITION: Final = (
     "the inverse-weight calibration and the balance tests cover TMLE estimators only, because "
     "they read the weights a targeted estimator divides by, and no new tool "
@@ -85,7 +86,7 @@ def _design_refusal(what: str, data: Any) -> Refusal | None:
 def _redirect(what: str, method: str, alternative: str) -> Refusal:
     return Refusal(
         RefusalReason.API_REDIRECTION,
-        f"{what} refuses a {method} fit: {NON_TMLE_WEIGHT_CONDITION}",
+        f"{what} refuses {with_article(method)} fit: {NON_TMLE_WEIGHT_CONDITION}",
         alternative=alternative,
     )
 

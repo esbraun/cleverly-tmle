@@ -23,6 +23,7 @@ __all__ = [
     "family_ladder_refusal",
     "family_refusal",
     "learner_tools_refusal",
+    "with_article",
 ]
 
 #: The condition of every non-TMLE refusal.
@@ -44,6 +45,11 @@ _REDIRECTS: Final = {
 _LATER_PARTS: Final = {
     "dose_response": "D",
 }
+
+
+def with_article(name: str) -> str:
+    """``name`` after "a" or "an" by its first letter ("an adaptive_iptw", "a gcomp")."""
+    return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
 
 
 def _fitted_method(result: Any) -> str:
@@ -118,7 +124,7 @@ def learner_tools_refusal(result: Any, what: str = "the learner tools") -> Refus
     if redirect is not None:
         return Refusal(
             RefusalReason.API_REDIRECTION,
-            f"{what} refuses a {method} fit: {NON_TMLE_CONDITION}",
+            f"{what} refuses {with_article(method)} fit: {NON_TMLE_CONDITION}",
             alternative=redirect,
         )
     part = _LATER_PARTS.get(family)

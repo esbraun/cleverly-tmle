@@ -444,13 +444,16 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         assert quadratic > 4 * grown
     else:
         # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
-        # within 2.25 times the growth.  A control that the budget misses the growth without
+        # within 2.5 times the growth.  The growth of the one-covariate treatment fit depends on
+        # what the process already holds: 303,000 bytes in a fresh 3.13 process, 297,465 after
+        # the rest of this module, and 278,967 on a 3.11 CI worker (term 640,000, ratios 2.11,
+        # 2.15 and 2.29), so the earlier 2.25 failed on worker state alone.  A control that the budget misses the growth without
         # those vectors held on all follow-up by 4 to 11 kB (306,880 < 317,999 and
         # 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow less (305,051 and
         # 332,369), so the budget without the vectors covers the growth and no fixture here
         # separates them.  The baselines' control above stays; narrow designs have no witness
         # for the vectors term.
-        assert term <= 2.25 * grown
+        assert term <= 2.5 * grown
 
 
 @pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])

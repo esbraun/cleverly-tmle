@@ -1103,7 +1103,7 @@ FAMILY_REFUSALS = {
 
 #: The condition text of each refusal, keyed as above (plan sec. 1.2).
 TEXTS = {
-    "SequentialIPW": "refuses a ipw fit: the inverse-weight calibration and the balance tests "
+    "SequentialIPW": "refuses an ipw fit: the inverse-weight calibration and the balance tests "
     "cover TMLE estimators only",
     "SNMM": "refuses a snmm fit: the inverse-weight calibration and the balance tests cover "
     "TMLE estimators only",

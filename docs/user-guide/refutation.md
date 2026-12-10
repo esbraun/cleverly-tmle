@@ -207,13 +207,19 @@ between 0.88 and 0.99. Here all three are inside, so the test passed: on outcome
 way, the analysis recovers the effect, its standard error matches the real spread, and its
 intervals cover about 95% of the time.
 
-A sound analysis still fails one of the three numbers by chance in roughly one run of fifteen,
-usually a bias just past its band edge. Before you read a failure as a problem, run the test again
-with another `random_state` and see whether it repeats.
+The test keeps your rows and redraws only the outcome, so its numbers describe your analysis on
+these rows. With a Gaussian outcome and an outcome model that can fit the simulated mean, a sound
+analysis still fails one of the three numbers by chance in roughly one run of fifteen, usually a
+bias just past its band edge. An outcome model that cannot fit the simulated mean can fail the bias
+in most runs, even though the estimate is right on average over new samples. A yes/no or bounded
+outcome that reads the standard-error ratio can fail by chance more often; no study has measured
+that rate yet. Before you read a failure as a problem, run the test again with another
+`random_state` and see whether it repeats.
 
-`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Each test
-makes 400 draws by default; fewer print the numbers with no pass or fail, and fewer than 10 are
-refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
+`outcome_bands=` sets other bands (an `EquivalenceBands` object, one band per number). Only the
+default bands were calibrated, so other bands print the numbers against your bands with no pass or
+fail. Each test makes 400 draws by default; fewer also print the numbers with no pass or fail, and
+fewer than 10 are refused. Each row in `draws` records one draw: its seed, the estimate and standard error, the kind
 of simulated outcome that drew it (`family`), or the refit failure. The result holds only for the
 simulated outcome you declared, which is not your real outcome.
 
@@ -234,7 +240,8 @@ settings record it in `result.method.targeting.q_bounds`, and `None` means you d
 | competing events over time | `MultinomialHazardOutcome` | the same with every effect 0 and `adjustment_scale=0` |
 
 A fit that declares `q_bounds` takes only the bounded outcome, which draws inside those bounds with
-its mean strictly inside them, and a fit without them refuses the bounded outcome. On a yes/no
+its mean strictly inside them. Its mean is a logistic curve in a weighted sum of the covariates, so
+pick an outcome learner that can fit that shape. A fit without them refuses the bounded outcome. On a yes/no
 outcome, `simulated_outcome` with the default `BernoulliAdjustmentOutcome` reports the bias only. A
 nonzero effect then differs from row to row, and because the test keeps your rows and redraws only
 the outcome, the spread of its estimates leaves out the uncertainty from which rows were sampled,
