@@ -1681,13 +1681,22 @@ def _build_rows(tokens: PanelTokens) -> int:
 
 def _forward_rows(spec: JointSpec) -> int:
     """Units per no-grad forward chunk: the ``R + 1`` ``float32`` passes and their activations
-    within the byte budget."""
+    within the byte budget, rounded down to a power of two.
+
+    torch's CPU kernels can give a unit's outputs that differ in the last ``float32`` bit with
+    the number of rows in its batch (on one machine, batches of 7, 10 or 13 rows moved a
+    censoring logit by one unit in the last place where 1, 2, 4, 8, ... 64 did not).  Full
+    chunks of a power of two keep to the sizes where they agree, and at the
+    :data:`DEFAULT_PREDICT_BATCH` cap a prediction's chunks are the ones before chunking was
+    bounded in bytes.
+    """
     passes = spec.n_regimens + 1
     activations = (
         passes * spec.n_layers * (_ACT_C1 * spec.d_model + spec.d_ff + spec.n_heads * spec.n_tokens)
     )
     per_unit = spec.n_tokens * (4 * spec.token_width * passes + 4 * activations)
-    return max(1, _chunk_bytes() // per_unit)
+    rows = max(1, _chunk_bytes() // per_unit)
+    return 1 << (rows.bit_length() - 1)
 
 
 def _carry(total: np.ndarray | None, work: np.ndarray, size: int) -> np.ndarray:
