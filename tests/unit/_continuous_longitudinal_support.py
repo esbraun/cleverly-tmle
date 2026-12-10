@@ -20,7 +20,7 @@ from cleverly.survival import longitudinal
 from cleverly.survival._longitudinal_data import ContinuousLongitudinalData, weighted
 from cleverly.survival.longitudinal import ContinuousLongitudinalTMLE
 
-#: The column of ``L(s_k)`` in the window design ``(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k)``;
+#: The column of ``L(s_k)`` in the window design ``(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0})``;
 #: a ``NoL`` learner drops it.
 L_COLUMN = 2
 #: The column of ``L(s_k)`` in the treatment design, the window without ``A(s_k)``.

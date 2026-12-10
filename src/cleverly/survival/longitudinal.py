@@ -594,9 +594,9 @@ class ContinuousLongitudinalTMLE:
     treatment_learner : classifier or None
         The treatment model at baseline and the decision visits; ``None`` selects among a
         main-terms and three L1 logistic models by cross-validated log loss, each on the
-        treatment design with a baseline indicator interacted with every column, so baseline
-        and visit decisions have their own coefficients.  A supplied classifier reads the design
-        as it is.
+        treatment design with the first-visit indicator interacted with ``W``, ``L`` and
+        ``s_k``, so baseline and visit decisions have their own coefficients.  A supplied
+        classifier reads the design as it is.
     continuation_learner : regressor or None
         The regression of each bin's soft event fraction on the window, the visit time and the
         bin, with ``fit(X, y, sample_weight)`` and ``predict(X)``; ``None`` selects between a

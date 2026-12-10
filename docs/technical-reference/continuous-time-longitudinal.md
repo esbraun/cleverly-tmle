@@ -60,8 +60,11 @@ restriction, stated in `ContinuousLongitudinalRecord.history_restriction`. A bas
 previous treatment. The first-visit indicator $1\{k = 0\}$ gives those rows a level of their own,
 and the filler $\tfrac12$ is the midpoint of the codes, which recoding the treatment
 ($A \to 1 - A$) leaves in place. Every column then maps to an affine function of the same
-columns, and a standardized column to its own negative, so every library fits the same model
-whichever level sorts first. A filler at one code pools "no previous visit" with "previously at
+columns, and a standardized column to its own negative, so every default library fits the same
+model whichever level sorts first. A supplied learner is invariant too when it is unpenalized or
+penalizes standardized main terms by a sign-invariant penalty; a penalized
+`CoxHazard("interaction")` is not, since its products with the treatment are not mapped to their
+own negatives. A filler at one code pools "no previous visit" with "previously at
 that level", and the estimates then depend on the coding (audit finding X171-F7).
 
 **Visit cap.** The fit models visits up to a cap $K^*_r$ per regime: the largest $K$ at which
