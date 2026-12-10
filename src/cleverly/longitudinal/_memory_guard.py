@@ -1271,7 +1271,10 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
     "networks": (1, 5),
     "batch_size": (64, 1024),
     "d_model": (8, 32),
+    "heads": (2, 4),
+    "d_ff": (16, 64),
     "layers": (1, 2),
+    "folds": (10, 10),
 }
 
 
@@ -1903,6 +1906,8 @@ _FIELD_NAMES: dict[str, Callable[[int], str]] = {
     "networks": lambda v: _counted(v, "network"),
     "batch_size": lambda v: f"batch_size={v:,}",
     "d_model": lambda v: f"d_model={v}",
+    "heads": lambda v: _counted(v, "attention head"),
+    "d_ff": lambda v: f"d_ff={v}",
     "layers": lambda v: _counted(v, "encoder layer"),
 }
 
@@ -1927,7 +1932,9 @@ def outside_range(counts: FitCounts) -> str | None:
     against :data:`DRIFT_RANGE` too; above :data:`DRIFT_FULL_NODES` nodes, its units and
     columns against :data:`DRIFT_LONG_RANGE`.  A joint learner's fit is in range with one
     repeat, one horizon, no bootstrap or replicate-weight refits, the default module and
-    training loop, and every field of :data:`JOINT_RANGE` within its bounds.
+    training loop, and every field of :data:`JOINT_RANGE` within its bounds; when the joint
+    calibration's whole-call readings cover it as well (:func:`_joint_covers`), the family's
+    own fitted bounds and extensions do not apply.
 
     Parameters
     ----------
@@ -1983,8 +1990,11 @@ def outside_range(counts: FitCounts) -> str | None:
                 for name in drift_out
             )
             reasons.append(f"{phrase} with the drift correction")
+    joint_covers = False
     if counts.joint is not None:
-        reasons.extend(_joint_outside(counts, values))
+        joint_reasons = _joint_outside(counts, values)
+        reasons.extend(joint_reasons)
+        joint_covers = not joint_reasons and _joint_covers(counts)
     if counts.adaptive_density:
         learner = [
             name for name, (low, high) in LEARNER_RANGE.items() if not low <= values[name] <= high
@@ -1999,7 +2009,7 @@ def outside_range(counts: FitCounts) -> str | None:
     over = [
         name for name, value in values.items() if not bounds[name][0] <= value <= bounds[name][1]
     ]
-    if over:
+    if over and not joint_covers:
         misses = [
             [name for name, value in values.items() if not bounds[name][0] <= value <= top[name]]
             for _, top in EXTENSIONS.get(counts.family, ())
@@ -2014,6 +2024,29 @@ def outside_range(counts: FitCounts) -> str | None:
                 phrase += " with " + ", ".join(_FIELD_NAMES[name](values[name]) for name in nearest)
             reasons.append(phrase)
     return "; ".join(reasons) or None
+
+
+def _joint_covers(counts: FitCounts) -> bool:
+    """Whether the joint calibration's whole-call readings cover a fit inside its box.
+
+    The joint cells measured the whole call, recursion included, on the plain LTMLE family
+    (binary treatment, one cause, no working model, learned nodes, pooled stacks, drift or
+    binned density) with censoring, and the whole-call prediction read above its peak and
+    within :data:`FACTOR` of it there, whichever phase peaked (:data:`JOINT_RANGE` bounds the
+    design width through the stored token values).  A joint fit inside that box with that
+    setup, or the same without censoring, is covered by those readings, so the recursion
+    family's own box does not apply.
+    """
+    return not (
+        counts.family != "ltmle"
+        or counts.levels > 2
+        or counts.causes != 1
+        or counts.msm
+        or counts.learned_nodes
+        or counts.pooled
+        or counts.drift
+        or counts.adaptive_density
+    )
 
 
 def _joint_outside(counts: FitCounts, values: dict[str, int]) -> list[str]:
@@ -2040,7 +2073,10 @@ def _joint_outside(counts: FitCounts, values: dict[str, int]) -> list[str]:
         "networks": joint.networks,
         "batch_size": joint.batch_size,
         "d_model": joint.d_model,
+        "heads": joint.heads,
+        "d_ff": joint.d_ff,
         "layers": joint.layers,
+        "folds": counts.folds,
     }
     unmeasured += [
         _FIELD_NAMES[name](joint_values[name])

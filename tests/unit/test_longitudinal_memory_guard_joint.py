@@ -10,15 +10,16 @@ resident peak ran to many times its prediction. These tests hold:
   :data:`FACTOR`;
 - the parameter count against the network it counts;
 - a traced fit whose token arrays the computed part covers;
-- the mutation that drops the joint terms, which reads under the resident peaks and admits a
-  budget the joint prediction refuses;
-- the in-range predicate, the preview and the refusal of a joint fit.
+- the mutation that drops the joint terms, which reads under the resident peaks;
+- the in-range predicate, the preview, and the refusal of a joint fit, whose stated figure holds
+  the joint phase (without it the figure falls back to the bare panel's).
 """
 
 from __future__ import annotations
 
 import gc
 import itertools
+import re
 import tracemalloc
 import warnings
 from dataclasses import replace
@@ -189,11 +190,19 @@ def _counts(**changes: Any) -> Any:
     return replace(generate.joint_counts(row), **changes)
 
 
-def test_a_calibrated_joint_fit_carries_no_joint_clause() -> None:
-    """Every record is inside the joint box; the recursion's own family box still applies."""
+def test_a_calibrated_joint_fit_is_in_range() -> None:
+    """The whole-call readings cover every record, so no record gets extrapolation text."""
     for row in generate.joint_cells():
-        reason = _memory_guard.outside_range(generate.joint_counts(row))
-        assert reason is None or "with the joint learner" not in reason, row["cell"]
+        assert _memory_guard.outside_range(generate.joint_counts(row)) is None, row["cell"]
+
+
+@pytest.mark.parametrize(
+    "changes", [{"learned_nodes": 1}, {"levels": 3}, {"msm": True}, {"joint": None}]
+)
+def test_the_family_box_applies_off_the_joint_setup(changes: dict[str, Any]) -> None:
+    """Off the setup the joint cells measured, the recursion family's own box applies again."""
+    reason = _memory_guard.outside_range(_counts(**changes))
+    assert reason is not None and "410 design columns" in reason
 
 
 @pytest.mark.parametrize(
@@ -209,11 +218,23 @@ def test_a_joint_fit_past_the_joint_box_is_named(changes: dict[str, Any], named:
     assert reason is not None and named in reason
 
 
-def test_a_joint_field_past_the_box_is_named() -> None:
-    joint = _counts().joint
-    wide = _counts(joint=replace(joint, batch_size=4096))
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ({"batch_size": 4096}, "batch_size=4,096"),
+        ({"d_ff": 2048}, "d_ff=2048"),
+        ({"heads": 8}, "8 attention heads"),
+    ],
+)
+def test_a_joint_field_past_the_box_is_named(changes: dict[str, Any], named: str) -> None:
+    wide = _counts(joint=replace(_counts().joint, **changes))
     reason = _memory_guard.outside_range(wide)
-    assert reason is not None and "with the joint learner" in reason
+    assert reason is not None and f"{named} with the joint learner" in reason
+
+
+def test_a_fold_count_off_the_calibration_is_named() -> None:
+    reason = _memory_guard.outside_range(_counts(folds=2))
+    assert reason is not None and "2 folds with the joint learner" in reason
 
 
 def test_the_preview_names_the_joint_networks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -229,4 +250,11 @@ def test_the_refusal_names_the_joint_learner() -> None:
     with pytest.raises(LongitudinalMemoryError) as raised, warnings.catch_warnings():
         warnings.simplefilter("ignore")
         estimator.fit(_frame(300), weights="wt", **_columns())
-    assert "the joint learner" in str(raised.value)
+    message = str(raised.value)
+    assert "the joint learner" in message
+    # The stated figure holds the joint phase: without it, it falls back to the bare panel's
+    # tens of MiB, under the margined PyTorch intercept alone.
+    stated = re.search(r"about [\d.]+ [KMG]iB \(([\d,]+) bytes\)", message)
+    assert stated is not None
+    figure = int(stated.group(1).replace(",", ""))
+    assert figure >= _memory_guard.MARGIN * _memory_guard.JOINT["torch"]

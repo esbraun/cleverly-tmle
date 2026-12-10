@@ -4160,29 +4160,29 @@ where the drift loop sets the peak.
 
 ### The joint learner in the guard
 
-An `LTMLE` with a `joint_learner` (Deep LTMLE, above) fits one network per fold on the whole
-panel before the recursion, so the guard adds that phase as its own term (audit finding X167-F1).
-The parent holds the prepared panel's token arrays, in the compact layout of $n (8 c_w + S + 11 T
-+ 8)$ bytes, where $S = 1 + 4T$ is the token count and $c_w$ the values stored per row, the
-regimens' inputs, the stitched predictions and PyTorch itself ($c_{\text{torch}}$). One fold's
-network holds its training rows' compact cache, one padded input chunk and one forward chunk (each
-at most 64 MiB), its parameters $P$ with their gradients, two Adam moments and the best-epoch copy
-($20 P$ bytes per network), its held-out predictions, and the fitted share of one training batch's
-activations and of the stored values:
+An `LTMLE` with a `joint_learner` (Deep LTMLE, above) fits one network per fold on the whole panel
+before the recursion, so the guard adds that phase as its own term (audit finding X167-F1). The
+parent holds the prepared panel's token arrays, in the compact layout of $n (8 c_w + S + 11 T + 8)$
+bytes, where $S = 1 + 4T$ is the token count and $c_w$ the values stored per row, the regimens'
+inputs and indicators ($9 n R T + 8 n$ bytes for $R$ regimens), the stitched predictions and PyTorch
+itself ($c_{\text{torch}}$); `_joint_parts` in `cleverly.longitudinal._memory_guard` lists every
+term. One fold's network holds its training rows' compact cache, one padded input chunk and one
+forward chunk (each at most 64 MiB), its parameters $P$ with their gradients, two Adam moments and
+the best-epoch copy ($20 P$ bytes per network), its held-out predictions, and the fitted share of
+one training batch's activations and of the stored values:
 
 $$
 \text{one} = \text{computed} + c_{\text{act}}\, b\, a + c_{\text{res}}\, n_{\text{fit}}\, c_w,
 $$
 
 with $a = 4 S L (8 d + d_{ff} + h S)$ bytes of activations per row at batch size $b$. At one worker
-the folds run in turn in the parent, so the phase peaks at the parent's part, $c_{\text{torch}}$
-and one network. At $j > 1$ workers $\min(j, F)$ networks run at once, the workers map the shared
-token arrays, and every worker adds the base worker allowance and $c_{\text{torch,worker}}$: the
-fixed intercept of PyTorch in a worker, which this phase's memory line (at most 8 designs and
-3 GB above the data) states separately rather than capping the workers. Through the recursion the phase leaves the stitched
-predictions, the fitted networks, PyTorch in the parent and, when the recursion runs workers,
-PyTorch in each of them; the call peaks at the larger of the joint phase and the recursion with that
-residue.
+the folds run in turn in the parent, so the phase peaks at the parent's part, $c_{\text{torch}}$ and
+one network. At $j > 1$ workers $\min(j, F)$ networks run at once, the workers map the shared token
+arrays, and every worker adds the base worker allowance and $c_{\text{torch,worker}}$: the fixed
+intercept of PyTorch in a worker, which the guard states as its own term rather than capping the
+workers. Through the recursion the phase leaves the stitched predictions, the fitted networks,
+PyTorch in the parent and, when the recursion runs workers, PyTorch in each of them; the call peaks
+at the larger of the joint phase and the recursion with that residue.
 
 `tracemalloc` does not see PyTorch's allocator, so the resident readings set the constants: the
 linear program minimizes the largest margined prediction over a one-process resident peak, subject
@@ -4209,16 +4209,24 @@ covariates, one or five networks, batch sizes 64 and 1,024, and one or four work
 | networks per fold | 1 to 5 |
 | batch size | 64 to 1,024 |
 | model width | 8 to 32 |
+| attention heads | 2 to 4 |
+| feed-forward width | 16 to 64 |
 | layers | 1 to 2 |
+| outer folds | 10 |
 
-With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to 3.10 times its peak over the cells that bound it from above (a traced reading at
-four workers sees the parent's Python allocations only and counts as a floor). Without the joint terms the guard's estimate before the margin is 0.10 to 1.27 of the resident peak, so the
-guard without this term would admit a joint fit at a budget its resident peak exceeds. A joint fit
-is inside the calibrated range when every field above is within its bounds, with one horizon, one
-repeat, no bootstrap, no refits and no user hook; anything else gets the extrapolation clause "with
-the joint learner". `tests/unit/test_longitudinal_memory_guard_joint.py` replays the records, holds
-the parameter count against the network, and holds a traced fit whose token arrays the computed
-part covers.
+With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to
+3.10 times its peak over the cells that bound it from above (a traced reading at four workers sees
+the parent's Python allocations only and counts as a floor). Without the joint terms the guard's
+estimate before the margin is 0.10 to 1.27 of the resident peak, so the guard without this term
+would admit a joint fit at a budget its resident peak exceeds. A joint fit is inside the calibrated
+range when every field above is within its bounds, with one horizon, one repeat, no bootstrap, no
+refits and no user hook; anything else gets the extrapolation clause "with the joint learner".
+Because the cells measured the whole call, recursion included, a joint fit inside that box on the
+same plain setup (binary treatment, one cause, no working model, learned nodes, pooled stacks, drift
+correction or binned density, with or without censoring) is not also held to the recursion family's
+own box above. `tests/unit/test_longitudinal_memory_guard_joint.py` replays the records, holds the
+parameter count against the network, and holds a traced fit whose token arrays the computed part
+covers.
 
 ### The density route
 

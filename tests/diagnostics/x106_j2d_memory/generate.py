@@ -531,7 +531,10 @@ JOINT_FIELDS = {
     "networks": "networks",
     "batch_size": "batch_size",
     "d_model": "d_model",
+    "heads": "heads",
+    "d_ff": "d_ff",
     "layers": "layers",
+    "folds": "folds",
 }
 
 
@@ -587,7 +590,10 @@ def joint_table() -> str:
         "networks": "networks per fold",
         "batch_size": "batch size",
         "d_model": "model width",
+        "heads": "attention heads",
+        "d_ff": "feed-forward width",
         "layers": "layers",
+        "folds": "outer folds",
     }
     rows = ["| constant | value |", "| --- | --- |"]
     rows += [f"| {labels[k]} | {_number(v)} |" for k, v in joint_constants().items()]

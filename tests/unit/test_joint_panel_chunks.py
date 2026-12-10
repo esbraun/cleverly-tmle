@@ -52,20 +52,26 @@ FORCED = {"build": 5, "forward": 4}
 # ---------------------------------------------------------------------------- the law
 
 
-def _frame(n: int = N, seed: int = 11) -> pd.DataFrame:
-    """A survival panel with censoring, blocks of widths 3, 1 and 2, nonzero covariate means,
-    and an unequal weight column."""
+#: The witness law's block widths: node t's covariates, and the baseline's.
+WIDTHS = (3, 1, 2)
+BASELINE = 2
+
+
+def _frame(
+    n: int = N, seed: int = 11, widths: tuple[int, ...] = WIDTHS, baseline: int = BASELINE
+) -> pd.DataFrame:
+    """A survival panel with censoring, blocks of widths 3, 1 and 2 (or ``widths``), nonzero
+    covariate means, and an unequal weight column."""
     rng = np.random.default_rng(seed)
-    w = rng.uniform(-1, 1, (n, 2))
-    cols: dict[str, Any] = {"W1": 3.0 + w[:, 0], "W2": -2.0 + w[:, 1]}
+    w = rng.uniform(-1, 1, (n, max(baseline, 1)))
+    cols: dict[str, Any] = {f"W{j + 1}": (3.0 - 5.0 * j) + w[:, j] for j in range(baseline)}
     arm = np.zeros(n)
     alive = np.ones(n, dtype=bool)
     observed = np.ones(n, dtype=bool)
-    widths = {1: 3, 2: 1, 3: 2}
-    for t in range(1, NODES + 1):
+    for t in range(1, len(widths) + 1):
         live = alive & observed
-        block = 1.5 + 0.4 * arm[:, None] + rng.normal(size=(n, widths[t]))
-        for j in range(widths[t]):
+        block = 1.5 + 0.4 * arm[:, None] + rng.normal(size=(n, max(widths[t - 1], 1)))
+        for j in range(widths[t - 1]):
             cols[f"L{t}_{j}"] = np.where(live, block[:, j], np.nan)
         lp = -0.5 + 1.5 * arm + 0.3 * np.tanh(block[:, 0] - 1.5) + 0.4 * w[:, 0]
         treated = (rng.uniform(size=n) < 1 / (1 + np.exp(-lp))).astype(float)
@@ -84,14 +90,13 @@ def _frame(n: int = N, seed: int = 11) -> pd.DataFrame:
     return pd.DataFrame(cols)
 
 
-def _columns() -> dict[str, Any]:
-    widths = {1: 3, 2: 1, 3: 2}
-    nodes = range(1, NODES + 1)
+def _columns(widths: tuple[int, ...] = WIDTHS, baseline: int = BASELINE) -> dict[str, Any]:
+    nodes = range(1, len(widths) + 1)
     return {
         "outcome": [f"Y{t}" for t in nodes],
         "treatment": [f"A{t}" for t in nodes],
-        "baseline": ["W1", "W2"],
-        "time_varying": [[f"L{t}_{j}" for j in range(widths[t])] for t in nodes],
+        "baseline": [f"W{j + 1}" for j in range(baseline)],
+        "time_varying": [[f"L{t}_{j}" for j in range(widths[t - 1])] for t in nodes],
         "censoring": [f"C{t}" for t in nodes],
     }
 
@@ -122,7 +127,9 @@ def _panel() -> tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     return _capture(_frame())
 
 
-def _capture(frame: pd.DataFrame) -> tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def _capture(
+    frame: pd.DataFrame, estimator: LTMLE | None = None, columns: dict[str, Any] | None = None
+) -> tuple[Any, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """The data, followers, arms, weights and fold assignment the joint path hands the
     learner, captured at the seam."""
     captured: dict[str, Any] = {}
@@ -137,7 +144,9 @@ def _capture(frame: pd.DataFrame) -> tuple[Any, np.ndarray, np.ndarray, np.ndarr
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(joint_module, "fit_networks", capture)
         with pytest.raises(_Captured):
-            _ltmle(TDTransformer()).fit(frame, weights="wt", **_columns())
+            (estimator or _ltmle(TDTransformer())).fit(
+                frame, weights="wt", **(columns or _columns())
+            )
     return (
         captured["data"],
         captured["followers"],
@@ -182,8 +191,12 @@ def _force(patch: pytest.MonkeyPatch, budget: str | None) -> None:
 
 @functools.cache
 def _pin() -> dict[str, Any]:
+    """``panel_tokens`` at the pin on the witness law, as dense arrays."""
+    return _pin_of(_panel()[0])
+
+
+def _pin_of(data: Any) -> dict[str, Any]:
     """``panel_tokens`` at the pin, as dense arrays."""
-    data = _panel()[0]
     scaler = OutcomeScaler.identity()
     n, n_nodes = data.n, data.n_times
     blocks = [data.baseline, *data.time_varying]
@@ -512,6 +525,55 @@ def test_a_fitted_learner_holds_no_panel() -> None:
 
 
 # ---------------------------------------------------------------------------- mutations
+
+
+#: Block shapes the main law does not reach: (covariate widths per node, baseline width).
+EDGE_SHAPES = [((0,), 2), ((1,), 1), ((0, 2), 2), ((1, 1), 1), ((1, 0, 1), 1)]
+
+
+@pytest.mark.parametrize(("widths", "baseline"), EDGE_SHAPES)
+def test_edge_shapes_build_the_pins_tokens_and_scale(
+    widths: tuple[int, ...], baseline: int
+) -> None:
+    """One node, one-column and empty blocks, and one regimen: the compact tokens, their
+    regimen substitution and the carried scale equal the pin's dense arrays."""
+    nodes = len(widths)
+    estimator = LTMLE(
+        {"always": 1}, n_folds=2, horizons=(nodes,), joint_learner=TDTransformer(), random_state=7
+    )
+    frame = _frame(120, widths=widths, baseline=baseline)
+    data, _, arms, weights, assignment = _capture(frame, estimator, _columns(widths, baseline))
+    tokens, pin = joint_module.panel_tokens(data), _pin_of(data)
+    rows = np.flatnonzero(assignment != 0)
+    assert np.array_equal(tokens.padded(), pin["values"])
+    reference = _pin_regimen_values(pin["values"], arms[0], nodes)
+    assert np.array_equal(tokens.padded(rows, arm=arms[0][rows]), reference[rows])
+    centre, scale = transformer_module._token_scale(tokens, weights[rows], rows)
+    expected = _pin_token_scale(pin["values"][rows], pin["visible"][rows], weights[rows])
+    assert np.array_equal(centre, expected[0]) and np.array_equal(scale, expected[1])
+
+
+def test_a_single_regimen_fit_does_not_depend_on_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With one regimen and an empty block, one-unit build and forward chunks give the fit one
+    chunk gives."""
+    widths, baseline = (1, 0, 1), 1
+    frame, columns = _frame(120, widths=widths, baseline=baseline), _columns(widths, baseline)
+    learner = TDTransformer(**SMALL, random_state=0)
+
+    def fit() -> Any:
+        return LTMLE(
+            {"always": 1}, n_folds=2, horizons=(3,), joint_learner=learner, random_state=7
+        ).fit(frame, weights="wt", **columns)
+
+    default = fit()
+    monkeypatch.setattr(transformer_module, "_chunk_bytes", lambda: 1)
+    forced = fit()
+    assert default.estimates.keys() == forced.estimates.keys()
+    for name, estimate in default.estimates.items():
+        assert estimate.psi == forced.estimates[name].psi, name
+        assert estimate.variance == forced.estimates[name].variance, name
 
 
 def _wrap_padded(patch: pytest.MonkeyPatch, mutate: Any) -> None:
