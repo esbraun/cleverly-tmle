@@ -1,0 +1,15 @@
+=== canonical-stratified-incremental-msm part continuous
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/npcausal_stratified_incremental/parts.py --part continuous --output /root/f6msm/p1 --jobs 4
+commit: dd485959139d3e001104aa11ccadea9274032db8; upstream dd485959139d3e001104aa11ccadea9274032db8
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.18; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.10.0; joblib 1.6.0
+installed distributions: 118, sha256 76a5a062184c5e590255d9988d0412187d7896e3296d16fa013c215e01560ada
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-10T15:52:38+00:00
+finished: 2026-12-10T16:08:35+00:00
+wall seconds: 956.6
+exit code: 0
+sha256 part.json: bcd056deffc65bbfe492ea08db2804d3535d204c341538efe92a445e532d6c65
+
