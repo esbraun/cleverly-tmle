@@ -11,6 +11,7 @@ where every component changes the answer.
 from __future__ import annotations
 
 import importlib
+import itertools
 import warnings
 from dataclasses import replace
 from typing import Any
@@ -34,6 +35,7 @@ from cleverly.exposure_ranking import (
     AdjustmentKey,
     ExposureRankingResult,
     _bh_adjust,
+    _canonical_key,
     _max_t_statistics,
     _null_draws,
     _row_correlation,
@@ -305,14 +307,17 @@ class TestTheRun:
     def test_the_adjusted_p_values_follow_the_procedure(
         self, ranked: ExposureRankingResult
     ) -> None:
-        # The draws are made in the order the rows were fitted: candidate by candidate, each
-        # candidate's parameters in its fit's order.
-        fitted = [
-            (candidate, name)
-            for candidate in ranked.facts.candidates
-            for name in ranked.fits[candidate].estimates
-            if name.startswith("ate")
-        ]
+        # The draws are made in the sorted order of the row labels (digit runs as numbers), so
+        # that the order of ``candidates=`` moves no adjusted p-value.
+        fitted = sorted(
+            (
+                (candidate, name)
+                for candidate in ranked.facts.candidates
+                for name in ranked.fits[candidate].estimates
+                if name.startswith("ate")
+            ),
+            key=lambda row: _canonical_key(f"{row[0]}: {row[1]}"),
+        )
         by_row = {(entry.candidate, entry.parameter): entry for entry in ranked}
         estimates = [by_row[row].estimate for row in fitted]
         pvalues = np.array([estimate.pvalue for estimate in estimates])
@@ -365,6 +370,48 @@ class TestTheRun:
         sidak = [max(1.0 - (1.0 - pvalues[j]) ** (m - j) for j in range(k + 1)) for k in range(m)]
         np.testing.assert_allclose([e.adjusted_pvalue for e in mutated], sidak, atol=0.01)
         assert mutated[0].adjusted_pvalue - shipped[0].adjusted_pvalue > 0.02
+
+    def test_the_canonical_order_reads_digit_runs_as_numbers(self) -> None:
+        labels = ["Z: ate[2.0 vs 0.0]", "X10: ate", "X01: ate", "X2: ate", "X1: ate"]
+        assert sorted(labels, key=_canonical_key) == [
+            "X01: ate",
+            "X1: ate",
+            "X2: ate",
+            "X10: ate",
+            "Z: ate[2.0 vs 0.0]",
+        ]
+
+    def test_the_candidate_order_moves_no_adjusted_p_value(
+        self, ranked: ExposureRankingResult, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every order of the candidates gives the same adjusted p-values. The control draws
+        in the order the rows were fitted, which hands the same normal vectors to other rows
+        under a permutation, and must fail the comparison."""
+
+        def adjusted(result: ExposureRankingResult) -> dict[tuple[str, str], float]:
+            return {(e.candidate, e.parameter): e.adjusted_pvalue for e in result}
+
+        reference = adjusted(ranked)
+        orders = list(itertools.permutations(("X1", "X2", "Z")))
+        for order in orders:
+            moved = adjusted(_run(candidates=order))
+            assert moved.keys() == reference.keys()
+            np.testing.assert_allclose(
+                [moved[row] for row in reference], list(reference.values()), rtol=0, atol=1e-12
+            )
+        module = importlib.import_module("cleverly.exposure_ranking")
+        monkeypatch.setattr(
+            module,
+            "_canonical_step_down",
+            lambda labels, pvalues, correlation, draws, seed: _step_down(
+                _max_t_statistics(pvalues), pvalues, _null_draws(correlation, draws, seed)
+            ),
+        )
+        mutated = [adjusted(_run(candidates=order)) for order in orders]
+        spread = max(
+            abs(one[row] - other[row]) for one in mutated for other in mutated for row in reference
+        )
+        assert spread > 1e-3
 
     def test_keep_fits_false_gives_the_same_adjustment(self, ranked: ExposureRankingResult) -> None:
         dropped = _run(keep_fits=False)
@@ -449,6 +496,21 @@ class TestTheRefusals:
     def test_a_non_integer_seed(self, call: Any) -> None:
         with pytest.raises(TypeError, match="multiplier_seed must be an integer"):
             call(_frame(), outcome="Y", candidates=["X1"], covariates=["W"], multiplier_seed=True)
+
+    @pytest.mark.parametrize("adjustment", ["max_t", "bh"])
+    def test_a_negative_seed_before_any_fit(self, call: Any, adjustment: str) -> None:
+        """numpy reads the seed only after the last fit; the check must come first."""
+        with pytest.raises(ValueError, match="multiplier_seed must be a non-negative integer"):
+            call(
+                _frame(),
+                outcome="Y",
+                candidates=["X1", "X2"],
+                covariates=["W"],
+                estimator=_estimator(**never_fit_learners()),
+                adjustment=adjustment,
+                multiplier_seed=-1,
+            )
+        assert NeverFit.calls == 0
 
     def test_estimated_weights(self, call: Any) -> None:
         frame = _frame()
