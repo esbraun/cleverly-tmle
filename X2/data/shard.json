@@ -10,7 +10,7 @@
    "openblas 0.3.31.dev SkylakeX",
    "openblas 0.3.34.106.0 SkylakeX"
   ],
-  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
  },
  "n": 1000,
  "replicates": 1000,
