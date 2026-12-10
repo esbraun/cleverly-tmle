@@ -4158,6 +4158,68 @@ pooled phase sets and the pooled term covers. `guard=()` is hazard `LTMLE` and p
 `tests/unit/test_longitudinal_memory_guard_drift.py` replays the records and holds a traced fit
 where the drift loop sets the peak.
 
+### The joint learner in the guard
+
+An `LTMLE` with a `joint_learner` (Deep LTMLE, above) fits one network per fold on the whole
+panel before the recursion, so the guard adds that phase as its own term (audit finding X167-F1).
+The parent holds the prepared panel's token arrays, in the compact layout of $n (8 c_w + S + 11 T
++ 8)$ bytes, where $S = 1 + 4T$ is the token count and $c_w$ the values stored per row, the
+regimens' inputs, the stitched predictions and PyTorch itself ($c_{\text{torch}}$). One fold's
+network holds its training rows' compact cache, one padded input chunk and one forward chunk (each
+at most 64 MiB), its parameters $P$ with their gradients, two Adam moments and the best-epoch copy
+($20 P$ bytes per network), its held-out predictions, and the fitted share of one training batch's
+activations and of the stored values:
+
+$$
+\text{one} = \text{computed} + c_{\text{act}}\, b\, a + c_{\text{res}}\, n_{\text{fit}}\, c_w,
+$$
+
+with $a = 4 S L (8 d + d_{ff} + h S)$ bytes of activations per row at batch size $b$. At one worker
+the folds run in turn in the parent, so the phase peaks at the parent's part, $c_{\text{torch}}$
+and one network. At $j > 1$ workers $\min(j, F)$ networks run at once, the workers map the shared
+token arrays, and every worker adds the base worker allowance and $c_{\text{torch,worker}}$: the
+fixed intercept of PyTorch in a worker, which this phase's memory line (at most 8 designs and
+3 GB above the data) states separately rather than capping the workers. Through the recursion the phase leaves the stitched
+predictions, the fitted networks, PyTorch in the parent and, when the recursion runs workers,
+PyTorch in each of them; the call peaks at the larger of the joint phase and the recursion with that
+residue.
+
+`tracemalloc` does not see PyTorch's allocator, so the resident readings set the constants: the
+linear program minimizes the largest margined prediction over a one-process resident peak, subject
+to at least the margin times every traced peak and 1.10 times every resident one, and the worker
+intercept is then the least that keeps each four-worker tree, and each worker's share of it, at the
+same floor. The cells are X167-F1's calibration (`rows/X167/fixes/F1/guard/cells.py`, records in
+`joint/cells.jsonl`): the X106 longitudinal law with censoring and ten folds, the default and a
+small network, 2,000 to 30,000 units, 3 to 8 nodes, one to four regimens, 20 to 400 baseline
+covariates, one or five networks, batch sizes 64 and 1,024, and one or four workers:
+
+| constant | value |
+| --- | --- |
+| $c_{\text{torch}}$, bytes | 303,639,112 |
+| $c_{\text{torch,worker}}$, bytes | 23,970,308 |
+| $c_{\text{act}}$ | 1.69 |
+| $c_{\text{res}}$ | 3.69 |
+
+| range | value |
+| --- | --- |
+| units | 2,000 to 30,000 |
+| nodes | 3 to 8 |
+| regimens | 1 to 4 |
+| stored values per row | 136 to 1,467 |
+| networks per fold | 1 to 5 |
+| batch size | 64 to 1,024 |
+| model width | 8 to 32 |
+| layers | 1 to 2 |
+
+With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to 3.10 times its peak over the cells that bound it from above (a traced reading at
+four workers sees the parent's Python allocations only and counts as a floor). Without the joint terms the guard's estimate before the margin is 0.10 to 1.27 of the resident peak, so the
+guard without this term would admit a joint fit at a budget its resident peak exceeds. A joint fit
+is inside the calibrated range when every field above is within its bounds, with one horizon, one
+repeat, no bootstrap, no refits and no user hook; anything else gets the extrapolation clause "with
+the joint learner". `tests/unit/test_longitudinal_memory_guard_joint.py` replays the records, holds
+the parameter count against the network, and holds a traced fit whose token arrays the computed
+part covers.
+
 ### The density route
 
 At a continuous node the density step takes one of three routes, and each has its own pair of

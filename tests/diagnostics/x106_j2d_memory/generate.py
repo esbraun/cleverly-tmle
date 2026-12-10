@@ -409,6 +409,203 @@ def drift_phrases() -> tuple[str, ...]:
     )
 
 
+JOINT_DIR = HERE / "joint"
+JOINT_KEYS = ("torch", "torch_worker", "activation", "residual")
+
+
+def joint_cells() -> list[dict[str, Any]]:
+    """Every joint-learner record of ``joint/cells.jsonl`` (X167-F1 change 10).
+
+    Each record holds a calibration cell's guard counts, read by ``fit_counts`` on the cell's
+    own call, and its readings: ``joint`` the joint phase's peak over the baseline, ``whole``
+    the whole call's, and at ``j > 1`` workers ``per_worker`` one worker's share.  ``kind`` is
+    ``traced`` (Python allocations), ``rss`` (one process's high-water mark) or ``pss`` (the
+    process tree's proportional set size).
+    """
+    return [cast(dict[str, Any], row) for row in _jsonl(JOINT_DIR / "cells.jsonl")]
+
+
+def joint_counts(row: dict[str, Any]) -> Any:
+    """A joint record's guard counts."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    raw = dict(row["counts"])
+    raw["horizons"] = tuple(raw["horizons"])
+    raw["pooled"] = tuple(tuple(phase) for phase in raw.get("pooled", ()))
+    raw["joint"] = guard.JointCounts(**raw["joint"])
+    return guard.FitCounts(**raw)
+
+
+def _joint_floor(row: dict[str, Any]) -> float:
+    """The bytes a cell's joint prediction must reach before :data:`MARGIN`."""
+    from cleverly.longitudinal import _memory_guard as guard
+
+    floor = 1.0 if row["kind"] == "traced" else guard.LEARNER_RESIDENT_FLOOR / guard.MARGIN
+    return floor * float(row["joint"])
+
+
+def joint_ceiling(row: dict[str, Any]) -> bool:
+    """Whether a cell's reading bounds the prediction from above as well as below.
+
+    A traced reading at ``j > 1`` workers sees the parent's Python allocations only, not the
+    workers or PyTorch, so it is a floor and nothing more.
+    """
+    return bool(row["kind"] != "traced" or int(row["jobs"]) == 1)
+
+
+def joint_fit() -> dict[str, float]:
+    """The joint family's constants, fitted on ``joint/cells.jsonl``.
+
+    Stage 1, on the one-process cells: ``torch``, ``activation`` and ``residual`` minimize the
+    largest margined prediction over a resident (``rss``) reading, subject to at least
+    :data:`MARGIN` times every traced peak and :data:`LEARNER_RESIDENT_FLOOR` times every
+    resident one.  Stage 2, on the worker cells: ``torch_worker`` is the least that keeps each
+    tree's reading, and each worker's share, under the same resident floor.  The constants
+    round up: the intercepts to whole bytes, the slopes to four decimals.
+    """
+    import math
+
+    import numpy as np
+    from scipy.optimize import linprog
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    zero = dict.fromkeys(JOINT_KEYS, 0.0)
+
+    def features(counts: Any) -> tuple[float, np.ndarray]:
+        known = guard.joint_bytes(counts, zero)
+        unit = [
+            guard.joint_bytes(counts, {**zero, key: 1.0}) - known
+            for key in ("torch", "activation", "residual")
+        ]
+        return known, np.array(unit)
+
+    single = [r for r in joint_cells() if int(r["jobs"]) == 1]
+    # Variables: torch, activation, residual, and the bound t on the resident ratios.
+    rows, bounds = [], []
+    for row in single:
+        known, x = features(joint_counts(row))
+        rows.append([*(-x), 0.0])
+        bounds.append(known - _joint_floor(row))
+        if row["kind"] == "rss":
+            value = float(row["joint"])
+            rows.append([*(x / value), -1.0])
+            bounds.append(-known / value)
+    result = linprog(
+        [0.0, 0.0, 0.0, 1.0], A_ub=rows, b_ub=bounds, bounds=[(0, None)] * 4, method="highs"
+    )
+    assert result.success, result.message
+    torch = float(math.ceil(result.x[0]))
+    activation = math.ceil(result.x[1] * 1e4) / 1e4
+    residual = math.ceil(result.x[2] * 1e4) / 1e4
+    fitted = {"torch": torch, "torch_worker": 0.0, "activation": activation, "residual": residual}
+    need = 0.0
+    for row in joint_cells():
+        jobs = int(row["jobs"])
+        if jobs == 1:
+            continue
+        counts = joint_counts(row)
+        short = _joint_floor(row) - guard.joint_bytes(counts, fitted)
+        need = max(need, short / jobs)
+        if row.get("per_worker") is not None:
+            worker = guard._joint_parts(counts)[2]
+            one = worker + activation * guard._joint_parts(counts)[3]
+            one += residual * guard._joint_parts(counts)[4]
+            floor = guard.LEARNER_RESIDENT_FLOOR / guard.MARGIN * float(row["per_worker"])
+            need = max(need, floor - guard.WORKER_BYTES - one)
+    fitted["torch_worker"] = float(math.ceil(need))
+    return fitted
+
+
+def joint_constants() -> dict[str, float]:
+    """The joint constants (``joint/constants.json``)."""
+    raw = json.loads((JOINT_DIR / "constants.json").read_text())
+    return {key: float(raw[key]) for key in JOINT_KEYS}
+
+
+JOINT_FIELDS = {
+    "n": "n",
+    "T": "n_times",
+    "plans": "plans",
+    "compact": "compact",
+    "networks": "networks",
+    "batch_size": "batch_size",
+    "d_model": "d_model",
+    "layers": "layers",
+}
+
+
+def joint_range() -> dict[str, tuple[int, int]]:
+    """The bounds of each joint field over the fitted cells."""
+    values: dict[str, list[int]] = {field: [] for field in JOINT_FIELDS}
+    for row in joint_cells():
+        counts = row["counts"]
+        for field, key in JOINT_FIELDS.items():
+            values[field].append(int(counts[key] if key in counts else counts["joint"][key]))
+    return {field: (min(v), max(v)) for field, v in values.items()}
+
+
+def joint_readings() -> dict[str, Any]:
+    """The joint section's quoted readings, from ``joint/cells.jsonl`` and the installed guard.
+
+    ``phase`` is each cell's margined joint prediction over its reading; ``whole`` the margined
+    whole-call prediction over the whole call's reading; ``bare``, on the resident cells, the
+    whole-call prediction before the margin without the joint learner's terms over the same
+    reading.  The cells :func:`joint_ceiling` leaves out enter none of them.
+    """
+    from dataclasses import replace
+
+    from cleverly.longitudinal import _memory_guard as guard
+
+    ratios: dict[str, list[float]] = {"phase": [], "whole": [], "bare": []}
+    for row in joint_cells():
+        if not joint_ceiling(row):
+            continue
+        counts = joint_counts(row)
+        ratios["phase"].append(guard.MARGIN * guard.joint_bytes(counts) / float(row["joint"]))
+        whole = float(row["whole"])
+        ratios["whole"].append(guard.predicted_bytes(counts) / whole)
+        if row["kind"] != "traced":
+            bare = guard.predicted_bytes(replace(counts, joint=None)) / guard.MARGIN
+            ratios["bare"].append(bare / whole)
+    return {key: (min(values), max(values)) for key, values in ratios.items()}
+
+
+def joint_table() -> str:
+    """The reference's table of the joint constants and the joint range."""
+    labels = {
+        "torch": "$c_{\\text{torch}}$, bytes",
+        "torch_worker": "$c_{\\text{torch,worker}}$, bytes",
+        "activation": "$c_{\\text{act}}$",
+        "residual": "$c_{\\text{res}}$",
+    }
+    names = {
+        "n": "units",
+        "T": "nodes",
+        "plans": "regimens",
+        "compact": "stored values per row",
+        "networks": "networks per fold",
+        "batch_size": "batch size",
+        "d_model": "model width",
+        "layers": "layers",
+    }
+    rows = ["| constant | value |", "| --- | --- |"]
+    rows += [f"| {labels[k]} | {_number(v)} |" for k, v in joint_constants().items()]
+    rows += ["", "| range | value |", "| --- | --- |"]
+    rows += [f"| {names[f]} | {_span(lo, hi)} |" for f, (lo, hi) in joint_range().items()]
+    return "\n".join(rows)
+
+
+def joint_phrases() -> tuple[str, ...]:
+    """The sentences of the reference's joint section that quote :func:`joint_readings`."""
+    r = joint_readings()
+    return (
+        f"the joint phase reads {_two(r['phase'][0])} to {_two(r['phase'][1])} times its peak",
+        f"the whole call reads {_two(r['whole'][0])} to {_two(r['whole'][1])} times its peak",
+        f"Without the joint terms the guard's estimate before the margin is {_two(r['bare'][0])} to {_two(r['bare'][1])} of the resident peak",
+    )
+
+
 def workers() -> tuple[int, int, dict[str, tuple[tuple[int, float, float], ...]]]:
     """``WORKER_BYTES``, ``HELPER_BYTES`` and the per-family ``(F, w, m)`` points."""
     record = json.loads((HERE / "worker-share.json").read_text())
@@ -963,6 +1160,8 @@ def main() -> None:
     print(pooled_table())
     print()
     print(drift_table())
+    print()
+    print(joint_table())
 
 
 if __name__ == "__main__":
@@ -979,6 +1178,15 @@ __all__ = [
     "constants",
     "constants_table",
     "extensions_table",
+    "joint_ceiling",
+    "joint_cells",
+    "joint_constants",
+    "joint_counts",
+    "joint_fit",
+    "joint_phrases",
+    "joint_range",
+    "joint_readings",
+    "joint_table",
     "literal",
     "predicate",
     "ranges_table",

@@ -1256,10 +1256,10 @@ DRIFT_LONG_RANGE: dict[str, tuple[int, int]] = {"n": (5000, 20000), "width": (5,
 #: reading at one worker; ``tracemalloc`` does not see torch's allocator, so the resident
 #: cells set the constants.
 JOINT: dict[str, float] = {
-    "torch": 304380000.0,
-    "torch_worker": 24010000.0,
-    "activation": 1.697,
-    "residual": 3.672,
+    "torch": 303639112.0,
+    "torch_worker": 23970308.0,
+    "activation": 1.6906,
+    "residual": 3.6858,
 }
 #: The joint calibration's fitted box: a joint fit with any field outside it, or with a
 #: bootstrap, repeats, several horizons or a user hook, is an extrapolation.
@@ -1267,7 +1267,7 @@ JOINT_RANGE: dict[str, tuple[int, int]] = {
     "n": (2000, 30000),
     "T": (3, 8),
     "plans": (1, 4),
-    "compact": (20, 400),
+    "compact": (136, 1467),
     "networks": (1, 5),
     "batch_size": (64, 1024),
     "d_model": (8, 32),
@@ -1899,10 +1899,10 @@ _FIELD_NAMES: dict[str, Callable[[int], str]] = {
     "levels": lambda v: _counted(v, "treatment level"),
     "censored": lambda v: "censoring",
     "msm": lambda v: "a working model",
-    "compact": lambda v: _counted(v, "token column"),
+    "compact": lambda v: f"{v:,} stored token values per unit",
     "networks": lambda v: _counted(v, "network"),
-    "batch_size": lambda v: f"batch_size {v}",
-    "d_model": lambda v: f"d_model {v}",
+    "batch_size": lambda v: f"batch_size={v:,}",
+    "d_model": lambda v: f"d_model={v}",
     "layers": lambda v: _counted(v, "encoder layer"),
 }
 
