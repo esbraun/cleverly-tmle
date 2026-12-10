@@ -1248,12 +1248,13 @@ class PhaseTwoDesign:
     phase_two : ndarray of bool
         ``(n,)`` the phase-two indicator :math:`C`.
     user : ndarray
-        ``(n,)`` the user's probability weights, read on the phase-two rows.
+        ``(n,)`` the user's probability weights :math:`u`, read on the phase-two rows; the
+        fit's record holds zero off them.
     sampling : ndarray
         ``(n,)`` the tilted sampling probability :math:`\\pi^*`, one on the certain rows.
     augment : callable
-        ``augment(target)`` takes the ``(n, G)`` per-row moments :math:`x e`, zero off the
-        formed phase-two rows, and returns their regression :math:`\\hat G(V)` on the
+        ``augment(target)`` takes the ``(n, G)`` weighted per-row moments :math:`u x e`, zero
+        off the formed phase-two rows, and returns their regression :math:`\\hat G(V)` on the
         phase-one columns, ``(n, G)`` on every row, cross-fitted on the cohort's folds among
         the phase-two rows not sampled with certainty.
     """
@@ -1269,16 +1270,18 @@ def _two_phase_moment(
 ) -> tuple[FloatArray, FloatArray]:
     """The augmented moment and its variance's sampling term.
 
-    ``m = sum user [(C/pi*) x e - (C/pi* - 1) G(V)]``; the sampling term is
-    ``sum_{C=1} user^2 (1 - pi*)/pi*^2 (x e - G)(x e - G)'``.
+    ``target`` is the weighted per-row moment :math:`u x e`, zero off the phase-two rows, and
+    ``fitted`` its regression :math:`G(V)` on every row. The moment is
+    ``sum [(C/pi*) u x e - (C/pi* - 1) G(V)]``, which carries ``+G(V)`` on every row outside
+    phase two, where the user's weight is not read; the sampling term is
+    ``sum_{C=1} (1 - pi*)/pi*^2 (u x e - G)(u x e - G)'``.
     """
     c = design.phase_two.astype(float)
     ratio = np.where(design.phase_two, 1.0 / design.sampling, 0.0)
-    u = design.user
-    moment = (u * ratio) @ target - (u * (c * ratio - 1.0)) @ fitted
+    moment = ratio @ target - (c * ratio - 1.0) @ fitted
     residual = (target - fitted)[design.phase_two]
     pi = design.sampling[design.phase_two]
-    scale = u[design.phase_two] ** 2 * (1.0 - pi) / pi**2
+    scale = (1.0 - pi) / pi**2
     return moment, (residual * scale[:, None]).T @ residual
 
 
@@ -1663,11 +1666,11 @@ def member(
     diagonal = np.bincount(code, weights=ws * ws * (1.0 - ss) / ss, minlength=count)
     variance = np.diag(diagonal)
     if two_phase is not None:
-        # The augmented moment in the user's scale: x e on the formed phase-two rows.
-        target = np.zeros((s.size, count))
-        target[rows, code] = ds / ss - 1.0
-        moment, sampling = _two_phase_moment(target, two_phase.augment(target), two_phase)
+        # The augmented moment in the user's scale: u x e on the formed phase-two rows.
         us = two_phase.user[rows]
+        target = np.zeros((s.size, count))
+        target[rows, code] = us * (ds / ss - 1.0)
+        moment, sampling = _two_phase_moment(target, two_phase.augment(target), two_phase)
         population = us * us / two_phase.sampling[rows] * (1.0 - ss) / ss
         variance = np.diag(np.bincount(code, weights=population, minlength=count)) + sampling
     elif design is not None:

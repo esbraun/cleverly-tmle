@@ -1,12 +1,14 @@
 """The two-phase member of the inverse-weight calibration (X132 plan C sec. 2.6, 4.5).
 
 On a two-phase sample each group's moment is the augmented phase-two moment
-``m = sum user [(C/pi) x e - (C/pi - 1) G(V)]``, and its variance is the population term
-``sum user^2 (1 - s)/s`` per group, estimated on the phase-two rows at ``1/pi``, plus the
-sampling term ``sum_{C=1} user^2 (1 - pi)/pi^2 (x e - G)(x e - G)'``. The law here is small
+``m = sum [(C/pi) user x e - (C/pi - 1) G(V)]``, with ``G`` the regression of ``user x e``
+on the phase-one columns, and its variance is the population term ``sum user^2 (1 - s)/s`` per
+group, estimated on the phase-two rows at ``1/pi``, plus the sampling term
+``sum_{C=1} (1 - pi)/pi^2 (user x e - G)(user x e - G)'``. The augmentation ``+G`` on the rows
+outside phase two needs no user weight there, where a fit's record holds zero. The law here is small
 and discrete: ``v`` on every row, ``w`` on phase two only, the level's indicator ``D`` drawn
 from the score ``s(v, w)``, and a phase-two probability that reads ``(v, D)``, so the design
-is outcome-dependent in the indicator. ``G`` is the oracle ``E[x e | v, D]``.
+is outcome-dependent in the indicator. ``G`` is the oracle ``user(v) E[x e | v, D]``.
 """
 
 from __future__ import annotations
@@ -65,10 +67,20 @@ def _target(w: np.ndarray, s: np.ndarray, d: np.ndarray, c: np.ndarray) -> np.nd
     return target * c[:, None]
 
 
-def _design(v: np.ndarray, d: np.ndarray, c: np.ndarray, pi: np.ndarray) -> wc.PhaseTwoDesign:
-    fitted = _oracle(v, d)
+def _weighted(v: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """``user x``, the scale :func:`wc._two_phase_moment` reads."""
+    return _user(v)[:, None] * x
+
+
+def _design(
+    v: np.ndarray, d: np.ndarray, c: np.ndarray, pi: np.ndarray, record: bool = False
+) -> wc.PhaseTwoDesign:
+    """The design at the oracle ``G``; ``record`` zeroes the user weight off phase two, as a
+    fit's record holds it."""
+    fitted = _weighted(v, _oracle(v, d))
+    user = np.where(c.astype(bool), _user(v), 0.0) if record else _user(v)
     return wc.PhaseTwoDesign(
-        phase_two=c.astype(bool), user=_user(v), sampling=pi, augment=lambda _: fitted
+        phase_two=c.astype(bool), user=user, sampling=pi, augment=lambda _: fitted
     )
 
 
@@ -97,7 +109,7 @@ def test_the_sampling_term_is_the_conditional_variance_given_the_cohort() -> Non
     for r in range(reps):
         c = rng.binomial(1, pi).astype(float)
         moments[r], term = wc._two_phase_moment(
-            _target(w, s, d, c), _oracle(v, d), _design(v, d, c, pi)
+            _weighted(v, _target(w, s, d, c)), _weighted(v, _oracle(v, d)), _design(v, d, c, pi)
         )
         terms += term / reps
     np.testing.assert_allclose(moments.mean(axis=0), _user(v) @ full, atol=0.6)
@@ -118,7 +130,7 @@ def test_the_total_variance_matches_a_monte_carlo_over_cohort_and_phase_two() ->
         pi = _pi(v, d)
         c = rng.binomial(1, pi).astype(float)
         moments[r], term = wc._two_phase_moment(
-            _target(w, s, d, c), _oracle(v, d), _design(v, d, c, pi)
+            _weighted(v, _target(w, s, d, c)), _weighted(v, _oracle(v, d)), _design(v, d, c, pi)
         )
         total += (_population(v, w, s, c, pi) + term) / reps
         sampling_only += term / reps
@@ -127,6 +139,55 @@ def test_the_total_variance_matches_a_monte_carlo_over_cohort_and_phase_two() ->
     np.testing.assert_allclose(np.diag(total), observed, rtol=0.06)
     # The mutant that drops the population term understates every group's variance.
     assert np.all(np.diag(sampling_only) < 0.8 * observed)
+
+
+def test_the_record_scale_keeps_the_augmentation_outside_phase_two(
+    monkeypatch: Any,
+) -> None:
+    """With the user weight zero off phase two, as a fit's record holds it, ``member``'s
+    moment is still unbiased for ``sum user x e`` and its sampling term matches the moment's
+    spread over phase-two draws;
+    the mutant that weights the ``+G`` term by the record's zero drops it on the rows outside
+    phase two and misses both."""
+    rng = np.random.default_rng(20261212)
+    v, w, s, d = _cohort(600, rng)
+    pi = _pi(v, d)
+    full = _user(v) @ _target(w, s, d, np.ones(v.size))
+    reps = 3000
+    shipped = np.empty((reps, 2))
+    mutant = np.empty((reps, 2))
+    variance = np.zeros(2)
+    for r in range(reps):
+        c = rng.binomial(1, pi).astype(float)
+        keep = c.astype(bool)
+        design = _design(v, d, c, pi, record=True)
+        monkeypatch.setattr(wc, "groups", lambda score, weights, floor, fold, k=keep: w[k])
+        test = wc.member(
+            "propensity[1]",
+            "propensity",
+            "1",
+            "estimated",
+            d,
+            s,
+            np.ones(v.size),
+            None,
+            bound=(0.0, 1.0),
+            clipped=np.zeros(v.size, dtype=bool),
+            two_phase=design,
+        )
+        shipped[r] = [g.moment for g in test.groups]
+        # On one cohort the spread is the sampling term's alone: the population term is the
+        # cohort draw's share.
+        total = np.array([g.moment / g.z for g in test.groups]) ** 2
+        variance += (total - np.diag(_population(v, w, s, c, pi))) / reps
+        ratio = np.where(keep, 1.0 / pi, 0.0)
+        fitted = design.augment(None)
+        target = _weighted(v, _target(w, s, d, c))
+        mutant[r] = ratio @ target - (design.user * (c * ratio - 1.0)) @ fitted
+    spread = shipped.var(axis=0)
+    np.testing.assert_allclose(shipped.mean(axis=0), full, atol=4 * np.sqrt(spread.max() / reps))
+    np.testing.assert_allclose(variance, spread, rtol=0.12)
+    assert np.all(np.abs(mutant.mean(axis=0) - full) > 10 * np.sqrt(mutant.var(axis=0) / reps))
 
 
 def _enumerated(pi_model: Any) -> tuple[np.ndarray, ...]:
@@ -155,11 +216,12 @@ def _expected_moment(fitted_sign: float, drop: bool, weighted: bool) -> np.ndarr
         lambda v, d: expit(-0.6 + 0.6 * d + 0.5 * np.asarray(v, dtype=float))
     )
     sampling = pi_wrong if weighted else np.ones(v.size)
-    fitted = np.zeros((v.size, 2)) if drop else fitted_sign * _oracle(v, d)
+    weight = (_user(v) * prob)[:, None]
+    fitted = np.zeros((v.size, 2)) if drop else fitted_sign * weight * _oracle(v, d)
     design = wc.PhaseTwoDesign(
         phase_two=c.astype(bool), user=_user(v) * prob, sampling=sampling, augment=lambda t: t
     )
-    moment, _ = wc._two_phase_moment(_target(w, s, d, c), fitted, design)
+    moment, _ = wc._two_phase_moment(weight * _target(w, s, d, c), fitted, design)
     return moment
 
 
@@ -196,7 +258,9 @@ def test_member_reads_the_augmented_moment_and_its_variance(monkeypatch: Any) ->
         clipped=np.zeros(v.size, dtype=bool),
         two_phase=_design(v, d, c, pi),
     )
-    moment, term = wc._two_phase_moment(_target(w, s, d, c), _oracle(v, d), _design(v, d, c, pi))
+    moment, term = wc._two_phase_moment(
+        _weighted(v, _target(w, s, d, c)), _weighted(v, _oracle(v, d)), _design(v, d, c, pi)
+    )
     variance = _population(v, w, s, c, pi) + term
     assert test.reference == "chi_square_two_phase"
     assert test.df == 2

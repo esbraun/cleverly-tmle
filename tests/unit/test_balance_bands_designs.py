@@ -185,14 +185,16 @@ def test_the_two_phase_band_moves_to_the_augmented_centre_with_its_two_terms() -
     e = _residual(lay, treatment)
     assert np.all(e[~design.phase_two] == 0.0)
     c = design.phase_two
-    x = np.where(c[:, None], e * (design.sampling / design.user)[:, None], 0.0)
+    # ``user x`` on the phase-two rows, and its regression on the phase-one columns, whose
+    # ``+G`` term on the rows outside phase two reads no user weight.
+    x = np.where(c[:, None], e * design.sampling[:, None], 0.0)
     fitted = design.augment(x)
     ratio = np.where(c, 1.0 / design.sampling, 0.0)
-    moment = (design.user * ratio) @ x - (design.user * (c * ratio - 1.0)) @ fitted
+    moment = ratio @ x - (c * ratio - 1.0) @ fitted
     shift = (e.sum(axis=0) - moment) / N
     population = design.sampling @ _spread(lay, treatment)
     pi = design.sampling[c]
-    sampling = (design.user[c] ** 2 * (1.0 - pi) / pi**2) @ (x - fitted)[c] ** 2
+    sampling = ((1.0 - pi) / pi**2) @ (x - fitted)[c] ** 2
     assert np.all(np.abs(shift) > 1e-6)
     np.testing.assert_allclose(form.centre, _null_centre(lay, treatment) + shift, rtol=1e-9)
     np.testing.assert_allclose(form.se, np.sqrt(population + sampling) / N, rtol=1e-9)

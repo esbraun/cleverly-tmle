@@ -1348,9 +1348,9 @@ def _design_variance(
     - Replicates: ``scale sum_r rscale_r (t_r - t)^2`` of ``t_r = sum_i m_ri e_i / n``,
       already on the scale of ``se^2``.
     - Case-control: the diagonal of the units' stratified sandwich of ``e``, over ``n^2``.
-    - Two-phase: ``e`` in the user's scale is ``x = e pi* / user`` on the phase-two rows,
-      and the augmented sum ``m = sum user [(C/pi*) x - (C/pi* - 1) G(V)]`` replaces
-      ``sum e``, so the centre moves by ``(sum e - m) / n``; ``se^2`` is the population term
+    - Two-phase: ``e`` in the user's scale is ``u x = e pi*`` on the phase-two rows, and
+      the augmented sum ``m = sum [(C/pi*) u x - (C/pi* - 1) G(V)]``, with ``G`` the
+      regression of ``u x`` on the phase-one columns, replaces ``sum e``, so the centre moves by ``(sum e - m) / n``; ``se^2`` is the population term
       plus the diagonal of the sampling term, over ``n^2``.
 
     The shift is zero off the two-phase design.
@@ -1377,10 +1377,7 @@ def _design_variance(
         return np.diag(variance) / n**2, shift
     tp = design.two_phase
     assert tp is not None
-    held = tp.phase_two & (tp.user > 0)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        scale = np.where(held, tp.sampling / tp.user, 0.0)
-    target = residual * scale[:, None]
+    target = residual * np.where(tp.phase_two, tp.sampling, 0.0)[:, None]
     moment, sampling = _two_phase_moment(target, tp.augment(target), tp)
     shift = (residual.sum(axis=0) - moment) / n
     return (population + np.diag(sampling)) / n**2, shift
