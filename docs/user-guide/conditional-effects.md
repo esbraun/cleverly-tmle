@@ -451,7 +451,8 @@ bootstrap with `cross_fit=False`. Those read `supported`, and other combinations
 Sometimes a variable that the treatment can change, such as whether a patient was admitted, sits
 between the treatment and the outcome. The effect with that variable held at one value for
 everyone is a *controlled direct effect*. Declare the variable as `intermediate=` and wrap the
-contrast in `ControlledDirectEffect`, with the value to hold it at, 0 or 1:
+contrast in `ControlledDirectEffect`, with the value to hold it at: 0 or 1 on a 0/1 column, or
+the column's own value on any other two-level coding:
 
 ```python
 from cleverly import ControlledDirectEffect

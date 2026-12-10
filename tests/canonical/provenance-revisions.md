@@ -1539,3 +1539,14 @@ old module bytes with this release patched in memory (cleverly-beta-plans
 `rows/X158/fixes/F2/windows_map_release.py`), so its run key kept the tree it hashed; the
 manifest's module hashes record the bytes at `bdd6024e`, and the edit, merged afterwards, moves
 no cell, seed or published byte.
+
+## The learner-assessment-reassignment bands edit (X173-F1, 2026-12-09)
+
+`EquivalenceBands` lost its `minimum_draws` field, and a reassignment verdict now needs the
+default bands and `DEFAULT_BAND_REPLICATES` (400) draws. The study module passed the default
+bands through `dataclasses.replace(..., minimum_draws=...)`; it now passes `outcome_bands=BANDS`,
+the same default bands. Every arm ran at R = 400 with the default bands, in both the `selected`
+and `main` modes, so each arm read the default bands at the calibrated count before and after the
+edit, and the readings, verdicts and draws are unchanged. Only the smoke stream (`smoke(draws=10)`),
+which has no committed artifact, now reads at `L1` instead of through `minimum_draws=10`. No cell, seed or fit moved, so the manifest's `study_module_sha256` keeps the bytes
+that ran.

@@ -242,7 +242,9 @@ onto a line with `MSMProjection`.
 A controlled direct effect asks what the treatment does when a later yes-or-no variable is held
 at one value for everyone. The variable is one the treatment can change, such as whether a patient
 was readmitted. Declare it with `PointTreatment(intermediate="Z")` and ask for
-`ControlledDirectEffect(intermediate=z)`, with `z` equal to 0 or 1. Its `contrast=` takes `ATE()`
+`ControlledDirectEffect(intermediate=z)`, with `z` one of the variable's two values: 0 or 1 on a
+0/1 column, and the value itself on any other coding, such as `2` on a 1/2 column or `"yes"` on a
+`"no"`/`"yes"` column. A value the column does not take is refused. Its `contrast=` takes `ATE()`
 (the default), `ATT()`, `ATC()`, `RiskRatio()`, `OddsRatio()`, or a `ConditionalContrast` from
 [effects that differ between people](conditional-effects.md).
 

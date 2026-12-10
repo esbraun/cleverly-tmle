@@ -256,10 +256,11 @@ def absent_intermediate_cell(
                 continue
             where = "the sample" if code is None else f"baseline stratum {data.stratum_label(code)}"
             label = data.arm_label(arm)
+            shown = data.intermediate_label(z)
             return DataError(
-                f"the fit at {name} = {z:g} reads E(Y | {data.treatment_name} = {label}, "
-                f"{name} = {z:g}, W), and {where} contains no positive-weight observation"
-                f"{observed} with {data.treatment_name} = {label} and {name} = {z:g}; the value "
+                f"the fit at {name} = {shown} reads E(Y | {data.treatment_name} = {label}, "
+                f"{name} = {shown}, W), and {where} contains no positive-weight observation"
+                f"{observed} with {data.treatment_name} = {label} and {name} = {shown}; the value "
                 "at this level is not identified there",
                 alternative=remedy(float(arm), code),
             )

@@ -267,7 +267,13 @@ each one by name. The default and `"all"` target lists drop them. Fixed weights,
 strata and the bootstrap are admitted, with the rules of the next section.
 
 For a declared intermediate $Z$, `ControlledDirectEffect(intermediate=z)` targets the treatment
-contrast with $Z$ fixed at $z$. Its clever covariate composes the treatment, intermediate, and
+contrast with $Z$ fixed at $z$. The intermediate is binary, and $z$ is one of its column's two
+values: the data codes the column to 0/1 by sorted value, and the fit maps $z$ onto its code, so
+`intermediate=1` on a 1/2 column holds $Z$ at 1. A value the column does not take raises
+`DataError`. `result.intermediate_value` is the code; `summary()` and the `intermediate` column of
+`to_frame()` report the column value.
+
+Its clever covariate composes the treatment, intermediate, and
 observation mechanisms. This is a controlled direct effect at a specified level. It is not a
 mediation decomposition. Its projection onto a basis of baseline modifiers,
 `ControlledDirectEffect(intermediate=z, contrast=ConditionalContrast(..., model=basis))`, is in

@@ -906,6 +906,24 @@ def kish_count(curve: FloatArray, *, rows: Any = None, centered: bool = True) ->
     return math.inf if fourth == 0.0 else float(np.sum(squares) ** 2 / fourth)
 
 
+def _fold_centered_terms(curve: FloatArray, folds: Sequence[IntArray]) -> FloatArray:
+    r"""The terms whose uncentred sum of squares is the fold-centred variance times :math:`n^2`.
+
+    The fold-centred variance is :math:`V^{-1}\sum_v n_v^{-1}\sum_{i\in v}
+    (D_i-\bar D_v)^2/n`. Term :math:`i` of fold :math:`v` is
+    :math:`(D_i-\bar D_v)\sqrt{n/(V n_v)}`, so its df and acceleration read the deviations
+    the variance sums (X148-F11). As under the ``"centered"`` rule, the df takes no
+    deduction for the estimated fold means, about :math:`V/n` of the terms.
+    """
+    terms = np.zeros_like(curve)
+    n, n_folds = curve.size, len(folds)
+    for fold in folds:
+        index = np.asarray(fold)
+        piece = curve[index]
+        terms[index] = (piece - piece.mean()) * math.sqrt(n / (n_folds * index.size))
+    return terms
+
+
 def satterthwaite_df(curve: FloatArray, *, rows: Any = None, centered: bool = True) -> float:
     r"""The moment-matched degrees of freedom of the plug-in variance of an influence curve.
 
@@ -1403,10 +1421,10 @@ class ParameterEstimate:
         """The terms the small-sample quantities read, or ``None`` when they do not apply.
 
         ``None`` on a clustered estimate and when :attr:`variance` is not positive and finite.
-        Otherwise the curve, the rows where it is not 0, and whether to centre it there:
-        under the ``"centered"`` covariance rule and the fold-centred form of
-        :attr:`partition`. The ``"second_moment"`` and ``"fold_evaluated"`` rules read it
-        uncentred.
+        Otherwise the terms, the rows where the curve is not 0, and whether to centre the
+        terms there: under the ``"centered"`` covariance rule. The ``"second_moment"`` and
+        ``"fold_evaluated"`` rules read the curve uncentred, except that the fold-centred form
+        of :attr:`partition` reads the terms its variance sums (``_fold_centered_terms``).
         """
         if self.n_clusters < self.n:
             return None
@@ -1419,10 +1437,9 @@ class ParameterEstimate:
         if self.covariance_rule == "fold_evaluated":
             partition = self.partition
             if partition is not None and partition.form == "fold_centered":
-                # The adaptive TMLE's cv form keeps the df and acceleration it shipped with,
-                # centred once over all rows. Its variance centres within each fold, and
-                # reading the df the same way moves registered intervals (X148-F11).
-                return curve, rows, True
+                # The variance sums every row's deviation from its fold mean.
+                terms = _fold_centered_terms(curve, partition.folds)
+                return terms, np.ones(terms.size, dtype=bool), False
             return curve, rows, False
         return curve, rows, True
 
