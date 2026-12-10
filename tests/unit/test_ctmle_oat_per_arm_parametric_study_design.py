@@ -285,3 +285,46 @@ def test_the_primary_phase_draws_from_the_published_seed() -> None:
     assert frame.equals(again)
     assert set(truths) == set(runner.BINARY_ESTIMANDS)
     assert truths["ate"] == pytest.approx(laws.BINARY_ACTIVE.truth()["ate"])
+
+
+class _Estimate:
+    def __init__(self, inference: str) -> None:
+        self.inference = inference
+
+
+def test_the_fit_admits_the_sparse_arm_label_and_refuses_a_fall_back() -> None:
+    """X151-F5's label keeps the stacked curve; the shipped-curve fall back stays a failure."""
+    from cleverly.exceptions import DataError
+    from tests.studies.point_study_helpers import require_admitted, sparse_arm
+
+    admitted = {"ate": _Estimate("influence_curve"), "ey1": _Estimate("sparse_arm_plugin")}
+    require_admitted(admitted, ("ate", "ey1"))
+    assert [sparse_arm(admitted[name]) for name in ("ate", "ey1")] == [0, 1]
+    with pytest.raises(DataError, match="stack_failure_plugin"):
+        require_admitted({"ate": _Estimate("stack_failure_plugin")}, ("ate",))
+
+
+def test_the_summary_reports_the_labelled_replicates_and_both_coverages() -> None:
+    """Nonzero witness: the labelled and supported coverages differ, so a swapped mask fails."""
+    import pandas as pd
+
+    rows = pd.DataFrame(
+        {
+            "property": ["coverage"] * 5 + ["control"] * 2,
+            "cell": ["a"] * 5 + ["b"] * 2,
+            "covered": [1, 0, 0, 1, 1, 1, 1],
+            "sparse_arm": [1, 1, 1, 0, 0, np.nan, np.nan],
+        }
+    )
+    summary = pd.DataFrame({"property": ["coverage", "control"], "cell": ["a", "b"]})
+    for column in property_verdicts.LABELLED_COLUMNS:
+        summary[column] = np.nan
+    property_verdicts.report_labelled(summary, rows)
+    first = summary.iloc[0]
+    assert first["sparse_arm_replicates"] == 3
+    assert first["sparse_arm_coverage"] == pytest.approx(1 / 3)
+    assert first["supported_coverage"] == pytest.approx(1.0)
+    assert summary.iloc[1][list(property_verdicts.LABELLED_COLUMNS)].isna().all()
+    untouched = summary.copy()
+    property_verdicts.report_labelled(summary, rows.drop(columns="sparse_arm"))
+    pd.testing.assert_frame_equal(summary, untouched)

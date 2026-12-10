@@ -1424,7 +1424,7 @@ def _c_cases() -> tuple[RowCase, ...]:
     ):
         add(_case(row, "ctmle-derivative", cell, where, derived(**options), data, names))
     parametric = "canonical_ctmle_oat_per_arm_parametric"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:681"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
         ("C11.binary", "binary_active__ate__corrected", {}),
         ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
@@ -1444,7 +1444,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     crossfit = "canonical_ctmle_oat_per_arm_parametric_crossfit"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:625"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_crossfit.py:634"
     for row, cell, repeats, names in (
         ("C11.stacked", "crossfit_1500__ate__corrected", 1, ("ey0", "ey1", "ate", "rr", "or")),
         ("C11.repeated", "repeats__ate__corrected", 3, ATE),
@@ -1463,7 +1463,7 @@ def _c_cases() -> tuple[RowCase, ...]:
             )
         )
     extensions = "canonical_ctmle_oat_per_arm_parametric_extensions"
-    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:895"
+    where = _ST + "canonical_ctmle_oat_per_arm_parametric_extensions.py:906"
     # The configurations of X58b2. A case needs no reference arm: the key reads structure only,
     # and the generator labels the arms by number.
     for row, cell, fit, data, names in (

@@ -2364,6 +2364,48 @@ def fold_policy_diagnostics(
         summary.loc[row_mask, "property_passed"] = True
 
 
+#: The summary columns :func:`report_labelled` fills.  They gate nothing.
+LABELLED_COLUMNS = ("sparse_arm_replicates", "sparse_arm_coverage", "supported_coverage")
+
+
+def report_labelled(summary: pd.DataFrame, rows: pd.DataFrame, *, flag: str = "sparse_arm") -> None:
+    """Report, per cell, the replicates whose estimate carried a shown label, and both coverages.
+
+    A row's ``flag`` is ``1`` when the estimate it reads carried the label (X151-F5's
+    ``"sparse_arm_plugin"`` by default) and ``0`` otherwise; a row without one, such as a derived
+    control, has ``NaN``.  For each cell with a flagged row the summary gets the labelled count
+    (``sparse_arm_replicates``), the coverage of the labelled replicates
+    (``sparse_arm_coverage``) and that of the others (``supported_coverage``), each ``NaN`` when
+    its side is empty.  No verdict reads them: the gate reads every shown interval.  Rows that
+    carry no ``flag`` column leave the summary unchanged.
+
+    Parameters
+    ----------
+    summary : pandas.DataFrame
+        The summary, updated in place; it must hold :data:`LABELLED_COLUMNS`.
+    rows : pandas.DataFrame
+        The replication rows, with ``property``, ``cell`` and ``covered``.
+    flag : str, default "sparse_arm"
+        The row column that marks a labelled estimate.
+    """
+    if flag not in rows.columns:
+        return
+    for (property_name, cell), group in rows.groupby(["property", "cell"], sort=False):
+        flags = pd.to_numeric(group[flag], errors="coerce")
+        if flags.isna().all():
+            continue
+        labelled = flags.fillna(0.0).to_numpy(dtype=float) > 0.5
+        covered = group["covered"].to_numpy(dtype=float)
+        mask = (summary["property"] == property_name) & (summary["cell"] == cell)
+        summary.loc[mask, "sparse_arm_replicates"] = int(labelled.sum())
+        summary.loc[mask, "sparse_arm_coverage"] = (
+            float(covered[labelled].mean()) if labelled.any() else np.nan
+        )
+        summary.loc[mask, "supported_coverage"] = (
+            float(covered[~labelled].mean()) if (~labelled).any() else np.nan
+        )
+
+
 def finish(summary: pd.DataFrame, rates: list[dict[str, Any]]) -> pd.DataFrame:
     """Append the rate rows and put the table in its published order.
 
