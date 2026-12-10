@@ -35,7 +35,12 @@ from cleverly import (
     TimeToEvent,
     TMLEMethod,
 )
-from cleverly.exceptions import CapabilityError, LongitudinalError
+from cleverly.exceptions import (
+    CapabilityError,
+    LongitudinalError,
+    MethodConfigurationError,
+    RefusalReason,
+)
 from cleverly.learners.crossfit import Folds, make_folds
 from cleverly.longitudinal import (
     LTMLE,
@@ -1077,6 +1082,31 @@ def test_repeated_splits_are_refused_before_a_learner() -> None:
     with pytest.raises(CapabilityError) as caught:
         SurvivalCTMLE(ARMS, outcome_learner=_Refuse(), repeats=3).fit(_data(_survival_frame()))
     assert caught.value.refusal is module.BOOTSTRAP_REFUSAL
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        ({"selection_folds": 1}, "selection_folds must be an integer of at least 2; got 1"),
+        ({"selection_folds": True}, "selection_folds must be an integer of at least 2; got True"),
+        ({"selection_folds": 2.5}, "selection_folds must be an integer of at least 2; got 2.5"),
+        ({"penalty": 1}, "penalty must be True or False; got 1"),
+        (
+            {"selection_split": [0, 1, 2] * 4, "selection_folds": 5},
+            "selection_split= declares 3 folds, and selection_folds= is 5",
+        ),
+    ],
+)
+def test_a_bad_selector_setting_is_a_method_configuration_error(
+    settings: dict[str, Any], message: str
+) -> None:
+    """Each setting check raises the library's own error, still a ``ValueError`` (X169-F4)."""
+    with pytest.raises(MethodConfigurationError) as caught:
+        SurvivalCTMLE(ARMS, outcome_learner=_Refuse(), **settings)
+    assert isinstance(caught.value, ValueError)
+    assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
+    assert message in str(caught.value)
+    assert caught.value.refusal.alternative
 
 
 def _design_cases() -> list[tuple[str, Any, Any, Any]]:

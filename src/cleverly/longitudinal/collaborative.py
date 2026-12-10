@@ -62,7 +62,12 @@ from .._inference_status import InferenceStatus, precedent_status
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import CapabilityError, ConvergenceWarning, LongitudinalError
+from ..exceptions import (
+    CapabilityError,
+    ConvergenceWarning,
+    LongitudinalError,
+    MethodConfigurationError,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -1877,20 +1882,24 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         if isinstance(self.selection_folds, bool) or not (
             isinstance(self.selection_folds, (int, np.integer)) and self.selection_folds >= 2
         ):
-            raise ValueError(
-                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}"
+            raise MethodConfigurationError(
+                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}",
+                alternative="Pass selection_folds=5 (the default) or another integer of at least 2",
             )
         if not isinstance(self.penalty, bool):
-            raise ValueError(f"penalty must be True or False; got {self.penalty!r}")
+            raise MethodConfigurationError(
+                f"penalty must be True or False; got {self.penalty!r}",
+                alternative="Pass penalty=True (the default) or penalty=False",
+            )
         if self.selection_split is not None:
             from ..estimators.ctmle import _declared_fold_count
 
             declared = _declared_fold_count(self.selection_split)
             if declared is not None and declared != self.selection_folds:
-                raise ValueError(
+                raise MethodConfigurationError(
                     f"selection_split= declares {declared} folds, and selection_folds= is "
-                    f"{self.selection_folds}. The two must agree. Pass "
-                    f"selection_folds={declared} with this split"
+                    f"{self.selection_folds}. The two must agree",
+                    alternative=f"Pass selection_folds={declared} with this split",
                 )
         super()._validate_settings()
 
