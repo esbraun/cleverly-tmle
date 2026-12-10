@@ -32,6 +32,7 @@ from .._inference_status import (
     ARM_LEVERAGE_ALLOWANCE,
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
+    ATT_ARM_FLOOR,
     CLUSTER_ARM_ALLOWANCE,
     CLUSTER_ARM_LABEL,
     CLUSTER_ARM_TRANSFER,
@@ -53,6 +54,7 @@ __all__ = [
     "ArmCount",
     "arm_counts",
     "cluster_arm_allowance",
+    "estimand_floor",
     "sparse_arm_floor",
     "with_arm_leverage",
 ]
@@ -63,6 +65,7 @@ NO_ARM_COUNT_REASON = "The arm count is not available for this estimator."
 #: Stems whose estimate reads one arm's weight, or the minimum over two arms' weights.
 _DIFFERENCE_STEMS = ("ate", "rr", "or")
 _REFERENCE_STEMS = ("par", "paf")
+_TREATED_STEMS = ("att", "atc")
 
 #: One block of an estimand: the rows a weight lives on and the weight on them.
 _Block = tuple[BoolArray, FloatArray]
@@ -153,6 +156,18 @@ def sparse_arm_floor(cross_fit: bool) -> float:
     :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR_IN_SAMPLE` on an in-sample one.
     """
     return ARM_SUPPORT_FLOOR if cross_fit else ARM_SUPPORT_FLOOR_IN_SAMPLE
+
+
+def estimand_floor(name: str, cross_fit: bool) -> float:
+    """The floor the label count of the arm estimate ``name`` is read against.
+
+    :func:`sparse_arm_floor`, raised to :data:`~cleverly._inference_status.ATT_ARM_FLOOR` for an
+    ATT or an ATC (X151-F15).
+    """
+    floor = sparse_arm_floor(cross_fit)
+    if name.split("[", 1)[0] in _TREATED_STEMS:
+        return max(floor, ATT_ARM_FLOOR)
+    return floor
 
 
 def _names(stem: str, arm: Any, versus: Any = None) -> tuple[str, ...]:
@@ -362,7 +377,7 @@ def with_arm_leverage(
         :func:`arm_counts` of each draw. A ``None`` entry means a draw without a count, and
         every arm estimate then takes the label without a correction.
     cross_fit : bool
-        Whether the fit was cross-fitted, which chooses the floor (:func:`sparse_arm_floor`).
+        Whether the fit was cross-fitted, which chooses the floor (:func:`estimand_floor`).
     classification : Classification or None
         The fit's classification, which the support of a labelled estimate reads.
 
@@ -376,7 +391,6 @@ def with_arm_leverage(
         treatment varies within a cluster is labelled where its factor count is under the floor
         too. Every other estimate is unchanged.
     """
-    floor = sparse_arm_floor(cross_fit)
     out = dict(estimates)
     if any(draw is None for draw in counts):
         for name in _arm_names(estimates):
@@ -398,6 +412,7 @@ def with_arm_leverage(
         allowance = ARM_LEVERAGE_ALLOWANCE + cluster_arm_allowance(count)
         record = LeverageCorrection(factor_count, label_count, allowance)
         corrected = apply_leverage(estimate, record)
+        floor = estimand_floor(name, cross_fit)
         if label_count < floor:
             note = (
                 f"The inverse-propensity weight of an arm it reads sits on about "

@@ -1183,6 +1183,7 @@ def without_sparse_arm_label(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
 
 
 @pytest.fixture

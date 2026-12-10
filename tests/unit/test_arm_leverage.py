@@ -27,6 +27,7 @@ from cleverly._inference_status import (
     ARM_LEVERAGE_ALLOWANCE,
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
+    ATT_ARM_FLOOR,
     CLUSTER_ARM_ALLOWANCE,
     CLUSTER_ARM_LABEL,
     CLUSTER_ARM_TRANSFER,
@@ -40,6 +41,7 @@ from cleverly.estimators._arm_leverage import (
     ArmCount,
     arm_counts,
     cluster_arm_allowance,
+    estimand_floor,
     sparse_arm_floor,
     with_arm_leverage,
 )
@@ -129,6 +131,41 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert pytest.approx((1.959963984540054**2 + 1) / 2, rel=1e-15) == CLUSTER_ARM_ALLOWANCE
     assert CLUSTER_ARM_TRANSFER is False
     assert CLUSTER_ARM_LABEL is False
+
+
+def test_the_att_floor_is_provisional_at_twice_the_floor() -> None:
+    """Pinned at 2 F until the D7 selection (X151-F5, plans rows/X151/fixes/F5/d7) picks it. An
+    ATT or an ATC reads the larger of it and its fit's floor; every other estimand its fit's."""
+    assert ATT_ARM_FLOOR == 2.0 * ARM_SUPPORT_FLOOR
+    for name in ("att", "atc", "att[1 vs 0]", "atc[b vs a][x=1]"):
+        assert estimand_floor(name, True) == ATT_ARM_FLOOR
+        assert estimand_floor(name, False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
+    for name in ("ate", "ey1", "ey0", "rr[1 vs 0]", "par"):
+        assert estimand_floor(name, True) == ARM_SUPPORT_FLOOR
+        assert estimand_floor(name, False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
+
+
+def test_the_att_floor_labels_an_att_the_arm_floor_would_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A label count between the two floors labels the ATT and leaves the ATE (the mutation:
+    the arm floor alone, which X151-F15 found under its coverage bar)."""
+    estimate = _difference()
+    count = ArmCount(30.0, 30.0, 30.0, False)
+    out = with_arm_leverage(
+        {"att": estimate, "ate": estimate},
+        [{"att": count, "ate": count}],
+        cross_fit=True,
+        classification=None,
+    )
+    assert out["att"].inference == SPARSE_ARM_STATUS
+    assert out["ate"].inference == estimate.inference
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", ARM_SUPPORT_FLOOR)
+    mutated = with_arm_leverage(
+        {"att": estimate}, [{"att": count}], cross_fit=True, classification=None
+    )["att"]
+    assert mutated.inference == estimate.inference
+    assert mutated.ci == out["att"].ci
 
 
 # ---------------------------------------------------------------------------- the correction
@@ -479,6 +516,7 @@ def test_the_att_label_reads_the_pooled_contrast_column(monkeypatch: pytest.Monk
     floor = 20.0
     assert factor < floor <= label
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", floor)
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", floor)
     estimate = _difference()
     pooled = with_arm_leverage(
         {"att": estimate},
@@ -933,6 +971,7 @@ def test_the_label_reads_the_floor(
         assert "effective rows" in labelled[name].support.reason, name
     assert labelled[dense].inference == estimates[dense].inference
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
     plain = with_arm_leverage(
         estimates, counts, cross_fit=True, classification=seen["classification"]
     )
@@ -949,6 +988,7 @@ def test_an_in_sample_fit_reads_the_in_sample_floor(
     _, seen = weighted_fit
     estimates, counts = seen["estimates"], seen["counts"]
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 0.0)
+    monkeypatch.setattr(_arm_leverage, "ATT_ARM_FLOOR", 0.0)
     monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR_IN_SAMPLE", _floor_between(counts))
     options = {"classification": seen["classification"]}
     crossed = with_arm_leverage(estimates, counts, cross_fit=True, **options)
