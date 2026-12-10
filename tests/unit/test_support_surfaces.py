@@ -40,10 +40,16 @@ from tests.unit.test_outcome_adaptive_per_arm import binary_frame
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
+#: 40 clusters of 20 rows: an in-sample clustered binary fit on the normal reference, which no
+#: registered row covers because its clusters exceed the 18 rows T12 measured (large_clusters).
+#: Clusters of 18 rows or fewer at 40 clusters match T12 and read supported.
+CLUSTER_SIZE = 20
+N_CLUSTERED = 40 * CLUSTER_SIZE
+
 
 def clustered_fit(estimands: tuple[str, ...] = ("ey1", "ey0", "ate")) -> Any:
-    """A clustered binary fit, which no registered row covers."""
-    frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+    """A clustered binary fit with clusters past T12's sizes, which no registered row covers."""
+    frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[0]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -101,7 +107,9 @@ class TestEValue:
 class TestRankExposures:
     @staticmethod
     def ranking() -> Any:
-        frame = make_clustered(n=160, cluster_size=4, seed=5, family="binomial")[0]
+        frame = make_clustered(n=N_CLUSTERED, cluster_size=CLUSTER_SIZE, seed=5, family="binomial")[
+            0
+        ]
         frame["B"] = (frame["W1"] > 0).astype(int) if "W1" in frame else frame["A"]
         covariates = [c for c in frame.columns if c.startswith("W")][:2]
         with warnings.catch_warnings():
@@ -156,7 +164,7 @@ class TestCoverageStudy:
     @staticmethod
     def study() -> Any:
         def dgp(n: int, seed: int) -> Any:
-            frame = make_clustered(n=n, cluster_size=4, seed=seed, family="binomial")[0]
+            frame = make_clustered(n=n, cluster_size=CLUSTER_SIZE, seed=seed, family="binomial")[0]
             return frame, {"ate": 0.0}
 
         with warnings.catch_warnings():
@@ -164,7 +172,7 @@ class TestCoverageStudy:
             return CoverageStudy(
                 dgp=dgp,
                 estimator=lambda: TMLE(**linear_in_sample(estimands=("ate",))),
-                n=160,
+                n=N_CLUSTERED,
                 n_replicates=2,
                 fit_kwargs={"outcome": "Y", "treatment": "A", "id": "cluster"},
                 seed=1,

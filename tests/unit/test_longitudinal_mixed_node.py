@@ -542,8 +542,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/collaborative.py", "_Mechanisms.__init__"): (
         "after survival_design_refusal refuses a non-categorical node"
     ),
-    ("longitudinal/collaborative.py", "assemble_mechanism"): (
-        "after survival_design_refusal refuses a non-categorical node"
+    ("longitudinal/collaborative.py", "_assembled"): (
+        "the candidates' fitted factors; called only from assemble_mechanism and "
+        "full_set_mechanism, after survival_design_refusal refuses a non-categorical node"
     ),
     ("longitudinal/drift.py", "SurvivalDRTMLE._horizons"): (
         "after drift_design_refusal refuses a non-categorical node"
@@ -604,9 +605,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/sequential.py", "_policy_block"): "mixed branch first",
     ("longitudinal/sequential.py", "node_ratios"): "fitted factors",
-    ("longitudinal/sequential.py", "at_risk_positivity"): (
-        "fitted factors of the plan's arm; _skips_positivity skips every policy, tilt and shift "
-        "node, which a mixed or continuous node always is (X163-F4)"
+    ("longitudinal/sequential.py", "_node_records"): (
+        "fitted factors of the plan's arm, read by at_risk_positivity; _skips_positivity "
+        "skips every policy, tilt and shift node, which a mixed or continuous node always is "
+        "(X163-F4)"
     ),
     ("study.py", "LongPanel._check_prepared"): (
         "a panel container only: from_long_panel refuses a vector node with a dose"
@@ -669,6 +671,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/estimator.py", "_SequentialEstimator._warn_on_at_risk_positivity"): (
+        "names a separable record's arm only when node_kind(1) == 'categorical'"
+    ),
     ("validation/_reassignment.py", "ReassignmentLaw.fit"): (
         "names a binary point treatment's arm in a refusal message; the reassignment test "
         "refuses every longitudinal fit, so no mixed node reaches it"

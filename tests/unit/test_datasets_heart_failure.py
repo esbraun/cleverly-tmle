@@ -189,7 +189,7 @@ def test_the_truth_refuses_an_unknown_dose_or_order() -> None:
         heart_failure_truth(3, 0)
     with pytest.raises(ValueError, match="first"):
         heart_failure_truth(0, 0, first="censoring")
-    with pytest.raises(ValueError, match="n must be positive"):
+    with pytest.raises(ValueError, match="n must be a positive integer"):
         make_heart_failure(n=0)
 
 

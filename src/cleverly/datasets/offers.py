@@ -31,6 +31,7 @@ from .._typing import Backend, FloatArray
 from ..protocol import StudyProtocol
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_nodes, check_size
 
 __all__ = [
     "OFFER_LEVELS",
@@ -53,7 +54,7 @@ OFFER_WEEKS = 3
 #: The smallest is 0.25, so the product of the three offer probabilities is at least
 #: 0.25 ** 3 = 0.015625, above the default ``g_bounds`` lower bound of 0.01.  The cumulative
 #: probability of following a plan and staying consenting also holds the consent probabilities
-#: ``expit(2.6 + 0.8 * engaged + 0.3 * tenure)``, which fall with tenure, so that product has no
+#: ``expit(2.6 + 0.8 * engaged + 0.3 * tenure)``, which rise with tenure, so that product has no
 #: fixed lower bound.  It falls below 0.01 for a customer who is not engaged in any week, receives
 #: free shipping each week (probability 0.25 for a customer who is not engaged), and has tenure
 #: below -2.566, where the three consent probabilities multiply to 0.64.  About 0.5% of customers
@@ -290,7 +291,7 @@ def offers_truth(nodes: int = 48) -> dict[str, float]:
     >>> truth["ate_regimen[win_back vs none]"] > 0.05
     True
     """
-    return dict(_truth_table(int(nodes)))
+    return dict(_truth_table(check_nodes(nodes)))
 
 
 def make_sequential_offers(
@@ -379,6 +380,7 @@ def make_sequential_offers(
     """
     if policy is not None and policy not in OFFER_PLANS:
         raise ValueError(f"policy must be None or one of {sorted(OFFER_PLANS)}, got {policy!r}")
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     tenure = rng.standard_normal(n)
     engaged = (rng.random(n) < _first_engagement(tenure)).astype(int)

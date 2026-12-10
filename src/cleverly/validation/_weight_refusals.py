@@ -5,11 +5,14 @@ The tools are the inverse-weight calibration of
 :meth:`~cleverly.assessment.DiagnosticsFacade.nuisance_models`) and the balance tests of
 :func:`~cleverly.sensitivity.covariate_balance`. Like the learner tools of X130
 (:mod:`cleverly.validation._learner_refusals`), they cover TMLE estimators only: a non-TMLE
-fit is redirected to its TMLE counterpart. A TMLE family that a later part of X132 reaches
-refuses with :attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`. Part B reads
-longitudinal fits: a g-computation fit and a sequential IPW fit are refused, a direct Riesz
-fit is redirected to its representers, and every other longitudinal fit runs, with the nodes
-its members cannot read omitted with their reasons.
+fit is redirected to its TMLE counterpart. A sampling or replicate-weight design, which a
+later part of X132 reaches, refuses with
+:attr:`~cleverly._refusal.RefusalReason.IMPLEMENTATION_GAP`. Part B reads longitudinal fits:
+a g-computation fit and a sequential IPW fit are refused, a direct Riesz fit is redirected to
+its representers, and every other longitudinal fit runs, with the nodes its members cannot
+read omitted with their reasons. Part C reads the mediation, augmented-trial and
+continuous-time families, routes an effect-modification curve to the fit it came from, and
+redirects an exposure ranking to its kept fits.
 
 One function answers for every surface, so a raise, an omission and a note quote one text.
 ``what`` names the surface: ``"inverse_weight_calibration()"`` on a raise, ``"the
@@ -22,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from .._refusal import Refusal, RefusalReason
-from ._learner_refusals import _REDIRECTS, _fitted_method
+from ._learner_refusals import _REDIRECTS, _fitted_method, with_article
 
 __all__ = [
     "CONTINUOUS_TREATMENT_CONDITION",
@@ -30,7 +33,8 @@ __all__ = [
     "weight_tools_refusal",
 ]
 
-#: The condition of every non-TMLE refusal, after ``"{what} refuses a {method} fit: "``.
+#: The condition of every non-TMLE refusal, after ``"{what} refuses a {method} fit: "``
+#: (``"an"`` before a vowel).
 NON_TMLE_WEIGHT_CONDITION: Final = (
     "the inverse-weight calibration and the balance tests cover TMLE estimators only, because "
     "they read the weights a targeted estimator divides by, and no new tool "
@@ -82,7 +86,7 @@ def _design_refusal(what: str, data: Any) -> Refusal | None:
 def _redirect(what: str, method: str, alternative: str) -> Refusal:
     return Refusal(
         RefusalReason.API_REDIRECTION,
-        f"{what} refuses a {method} fit: {NON_TMLE_WEIGHT_CONDITION}",
+        f"{what} refuses {with_article(method)} fit: {NON_TMLE_WEIGHT_CONDITION}",
         alternative=alternative,
     )
 
@@ -107,7 +111,10 @@ def weight_tools_refusal(
         design, and, without such a design, on a longitudinal fit of ``LTMLE``, ``SDR``, ``IPSI``,
         ``SurvivalCTMLE``, ``SurvivalDRTMLE`` or an analytic ``RieszLTMLE``, whose members
         omit the nodes they cannot read, and on a blip projection, whose node fits and
-        pre-node retention are read (X132 Part B). Every other fit gets the record of X132's
+        pre-node retention are read (X132 Part B), and on an augmented-trial, mediation,
+        continuous-time survival or continuous-time longitudinal fit (X132 Part C); an
+        effect-modification curve answers for the fit it came from.
+        Every other fit gets the record of X132's
         refusal tables.
     """
     family = str(getattr(result, "assessment_family", "point"))
@@ -144,14 +151,28 @@ def weight_tools_refusal(
             f"{what} reads the probability of a treatment arm, and a dose-response fit has a "
             "continuous treatment.",
         )
-    if family != "point":
-        # mediation, continuous_survival, continuous_longitudinal, augmented_trial,
-        # effect_modification (the EP learner) and exposure_ranking.
-        return _gap(_part_c(what, family))
+    if family == "exposure_ranking":
+        return _ranking_redirect(result, what)
+    if family == "effect_modification":
+        # A conditional effect curve divides by its producing fit's weights: a projection
+        # curve by the projection TMLE's, an EP curve by those of its nuisance fit (plan C 2.7).
+        from ._learner_families import curve_route
+
+        route = curve_route(result)
+        if route is None:
+            return Refusal(
+                RefusalReason.API_REDIRECTION,
+                f"{what} reads the weights of the fit a curve came from, and this curve keeps "
+                "no producing fit.",
+                alternative="Refit the curve with its producing fit kept.",
+            )
+        return weight_tools_refusal(route[0], what)
+    if family in ("augmented_trial", "mediation", "continuous_survival", "continuous_longitudinal"):
+        # The trial's g, 1 - g and missingness members (plan C 2.5), the mediation members
+        # (plan C 2.1), and the continuous-time survival (2.2) and longitudinal (2.4) members.
+        return None
     if method == "adaptive_iptw":
         return _redirect(what, method, _REDIRECTS[("point", "adaptive_iptw")])
-    if getattr(getattr(result, "config", None), "parameter_axis", None) == "effect_modification":
-        return _gap(_part_c(what, "effect_modification"))
     data = getattr(result, "data", None)
     design = _design_refusal(what, data)
     if design is not None:
@@ -191,8 +212,20 @@ def _blip_design_refusal(result: Any, what: str) -> Refusal | None:
     return None
 
 
-def _part_c(what: str, family: str) -> str:
-    return (
-        f"{what} refuses a {family} fit: the inverse-weight calibration of this family is "
-        "Part C of X132."
+def _ranking_redirect(result: Any, what: str) -> Refusal:
+    """R-C1: an exposure ranking divides by no weight itself; each kept fit has its reading.
+
+    A ``keep_fits=False`` run kept no fit, so its record is the ranking's own
+    :data:`~cleverly.exposure_ranking.KEEP_FITS_REFUSAL`.
+    """
+    from ..exposure_ranking import KEEP_FITS_REFUSAL
+
+    if not bool(getattr(result, "keep_fits", True)):
+        return KEEP_FITS_REFUSAL
+    return Refusal(
+        RefusalReason.API_REDIRECTION,
+        f"{what} reads the weights one fit divides by, and an exposure ranking compares "
+        "candidates' fits without dividing by a weight of its own. Each kept fit's reading has "
+        "its own family, which does not correct the ranking's comparison across candidates.",
+        alternative="Read ranking.fits[name].diagnostics.nuisance_models() for a candidate.",
     )

@@ -662,7 +662,7 @@ def question_text(effect: IdentifiedEffect) -> str:
             A=treatment,
             Y=functional.outcome,
             Z=functional.intermediate_name or "the held variable",
-            z=f"{functional.intermediate:g}",
+            z=functional.intermediate_text,
         )
     phrase = vocabulary.QUESTION_PHRASES.get(functional.target)
     if functional.longitudinal or functional.axis != "arm" or phrase is None:

@@ -83,7 +83,6 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "EP_INTERVAL_REFUSAL",
     "EP_MEASURED",
-    "EP_MEASURED_OUTCOME",
     "EP_MEASURED_SCHEDULE_N",
     "EP_RATIO_LEARNER_API_REFUSAL",
     "INNER_FOLDS",
@@ -768,25 +767,24 @@ class SieveRecord:
 
 
 #: The EP configurations a registered study measured, by ``(scale, mode, target)``, each with
-#: the study that measured it (P1 plan 2.6).  ``ep-cate`` measured the CATE curve at a declared
-#: schedule and the EP coefficients of a declared model at a fixed size; ``ep-crr`` measured the
-#: log-CRR curve at a declared schedule.  Each study fitted one outcome regression per arm, a
-#: binary treatment, iid rows, complete outcomes and the default final stage, so a fit that
-#: departs from any of these reads experimental.
-EP_MEASURED: dict[tuple[str, str, str], str] = {
-    ("difference", "schedule", "curve"): "ep-cate",
-    ("difference", "fixed", "projection"): "ep-cate",
-    ("log_ratio", "schedule", "curve"): "ep-crr",
-}
-
-#: The outcome type each measured configuration was measured on (X159-F1): ``ep-cate`` drew
-#: continuous outcomes for the curve at a schedule and fitted its fixed-size cell on
-#: conditional-projection's binary outcome; ``ep-crr`` drew binary outcomes.  A fit on the other
-#: outcome type reads experimental, as the projection TMLE's support rows read the outcome type.
-EP_MEASURED_OUTCOME: dict[tuple[str, str, str], str] = {
-    ("difference", "schedule", "curve"): "continuous",
-    ("difference", "fixed", "projection"): "binary",
-    ("log_ratio", "schedule", "curve"): "binary",
+#: the outcome types it was measured on and the study that measured each (P1 plan 2.6, X159).
+#: ``ep-cate`` measured the CATE curve at a declared schedule on a continuous outcome and the EP
+#: coefficients of a declared model at a fixed size on conditional-projection's binary outcome;
+#: ``ep-crr`` measured the log-CRR curve at a declared schedule on a binary outcome; and
+#: ``ep-outcome-types`` measured the first two on the outcome type their study did not draw.
+#: Each study fitted one outcome regression per arm, a binary treatment, iid rows, complete
+#: outcomes and the default final stage, so a fit that departs from any of these, or whose
+#: outcome type no study drew (X159-F1), reads experimental.
+EP_MEASURED: dict[tuple[str, str, str], dict[str, str]] = {
+    ("difference", "schedule", "curve"): {
+        "continuous": "ep-cate",
+        "binary": "ep-outcome-types",
+    },
+    ("difference", "fixed", "projection"): {
+        "binary": "ep-cate",
+        "continuous": "ep-outcome-types",
+    },
+    ("log_ratio", "schedule", "curve"): {"binary": "ep-crr"},
 }
 
 #: The sample sizes at which the registered studies ran the declared schedule (``ep-cate`` and
@@ -857,9 +855,9 @@ def ep_status(
 ) -> tuple[str, str]:
     """The support label of an EP curve and its reason (P1 plan 2.6).
 
-    A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` and it
-    departs from the measured composition in nothing.  Otherwise it reads ``experimental``,
-    with every reason that applies.
+    A fit reads ``supported`` when its configuration is one of :data:`EP_MEASURED` on an outcome
+    type a study measured it on, and it departs from the measured composition in nothing.
+    Otherwise it reads ``experimental``, with every reason that applies.
 
     Parameters
     ----------
@@ -948,34 +946,34 @@ def ep_status(
             "per component (3, 4 and 5 at 1,000, 2,000 and 4,000 rows), and this declared "
             "schedule gives other sizes."
         )
-    measured_outcome = EP_MEASURED_OUTCOME.get((scale, mode, target))
+    measured_outcomes = EP_MEASURED.get((scale, mode, target), {})
     if (
         mode != "cv"
         and not declared_learner
-        and measured_outcome is not None
-        and outcome != measured_outcome
+        and measured_outcomes
+        and outcome not in measured_outcomes
     ):
+        (measured_outcome, measured_by), *_ = measured_outcomes.items()
         reasons.append(
-            f"The registered {EP_MEASURED[(scale, mode, target)]} study measures this "
-            f"configuration on a {measured_outcome} outcome only, and this outcome is "
-            f"{outcome}."
+            f"The registered {measured_by} study measures this configuration on a "
+            f"{measured_outcome} outcome only, and this outcome is {outcome}."
         )
     if truncation is not None:
         reasons.append(truncation)
     if reasons:
         return "experimental", " ".join(reasons)
-    study = EP_MEASURED[(scale, mode, target)]
+    study = EP_MEASURED[(scale, mode, target)][outcome]
     if mode == "fixed":
         claim = (
-            "The registered ep-cate study measures the EP coefficients of a declared model at a "
-            "fixed size, the projection of the CATE onto the model's span; the curve has no "
-            "interval."
+            f"The registered {study} study measures the EP coefficients of a declared model at "
+            f"a fixed size on a {outcome} outcome, the projection of the CATE onto the model's "
+            "span; the curve has no interval."
         )
     else:
         claim = (
             f"The registered {study} study measures the EP curve at a declared sieve schedule "
-            "against the oracle learner of arXiv:2402.01972v2, Theorem 5, whose conditions C1 "
-            "to C6 the user must judge; the curve has no interval."
+            f"on a {outcome} outcome against the oracle learner of arXiv:2402.01972v2, "
+            "Theorem 5, whose conditions C1 to C6 the user must judge; the curve has no interval."
         )
     claim += (
         " The studies ran Sieve.default's additive cosines (and Linear at a fixed size) on "

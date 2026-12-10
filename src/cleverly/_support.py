@@ -427,7 +427,9 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. A learned-rule fit with a rule learner adds
+        sizes, ``unequal_clusters``. An in-sample clustered fit whose largest cluster
+        exceeds the measured sizes (:func:`_large_clusters`) adds ``large_clusters``. A
+        learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
         ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
         ``interventions=`` or a :class:`~cleverly.interventions.NaturalCourse`) adds
@@ -1694,6 +1696,48 @@ def _unequal_clusters(data: Any) -> bool:
     return bool(sizes.min() != sizes.max())
 
 
+#: The qualifier of an in-sample clustered fit whose clusters are larger than any in-sample
+#: clustered study of the ``P1`` and ``P2`` families measured (:func:`_large_clusters`). It is
+#: not soft: a row covers such a fit only if it declares the qualifier.
+LARGE_CLUSTERS: Final[str] = "large_clusters"
+
+#: The largest cluster, in rows, that ``clustered-few-cluster-tmle`` (``T11``) and
+#: ``clustered-in-sample-tmle`` (``T12``) measured: their laws draw sizes uniform on 2 to 18.
+MEASURED_CLUSTER_ROWS: Final[int] = 18
+
+#: The share of the rows above which one cluster is larger than ``clustered-in-sample-tmle``
+#: measured at 40 clusters or more. The largest share in any of its draws is 0.065, one cluster
+#: of 18 rows at 40 clusters (``tests/unit/test_support_rows.py`` recomputes it).
+MEASURED_CLUSTER_SHARE: Final[float] = 0.07
+
+
+def _large_clusters(data: Any) -> bool:
+    """Whether ``data``'s clusters exceed the sizes the in-sample clustered studies measured.
+
+    True when the largest cluster holds more than :data:`MEASURED_CLUSTER_ROWS` rows, or, at
+    :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` positive-mass clusters or more,
+    where the interval takes the normal reference, more than :data:`MEASURED_CLUSTER_SHARE` of
+    the rows. Below the threshold the share is not read: ``T11`` measured 10 clusters, where
+    one cluster of 18 rows can hold a third of them. A replicate-weight design reads its own
+    tier, so it is never large here.
+    """
+    import numpy as np
+
+    cluster = getattr(data, "cluster", None)
+    if cluster is None or getattr(data, "replicates", None) is not None:
+        return False
+    _, sizes = np.unique(np.asarray(cluster), return_counts=True)
+    largest = int(sizes.max())
+    if largest > MEASURED_CLUSTER_ROWS:
+        return True
+    clusters = _positive_mass_clusters(data)
+    return (
+        clusters is not None
+        and clusters >= FEW_CLUSTER_THRESHOLD
+        and largest > MEASURED_CLUSTER_SHARE * int(sizes.sum())
+    )
+
+
 def _stopping_options(estimator: Any) -> dict[str, str]:
     """The stopping rule of a fit and, under a declared rule, its step bound and iterate.
 
@@ -1875,6 +1919,11 @@ def point_key(
         # stacked row T42.clustered does: its study's declared cluster cell, whose sizes rise
         # with the outcome effect, passed the pre-declared rule (X11 (e)).
         qualifiers.add("unequal_clusters")
+    if scheme == "in_sample" and _large_clusters(data):
+        # X182-F8: the in-sample clustered rows T11.in_sample and T12 measured clusters of at
+        # most 18 rows, each at most 6.5% of the rows from 40 clusters. A larger or dominant
+        # cluster is outside them, so only a row that declares it covers the fit.
+        qualifiers.add(LARGE_CLUSTERS)
     known_regimes = tuple(getattr(estimator, "interventions", None) or ())
     natural_course = getattr(estimator, "natural_course", None)
     if getattr(estimator, "learned_rule", None) is not None and (

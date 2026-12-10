@@ -1,0 +1,2 @@
+implementation,scenario,estimand,n,replicates,truth,mean_estimate,bias,bias_se,root_n_bias,rmse,empirical_se,mean_std_error,se_ratio,coverage,coverage_se,inference_bias,standardized_bias
+cleverly-inverse-weight-calibration-families,S,ide,2000,1000,0.15511178079902432,0.15510971810007107,-2.06269895322575e-06,0.00100071037837975,-9.224670153060873e-05,0.03162941422774492,0.031645240738489296,0.03018374686347744,0.9538163135781021,0.944,0.007270763371201131,-2.0626989532535056e-06,-6.518196433704793e-05

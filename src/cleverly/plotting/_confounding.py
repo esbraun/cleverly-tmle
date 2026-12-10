@@ -1163,7 +1163,7 @@ def surface(
     # the axes name what the simulated cause moves, so the subtitle gives the numbers
     subtitle = f"{words}; unperturbed estimate {original}"
     if result.intermediate_name is not None and result.intermediate_value is not None:
-        subtitle += f"; the target sets {result.intermediate_name} to {result.intermediate_value:g}"
+        subtitle += f"; the target sets {result.intermediate_name} to {result.intermediate_text}"
     _header(
         top,
         title or "Estimate under a simulated common cause",
