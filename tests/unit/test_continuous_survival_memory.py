@@ -444,13 +444,16 @@ def test_the_nuisance_phase_bounds_wide_cox_fits(
         assert quadratic > 4 * grown
     else:
         # A narrow design, where the per-row vectors of the Cox fit dominate: the term stays
-        # within 2.25 times the growth.  A control that the budget misses the growth without
+        # within 2.5 times the growth.  The growth of the one-covariate treatment fit depends on
+        # what the process already holds: 303,000 bytes in a fresh 3.13 process, 297,465 after
+        # the rest of this module, and 278,967 on a 3.11 CI worker (term 640,000, ratios 2.11,
+        # 2.15 and 2.29), so the earlier 2.25 failed on worker state alone.  A control that the budget misses the growth without
         # those vectors held on all follow-up by 4 to 11 kB (306,880 < 317,999 and
         # 370,880 < 374,879 bytes); on the window (Fix-21) the fits grow less (305,051 and
         # 332,369), so the budget without the vectors covers the growth and no fixture here
         # separates them.  The baselines' control above stays; narrow designs have no witness
         # for the vectors term.
-        assert term <= 2.25 * grown
+        assert term <= 2.5 * grown
 
 
 @pytest.mark.parametrize(("n", "covariates"), [(20_000, 100), (5_000, 300)])
@@ -554,7 +557,9 @@ def test_the_traced_peak_grows_with_n_not_with_n_times_the_grid(
 
     The default switched variance, with its predictable variation's buffer held to a few MB as
     the walk's blocks are, so that at these sizes it holds fewer units than ``n`` (a buffer of
-    every unit grows as ``n M``).
+    every unit grows as ``n M``). The record's per-pair censoring steps (X132 plan C 2.2) are
+    taken out: they grow as ``n M`` only up to ``PAIR_CAP`` pairs, a fixed 80 MB, and the
+    record's own size is pinned by the memory model's ``censoring_steps_bytes``.
     """
     monkeypatch.setattr(_targeting, "_PV_BLOCK_CELLS", 2**17)
     peaks = []
@@ -566,7 +571,9 @@ def test_the_traced_peak_grows_with_n_not_with_n_times_the_grid(
         assert predictable_rows(J, Q, M) < measured.block < n
         for window, phase in _windows(measured):
             assert measured.peaks[window] <= measured.predicted[phase], window
-        peaks.append(max(measured.peaks.values()))
+        omega = measured.result.record.censoring_steps.omega
+        assert omega is not None and omega.size > 0
+        peaks.append(max(measured.peaks.values()) - omega.nbytes)
     assert peaks[1] <= 2.5 * peaks[0]
 
 

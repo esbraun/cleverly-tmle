@@ -240,7 +240,8 @@ def _meaning(result: TMLEResult, name: str) -> str:
     axis = getattr(key, "axis", "arm")
     if result.intermediate_value is not None and target in vocabulary.CDE_PROJECTION_MEANINGS:
         return vocabulary.CDE_PROJECTION_MEANINGS[target].format(
-            Z=result.data.intermediate_name or "Z", z=f"{result.intermediate_value:g}"
+            Z=result.data.intermediate_name or "Z",
+            z=result.data.intermediate_label(result.intermediate_value),
         )
     template = vocabulary.ESTIMAND_MEANINGS.get(target or "")
     if template is not None and axis == "arm":
@@ -269,7 +270,7 @@ def _question(result: TMLEResult, facts: SummaryFacts) -> str:
             A=data.treatment_name,
             Y=data.outcome_name,
             Z=data.intermediate_name or "Z",
-            z=f"{result.intermediate_value:g}",
+            z=result.data.intermediate_label(result.intermediate_value),
         )
     if len(result.estimates) == 1:
         (name,) = result.estimates
@@ -999,7 +1000,9 @@ def _missing_data_assumptions(result: TMLEResult) -> list[str]:
     if result.intermediate_value is not None:
         lines.extend(
             text.format(
-                **names, Z=data.intermediate_name or "Z", z=f"{result.intermediate_value:g}"
+                **names,
+                Z=data.intermediate_name or "Z",
+                z=result.data.intermediate_label(result.intermediate_value),
             )
             for text in vocabulary.INTERMEDIATE_ASSUMPTIONS
         )

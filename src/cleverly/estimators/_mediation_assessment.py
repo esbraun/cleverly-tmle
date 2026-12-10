@@ -275,6 +275,14 @@ def mediation_score_report(result: MediationResult, *, tolerance: float) -> Medi
     )
 
 
+#: Why a mediation fit's nuisance report carries no inverse-weight reading of its own.
+MEDIATION_WEIGHTS = (
+    "this report leaves them to inverse_weight_calibration(result) and the calibration check "
+    "of diagnostics.learners(), which test them with the fit's pseudo-regression slopes in one "
+    "family"
+)
+
+
 def mediation_nuisance_report(result: MediationResult) -> Any:
     """The fits of ``g``, ``h``, ``q``, ``r`` and ``b`` on the observed data.
 
@@ -350,4 +358,5 @@ def mediation_nuisance_report(result: MediationResult) -> Any:
         models=tuple(replace(report, evaluation=evaluation) for report in reports),
         evaluation=evaluation,
         backend=result.backend,
+        weight_calibration_omission=MEDIATION_WEIGHTS,
     )

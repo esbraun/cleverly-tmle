@@ -1517,3 +1517,21 @@ property differential's perturbations, which move `rejected` and leave the recor
 the rows keeps the study's verdict on what the differential perturbs, as its rule reads it. No
 cell, seed, fit or published byte moved, so the manifest's `study_module_sha256` keeps the bytes
 that ran.
+
+## The ep-outcome-types docstring edit (X159 registration, 2026-12-09)
+
+After the run, the module docstring of `tests/studies/ep_outcome_types.py` renamed the support
+table it cites from `EP_MEASURED_OUTCOME` to `EP_MEASURED`, the name the registration gave it.
+The edit is a docstring only: no cell, seed, fit or published byte moved, so the manifest's
+module hash keeps the bytes that ran.
+
+## The learner-assessment-reassignment bands edit (X173-F1, 2026-12-09)
+
+`EquivalenceBands` lost its `minimum_draws` field, and a reassignment verdict now needs the
+default bands and `DEFAULT_BAND_REPLICATES` (400) draws. The study module passed the default
+bands through `dataclasses.replace(..., minimum_draws=...)`; it now passes `outcome_bands=BANDS`,
+the same default bands. Every arm ran at R = 400 with the default bands, in both the `selected`
+and `main` modes, so each arm read the default bands at the calibrated count before and after the
+edit, and the readings, verdicts and draws are unchanged. Only the smoke stream (`smoke(draws=10)`),
+which has no committed artifact, now reads at `L1` instead of through `minimum_draws=10`. No cell, seed or fit moved, so the manifest's `study_module_sha256` keeps the bytes
+that ran.

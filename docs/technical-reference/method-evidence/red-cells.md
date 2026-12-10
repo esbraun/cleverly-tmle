@@ -770,6 +770,7 @@ row. A move to `gated` is a separate registry decision.
 | --- | --- | --- |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | 19 | 0 |
 | [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | 59 | 0 |
+| [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
 | [clustered cross-fitted end-of-study longitudinal TMLE](clustered-cross-fitted-longitudinal-tmle.md) | 25 | 0 |
 | [cross-fitted clustered longitudinal TMLE on a t reference at few clusters](few-cluster-cross-fitted-longitudinal-tmle.md) | 13 | 0 |
 | [repeated point-treatment cross-fitted TMLE](repeated-cross-fitting.md) | 32 | 0 |

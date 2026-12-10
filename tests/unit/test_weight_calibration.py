@@ -680,6 +680,33 @@ def test_the_grouping_rule() -> None:
     assert set(iw.groups(np.full(20, 0.1), np.ones(20))) == {-1}
 
 
+def test_cross_fitted_scores_are_binned_within_their_folds() -> None:
+    """Each fold's out-of-fold score of a discrete covariate cell is the other fold's cell
+    mean, so the two folds' scores of one cell differ, against each fold's own labels. Deciles
+    cut on the pooled scores split such a cell by fold; cut within folds (``fold_key``), every
+    cell lands in one group whatever fold its rows are in."""
+    rng = np.random.default_rng(3)
+    n = 4000
+    cell = (np.arange(n) // 2) % 8
+    fold = np.arange(n) % 2
+    truth = 0.1 + 0.1 * cell
+    treated = rng.random(n) < truth
+    score = np.empty(n)
+    for f in (0, 1):
+        train = fold != f
+        means = np.array([treated[train & (cell == c)].mean() for c in range(8)])
+        score[fold == f] = means[cell[fold == f]]
+    weights = np.ones(n)
+    pooled = iw.groups(score, weights)
+    within = iw.groups(score, weights, fold=fold)
+    assert all(np.unique(within[cell == c]).size == 1 for c in range(8))
+    # The mutation the witness guards: pooled edges split some cell by its rows' fold.
+    assert any(np.unique(pooled[cell == c]).size > 1 for c in range(8))
+    # One fold, or none, keys on the score itself.
+    np.testing.assert_array_equal(iw.fold_key(score, None), score)
+    np.testing.assert_array_equal(iw.fold_key(score, np.zeros(n, dtype=int)), score)
+
+
 def test_a_contradicting_row_is_a_finding_with_p_zero() -> None:
     rng = np.random.default_rng(13)
     n = 500
@@ -701,7 +728,11 @@ def test_a_contradicting_row_is_a_finding_with_p_zero() -> None:
         assert member.contradictions == 1 and member.boundary == 1
         assert member.p_value == 0.0 and member.finding
         assert sum(g.n for g in member.groups) == n - 1
-        without = _member(np.delete(treatment == 1.0, row), np.delete(p, row))
+        without = _member(
+            np.delete(treatment == 1.0, row),
+            np.delete(p, row),
+            fold=np.delete(np.arange(n) % 2, row),
+        )
         assert member.statistic == pytest.approx(without.statistic, rel=1e-12)
         assert base["propensity[1]"].contradictions == 0
         assert "rules out" in iw.weight_finding(member, reading.level)
@@ -725,8 +756,11 @@ def test_the_member_reads_the_unclipped_score() -> None:
     member = reading["propensity[1]"]
     propensity = result.nuisance.propensity
     treated = result.data.treatment == 1.0
-    unclipped = _member(treated, propensity.arm(1.0), result.data.weights)
-    clipped = _member(treated, propensity.bounded((0.35, 0.65))[:, 1], result.data.weights)
+    fold = np.asarray(result.nuisance.folds.assignment)
+    unclipped = _member(treated, propensity.arm(1.0), result.data.weights, fold=fold)
+    clipped = _member(
+        treated, propensity.bounded((0.35, 0.65))[:, 1], result.data.weights, fold=fold
+    )
     assert member.statistic == pytest.approx(unclipped.statistic, rel=1e-12)
     assert member.statistic != pytest.approx(clipped.statistic)
     assert member.clipped_share == pytest.approx(propensity.truncate((0.35, 0.65)).fraction)
@@ -998,24 +1032,26 @@ FAMILY_REFUSALS = {
         RefusalReason.INVALID_DECLARATION,
         None,
     ),
-    **{
-        family: (_stand_in(family), RefusalReason.IMPLEMENTATION_GAP, "X132")
-        for family in (
-            "mediation",
-            "continuous_survival",
-            "continuous_longitudinal",
-            "effect_modification",
-            "exposure_ranking",
-        )
-    },
-    "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
-    # A point-family fit on the effect-modification axis (the EP learner, a projection): only
-    # its parameter axis refuses it.
-    "point effect modification": (
-        _stand_in("point", axis="effect_modification"),
-        RefusalReason.IMPLEMENTATION_GAP,
-        "X132",
+    # R-C1: a ranking divides by no weight of its own; each kept fit has its reading.
+    "exposure_ranking": (
+        SimpleNamespace(assessment_family="exposure_ranking", fitted_method="tmle", keep_fits=True),
+        RefusalReason.API_REDIRECTION,
+        None,
     ),
+    "exposure_ranking without fits": (
+        SimpleNamespace(
+            assessment_family="exposure_ranking", fitted_method="tmle", keep_fits=False
+        ),
+        RefusalReason.API_REDIRECTION,
+        None,
+    ),
+    # A curve reads its producing fit's weights; one that keeps none is redirected.
+    "effect curve without a fit": (
+        SimpleNamespace(assessment_family="effect_modification", fitted_method="tmle", fit=None),
+        RefusalReason.API_REDIRECTION,
+        None,
+    ),
+    "dose_response": (_stand_in("dose_response"), RefusalReason.INVALID_DECLARATION, None),
     "two-phase": (
         _stand_in("point", **{**_NO_DESIGN, "two_phase": object()}),
         RefusalReason.IMPLEMENTATION_GAP,
@@ -1067,21 +1103,17 @@ FAMILY_REFUSALS = {
 
 #: The condition text of each refusal, keyed as above (plan sec. 1.2).
 TEXTS = {
-    "SequentialIPW": "refuses a ipw fit: the inverse-weight calibration and the balance tests "
+    "SequentialIPW": "refuses an ipw fit: the inverse-weight calibration and the balance tests "
     "cover TMLE estimators only",
     "SNMM": "refuses a snmm fit: the inverse-weight calibration and the balance tests cover "
     "TMLE estimators only",
     "g-computation": "reads a fit's treatment model; a g-computation or parametric g-formula "
     "fit estimates none.",
     "parametric g-formula": "a g-computation or parametric g-formula fit estimates none.",
-    "mediation": "refuses a mediation fit: the inverse-weight calibration of this family is "
-    "Part C of X132.",
-    "continuous_survival": "a continuous_survival fit",
-    "continuous_longitudinal": "a continuous_longitudinal fit",
-    "effect_modification": "a effect_modification fit",
-    "point effect modification": "refuses a effect_modification fit: the inverse-weight "
-    "calibration of this family is Part C of X132.",
-    "exposure_ranking": "a exposure_ranking fit",
+    "exposure_ranking": "an exposure ranking compares candidates' fits without dividing by a "
+    "weight of its own",
+    "exposure_ranking without fits": "This exposure-ranking run used keep_fits=False",
+    "effect curve without a fit": "this curve keeps no producing fit",
     "dose_response": "reads the probability of a treatment arm, and a dose-response fit has a "
     "continuous treatment.",
     "two-phase": "refuses a fit with a sampling design (two-phase or case-control)",
@@ -1104,39 +1136,216 @@ def test_each_refusal_raises_with_its_record(name: str) -> None:
     refusal = caught.value.refusal
     assert refusal.reason is reason
     assert refusal.roadmap == roadmap
-    assert refusal.condition.startswith("inverse_weight_calibration() ")
+    if name != "exposure_ranking without fits":  # the ranking's own shared record
+        assert refusal.condition.startswith("inverse_weight_calibration() ")
     assert TEXTS[name] in refusal.condition
     if reason is not RefusalReason.INVALID_DECLARATION:
         assert refusal.alternative
 
 
-def test_a_projection_fit_is_refused_by_its_parameter_axis() -> None:
-    """A real point-family fit on the effect-modification axis: the axis branch refuses it."""
-    from tests.unit._capability_sweep_support import fit_projection
+def test_a_projection_fit_and_its_curves_read_the_point_members() -> None:
+    """Plan C 2.7: a projection fit is a point fit, so A's members run on it; a projection
+    curve and an EP curve read the fit whose weights they divide by, with its p-values."""
+    from tests.unit._capability_sweep_support import fit_curve_ep, fit_curve_projection
 
-    fit = fit_projection()
+    projection = fit_curve_projection()
+    fit = projection.fit
     assert fit.assessment_family == "point"
     assert fit.config.parameter_axis == "effect_modification"
-    with pytest.raises(CapabilityError) as caught:
-        inverse_weight_calibration(fit)
-    refusal = caught.value.refusal
-    assert refusal.reason is RefusalReason.IMPLEMENTATION_GAP and refusal.roadmap == "X132"
-    assert "a effect_modification fit" in refusal.condition
+    direct = inverse_weight_calibration(fit)
+    assert [test.name for test in direct.tests] == ["propensity[0]", "propensity[1]"]
+    assert all(test.tested for test in direct.tests)
+    routed = inverse_weight_calibration(projection)
+    assert [t.p_value for t in routed.tests] == [t.p_value for t in direct.tests]
+    ep = fit_curve_ep()
+    nuisance_fit = ep.fit.nuisance_fit
+    via_curve = inverse_weight_calibration(ep)
+    via_fit = inverse_weight_calibration(nuisance_fit)
+    assert [t.p_value for t in via_curve.tests] == [t.p_value for t in via_fit.tests]
+    # EP divides by its nuisance fit's bounded g (ep.nuisance_pieces at fit.config.g_bounds),
+    # which is the bound the members print.
+    assert all(
+        test.bound == tuple(map(float, nuisance_fit.config.g_bounds)) for test in via_fit.tests
+    )
 
 
-def test_an_adaptive_trial_fit_takes_the_trial_family_refusal_first() -> None:
-    """The public function refuses an adaptive trial fit as every entry point does; the shared
-    record still names Part C for the model check's surfaces."""
-    from cleverly.validation._weight_refusals import weight_tools_refusal
+#: Every division in the adaptive TMLE engine, by function and divisor (plan C 2.5). The
+#: mechanism divisors are g and 1 - g in the trial-membership covariates and the missingness
+#: probability in the augmented outcome; the rest divide by counts, sums and scales. A new
+#: divisor fails this pin, so a weight the members do not read cannot enter silently.
+ATMLE_MECHANISM_DIVISIONS = {
+    ("source_covariates", "1.0 - g"),
+    ("source_covariates", "g"),
+    ("_augmented", "nuisances.g_delta"),
+}
+ATMLE_OTHER_DIVISIONS = {
+    ("__init__", "self.scale"),
+    ("__init__", "self.total"),
+    ("_assemble", "n"),
+    ("_coordinate_descent", "diagonal[j]"),
+    ("_feature_sign", "direction[moving]"),
+    ("_feature_sign", "gram[entering, entering]"),
+    ("_pooled_mean", "len(units)"),
+    ("_population_weights", "share"),
+    ("_source_epsilon", "count"),
+    ("_source_step", "float(np.sum(unit.weights * unit.source))"),
+    ("_stopped", "np.sqrt(n) * np.log(n)"),
+    ("_unit", "rows.size"),
+    ("coefficients", "self.scale"),
+    ("kkt", "self.scale"),
+    ("kkt", "self.total"),
+    ("path", "self.total"),
+    ("pooled_epsilon", "denominator"),
+    ("relaxed_refit", "scale"),
+    ("select_working_model", "problem.total"),
+    ("target_source", "2.0"),
+    ("target_source", "curvature"),
+}
 
-    stand_in = _stand_in("augmented_trial")
-    with pytest.raises(CapabilityError) as caught:
-        inverse_weight_calibration(stand_in)
-    assert caught.value.refusal.reason is RefusalReason.API_REDIRECTION
-    assert "adaptive working-model fit" in caught.value.refusal.condition
-    record = weight_tools_refusal(stand_in)
-    assert record is not None and record.reason is RefusalReason.IMPLEMENTATION_GAP
-    assert "a augmented_trial fit" in record.condition and record.roadmap == "X132"
+
+def test_the_adaptive_trial_engine_divides_only_by_the_pinned_weights() -> None:
+    """Plan C 2.5: nothing in ``atmle.py`` divides by a trial-membership probability, so the
+    members are g, 1 - g and the missingness probability, and the list is pinned."""
+    import ast
+    import inspect
+
+    from cleverly.estimators import atmle
+
+    found: set[tuple[str | None, str]] = set()
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.BinOp) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.right)))
+            if isinstance(child, ast.AugAssign) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.value)))
+            visit(child, name)
+
+    visit(ast.parse(inspect.getsource(atmle)), None)
+    assert found == ATMLE_MECHANISM_DIVISIONS | ATMLE_OTHER_DIVISIONS
+
+
+@functools.cache
+def _trial_fit(form: str, controls_only: bool, missing: bool) -> Any:
+    from cleverly import (
+        AdaptiveTMLEMethod,
+        CausalStudy,
+        CrossFitting,
+        ModelSpec,
+        TrialATE,
+        TrialWithExternalData,
+    )
+
+    rng = np.random.default_rng(1)
+    n = 1200
+    s = rng.binomial(1, 0.5, n)
+    w = rng.normal(size=n)
+    external = 0 if controls_only else rng.binomial(1, 1.0 / (1.0 + np.exp(-0.6 * w)))
+    a = np.where(s == 1, rng.binomial(1, 0.5, n), external)
+    y = 1.0 + a + w + 0.5 * (1 - s) * (1 + a) + rng.normal(size=n)
+    frame = pd.DataFrame({"A": a, "W": w, "S": s})
+    extra: dict[str, Any] = {}
+    if missing:
+        seen = rng.binomial(1, 1.0 / (1.0 + np.exp(-(1.0 + 0.5 * w))), n)
+        y = np.where(seen == 1, y, np.nan)
+        frame["D"] = seen
+        extra = {"missingness": "D"}
+    frame["Y"] = y
+    models = ModelSpec(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        **({"missingness_learner": LogisticRegression()} if missing else {}),
+    )
+    method = AdaptiveTMLEMethod(
+        form=form, models=models, cross_fitting=CrossFitting(enabled=True, learner_folds=3)
+    ).with_overrides(random_state=7)
+    design = TrialWithExternalData(
+        outcome="Y", treatment="A", adjustment=("W",), source="S", **extra
+    )
+    effect = CausalStudy(frame, design=design).identify(TrialATE(population="trial"))
+    return effect.estimate(method=method)
+
+
+def test_an_augmented_trial_reads_its_g_and_missingness_members() -> None:
+    """Plan C 2.5: the arm members read the unbounded cross-fitted g on every pooled row, the
+    response member the unbounded missingness probability at the row's own (S, A), and all
+    join the trial's slopes in one family, under the fit's seed."""
+    from cleverly.validation._learner_families import atmle_nuisance_report
+
+    result = _trial_fit("pooled", False, True)
+    fit = result.fit
+    reading = inverse_weight_calibration(result)
+    assert [test.name for test in reading.tests] == [
+        "propensity[0]",
+        "propensity[1]",
+        "missingness",
+    ]
+    assert all(test.tested for test in reading.tests)
+    slopes = len(atmle_nuisance_report(result)._calibration_tested)
+    assert reading.family_size == slopes + 3
+    assert reading.seed == result.provenance.random_state
+    low, high = fit.probability_bounds
+    assert reading.tests[0].bound == (1.0 - high, 1.0 - low)
+    assert reading.tests[1].bound == (low, high)
+    assert reading.tests[2].bound == (low, 1.0)
+    a = np.asarray(result.data.treatment, dtype=float)
+    raw_g = np.asarray(fit.treatment_probability, dtype=float)
+    raw_delta = np.asarray(fit.missingness_raw, dtype=float)
+    work = sum(group.n for test in reading.tests for group in test.groups)
+    shared = {"family": reading.family_size, "seed": reading.seed, "work_rows": work}
+    for test, indicator, score, bound in (
+        (reading.tests[1], a == 1.0, raw_g, (low, high)),
+        (reading.tests[2], np.asarray(result.data.observed, dtype=bool), raw_delta, (low, 1.0)),
+    ):
+        expected = iw.member(
+            test.name,
+            test.mechanism,
+            test.level,
+            "estimated",
+            indicator.astype(float),
+            score,
+            np.ones(a.size),
+            None,
+            bound=bound,
+            clipped=(score < bound[0]) | (score > bound[1]),
+            fold=np.asarray(fit.folds.assignment),
+            **shared,
+        )
+        assert (test.statistic, test.p_value) == (expected.statistic, expected.p_value)
+    check = result.diagnostics.learners(checks=("calibration",)).checks[0]
+    assert check.values["family_size"] == reading.family_size
+    for test in reading.tests:
+        assert check.values[f"{test.name}_iw_p"] == test.p_value
+    assert inverse_weight_calibration(result).tests == reading.tests
+    assert iw.IW_LEARNED_NO_TABLE in reading.cannot_show
+
+
+def test_an_augmented_trial_with_external_controls_omits_the_treated_member() -> None:
+    """R-C4: with external controls only nothing divides by g(1 | W); the cross-validated form
+    says which training-unit weights it does not read."""
+    from cleverly.validation._learner_families import atmle_nuisance_report
+    from cleverly.validation._weight_families import ATMLE_CONTROLS_ONLY, ATMLE_PAIR_UNITS
+
+    result = _trial_fit("cv", True, False)
+    assert result.fit.diagnostics.controls_only
+    reading = inverse_weight_calibration(result)
+    assert [test.name for test in reading.tests] == ["propensity[0]", "propensity[1]"]
+    assert reading.tests[0].tested
+    assert not reading.tests[1].tested and reading.tests[1].omission == ATMLE_CONTROLS_ONLY
+    assert ATMLE_PAIR_UNITS in reading.cannot_show
+    slopes = len(atmle_nuisance_report(result)._calibration_tested)
+    assert reading.family_size == slopes + 1
+
+
+def test_an_in_sample_augmented_trial_omits_its_learned_members() -> None:
+    """R-C2: with cross-fitting off the scores are read on the rows they were fitted to."""
+    from tests.unit._capability_sweep_support import fit_atmle
+
+    reading = inverse_weight_calibration(fit_atmle())
+    assert reading.evaluation == "in_sample"
+    assert all(test.omission == iw.IW_IN_SAMPLE for test in reading.tests)
+    assert weight_tools_refusal(fit_atmle()) is None
 
 
 def test_point_refusals_carry_their_text_in_the_model_check() -> None:
@@ -1353,6 +1562,7 @@ def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> N
             clipped=np.zeros(data.n, dtype=bool),
             family=default.family_size,
             draws=2000,
+            fold=np.asarray(nuisance.folds.assignment),
             seed=0,
         )
         for arm in (1.0, 0.0)
@@ -1373,6 +1583,7 @@ def test_32c_seeds_streams_and_one_reading(monkeypatch: pytest.MonkeyPatch) -> N
         clipped=np.zeros(data.n, dtype=bool),
         family=default.family_size,
         draws=400,
+        fold=np.asarray(nuisance.folds.assignment),
         seed=0,
     )
     assert forced["propensity[0]"].p_value == other.p_value
@@ -1687,3 +1898,366 @@ def test_32k_the_skip_form_keeps_the_family_and_draws_nothing(
     with recording_marks() as marks:
         quiet = nuisance_module._nuisance_diagnostics(unseeded, weight_reading=False)
     assert "entropy" not in marks and quiet.weight_calibration.seed is None
+
+
+# ------------------------------------------------------------------ mediation (plan C 2.1)
+
+#: Every division in the mediation targeting step, by function and divisor (R-C3). The
+#: allowed divisors are g (and 1 - g, g(a*)), h, r and D_delta^2; the rest divide by scales.
+#: A future density weight fails this pin.
+MEDIATION_WEIGHT_DIVISIONS = {
+    ("_b_column", "h"),
+    ("_g_column", "_shifted(g1, delta)[1]"),
+    ("_incremental_estimates", "d2"),
+    ("_incremental_estimates", "h[rows, a_obs]"),
+    ("_incremental_estimates", "r_level[rows, a_obs, level]"),
+    ("_jd", "1.0 - g1"),
+    ("_jd", "g1"),
+    ("_shifted", "denominator"),
+    ("b_column", "r_level"),
+    ("target_static", "clever.g[:, control]"),
+    ("target_static", "clever.g[:, treated]"),
+    ("y", "r"),
+    ("y", "self.h[rows, index] * self.g[:, control]"),
+    ("z", "self.g[:, treated]"),
+}
+MEDIATION_OTHER_DIVISIONS = {
+    ("rank_revealed_basis", "singular[0]"),
+    ("solve_tilt", "float(np.sum(weights)) * np.sqrt(max(basis.shape[1], 1))"),
+}
+
+
+def _divisions(module: Any) -> set[tuple[str | None, str]]:
+    import ast
+    import inspect
+
+    found: set[tuple[str | None, str]] = set()
+
+    def visit(node: ast.AST, function: str | None) -> None:
+        for child in ast.iter_child_nodes(node):
+            name = child.name if isinstance(child, ast.FunctionDef) else function
+            if isinstance(child, ast.BinOp) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.right)))
+            if isinstance(child, ast.AugAssign) and isinstance(child.op, ast.Div):
+                found.add((name, ast.unparse(child.value)))
+            visit(child, name)
+
+    visit(ast.parse(inspect.getsource(module)), None)
+    return found
+
+
+def test_r_c3_the_mediation_clever_covariates_divide_only_by_the_pinned_weights() -> None:
+    from cleverly.estimators import _mediation_targeting
+
+    assert _divisions(_mediation_targeting) == (
+        MEDIATION_WEIGHT_DIVISIONS | MEDIATION_OTHER_DIVISIONS
+    )
+
+
+def _expit(x: Any) -> Any:
+    return 1.0 / (1.0 + np.exp(-np.asarray(x, dtype=float)))
+
+
+#: The rows' frequency: each enumerated cell is one row weighted by N times its probability,
+#: so a member's summed group moments are N times its population moment.
+_N = 1e6
+
+
+class _MediationLaw:
+    """An enumerated law of binary (W, A, Z, M) and its true mechanisms."""
+
+    def __init__(self) -> None:
+        cells = np.array(
+            [(w, a, z, m) for w in (0, 1) for a in (0, 1) for z in (0, 1) for m in (0, 1)],
+            dtype=float,
+        )
+        self.w, self.a, self.z, self.m = cells.T
+        self.pw = lambda w: np.where(w == 1, 0.4, 0.6)
+        self.g1 = lambda w: _expit(-0.3 + 0.9 * w)
+        self.q1 = lambda a, w: _expit(-0.2 + 0.7 * a + 0.5 * w)
+        self.pm = lambda a, z, w: _expit(-0.4 + 1.0 * a + 0.6 * z - 0.5 * w)
+        w, a, z, m = self.w, self.a, self.z, self.m
+        self.p = (
+            self.pw(w) * _bern(self.g1(w), a) * _bern(self.q1(a, w), z) * _bern(self.pm(a, z, w), m)
+        )
+
+    def joint_am(self, a: Any, m: Any, w: Any) -> Any:
+        """P(A = a, M = m | W = w)."""
+        return sum(
+            _bern(self.g1(w), a) * _bern(self.q1(a, w), z) * _bern(self.pm(a, z, w), m)
+            for z in (0, 1)
+        )
+
+    def h1(self, m: Any, w: Any) -> Any:
+        """The true P(A = 1 | M = m, W = w)."""
+        one, zero = self.joint_am(1, m, w), self.joint_am(0, m, w)
+        return one / (one + zero)
+
+    def r1(self, a: Any, m: Any, w: Any) -> Any:
+        """The true P(Z = 1 | A = a, M = m, W = w)."""
+        one = self.q1(a, w) * _bern(self.pm(a, 1, w), m)
+        zero = (1 - self.q1(a, w)) * _bern(self.pm(a, 0, w), m)
+        return one / (one + zero)
+
+    def p_mw(self, m: Any, w: Any) -> Any:
+        return self.pw(w) * (self.joint_am(1, m, w) + self.joint_am(0, m, w))
+
+
+def _bern(p: Any, x: Any) -> Any:
+    return np.where(np.asarray(x) == 1, p, 1.0 - np.asarray(p))
+
+
+def _mediation_stand_in(
+    law: _MediationLaw,
+    *,
+    g1: Any = None,
+    h1: Any = None,
+    r1: Any = None,
+    functional: str = "interventional",
+    bound: float = 1e-3,
+) -> Any:
+    """A mediation fit whose out-of-fold view is ``law``'s mechanisms, or the ones passed."""
+    from cleverly.estimators._mediation_nuisance import NuisanceView
+
+    w, a, m = law.w, law.a, law.m
+    g1 = law.g1(w) if g1 is None else g1
+    h1 = law.h1(m, w) if h1 is None else h1
+    r_one = np.column_stack([law.r1(0, m, w), law.r1(1, m, w)]) if r1 is None else r1
+    n = w.size
+    view = NuisanceView(
+        g=np.column_stack([1 - g1, g1]),
+        q=np.column_stack([law.q1(0, w), law.q1(1, w)]),
+        h=np.column_stack([1 - h1, h1]),
+        r=r_one,
+        b=np.full((n, 2, 2), 0.5),
+    )
+    data = SimpleNamespace(
+        n=n,
+        treatment=a,
+        treatment_levels=(0, 1),
+        arm_label=lambda code: int(code),
+        weights=_N * law.p,
+        confounder=law.z,
+        confounder_levels=(0, 1),
+        treatment_name="A",
+        backend=None,
+    )
+    return SimpleNamespace(
+        data=data,
+        nuisance=SimpleNamespace(oof=view, folds=SimpleNamespace(assignment=np.arange(n) % 2)),
+        targeting=SimpleNamespace(bound=bound),
+        functional=functional,
+        treated=1,
+        control=0,
+        cross_fitted=True,
+        interventions=(SimpleNamespace(factors=lambda levels, subject: (1.0, 2.0)),),
+        estimator=SimpleNamespace(submodel_alpha=0.9995, random_state=0),
+        assessment_family="mediation",
+    )
+
+
+def _moments(result: Any) -> dict[str, float]:
+    """Each member's summed group moments over N: its population moment."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    # A tiny floor lets the enumerated cells, whose effective count is their number, group.
+    reading = mediation_weight_reading(result, slopes=0, draws=0, floor=1e-9)
+    assert all(test.tested for test in reading.tests)
+    return {test.name: sum(group.moment for group in test.groups) / _N for test in reading.tests}
+
+
+def test_mediation_members_have_mean_zero_at_the_truth() -> None:
+    law = _MediationLaw()
+    moments = _moments(_mediation_stand_in(law))
+    assert sorted(moments) == sorted(
+        [
+            "treatment[0]",
+            "treatment[1]",
+            "mediated_treatment[1]",
+            "mediated_intermediate[0, 0]",
+            "mediated_intermediate[0, 1]",
+            "mediated_intermediate[1, 0]",
+            "mediated_intermediate[1, 1]",
+            "compatibility[0]",
+        ]
+    )
+    for name, value in moments.items():
+        assert abs(value) < 1e-12, name
+
+
+def test_the_weighted_h_member_sees_what_the_unweighted_one_misses() -> None:
+    """Plan C 2.1, 4.1: a miscalibrated h whose error averages to zero given W; the member
+    weighted by c = h(a*)/g(a*) has the stated nonzero mean, the unweighted form mean zero."""
+    from cleverly.validation._weight_families import _arm_rows
+
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    true = law.h1(m, w)
+    mean_m = law.p_mw(1, w) / (law.p_mw(1, w) + law.p_mw(0, w))
+    error = 0.2 * (m - mean_m)  # E[error | W] = 0
+    fitted = true / (1.0 + error)
+    moments = _moments(_mediation_stand_in(law, h1=fitted))
+    cells = [(mm, ww) for ww in (0, 1) for mm in (0, 1)]
+    c = {(mm, ww): (1 - fitted[(m == mm) & (w == ww)][0]) / (1 - law.g1(ww)) for mm, ww in cells}
+    e = {(mm, ww): error[(m == mm) & (w == ww)][0] for mm, ww in cells}
+    weighted = sum(law.p_mw(mm, ww) * c[mm, ww] * e[mm, ww] for mm, ww in cells)
+    unweighted = sum(law.p_mw(mm, ww) * e[mm, ww] for mm, ww in cells)
+    assert abs(unweighted) < 1e-15
+    assert abs(weighted) > 1e-3
+    assert moments["mediated_treatment[1]"] == pytest.approx(weighted, rel=1e-10)
+    # The weight-dropped mutation: the same rows with unit weights have mean zero.
+    rows = _arm_rows(law.a == 1, fitted, _N * law.p, np.zeros(w.size), np.zeros(w.size, bool))
+    rho = np.where(law.a == 1, rows.ratios[:, 1], 0.0)
+    assert abs(float(np.sum(rows.weights * (rho - 1.0))) / _N) < 1e-12
+
+
+def test_the_q_weighted_r_member_sees_what_the_unweighted_one_misses() -> None:
+    """An r error that averages to zero within the arm but moves with W, where q moves too."""
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    p_a1 = float(np.sum(law.p[law.a == 1]))
+    mean_w = float(np.sum((law.p * w)[law.a == 1])) / p_a1
+    error = 0.15 * (w - mean_w)
+    r_true = np.column_stack([law.r1(0, m, w), law.r1(1, m, w)])
+    r_fit = r_true.copy()
+    r_fit[:, 1] = r_true[:, 1] / (1.0 + error)
+    moments = _moments(_mediation_stand_in(law, r1=r_fit))
+    rows = law.a == 1
+    # Each (W, Z, M) row of arm 1 carries P(W, A = 1, Z, M); the member's moment at z = 1 is
+    # sum P(w, a, m) q(1 | a, w) (r(1)/r~(1) - 1), with r/r~ - 1 = error.
+    weighted = float(np.sum((law.p * law.q1(1, w) * error)[rows]))
+    unweighted = float(np.sum((law.p * error)[rows]))
+    assert abs(unweighted) < 1e-15 and abs(weighted) > 1e-4
+    assert moments["mediated_intermediate[1, 1]"] == pytest.approx(weighted, rel=1e-10)
+
+
+def test_the_compatibility_member_reads_h_residuals_at_the_control_arm() -> None:
+    """The member is sum w (1{A = a*} - h(a* | M, W)) / g(a* | W): zero at the truth and under a
+    wrong g alone; an h off by 0.05 gives the stated value, and reading g or h at the treated arm
+    would give another value (h's is nonzero at the truth). With treatment[0] it gives the h-g gap
+    exactly, which is what makes the pair a compatibility test."""
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    g0 = 1 - law.g1(w)
+    assert _moments(_mediation_stand_in(law))["compatibility[0]"] == pytest.approx(0.0, abs=1e-12)
+    wrong_g = _moments(_mediation_stand_in(law, g1=law.g1(w) - 0.05))
+    assert wrong_g["compatibility[0]"] == pytest.approx(0.0, abs=1e-12)
+    assert abs(wrong_g["treatment[0]"]) > 0.01
+    shifted = law.h1(m, w) - 0.05  # h~(0 | M, W) = h(0 | M, W) + 0.05
+    moments = _moments(_mediation_stand_in(law, h1=shifted))
+    stated = sum(-0.05 * law.pw(ww) / (1 - law.g1(ww)) for ww in (0, 1))
+    assert moments["compatibility[0]"] == pytest.approx(stated, rel=1e-10)
+    wrong_g_arm = sum(-0.05 * law.pw(ww) / law.g1(ww) for ww in (0, 1))
+    assert abs(wrong_g_arm - stated) > 0.005
+    wrong_h_arm = float(np.sum(law.p * ((law.a == 0) - law.h1(m, w)) / g0))
+    assert abs(wrong_h_arm) > 0.01
+    both = _moments(_mediation_stand_in(law, g1=law.g1(w) - 0.02, h1=shifted))
+    gap = float(np.sum(law.p * ((1 - shifted) - (g0 + 0.02)) / (g0 + 0.02)))
+    assert abs(gap) > 0.01
+    assert both["treatment[0]"] - both["compatibility[0]"] == pytest.approx(gap, rel=1e-10)
+
+
+def test_the_incremental_members_on_a_miscalibrated_law() -> None:
+    """The tilt ratio and the g_delta-weighted h members, with exact values, and no h-g
+    compatibility member (the incremental blocks divide by no g(a*))."""
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    delta = 2.0
+    fitted_g = law.g1(w) + 0.05
+    reading_moments = _moments(_mediation_stand_in(law, g1=fitted_g, functional="incremental"))
+    assert "compatibility[0]" not in reading_moments
+    assert "mediated_treatment[1]" not in reading_moments
+
+    def tilt(d: float) -> float:
+        total = 0.0
+        for ww in (0, 1):
+            g_hat = law.g1(ww) + 0.05
+            s = d * g_hat + 1 - g_hat
+            total += law.pw(ww) * (law.g1(ww) * delta / s + (1 - law.g1(ww)) / s - 1.0)
+        return float(total)
+
+    assert reading_moments["treatment tilt[delta=2]"] == pytest.approx(tilt(delta), rel=1e-10)
+    # The delta-for-1/delta mutation in s~ only gives another value.
+    assert abs(tilt(1.0 / delta) - tilt(delta)) > 1e-2
+    fitted_h = law.h1(m, w) * 0.9
+    moments = _moments(_mediation_stand_in(law, g1=fitted_g, h1=fitted_h, functional="incremental"))
+    s = delta * fitted_g + 1 - fitted_g
+    gd1 = delta * fitted_g / s
+    stated = float(np.sum(law.p * np.where(law.a == 1, gd1 / fitted_h, 0.0)) - np.sum(law.p * gd1))
+    assert moments["mediated_treatment[1, delta=2]"] == pytest.approx(stated, rel=1e-10)
+    assert abs(stated) > 1e-3
+
+
+def test_the_mediated_members_read_the_unclipped_scores() -> None:
+    """With rows below the bound the members read h unclipped (the estimator's clipped h is
+    a mutation), and print the share the bound moved."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    law = _MediationLaw()
+    w, m = law.w, law.m
+    true = law.h1(m, w)
+    bound = float(np.sort(np.unique(true))[1]) + 1e-6
+    result = _mediation_stand_in(law, bound=bound)
+    reading = mediation_weight_reading(result, slopes=0, draws=0, floor=1e-9)
+    test = next(t for t in reading.tests if t.name == "mediated_treatment[1]")
+    assert test.clipped_share > 0.0
+    assert sum(group.moment for group in test.groups) / _N == pytest.approx(0.0, abs=1e-12)
+    clipped = np.maximum(true, bound)
+    moved = float(
+        np.sum(law.p * (1 - true) / (1 - law.g1(w)) * (np.where(law.a == 1, 1 / clipped, 0) - 1))
+    )
+    assert abs(moved) > 1e-4
+
+
+def test_a_mediation_fit_reads_its_members_in_the_calibration_family() -> None:
+    from tests.unit._capability_sweep_support import fit_mediation_interventional
+
+    result = fit_mediation_interventional()
+    reading = inverse_weight_calibration(result)
+    assert reading.tests[-1].name == "compatibility[0]"
+    assert reading.tests[-1].reference == "redraw"
+    check = result.diagnostics.learners(checks=("calibration",)).checks[0]
+    assert check.values["family_size"] == reading.family_size
+    for test in reading.tests:
+        assert check.values[f"{test.name}_iw_p"] == test.p_value
+    nuisance = result.diagnostics.nuisance_models()
+    with pytest.raises(ValueError, match="inverse_weight_calibration"):
+        nuisance.weight_calibration_frame()
+    assert "inverse_weight_calibration(result)" in " ".join(
+        str(nuisance.summary(detail="full")).split()
+    )
+
+
+def _fold_spy(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Whether each group cut, point or ratio member, keyed on a fold."""
+    from cleverly.validation import _weight_longitudinal as wl
+
+    seen: list[bool] = []
+    original = iw.fold_key
+
+    def spy(value: Any, fold: Any) -> Any:
+        seen.append(fold is not None)
+        return original(value, fold)
+
+    monkeypatch.setattr(iw, "fold_key", spy)
+    monkeypatch.setattr(wl, "fold_key", spy)
+    return seen
+
+
+def test_cross_fitted_mediation_and_atmle_members_cut_within_folds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every member of a cross-fitted mediation fit (treatment, mediated, compatibility) and
+    of an augmented trial keys its bins within the fit's folds; a reading that drops the folds
+    anywhere fails here."""
+    from cleverly.validation._weight_families import mediation_weight_reading
+
+    seen = _fold_spy(monkeypatch)
+    reading = mediation_weight_reading(
+        _mediation_stand_in(_MediationLaw()), slopes=0, draws=0, floor=1e-9
+    )
+    assert {t.mechanism for t in reading.tests} >= {"propensity", "compatibility"}
+    assert seen and all(seen)
+    seen.clear()
+    inverse_weight_calibration(_trial_fit("pooled", False, True))
+    assert seen and all(seen)
