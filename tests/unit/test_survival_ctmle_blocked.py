@@ -345,19 +345,25 @@ def test_the_selection_and_risks_equal_the_dense_fit(monkeypatch: pytest.MonkeyP
             ).fit(data)
 
     blocked = fit()
+    # The whole fit again with every node's members split over many blocks of 7 rows, so the
+    # fit's own censoring path sums partial blocks, not only the design helper.
+    monkeypatch.setattr(module, "_G2_BLOCK_ROWS", 7)
+    small = fit()
+    monkeypatch.undo()
     monkeypatch.setattr(module, "_logistic_blocked", _dense_logistic)
     dense = fit()
-    assert blocked.selection.keys() == dense.selection.keys()
-    moved = 0
-    for key, record in blocked.selection.items():
-        other = dense.selection[key]
-        assert record.moves == other.moves, key
-        assert record.selected == other.selected
-        assert record.dropped_terms == other.dropped_terms
-        moved += sum(1 for move in record.moves if move is not None and move[0] == "g2")
-    # The law censors on W2, W3 and A, so the g2 pool moves: the witness is not vacuous.
-    assert moved > 0
-    for name in blocked.estimates:
-        np.testing.assert_allclose(
-            blocked[name].psi, dense[name].psi, rtol=1e-10, atol=1e-12, err_msg=name
-        )
+    for streamed in (blocked, small):
+        assert streamed.selection.keys() == dense.selection.keys()
+        moved = 0
+        for key, record in streamed.selection.items():
+            other = dense.selection[key]
+            assert record.moves == other.moves, key
+            assert record.selected == other.selected
+            assert record.dropped_terms == other.dropped_terms
+            moved += sum(1 for move in record.moves if move is not None and move[0] == "g2")
+        # The law censors on W2, W3 and A, so the g2 pool moves: the witness is not vacuous.
+        assert moved > 0
+        for name in streamed.estimates:
+            np.testing.assert_allclose(
+                streamed[name].psi, dense[name].psi, rtol=1e-10, atol=1e-12, err_msg=name
+            )

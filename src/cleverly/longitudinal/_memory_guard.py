@@ -2466,7 +2466,11 @@ def check_selection(
     from ..utils.memory import available_memory
     from .collaborative import eligible_censoring
 
-    eligible, _ = eligible_censoring(data)
+    eligible, censored = eligible_censoring(data)
+    # The full-data censoring fit stacks every node with some, but not all, of its rows at risk
+    # censored; a fold's fit stacks a subset of those rows.
+    at_risk = eligible.sum(axis=0)
+    fitted = (censored.sum(axis=0) > 0) & (censored.sum(axis=0) < at_risk)
     prediction = selection_prediction(
         n=int(data.n),
         n_times=int(data.n_times),
@@ -2476,7 +2480,7 @@ def check_selection(
         folds=int(folds),
         jobs=effective_jobs(estimator.n_jobs),
         pooled=getattr(estimator, "hazard_pooling", "node") == "pooled",
-        stack_rows=int(eligible[:, 1:].sum()),
+        stack_rows=int(at_risk[fitted].sum()),
     )
     explicit = estimator.max_memory_bytes is not None
     budget = estimator.max_memory_bytes if explicit else available_memory()
