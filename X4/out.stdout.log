@@ -1,3 +1,5 @@
 shard 4/8: 125 keys into /tmp/fix21-X4/out
 shard 4/8: 125 keys into /tmp/fix21-X4/out
 cleverly-continuous-survival-bootstrap-cross-fitted/primary: reusing 60 checkpointed replicates
+shard 4/8: 125 keys into /tmp/fix21-X4/out
+cleverly-continuous-survival-bootstrap-cross-fitted/primary: reusing 100 checkpointed replicates
