@@ -3,3 +3,4 @@ shard 2/8: 125 keys into /tmp/fix21-X2/out
 cleverly-continuous-survival-bootstrap-cross-fitted/primary: reusing 76 checkpointed replicates
 shard 2/8: 125 keys into /tmp/fix21-X2/out
 cleverly-continuous-survival-bootstrap-cross-fitted/primary: reusing 116 checkpointed replicates
+shard 2/8 wrote /tmp/fix21-X2/out; complete: True
