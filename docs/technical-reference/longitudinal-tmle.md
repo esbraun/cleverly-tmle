@@ -3974,7 +3974,9 @@ constant changed.
 
 The separable walk then moved to row blocks: it holds its two hazard factors' coefficients and
 builds the hazards, scores and steps one block of rows at a time, bit for bit the full-panel
-result, so its peak fell by a factor of two to over four. The `hazard_separable` constants above were then
+result, so its peak fell by a factor of two to over four. The blocks cost time at small panels and
+save it at large ones: at 100 covariates a fit took 1.29 times as long at 100,000 units and 0.67
+times as long at 300,000. The `hazard_separable` constants above were then
 refitted on the same 98 fitted and 3 checked cells traced again on the row-blocked walk
 (`tests/diagnostics/x106_j2d_memory/separable/`, the part D grid and linear program with the
 same margin): the prediction reads 1.35 to 2.30 times the traced peak on the fitted cells and 1.38

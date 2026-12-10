@@ -4041,7 +4041,7 @@ class LongitudinalData:
         time : int
             The node, counted from one.
         index : ndarray of int or None
-            The rows, in order; ``None`` means every row.
+            Integer row indices, in order (not a boolean mask); ``None`` means every row.
         include_current : bool
             Whether the treatment at ``time`` is a column, as in :meth:`history_design`.
         treatment : array-like or None
@@ -4103,7 +4103,7 @@ class LongitudinalData:
         time : int
             The node, counted from one.
         index : ndarray of int or None
-            The rows, in order; ``None`` means every row.
+            Integer row indices, in order (not a boolean mask); ``None`` means every row.
         finite : tuple of bool or None
             The flags of ``_finite_covariates``, taken where they are already known, as
             in :meth:`history_rows`.  ``None`` reads them here.
@@ -5399,7 +5399,7 @@ class HistoryRows:
         Parameters
         ----------
         index : ndarray of int or None
-            The rows, in order.
+            Integer row indices, in order (not a boolean mask).
 
         Returns
         -------
@@ -5450,7 +5450,7 @@ class CovariateHistoryRows:
         Parameters
         ----------
         index : ndarray of int or None
-            The rows, in order.
+            Integer row indices, in order (not a boolean mask).
 
         Returns
         -------

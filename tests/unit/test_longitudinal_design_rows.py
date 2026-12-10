@@ -25,7 +25,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.data.validate import arm_indicators
 from cleverly.datasets import make_longitudinal, make_longitudinal_survival
-from cleverly.longitudinal import LTMLE, SDR, LongitudinalData
+from cleverly.longitudinal import LTMLE, SDR, LongitudinalData, sequential
 from cleverly.longitudinal import data as data_module
 from cleverly.longitudinal.data import HistoryRows, PlanRows, assignment_matrix
 from tests.unit.test_longitudinal_memory_guard import _markov_panel, _width_panels
@@ -366,9 +366,27 @@ def _same_result(a: Any, b: Any) -> None:
 def test_a_fit_is_unchanged_when_every_design_is_whole(
     kind: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The hazard nodes read :meth:`plan_designs`; the iterated-mean and SDR nodes build
+    :class:`HistoryRows`.  Both are swapped for the frozen whole design, and each swap must be
+    reached, so a route that stops calling one cannot pass by comparing a fit with itself."""
     by_row = _fit(kind)
-    monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", _materialised)
+    hits = {"plan_designs": 0, "HistoryRows": 0}
+
+    def materialised(self: LongitudinalData, *args: Any, **kwargs: Any) -> dict[str, np.ndarray]:
+        hits["plan_designs"] += 1
+        return _materialised(self, *args, **kwargs)
+
+    def frozen(
+        data: LongitudinalData, time: int, treatment: Any = None, *, include_current: bool = False
+    ) -> np.ndarray:
+        hits["HistoryRows"] += 1
+        return _frozen_history_design(data, time, treatment, include_current)
+
+    monkeypatch.setattr(data_module.LongitudinalData, "plan_designs", materialised)
+    monkeypatch.setattr(sequential, "HistoryRows", frozen)
     whole = _fit(kind)
+    reached = "plan_designs" if kind == "hazard" else "HistoryRows"
+    assert hits[reached] > 0, hits
     _same_result(by_row, whole)
 
 

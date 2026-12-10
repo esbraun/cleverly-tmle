@@ -1113,7 +1113,7 @@ class StructuralNestedMean:
     -----
     Each cross-fit builds the history :math:`H_t` for the rows it asks for, so a fit holds one
     node's history at a time rather than one design per node.  Building the rows on demand
-    gathers them from the baseline and the time-varying blocks, which made a fit about 1.5
+    gathers them from the baseline and the time-varying blocks, which made a fit 1.5 to 1.8
     times slower than holding every history at 100,000 rows by 100 covariates.
 
     Examples
