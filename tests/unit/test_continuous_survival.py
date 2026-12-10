@@ -1012,6 +1012,85 @@ def test_a_declared_cause_with_no_event_is_refused() -> None:
         )
 
 
+def _fit_columns(estimator: ContinuousSurvivalTMLE, frame: pd.DataFrame, **columns: Any) -> Any:
+    """Fit ``frame`` on the test sample's columns, any of them replaced by ``columns``."""
+    named = {"time": "time", "event": "event", "treatment": "Z", "baseline": ["X3"]} | columns
+    return estimator.fit(frame, **named)
+
+
+@pytest.mark.parametrize(
+    ("change", "match"),
+    [
+        (lambda f: f.assign(event=0), "has no event"),
+        (lambda f: f.assign(Z=1), "holds one level"),
+    ],
+)
+def test_a_sample_without_events_or_a_second_arm_is_a_data_error(
+    monkeypatch: pytest.MonkeyPatch, change: Any, match: str
+) -> None:
+    """X170-F1: both refuse before the nuisance phase, not deep in the walk."""
+
+    def no_nuisance(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the nuisance phase ran")
+
+    monkeypatch.setattr("cleverly.survival.engine.seed_unset", no_nuisance)
+    with pytest.raises(DataError, match=match):
+        _fit_columns(ContinuousSurvivalTMLE([1.0], cross_fit=False), change(_sample()))
+
+
+def test_a_declared_arm_absent_from_the_sample_is_a_data_error() -> None:
+    frame = _sample().assign(Z=1)
+    estimator = ContinuousSurvivalTMLE([1.0], cross_fit=False, arms={"t": 1, "c": 0})
+    with pytest.raises(DataError, match="No unit in this sample is in arm 'c'"):
+        _fit_columns(estimator, frame)
+
+
+def test_an_empty_baseline_or_a_missing_column_is_refused() -> None:
+    estimator = ContinuousSurvivalTMLE([1.0], cross_fit=False)
+    with pytest.raises(ValueError, match="baseline names at least one covariate"):
+        _fit_columns(estimator, _sample(), baseline=[])
+    with pytest.raises(DataError, match="no column for time 'stop'"):
+        _fit_columns(estimator, _sample(), time="stop")
+    with pytest.raises(DataError, match="baseline 'X9'"):
+        _fit_columns(estimator, _sample(), baseline=["X3", "X9"])
+
+
+@pytest.mark.parametrize(
+    ("setting", "match"),
+    [
+        ({"n_folds": 1}, "n_folds is an integer of at least 2"),
+        ({"learner_folds": 1}, "learner_folds is an integer of at least 2"),
+        ({"g_bounds": 0}, "g_bounds is 'auto'"),
+        ({"g_bounds": -1.0}, "g_bounds is 'auto'"),
+        ({"g_bounds": 1.0}, "g_bounds is 'auto'"),
+        ({"g_bounds": "none"}, "g_bounds is 'auto'"),
+        ({"tilt": "bogus"}, "tilt is 'all' or 'factual'"),
+        ({"step_size": 0.0}, "step_size is a positive finite number"),
+        ({"step_size": float("inf")}, "step_size is a positive finite number"),
+        ({"tol": -1.0}, "tol is None or a positive finite number"),
+        ({"tol": 0.0}, "tol is None or a positive finite number"),
+        ({"max_iter": -1}, "max_iter is a non-negative integer"),
+        ({"max_iter": 2.5}, "max_iter is a non-negative integer"),
+        ({"hazard_library": []}, "hazard_library names at least one learner"),
+        ({"censoring_library": ()}, "censoring_library names at least one learner"),
+    ],
+)
+def test_a_setting_outside_its_domain_is_refused_at_construction(
+    setting: dict[str, Any], match: str
+) -> None:
+    """X170-F2: each setting is checked when the estimator is built, not run as another."""
+    with pytest.raises(ValueError, match=match):
+        ContinuousSurvivalTMLE([1.0], **setting)
+
+
+def test_more_folds_than_the_data_allow_is_a_data_error() -> None:
+    """X170-F2: the split would silently have fewer folds than the record states."""
+    frame = _sample(n=300)
+    largest = int(np.bincount(frame["event"]).max())
+    with pytest.raises(DataError, match=f"the largest code holds {largest}"):
+        _fit_columns(ContinuousSurvivalTMLE([1.0], n_folds=largest + 1), frame)
+
+
 def test_the_study_route_answers_the_setup_questions_and_reads_the_band_default() -> None:
     from cleverly.sensitivity import evalue
 
