@@ -1952,8 +1952,8 @@ refusal test.
 
 `DoseResponseTMLE` labels a pair whose clever covariate has a node Kish effective size below the
 declaration's `support_floor` with the `low_dose_support_plugin` status: its interval is shown and
-experimental. The default floor of 60 is provisional until an acceptance study on fresh seeds
-measures the intervals near it. The readings below are of the sample Kish size, which the label
+experimental. The default floor of 60 was accepted by an acceptance study on fresh seeds, which
+measured the intervals near it; this item is about the intervals below it. The readings below are of the sample Kish size, which the label
 read before it moved to the node Kish size.
 
 The X93 pilot found that the fitted Kish

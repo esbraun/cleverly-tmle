@@ -76,8 +76,9 @@ MAX_PAIRS: Final[int] = 200
 _MOMENT_NODES: Final[int] = 16
 
 #: The default node Kish floor below which a pair's interval carries a label
-#: (:func:`node_kish`).  Provisional: the smallest floor a band rule on the coverage pilots does
-#: not reject; an acceptance study on fresh seeds decides it (X95 in ``docs/roadmap.md``).
+#: (:func:`node_kish`).  The smallest floor a band rule on the coverage pilots does not reject,
+#: accepted by an acceptance study on fresh seeds; intervals below it are X95 in
+#: ``docs/roadmap.md``.
 DEFAULT_SUPPORT_FLOOR: Final[float] = 60.0
 
 

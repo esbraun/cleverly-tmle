@@ -709,8 +709,9 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
 class DoseResponseSupportReport:
     """The support of every declared pair: the fit's stored records, restated.
 
-    No pair passes or fails: the node Kish floor is provisional (roadmap X95), and a pair below it
-    already carries the experimental ``low_dose_support_plugin`` interval.
+    No pair passes or fails: the node Kish floor bounds a label measured on simulated laws, not a
+    positivity test of this sample, and a pair below it already carries the experimental
+    ``low_dose_support_plugin`` interval (roadmap X95).
 
     Parameters
     ----------

@@ -280,10 +280,12 @@ integrals over the dose interval, so it reads the fitted density at the quadratu
 sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
 that set $E H^2$; the coverage pilots found tail pairs whose sample Kish sat far above the floor while their
 intervals under-covered. The node Kish reads only the fitted density, which can promise rows the
-sample lacks, so a pair whose window loads fewer rows than the floor is below it too. The default floor of 60 is provisional: it is the smallest floor a
-band rule on the coverage pilots did not reject, and the acceptance study, on fresh seeds, decides
-it. Even above the floor, on heavy-tailed laws at node Kish 60 to 120 the interval covers about
-0.92 to 0.93, with the misses in the lower tail: the Wald interval is symmetric and the estimate's
+sample lacks, so a pair whose window loads fewer rows than the floor is below it too. The default floor of 60 is the smallest floor a
+band rule on the coverage pilots did not reject, and an acceptance study on fresh seeds accepted it:
+in nine simulated configurations and 60,000 fits, no node-Kish band at or above 60 covered less
+than 0.93 beyond its Bonferroni margin, and the fits in [60, 120) pooled covered 0.936. Just above the floor, on
+heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94, with the misses
+in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.
 
 In the
@@ -355,7 +357,8 @@ refits, so a saved fit answers them too.
 - `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, the floor, the
   number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
   when some pair is below the floor, naming the pairs that carry the experimental
-  `low_dose_support_plugin` interval. It never reads `passed`, because the floor is provisional
+  `low_dose_support_plugin` interval. It never reads `passed`, because the floor bounds a label measured on
+  simulated laws, not a positivity test of the sample
   ([X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor)).
 - `score_equations()` returns a `DoseResponseScoreReport`: each pair's mean fluctuation score at
   its solution, on the scaled outcome, against the package's score threshold, read with each

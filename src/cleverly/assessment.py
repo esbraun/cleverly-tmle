@@ -1123,7 +1123,7 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         artifacts=("the declared pairs' support records",),
         interpretation=(
             "the Kish effective size of each pair's clever covariate against the declaration's "
-            "provisional support floor, and the smallest fitted density"
+            "support floor, and the smallest fitted density"
         ),
     ),
     _capability(
@@ -5335,11 +5335,12 @@ def _group_load_fact(report: Any) -> str | None:
 def _dose_support_item(report: Any) -> AssessmentItem:
     """The row of a dose-response fit's pair support: completed, or a warning, never passed.
 
-    The Kish floor is provisional (X95), so no pair clears positivity by passing it.  A pair
-    below it is a restatement of the fit's own label, not a new finding.
+    The Kish floor bounds a label measured on simulated laws, not a positivity test of this
+    sample, so no pair clears positivity by passing it.  A pair below it is a restatement of the
+    fit's own label, not a new finding (X95).
     """
     facts = [
-        f"minimum Kish effective size {report.min_kish:.3g} against the provisional floor "
+        f"minimum Kish effective size {report.min_kish:.3g} against the floor "
         f"{report.support_floor:g}",
         f"{report.below_floor} of {len(report.pairs)} pair(s) below the floor",
         f"smallest fitted density {min(float(pair.min_density) for pair in report.pairs):.3g}",
@@ -5349,7 +5350,7 @@ def _dose_support_item(report: Any) -> AssessmentItem:
         return AssessmentItem("support", AssessmentStatus.COMPLETED, "; ".join(facts))
     facts.append(
         f"{report.below_floor} pair(s) carry the experimental low_dose_support_plugin "
-        "interval; the floor is provisional (X95)"
+        "interval (X95); the floor bounds a label, not a positivity test"
     )
     return AssessmentItem(
         "support",
