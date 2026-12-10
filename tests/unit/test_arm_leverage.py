@@ -126,7 +126,7 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert ARM_SUPPORT_FLOOR_IN_SAMPLE == 160.0
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
-    assert CLUSTER_ARM_ALLOWANCE == pytest.approx((1.959963984540054**2 + 1) / 2, rel=1e-15)
+    assert pytest.approx((1.959963984540054**2 + 1) / 2, rel=1e-15) == CLUSTER_ARM_ALLOWANCE
     assert CLUSTER_ARM_TRANSFER is False
     assert CLUSTER_ARM_LABEL is False
 
