@@ -774,12 +774,18 @@ def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
 #: ``(z^2 + 1) / 2`` at the 95% level, the coefficient of the first-order Student t term.
 KAPPA = (stats.norm.ppf(0.975) ** 2 + 1.0) / 2.0
 
+#: The D6 candidate arms of rows/X151/fixes/F5/d6 (``d6cells.ARMS``) that set the term, as
+#: ``(CLUSTER_ARM_ALLOWANCE, CLUSTER_ARM_TRANSFER)``: the transfer, the bracket at ``kappa``, and
+#: the bracket at 4, the top of the D5 allowance grid.
+D6_TERM_ARMS = {"A1": (KAPPA, True), "A2": (KAPPA, False), "A3": (4.0, False)}
+
 
 def test_the_cluster_arm_term_reads_its_shape_and_the_within_cluster_treatment() -> None:
     """The transfer, the bracket, and the two conditions that zero the term."""
     count = ArmCount(12.0, 30.0, 30.0, True)
     assert cluster_arm_allowance(count, KAPPA, True) == pytest.approx(KAPPA * (1 - 12 / 30))
     assert cluster_arm_allowance(count, KAPPA, False) == KAPPA
+    assert cluster_arm_allowance(count, 4.0, False) == 4.0
     # In the factor the transfer adds kappa (1/c - 1/r) to the HC3 term.
     record = LeverageCorrection(12.0, 30.0, cluster_arm_allowance(count, KAPPA, True))
     assert record.multiplier == pytest.approx(1 + 2 / 12 + KAPPA * (1 / 12 - 1 / 30), rel=1e-14)
@@ -832,24 +838,26 @@ def _clustered_fit(
     return fitted.single(), seen
 
 
-@pytest.mark.parametrize("transfer", [True, False])
+@pytest.mark.parametrize("arm", sorted(D6_TERM_ARMS))
 def test_a_clustered_fit_adds_the_cluster_arm_term(
-    monkeypatch: pytest.MonkeyPatch, transfer: bool
+    monkeypatch: pytest.MonkeyPatch, arm: str
 ) -> None:
     """A nonzero witness on a real fit, against the reading that drops the term (the mutation).
 
     The fit of ``_known_frame`` on clusters of ten varies its treatment within clusters, so at
-    ``kappa`` every arm estimate's factor gains the term and its interval widens; the label and
-    the degrees-of-freedom cap stay on the row count.
+    each D6 candidate's coefficient every arm estimate's factor gains the term and its interval
+    widens exactly as ``apply_leverage`` at that term; the label and the degrees-of-freedom cap
+    stay on the row count.
     """
-    result, seen = _clustered_fit(monkeypatch, KAPPA, transfer)
+    kappa, transfer = D6_TERM_ARMS[arm]
+    result, seen = _clustered_fit(monkeypatch, kappa, transfer)
     counts = seen["counts"]
     assert len(counts) == 1
     for name in BINARY_NAMES:
         count = counts[0][name]
         assert count.varies_within_clusters, name
         assert count.factor_count < count.row_factor_count, name
-        term = KAPPA * (1 - count.factor_count / count.row_factor_count) if transfer else KAPPA
+        term = kappa * (1 - count.factor_count / count.row_factor_count) if transfer else kappa
         estimate = result.estimates[name]
         assert estimate.leverage is not None, name
         assert estimate.leverage.allowance == pytest.approx(ARM_LEVERAGE_ALLOWANCE + term), name
