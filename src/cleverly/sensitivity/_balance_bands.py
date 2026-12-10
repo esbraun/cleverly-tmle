@@ -1350,8 +1350,9 @@ def _design_variance(
     - Case-control: the diagonal of the units' stratified sandwich of ``e``, over ``n^2``.
     - Two-phase: ``e`` in the user's scale is ``u x = e pi*`` on the phase-two rows, and
       the augmented sum ``m = sum [(C/pi*) u x - (C/pi* - 1) G(V)]``, with ``G`` the
-      regression of ``u x`` on the phase-one columns, replaces ``sum e``, so the centre moves by ``(sum e - m) / n``; ``se^2`` is the population term
-      plus the diagonal of the sampling term, over ``n^2``.
+      regression of ``u x`` on the phase-one columns, replaces ``sum e``, so the centre
+      moves by ``(sum e - m) / n``; ``se^2`` is the population term plus the diagonal of
+      the sampling term, over ``n^2``.
 
     The shift is zero off the two-phase design.
     """
