@@ -495,8 +495,21 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         and result.estimates[name].supplies_inference
     ]
     outside = [name for name in outside if name not in supplemented]
+    # A fit whose band family is a subset of its estimates (the SNMM's levels and contrasts)
+    # leaves out estimates that have intervals (X165-F4).
+    family = [
+        name
+        for name in outside
+        if getattr(result.estimates[name], "node", None) is None
+        and result.estimates[name].supplies_inference
+    ]
+    outside = [name for name in outside if name not in family]
     if outside:
         sentences.append(vocabulary.NOTE_TEXTS["bands_leave_out"].format(names=", ".join(outside)))
+    if family:
+        sentences.append(
+            vocabulary.NOTE_TEXTS["bands_outside_family"].format(names=", ".join(family))
+        )
     if supplemented:
         sentences.append(BOUNDARY_NODE_BAND_NOTE.format(names=", ".join(supplemented)))
     return table, note("simultaneous_bands", " ".join(sentences))
