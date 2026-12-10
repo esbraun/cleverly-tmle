@@ -483,6 +483,11 @@ class TargetContext:
     #: a continuous dose's coarse rule, whose doubled rule's nodes are fluctuated too but
     #: enter only the quadrature check.  ``None`` means every targeted arm.
     msm_arms: tuple[float, ...] | None = None
+    #: A continuous-dose MSM's initial outcome regression at the observed dose, on the
+    #: scaled outcome and bounded as the fluctuation started from it: the curve's residual
+    #: (:func:`~cleverly.inference.influence.msm_coefficients`, ``initial``).  ``None`` on
+    #: an arm MSM, which keeps the targeted residual.
+    msm_initial: FloatArray | None = None
     #: The working model's link, by name.  ``"identity"`` makes the projection least
     #: squares; another link makes it the link's quasi-likelihood (cumulant) loss.  The
     #: clever covariate ``h * phi / g`` is free of ``beta`` under every link.
@@ -609,6 +614,7 @@ class TargetContext:
                 self.observed,
                 self.msm_link,
                 arms=self.msm_arms,
+                initial=self.msm_initial,
             )
         if self.incremental is not None:
             return ipsi_means(

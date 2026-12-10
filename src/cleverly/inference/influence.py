@@ -3526,6 +3526,20 @@ def _expect(submodel: Submodel, group: str) -> None:
         raise ValueError(f"expected the {group!r} submodel; got {submodel.group!r}")
 
 
+def _initial_residual(
+    outcome: FloatArray, initial: FloatArray, observed: BoolArray | None
+) -> FloatArray:
+    """``Y - Qbar`` at the observed rows from an initial fit's predictions, zero elsewhere."""
+    y = np.asarray(outcome, dtype=float).reshape(-1)
+    q = np.asarray(initial, dtype=float).reshape(-1)
+    if q.shape != y.shape:
+        raise ValueError(f"the initial predictions have shape {q.shape}; expected {y.shape}")
+    residual = y - q
+    if observed is None:
+        return residual
+    return np.where(np.asarray(observed, dtype=bool), residual, 0.0)
+
+
 def _residual(outcome: FloatArray, targeted: InitialFit, observed: BoolArray | None) -> FloatArray:
     r"""``Delta * (Y - Q*(A, W))`` on the scaled outcome scale."""
     y = np.asarray(outcome, dtype=float).reshape(-1)
@@ -4364,6 +4378,7 @@ def msm_coefficients(
     link: str = "identity",
     *,
     arms: Sequence[float] | None = None,
+    initial: FloatArray | None = None,
 ) -> dict[float, ArmMean]:
     r"""A working model's coefficients and their influence curves, keyed by coefficient.
 
@@ -4432,6 +4447,18 @@ def msm_coefficients(
         The targeted arms ``design`` is keyed by, in order, when it covers only some of
         them: a continuous dose's coarse rule (:attr:`~cleverly.msm.MSMSet.coarse_arms`).
         ``None`` means every targeted arm.
+    initial:
+        A continuous dose's initial outcome regression at the observed dose, on the scaled
+        outcome, as the fluctuation started from it: out of fold when cross-fitted, and
+        bounded as the logistic solver bounds it.  Given, the curve's residual is
+        :math:`Y - \bar Q` rather than :math:`Y - \bar Q^*`, with the node term still at
+        :math:`\bar Q^*` (X158-F6).  The weighted fluctuation moves the observed rows by
+        :math:`\epsilon^\top h\varphi(A)`, which is :math:`O(1)` under a misspecified
+        :math:`\bar Q`, and the targeted residual it leaves runs the standard error 1 to
+        3% short of the replicate spread; the initial residual is the dose-response curve's
+        choice and the one-step's, and matches the spread.  ``None`` keeps the targeted
+        residual: the arm MSMs, whose clever covariate is bounded by the arm positivity
+        floor.
 
     Both arrays are passed plainly rather than as a
     :class:`~cleverly.msm.MSMSet`, on the same terms as ``regimes`` and ``policies``: the
@@ -4458,7 +4485,10 @@ def msm_coefficients(
             f"the working model's weights must have shape {phi.shape[:2]}; got {h.shape}"
         )
 
-    residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    if initial is None:
+        residual = scaler.unscale_influence(_residual(outcome, targeted, observed))
+    else:
+        residual = scaler.unscale_influence(_initial_residual(outcome, initial, observed))
     predictions = _raw_predictions(targeted, levels, scaler)
 
     spec = link_for(str(link))

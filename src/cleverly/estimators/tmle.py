@@ -9434,6 +9434,17 @@ class TMLE:
         # other fit, and then `counterfactual_means` is untouched character for character.
         corrections = self._corrections(data, nuisance, fluctuation, targeted, scaled, submodel)
         known_score = self._known_score(data, group)
+        # A continuous-dose MSM's curve reads the residual at the initial fit the
+        # fluctuation started from (`msm_coefficients`, `initial`; X158-F6).
+        msm_initial = (
+            None
+            if msm is None or not data.is_continuous_treatment
+            else (
+                nuisance.outcome
+                if self.fluctuation == "linear"
+                else nuisance.outcome.shrunk(self.alpha)
+            ).observed
+        )
         if index is not None:
             scaled = scaled[index]
             targeted = _slice_fit(targeted, index)
@@ -9447,6 +9458,7 @@ class TMLE:
             policies = None if policies is None else policies.subset(index)
             incremental = None if incremental is None else incremental.subset(index)
             msm = None if msm is None else msm.subset(index)
+            msm_initial = None if msm_initial is None else msm_initial[index]
             contrast = None if contrast is None else contrast.subset(index)
             corrections = (
                 None
@@ -9493,6 +9505,7 @@ class TMLE:
             msm_design=None if msm is None else msm.coarse_design,
             msm_weights=None if msm is None else msm.coarse_weights,
             msm_arms=None if msm is None else msm.coarse_arms,
+            msm_initial=msm_initial,
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(
