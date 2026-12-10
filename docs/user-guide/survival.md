@@ -110,6 +110,13 @@ data. The fit limits the product of that chance and the chance of staying in fol
 chance alone, so `censoring=True` adds that product for each plan up to the last horizon, with the
 limit as a dotted line and the share of people beyond it printed at its foot.
 
+The fit also checks this for you. When more than 5% of the people still event-free and following
+a plan at a time point had almost no chance of the plan's treatment, or of staying in follow-up,
+it raises `PositivityWarning` and names the plan and the time point.
+`curve.diagnostics.support().to_frame()` holds that share in `share_at_risk_below_bound`, and
+[Other diagnostics of a fit over time](assessment.md#other-diagnostics-of-a-fit-over-time) says
+how to read it.
+
 [Readmission by day 30, 60 and 90](../examples/discharge-to-readmission.ipynb) works a full
 analysis with this design.
 
