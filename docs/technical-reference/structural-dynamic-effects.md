@@ -36,7 +36,7 @@ result = snmm(
     blip_features={1: ["W1"], 2: ["W1", "A1"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 )
 print(result.summary())
@@ -364,6 +364,7 @@ that returns a misleading number. The last column classifies each refusal of thi
 | a feature on a column the covariate screen dropped (constant, or a duplicate of another column), or on a categorical column any of whose indicators it dropped | `invalid_declaration` | drop the feature, or name the column it duplicates | misleading. A dropped column has no coefficient, and fitting a categorical's remaining indicators folds the dropped levels into the intercept, a different feature from the one declared |
 | a binomial or multinomial `GLM` regressing a target outside $[0, 1]$ (a non-binary outcome, a dose, or a product with a dose or a continuous feature) | `invalid_declaration` | a regressor as `regression_learner=` | invalid declaration. The family fits a mean on $[0, 1]$ only |
 | `check_model` on a status that withholds its interval | `inference_gap` | cross-fit | no interval to compare. A shown status runs the check under the experimental label |
+| a single cross-fitted split that realizes two to four folds, whether requested or capped by the row or cluster count (`n_folds=10` over three clusters realizes three) | `invalid_declaration` (`MethodConfigurationError`) | `n_folds >= 5` with at least five clusters, or `n_folds=1` | misleading. One split with few folds adds variance that the influence-curve standard error and the Satterthwaite degrees of freedom do not see. The pilot of the cell-floor study (`tests/studies/snmm_cell_floor.py`) read two-fold coverage below nominal at n = 500 (0.942 with `GLM` and 0.931 with a spline learner, against 0.951 and 0.948 at ten folds), and Chernozhukov et al. (2018, Remark 3.1) find that moderate numbers of folds such as 4 or 5 work better than 2. The floor is the module constant `_MIN_SINGLE_SPLIT_FOLDS`. The check reads the realized split, in a fit and in a refit with frozen folds. An in-sample fit runs |
 
 The refusals that the data decide, from the per-feature count to the training-fold check, raise `DataError`. A refusal raised in a placebo or subset refit of `refute()` names the refit.
 
@@ -496,5 +497,6 @@ estimand is consistent with 0.
 | the normal limit, with a linear blip | Lewis and Syrgkanis (2021), supplement, Theorem 8 |
 | the variance estimator and product rates | Lewis and Syrgkanis (2021), arXiv version, Theorem 4 and Theorem 8 |
 | the policy value inference for a covariate feature | Lewis and Syrgkanis (2021), arXiv version, Corollary 9 |
+| the floor of five folds on one cross-fitted split | Chernozhukov, Chetverikov, Demirer, Duflo, Hansen, Newey and Robins (2018), *The Econometrics Journal* 21(1), C1-C68, Remark 3.1 |
 | the degrees of freedom of the model-check covariance | Satterthwaite (1946), *Biometrics Bulletin* 2(6), 110-114 |
 | the correction of a robust variance with high-leverage rows | Bell and McCaffrey (2002), *Survey Methodology* 28(2), 169-181; Imbens and Kolesar (2016), *Review of Economics and Statistics* 98(4), 701-712 |

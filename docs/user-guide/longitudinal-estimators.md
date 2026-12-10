@@ -214,7 +214,7 @@ result = StructuralNestedMean(
     blip_features={1: ["W1"], 2: ["W1", "A1"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 ).fit(
     frame,
@@ -248,6 +248,11 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
 covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
+
+A cross-fitted fit needs at least five realized folds. A request of two to four folds, or one that
+the row count or the cluster count caps below five, raises `MethodConfigurationError`: one split
+with that few folds gives intervals that under-cover. Pass `n_folds=5` or more, or `n_folds=1` to
+fit in sample ([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
 
 Check the model against `LTMLE`.
 
