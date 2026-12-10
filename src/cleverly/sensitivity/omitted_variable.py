@@ -175,8 +175,8 @@ from ..interventions.learned import (
     OPTIMAL_RULE_DOUBLY_ROBUST_NU2,
     OPTIMAL_RULE_TARGET,
     fold_rules,
-    freeze_learned_rule,
     frozen_rule_replay,
+    frozen_rules_in_place,
     learned_rule_benchmark_refusal,
     natural_course_of,
     reports_optimal_rule,
@@ -3936,9 +3936,6 @@ def _robustness_values(
             )
         return value
 
-    def limit_at(strength: float) -> float:
-        return _limit(draws, result, strength, side, estimate, level)
-
     distance = abs(psi - null_hypothesis)
     # The side that moves toward the null reads its own scale, which differs only on the
     # bound of the value of the optimal rule (X11 (f3)).
@@ -3954,11 +3951,16 @@ def _robustness_values(
     if psi_bias is None:
         return rv, None
 
+    # The solver receives the fit as an argument rather than in a closure: scipy's root
+    # finders wrap the function in a self-referencing closure, and a closure over the fit
+    # would keep its design alive until the cycle collector runs (X160-F2).
+    gap_arguments = (draws, result, side, estimate, level, null_hypothesis)
+
+    def signed_gap(strength: float) -> float:
+        return _signed_limit_gap(strength, *gap_arguments)
+
     # A baseline one-sided limit already on the null side needs no confounding.
     # Squared-error minimisation misses this case and reports a small positive value.
-    def signed_gap(strength: float) -> float:
-        return side * (limit_at(strength) - null_hypothesis)
-
     if signed_gap(0.0) >= 0.0:
         return rv, 0.0
     if alignment == 0.0:
@@ -3976,8 +3978,21 @@ def _robustness_values(
                 reason=RefusalReason.INVALID_DECLARATION,
             )
         high *= 2.0
-    strength = float(optimize.brentq(signed_gap, 0.0, high))
+    strength = float(optimize.brentq(_signed_limit_gap, 0.0, high, args=gap_arguments))
     return rv, equal_share(strength)
+
+
+def _signed_limit_gap(
+    strength: float,
+    draws: tuple[_Draw, ...],
+    result: TMLEResult,
+    side: float,
+    estimate: ParameterEstimate,
+    level: float,
+    null_hypothesis: float,
+) -> float:
+    """How far the one-sided limit at ``strength`` sits past the null, on the null's side."""
+    return side * (_limit(draws, result, strength, side, estimate, level) - null_hypothesis)
 
 
 def _median_point_root(
@@ -4645,7 +4660,7 @@ def _learned_rule_refit(
     """The short refit of a learned-rule fit, with its rules held fixed or relearned.
 
     A learned-rule fit refits with every fold rule of every split frozen on the fit's own
-    folds (``freeze_learned_rule(result, fold_rules=True)``), so the short model evaluates the
+    folds (``frozen_rules_in_place(result, fold_rules=True)``), so the short model evaluates the
     same rules, and the refit's fold rules must equal the fit's.  The value of the optimal rule
     relearns its rule on the short data, with an EP rule's modifiers reduced to the remaining
     covariates.  The known regimes declared beside the rule are evaluated on the short data
@@ -4667,7 +4682,7 @@ def _learned_rule_refit(
     if reports_optimal_rule(result):
         replay = _short_optimal_estimator(estimator, names)
         return replay.refit(short_data, intermediate_value=level, random_state=seed)
-    replay = frozen_rule_replay(estimator, freeze_learned_rule(result, fold_rules=True))
+    replay = frozen_rule_replay(estimator, frozen_rules_in_place(result, fold_rules=True))
     short = replay.refit(
         short_data,
         intermediate_value=level,

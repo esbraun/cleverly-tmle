@@ -1232,8 +1232,10 @@ class TestTheRefusals:
         frame.loc[arm1, "Delta"] = 0.0
         frame.loc[arm1, "Y"] = np.nan
         message = _refusal(frame)
-        assert "no recorded row of arm 1 has an observed outcome" in message
-        assert "observation design" in message
+        # The identification refusal (X152-F4) runs first for an arm with no respondent in
+        # the sample or a stratum; the per-arm design message still covers an empty fold.
+        assert "the fit reads E(Y | A = 1, W) among respondents" in message
+        assert "none with an observed outcome" in message
 
     def test_a_fold_without_a_respondent_in_an_arm(self) -> None:
         frame = extended_frame(BINARY_ACTIVE, 600, 105, delta=True, strata=True)

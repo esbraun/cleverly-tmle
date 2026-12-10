@@ -1162,7 +1162,8 @@ def test_a_regression_learner_fits_a_dose_node_with_a_binary_outcome() -> None:
         "random_state": 0,
         "simultaneous": False,
     }
-    with pytest.raises(DataError, match="binomial target"):
+    # A binomial GLM cannot regress a dose, and the refusal names the remedy (X165-F3).
+    with pytest.raises(CapabilityError, match="regression_learner="):
         StructuralNestedMean(None, **classifiers).fit(frame, **design)
     fitted = StructuralNestedMean(
         None, regression_learner=GLM(family="gaussian"), **classifiers
@@ -2099,3 +2100,167 @@ def test_the_documented_example_is_not_refused() -> None:
         **design,
     )
     assert np.isfinite(result["blip[A2:1.0:A1]"].std_error)
+    assert not any(issubclass(w.category, cleverly.exceptions.PositivityWarning) for w in caught)
+
+
+def _edge_frame() -> pd.DataFrame:
+    """A two-node frame with a categorical, a constant and a duplicated baseline column."""
+    rng = np.random.default_rng(3)
+    n = 800
+    w = rng.normal(size=n)
+    a1 = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    l2 = w + a1 + rng.normal(size=n)
+    a2 = rng.binomial(1, 1 / (1 + np.exp(-0.5 * l2)))
+    y = w + l2 + a1 + 0.5 * a2 + rng.normal(size=n)
+    return pd.DataFrame(
+        {
+            "W": w,
+            "K": 1.0,
+            "Wc": w,
+            "cat": pd.Categorical(rng.choice(list("abc"), n)),
+            "A1": a1,
+            "L2": l2,
+            "A2": a2,
+            "Y": y,
+        }
+    )
+
+
+_EDGE = {
+    "outcome": "Y",
+    "treatment": ["A1", "A2"],
+    "baseline": ["W", "K", "Wc", "cat"],
+    "time_varying": [[], ["L2"]],
+    "family": "gaussian",
+}
+
+
+def _edge_estimator(blip: dict[int, list[Any]]) -> StructuralNestedMean:
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    return StructuralNestedMean(
+        blip_features=blip,
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=2,
+        random_state=0,
+    )
+
+
+def test_f7_a_categorical_feature_reads_its_indicator_columns() -> None:
+    """``"cat"`` expands to ``cat__b`` and ``cat__c``, as the encoded names do (X165-F7)."""
+    frame = _edge_frame()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        by_name = _edge_estimator({1: ["cat"]}).fit(frame, **_EDGE)
+        by_code = _edge_estimator({1: ["cat__b", "cat__c"]}).fit(frame, **_EDGE)
+    named = by_name.to_frame().set_index("estimand")
+    coded = by_code.to_frame().set_index("estimand")
+    assert {"blip[A1:1:cat__b]", "blip[A1:1:cat__c]"} <= set(named.index)
+    np.testing.assert_allclose(named["psi"], coded.loc[named.index, "psi"], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize("column", ["K", "Wc"])
+def test_f7_a_screened_out_feature_is_refused_naming_the_screen(column: str) -> None:
+    """A constant or duplicate column the screen dropped is named as dropped, not unknown."""
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: [column]}).fit(_edge_frame(), **_EDGE),
+    )
+    assert "the covariate screen dropped" in str(error)
+    assert "is not a column of the data" not in str(error)
+
+
+@pytest.mark.parametrize("partly", [True, False], ids=["some-indicators", "every-indicator"])
+def test_f7_a_categorical_with_screened_indicators_is_refused_naming_them(partly: bool) -> None:
+    """A categorical the screen narrowed is refused, never fitted with fewer indicators."""
+    frame = _edge_frame()
+    if partly:
+        extra = "Wb"
+        frame = frame.assign(Wb=(frame.cat == "b").astype(float))
+        column, indicator = "cat", "cat__b"
+    else:
+        extra = "one"
+        frame = frame.assign(one=pd.Categorical(["z"] * len(frame)))
+        column, indicator = "one", "one__z"
+    declared = {**_EDGE, "baseline": ["W", extra, "K", "Wc", "cat"]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: [column]}).fit(frame, **declared),
+    )
+    assert "the covariate screen dropped" in str(error)
+    assert indicator in str(error)
+    assert "is not a column of the data" not in str(error)
+
+
+def test_f7_a_later_categorical_is_refused_by_the_column_name() -> None:
+    """The time-order refusal names the column the user wrote, not one of its indicators."""
+    rng = np.random.default_rng(4)
+    frame = _edge_frame().assign(C2=lambda f: pd.Categorical(rng.choice(list("xy"), len(f))))
+    declared = {**_EDGE, "time_varying": [[], ["L2", "C2"]]}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: _edge_estimator({1: ["C2"]}).fit(frame, **declared),
+    )
+    assert "'C2'" in str(error)
+    assert "C2__" not in str(error)
+    assert "after the treatment it modifies" in str(error)
+
+
+def test_f3_a_binomial_glm_regressing_a_continuous_target_is_refused_with_the_remedy() -> None:
+    """``GLM(family="binomial")`` cannot regress a feature product, and the refusal says so."""
+    frame = _edge_frame().assign(Y=lambda f: (f.Y.median() < f.Y).astype(float))
+    binary = {**_EDGE, "family": "binomial"}
+    error = _refused(
+        RefusalReason.INVALID_DECLARATION,
+        lambda: StructuralNestedMean(
+            blip_features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, **binary),
+    )
+    assert "regression_learner=" in str(error)
+    assert "GLM(family='binomial')" in str(error)
+
+
+def test_f3_a_binomial_glm_still_regresses_a_target_on_the_unit_interval() -> None:
+    """A feature on [0, 1] keeps every product on [0, 1], which the binomial GLM still fits."""
+    frame = _edge_frame().assign(
+        Y=lambda f: (f.Y.median() < f.Y).astype(float),
+        L2=lambda f: 1 / (1 + np.exp(-f.L2)),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            blip_features={2: ["L2"]},
+            outcome_learner=GLM(family="binomial"),
+            treatment_learner=GLM(family="binomial"),
+            n_folds=2,
+            random_state=0,
+        ).fit(frame, **{**_EDGE, "family": "binomial"})
+    assert np.isfinite(result.estimates["blip[A2:1:L2]"].psi)
+
+
+def test_f4_the_band_note_does_not_say_a_blip_has_no_interval() -> None:
+    """The blips have intervals and lie outside the band family of levels and contrasts."""
+    from sklearn.linear_model import LinearRegression, LogisticRegression
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = StructuralNestedMean(
+            {"a": 1, "n": 0},
+            reference="n",
+            blip_features={2: ["W"]},
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            n_folds=2,
+            random_state=0,
+        ).fit(_edge_frame(), **_EDGE)
+    text = " ".join(str(result.summary()).split())
+    blips = [name for name in result.estimates if name.startswith("blip[")]
+    assert blips
+    assert all(result.estimates[name].supplies_inference for name in blips)
+    assert "which have no interval" not in text
+    assert "lie outside the family the bands cover" in text

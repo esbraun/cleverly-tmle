@@ -335,10 +335,33 @@ class _Learners:
         self._seed = random_state
         self._cache: dict[tuple[str, str], Learner] = {}
 
-    def get(self, role: str, task: str) -> Learner:
+    def get(self, role: str, task: str, target: FloatArray | None = None) -> Learner:
         # A regression with no learner of its own is the outcome learner's.
         if role == "regression" and self._specs["regression"] is None:
             role = "outcome"
+        spec = self._specs[role]
+        if (
+            target is not None
+            and task == "regression"
+            and isinstance(spec, GLM)
+            and spec.family in ("binomial", "multinomial")
+            and target.size
+            and (float(np.nanmin(target)) < 0.0 or float(np.nanmax(target)) > 1.0)
+        ):
+            # cleverly's GLM serves either task, and a fixed classification family fits a
+            # target on [0, 1] as a quasi-likelihood mean; a target outside [0, 1] it cannot
+            # fit (X165-F3).
+            raise CapabilityError(
+                f"{self.field(role)}=GLM(family={spec.family!r}) fits a target on [0, 1] "
+                "only, but this structural nested mean regresses a target outside [0, 1] (a "
+                "non-binary outcome, a continuous treatment, or a blip feature product with a "
+                "dose or a continuous feature) with it.",
+                reason=RefusalReason.INVALID_DECLARATION,
+                alternative=(
+                    "Pass a regressor as regression_learner=, such as "
+                    'GLM(family="gaussian") or LinearRegression().'
+                ),
+            )
         key = (role, task)
         if key not in self._cache:
             spec = self._specs[role]
@@ -442,7 +465,7 @@ def _regress(
     # outside {0, 1}.
     with kept_as(role=learners.field(role if classification else "regression")):
         predictions, diagnostics = cross_fit_predictions(
-            learners.get(role if classification else "regression", task),
+            learners.get(role if classification else "regression", task, target),
             design,
             target,
             data.weights,
@@ -1781,7 +1804,7 @@ class StructuralNestedMean:
                 "classification" if classification else "regression"
             )
             used = role if classification else "regression"
-            learner = learners.get(used, task)
+            learner = learners.get(used, task, target)
             spec = {
                 "outcome": self.outcome_learner,
                 "treatment": self.treatment_learner,

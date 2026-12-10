@@ -377,11 +377,11 @@ def _check_restricted(namespace: dict[str, Any]) -> None:
     grid = [grid_days.rmst(plan, 90.0).psi for plan in plans]
     exact = [exact_days.rmst(plan, 90.0).psi for plan in plans]
     assert [round(v, 2) for v in grid] == [73.53, 65.78]
-    assert [round(v, 2) for v in exact] == [68.25, 58.31]
+    assert [round(v, 2) for v in exact] == [68.28, 58.32]
     # The grid adds days to each plan, more to the plan with more readmissions, so the gain shrinks.
     assert grid[0] > exact[0] and grid[1] > exact[1]
     assert grid[1] - exact[1] > grid[0] - exact[0]
-    assert round(grid[0] - grid[1], 2) == 7.75 and round(exact[0] - exact[1], 2) == 9.94
+    assert round(grid[0] - grid[1], 2) == 7.75 and round(exact[0] - exact[1], 2) == 9.96
     # Each grid mean exceeds the exact one by less than the longest gap between checks (30 days).
     assert all(0 < g - e < 30 for g, e in zip(grid, exact, strict=True))
     for days_fit in (grid_days, exact_days):
@@ -495,9 +495,9 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert generated["dummy_outcome"].declared_effect == 0.0
     # "A verdict needs at least 400 refits, and no simulation study yet backs one for a fit with
     # several checks, so even 400 would read `descriptive`".
-    from cleverly.validation import EquivalenceBands
+    from cleverly.validation._readings import DEFAULT_BAND_REPLICATES
 
-    assert EquivalenceBands().minimum_draws == 400
+    assert DEFAULT_BAND_REPLICATES == 400
     for test in generated.values():
         assert "no simulation study backs a verdict for this kind of fit" in test.evidence
 

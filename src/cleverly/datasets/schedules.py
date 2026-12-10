@@ -69,6 +69,7 @@ import numpy as np
 from .._typing import Backend, FloatArray
 from ..utils.bounds import expit
 from ..utils.frames import frame_from_dict
+from ._checks import check_size
 
 __all__ = [
     "DOSE_PLANS",
@@ -133,8 +134,8 @@ def _tilt_factors(factors: Mapping[str, float]) -> FloatArray:
     if unknown:
         raise ValueError(f"unknown schedule levels {sorted(unknown)}; use {SCHEDULE_LEVELS}")
     values = np.array([float(factors.get(level, 1.0)) for level in SCHEDULE_LEVELS])
-    if np.any(values <= 0.0):
-        raise ValueError("every odds factor must be positive")
+    if not np.all(np.isfinite(values)) or np.any(values <= 0.0):
+        raise ValueError(f"every odds factor must be finite and positive; got {dict(factors)!r}")
     return values
 
 
@@ -264,6 +265,7 @@ def make_contact_schedules(
     >>> sorted(frame["cadence"].unique())
     ['high', 'low', 'medium']
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.standard_normal((n, 3))
     probabilities = _schedule_probabilities(w)
@@ -455,6 +457,7 @@ def make_navigation_doses(
     >>> sorted(truth)[:2]
     ['ate_policy[both vs current practice]', 'ate_policy[more navigator time vs current practice]']
     """
+    n = check_size(n)
     rng = np.random.default_rng(seed)
     w = rng.standard_normal((n, 3))
     hours_mean, minutes_mean = _dose_means(w)

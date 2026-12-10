@@ -502,6 +502,7 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
         "known_mechanism": "a known treatment mechanism",
         "tilted_mechanism": "a known treatment mechanism read in the weighted sample",
         "unequal_clusters": "clusters of unequal size",
+        "large_clusters": "clusters larger than the measured ones",
         "unbalanced_psu_folds": (
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
@@ -752,6 +753,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "them experimental."
         ),
         "bands_leave_out": "The bands leave out {names}, which have no interval.",
+        "bands_outside_family": (
+            "The bands leave out {names}, which each have an interval but lie outside the "
+            "family the bands cover."
+        ),
         "bands_t_reference": (
             "Each band takes the critical value's tail probability on its own Student t "
             "reference, whose degrees of freedom the df column gives; a row with few large "
@@ -1763,6 +1768,7 @@ WEIGHT_BY: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": " by {draws} redraws",
         "chi_square_clustered": " by the chi-square reference",
         "chi_square_large": " by the chi-square reference above the redraw cap",
+        "endpoint_redraw": " by {draws} endpoint redraws",
     }
 )
 WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
@@ -1770,6 +1776,7 @@ WEIGHT_REFERENCE_WORDS: Final[Mapping[str, str]] = MappingProxyType(
         "redraw": "redraws",
         "chi_square_clustered": "chi-square, clustered",
         "chi_square_large": "chi-square, above the cap",
+        "endpoint_redraw": "endpoint redraws",
     }
 )
 WEIGHT_UNTESTED: Final = "The {model}'s inverse weights are not in the family: {reason}."
@@ -3808,7 +3815,7 @@ T2_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "reads, so it is not the effective size of the ratios."
         ),
         "degenerate_mechanism": (
-            "The treatment mechanism puts all but 1e-6 of its probability on one level for "
+            "The treatment mechanism puts all but {tolerance} of its probability on one level for "
             "{share} of rows. At those rows a tilt barely moves the mechanism, so the estimate "
             "there is close to the natural course. If the mechanism was estimated, check that "
             "the treatment model is not overfit."
@@ -5448,6 +5455,13 @@ BALANCE_TIME_REFERENCE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "normal_large": (
             "The reference is normal, centred at the plug-in null mean, with the null-form "
             "standard error; no draws or seed."
+        ),
+        "randomization_ipcw": (
+            "The confounding rows' reference is {draws} redraws of the arm from the fitted "
+            "propensity, with the bounded weights and the difference recomputed; the p-values "
+            "move in steps of {resolution}. Pass random_state={seed} to replay these bands. "
+            "The joint and censoring rows' reference is normal, centred at the plug-in null "
+            "mean in inverse-probability-of-censoring form, with a linearized standard error."
         ),
     }
 )

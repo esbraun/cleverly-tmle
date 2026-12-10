@@ -451,10 +451,14 @@ class _Reductions:
 class _Coefficients:
     """The parts of eq. (9) that the loop holds fixed: reductions and their products.
 
-    ``a[:, t - 1]`` is :math:`U_t(t) V_t(t - 1) e_L(t)`; ``r[k][:, t - 1]`` is
+    ``a[:, t - 1]`` is :math:`U_t(t) V_t(t - 1) e_L(t)`; ``r[k][:, t - 1 - k]`` is
     :math:`[V_t(t-1)/V_t(k)][U_t(t)/U_t(k)] e_L(t)` for :math:`t > k`; ``l[t - 1][:, k]`` is
-    :math:`-[B_k(k)/B_k(t-1)][D_k(k)/D_k(t)] e_R(k)`; ``c[:, t - 1]`` is
+    :math:`-[B_k(k)/B_k(t-1)][D_k(k)/D_k(t)] e_R(k)` for :math:`k < t`; ``c[:, t - 1]`` is
     :math:`e_A / \\{q D_0(t) B_0(t-1)\\}`.
+
+    ``r`` and ``l`` are stored packed (X168-F7): ``r[k]`` is ``(n, tau - k)``, the columns
+    ``k, ..., tau - 1`` of the full ``(n, tau)`` array, whose earlier columns are zero; ``l[t - 1]``
+    is ``(n, t)``, the columns ``0, ..., t - 1``, the only ones :func:`clever_covariates` reads.
     """
 
     a: FloatArray
@@ -509,8 +513,9 @@ def fit_coefficients(
     hits = {"q": 0, "B": 0, "D": 0}
     a = np.zeros((n, tau))
     c = np.zeros((n, tau))
-    r = [np.zeros((n, tau)) for _ in range(tau)]
-    l_terms = [np.zeros((n, tau)) for _ in range(tau)]
+    # Packed: r[k] holds the columns k..tau-1 and l[t - 1] the columns 0..t-1 (X168-F7).
+    r = [np.zeros((n, tau - k)) for k in range(tau)]
+    l_terms = [np.zeros((n, t)) for t in range(1, tau + 1)]
     if not drift:
         return _Coefficients(a, tuple(r), tuple(l_terms), c, hits)
     e_l = {t: reductions.e_l(t) for t in range(1, tau + 1)}
@@ -521,7 +526,7 @@ def fit_coefficients(
             a[:, t - 1] = _forward(u, n) * _forward(v, n) * e_l[t]
             for k in range(t):
                 # [V_t(t-1)/V_t(k)] = prod_{m=k+1}^{t-1}; [U_t(t)/U_t(k)] = prod_{m=k}^{t-1}.
-                r[k][:, t - 1] = _forward(v[k:], n) * _forward(u[k:], n) * e_l[t]
+                r[k][:, t - 1 - k] = _forward(v[k:], n) * _forward(u[k:], n) * e_l[t]
             # U_t and V_t are read at this t only.
             for m in range(t):
                 reductions.release("u", t, m)
@@ -650,15 +655,22 @@ def clever_covariates(
     n = raw.shape[0]
     h_a = (coefficients.a / pi[:, 1:]).sum(axis=1)
     h_r = np.zeros((n, tau))
+    # The packed r[k] times the full-width weight, written into one C-contiguous (n, tau)
+    # scratch: the leading k columns get 0.0 * weight, the element the full-width zeros gave,
+    # signed zero included, so the row sum repeats the full-width reduction bit for bit.
+    # Summing the packed block alone regroups NumPy's pairwise sum once tau >= 8 (X168-F7).
+    product = np.empty((n, tau))
     for k in range(tau):
         # [1/(g_A G(k+1))] [G(k)/G(t)] = pi_k / (pi_{k+1} pi_t).
         weight = raw[:, k : k + 1] / (pi[:, k + 1 : k + 2] * pi[:, 1:])
-        h_r[:, k] = (coefficients.r[k] * weight).sum(axis=1)
+        np.multiply(0.0, weight[:, :k], out=product[:, :k])
+        np.multiply(coefficients.r[k], weight[:, k:], out=product[:, k:])
+        h_r[:, k] = product.sum(axis=1)
     h_l = np.zeros((n, tau))
     for t in range(1, tau + 1):
-        inner = (
-            _ratio(survival[:, t - 1 : t], survival[:, :t]) * coefficients.l[t - 1][:, :t]
-        ).sum(axis=1) + survival[:, t - 1] * coefficients.c[:, t - 1]
+        inner = (_ratio(survival[:, t - 1 : t], survival[:, :t]) * coefficients.l[t - 1]).sum(
+            axis=1
+        ) + survival[:, t - 1] * coefficients.c[:, t - 1]
         h_l[:, t - 1] = _ratio(survival[:, tau], survival[:, t]) * inner
     z = _ratio(survival[:, tau : tau + 1], survival[:, 1:]) / pi[:, 1:]
     return Covariates(h_a, h_r, h_l, z, hits)
@@ -1102,14 +1114,18 @@ def target_drift(
     reductions = _Reductions(view, state, tau, g_bounds, regress)
     coefficients = fit_coefficients(reductions, tau, g_bounds[0], drift=drift)
     # The fixed products hold everything the loop reads; the regressions themselves are not
-    # read again (their records are).
+    # read again (their records are), and the reductions' own caches and initial state copies
+    # go with them (X168-F7).
     reductions.release_all()
+    reduction_records = tuple(reductions.records)
+    del reductions
     threshold = stop_threshold(view.n)
     path: list[FloatArray] = []
     converged = False
     for _ in range(max_iter):
         covariates = clever_covariates(state, coefficients, tau, g_bounds)
         state, eps = fluctuate_once(view, state, covariates, tau, alpha)
+        del covariates  # the next iteration's are formed without this one alive
         path.append(eps)
         if not np.all(np.isfinite(eps)):
             raise LongitudinalError(
@@ -1154,7 +1170,7 @@ def target_drift(
             float(np.mean(curve.d_r)),
             float(np.mean(curve.d_l)),
         ),
-        reductions=tuple(reductions.records),
+        reductions=reduction_records,
         denominator_hits=tuple(sorted(coefficients.hits.items())),
         g_floor_hits=covariates.floor_hits,
         n_folds=n_folds,
@@ -1518,6 +1534,9 @@ def run_drift(
                 hazard_clever=clever,
                 hazard_constant_nodes=tuple(k + 1 for k in range(int(t)) if view.held_hazard[k]),
             )
+            # The targeted state and covariates are read only above: free them before the next
+            # horizon's loop runs (X168-F7).
+            del fit
     return fits, records
 
 
@@ -1531,8 +1550,8 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     parameter is below :math:`10^{-4} n^{-3/5}`.  The interval is the Wald interval from the
     corrected influence curve of Theorem 2 of the source.  The module docstring of
     :mod:`cleverly.longitudinal.drift` states the algorithm and its departures.  The memory
-    guard of :class:`LTMLE` does not check this fit: its memory is outside that guard's
-    calibration.  A non-empty ``restricted_horizons=`` raises
+    guard of :class:`LTMLE` checks this fit with a term of its own for the drift loop
+    (``max_memory_bytes=``).  A non-empty ``restricted_horizons=`` raises
     :class:`~cleverly.exceptions.CapabilityError` at construction (roadmap X62): the drift
     correction regresses residuals on scalar indices of the initial fits, and the remainder of
     that pattern has not been audited for a restricted mean.
@@ -1645,8 +1664,11 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: A constant node keeps the constant-node status: the curve subtracts residual-regression
     #: terms at each node, which the boundary-node supplement does not bound.
     _boundary_kind: ClassVar[str | None] = "drift"
-    #: Not guarded: its memory is its own (X106 J3), outside the J2d calibration.
-    _retention_guard: ClassVar[bool] = False
+    #: Guarded: the hazard nuisances' draw, and the drift loop's own term (X168-F7).
+    _retention_guard: ClassVar[bool] = True
+    #: Read by the memory guard's ``fit_counts``: the fit runs the drift loop after its
+    #: nuisances when ``guard=("Q", "g")``.
+    _drift_phase: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -1718,13 +1740,6 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         self._pending: dict[tuple[str, int], DriftRecord] | None = None
         if tuple(refused.pop("restricted_horizons", ())):
             raise CapabilityError.from_refusal(RMST_REFUSAL)
-        if refused.pop("max_memory_bytes", None) is not None:
-            # Its memory is its own, outside the guard's calibration, and it fits static arms
-            # only, so the hazard path limit never runs: the budget would be read by nothing.
-            from ..exceptions import MethodConfigurationError
-            from ..methods import memory_budget_refusal
-
-            raise MethodConfigurationError.from_refusal(memory_budget_refusal("SurvivalDRTMLE"))
         super().__init__(
             regimens,
             reference=reference,

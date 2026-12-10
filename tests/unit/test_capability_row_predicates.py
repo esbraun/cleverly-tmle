@@ -425,6 +425,7 @@ class TestTheTruncationRowResolvesEachRequest:
 
     def test_the_rule_table_is_ordered(self) -> None:
         assert [name for name, _ in _TRUNCATION_RULES] == [
+            "observed_law",
             "direct_representer",
             "observation_axis",
             "incremental",

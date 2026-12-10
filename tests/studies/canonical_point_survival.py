@@ -253,8 +253,8 @@ def primary_learners() -> dict[str, Any]:
     return {
         "outcome_learner": QuasiBinomialGLM(),
         "pseudo_learner": QuasiBinomialGLM(),
-        "treatment_learner": LogisticRegression(penalty=None, max_iter=1000),
-        "censoring_learner": LogisticRegression(penalty=None, max_iter=1000),
+        "treatment_learner": LogisticRegression(C=np.inf, max_iter=1000),
+        "censoring_learner": LogisticRegression(C=np.inf, max_iter=1000),
     }
 
 

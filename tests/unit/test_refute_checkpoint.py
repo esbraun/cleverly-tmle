@@ -278,12 +278,12 @@ def _refusal(call: Callable[[], Any]) -> str:
     ("changes", "part"),
     [
         ({"random_state": 1}, "Pass random_state=0"),
-        ({"n_replicates": 12}, "its draws differs"),
+        ({"n_replicates": 12}, "its draws differ."),
         (
             {"dummy_outcome": GaussianIndependentOutcome(noise=GaussianNoise(0.0, 2.0))},
-            "its process differs",
+            "its process differs.",
         ),
-        ({"outcome_bands": "wider"}, "its bands differs"),
+        ({"outcome_bands": "wider"}, "its bands differ."),
     ],
     ids=["seed", "draws", "process", "bands"],
 )
@@ -326,7 +326,7 @@ def test_w3_another_fit_with_the_same_seed_refuses(tmp_path: Path) -> None:
     _, arguments, checkpoint = _stored(tmp_path)
     other = support.in_sample(seed=1)
     message = _refusal(lambda: refute(other, **arguments, checkpoint=checkpoint))
-    assert "its data differs" in message
+    assert "its data differ." in message
 
 
 def test_w3_a_changed_resampling_refuses(tmp_path: Path) -> None:
@@ -411,7 +411,7 @@ def test_w3_a_fit_that_differs_only_in_its_weights_refuses(
             lambda: refute(first, **arguments, checkpoint=checkpoint, progress=support.stopper(2))
         )
     message = _refusal(lambda: refute(second, **arguments, checkpoint=checkpoint))
-    assert ("its estimates differs" if drop else "its data differs") in message
+    assert ("its estimates differ." if drop else "its data differ.") in message
 
 
 def test_w3_an_addressed_setting_refuses_by_path_and_an_object_array_keys(
@@ -455,7 +455,7 @@ def test_w3_a_tampered_version_or_seed_refuses(tmp_path: Path) -> None:
     tampered = json.loads(original)
     tampered["common"]["library versions"]["numpy"] = "0.0"
     request.write_text(json.dumps(tampered))
-    assert "library versions differs" in _refusal(
+    assert "library versions differ." in _refusal(
         lambda: refute(result, **arguments, checkpoint=checkpoint)
     )
     request.write_text(original)

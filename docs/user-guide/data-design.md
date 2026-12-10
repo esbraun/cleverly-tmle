@@ -124,7 +124,9 @@ study = CausalStudy(
   cross-fitted fit, as the opening section says. A declared `"binomial"` checks that the recorded
   outcomes are 0 or 1.
 - `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
-  missing-outcome compositions. The next section gives the two missingness roles.
+  missing-outcome compositions. The intermediate takes two values, in any coding (0/1, 1/2,
+  strings); a controlled direct effect names the value to hold in that coding. The next section
+  gives the two missingness roles.
 
 For a randomized study with no adjustment variables, declare the design:
 
@@ -558,7 +560,8 @@ times](survival.md) introduces.
 `MediatedTreatment` declares a treatment given once whose effect runs partly through mediators:
 it names the mediator columns and, if there is one, a yes/no mediator-outcome confounder that the
 treatment changes. [Direct and indirect effects](mediation.md) declares and fits it, for a set
-treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`).
+treatment or for a change in the odds of a yes/no treatment (`IncrementalMediation`). Like
+`PointTreatment`, it needs a non-empty adjustment set unless you declare `randomized=True`.
 
 ## Change one field of a design
 

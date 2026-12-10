@@ -197,6 +197,11 @@ treatment column. A value lists columns. A tuple of columns declares a product. 
 always a feature. A feature may read the baseline columns, the covariates through its node, and
 the earlier treatments.
 
+A categorical column stands for its indicator columns, one per level after the first. A column
+the covariate screen drops, because it is constant or duplicates another, is refused by name, and
+so is a categorical column any of whose indicators the screen drops
+([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
+
 ```python
 from cleverly.datasets import make_longitudinal
 from cleverly.learners import GLM

@@ -72,7 +72,7 @@ candidate and no one having it, the average treatment effect. Pass another `esti
 Each candidate is fitted as a treatment with a few levels. A candidate with more than two levels
 gets one row for each level against the lowest (the first in sorted order for text), so a
 three-level candidate gives two rows. The `parameter` column names the levels, such as
-`ate[2 vs 0]`.
+`ate[2.0 vs 0.0]`; whole-number levels print as decimals.
 
 A row is not that candidate's share of one combined effect. It is a separate causal question,
 and it needs its own conditions: no unmeasured cause of both that candidate and the outcome, and
@@ -114,7 +114,8 @@ The adjustment is a *step-down max-T* (`adjustment="max_t"`, the default). Every
 uses the same rows, so the estimates move together. The adjustment measures how strongly they move
 together from each fit's per-row contributions to its estimate, then simulates 10,000 sets of test
 statistics with that pattern and no real effects (`multiplier_draws=`, seeded by
-`multiplier_seed=0`, so a rerun gives the same p-values). A row's adjusted p-value is the share of
+`multiplier_seed=0`, so a rerun gives the same p-values, whatever order the candidates are
+listed in). A row's adjusted p-value is the share of
 those simulated sets whose largest statistic, among the rows not yet called significant, reaches
 the row's own. The guarantee is a large-sample one: it holds as the number of people grows, with the
 list of candidates fixed, when each candidate's own test is correct. Because the p-values come from
@@ -184,10 +185,26 @@ reports an interval.
 `rank_exposures_plan`, called with the same arguments apart from `keep_fits`, counts the model
 fits the run would make, one row per candidate, without fitting anything.
 
-By default the result keeps every candidate's fit in `ranking.fits`, so memory grows with the
-number of candidates. `keep_fits=False` releases each candidate's data and fit before the next
-one starts. Each estimate still keeps its per-row contributions, which the adjustment reads, so
-memory grows by one column of numbers per row of the table rather than by one fit per candidate.
+By default the result keeps every candidate's fit in `ranking.fits`, without a copy of the
+covariates for each one. It keeps a single read-only copy of every covariate and candidate
+column, which all the candidates share: 8 bytes per row for each column, the covariates counted
+after encoding. Each fit then adds a fixed set of per-row numbers of its own, about fourteen
+columns for a TMLE fit without cross-fitting, so memory grows by one such set per candidate. The
+run keeps no fitted model (it refuses `keep_learners=True`), so a learner that stores its
+training data, such as k-nearest neighbours, keeps no copy of the covariates either.
+`ranking.fits[candidate]` rebuilds that candidate's fit, covariates included, each time you read
+it, and returns a new object; hold it in a variable to use it more than once. `validate()`,
+`assess()` and each `diagnostics` and `sensitivity` call rebuild one candidate's fit at a time,
+so they never hold more than one candidate's covariates. On Linux with glibc they also give the
+freed memory back to the system after each candidate, so the run's resident memory stays near
+its fitted level. A `diagnostics` or `sensitivity` call
+rebuilds each candidate twice; the result keeps its answer, so the same call again rebuilds
+nothing.
+
+`keep_fits=False` releases each candidate's data and fit before the next one starts, and
+prepares each candidate's data a second time for its fit. Each
+estimate still keeps its per-row contributions, which the adjustment reads, so memory grows by
+one column of numbers per row of the table rather than by one fit per candidate.
 The estimates, the adjusted p-values and the table are the same, and so is the summary, except
 that any fit warnings are written into it. `ranking.fits`, each `diagnostics` and
 `sensitivity` call, and the model plots then refuse, and `validate()` and `assess()` return reports
