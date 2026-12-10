@@ -857,7 +857,12 @@ class BlipProjection:
     A node's sub-panel holds the node's full-history design as its baseline.  The fit keeps
     one node's sub-panel alive at a time, and the result keeps none: reading
     ``result.node_fits[k]`` rebuilds that node's sub-panel from the parent panel, which costs
-    one full-history design's time and memory on each read the caller does not hold.
+    one full-history design's time and memory on each read the caller does not hold.  The fit
+    itself is not slower for it: at 100,000 rows and 100 covariates it took about 110 s, where
+    holding every sub-panel took about 270 s.  The reports that read a sub-panel pay the
+    rebuilds instead: the nuisance report rebuilds each node once, and one ``assess()`` call
+    rebuilds each node about seven times (its learner checks and weight readings read them in
+    turn).  The score report and the fold count read the fits without their sub-panels.
 
     Examples
     --------

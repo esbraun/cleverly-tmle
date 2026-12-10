@@ -3452,7 +3452,19 @@ class LongitudinalData:
 
         Inside a fit the matrix is built once and shared by every node that reads it
         (``_fit_cache.cached``), so it is read-only there: a caller that needs to change it
-        copies it, and the learners get a copy of it (``learners._fitting.owned``).
+        copies it, and the learners get a copy of it (``learners._fitting.owned``).  A history
+        that is one finite float block, as a node sub-panel's :math:`H_t` baseline is, comes
+        back as a read-only view of that block, inside a fit or not.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+
+        Returns
+        -------
+        ndarray
+            The ``(n, width)`` history.
         """
         if not 1 <= time <= self.n_times:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
@@ -3847,13 +3859,34 @@ class LongitudinalData:
         *,
         include_current: bool = False,
         treatment: Any = None,
+        finite: tuple[bool, ...] | None = None,
     ) -> FloatArray:
         """``history_design(time, ...)[index]``, filled block by block into one array.
 
         Bit for bit the same matrix as indexing :meth:`history_design`, without the ``n``-row
-        covariate history and design that indexing would hold first.  ``None`` means every
-        row.  :class:`HistoryRows` hands a design built this way to a cross-fit, one fold's
-        rows at a time.
+        covariate history and design that indexing would hold first.  :class:`HistoryRows`
+        hands a design built this way to a cross-fit, one fold's rows at a time.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        index : ndarray of int or None
+            The rows, in order; ``None`` means every row.
+        include_current : bool
+            Whether the treatment at ``time`` is a column, as in :meth:`history_design`.
+        treatment : array-like or None
+            The planned treatments the arm columns read, as in :meth:`history_design`;
+            ``None`` reads the observed ones.
+        finite : tuple of bool or None
+            The flags of ``_finite_covariates``, taken where they are already known (a
+            row source carries the flags of its fit into worker threads and processes, where
+            no fit's memo is visible).  ``None`` reads them here.
+
+        Returns
+        -------
+        ndarray
+            The ``(len(index), history_width(time))`` design, or ``n`` rows for ``None``.
         """
         if not 1 <= time <= self.n_times:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
@@ -3865,7 +3898,8 @@ class LongitudinalData:
         arms = self._arm_blocks(
             time, include_current=include_current, treatment=treatment, index=index
         )
-        finite = self._finite_covariates()
+        if finite is None:
+            finite = self._finite_covariates()
         self._fill_rows(
             out,
             (self.baseline, *self.time_varying[start - 1 : time]),
@@ -3875,19 +3909,42 @@ class LongitudinalData:
         )
         return out
 
-    def covariate_rows(self, time: int, index: IntArray | None = None) -> FloatArray:
+    def covariate_rows(
+        self,
+        time: int,
+        index: IntArray | None = None,
+        *,
+        finite: tuple[bool, ...] | None = None,
+    ) -> FloatArray:
         """``covariate_history(time)[index]``, filled block by block into one array.
 
         Bit for bit the same matrix as indexing :meth:`covariate_history`, without the
-        ``n``-row history that indexing would hold first.  ``None`` means every row.
-        :class:`CovariateHistoryRows` hands an outcome design built this way to a cross-fit.
+        ``n``-row history that indexing would hold first.  :class:`CovariateHistoryRows` hands
+        an outcome design built this way to a cross-fit.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        index : ndarray of int or None
+            The rows, in order; ``None`` means every row.
+        finite : tuple of bool or None
+            The flags of ``_finite_covariates``, taken where they are already known, as
+            in :meth:`history_rows`.  ``None`` reads them here.
+
+        Returns
+        -------
+        ndarray
+            The ``(len(index), width)`` history, or ``n`` rows for ``None``.
         """
         if not 1 <= time <= self.n_times:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
         blocks = (self.baseline, *self.time_varying[:time])
         size = self.n if index is None else index.size
         out = np.empty((size, sum(block.shape[1] for block in blocks)), dtype=float)
-        self._fill_rows(out, blocks, self._finite_covariates()[: time + 1], (), index)
+        if finite is None:
+            finite = self._finite_covariates()
+        self._fill_rows(out, blocks, finite[: time + 1], (), index)
         return out
 
     def __getstate__(self) -> dict[str, Any]:
@@ -3902,7 +3959,13 @@ class LongitudinalData:
         flags are computed once and kept for that fit only, the scope in which the panel's
         arrays are treated as fixed (as :meth:`covariate_history` is shared read-only there);
         outside a fit every call scans afresh, so a block written in place between calls is
-        filled correctly.
+        filled correctly.  A worker thread or process sees no fit's memo, so a row source
+        (:class:`HistoryRows`) takes the flags where it is built and hands them on.
+
+        Returns
+        -------
+        tuple of bool
+            One flag for the baseline, then one per node.
         """
         token = _fit_cache.scope()
         memo = self.__dict__.get(_FINITE_MEMO)
@@ -5119,13 +5182,31 @@ class HistoryRows:
     """:meth:`LongitudinalData.history_design` as a row source: built for the rows asked for.
 
     A cross-fit predicts at it one fold's test rows at a time (``estimators._nuisance``'s
-    ``RowSource``), so a counterfactual history design is never held at full size.
+    ``RowSource``), so a counterfactual history design is never held at full size.  Built
+    inside a fit, it carries that fit's finiteness flags (``_finite_covariates``), so a worker
+    thread or process that reads its rows does not rescan the covariates.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The panel.
+    time : int
+        The node, counted from one.
+    treatment : array-like or None
+        The planned treatments, as in :meth:`LongitudinalData.history_design`; ``None`` reads
+        the observed ones.
+    include_current : bool
+        Whether the treatment at ``time`` is a column.
     """
 
     data: LongitudinalData
     time: int
     treatment: Any = None
     include_current: bool = False
+    finite: tuple[bool, ...] | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "finite", _fit_flags(self.data))
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -5134,9 +5215,24 @@ class HistoryRows:
         return (self.data.n, width)
 
     def rows(self, index: IntArray | None = None) -> FloatArray:
-        """The design at ``index``, or the whole design for ``None``."""
+        """The design at ``index``, or the whole design for ``None``.
+
+        Parameters
+        ----------
+        index : ndarray of int or None
+            The rows, in order.
+
+        Returns
+        -------
+        ndarray
+            :meth:`LongitudinalData.history_rows` at ``index``.
+        """
         return self.data.history_rows(
-            self.time, index, include_current=self.include_current, treatment=self.treatment
+            self.time,
+            index,
+            include_current=self.include_current,
+            treatment=self.treatment,
+            finite=self.finite,
         )
 
 
@@ -5146,10 +5242,22 @@ class CovariateHistoryRows:
 
     The outcome regression of a node without a policy block reads it (``sequential``'s
     ``outcome_design``), so a fit never holds the ``n``-row history beside its training copy.
+    Built inside a fit, it carries that fit's finiteness flags, as :class:`HistoryRows` does.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The panel.
+    time : int
+        The node, counted from one.
     """
 
     data: LongitudinalData
     time: int
+    finite: tuple[bool, ...] | None = field(default=None, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "finite", _fit_flags(self.data))
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -5158,8 +5266,28 @@ class CovariateHistoryRows:
         return (self.data.n, sum(block.shape[1] for block in blocks))
 
     def rows(self, index: IntArray | None = None) -> FloatArray:
-        """The history at ``index``, or the whole history for ``None``."""
-        return self.data.covariate_rows(self.time, index)
+        """The history at ``index``, or the whole history for ``None``.
+
+        Parameters
+        ----------
+        index : ndarray of int or None
+            The rows, in order.
+
+        Returns
+        -------
+        ndarray
+            :meth:`LongitudinalData.covariate_rows` at ``index``.
+        """
+        return self.data.covariate_rows(self.time, index, finite=self.finite)
+
+
+def _fit_flags(data: LongitudinalData) -> tuple[bool, ...] | None:
+    """``data``'s finiteness flags inside a fit, where its arrays are fixed; else ``None``.
+
+    Outside a fit a row source reads them afresh on each call, so a block written in place
+    after the source was built is still filled.
+    """
+    return data._finite_covariates() if _fit_cache.scope() is not None else None
 
 
 def _is_filled(block: np.ndarray) -> bool:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import dataclasses
 import pickle
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from typing import Any
 
@@ -224,6 +225,40 @@ def test_the_memo_is_not_persisted() -> None:
         assert data_module._FINITE_MEMO in data.__dict__
         restored = pickle.loads(pickle.dumps(data))
     assert data_module._FINITE_MEMO not in restored.__dict__
+
+
+@pytest.mark.parametrize("source", ["history", "covariates"])
+def test_a_row_source_carries_its_fit_flags_into_a_worker(
+    source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker thread sees no fit's memo, so the source hands on the flags it was built with."""
+    data = _small()
+
+    def build() -> Any:
+        if source == "history":
+            return data_module.HistoryRows(data, 2)
+        return data_module.CovariateHistoryRows(data, 2)
+
+    with fit_cache():
+        rows = build()
+        assert rows.finite == data._finite_covariates()
+    outside = build()
+    assert outside.finite is None  # outside a fit each read scans afresh
+    expected = outside.rows()
+    scans: list[int] = []
+    original = LongitudinalData._finite_covariates
+
+    def counting(self: LongitudinalData) -> tuple[bool, ...]:
+        scans.append(1)
+        return original(self)
+
+    monkeypatch.setattr(LongitudinalData, "_finite_covariates", counting)
+    with ThreadPoolExecutor(1) as pool:
+        got = pool.submit(rows.rows, np.arange(50)).result()
+    assert scans == []
+    assert got.tobytes() == expected[:50].tobytes()
+    restored = pickle.loads(pickle.dumps(rows))  # a process worker gets the flags too
+    assert restored.finite == rows.finite
 
 
 # -------------------------------------------------------- the outcome design's routing

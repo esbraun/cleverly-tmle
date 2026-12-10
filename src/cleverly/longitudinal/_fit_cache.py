@@ -110,7 +110,14 @@ def active() -> bool:
 
 
 def scope() -> object | None:
-    """The active fit's cache, as an opaque token for a memo valid for one fit, or ``None``."""
+    """The active fit's cache, as an opaque token for a memo valid for one fit.
+
+    Returns
+    -------
+    object or None
+        The token, or ``None`` outside a fit and in a thread the fit did not start the
+        context of (a context variable is not inherited by a pool's worker threads).
+    """
     return _ACTIVE.get()
 
 
