@@ -2086,7 +2086,8 @@ summary prints the target and these shares.
 | two nodes, with censoring after each node and every option at its default | supported, row `G47` of the [learned-regimen study](method-evidence/learned-regimen-ltmle.md), under the support kind `learned`. Censoring is part of the intervention node, as in the source. The study measures one law at n = 2,000 with ten folds and correct treatment and censoring models, on which coverage rests |
 | two nodes on an uncensored panel | experimental. The key reads no censoring, and no cell measures it |
 | `node_bounds=`, `ratio_trim=`, a stopping rule, `treatment_probabilities=`, a continuous outcome with `q_bounds=` | experimental. Bounds and trimming change the estimator and leave the target unchanged. A node bound also bounds the Q-learning regression of its node, so it can change the rules. A trimmed ratio reads the node-2 code on every uncensored row, so the rule is evaluated there. On a continuous outcome the regressions run on the outcome rescaled to $[0, 1]$ by the declared support. The rule is the sign of a blip, so a wider support leaves it unchanged under a learner whose predictions follow an affine change of the outcome, such as least squares |
-| more than two nodes, with every option at its default | experimental. The node count is part of the support key, so G47 does not cover it, and no study cell measures it yet. The construction at three and four nodes is checked below |
+| three nodes, with every option at its default | supported, row `G47.three_node` of the [three-node learned-regimen study](method-evidence/learned-regimen-ltmle-three-node.md) |
+| four or more nodes, with every option at its default | experimental. The node count is part of the support key, and no study cell measures four or more nodes. The construction at four nodes is checked below |
 | one node | refused. One node is a point treatment; use the [learned rules](point-treatment-tmle.md#learned-rules) of a point treatment |
 | a survival, competing or repeated outcome; a node that is not one binary treatment; `msm=`; `SDR`, `IPSI` or another estimator; another regimen beside it | refused (X11 (b2)). No source for these compositions was read, and no construction of them is checked |
 | `repeats` above 1 | refused (X11 (b2)). The median over draws estimates no defined parameter. Use `repeats=1` |
@@ -3961,6 +3962,15 @@ route](#the-density-route) describes. Fixed term in MiB, the others in units of 
 | $T U$ |  |  |  |  |  |  |  | 8.04 |  |
 | $T U J$ |  |  |  |  |  |  |  | 16.6 |  |
 | $U p$ |  |  |  |  |  |  |  | 2.85 |  |
+
+A treatment or censoring node holds one read-only history design at the observed arms, and each
+regimen's design is built from it by row: the observed design with the regimen's arm columns
+written over its own, for the rows a fold fits or predicts (`PlanRows` in
+`cleverly.longitudinal.data`). The constants were fitted when every regimen held a whole design,
+so the $R p$ terms now over-count. Rechecked on 86 node-wise cells of the `ltmle`, `sdr`, `ipsi`,
+`hazard_one_node`, `hazard_backward` and `hazard_separable` families at 5,000 to 100,000 units, the
+prediction is 1.37 to 3.38 times the traced peak, under the factor 3.5 the refusal states, and no
+constant changed.
 
 `tests/diagnostics/x106_j2d_memory/generate.py` writes this table, the route families' table below,
 the two tables of [calibrated ranges](#calibrated-ranges) and the guard's literals from the

@@ -468,6 +468,88 @@ class _MixedLevels(tuple[object, ...]):
         return hash((_MixedLevels, self.node, self.time))
 
 
+class PlanRows:
+    """A regimen's history design, built only at the rows asked for.
+
+    A regimen's :meth:`LongitudinalData.history_design` is the observed design with its
+    trailing arm blocks replaced by the regimen's (:meth:`LongitudinalData.arm_blocks`), so
+    this holds the observed design, shared with the fit, and the ``(n, k)`` arm blocks, and
+    builds ``design[index]`` on demand: the mechanisms of a fit with ``R`` regimens hold one
+    design rather than ``R + 2`` (X137, audit finding X163-F9).  It is a
+    :class:`~cleverly.estimators._nuisance.RowSource`.
+
+    Parameters
+    ----------
+    observed : FloatArray
+        ``history_design(time)`` at what each unit received, ``(n, width)``.
+    arms : FloatArray
+        The regimen's ``arm_blocks(time)``, ``(n, k)`` with ``0 < k <= width``.
+    """
+
+    __slots__ = ("arms", "observed")
+
+    def __init__(self, observed: FloatArray, arms: FloatArray) -> None:
+        if observed.ndim != 2 or arms.ndim != 2 or arms.shape[0] != observed.shape[0]:
+            raise ValueError("PlanRows needs an (n, width) design and (n, k) arm blocks")
+        if not 0 < arms.shape[1] <= observed.shape[1]:
+            raise ValueError(
+                f"PlanRows needs 1 to {observed.shape[1]} arm columns, not {arms.shape[1]}"
+            )
+        self.observed = observed
+        self.arms = arms
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """``(n, width)`` of the design this stands for."""
+        n, width = self.observed.shape
+        return int(n), int(width)
+
+    def rows(self, index: IntArray | BoolArray | None = None) -> FloatArray:
+        """The regimen's design at ``index`` (row positions or a mask), or every row for ``None``.
+
+        Always a new array, laid out as ``history_design(...)`` or its rows would be, so a
+        learner sees the same memory order; the shared observed design is never written to.
+        """
+        if index is None:
+            out = self.observed.copy(order="K")
+            out[:, -self.arms.shape[1] :] = self.arms
+            return out
+        # Integer and mask indexing copy, so this never aliases the shared design.
+        where = np.asarray(index)
+        out = self.observed[where]
+        out[:, -self.arms.shape[1] :] = self.arms[where]
+        return out
+
+
+def _refuse_unnamed_roles(**roles: Any) -> None:
+    """Refuse a role name that is not a string where it would crash (X164-F4).
+
+    A single name (``outcome=``, ``id=``, ``weights=``, a held ``treatment=``), a node of
+    ``treatment=`` or ``censoring=``, and a ``Repeated`` column are read as strings or
+    vectors downstream, so a non-string name there would crash with a raw ``TypeError``.
+    ``baseline=`` and ``time_varying=`` are not passed here: their names reach
+    :func:`_missing_columns`, which refuses non-string names together with any missing
+    ones.  A column the roles do not name may have any label.
+    """
+    for role, value in roles.items():
+        if isinstance(value, Repeated):
+            unnamed = [name for name in value.columns if not isinstance(name, str)]
+        elif isinstance(value, Sequence) and not isinstance(value, str):
+            # A node of a sequence role is a name or a vector of names; a bare non-string
+            # node is not iterable downstream.
+            unnamed = [node for node in value if not isinstance(node, (str, Sequence, Mapping))]
+        elif value is None or isinstance(value, (str, Mapping)):
+            unnamed = []
+        else:
+            unnamed = [value]
+        if unnamed:
+            raise DataError(
+                f"{role}= names the column {unnamed[0]!r}, which is not a string; the roles "
+                "name columns by string. Rename the frame's columns to strings first, for "
+                "example with frame.columns = frame.columns.astype(str), and pass the new names"
+            )
+
+
 @dataclass(frozen=True)
 class LongitudinalData:
     """Validated inputs for a longitudinal estimator.
@@ -761,6 +843,14 @@ class LongitudinalData:
             continuous_treatment = tuple(str(name) for name in continuous_treatment)
         frame = as_frame(data)
         columns = list(frame.columns)
+        _refuse_unnamed_roles(
+            outcome=outcome,
+            treatment=treatment,
+            censoring=censoring,
+            id=id,
+            weights=weights,
+            continuous_treatment=continuous_treatment,
+        )
 
         held = isinstance(treatment, str)
         components: list[tuple[str, ...]] = []
@@ -3808,6 +3898,86 @@ class LongitudinalData:
         # fit that reads only mechanism designs never holds that history beside them.
         return self.history_rows(time, include_current=include_current, treatment=treatment)
 
+    def arm_blocks(
+        self,
+        time: int,
+        *,
+        treatment: Assignment | None = None,
+        include_current: bool = False,
+    ) -> FloatArray:
+        """The treatment columns of :meth:`history_design`, its trailing columns.
+
+        :meth:`history_design` is ``[window covariates, arm blocks]``, and an assignment moves
+        only the arm blocks, so a regimen's design is the observed design with these columns
+        replaced (:class:`PlanRows`).
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        treatment : Assignment, optional
+            The arms a regimen assigns; ``None`` reads what each unit received.
+        include_current : bool, default False
+            Whether the block of the decision at ``time`` itself is included.
+
+        Returns
+        -------
+        FloatArray
+            ``(n, k)``: the blocks of :meth:`history_design` after the window covariates, and
+            ``(n, 0)`` when the arm range holds no decision.
+        """
+        blocks = list(self._arm_blocks(time, include_current=include_current, treatment=treatment))
+        return np.hstack(blocks) if blocks else np.zeros((self.n, 0))
+
+    def plan_designs(
+        self,
+        time: int,
+        assignments: Mapping[str, Assignment],
+        observed: FloatArray,
+        *,
+        include_current: bool = False,
+    ) -> dict[str, FloatArray | PlanRows]:
+        """Each regimen's :meth:`history_design` at ``time``, by row from ``observed``.
+
+        Parameters
+        ----------
+        time : int
+            The node, counted from one.
+        assignments : Mapping[str, Assignment]
+            The arms each regimen assigns, by label.
+        observed : FloatArray
+            ``history_design(time, include_current=include_current)``, which every regimen's
+            design shares.
+        include_current : bool, default False
+            As for :meth:`history_design`.
+
+        Returns
+        -------
+        dict
+            A :class:`PlanRows` per label, or ``observed`` itself where the arm range holds no
+            decision, so the regimen's design is the observed one.
+        """
+        # The observed arm blocks set the width a plan may replace, read from the blocks
+        # themselves rather than from ``observed``'s width less the window's raw columns.
+        width = self.arm_blocks(time, include_current=include_current).shape[1]
+        if width > observed.shape[1]:
+            raise ValueError(
+                f"the observed design at node {time} has {observed.shape[1]} columns, "
+                f"fewer than its {width} arm columns"
+            )
+        out: dict[str, FloatArray | PlanRows] = {}
+        for label, values in assignments.items():
+            arms = self.arm_blocks(time, treatment=values, include_current=include_current)
+            if arms.shape[1] != width:
+                # A plan moves only the arm blocks; a regimen whose blocks differ in width
+                # from the observed ones would shift the window covariates.
+                raise ValueError(
+                    f"regimen {label!r} has {arms.shape[1]} arm columns at node {time}, "
+                    f"not the observed {width}"
+                )
+            out[label] = PlanRows(observed, arms) if arms.shape[1] else observed
+        return out
+
     def _arm_blocks(
         self,
         time: int,
@@ -3837,9 +4007,8 @@ class LongitudinalData:
                 # Every plan holds a joint policy at a mixed node, whose plan column is the
                 # observed treatment, so the block is the observed components: each dose as
                 # itself and each categorical component as its own indicators.
-                yield self.component_design(
-                    t, None if index is None else self.node_values(t)[index]
-                )
+                components = None if index is None else self.node_values(t)[index]
+                yield self.component_design(t, components)
                 continue
             if plan is None:
                 codes = np.nan_to_num(self.treatment[rows, t - 1], nan=0.0)
@@ -3892,19 +4061,26 @@ class LongitudinalData:
             raise DataError(f"time {time} is outside 1..{self.n_times}")
         start = 1 if self.markov_order is None else self.window_start(time)
         size = self.n if index is None else index.size
-        out = np.empty(
-            (size, self.history_width(time, include_current=include_current)), dtype=float
+        covariates = (self.baseline, *self.time_varying[start - 1 : time])
+        # The arm blocks are already at the rows asked for, so the width is read off the
+        # blocks themselves (equal to history_width, which sizes the design without them).
+        arms = tuple(
+            self._arm_blocks(
+                time, include_current=include_current, treatment=treatment, index=index
+            )
         )
-        arms = self._arm_blocks(
-            time, include_current=include_current, treatment=treatment, index=index
+        width = sum(block.shape[1] for block in (*covariates, *arms))
+        order: Literal["C", "F"] = (
+            "C" if index is not None else _stacked_order(self.n, covariates, arms)
         )
+        out = np.empty((size, width), dtype=float, order=order)
         if finite is None:
             finite = self._finite_covariates()
         self._fill_rows(
             out,
-            (self.baseline, *self.time_varying[start - 1 : time]),
+            covariates,
             (finite[0], *finite[start : time + 1]),
-            tuple(arms),
+            arms,
             index,
         )
         return out
@@ -5288,6 +5464,44 @@ def _fit_flags(data: LongitudinalData) -> tuple[bool, ...] | None:
     after the source was built is still filled.
     """
     return data._finite_covariates() if _fit_cache.scope() is not None else None
+
+
+def _hstack_order(
+    blocks: Sequence[tuple[tuple[int, ...], tuple[int, ...]]],
+) -> Literal["C", "F"]:
+    """The memory order ``np.hstack`` gives matrices of these ``(shape, strides)``.
+
+    NumPy lays a concatenation out by the arrays' strides, ignoring an array with an axis of
+    length one: Fortran order when every other array's row stride is the smaller, C order
+    otherwise (and when no array is left to read).
+    """
+    voters = [strides for shape, strides in blocks if 1 not in shape]
+    if voters and all(abs(rows) < abs(columns) for rows, columns in voters):
+        return "F"
+    return "C"
+
+
+def _stacked_order(
+    n: int, covariates: Sequence[np.ndarray], arms: Sequence[np.ndarray]
+) -> Literal["C", "F"]:
+    """The memory order of :meth:`LongitudinalData.history_design` stacked from its blocks.
+
+    The design was ``np.hstack([window_covariates, *arm blocks])``, with the covariates
+    themselves stacked from their non-empty blocks (or a C-ordered empty matrix).  A whole
+    design filled block by block takes that order, so a learner reads the same memory layout
+    and its floating-point sums come out bit for bit as before.
+    """
+    present = [block for block in covariates if block.shape[1]]
+    width = sum(block.shape[1] for block in present)
+    item = np.dtype(float).itemsize
+    if not width:
+        # NumPy gives an empty matrix zero strides, which vote for neither order.
+        stacked: tuple[tuple[int, ...], tuple[int, ...]] = ((n, 0), (0, 0))
+    elif _hstack_order([(block.shape, block.strides) for block in present]) == "F":
+        stacked = ((n, width), (item, item * n))
+    else:
+        stacked = ((n, width), (item * width, item))
+    return _hstack_order([stacked, *((block.shape, block.strides) for block in arms)])
 
 
 def _is_filled(block: np.ndarray) -> bool:

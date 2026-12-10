@@ -574,7 +574,7 @@ def test_the_slot_hazards_are_the_current_level_predictions() -> None:
         )
 
 
-def _level_plan_designs(data: Any, time: int) -> dict[str, np.ndarray]:
+def _level_plan_designs(data: Any, time: int, design: Any = None) -> dict[str, np.ndarray]:
     """Mutation: every node of the prediction design set to the level, the level plan of (a)."""
     out = {}
     for code in range(len(data.treatment_levels[time - 1])):

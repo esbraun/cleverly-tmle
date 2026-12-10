@@ -2001,7 +2001,7 @@ def plan_mechanism(
         # The history the density conditions on, whose width the memory refusal reads.
         if n_jobs is None or nominal is not None:
             return None
-        return int(data.history_design(time).shape[1])
+        return data.history_width(time)
 
     def pooled(
         nodes: tuple[int, ...], at_risk: dict[int, BoolArray], target: Any, learner: Learner

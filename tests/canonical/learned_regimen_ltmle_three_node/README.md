@@ -27,8 +27,8 @@ Every cell is at n = 3,200 with ten folds: 18,000 fits.
 
 ## The support row
 
-Row `G66` (`SUPPORT_ROWS` in `tests/studies/learned_regimen_ltmle_three_node.py`) keys the
-regimen kind `learned`, cross-fitted, censoring, three binary nodes and every option at its
+Row `G47.three_node` (`SUPPORT_ROWS` in `tests/studies/learned_regimen_ltmle_three_node.py`) keys
+the regimen kind `learned`, cross-fitted, censoring, three binary nodes and every option at its
 default, and licenses `point` and `wald`. It was declared before the run and added because every
 declared verdict passed.
 
