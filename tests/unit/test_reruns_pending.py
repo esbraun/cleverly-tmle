@@ -8,6 +8,7 @@ grid and the runtime limits cannot stay behind or appear without a row.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -58,14 +59,7 @@ FIXES = ("order", "fix", "owners or item")
 #: Pages that state the ledger's rules rather than cite a listed study.
 RULE_PAGES = frozenset({DOCS / "development" / "method-benchmarking.md"})
 #: Pages that link a listed study's page and need no label, each with the reason.
-EXEMPT: dict[str, str] = {
-    "roadmap.md": "contributor page; fix 5 owns and links the reruns; its X6 and X130 rows quote "
-    "the pre-window runs",
-    "technical-reference/mediation.md": "it cites the families study for law S, which no "
-    "continuous-time engine fits",
-    "technical-reference/point-treatment-tmle.md": "it cites the families study for law L1, "
-    "which no continuous-time engine fits",
-}
+EXEMPT: dict[str, str] = {}
 ROWS = tuple(pending().values())
 
 
@@ -256,7 +250,17 @@ def test_each_rerun_pending_paragraph_names_listed_studies_only() -> None:
 
 def test_a_regenerated_manifest_fails_its_row(tmp_path: Path) -> None:
     """The pin is what retires a row, so a moved manifest must read as not current."""
-    entry = ROWS[0]
+    # A row pinned to a committed manifest as it stands, so the check runs with the ledger empty.
+    study = "continuous_survival_bootstrap_cross_fitted"
+    committed = ROOT / "tests" / "canonical" / study / "manifest.json"
+    entry = Pending(
+        manifest=study,
+        sha256=hashlib.sha256(committed.read_bytes()).hexdigest(),
+        document="continuous-survival-bootstrap-cross-fitted.md",
+        anchor="continuous-time-survival-full-refit-bootstrap-cross-fitted",
+        moved="a witness row",
+        owner="fix 5",
+    )
     copy = tmp_path / "manifest.json"
     copy.write_bytes(entry.path.read_bytes() + b"\n")
 

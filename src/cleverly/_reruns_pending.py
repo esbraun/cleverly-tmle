@@ -23,11 +23,7 @@ WINDOW_FIT: Final[str] = (
 )
 
 #: Each registered study whose rerun is pending, and the change its committed run predates.
-RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "learner-assessment-families": WINDOW_FIT,
-    }
-)
+RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType({})
 
 
 def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
@@ -48,8 +44,6 @@ def pending_limits(studies: Iterable[str]) -> tuple[str, ...]:
     >>> from cleverly._reruns_pending import pending_limits
     >>> pending_limits(["canonical-tmle"])
     ()
-    >>> len(pending_limits(["learner-assessment-families"]))
-    1
     """
     return tuple(
         f"The committed run of the registered {study} study predates {RERUNS_PENDING[study]}, "

@@ -211,7 +211,11 @@ report. `failed` and `warning` are the two that need your attention. `deferred` 
 run once you supply a choice or pass one of the two flags above, and its `next_steps` column names
 the call. `not_applicable` means the check has no meaning for this question, such as a
 missing-outcome analysis on complete data, and `unavailable` that the check has meaning but cannot
-run on this fit.
+run on this fit. A fit of the plain outcome mean alone (`NaturalCourseMean()` with every outcome
+recorded, no strata) is the weighted average of the outcome and fits no model, so the overlap
+check, the nuisance-model report, the weight-cap curve and the learner checks are
+`not_applicable` there. The marginal sensitivity bounds are `unavailable`, because they bound an
+arm mean and this fit reports none.
 
 A check that reads one estimate needs to know which. On a fit with several estimates and no average
 treatment effect named `ate`, such as a fit with three treatment groups, it defers and asks for
@@ -299,7 +303,10 @@ lists the fits that get none). The band is the range of gaps the weights would l
 predicted chances were the true ones, found by redrawing every row's treatment from its predicted
 chance many times. A gap outside its band is a finding, a sign that the treatment
 model has not balanced that covariate; the band is not a confidence interval for the gap. The
-quickstart fit is fitted in sample, so its table carries no band and says why.
+quickstart fit is fitted in sample, so its table carries no band and says why. On a sample
+drawn by design (survey replicate weights, a case-control sample or a two-phase sample), the band
+comes from that design's standard error instead of redraws; a two-phase table prints its bands
+but calls no finding.
 
 A cross-fitted
 treatment model nearly balances the covariates it uses as terms, so the test is cautious on them;
@@ -415,7 +422,10 @@ its own.
 No result says a model passed: agreement within groups is necessary for correct weights, not
 enough. A fit without cross-fitting reads its fitted models without a test, because a model read on
 the rows it was fitted to looks better than it is. The test reads the predictions before the cap
-on extreme weights, and says so when the cap moved any row. The [inverse-weight
+on extreme weights, and says so when the cap moved any row. On a single-time fit of a sample drawn by design (survey
+replicate weights, a case-control sample or a two-phase sample), the test reads the design and
+prints its statistic and p-value, but calls no finding: no design version held its stated level
+in a pilot. The [inverse-weight
 calibration](../technical-reference/validation-methods.md#inverse-weight-calibration) gives the
 statistic, its null and the fits it refuses.
 

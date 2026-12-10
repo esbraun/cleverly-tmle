@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import traceback
+import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -53,6 +54,7 @@ from .assessment import (
     _single_pass,
 )
 from .exceptions import CapabilityError, Refusal, RefusalReason
+from .utils.memory import return_freed_heap
 
 __all__ = ["CandidateDiagnostics", "CandidateSensitivity"]
 
@@ -226,12 +228,23 @@ class _CandidateFacade(_CapabilityFacade):
             _release(fit)
 
     def _visit(self, name: str, visit: Callable[[str, Any], Any]) -> Any:
-        """``visit(name, facade)`` on candidate ``name``'s rebuilt fit, released after."""
+        """``visit(name, facade)`` on candidate ``name``'s rebuilt fit, released after.
+
+        Once the fit is gone the visit returns the freed heap (:func:`return_freed_heap`):
+        the reports a pass keeps would otherwise hold each rebuilt design's freed pages
+        resident, and a pass over 100 candidates at 100,000 rows grew by about 1.7 GB that way
+        (X160-F2).  A fit that a reference cycle still holds, such as a recursive closure in
+        :meth:`tipping_gamma`'s search, is collected first.  A visit whose call raised keeps
+        the fit until its traceback goes, so its pages wait for the next visit's trim.
+        """
         fit = self._result.kept_fits[name]
         try:
             return visit(name, getattr(fit, self._attribute))
         finally:
             _release(fit)
+            released = weakref.ref(fit)
+            del fit
+            return_freed_heap(released)
 
     def _each(self, visit: Callable[[str, Any], Any]) -> None:
         """:meth:`_visit` every candidate in candidate order, one rebuilt fit at a time."""

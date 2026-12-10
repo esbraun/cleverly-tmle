@@ -438,9 +438,10 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
     One discrete cross-validated selection over the four, so no member nests its own
     cross-validation inside the selection's folds.
     """
-    from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import Pipeline
     from sklearn.preprocessing import StandardScaler
+
+    from ..learners._sklearn_logistic import logistic_regression
 
     members: list[tuple[str, Any]] = [
         (
@@ -448,13 +449,13 @@ def _logistic_candidates(random_state: int | None) -> list[tuple[str, Any]]:
             Pipeline(
                 [
                     ("scale", StandardScaler()),
-                    ("model", LogisticRegression(C=np.inf, max_iter=2000)),
+                    ("model", logistic_regression(C=np.inf, max_iter=2000)),
                 ]
             ),
         )
     ]
     for c in LASSO_C:
-        model = LogisticRegression(
+        model = logistic_regression(
             C=c, l1_ratio=1.0, solver="saga", max_iter=5000, random_state=random_state
         )
         members.append(

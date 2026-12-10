@@ -440,8 +440,10 @@ class UnfittedOutcome(InitialFit):
     :func:`fit_nuisances` returns the ordinary container even when it skipped the outcome
     model, because the treatment and missingness fits travel in it.  Every read of the
     regression raises :class:`~cleverly.exceptions.CapabilityError`, so no consumer can
-    use a placeholder array as a prediction.  :class:`~cleverly.estimators.iptw.AdaptiveIPTW`
-    is the only estimator that builds it.
+    use a placeholder array as a prediction.  Two fits build it:
+    :class:`~cleverly.estimators.iptw.AdaptiveIPTW`, and a :class:`~cleverly.TMLE` fit whose
+    only estimand reads the observed law alone (the complete-outcome natural-course mean,
+    which fits no learner at all).
     """
 
     def __init__(self) -> None:  # numpydoc ignore=GL08
@@ -453,9 +455,13 @@ class UnfittedOutcome(InitialFit):
         return CapabilityError(
             "this fit has no outcome regression: AdaptiveIPTW weights the observed outcomes "
             "and fits only the treatment mechanism and the reduced regression of the outcome "
-            "on it",
+            "on it, and a TMLE fit whose only estimand is the complete-outcome natural-course "
+            "mean ey_obs reads the observed law alone and fits no learner",
             reason=RefusalReason.API_REDIRECTION,
-            alternative="Fit tmle or drtmle for an outcome regression.",
+            alternative=(
+                "Fit tmle or drtmle with an estimand that reads the outcome regression, such "
+                "as an arm mean or a contrast."
+            ),
         )
 
     @property
@@ -465,6 +471,11 @@ class UnfittedOutcome(InitialFit):
     @property
     def arms(self) -> dict[float, FloatArray]:
         raise self._unfitted()
+
+    def map_arms(self, fn: Callable[[FloatArray], FloatArray]) -> UnfittedOutcome:
+        """The unfitted regression itself: it holds no array for ``fn`` to move."""
+        del fn
+        return self
 
     def __repr__(self) -> str:
         return "UnfittedOutcome()"
@@ -997,6 +1008,16 @@ class NuisanceEstimates:
         config and need not still have nuisances.
         """
         return not isinstance(self.propensity, UnfittedPropensity)
+
+    @property
+    def fits_outcome(self) -> bool:
+        """Whether an outcome regression was fitted at all.
+
+        False on the ``fit_outcome=False`` path: an
+        :class:`~cleverly.estimators.iptw.AdaptiveIPTW` fit, and a TMLE fit whose only
+        estimand reads the observed law alone (the complete-outcome natural-course mean).
+        """
+        return not isinstance(self.outcome, UnfittedOutcome)
 
     @property
     def treatment_mechanism(self) -> str:

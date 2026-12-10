@@ -326,6 +326,13 @@ _MALFORMED = "a malformed argument: a value or a type outside the argument's dom
 #: text. The value says why the raise reports a malformed argument and refuses no capability.
 BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     (
+        "src/cleverly/estimators/targeting.py",
+        "stacking a submodel that carries a fitting form is not supported",
+    ): "stacked-submodel internal invariant (X158-F2): no reduction pairs with the "
+    "continuous-dose working model, the one submodel with a fitting form, and map_arms and "
+    "_stacked refuse that composition with a coded error before stacking, so reaching this "
+    "raise is a malformed private call",
+    (
         "src/cleverly/sensitivity/positivity.py",
         "bounds is empty, so the curve has no row to evaluate",
     ): "truncation_curve malformed argument (X177-F2): an explicit empty grid names no bound "
@@ -336,6 +343,12 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ): "balance redraw internal invariant (X177-F4): a valid fit's bounded probabilities are "
     "positive and finite, so a zero or non-finite one is a malformed layout passed to the "
     "private pass, not a composition the library declines",
+    (
+        "src/cleverly/sensitivity/_balance_bands.py",
+        "and a survey design's bands use the design variance instead",
+    ): "balance draws= malformed argument (X132 designs): on a fit drawn by design the band "
+    "is the design variance, so draws= takes only None or 0 there, as on a clustered fit; a "
+    "positive count is outside the argument's domain, and the table still prints",
     (
         "src/cleverly/validation/simulation.py",
         "is not a replication outcome that DirectoryCheckpoint wrote",

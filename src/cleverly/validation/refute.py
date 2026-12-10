@@ -3704,7 +3704,9 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             alternative=f"Declare the working model with a link in {list(PROJECTION_LINKS)}.",
             roadmap="X82",
         )
-    evaluated = MSMSet.evaluate(model, result.data)
+    evaluated = MSMSet.evaluate(
+        model, result.data, density_bins=getattr(result.estimator, "density_bins", None)
+    )
     if key.term not in evaluated.terms:
         raise CapabilityError(
             f"{name} found a parameter key for the term {key.term!r}, which the working "
@@ -3712,8 +3714,8 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             reason=RefusalReason.INVALID_DECLARATION,
         )
     return Projection(
-        design=np.asarray(evaluated.design, dtype=float),
-        weights=np.asarray(evaluated.weights, dtype=float),
+        design=evaluated.coarse_design,
+        weights=evaluated.coarse_weights,
         link=str(model.link),
         term=evaluated.terms.index(key.term),
     )

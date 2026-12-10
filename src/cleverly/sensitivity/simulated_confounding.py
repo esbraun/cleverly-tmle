@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from scipy.special import expit, logit
-from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import StandardScaler
 
 from .._continuous_survival_family import CONTINUOUS_SURVIVAL_FAMILY
@@ -25,6 +24,7 @@ from .._summary import short_repr
 from .._trial_family import refuse_augmented_trial
 from ..data.causal_data import arm_share
 from ..data.known_mechanism import divides_by_declaration
+from ..learners._sklearn_logistic import logistic_regression
 from ..utils.frames import emit_frame
 from ..utils.random import resolve_assessment_seed
 from ..validation.simulation import ReplicationFailure
@@ -1684,7 +1684,7 @@ def _binary_model(
         separated = _classes_separate(design[carried], target[carried])
     if separated:
         return _BinaryModel(None, None, SEPARATION_METHOD, constant)
-    model = LogisticRegression(C=np.inf, max_iter=1000)
+    model = logistic_regression(C=np.inf, max_iter=1000)
     if constant:
         model.fit(design, target)
     else:

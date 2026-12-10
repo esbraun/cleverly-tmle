@@ -15,6 +15,7 @@ from collections.abc import Callable
 import numpy as np
 
 from .._typing import FloatArray
+from ..exceptions import DataError
 from ..inference.delta import log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import ParameterEstimate, atc_estimate, att_estimate
 from .base import (
@@ -667,7 +668,13 @@ def _paf(ctx: TargetContext) -> list[ParameterEstimate]:
     observed = ctx.observed_mean
     intervention = ctx.means[ctx.reference]
     if observed.psi <= 0.0:
-        raise ValueError("paf is undefined when the observed outcome risk is zero")
+        # A DataError is a ValueError, so a fold-evaluated fit still drops the fold through
+        # ``drop_undefined`` (``undefined_when`` below).
+        raise DataError(
+            f"paf is undefined: the observed outcome risk E[Y] is {observed.psi:g}, and the "
+            "attributable fraction 1 - E[Y^a0]/E[Y] divides by it. Report the attributable "
+            "risk PopulationAttributableRisk() instead, which is defined at zero risk."
+        )
     psi = 1.0 - intervention.psi / observed.psi
     curve = (
         -intervention.influence_curve / observed.psi
