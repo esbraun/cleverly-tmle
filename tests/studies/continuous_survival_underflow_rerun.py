@@ -1233,10 +1233,8 @@ PLAN_PATH = ROOT / "tests/canonical/underflow-rerun-plan.json"
 
 B1, B2 = BOOTSTRAP["b1"][0], BOOTSTRAP["b2"][0]
 #: ``slug -> (study module, properties module, kind)`` of every study the composite replaces.
-INSTALLED: dict[str, tuple[str, str, str]] = {
-    B2: ("continuous_survival_bootstrap_cross_fitted", "continuous_survival_bootstrap_properties",
-         "primary"),
-}  # fmt: skip
+INSTALLED: dict[str, tuple[str, str, str]] = {}
+"""Empty: every study the composite replaced was since regenerated on the current fit."""
 #: The row file that holds each kind's replaced rows.
 ROW_FILES = {
     "primary": "replicates.parquet",

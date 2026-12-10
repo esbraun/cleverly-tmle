@@ -25,7 +25,6 @@ WINDOW_FIT: Final[str] = (
 #: Each registered study whose rerun is pending, and the change its committed run predates.
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "continuous-survival-bootstrap-cross-fitted": WINDOW_FIT,
         "learner-assessment-families": WINDOW_FIT,
     }
 )
