@@ -1,0 +1,16 @@
+=== continuous-survival-bootstrap shard 2/10
+command: /home/user/cleverly-tmle/.venv/bin/python /home/user/cleverly-tmle/tests/canonical/continuous_survival_bootstrap/regenerate.py --shard 2/10 --output /tmp/fix21-B2/out --jobs 4
+commit: cd52739c9117bbd1b98c27e8f12ba4cd6c44f987; upstream cd52739c9117bbd1b98c27e8f12ba4cd6c44f987
+clean tree: True
+cleverly 0.2.10 from /home/user/cleverly-tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 c9b7f314ce6ed849cdace170a6ee8b9971dfb64b8d50622709bf363a75eca4bd
+threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+cores: 4
+started: 2026-12-09T23:36:44+00:00
+finished: 2026-12-10T03:18:01+00:00
+wall seconds: 13277.2
+exit code: 0
+sha256 rows.csv.gz: e6be05de5f8bdcac3efa51752574f003f31b33b6951973e76822d757a01f7eec
+sha256 shard.json: 7fc6148757f17e999456c08906e65e469384a2a277d3bf8eb285a5d3a2f2d272
+
