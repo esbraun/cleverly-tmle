@@ -158,6 +158,11 @@ def test_each_record_is_covered_within_the_factor(
         stack_rows=stack_rows,
     )
     assert peak <= prediction.predicted <= SELECTION_FACTOR * peak
+    if n <= 4_000:
+        # The records at 4,000 units and below are the traced ones. A traced peak is covered
+        # before the margin, which is kept for the resident set over it, as for the other
+        # families.
+        assert prediction.predicted / MARGIN >= peak
 
 
 def test_the_records_span_every_fitted_constant() -> None:

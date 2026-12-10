@@ -2148,12 +2148,14 @@ def check_fit(estimator: Any, data: Any, **counts: Any) -> Prediction:
 #: stacked censoring row (its row vectors: target, weights, linear predictor, mean).  The
 #: censoring fits' design block (at most ``_G2_BLOCK_ROWS x (T + w)``), a
 #: ``hazard_pooling="pooled"`` initial fit and two outer folds added nothing to a measured peak,
-#: so none has a term, and no peak needed a constant in bytes.
+#: so none has a term, and no peak needed a constant in bytes.  As for the other families, the
+#: draw before :data:`MARGIN` covers each ``tracemalloc`` peak and the margin covers the resident
+#: set over it; a resident-set record is covered by the margined prediction.
 SELECTION: dict[str, float] = {
-    "base": 55.0,
-    "plan": 4.06,
-    "kept": 20.5,
-    "width": 1.02,
+    "base": 52.68,
+    "plan": 5.47,
+    "kept": 27.66,
+    "width": 2.49,
     "stack": 4.0,
 }
 
