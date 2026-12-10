@@ -11,7 +11,9 @@ recursions of the cross-fitted iterated-mean ``LTMLE`` only.  It knows nothing o
 :func:`cleverly.longitudinal.joint.panel_tokens` builds its input, :class:`PanelTokens`.
 
 **Tokens.**  One baseline token ``W``, then ``L_t``, ``A_t``, ``C_t`` and ``Y_t`` for each node
-``t``, so ``S = 1 + 4T`` tokens, each a row of ``token_width`` values padded with zeros.  A
+``t``, so ``S = 1 + 4T`` tokens, each a row of ``token_width`` values padded with zeros.
+:class:`PanelTokens` stores each block at its own width and builds the padded rows only for the
+units of one chunk at a time, so no ``(n, S, token_width)`` array is held during a fit.  A
 unit censored at ``t`` keeps its ``L_t``, ``A_t`` and ``C_t`` tokens, and every token from its
 ``Y_t`` on is masked; a unit with an event at ``t`` keeps its tokens through ``Y_t``.
 
@@ -93,6 +95,15 @@ HOOKS = ("module", "param_groups", "optimizer", "lr_scheduler", "train_step", "t
 
 #: Units per forward pass when ``predict_batch_size`` is ``None``.
 DEFAULT_PREDICT_BATCH = 4096
+
+#: The byte budget of one internal chunk: the padded ``float64`` rows of the scaling
+#: statistics and the input builds, and the ``float32`` inputs and activations of one no-grad
+#: forward pass.  Read through :func:`_chunk_bytes`.
+CHUNK_BYTES = 64 * 2**20
+
+#: Activation floats per token, per layer and per pass, in units of ``d_model``, in the
+#: no-grad forward chunk's sizing (the attention block's projections and residuals).
+_ACT_C1 = 8
 
 #: Probe units drawn from a fold's training units.
 PROBE_UNITS = 16
@@ -335,10 +346,19 @@ class JointHeads:
 class PanelTokens:
     """A panel as tokens, in NumPy, as :func:`cleverly.longitudinal.joint.panel_tokens` builds it.
 
+    Each token block is stored at its own width, zero at a masked token; :meth:`padded` builds
+    the ``(n, S, token_width)`` rows the network reads, for the units asked only.
+
     Parameters
     ----------
-    values : numpy.ndarray
-        ``(n, S, token_width)`` raw token values, zero at a masked token.
+    baseline : numpy.ndarray
+        ``(n, w_b)`` the baseline token's values.
+    covariates : tuple of numpy.ndarray
+        One ``(n, w_t)`` array per node: the covariate token ``L_t``'s values.
+    scalars : numpy.ndarray
+        ``(n, 3T)`` the treatment, censoring and outcome tokens' values, in that order for each
+        node: column ``3(t - 1)`` is ``A_t``, ``3(t - 1) + 1`` is ``C_t`` and ``3(t - 1) + 2`` is
+        ``Y_t``.
     visible : numpy.ndarray
         ``(n, S)`` whether each token is observed.
     treatment : numpy.ndarray
@@ -359,7 +379,9 @@ class PanelTokens:
         Whether the panel declares censoring nodes.
     """
 
-    values: np.ndarray
+    baseline: np.ndarray
+    covariates: tuple[np.ndarray, ...]
+    scalars: np.ndarray
     visible: np.ndarray
     treatment: np.ndarray
     uncensored: np.ndarray
@@ -372,15 +394,123 @@ class PanelTokens:
     @property
     def n(self) -> int:
         """Units."""
-        return int(self.values.shape[0])
+        return int(self.visible.shape[0])
 
     @property
     def n_nodes(self) -> int:
         """The node count ``T``."""
         return int(self.treatment.shape[1])
 
+    @property
+    def length(self) -> int:
+        """The token count ``S = 1 + 4T``."""
+        return 1 + 4 * self.n_nodes
+
+    @property
+    def token_width(self) -> int:
+        """The widest block, at least one: the width every padded token has."""
+        return max([1, self.baseline.shape[1], *(block.shape[1] for block in self.covariates)])
+
+    @property
+    def compact_width(self) -> int:
+        """Values per unit as stored: ``w_b + sum_t w_t + 3T``."""
+        return int(
+            self.baseline.shape[1]
+            + sum(block.shape[1] for block in self.covariates)
+            + self.scalars.shape[1]
+        )
+
+    def compact_columns(self) -> np.ndarray:
+        """``(compact_width,)`` each stored value's position in a flattened padded unit.
+
+        The order is the baseline, the covariates node by node, then the scalars as stored, so
+        ``padded(rows).reshape(m, S * W)[:, compact_columns()]`` is the stored values.
+
+        Returns
+        -------
+        numpy.ndarray
+            Positions in ``0 .. S * token_width - 1``.
+        """
+        width = self.token_width
+        parts = [np.arange(self.baseline.shape[1])]
+        for time, block in enumerate(self.covariates, start=1):
+            parts.append(covariate_position(time) * width + np.arange(block.shape[1]))
+        for time in range(1, self.n_nodes + 1):
+            parts.append(
+                np.array(
+                    [
+                        treatment_position(time) * width,
+                        censoring_position(time) * width,
+                        outcome_position(time) * width,
+                    ]
+                )
+            )
+        return np.concatenate(parts).astype(np.int64)
+
+    def padded(
+        self,
+        rows: Any = None,
+        *,
+        arm: np.ndarray | None = None,
+        scale: tuple[np.ndarray, np.ndarray] | None = None,
+        out: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """The padded ``float64`` token values of ``rows``.
+
+        The blocks are written at their positions over zeros; with ``arm`` every treatment
+        token then takes the unit's arm and every censoring token the value 1, "still
+        observed"; with ``scale`` the values are then standardized, ``(x - centre) / scale``,
+        and every masked token set to zero.
+
+        Parameters
+        ----------
+        rows : array-like or None
+            Positions of the units, in order; ``None`` is every unit, which builds the whole
+            ``(n, S, token_width)`` array.
+        arm : numpy.ndarray or None
+            ``(len(rows), T)`` the arms of a regimen's counterfactual pass.
+        scale : tuple of numpy.ndarray or None
+            ``(centre, scale)``, each ``(S, token_width)``.
+        out : numpy.ndarray or None
+            A ``float64`` C-ordered buffer of at least ``len(rows)`` rows and shape
+            ``(·, S, token_width)`` to write into; its leading rows are returned.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(len(rows), S, token_width)`` values.
+        """
+        index = slice(None) if rows is None else np.asarray(rows)
+        size = self.n if rows is None else len(index)
+        shape = (size, self.length, self.token_width)
+        if out is None:
+            buffer = np.zeros(shape)
+        else:
+            buffer = out[:size]
+            if buffer.shape != shape:
+                raise ValueError(f"out= must hold {shape}; got {out.shape}")
+            buffer.fill(0.0)
+        n_nodes = self.n_nodes
+        buffer[:, 0, : self.baseline.shape[1]] = self.baseline[index]
+        for time, block in enumerate(self.covariates, start=1):
+            buffer[:, covariate_position(time), : block.shape[1]] = block[index]
+        scalars = self.scalars[index]
+        treatment_at = 2 + 4 * np.arange(n_nodes)
+        censoring_at = treatment_at + 1
+        buffer[:, treatment_at, 0] = scalars[:, 0::3]
+        buffer[:, censoring_at, 0] = scalars[:, 1::3]
+        buffer[:, censoring_at + 1, 0] = scalars[:, 2::3]
+        if arm is not None:
+            buffer[:, treatment_at, 0] = arm
+            buffer[:, censoring_at, 0] = 1.0
+        if scale is not None:
+            buffer -= scale[0]
+            buffer /= scale[1]
+            np.copyto(buffer, 0.0, where=~self.visible[index][..., None])
+        return buffer
+
     def subset(self, rows: Any) -> PanelTokens:
-        """The tokens of ``rows`` only.
+        """The tokens of ``rows`` only, as a compact copy.
 
         Parameters
         ----------
@@ -393,7 +523,9 @@ class PanelTokens:
             The selected units.
         """
         return PanelTokens(
-            self.values[rows],
+            np.ascontiguousarray(self.baseline[rows]),
+            tuple(np.ascontiguousarray(block[rows]) for block in self.covariates),
+            np.ascontiguousarray(self.scalars[rows]),
             self.visible[rows],
             self.treatment[rows],
             self.uncensored[rows],
@@ -589,13 +721,15 @@ class TDTransformer(BaseEstimator):
     train_fn : callable or None, default=None
         ``train_fn(module, data, *, generator) -> TrainingRecord | None`` replaces the whole
         training loop.  ``data`` is a :class:`~cleverly.learners.torch.TrainingData` whose
-        ``loss`` is the joint loss.  It cannot be combined with ``param_groups``,
+        ``loss`` is the joint loss and whose ``batch(rows)`` builds the training tensors of
+        those units on demand (:meth:`joint_loss` lists them).  It cannot be combined with ``param_groups``,
         ``optimizer``, ``lr_scheduler``, ``train_step`` or ``keep_optimizer_state=True``.
     keep_optimizer_state : bool, default=False
         Keep the optimizer's ``state_dict`` at the kept epoch as ``optimizer_state_``.
     predict_batch_size : int or None, default=None
-        Units per forward pass when predicting, which also bounds the input tensors built
-        for one pass; ``None`` gives 4,096.
+        The most units per forward pass when predicting; ``None`` gives 4,096.  A pass also
+        stays within a fixed byte budget for its inputs and activations, which takes fewer
+        units on a wide panel or a large network.
 
     Attributes
     ----------
@@ -752,6 +886,8 @@ class TDTransformer(BaseEstimator):
         regimens: np.ndarray,
         horizons: Sequence[int],
         weights: np.ndarray | None = None,
+        *,
+        rows: np.ndarray | None = None,
     ) -> TDTransformer:
         """Train the network on a panel's units.
 
@@ -772,6 +908,10 @@ class TDTransformer(BaseEstimator):
             The horizons, each in ``1..T``; an end-of-study outcome has only ``T``.
         weights : numpy.ndarray or None
             ``(n,)`` observation weights; ``None`` weighs every unit one.
+        rows : numpy.ndarray or None
+            Private: the positions in ``tokens`` of the ``n`` units trained on, in the order of
+            ``masks``, ``regimens`` and ``weights``; ``None`` trains on every unit.  The fit is
+            the one on ``tokens.subset(rows)``, without the copy.
 
         Returns
         -------
@@ -791,7 +931,8 @@ class TDTransformer(BaseEstimator):
         """
         torch = require_torch(type(self).__name__)
         self._check_settings()
-        n, n_nodes = tokens.n, tokens.n_nodes
+        rows = np.arange(tokens.n) if rows is None else np.asarray(rows, dtype=np.int64)
+        n, n_nodes = len(rows), tokens.n_nodes
         masks = np.asarray(masks, dtype=bool)
         arms = np.nan_to_num(np.asarray(regimens, dtype=float), nan=0.0)
         if masks.ndim != 3 or masks.shape[1:] != (n, n_nodes) or arms.shape != masks.shape:
@@ -807,13 +948,13 @@ class TDTransformer(BaseEstimator):
         unit_weights = np.ones(n) if weights is None else np.asarray(weights, dtype=float)
         seed = _joint_seed(self.random_state)
         rng = np.random.default_rng(getattr(self, "_split_seed", seed))
-        self.centre_, self.scale_ = _token_scale(tokens, unit_weights)
+        self.centre_, self.scale_ = _token_scale(tokens, unit_weights, rows)
         train_rows, validation_rows = validation_split(
             n, float(self.validation_fraction), rng, weights=unit_weights
         )
         spec = JointSpec(
-            token_width=int(tokens.values.shape[2]),
-            n_tokens=int(tokens.values.shape[1]),
+            token_width=tokens.token_width,
+            n_tokens=tokens.length,
             n_nodes=n_nodes,
             n_regimens=int(masks.shape[0]),
             n_horizons=len(horizons),
@@ -833,7 +974,7 @@ class TDTransformer(BaseEstimator):
             if user_module:
                 check_fresh_module(module)
                 versions = tensor_versions(module)
-            tensors = self._fit_tensors(torch, tokens, masks, arms)
+            batch = self._fit_batches(torch, tokens, rows, masks, arms)
             tensor_weights = torch.as_tensor(unit_weights, dtype=torch.float32)
             loss = self.joint_loss(torch, spec, horizons, tokens.survival, tokens.has_censoring)
             if self.train_fn is None:
@@ -841,7 +982,7 @@ class TDTransformer(BaseEstimator):
                     torch,
                     module,
                     loss,
-                    tensors,
+                    batch,
                     tensor_weights,
                     train_rows=train_rows,
                     validation_rows=validation_rows,
@@ -858,13 +999,14 @@ class TDTransformer(BaseEstimator):
                     train_step=self.train_step,
                     restore_changed=user_module,
                     optimizer_state=kept,
+                    eval_rows=_forward_rows(spec),
                 )
             else:
                 record = self._run_train_fn(
                     torch,
                     module,
                     loss,
-                    tensors,
+                    batch,
                     tensor_weights,
                     train_rows,
                     validation_rows,
@@ -886,14 +1028,15 @@ class TDTransformer(BaseEstimator):
             # gives: state outside `state_dict()` (a non-persistent buffer, a reference the
             # factory kept) does not reach them.
             module = self._member_module()
-            probe_units = _probe_units(torch, tokens, masks, generator)
-            causality_probe(torch, module, self, tokens, arms, probe_units, generator)
+            del batch
+            probe_units = _probe_units(torch, tokens, rows, masks, generator)
+            causality_probe(torch, module, self, tokens, arms, probe_units, generator, rows=rows)
         self._module = module
         self.training_record = record
         self.n_epochs_ = None if record is None else record.n_epochs
         self.best_epoch_ = None if record is None else record.best_epoch
         self._optimizer_state = None if kept is None else kept[0]
-        self.members_ = self._fit_members(seed, tokens, masks, regimens, horizons, weights)
+        self.members_ = self._fit_members(seed, tokens, masks, regimens, horizons, weights, rows)
         return self
 
     def _fit_members(
@@ -904,6 +1047,7 @@ class TDTransformer(BaseEstimator):
         regimens: np.ndarray,
         horizons: Sequence[int],
         weights: np.ndarray | None,
+        rows: np.ndarray,
     ) -> tuple[TDTransformer, ...]:
         """Members ``1 .. n_networks - 1``: the same settings, seeds spawned from ``seed``, and
         member ``0``'s validation split."""
@@ -917,32 +1061,81 @@ class TDTransformer(BaseEstimator):
                 n_networks=1, random_state=int(child.generate_state(1)[0]) % (2**31 - 1)
             )
             member._split_seed = seed
-            members.append(member.fit_panel(tokens, masks, regimens, horizons, weights))
+            members.append(member.fit_panel(tokens, masks, regimens, horizons, weights, rows=rows))
         return tuple(members)
 
-    def _fit_tensors(
-        self, torch: Any, tokens: PanelTokens, masks: np.ndarray, arms: np.ndarray
-    ) -> tuple[Any, ...]:
-        """The training tensors, indexed by unit on axis 0 (:meth:`joint_loss` reads them)."""
-        observed = self._standardized(tokens.values, tokens.visible)
-        counterfactual = np.stack(
-            [
-                self._standardized(regimen_values(tokens, arms[r]), tokens.visible)
-                for r in range(arms.shape[0])
-            ],
-            axis=1,
-        )
-        return (
-            torch.as_tensor(observed, dtype=torch.float32),
-            torch.as_tensor(counterfactual, dtype=torch.float32),
-            torch.as_tensor(attention_mask(tokens.visible), dtype=torch.bool),
-            torch.as_tensor(np.transpose(masks, (1, 0, 2)), dtype=torch.bool),
-            torch.as_tensor(tokens.at_risk, dtype=torch.bool),
-            torch.as_tensor(tokens.treatment, dtype=torch.float32),
-            torch.as_tensor(1.0 - tokens.uncensored, dtype=torch.float32),
-            torch.as_tensor(tokens.event, dtype=torch.float32),
-            torch.as_tensor(tokens.final, dtype=torch.float32),
-        )
+    def _fit_batches(
+        self,
+        torch: Any,
+        tokens: PanelTokens,
+        rows: np.ndarray,
+        masks: np.ndarray,
+        arms: np.ndarray,
+    ) -> Callable[[Any], list[Any]]:
+        """``batch(positions)``: the training tensors of the fold's units at ``positions``, in
+        the order :meth:`joint_loss` reads them.
+
+        The observed pass's standardized, masked inputs are cached once as ``float32`` compact
+        blocks; a batch scatters them into a zero-filled padded buffer and overwrites only the
+        treatment and censoring tokens for each regimen's pass.  Standardization, masking and
+        the cast are elementwise, so each batch is bit for bit the rows of the full padded
+        ``float32`` arrays.
+        """
+        length, width = tokens.length, tokens.token_width
+        n_regimens = int(arms.shape[0])
+        columns = tokens.compact_columns()
+        cache = np.empty((len(rows), len(columns)), dtype=np.float32)
+        step = _build_rows(tokens)
+        buffer = np.empty((min(step, len(rows)), length, width))
+        for start in range(0, len(rows), step):
+            chunk = rows[start : start + step]
+            values = tokens.padded(chunk, scale=(self.centre_, self.scale_), out=buffer)
+            cache[start : start + len(chunk)] = torch.as_tensor(
+                values.reshape(len(chunk), length * width)[:, columns], dtype=torch.float32
+            ).numpy()
+        cached = torch.from_numpy(cache)
+        flat = torch.as_tensor(columns)
+        treatment_at = np.array([treatment_position(t) for t in range(1, tokens.n_nodes + 1)])
+        censoring_at = treatment_at + 1
+        centre, scale = self.centre_, self.scale_
+        visible = tokens.visible[rows]
+        followers = torch.as_tensor(np.transpose(masks, (1, 0, 2)), dtype=torch.bool)
+        at_risk = torch.as_tensor(tokens.at_risk[rows], dtype=torch.bool)
+        treatment = torch.as_tensor(tokens.treatment[rows], dtype=torch.float32)
+        censored = torch.as_tensor(1.0 - tokens.uncensored[rows], dtype=torch.float32)
+        event = torch.as_tensor(tokens.event[rows], dtype=torch.float32)
+        final = torch.as_tensor(tokens.final[rows], dtype=torch.float32)
+
+        def batch(positions: Any) -> list[Any]:
+            index = torch.as_tensor(positions, dtype=torch.long)
+            units = index.numpy()
+            size = int(index.numel())
+            seen = visible[units]
+            observed = torch.zeros((size, length, width), dtype=torch.float32)
+            observed.view(size, length * width)[:, flat] = cached[index]
+            counterfactual = observed.unsqueeze(1).repeat(1, n_regimens, 1, 1)
+            for r in range(n_regimens):
+                arm = (arms[r][units] - centre[treatment_at, 0]) / scale[treatment_at, 0]
+                kept = (1.0 - centre[censoring_at, 0]) / scale[censoring_at, 0]
+                counterfactual[:, r, treatment_at, 0] = torch.as_tensor(
+                    np.where(seen[:, treatment_at], arm, 0.0), dtype=torch.float32
+                )
+                counterfactual[:, r, censoring_at, 0] = torch.as_tensor(
+                    np.where(seen[:, censoring_at], kept[None], 0.0), dtype=torch.float32
+                )
+            return [
+                observed,
+                counterfactual,
+                torch.as_tensor(attention_mask(seen), dtype=torch.bool),
+                followers[index],
+                at_risk[index],
+                treatment[index],
+                censored[index],
+                event[index],
+                final[index],
+            ]
+
+        return batch
 
     def joint_loss(
         self,
@@ -954,7 +1147,7 @@ class TDTransformer(BaseEstimator):
     ) -> Callable[[Any, Sequence[Any]], Any]:
         """The per-unit joint loss ``loss(module, batch) -> (b,)`` that training minimizes.
 
-        ``batch`` is the training tensors indexed by the batch's units: the observed token
+        ``batch`` is the training tensors of the batch's units: the observed token
         values, the regimen-pass token values ``(b, R, S, w)``, the attention mask, the
         followers ``(b, R, T)``, the units at risk ``(b, T)``, the treatment, the censoring
         indicator ``1 - C_t``, the event at each node and the end-of-study outcome.
@@ -1028,7 +1221,7 @@ class TDTransformer(BaseEstimator):
         torch: Any,
         module: Any,
         loss: Any,
-        tensors: tuple[Any, ...],
+        batch: Callable[[Any], list[Any]],
         weights: Any,
         train_rows: np.ndarray,
         validation_rows: np.ndarray,
@@ -1040,11 +1233,10 @@ class TDTransformer(BaseEstimator):
         mean_weight = float(weights[index].sum()) / int(index.numel())
 
         def batch_loss(rows: Any) -> Any:
-            batch = [tensor[rows] for tensor in tensors]
-            return mini_batch_loss(loss(module, batch), weights[rows], mean_weight)
+            return mini_batch_loss(loss(module, batch(rows)), weights[rows], mean_weight)
 
         data = TrainingData(
-            tensors=tensors,
+            batch=batch,
             weights=weights,
             train_rows=index,
             validation_rows=torch.as_tensor(validation_rows, dtype=torch.long),
@@ -1082,6 +1274,9 @@ class TDTransformer(BaseEstimator):
     ) -> TokenBatch:
         """The input map: the :class:`TokenBatch` the module was trained on.
 
+        On all units this materializes the whole padded ``(n, S, token_width)`` input and its
+        ``(n, S, S)`` attention mask; the fit and the predictions build them in chunks.
+
         Parameters
         ----------
         tokens : PanelTokens
@@ -1100,19 +1295,27 @@ class TDTransformer(BaseEstimator):
         """
         torch = require_torch(type(self).__name__)
         self._check_fitted()
-        values = (
-            tokens.values
-            if regimen_pass is None
-            else regimen_values(tokens, np.nan_to_num(np.asarray(regimen_pass, float)))
-        )
+        arms = None if regimen_pass is None else _pass_arms(regimen_pass)
+        batch = self._chunk_input(torch, tokens, np.arange(tokens.n), arms, None)
+        return batch if device is None else batch.to(device)
+
+    def _chunk_input(
+        self,
+        torch: Any,
+        tokens: PanelTokens,
+        rows: np.ndarray,
+        arms: np.ndarray | None,
+        buffer: np.ndarray | None,
+    ) -> TokenBatch:
+        """The module's input for ``rows``, standardized in place in ``buffer``."""
+        values = tokens.padded(rows, arm=arms, scale=(self.centre_, self.scale_), out=buffer)
         types_, nodes = token_layout(tokens.n_nodes)
-        batch = TokenBatch(
-            torch.as_tensor(self._standardized(values, tokens.visible), dtype=torch.float32),
+        return TokenBatch(
+            torch.as_tensor(values, dtype=torch.float32),
             torch.as_tensor(types_),
             torch.as_tensor(nodes),
-            torch.as_tensor(attention_mask(tokens.visible), dtype=torch.bool),
+            torch.as_tensor(attention_mask(tokens.visible[rows]), dtype=torch.bool),
         )
-        return batch if device is None else batch.to(device)
 
     # ------------------------------------------------------------------ prediction
 
@@ -1174,51 +1377,90 @@ class TDTransformer(BaseEstimator):
         -------
         JointHeads
             ``q`` ``(n, S, R, K)``, ``treatment`` and ``censoring`` ``(n, S)``, and ``hidden``
-            when the module returns it.
+            when the module returns it, at full size ``(n, S, d_model)``; an ensemble reports
+            no ``hidden``.
         """
         torch = require_torch(type(self).__name__)
         self._check_fitted()
-        arms = None if regimen_pass is None else np.asarray(regimen_pass, dtype=float)
-        module = self._fitted_module()
-        size = int(self.predict_batch_size or DEFAULT_PREDICT_BATCH)
-        parts: list[JointHeads] = []
+        arms = None if regimen_pass is None else _pass_arms(regimen_pass)
+        rows = np.arange(tokens.n)
+        size = self._predict_rows()
+        buffer = np.empty((min(size, tokens.n), tokens.length, tokens.token_width))
+        parts: list[tuple[Any, ...]] = []
         with fit_threads(torch), torch.no_grad():
             for start in range(0, tokens.n, size):
-                # Each pass builds only its own units' inputs, so the batch size bounds the
-                # attention masks and standardized values in memory as well as the forward pass.
-                rows = np.arange(start, min(start + size, tokens.n))
-                chunk = self.to_tensor(
-                    tokens.subset(rows), regimen_pass=None if arms is None else arms[rows]
+                chunk = rows[start : start + size]
+                parts.append(
+                    self._chunk_heads(
+                        torch,
+                        tokens,
+                        chunk,
+                        None if arms is None else arms[chunk],
+                        buffer,
+                        hidden=True,
+                    )
                 )
-                heads = module_heads(module, chunk)
-                check_heads(heads, chunk.values.shape[0], self.spec_)
-                parts.append(heads)
-
-        def joined(name: str) -> Any:
-            pieces = [getattr(part, name) for part in parts]
-            if any(piece is None for piece in pieces):
-                return None
-            return np.concatenate([piece.double().numpy() for piece in pieces], axis=0)
-
         if not parts:
             empty = np.zeros((0, self.spec_.n_tokens))
             shape = (0, self.spec_.n_tokens, self.spec_.n_regimens, self.spec_.n_horizons)
             return JointHeads(np.zeros(shape), empty, empty.copy())
-        heads = JointHeads(joined("q"), joined("treatment"), joined("censoring"), joined("hidden"))
-        members = getattr(self, "members_", ())
-        if not members:
-            return heads
-        # The ensemble's heads are the members' mean logits; a member's hidden state is its
-        # own representation, so the ensemble reports none.
-        everyone = [heads, *(m.predict_heads(tokens, regimen_pass=regimen_pass) for m in members)]
-        return JointHeads(
-            np.mean([h.q for h in everyone], axis=0),
-            np.mean([h.treatment for h in everyone], axis=0),
-            np.mean([h.censoring for h in everyone], axis=0),
-        )
+
+        def joined(index: int) -> Any:
+            pieces = [part[index] for part in parts]
+            if any(piece is None for piece in pieces):
+                return None
+            return np.concatenate(pieces, axis=0)
+
+        return JointHeads(joined(0), joined(1), joined(2), joined(3))
+
+    def _predict_rows(self) -> int:
+        """Units per prediction chunk: the user's cap or the byte budget, whichever is smaller."""
+        cap = int(self.predict_batch_size or DEFAULT_PREDICT_BATCH)
+        return max(1, min(cap, _forward_rows(self.spec_)))
+
+    def _chunk_heads(
+        self,
+        torch: Any,
+        tokens: PanelTokens,
+        rows: np.ndarray,
+        arms: np.ndarray | None,
+        buffer: np.ndarray,
+        *,
+        hidden: bool = False,
+    ) -> tuple[Any, ...]:
+        """``(q, treatment, censoring, hidden)`` as ``float64`` for ``rows``.
+
+        An ensemble's heads are its members' mean logits, accumulated member by member in the
+        order of an axis-0 mean (``acc = h_0``, ``acc = acc + h_m``, one ``acc / M``); a
+        member's hidden state is its own representation, so the ensemble reports none.
+        """
+        networks = [self, *getattr(self, "members_", ())]
+        total: list[np.ndarray] = []
+        kept = None
+        for network in networks:
+            batch = network._chunk_input(torch, tokens, rows, arms, buffer)
+            heads = module_heads(network._fitted_module(), batch)
+            check_heads(heads, len(rows), network.spec_)
+            values = [heads.q, heads.treatment, heads.censoring]
+            values = [value.double().numpy() for value in values]
+            if not total:
+                total = values
+                if hidden and len(networks) == 1 and heads.hidden is not None:
+                    kept = heads.hidden.double().numpy()
+            else:
+                total = [acc + value for acc, value in zip(total, values, strict=True)]
+            del heads, batch
+        if len(networks) > 1:
+            total = [acc / len(networks) for acc in total]
+        return (*total, kept)
 
     def predict_panel(
-        self, tokens: PanelTokens, regimens: np.ndarray, horizons: Sequence[int]
+        self,
+        tokens: PanelTokens,
+        regimens: np.ndarray,
+        horizons: Sequence[int],
+        *,
+        rows: Any = None,
     ) -> JointPredictions:
         """The heads the joint path reads, at their positions, as probabilities.
 
@@ -1230,6 +1472,9 @@ class TDTransformer(BaseEstimator):
             ``(R, n, T)`` each regimen's arms for these units, in the order of the fit.
         horizons : sequence of int
             The horizons, which must be the ones of the fit.
+        rows : array-like or None
+            Positions of the units to predict within ``tokens``, in order; ``None`` is every
+            unit.  ``regimens`` then holds these units' arms.
 
         Returns
         -------
@@ -1237,6 +1482,7 @@ class TDTransformer(BaseEstimator):
             The sequential means in the observed and each regimen's pass, and the treatment and
             censoring probabilities.
         """
+        torch = require_torch(type(self).__name__)
         self._check_fitted()
         horizons = tuple(int(k) for k in horizons)
         if horizons != self.horizons_:
@@ -1248,25 +1494,47 @@ class TDTransformer(BaseEstimator):
             raise ValueError(
                 f"the network was fitted for {self.spec_.n_regimens} regimens; got {arms.shape[0]}"
             )
-        times = range(1, tokens.n_nodes + 1)
+        units = np.arange(tokens.n) if rows is None else np.asarray(rows)
+        n, n_nodes, n_regimens = len(units), tokens.n_nodes, arms.shape[0]
+        times = range(1, n_nodes + 1)
         c_at = [censoring_position(t) for t in times]
         l_at = [covariate_position(t) for t in times]
         a_at = [treatment_position(t) for t in times]
-        observed = self.predict_heads(tokens)
-        q_observed = _sigmoid(np.transpose(observed.q[:, c_at], (2, 3, 0, 1)))
+        n_horizons = self.spec_.n_horizons
+        q_observed = np.empty((n_regimens, n_horizons, n, n_nodes))
         q_regimen = np.empty_like(q_observed)
-        treatment_regimen = np.empty((arms.shape[0], tokens.n, tokens.n_nodes))
+        treatment = np.empty((n, n_nodes))
+        censoring = np.empty_like(treatment)
+        treatment_regimen = np.empty((n_regimens, n, n_nodes))
         censoring_regimen = np.empty_like(treatment_regimen)
-        for r in range(arms.shape[0]):
-            passed = self.predict_heads(tokens, regimen_pass=arms[r])
-            q_regimen[r] = _sigmoid(np.transpose(passed.q[:, c_at, r], (2, 0, 1)))
-            treatment_regimen[r] = _sigmoid(passed.treatment[:, l_at])
-            censoring_regimen[r] = _sigmoid(passed.censoring[:, a_at])
+        size = self._predict_rows()
+        buffer = np.empty((min(size, max(n, 1)), tokens.length, tokens.token_width))
+        with fit_threads(torch), torch.no_grad():
+            for start in range(0, n, size):
+                # Each chunk keeps only the per-unit values the estimator reads, one pass at a
+                # time, so no pass's full heads outlive it.
+                at = slice(start, min(start + size, n))
+                chunk = units[at]
+                q, observed_treatment, observed_censoring, _ = self._chunk_heads(
+                    torch, tokens, chunk, None, buffer
+                )
+                q_observed[:, :, at] = _sigmoid(np.transpose(q[:, c_at], (2, 3, 0, 1)))
+                treatment[at] = _sigmoid(observed_treatment[:, l_at])
+                censoring[at] = _sigmoid(observed_censoring[:, a_at])
+                del q, observed_treatment, observed_censoring
+                for r in range(n_regimens):
+                    q, passed_treatment, passed_censoring, _ = self._chunk_heads(
+                        torch, tokens, chunk, arms[r, at], buffer
+                    )
+                    q_regimen[r, :, at] = _sigmoid(np.transpose(q[:, c_at, r], (2, 0, 1)))
+                    treatment_regimen[r, at] = _sigmoid(passed_treatment[:, l_at])
+                    censoring_regimen[r, at] = _sigmoid(passed_censoring[:, a_at])
+                    del q, passed_treatment, passed_censoring
         return JointPredictions(
             q_observed=q_observed,
             q_regimen=q_regimen,
-            treatment=_sigmoid(observed.treatment[:, l_at]),
-            censoring=_sigmoid(observed.censoring[:, a_at]),
+            treatment=treatment,
+            censoring=censoring,
             treatment_regimen=treatment_regimen,
             censoring_regimen=censoring_regimen,
         )
@@ -1400,19 +1668,116 @@ def _sigmoid(values: np.ndarray) -> np.ndarray:
     return np.asarray(1.0 / (1.0 + np.exp(-np.asarray(values, dtype=np.float64))))
 
 
-def _token_scale(tokens: PanelTokens, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The weighted centre and scale of every token column over the units that observe it."""
-    present = tokens.visible[..., None] * weights[:, None, None]
-    total = present.sum(axis=0)
+def _chunk_bytes() -> int:
+    """The byte budget of one internal chunk, :data:`CHUNK_BYTES`, read at call time."""
+    return int(CHUNK_BYTES)
+
+
+def _build_rows(tokens: PanelTokens) -> int:
+    """Units per padded ``float64`` chunk within the byte budget."""
+    return max(1, _chunk_bytes() // (tokens.length * tokens.token_width * 8))
+
+
+def _forward_rows(spec: JointSpec) -> int:
+    """Units per no-grad forward chunk: the ``R + 1`` ``float32`` passes and their activations
+    within the byte budget."""
+    passes = spec.n_regimens + 1
+    activations = (
+        passes * spec.n_layers * (_ACT_C1 * spec.d_model + spec.d_ff + spec.n_heads * spec.n_tokens)
+    )
+    per_unit = spec.n_tokens * (4 * spec.token_width * passes + 4 * activations)
+    return max(1, _chunk_bytes() // per_unit)
+
+
+def _carry(total: np.ndarray | None, work: np.ndarray, size: int) -> np.ndarray:
+    """Add the ``size`` rows ``work[1 : size + 1]`` to ``total`` in the order of one axis-0 sum.
+
+    An axis-0 sum of a C-ordered array adds its rows one by one, so summing ``total`` in front
+    of the next rows continues the sum of the whole array bit for bit.
+    """
+    if total is None:
+        return np.asarray(work[1 : size + 1].sum(axis=0))
+    work[0] = total
+    return np.asarray(work[: size + 1].sum(axis=0))
+
+
+def _token_scale(
+    tokens: PanelTokens, weights: np.ndarray, rows: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The weighted centre and scale of every token column over the units that observe it.
+
+    The sums run over padded chunks of ``rows`` and carry from chunk to chunk in the order of
+    one axis-0 sum over the whole padded array, so the result does not depend on the chunk
+    size.
+
+    Parameters
+    ----------
+    tokens : PanelTokens
+        The panel.
+    weights : numpy.ndarray
+        ``(len(rows),)`` the weights of ``rows``, in their order.
+    rows : numpy.ndarray or None
+        The units; ``None`` is every unit.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        ``(S, token_width)`` centre and scale.
+    """
+    rows = np.arange(tokens.n) if rows is None else np.asarray(rows)
+    length, width = tokens.length, tokens.token_width
+    step = _build_rows(tokens)
+    count = min(step, len(rows))
+    buffer = np.empty((count, length, width))
+    work = np.empty((count + 1, length, width))
+    present = np.empty((count + 1, length, 1))
+    total: np.ndarray | None = None
+    weighted: np.ndarray | None = None
+    for start in range(0, len(rows), step):
+        chunk = rows[start : start + step]
+        size = len(chunk)
+        values = tokens.padded(chunk, out=buffer)
+        np.multiply(
+            tokens.visible[chunk][..., None],
+            weights[start : start + size, None, None],
+            out=present[1 : size + 1],
+        )
+        total = _carry(total, present, size)
+        np.multiply(values, present[1 : size + 1], out=work[1 : size + 1])
+        weighted = _carry(weighted, work, size)
+    if total is None or weighted is None:
+        total = np.zeros((length, 1))
+        weighted = np.zeros((length, width))
     safe = np.where(total > 0.0, total, 1.0)
-    centre = (tokens.values * present).sum(axis=0) / safe
-    spread = np.sqrt((((tokens.values - centre[None]) ** 2) * present).sum(axis=0) / safe)
+    centre = weighted / safe
+    squares: np.ndarray | None = None
+    for start in range(0, len(rows), step):
+        chunk = rows[start : start + step]
+        size = len(chunk)
+        values = tokens.padded(chunk, out=buffer)
+        np.multiply(
+            tokens.visible[chunk][..., None],
+            weights[start : start + size, None, None],
+            out=present[1 : size + 1],
+        )
+        np.subtract(values, centre[None], out=work[1 : size + 1])
+        np.square(work[1 : size + 1], out=work[1 : size + 1])
+        np.multiply(work[1 : size + 1], present[1 : size + 1], out=work[1 : size + 1])
+        squares = _carry(squares, work, size)
+    if squares is None:
+        squares = np.zeros((length, width))
+    spread = np.sqrt(squares / safe)
     scale = np.where(spread > 1e-12, spread, 1.0)
     return np.where(total > 0.0, centre, 0.0), scale
 
 
+def _pass_arms(regimen_pass: Any) -> np.ndarray:
+    """A counterfactual pass's arms as ``float64``, a missing arm read as 0."""
+    return np.nan_to_num(np.asarray(regimen_pass, dtype=float))
+
+
 def regimen_values(tokens: PanelTokens, arms: np.ndarray) -> np.ndarray:
-    """Raw token values of a regimen's counterfactual pass.
+    """Raw token values of a regimen's counterfactual pass, padded, for every unit of ``tokens``.
 
     Every treatment token takes the regimen's arm and every censoring token the value 1,
     "still observed", at every node.
@@ -1429,11 +1794,7 @@ def regimen_values(tokens: PanelTokens, arms: np.ndarray) -> np.ndarray:
     numpy.ndarray
         ``(n, S, token_width)`` values.
     """
-    values = np.array(tokens.values, dtype=float, copy=True)
-    for time in range(1, tokens.n_nodes + 1):
-        values[:, treatment_position(time), 0] = arms[:, time - 1]
-        values[:, censoring_position(time), 0] = 1.0
-    return values
+    return tokens.padded(arm=np.asarray(arms, dtype=float))
 
 
 def attention_mask(visible: np.ndarray) -> np.ndarray:
@@ -1506,18 +1867,21 @@ def check_heads(heads: JointHeads, size: int, spec: JointSpec) -> None:
             )
 
 
-def _probe_units(torch: Any, tokens: PanelTokens, masks: np.ndarray, generator: Any) -> np.ndarray:
+def _probe_units(
+    torch: Any, tokens: PanelTokens, rows: np.ndarray, masks: np.ndarray, generator: Any
+) -> np.ndarray:
     """Up to 16 training units: two with an event, two censored, two with a masked token before
     the last one, and two followed to the end under each regimen when the fold has them, then
     filled at random.
 
     A masked token before the last is one a later read position could read, so a module that
-    reads masked tokens of other units shows it only when such a unit is replaced.
+    reads masked tokens of other units shows it only when such a unit is replaced.  The units
+    are positions in ``rows``, the fold's units in ``tokens``.
     """
     strata = [
-        tokens.event.any(axis=1),
-        (tokens.at_risk & ~tokens.uncensored).any(axis=1),
-        (~tokens.visible[:, :-1]).any(axis=1),
+        tokens.event[rows].any(axis=1),
+        (tokens.at_risk[rows] & ~tokens.uncensored[rows]).any(axis=1),
+        (~tokens.visible[rows, :-1]).any(axis=1),
         *(masks[r, :, -1] for r in range(masks.shape[0])),
     ]
     chosen: list[int] = []
@@ -1527,7 +1891,7 @@ def _probe_units(torch: Any, tokens: PanelTokens, masks: np.ndarray, generator: 
             continue
         order = torch.randperm(len(candidates), generator=generator)[:2].tolist()
         chosen.extend(candidates[i] for i in order)
-    rest = [i for i in range(tokens.n) if i not in chosen]
+    rest = [i for i in range(len(rows)) if i not in chosen]
     if rest and len(chosen) < PROBE_UNITS:
         order = torch.randperm(len(rest), generator=generator)[: PROBE_UNITS - len(chosen)]
         chosen.extend(rest[i] for i in order.tolist())
@@ -1580,6 +1944,8 @@ def causality_probe(
     arms: np.ndarray,
     units: np.ndarray,
     generator: Any,
+    *,
+    rows: np.ndarray | None = None,
 ) -> None:
     """Refuse a fitted module whose head reads a later token, its mask, or another unit.
 
@@ -1600,13 +1966,16 @@ def causality_probe(
     learner : TDTransformer
         The learner, whose standardization builds the inputs.
     tokens : PanelTokens
-        The fold's training units.
+        The fold's training units, or the panel when ``rows`` names them.
     arms : numpy.ndarray
         ``(R, n, T)`` each regimen's arms.
     units : numpy.ndarray
         The probe units.
     generator : torch.Generator
         The fit's generator.
+    rows : numpy.ndarray or None
+        The fold's training units' positions in ``tokens``, when ``tokens`` is the panel;
+        ``units`` and ``arms`` then index the fold.
 
     Raises
     ------
@@ -1615,12 +1984,12 @@ def causality_probe(
     """
     if units.size == 0:
         return
-    probe = tokens.subset(units)
+    probe = tokens.subset(units if rows is None else rows[units])
     types_, nodes = token_layout(probe.n_nodes)
     type_index, node_index = torch.as_tensor(types_), torch.as_tensor(nodes)
     attention = torch.as_tensor(attention_mask(probe.visible), dtype=torch.bool)
-    passes = [probe.values] + [regimen_values(probe, arms[r][units]) for r in range(len(arms))]
-    length = probe.values.shape[1]
+    passes = [probe.padded()] + [regimen_values(probe, arms[r][units]) for r in range(len(arms))]
+    length = probe.length
     eye = torch.eye(length, dtype=torch.bool)[None]
     with torch.no_grad():
         for raw in passes:

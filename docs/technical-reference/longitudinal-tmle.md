@@ -3037,10 +3037,11 @@ keys no `joint_initial` option and reads experimental.
 | `train_step=` | a `TrainStep` with the module, optimizer, scheduler and a closure that computes the weighted batch loss and its gradients | nothing; it takes the step |
 | `train_fn=` | the module, a `TrainingData` and the generator | a `TrainingRecord` or `None`. It replaces the package's loop, so the training-loop settings beside it are refused |
 
-A `train_fn` receives, in `TrainingData`, the fold's tensors indexed by unit on axis 0 (the
-standardized token values of the observed pass and of each regimen's pass, the attention mask,
-the followers mask, the at-risk mask, the treatments, the censoring indicators, the events and the
-final outcomes), the `(n,)` weights, the
+A `train_fn` receives, in `TrainingData`, `batch(rows)`, which builds the fold's tensors for
+those units on demand (the standardized token values of the observed pass and of each regimen's
+pass, the attention mask, the followers mask, the at-risk mask, the treatments, the censoring
+indicators, the events and the final outcomes), so no full-size padded input is held, the
+`(n,)` weights, the
 package's seeded training and validation positions, `loss(module, batch)`, the per-unit loss of
 the construction, `batch_loss(rows)`, the weighted batch loss the package's loop minimizes, and
 the settings (`lr`, `weight_decay`, `batch_size`, `max_epochs`, `patience`, `alpha`, `beta`).
