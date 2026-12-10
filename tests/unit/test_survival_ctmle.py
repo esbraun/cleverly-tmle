@@ -1106,6 +1106,7 @@ def test_a_bad_selector_setting_is_a_method_configuration_error(
     assert isinstance(caught.value, ValueError)
     assert caught.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert message in str(caught.value)
+    assert caught.value.refusal.condition.endswith(".")
     assert caught.value.refusal.alternative
 
 

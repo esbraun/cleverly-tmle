@@ -1883,13 +1883,15 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             isinstance(self.selection_folds, (int, np.integer)) and self.selection_folds >= 2
         ):
             raise MethodConfigurationError(
-                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}",
-                alternative="Pass selection_folds=5 (the default) or another integer of at least 2",
+                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}.",
+                alternative=(
+                    "Pass selection_folds=5 (the default) or another integer of at least 2."
+                ),
             )
         if not isinstance(self.penalty, bool):
             raise MethodConfigurationError(
-                f"penalty must be True or False; got {self.penalty!r}",
-                alternative="Pass penalty=True (the default) or penalty=False",
+                f"penalty must be True or False; got {self.penalty!r}.",
+                alternative="Pass penalty=True (the default) or penalty=False.",
             )
         if self.selection_split is not None:
             from ..estimators.ctmle import _declared_fold_count
@@ -1898,8 +1900,8 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             if declared is not None and declared != self.selection_folds:
                 raise MethodConfigurationError(
                     f"selection_split= declares {declared} folds, and selection_folds= is "
-                    f"{self.selection_folds}. The two must agree",
-                    alternative=f"Pass selection_folds={declared} with this split",
+                    f"{self.selection_folds}. The two must agree.",
+                    alternative=f"Pass selection_folds={declared} with this split.",
                 )
         super()._validate_settings()
 
