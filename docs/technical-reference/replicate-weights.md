@@ -218,7 +218,7 @@ outcomes read experimental. An R comparison is pending.
   masses ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). When the PSUs
   differ in weight mass and that count rounds below the default interval floor of the fit's kind
   (10 point, 20 longitudinal), the estimate takes `"concentrated_psu_plugin"`: it keeps the
-  replicate variance and the design df under the experimental label. The design df is not
+  replicate variance and the design df under the experimental label; the design df is not
   replaced by the effective count, because the replicate variance is R survey's and its df the
   design's. Any difference in PSU weight mass counts, including the scatter of random weights
   around equal masses: uniform random weights over 6, 7, 9 or 16 PSUs already take the status

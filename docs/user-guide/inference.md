@@ -203,7 +203,9 @@ when the few-cluster studies are regenerated on the effective count.
 
 Each estimate has a floor: below it the interval carries the `experimental` label, and below 3
 effective clusters the fit reports no interval. The note under the table then gives the estimate's
-effective count, such as 2.32 effective clusters among 3. A floor under 40 holds only for an estimate that a
+effective count, such as 2.32 effective clusters among 3.
+
+A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
@@ -221,6 +223,17 @@ diagnostics ([few clusters](../technical-reference/inference.md#few-clusters)).
 
 [Flexible models and shared teams](../examples/cross-fitting.ipynb) compares the interval with
 patients and with navigator teams as the units.
+
+### Treatment groups with few effective rows
+
+When the model of who receives each treatment (the propensity model) puts a treatment group's weight on a few rows, a TMLE interval for that
+group's mean, or for an effect that reads it, is widened for the leverage of those rows and read
+from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
+(`sparse_arm_plugin`), and the note under the table says so. The widening and its floors are
+provisional: they were chosen on development simulations, and no registered study has validated
+them yet, so read an interval close to the floor with care.
+[Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
+factor, the floors and what the development runs measured.
 
 ### Bands that cover several estimates at once
 

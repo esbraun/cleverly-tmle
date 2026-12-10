@@ -268,7 +268,9 @@ Student $t$ term of a reference read on the cluster count rather than the row co
 fits whose cluster count is below the floor covered about 0.94 pooled in the development selection;
 with it they met the per-cell and pooled bars, and a fit whose treatment is constant within clusters
 does not take it. The selection also measured labelling those fits instead, which it rejected
-because the label removed supported fits of a well-covered clustered control. A fit whose treatment is assigned by cluster already covers
+because the label removed supported fits of a well-covered clustered control.
+
+A fit whose treatment is assigned by cluster already covers
 under the cluster rule, and the factor widens it: by a median of 11% to 26% on the ATT over the
 allowances the development pilot considered. A cluster jackknife or a replicate refit already
 reads the leverage, so it takes the degrees-of-freedom cap and not the factor.
@@ -283,10 +285,20 @@ under the per-cell bar, and a separate selection will choose this floor. A
 development selection on simulated laws with declared learners chose the allowance, the clustered
 term and both floors: the smallest allowance and cross-fitted floor whose corrected intervals met the
 per-cell and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
-sample. All of them stay provisional until the registered `sparse-arm-support` study pins them
+sample. All of them stay provisional until the registered `sparse-arm-support` study and a
+selection of the ATT and ATC floor pin them
 ([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). In the
 measured laws a parsimonious, correctly specified propensity learner, or an unpenalized one,
 restored coverage on its own; that is a hint, not a guarantee for another law.
+
+No registered study measures the correction yet. The allowance, the clustered term and every
+floor were chosen on development runs, which are exploratory evidence, not validation. An interval
+near a floor therefore carries no validated coverage claim of its own: below its floor it reads
+`sparse_arm_plugin`, and above it the estimate keeps the label of its method's registered study,
+which measured the interval before the correction widened it. In the development runs, fits just
+above the floor still covered slightly under the per-cell bar in a few law families: the steepest
+propensity tails, the cells at the floor itself, and the ATT just above 20, which the provisional
+`ATT_ARM_FLOOR` now labels.
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
