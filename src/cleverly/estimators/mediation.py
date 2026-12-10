@@ -59,11 +59,12 @@ from .._cost_check import cost_checked, fit_threads, nested
 from .._planned_fits import PlanBuilder, PlannedFits, count_learner, point_shapes
 from .._summary import Detail, Summary, check_detail
 from .._summary._learners import learner_name
-from .._support import Support
+from .._support import Support, combine_support
 from .._typing import FloatArray
 from .._warnings import FitWarning, records_fit
+from .._warnings import warn as _warn
 from ..data.mediation_data import MediationData
-from ..exceptions import DataError, RefusalReason
+from ..exceptions import DataError, MethodConfigurationError, PositivityWarning, RefusalReason
 from ..inference import ParameterEstimate
 from ..inference.influence import make_estimate
 from ..inference.results import (
@@ -295,8 +296,14 @@ def mediation_support(
     if bound is not None and n is not None:
         auto = resolve_g_bounds("auto", n)[0]
         if bound > auto * (1.0 + 1e-9):
+            truncated = (
+                "The treatment probability given the mediators, h, and the confounder "
+                "probability r are"
+                if functional == "incremental"
+                else "The treatment mechanism is"
+            )
             reasons.append(
-                f"The treatment mechanism is truncated at g_bounds={bound:.4g}, above the lower "
+                f"{truncated} truncated at g_bounds={bound:.4g}, above the lower "
                 f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
                 "ran. A bound inside the range of the true propensity leaves a first-order "
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
@@ -504,7 +511,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         ParameterEstimate
             The derived estimate.
         """
-        return smooth_contrast(
+        derived = smooth_contrast(
             self.estimates,
             function,
             names,
@@ -513,6 +520,11 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             name=name,
             scale=scale,
             gradient=gradient,
+        )
+        return self._unmeasured(
+            derived,
+            "No registered study measures a function of mediation estimates beyond the "
+            "effects the fit reports.",
         )
 
     def ratio(
@@ -525,7 +537,9 @@ class MediationResult(Mapping[str, ParameterEstimate]):
     ) -> ParameterEstimate:
         """The risk ratio or odds ratio of two blocks, with its interval on the log scale.
 
-        An odds ratio reads experimental: no study measures it.
+        An odds ratio reads experimental: no study measures it.  A risk ratio reads the
+        support of the fit's effects on the ratio scale, so it is experimental for the natural
+        and incremental functionals, whose ratio effects no study measures (X162-F1).
 
         Parameters
         ----------
@@ -554,7 +568,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
                 "an odds ratio needs a binary outcome; this fit's outcome is continuous",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
-        return ratio_contrast(
+        derived = ratio_contrast(
             self.estimates,
             numerator,
             denominator,
@@ -563,6 +577,34 @@ class MediationResult(Mapping[str, ParameterEstimate]):
             alpha=self.alpha,
             name=name or f"{kind}[{numerator} vs {denominator}]",
         )
+        if kind == "or":
+            return self._unmeasured(
+                derived, "No registered study measures an odds ratio of mediation blocks."
+            )
+        if "ratio" not in MEDIATION_MEASURED_SCALES.get(self.functional, frozenset()):
+            return self._unmeasured(
+                derived,
+                f"No registered study measures {self.functional} mediation effects on the "
+                f"ratio scale: no {self.functional}-effect law has a ratio calibration row.",
+            )
+        if self.data.family != "binomial":
+            return self._unmeasured(
+                derived,
+                "No registered study measures a ratio of mediation blocks of a continuous "
+                "outcome; the effects of a continuous outcome are reported as differences.",
+            )
+        return derived
+
+    @staticmethod
+    def _unmeasured(estimate: ParameterEstimate, reason: str) -> ParameterEstimate:
+        """``estimate`` read experimental with ``reason`` added (X162-F1).
+
+        A mediation support carries no support row, so the derived-kind check of
+        :func:`~cleverly._support.combine_support` cannot see that no study measures a derived
+        estimate; the result names the missing study itself.
+        """
+        support = combine_support([estimate.support, Support("experimental", reason, ("X5",))])
+        return replace(estimate, support=support)
 
     @property
     def inner_codes(self) -> dict[str, dict[str, int]]:
@@ -731,6 +773,57 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         )
 
 
+#: The share of units outside the bound above which a fit warns, as the point fit does.
+_TRUNCATION_WARN_FRACTION: Final[float] = 0.05
+
+
+def warn_positivity(
+    nuisance: MediationNuisance, bound: float, arms: Sequence[int], *, incremental: bool
+) -> None:
+    """Warn when more than 5% of units have a bounded ``g``, ``h`` or ``r`` (X162-F9).
+
+    The targeting step replaces every value below ``bound`` by the bound, so those units
+    contribute bounded rather than fitted ratios, as in the point fit's ``PositivityWarning``.
+    An incremental fit does not truncate ``g`` and reads only ``h`` and ``r``.
+
+    Parameters
+    ----------
+    nuisance : MediationNuisance
+        The fitted nuisances.
+    bound : float
+        The resolved lower bound.
+    arms : sequence of int
+        The arm codes the fit's clever covariates read.
+    incremental : bool
+        Whether the fit is incremental.
+    """
+    view = nuisance.oof
+    columns = list(arms)
+    parts = {"h": view.h[:, columns]}
+    if not incremental:
+        parts["g"] = view.g[:, columns]
+    if nuisance.models and nuisance.models[0].r is not None:
+        r = view.r[:, columns]
+        parts["r"] = np.minimum(r, 1.0 - r)
+    named = []
+    for name in ("g", "h", "r"):
+        if name not in parts:
+            continue
+        share = float(np.mean(np.any(parts[name] < bound, axis=1)))
+        if share > _TRUNCATION_WARN_FRACTION:
+            named.append(f"{share:.1%} for {name}")
+    if named:
+        _warn(
+            f"Units with a fitted probability below the truncation bound {bound:.4g} for at "
+            f"least one compared level: {', '.join(named)}. Those units still contribute, but "
+            "their clever covariates use the bound rather than the fitted values and are "
+            "sensitive to it. Inspect result.diagnostics.support() before trusting the "
+            "estimate.",
+            PositivityWarning,
+            stacklevel=3,
+        )
+
+
 class MediationTMLE:
     """Cross-fitted TMLE of the three static mediation blocks and their effects.
 
@@ -772,6 +865,8 @@ class MediationTMLE:
         The folds of a Super Learner's inner split.
     g_bounds : {"auto"}, float or tuple of float
         The lower bound of ``g``, ``h`` and ``r``; ``"auto"`` is ``5 / (sqrt(n) log n)``.
+        Each compared level's probability is bounded below only, so a pair must be
+        ``(lower, 1 - lower)``; a pair with a cap of its own is refused.
     submodel_alpha : float
         The shrink bound of every offset.
     q_bounds : tuple of float or None
@@ -857,7 +952,9 @@ class MediationTMLE:
 
     def _check_functional(self, data: MediationData) -> None:
         """Refuse a natural effect under a treatment-affected confounder, and an incremental
-        effect of a treatment that is not binary or with no named interventions."""
+        effect of a treatment that is not binary or with no named interventions, and a
+        ``g_bounds`` pair with a cap of its own, before any learner."""
+        self._lower_bound(data.n)
         if self.functional == "incremental":
             self._check_incremental(data)
             return
@@ -894,6 +991,18 @@ class MediationTMLE:
                 "incremental mediation effects are reported on the difference scale",
                 reason=RefusalReason.INVALID_DECLARATION,
             )
+
+    def _lower_bound(self, n: float) -> float:
+        """The lower bound of ``g``, ``h`` and ``r``, refusing a pair with its own cap."""
+        lower, upper = resolve_g_bounds(self.g_bounds, n)
+        if not np.isclose(upper, 1.0 - lower, rtol=0.0, atol=1e-12):
+            raise MethodConfigurationError(
+                f"g_bounds={self.g_bounds!r} sets an upper bound of its own, and a mediation fit "
+                "has no upper bound to apply: it bounds each compared level's probability below, "
+                "so the lower bound alone is the setting. Pass g_bounds as one number.",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        return lower
 
     def _deltas(self, data: MediationData) -> tuple[float, ...]:
         """Each intervention's odds multiplier of the second treatment level."""
@@ -936,6 +1045,16 @@ class MediationTMLE:
                     "q_bounds rescales a continuous outcome, and this outcome is binary; remove it",
                     reason=RefusalReason.INVALID_DECLARATION,
                 )
+            for value in (0.0, 1.0):
+                count = int(np.sum(y == value))
+                if count < 2:
+                    raise DataError(
+                        "a mediation fit needs each outcome class in at least two rows, and "
+                        f"outcome {value:g} appears in {count}. A cross-fitted outcome "
+                        "regression has nothing to fit on a training split that holds one "
+                        f"class; collect observations with outcome {value:g}.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                    )
             return y
         if self.scale == "ratio":
             raise DataError(
@@ -1020,8 +1139,10 @@ class MediationTMLE:
         y = self._outcome(data)
         blocks = ((treated, treated), (treated, control), (control, control))
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, blocks)
-        bound = resolve_g_bounds(self.g_bounds, data.n)[0]
+        bound = self._lower_bound(data.n)
+        warn_positivity(nuisance, bound, sorted({treated, control}), incremental=False)
         targeting = target_static(
             data,
             y,
@@ -1049,15 +1170,17 @@ class MediationTMLE:
         y = self._outcome(data)
         deltas = self._deltas(data)
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         nuisance = fit_nuisances(data, y, self._learners(data), folds, ())
         pseudo = fit_incremental_pseudo(data, nuisance)
+        warn_positivity(nuisance, self._lower_bound(data.n), (0, 1), incremental=True)
         targeting = target_incremental(
             data,
             y,
             nuisance,
             pseudo.oof,
             deltas,
-            bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+            bound=self._lower_bound(data.n),
             alpha=self.submodel_alpha,
             tol=self.tol,
             max_passes=self.resolved_max_iter,
@@ -1092,6 +1215,7 @@ class MediationTMLE:
         y = self._outcome(data)
         learners = self._learners(data)
         folds = self._folds(data)
+        self._check_outcome_folds(data, y, folds)
         seed_fixed = self.random_state is not None
         treatment = np.asarray(data.treatment, dtype=float)
         z = None if data.confounder is None else np.asarray(data.confounder, dtype=float)
@@ -1292,7 +1416,7 @@ class MediationTMLE:
                 arms=data.n_arms,
                 scale=scale,
                 tilt_ratio=tilt_ratio,
-                bound=resolve_g_bounds(self.g_bounds, data.n)[0],
+                bound=self._lower_bound(data.n),
                 n=data.n,
             )
             for scale in ("difference", self.scale)
@@ -1417,6 +1541,25 @@ class MediationTMLE:
         learners' nominal counts.
         """
         return self._refit_estimator(data, random_state, frozen_folds)._plan(data, nominal=nominal)
+
+    @staticmethod
+    def _check_outcome_folds(data: MediationData, y: FloatArray, folds: Any) -> None:
+        """Refuse a split whose training complement holds one outcome class."""
+        if data.family != "binomial" or folds.n_folds < 2:
+            return
+        assignment = np.asarray(folds.assignment)
+        for fold in range(folds.n_folds):
+            train = y[assignment != fold]
+            for value in (0.0, 1.0):
+                if not np.any(train == value):
+                    raise DataError(
+                        f"every row with outcome {value:g} falls in fold {fold}, so the "
+                        "outcome regression trained without that fold sees one class. The "
+                        "folds are stratified by treatment; collect more observations with "
+                        f"outcome {value:g}, or draw the split again with fewer folds or "
+                        "another seed.",
+                        reason=RefusalReason.INVALID_DECLARATION,
+                    )
 
     def _folds(self, data: MediationData) -> Any:
         frozen = getattr(self, "_frozen_folds", None)

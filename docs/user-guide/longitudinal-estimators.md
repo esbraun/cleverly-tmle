@@ -270,6 +270,8 @@ non-rejection does not confirm the model.
 | `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
+A feature whose rows never take some level of its node, as when a treatment once started is always continued, has no identified coefficient, and the fit [refuses it](../technical-reference/structural-dynamic-effects.md#refusals) before any learner. A coefficient whose treatment the history nearly determines raises a `PositivityWarning`.
+
 The estimator refuses a rule, a policy, censoring, survival and repeated outcomes. It refuses a
 static level, a contrast and `check_model` when a feature reads a time-varying covariate.
 [Structural dynamic effects](../technical-reference/structural-dynamic-effects.md#refusals) lists

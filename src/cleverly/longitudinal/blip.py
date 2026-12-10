@@ -89,7 +89,13 @@ from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference.delta import Transform
-from ..inference.influence import ParameterEstimate, Scale, family_of, make_estimate
+from ..inference.influence import (
+    ParameterEstimate,
+    Scale,
+    family_of,
+    has_t_reference,
+    make_estimate,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -816,7 +822,9 @@ class BlipProjection:
     alpha_sig : float, default=0.05
         The significance level of the intervals.
     simultaneous : bool, default=True
-        Whether to report simultaneous multiplier bands over every coefficient.
+        Whether to report simultaneous multiplier bands over every coefficient.  A fit with
+        fewer than 40 clusters of positive weight reads a Student t reference and reports
+        no band.
     n_multiplier : int, default=10_000
         The multiplier draws of the bands.
     multiplier_kind : str, default="mammen"
@@ -1488,7 +1496,9 @@ class BlipProjection:
     ) -> SimultaneousBands | None:
         """Joint multiplier bands over every reported coefficient."""
         chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
-        if not self.simultaneous or len(chosen) < 2:
+        # A few-cluster fit reads a Student t reference, which the multiplier band does not
+        # cover (X165-F2): the fit reports no band, as the structural nested mean does.
+        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
             return None
         bands = simultaneous_bands(
             chosen,
@@ -1955,7 +1965,9 @@ class BlipProjectionResult:
     label : str
         What the intervals are valid for.
     simultaneous : SimultaneousBands or None
-        Joint bands over every coefficient.
+        Joint bands over every coefficient. ``None`` when the fit asked for none, chose
+        fewer than two coefficients, or read a Student t reference (fewer than 40 clusters
+        of positive weight).
     fit_warnings : tuple of FitWarning
         The package warnings the fit raised, in first-seen order.
     prefix_fits : tuple of PrefixFit or None
