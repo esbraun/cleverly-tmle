@@ -12,7 +12,9 @@ and its factor count reads the reweighted arm alone.
 counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor. On a
 clustered fit whose treatment varies within a cluster the allowance adds
 :func:`cluster_arm_allowance`, which is 0 while
-:data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE` is.
+:data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE` is, and with
+:data:`~cleverly._inference_status.CLUSTER_ARM_LABEL` an estimate whose cluster-level factor
+count is below the floor takes the label too.
 ``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule.
 """
 
@@ -30,6 +32,7 @@ from .._inference_status import (
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
     CLUSTER_ARM_ALLOWANCE,
+    CLUSTER_ARM_LABEL,
     CLUSTER_ARM_TRANSFER,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
@@ -367,7 +370,10 @@ def with_arm_leverage(
     dict of str to ParameterEstimate
         The report, with each arm estimate corrected at the smallest count over the draws, and
         labelled where its label count is under the floor. The allowance adds
-        :func:`cluster_arm_allowance` at those counts. Every other estimate is unchanged.
+        :func:`cluster_arm_allowance` at those counts. With
+        :data:`~cleverly._inference_status.CLUSTER_ARM_LABEL`, a clustered estimate whose
+        treatment varies within a cluster is labelled where its factor count is under the floor
+        too. Every other estimate is unchanged.
     """
     floor = sparse_arm_floor(cross_fit)
     out = dict(estimates)
@@ -395,6 +401,12 @@ def with_arm_leverage(
             note = (
                 f"The inverse-propensity weight of an arm it reads sits on about "
                 f"{label_count:.0f} effective rows (floor {floor:.0f})."
+            )
+            corrected = _labelled(corrected, classification, note)
+        elif CLUSTER_ARM_LABEL and count.varies_within_clusters and factor_count < floor:
+            note = (
+                f"The inverse-propensity weight of an arm it reads sits in about "
+                f"{factor_count:.0f} effective clusters (floor {floor:.0f})."
             )
             corrected = _labelled(corrected, classification, note)
         out[name] = corrected

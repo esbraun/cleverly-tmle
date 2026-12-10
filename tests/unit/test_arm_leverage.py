@@ -28,6 +28,7 @@ from cleverly._inference_status import (
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
     CLUSTER_ARM_ALLOWANCE,
+    CLUSTER_ARM_LABEL,
     CLUSTER_ARM_TRANSFER,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
@@ -127,6 +128,7 @@ def test_the_constants_are_the_d5_selection() -> None:
     # TODO(X151-F5 D6): the clustered arm term stays off until the D6 selection sets it.
     assert CLUSTER_ARM_ALLOWANCE == 0.0
     assert CLUSTER_ARM_TRANSFER is True
+    assert CLUSTER_ARM_LABEL is False
 
 
 # ---------------------------------------------------------------------------- the correction
@@ -864,6 +866,30 @@ def test_a_clustered_fit_adds_the_cluster_arm_term(
             LeverageCorrection(count.factor_count, count.label_count, ARM_LEVERAGE_ALLOWANCE),
         )
         assert estimate.ci[1] - estimate.ci[0] > dropped.ci[1] - dropped.ci[0], name
+
+
+def test_the_cluster_label_reads_the_factor_count_where_treatment_varies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A nonzero witness of arm T: a factor count under the floor labels only with the switch on,
+    only where treatment varies within a cluster, and never moves the interval."""
+    estimate = _difference()
+    floor = ARM_SUPPORT_FLOOR
+    varying = ArmCount(floor - 3.0, floor + 9.0, floor + 9.0, True)
+
+    def run(count: ArmCount) -> ParameterEstimate:
+        return with_arm_leverage(
+            {"ate": estimate}, [{"ate": count}], cross_fit=True, classification=None
+        )["ate"]
+
+    off = run(varying)
+    assert off.inference == estimate.inference
+    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_LABEL", True)
+    on = run(varying)
+    assert on.inference == SPARSE_ARM_STATUS
+    assert on.ci == off.ci
+    assert run(varying._replace(varies_within_clusters=False)).inference == estimate.inference
+    assert run(varying._replace(factor_count=floor)).inference == estimate.inference
 
 
 def test_an_unclustered_fit_ignores_the_cluster_arm_term(monkeypatch: pytest.MonkeyPatch) -> None:

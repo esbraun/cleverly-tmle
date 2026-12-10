@@ -34,6 +34,7 @@ __all__ = [
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
     "CLUSTER_ARM_ALLOWANCE",
+    "CLUSTER_ARM_LABEL",
     "CLUSTER_ARM_TRANSFER",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
@@ -201,6 +202,12 @@ CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
 #: ``kappa`` (``False``); :data:`CLUSTER_ARM_ALLOWANCE` gives ``kappa``.
 #: TODO(X151-F5 D6): provisional, with :data:`CLUSTER_ARM_ALLOWANCE`.
 CLUSTER_ARM_TRANSFER: Final[bool] = True
+
+#: Whether a clustered estimate whose treatment varies within a cluster takes
+#: :data:`SPARSE_ARM_STATUS` when its cluster-level factor count is below the floor, with its row
+#: count at or above it: the label alternative to the clustered arm term.
+#: TODO(X151-F5 D6): provisional; rows/X151/fixes/F5/d6 compares it with the term (arm T).
+CLUSTER_ARM_LABEL: Final[bool] = False
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes
 #: :data:`SPARSE_ARM_STATUS`: below it the corrected interval is not measured to reach its
