@@ -4227,6 +4227,12 @@ or at other than ten folds gets the extrapolation clause:
 | layers | 1 to 2 |
 | outer folds | 10 |
 
+The miss is in the joint phase alone. The guard refuses on the whole-call prediction, and on the
+two missed cells that prediction read 2.45 times the resident peak and 3.01 times the traced one,
+inside every floor and the factor. Inside the box, the corner at 30,000 units and 400 covariates
+was not measured; the joint phase there projects to about 1.08 to 1.13 times its peak, so it may
+sit under the resident floor, while the whole call projects to about 2.2 times.
+
 With the margin, the joint phase reads 1.10 to 2.98 times its peak and the whole call reads 1.14 to
 3.19 times its peak over the cells that bound it from above (a traced reading at four workers sees
 the parent's Python allocations only and counts as a floor). Without the joint terms the guard's
