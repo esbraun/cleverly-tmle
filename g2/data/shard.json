@@ -1,0 +1,38 @@
+{
+ "complete": false,
+ "declared": true,
+ "head": "627986d341705a2619f0531f2f08081da5a54c6a",
+ "index": 2,
+ "key": "95c349e3a5b831dccebdff9131c3dbbe29f2dd0174a2d4346ed98c821685807e",
+ "keys": 2134,
+ "machine": {
+  "blas": [
+   "openblas 0.3.31.dev SkylakeX",
+   "openblas 0.3.34.106.0 SkylakeX"
+  ],
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+ },
+ "n": 1000,
+ "replicates": 3200,
+ "run_key": {
+  "declaration": "14a806c5995c5acbeec1a5bd1a68cfd3078c4faacf63e09f170252d31f5a3c47",
+  "git": {
+   "clean": true,
+   "head": "627986d341705a2619f0531f2f08081da5a54c6a"
+  },
+  "n": 1000,
+  "replicates": 3200,
+  "versions": {
+   "numpy": "2.5.4",
+   "pandas": "3.1.1",
+   "python": "3.13.14",
+   "scikit_learn": "1.9.1",
+   "scipy": "1.18.1"
+  }
+ },
+ "runs": [],
+ "seconds": 0,
+ "shard": "2/3",
+ "slug": "continuous-time-longitudinal",
+ "total": 3
+}
