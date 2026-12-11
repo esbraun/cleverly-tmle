@@ -89,10 +89,11 @@ jobs:
   # of 50 minutes and more has lost its runner with no log (2026-11-18, 2026-11-25), and the same
   # shard's time has differed by a factor of two between runs, so shards stay well below that.
   # A shard holds whole `xdist_group`s. `tests-verdict` below reports them as one check.
-  # The `every` tier had grown to about 73,000 CPU-seconds by 2026-12-11 (3.13, main run
-  # 48645241118): in four shards each ran 75 to 90 minutes and the 90-minute limit cancelled
-  # some. Eight shards give about 38 minutes of tests each once balanced. When a row's shards
-  # pass about 45 minutes, merge a main run's timings into the table, then add shards.
+  # Six `every` shards, at about 43,000 CPU-seconds a row (main run 48645241118 on 3.13, with
+  # the capability-row sweep at its time before the 2026-12-10 slowdown), give about 30 minutes
+  # of tests each. Four shards gave 45, too close to where runners were lost (#766). When a
+  # row's shards pass about 45 minutes, merge a main run's timings into the table first, then
+  # add shards.
   tests:
     name: tests (${{ matrix.python-version }} ${{ matrix.tier }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
@@ -110,35 +111,29 @@ jobs:
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
-            '{"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 1, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 2, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 3, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 4, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 5, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 6, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 7, "shards": 8},
-            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 8, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 1, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 2, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 3, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 4, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 5, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 6, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 7, "shards": 8},
-            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 8, "shards": 8},
+            '{"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 1, "shards": 6},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 2, "shards": 6},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 3, "shards": 6},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 4, "shards": 6},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 5, "shards": 6},
+            {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 6, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 1, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 2, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 3, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 4, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 5, "shards": 6},
+            {"python-version": "3.13", "resolution": "latest", "tier": "every", "shard": 6, "shards": 6},
             {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 1, "shards": 5},
             {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 2, "shards": 5},
             {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 3, "shards": 5},
             {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 4, "shards": 5},
             {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 5, "shards": 5}',
-            github.event_name != 'pull_request' && ',{"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 1, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 2, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 3, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 4, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 5, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 6, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 7, "shards": 8},
-            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 8, "shards": 8}' || '')) }}
+            github.event_name != 'pull_request' && ',{"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 1, "shards": 6},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 2, "shards": 6},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 3, "shards": 6},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 4, "shards": 6},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 5, "shards": 6},
+            {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 6, "shards": 6},' || '')) }}
     steps:
       - uses: actions/checkout@v4
       # The matrix version is threaded through to `uv venv --python`; without that, every
