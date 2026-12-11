@@ -1,251 +1,164 @@
 {
-  "composite": {
-    "analysis": {
-      "cleverly_commit": "42f4cb5187626bca7493e9fad886e79cf47db5c5",
-      "cleverly_worktree_clean": true
+  "schema_version": 2,
+  "study": "continuous-time survival full-refit bootstrap",
+  "slug": "continuous-survival-bootstrap",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-continuous-survival-bootstrap",
+      "cleverly_version": "0.2.10",
+      "cleverly_commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
     },
-    "artifact_attribution": {
-      "calibration.csv": "baseline",
-      "early-time.csv": "baseline",
-      "equivalence.csv": "analysis",
-      "failure-accounting.csv": "analysis",
-      "failures.csv": "analysis",
-      "paired-wald.csv": "baseline",
-      "performance-tests.csv": "analysis",
-      "properties.csv": "baseline",
-      "property-replicates.parquet": "baseline",
-      "replicates.parquet": "composite_rows",
-      "summary.csv": "analysis",
-      "targeting-readings.csv": "analysis"
-    },
-    "baseline": {
-      "commit": "249ed4ce9710435f5010d6ee30b220bd7d507e80",
-      "manifest_sha256": "f500d70d4bcc547ad986a7f79f766104f52a5f9862b9d344d91b71434709f4bc",
-      "manifest_utf8": "{\n  \"schema_version\": 2,\n  \"study\": \"continuous-time survival full-refit bootstrap\",\n  \"slug\": \"continuous-survival-bootstrap\",\n  \"generated_with\": {\n    \"subject\": {\n      \"implementation\": \"cleverly-continuous-survival-bootstrap\",\n      \"cleverly_version\": \"0.2.8\",\n      \"cleverly_commit\": \"f43bf6af81b76b2cc925d19bc7218e79ef334c3d\",\n      \"cleverly_worktree_clean\": true,\n      \"python\": \"3.13.16\",\n      \"numpy\": \"2.5.4\",\n      \"scipy\": \"1.18.1\",\n      \"pandas\": \"3.1.1\",\n      \"scikit_learn\": \"1.9.1\",\n      \"joblib\": \"1.6.0\",\n      \"dependency_lock_sha256\": \"97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22\"\n    },\n    \"reference\": null\n  },\n  \"configuration\": {\n    \"replicates\": 3200,\n    \"n\": 1000,\n    \"seed\": 2026611661,\n    \"resampling_seed\": 2026611662,\n    \"publication_policy\": \"gated\",\n    \"failure_bound\": {\n      \"cleverly-continuous-survival-bootstrap\": 0.01\n    },\n    \"scenarios\": {\n      \"b1_in_sample\": [\n        \"cif_regimen[treated, cause1 @ t=1.12]\",\n        \"cif_regimen[treated, cause1 @ t=2.32]\",\n        \"cif_regimen[treated, cause2 @ t=1.12]\",\n        \"cif_regimen[treated, cause2 @ t=2.32]\",\n        \"cif_regimen[control, cause1 @ t=1.12]\",\n        \"cif_regimen[control, cause1 @ t=2.32]\",\n        \"cif_regimen[control, cause2 @ t=1.12]\",\n        \"cif_regimen[control, cause2 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause1 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause1 @ t=2.32]\",\n        \"ate_regimen[treated vs control, cause2 @ t=1.12]\",\n        \"ate_regimen[treated vs control, cause2 @ t=2.32]\"\n      ]\n    },\n    \"construction\": \"full-refit bootstrap of the Rytgaard and van der Laan (2024) one-step TMLE; every fold of a replicate drawn on its distinct units; variance='switched'\",\n    \"cells\": {\n      \"b1_in_sample\": \"in-sample\"\n    },\n    \"n_bootstrap\": 500,\n    \"interval\": \"percentile (gated), BCa and Wald on the same fits (reported)\",\n    \"rows\": \"risks and differences at the median and upper quartile (gated); first quartile reported in early-time.csv\",\n    \"times\": [\n      0.46,\n      1.12,\n      2.32\n    ],\n    \"n_folds\": 10,\n    \"learner_folds\": 5,\n    \"learners\": \"cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)\",\n    \"sizes\": {\n      \"b1_in_sample\": 1000\n    },\n    \"shrunken_se_factor\": 0.85,\n    \"property_failure_bound\": 0.01,\n    \"margins\": {\n      \"confidence_level\": 0.99,\n      \"alpha\": 0.05,\n      \"bootstrap_replicates\": 10000,\n      \"standardized_bias_margin\": 0.2,\n      \"coverage_floor\": 0.9,\n      \"over_coverage_ceiling\": 0.99,\n      \"se_ratio_sanity_band\": [\n        0.8,\n        1.2\n      ],\n      \"calibration_se_ratio_band\": [\n        0.93,\n        1.07\n      ],\n      \"calibration_coverage_band\": [\n        0.92,\n        0.98\n      ],\n      \"type_i_margin\": 0.05,\n      \"paired_difference_margin_sd\": 0.15,\n      \"rmse_ratio_noninferiority_margin\": 1.1,\n      \"coverage_difference_noninferiority_margin\": -0.025,\n      \"calibration_excess_noninferiority_margin\": 0.05\n    }\n  },\n  \"study_module_sha256\": {\n    \"tests/studies/continuous_survival_bootstrap.py\": \"f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428\",\n    \"tests/studies/continuous_survival_bootstrap_properties.py\": \"805bbec754f542e4d09f31db1885d42778a2115f34f0de23cb2f55b2aeda0ed8\",\n    \"tests/studies/continuous_survival.py\": \"39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e\",\n    \"tests/studies/continuous_survival_law.py\": \"7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418\",\n    \"tests/studies/evidence/inference.py\": \"a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d\",\n    \"tests/studies/evidence/performance.py\": \"b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b\",\n    \"tests/studies/evidence/schema.py\": \"049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6\",\n    \"tests/studies/evidence/seeds.py\": \"6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5\",\n    \"tests/studies/stratified_incremental_msm_properties.py\": \"628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6\",\n    \"tests/studies/canonical_stratified_incremental_msm.py\": \"c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04\",\n    \"tests/studies/stratified_alternating_law.py\": \"06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276\",\n    \"tests/studies/stratified_law.py\": \"0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828\",\n    \"tests/studies/point_study_helpers.py\": \"f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd\",\n    \"tests/discrete_law.py\": \"71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af\"\n  },\n  \"reference_sha256\": {},\n  \"sha256\": {\n    \"replicates.parquet\": \"dc9a914f0e332141c34a22209b6ae9595073f17f1864b24860e62f39bbc90d85\",\n    \"summary.csv\": \"a226d73cf091dfc01806044be5ab10c00aa61b3c2c5318084c9f7a1e760ffb93\",\n    \"equivalence.csv\": \"83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67\",\n    \"performance-tests.csv\": \"1b9d93af3da9da4dde59eb30164ba6fc686efcc9666a23bfef0b980f4649b34d\",\n    \"property-replicates.parquet\": \"dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8\",\n    \"properties.csv\": \"f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a\",\n    \"calibration.csv\": \"a4d49c5647cd509039e4bc43c2c501cb0d22f0a2dab4c75703310b99041bc56e\",\n    \"targeting-readings.csv\": \"c65057796051d91a754c11f763ec290c83068bc622ad34f9d56d759cf2da74c9\",\n    \"early-time.csv\": \"6332f07e6ea27c5ffc16bb60fce252b2bc3dd377bcf1b7a09575cafc0cd1f66c\",\n    \"paired-wald.csv\": \"b8526f8b77acb9d771ece21ff0ed2dcca2f8dbb7741e060b62707543db9acc43\",\n    \"failures.csv\": \"235ee012991e8bbefe4ee536ce4f2a2caa54d1335e4fe0676088378136e8e0a4\",\n    \"failure-accounting.csv\": \"45b6c03b2f38ed06dbef685650d8ff7d4757510851ad53f4d1688147d043dde2\"\n  }\n}\n"
-    },
-    "carried_rows_sha256": "0bf53eaa1a676bbe03b8d8959734d71e59fa03fc2213b915982b6a828c936fd0",
-    "operation_plan": {
-      "path": "tests/canonical/underflow-rerun-plan.json",
-      "sha256": "f91db11a452cdb78bee0d960aae6efabec76bc4b10609477a43b13421c6e031c"
-    },
-    "replacement": {
-      "keys": [
-        [
-          "b1_in_sample",
-          18
-        ],
-        [
-          "b1_in_sample",
-          26
-        ],
-        [
-          "b1_in_sample",
-          242
-        ],
-        [
-          "b1_in_sample",
-          359
-        ],
-        [
-          "b1_in_sample",
-          408
-        ],
-        [
-          "b1_in_sample",
-          533
-        ],
-        [
-          "b1_in_sample",
-          1008
-        ],
-        [
-          "b1_in_sample",
-          1033
-        ],
-        [
-          "b1_in_sample",
-          1084
-        ],
-        [
-          "b1_in_sample",
-          1151
-        ],
-        [
-          "b1_in_sample",
-          1159
-        ],
-        [
-          "b1_in_sample",
-          1234
-        ],
-        [
-          "b1_in_sample",
-          1277
-        ],
-        [
-          "b1_in_sample",
-          1311
-        ],
-        [
-          "b1_in_sample",
-          1377
-        ],
-        [
-          "b1_in_sample",
-          1597
-        ],
-        [
-          "b1_in_sample",
-          1703
-        ],
-        [
-          "b1_in_sample",
-          1713
-        ],
-        [
-          "b1_in_sample",
-          1956
-        ],
-        [
-          "b1_in_sample",
-          2007
-        ],
-        [
-          "b1_in_sample",
-          2116
-        ],
-        [
-          "b1_in_sample",
-          2219
-        ],
-        [
-          "b1_in_sample",
-          2281
-        ],
-        [
-          "b1_in_sample",
-          2322
-        ],
-        [
-          "b1_in_sample",
-          2475
-        ],
-        [
-          "b1_in_sample",
-          2635
-        ],
-        [
-          "b1_in_sample",
-          2719
-        ],
-        [
-          "b1_in_sample",
-          2770
-        ],
-        [
-          "b1_in_sample",
-          2812
-        ],
-        [
-          "b1_in_sample",
-          2838
-        ],
-        [
-          "b1_in_sample",
-          2894
-        ],
-        [
-          "b1_in_sample",
-          2986
-        ],
-        [
-          "b1_in_sample",
-          3019
-        ]
-      ],
-      "producers": {
-        "bootstrap": {
-          "cleverly_worktree_clean": true,
-          "commit": "6e4c3ee061036ce6a7fd6832f343e116cf47b8ad",
-          "joblib": "1.6.0",
-          "numpy": "2.5.4",
-          "pandas": "3.1.1",
-          "python": "3.13.14",
-          "required_commit": "5947e94d4d7c6c99aaf75ebc282d7a07509eb090",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "threads": {
-            "MKL_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-            "OPENBLAS_NUM_THREADS": "1",
-            "VECLIB_MAXIMUM_THREADS": "1"
-          }
-        },
-        "primary": {
-          "cleverly_worktree_clean": false,
-          "commit": "04f068f2eba4a8195ee28eb7c59569c59240f4ae",
-          "numpy": "2.5.5",
-          "pandas": "3.1.2",
-          "python": "3.13.14",
-          "scikit-learn": "1.9.1",
-          "scipy": "1.18.1",
-          "worktree_note": "the fits ran at 04f068f2e with this rerun module uncommitted: tests/studies/continuous_survival_underflow_rerun.py did not exist at that commit; its fit path calls each study's own draw and fit, and the library source at 04f068f2e equals the head's"
+    "reference": null,
+    "shards": [
+      {
+        "shard": "1/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 10950.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
         }
       },
-      "reason": "the underflow refusal narrowed to the received arm by the unit's own time (X131). The replaced keys are every fit the bootstrap screen (tests/studies/continuous_survival_bootstrap_screen.py, results in tests/studies/continuous_survival_bootstrap_screen_results/) found with an underflow refit: the fit the record withheld and every fit it kept that had lost 1 to 5 of its 500 refits to that refusal, all refitted at one commit. calibration.csv, early-time.csv, paired-wald.csv read per-fit intervals that no committed artifact holds, so for the replaced fits they keep the declared run's readings; none carries a verdict. In targeting-readings.csv a kept fit keeps its baseline mean_seconds, and its jump-bounded readings are corrected by the bounded flags of the refits it had lost or carried at the baseline's values, as the record's bootstrap_readings mode says. The correction assumes the fit's other refits are unchanged, which nothing committed can show; the record checks only that no implied old count is negative and that b1 2894 and b2 543 count as many bounded refits as #986's record, and carries on a miss. Records fit before #996 may contain rare stalled bootstrap refits, and the slice checks found none in about 2,500 refits per bootstrap study; the inherited fits are not claimed to match main exactly",
-      "record": {
-        "path": "tests/studies/continuous_survival_underflow_rerun.json",
-        "sha256": "eeb206d2a986b5ca2387f3f1cc3caf29686edb0cadc3c3ee1ead6194bc33c70f"
+      {
+        "shard": "2/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 13279.9,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
       },
-      "replay_tolerance": 1e-09,
-      "witness_misses": []
-    }
+      {
+        "shard": "3/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 12831.4,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "4/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 9542.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "5/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 14236.1,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "6/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 14663.6,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      },
+      {
+        "shard": "7/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 9376.7,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "8/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 9274.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "9/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 7276.3,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        }
+      },
+      {
+        "shard": "10/10",
+        "commit": "cd52739c9117bbd1b98c27e8f12ba4cd6c44f987",
+        "seconds": 5880.2,
+        "invocations": 1,
+        "machine": {
+          "blas": [
+            "openblas 0.3.31.dev SkylakeX",
+            "openblas 0.3.34.106.0 SkylakeX"
+          ],
+          "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz"
+        }
+      }
+    ]
   },
   "configuration": {
-    "cells": {
-      "b1_in_sample": "in-sample"
-    },
-    "construction": "full-refit bootstrap of the Rytgaard and van der Laan (2024) one-step TMLE; every fold of a replicate drawn on its distinct units; variance='switched'",
+    "replicates": 3200,
+    "n": 1000,
+    "seed": 2026611661,
+    "resampling_seed": 2026611662,
+    "publication_policy": "gated",
     "failure_bound": {
       "cleverly-continuous-survival-bootstrap": 0.01
     },
-    "interval": "percentile (gated), BCa and Wald on the same fits (reported)",
-    "learner_folds": 5,
-    "learners": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
-    "margins": {
-      "alpha": 0.05,
-      "bootstrap_replicates": 10000,
-      "calibration_coverage_band": [
-        0.92,
-        0.98
-      ],
-      "calibration_excess_noninferiority_margin": 0.05,
-      "calibration_se_ratio_band": [
-        0.93,
-        1.07
-      ],
-      "confidence_level": 0.99,
-      "coverage_difference_noninferiority_margin": -0.025,
-      "coverage_floor": 0.9,
-      "over_coverage_ceiling": 0.99,
-      "paired_difference_margin_sd": 0.15,
-      "rmse_ratio_noninferiority_margin": 1.1,
-      "se_ratio_sanity_band": [
-        0.8,
-        1.2
-      ],
-      "standardized_bias_margin": 0.2,
-      "type_i_margin": 0.05
-    },
-    "n": 1000,
-    "n_bootstrap": 500,
-    "n_folds": 10,
-    "property_failure_bound": 0.01,
-    "publication_policy": "gated",
-    "replicates": 3200,
-    "resampling_seed": 2026611662,
-    "rows": "risks and differences at the median and upper quartile (gated); first quartile reported in early-time.csv",
     "scenarios": {
       "b1_in_sample": [
         "cif_regimen[treated, cause1 @ t=1.12]",
@@ -262,66 +175,81 @@
         "ate_regimen[treated vs control, cause2 @ t=2.32]"
       ]
     },
-    "seed": 2026611661,
-    "shrunken_se_factor": 0.85,
-    "sizes": {
-      "b1_in_sample": 1000
+    "construction": "full-refit bootstrap of the Rytgaard and van der Laan (2024) one-step TMLE; every fold of a replicate drawn on its distinct units; variance='switched'",
+    "cells": {
+      "b1_in_sample": "in-sample"
     },
+    "n_bootstrap": 500,
+    "interval": "percentile (gated), BCa and Wald on the same fits (reported)",
+    "rows": "risks and differences at the median and upper quartile (gated); first quartile reported in early-time.csv",
     "times": [
       0.46,
       1.12,
       2.32
-    ]
-  },
-  "generated_with": {
-    "reference": null,
-    "subject": {
-      "cleverly_commit": "f43bf6af81b76b2cc925d19bc7218e79ef334c3d",
-      "cleverly_version": "0.2.8",
-      "cleverly_worktree_clean": true,
-      "dependency_lock_sha256": "97129a1a44cd0790553fb022322da2d2f02b173723c6e8fadda8a84544278c22",
-      "implementation": "cleverly-continuous-survival-bootstrap",
-      "joblib": "1.6.0",
-      "numpy": "2.5.4",
-      "pandas": "3.1.1",
-      "python": "3.13.16",
-      "scikit_learn": "1.9.1",
-      "scipy": "1.18.1"
+    ],
+    "n_folds": 10,
+    "learner_folds": 5,
+    "learners": "cox.default_library() for each hazard; logistic + lasso C in (1, 0.1, 0.03)",
+    "sizes": {
+      "b1_in_sample": 1000
+    },
+    "shrunken_se_factor": 0.85,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.2,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
     }
   },
-  "generation_mode": "targeted_underflow_rerun",
-  "reference_sha256": {},
-  "schema_version": 2,
-  "sha256": {
-    "calibration.csv": "a4d49c5647cd509039e4bc43c2c501cb0d22f0a2dab4c75703310b99041bc56e",
-    "early-time.csv": "6332f07e6ea27c5ffc16bb60fce252b2bc3dd377bcf1b7a09575cafc0cd1f66c",
-    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "failure-accounting.csv": "134c06861ed61f5b24d1151c72b372c8014dee9e0357d12c295bbfd78c91f76e",
-    "failures.csv": "cf7af4d9a9f0c7c592b435d4fd6c3c133ab4b88bb048ee0d65f40d2aa1e473d0",
-    "paired-wald.csv": "b8526f8b77acb9d771ece21ff0ed2dcca2f8dbb7741e060b62707543db9acc43",
-    "performance-tests.csv": "7072a25165be52e0bda7a4f2834eed33316f78ad10427bf0689f18f26423c4e3",
-    "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
-    "replicates.parquet": "8912bac28cb7217f5e3a3ca6d48b00aef5f903a37dbbc160fa4dede0d46f16f3",
-    "summary.csv": "7260c3b98a21164dc63afd99c5f0b96ad635e5ea26a06fd81d01b1fbdafb8a98",
-    "targeting-readings.csv": "5704a9155d8394139ff69e4822abf9409ebc9d65d7f1eb5336eef2ca4b12999c"
-  },
-  "slug": "continuous-survival-bootstrap",
-  "study": "continuous-time survival full-refit bootstrap",
   "study_module_sha256": {
-    "tests/discrete_law.py": "71a2e5d3c64d0018c2615e4f5b26568edc70ce6d9cce5f1495484f55a80675af",
-    "tests/studies/canonical_stratified_incremental_msm.py": "c53a6365f91e03ab6876c36624e6034390a0510288f4eac0c5a186bf96b98f04",
-    "tests/studies/continuous_survival.py": "39f6796abfa5eff11dc4604ffebe74c82b6b6f9770d6f8f677879fe2fe299a6e",
-    "tests/studies/continuous_survival_bootstrap.py": "f5918886c0e965176bda4d4687c9887a6249ac1836fd0a2613f0df9b4989f428",
+    "tests/studies/continuous_survival_bootstrap.py": "38a803583ea68b728f7a44daf7e6b885aaf3f39b37975fc989bf9cca3a3c27f9",
     "tests/studies/continuous_survival_bootstrap_properties.py": "805bbec754f542e4d09f31db1885d42778a2115f34f0de23cb2f55b2aeda0ed8",
+    "tests/studies/continuous_survival.py": "95746884064a4bf4ce360d7c13fd7b851e6d930a75fa2523e3055c2efdcdfc54",
     "tests/studies/continuous_survival_law.py": "7d62d21e1e9dad2106e87ea08889df501d922ed65e1a2885b2973cadb71f4418",
-    "tests/studies/evidence/inference.py": "a7218e074c494502f360a31e68a0f64f0f447fd6f70967a559270b177b2df18d",
+    "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
     "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
-    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/studies/stratified_incremental_msm_properties.py": "1e3890eea046c2f2013ef8706e5893c76a5af9c6bce177dff3c15570faeffaea",
+    "tests/studies/canonical_stratified_incremental_msm.py": "b6ec6c2745bd75be81c0058a3741c85a5d9f8b286a5e3a0a89a4168f750c0d33",
     "tests/studies/stratified_alternating_law.py": "06dd359ac9b20bbbedad07080baeca51b5d35f4940a9e3bb750e54c86620f276",
-    "tests/studies/stratified_incremental_msm_properties.py": "628403ef4caf95d465f20c8d44e510a405eaa95ab66db9a8478aa6bba42482d6",
-    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828"
+    "tests/studies/stratified_law.py": "0a2d419c24c5011d1e42ebce01dd65da5e405faac088a8ad02bbd5c8c18db828",
+    "tests/studies/point_study_helpers.py": "f374431920b1cc358a99413d5738174e000a46ded1c1d8b183cb282fadeddbbd",
+    "tests/discrete_law.py": "60f51afac1ae331d4243795d81360440232bcd11c9502403f320e09097c5e48e"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "a9ad9dd516081d526c7e6f0ddb7bb0d7d7062abc852ac7ac61cb2d123523c904",
+    "summary.csv": "2c716ba8696604e3a9bb5227fb141d42c34e232bc675c73e0385e6709397cb80",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "c39d2afbd0b735a8bb0c903e83a305b2d9e09d981ce92bdb48dc05666934d763",
+    "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
+    "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
+    "calibration.csv": "d430a33733a65854919349dae8124d1a665f36ea7df1dc8bfd28d8a69996261f",
+    "targeting-readings.csv": "723510842a6b84a82dbd077135d49ac59fa80daadcfdf7a3deadfe0b72b993b3",
+    "early-time.csv": "4e66d9152fac222a370d5a5859e8bf9596575a3f93e24f4b61d9d714e8b5921c",
+    "paired-wald.csv": "79d8f3db6b6f219394bd358a7b3eb7f64517b10a0c6fbaa7b99ce43e21bd7bf5",
+    "failures.csv": "cf7af4d9a9f0c7c592b435d4fd6c3c133ab4b88bb048ee0d65f40d2aa1e473d0",
+    "failure-accounting.csv": "56bb00c769f004c1189a5bd81322f381dbbd1dad372e11b08f861c2e24f1b3e5"
   }
 }

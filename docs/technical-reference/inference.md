@@ -277,8 +277,8 @@ covariance diagonal and the variance of a contrast are read from the same matrix
 fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
 the cluster form reads. The skew-widened t of an unclustered fold-evaluated estimate reads its
 curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
-adaptive TMLE's cv form keeps the df it shipped with, centered once over all rows, although its
-variance centers within each fold.
+adaptive TMLE's cv form reads the terms its variance sums: each row's deviation from its fold's
+mean, scaled by $\sqrt{n/(V n_v)}$.
 `tests/unit/test_cv_targeting.py::TestTheFoldEvaluatedCovarianceRule` and
 `TestTheClusteredFoldEvaluatedCovariance` check the diagonal against the stored variance, and a
 difference of the arm means against the stored effect, with and without clusters.
@@ -529,6 +529,14 @@ see that term, so `tests/unit/test_cluster_ratio_variance.py` checks it at sizes
 | `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold |
 | `targeting_scheme="fold"`, `DRTMLE` cross-fitted, and `repeats` above 1 | the variance of the shipped construction. Each sums the curve within clusters |
 | baseline strata | the stratum curve, embedded at $n/n_s$ and summed over the full cluster vector |
+
+The variance holds at any sizes, but the support label reads the sizes the studies measured.
+The in-sample clustered rows `T11.in_sample` and `T12` drew clusters of at most 18 rows, and
+from 40 clusters no cluster of
+[the in-sample study](method-evidence/clustered-in-sample-tmle.md) held more than 6.5% of the
+rows. An in-sample clustered fit whose largest cluster holds more than 18 rows, or from 40
+clusters more than 7% of the rows, carries the qualifier `large_clusters`. It reads experimental
+unless a row declares that qualifier, as `T29.clustered` does for its 20-row clusters.
 
 The pinned comparators aggregate a clustered curve in two ways. Only the cluster sum agrees with
 this package at unequal sizes.
@@ -988,7 +996,8 @@ Monte Carlo quantile can fall below that bound, so a critical value below it is 
 | --- | --- |
 | `TMLE` and the estimators built on it (`DRTMLE`, `CTMLE`, `AdaptiveIPTW`); `LTMLE`, `SDR`, `IPSI` and the sequential baselines; `StructuralNestedMean`; `BlipProjection`, over every node's coefficients | on (`simultaneous=True`). A fit whose status withholds the interval, such as a selector-path `CTMLE`, builds no band |
 | `DoseResponseTMLE` | always on, over every declared pair; the estimator takes no `simultaneous=` |
-| `ContinuousSurvivalTMLE`, `SurvivalDRTMLE` | off; pass `simultaneous=True` |
+| `ContinuousSurvivalTMLE` | off; pass `simultaneous=True` |
+| `SurvivalDRTMLE` | off, and `simultaneous=True` is refused: each horizon is targeted separately, and no source treats the joint curve of separately targeted horizons ([X62](../roadmap.md#x62-other-dr-tmle-and-c-tmle-compositions)) |
 | `SurvivalCTMLE` | off, and `simultaneous=True` is refused: no result supports a confidence statement after the collaborative selection |
 | the adaptive TMLE of a trial with external data | none; the method takes no band settings |
 

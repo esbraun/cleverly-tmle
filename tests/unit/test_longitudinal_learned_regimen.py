@@ -1122,3 +1122,25 @@ def test_save_load_and_dumps_loads_keep_the_record(
     path = result.save(tmp_path / "learned.joblib")
     _same(result, cleverly.load(path))
     _same(result, loads(dumps(result)))
+
+
+def test_an_empty_branch_refusal_does_not_offer_the_refused_in_sample_fit() -> None:
+    """A branch no unit takes names the learned regimen's remedies, not ``n_folds=1`` (X165-F9).
+
+    ``n_folds=1`` refuses a learned regimen, so the general cross-fit remedy would send the
+    user from one refusal to another.
+    """
+    from cleverly.exceptions import LongitudinalError
+
+    frame = panel()
+    frame.loc[frame.A1 == 1, "A2"] = frame.loc[frame.A1 == 1, "A2"].where(
+        frame.loc[frame.A1 == 1, "A2"].isna(), 1.0
+    )
+    with pytest.raises(LongitudinalError) as raised:
+        fit(frame)
+    message = str(raised.value)
+    assert "branch (1, 0)" in message
+    assert "a learned regimen has no in-sample fit" in message
+    assert "n_folds=1" not in message
+    assert "CrossFitting(enabled=False)" not in message
+    assert "fewer folds" not in message

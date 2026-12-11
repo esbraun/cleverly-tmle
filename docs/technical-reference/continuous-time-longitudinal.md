@@ -225,9 +225,9 @@ The constants are read from the study's committed `floors.csv`, and
 | sample size | at least 1,000 units | `LONGITUDINAL_N` |
 | regimes | static levels or declared rules; every rule row passed | |
 | event share | between 9.2% and 24.4% of the units have an event of the estimate's cause by its time, the range of the gated rows' median shares | `LONGITUDINAL_EVENT_SHARE` |
-| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.224, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
+| sparsity | the relative SD of the influence-curve variance, `variance_rel_sd`, is at most 0.228, the largest median at which the gated rows pass | `LONGITUDINAL_REL_SD` |
 | followers | at least 49 units follow each regime of the estimate at every decision visit and are at risk at the last target time, the fewest any gated fit saw | `LONGITUDINAL_FOLLOWERS` |
-| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.178, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
+| visit cap | each regime's estimated share of followers past $K^*_r$ before the estimate's time is at most 0.191, the largest any gated fit saw | `LONGITUDINAL_PAST_CAP_SHARE` |
 | weight floor | the floor raised at most 0.18% of the weighted cells at risk, the largest share any gated fit saw | `LONGITUDINAL_BOUNDED_SHARE` |
 | jump bounds | the engine bounded no hazard jump and no visit jump | |
 
@@ -252,7 +252,7 @@ The diagnostics read `record` and refit nothing:
 | --- | --- | --- |
 | `diagnostics.support()` | `ContinuousLongitudinalSupport` | the weight floor and the share of followers' cells it raised (`bounded_share`), with the severity tiers of the point support report; the shares of node rows whose death or visit jump was bounded (`jump_bound_share`, `visit_bound_share`); each regime's $K^*_r$ (`caps`), its share past the cap at each target time (`past_cap_share`) and its followers at the last target time (`followers_at_last`) |
 | `diagnostics.score_equations()` | `ContinuousLongitudinalScores` | each target's final $\lvert P_n D^* \rvert / \hat\sigma$ against $s_n$, each node's score (`node_scores`) and its accepted steps |
-| `diagnostics.nuisance_models()` | `ContinuousLongitudinalNuisances` | each hazard's, the visit intensity's, the censoring hazard's and the treatment model's candidates, losses and choice; a cross-fitted fit records the first fold's |
+| `diagnostics.nuisance_models()` | `ContinuousLongitudinalNuisances` | each hazard's, the visit intensity's, the censoring hazard's and the treatment model's candidates, losses and choice; a cross-fitted fit records the first fold's. The [inverse-weight calibration](validation-methods.md#inverse-weight-calibration) members, read by `inverse_weight_calibration(result)` and the calibration check of `diagnostics.learners()`, test each decision visit's treatment model per regime and, per regime, the cumulative weight over the decision and censoring steps |
 | `diagnostics.influence()` | the influence report | the influence curves of the estimates |
 
 `validate()` runs the score, support and nuisance checks, and fails when a node walk stopped short of its cutoff. `validate()` and `assess()` run as on a continuous-time survival fit, because every kind's battery runs in the capability sweep; the items that would replay the fit (the refutation and the truncation curve) and the sensitivity rows name their refusals. The three report classes live in
@@ -304,7 +304,7 @@ and the tilt puts the clever covariate in the exponent.
 A pass builds and walks each node a block of rows at a time. The blocks depend on the node's sizes
 only (`node_bounds`), so the estimate, its record and its floor counts are bit for bit the same
 for every memory budget and, at an integer `threads_per_fit`, every `n_jobs`, which run the
-blocks on threads (`test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
+blocks on threads (`test_continuous_longitudinal_memory.py::test_kept_blocks_and_threads_do_not_change_a_bit`). The hazards on the grid are read from each
 Cox model's per-row scale and baseline, and from each stratified learner's cell curves, rather
 than kept as `(c, M)` arrays per hazard; the continuation's grid hazards are evaluated in blocks
 of $2^{20}$ cells. A node's walk either holds the whole node (four node states: the fit, the
@@ -320,26 +320,22 @@ counts every node's per-row inputs, the continuation fit's stacked design, the o
 censoring products, the walk's states and working arrays, the trial steps' scores and each unit's
 plug-in and influence rows. A stratified Nelson-Aalen learner is priced at one curve per row
 and hazard, its bound before the strata are known, so the guard can be pessimistic for it.
-`test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
+`test_continuous_longitudinal_memory.py::test_the_memory_guard_bounds_the_measured_peak` checks that the prediction bounds the traced
 peak within 1.5 times, walked whole and streamed, with 2 and 50 covariates, and
 `test_each_kept_block_costs_what_the_guard_prices` checks the price of a kept block. A learner's
 own working memory is not counted.
 
 ## Evidence
 
-**Rerun pending.** The [study below](method-evidence/continuous-time-longitudinal.md) ran before
-the window fit of [Initial fits](#initial-fits), in which the censoring fit counted the end of
-follow-up at day 30 as censoring, so its numbers describe the earlier fit until its regeneration
-lands
-([`reruns-pending.md`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
-
 The registered study [continuous-time longitudinal TMLE](method-evidence/continuous-time-longitudinal.md)
 fits the default cross-fitted fit at n = 1,000 on one law, in continuous time and on whole days,
 with always treat, never treat and the rule "treat when $L(s) = 1$". Every one of its 48 gated
 primary rows passes, as do the 12 double-robustness rows with the outcome side wrong, the
-plug-in control and both calibration rows. One fit of 3,200 was lost to a defect since fixed, and
-the [red-cell ledger](method-evidence/red-cells.md) accepts the two accounting rows it turns red
-by a named exception. The fast tier checks the engine on two exact laws passed by weight,
+plug-in control and the whole-day calibration row. The continuous-time calibration row reads
+conservative (SE ratio 1.047, interval 1.015 to 1.080 against 1.07): with the censoring
+mechanism now fitted correctly, the influence-curve variance ignores the projection that
+estimating it removes. The row is carried red under the roadmap owner
+`Fix-21-censoring-variance`. The fast tier checks the engine on two exact laws passed by weight,
 `tests/discrete_law_continuous_longitudinal.py`: law PL (one random visit time) and law PL2 (two
 visit times, certain and uncertain visits, a second visit node).
 

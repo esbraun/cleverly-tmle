@@ -174,10 +174,15 @@ class _FrozenArmFunction(_DataBoundArmFunction):
 
 @dataclass(frozen=True)
 class _FrozenDoseFunction(_DataBoundArmFunction):
-    """Keep integration cells fixed and evaluate the declared observed-dose function."""
+    """Evaluate the declared design or weight of a continuous MSM on the original rows.
 
-    values: FloatArray
-    doses: tuple[float, ...]
+    A replay cell builds its own quadrature from its own doses, as a fresh fit does: the
+    estimand is the integral over the declared dose range whatever rule computes it, and a
+    cell that moves the observed doses moves the density's bin edges the rule breaks at.  So
+    the function is evaluated at every dose it is handed, a quadrature node or the observed
+    doses, and the guard is that the baseline rows are the fit's.
+    """
+
     baseline: _BaselineRows
     function: Any
     weights: bool = False
@@ -192,21 +197,12 @@ class _FrozenDoseFunction(_DataBoundArmFunction):
 
     def __call__(self, dose: Any, frame: Any) -> Any:
         self.baseline.check_frame(frame)
-        if np.asarray(dose).ndim == 0:
-            try:
-                index = self.doses.index(float(dose))
-            except ValueError as cause:
-                raise CapabilityError(
-                    "continuous MSM replay requires its fixed dose grid",
-                    reason=RefusalReason.INVALID_DECLARATION,
-                ) from cause
-            return self.values[:, index].copy()
-        values = np.asarray(
-            _as_array(self.function(dose, frame))
-            if self.function is not None
-            else np.ones(len(dose)),
-            dtype=float,
-        )
+        if self.function is not None:
+            values = np.asarray(_as_array(self.function(dose, frame)), dtype=float)
+        elif np.asarray(dose).ndim == 0:
+            values = np.ones(matrix_from_columns(as_frame(frame), self.baseline.names).shape[0])
+        else:
+            values = np.ones(len(dose))
         if not np.all(np.isfinite(values)) or (self.weights and np.any(values < 0)):
             raise DataError(
                 "continuous MSM replay needs finite design and nonnegative finite weights"
@@ -311,7 +307,7 @@ def _freeze_msm(result: Any, key: Any, typed: Any, functional: Any) -> tuple[Any
     # ``MSMSet.evaluate`` checks the source model before it runs the user's design or
     # weight, so a model modified to carry no declaration refuses at replay as it would at
     # the fit.
-    expected = MSMSet.evaluate(model, data)
+    expected = MSMSet.evaluate(model, data, density_bins=estimator.density_bins)
     for nuisance in result.nuisances:
         state = nuisance.msm
         if type(state) is not MSMSet:
@@ -323,6 +319,13 @@ def _freeze_msm(result: Any, key: Any, typed: Any, functional: Any) -> tuple[Any
             or checked.arms != expected.arms
             or checked.link != expected.link
             or checked.dose_values != expected.dose_values
+            or checked.n_coarse != expected.n_coarse
+            or (checked.fine_weights is None) != (expected.fine_weights is None)
+            or (
+                checked.fine_weights is not None
+                and expected.fine_weights is not None
+                and not np.array_equal(checked.fine_weights, expected.fine_weights)
+            )
             or any(
                 not np.array_equal(getattr(checked, field), getattr(expected, field))
                 for field in (
@@ -349,13 +352,10 @@ def _freeze_msm(result: Any, key: Any, typed: Any, functional: Any) -> tuple[Any
     # as known, so the rule is applied to the source model here.
     design_kind = _design_kind(model)
     if expected.continuous:
-        assert expected.clever_weights is not None
         replay.msm = replace(
             model,
-            design=_FrozenDoseFunction(expected.design.copy(), model.doses, baseline, model.design),
-            weights=_FrozenDoseFunction(
-                expected.clever_weights.copy(), model.doses, baseline, model.weights, weights=True
-            ),
+            design=_FrozenDoseFunction(baseline, model.design),
+            weights=_FrozenDoseFunction(baseline, model.weights, weights=True),
             weights_kind=weights_kind,
             design_kind=design_kind,
         )

@@ -1,7 +1,12 @@
 """Regenerate the continuous-survival-bootstrap evidence (X6 part (d)) under the declared run form.
 
 A declared run passes ``--output`` (an empty scratch directory outside the repository) and
-optionally ``--jobs`` and ``--fresh``, and nothing else (:mod:`tests.canonical.declared_run`).
+optionally ``--jobs``, ``--fresh``, ``--shard`` and ``--merge``, and nothing else
+(:mod:`tests.canonical.declared_run`).  ``--shard i/k`` fits every replicate ``r`` with
+``r % k == i - 1`` into its own ``--output``; ``--merge D1 ... Dk`` joins complete shards from one
+commit and resume key and publishes as an unsharded run does
+(:mod:`tests.canonical.primary_shards`).  Each replicate's 500 refits run inside its primary fit,
+and the record has no property cell, so the primary loop is the whole run.
 The record has no comparator, so the run starts no container.  The law, cells, learners, size,
 margins and control are those of :mod:`tests.studies.continuous_survival_bootstrap`, declared from
 X6 plan rev 5, section 5.5, and checked by ``tests/unit/test_continuous_survival_bootstrap_design.py``.
@@ -64,7 +69,9 @@ It replaced a first pilot of 120 and 12 draws fitted before the bound.
   biases there are 0.044 or less.
 
 Budget.  At the pilot's median seconds per fit on one thread (1.30 s in sample), 3,200 replicates
-of 501 fits cost about 580 CPU-h, local.
+of 501 fits cost about 580 CPU-h, local.  At its mean (269 s per draw of 201 fits, 671 s per
+replicate of 501) they cost 596 CPU-h, so the run splits into ten shards of 320 replicates, each
+about 15 hours on 4 cores (80 replicates per core).
 
 Red-cell readings (declared before any run).  The record is ``gated`` on the primary rule only.
 No cell is re-sized, re-drawn or downgraded after a verdict is seen.
@@ -97,9 +104,10 @@ No cell is re-sized, re-drawn or downgraded after a verdict is seen.
 """
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from tests.canonical.declared_run import run
+from tests.canonical.primary_shards import PrimaryShards
 from tests.studies import (
     continuous_survival_bootstrap,
     continuous_survival_bootstrap_pilot,
@@ -132,19 +140,23 @@ def pilot_refusals() -> list[str]:
     return out
 
 
-def refuse_undeclared() -> None:
+def refuse_undeclared(argv: Sequence[str]) -> None:
     """Refuse a declared run until the committed pilot agrees with the declaration."""
-    if any(argument.startswith("--replicates") for argument in sys.argv[1:]):
+    if any(argument.startswith("--replicates") for argument in argv):
         return  # a smoke run
     reasons = pilot_refusals()
     if reasons:
         raise SystemExit("refused: " + "; ".join(reasons))
 
 
+#: The sharded declared run (:mod:`tests.canonical.primary_shards`).
+RUN = PrimaryShards(
+    continuous_survival_bootstrap,
+    continuous_survival_bootstrap_properties,
+    Path(__file__).resolve().parent,
+    refuse_undeclared,
+)
+
+
 if __name__ == "__main__":
-    refuse_undeclared()
-    run(
-        continuous_survival_bootstrap,
-        continuous_survival_bootstrap_properties,
-        here=Path(__file__).resolve().parent,
-    )
+    RUN.main(sys.argv[1:])

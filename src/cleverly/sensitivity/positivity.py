@@ -67,7 +67,11 @@ from ..exceptions import CapabilityError, DataError
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
-from ..targets.population_intervention import NATURAL_COURSE_SUPPORT_REFUSAL
+from ..targets.population_intervention import (
+    NATURAL_COURSE_SUPPORT_REFUSAL,
+    OBSERVED_LAW_NUISANCE_REFUSAL,
+    is_observed_law_fit,
+)
 from ..utils.bounds import CONDITIONAL_GROUPS, g_bounds_for
 from ..utils.frames import emit_frame
 
@@ -665,6 +669,8 @@ def _refuse_unreportable(result: Any) -> None:
     refuse_continuous_survival(result, "positivity_report")
     if getattr(result.nuisance, "riesz", None) is not None:
         raise CapabilityError.from_refusal(DIRECT_NO_PROPENSITY)
+    if is_observed_law_fit(result):
+        raise CapabilityError.from_refusal(OBSERVED_LAW_NUISANCE_REFUSAL)
     if not result.nuisance.fits_treatment:
         raise CapabilityError.from_refusal(NATURAL_COURSE_SUPPORT_REFUSAL)
     if result.data.is_continuous_treatment:
@@ -1360,6 +1366,16 @@ def _refuse_incremental(result: TMLEResult, axis: bool) -> Refusal | None:
     )
 
 
+def _refuse_observed_law(result: TMLEResult, axis: bool) -> Refusal | None:
+    """Refuse either axis of a fit that reads the observed law alone.
+
+    The complete-outcome natural-course mean fits no nuisance, so no mechanism enters its
+    estimate and no bound can move it.
+    """
+    del axis
+    return OBSERVED_LAW_NUISANCE_REFUSAL if is_observed_law_fit(result) else None
+
+
 def _refuse_natural_course(result: TMLEResult, axis: bool) -> Refusal | None:
     """Refuse the propensity axis of a fit that estimates no treatment mechanism.
 
@@ -1435,6 +1451,7 @@ def _refuse_policy_ratio(result: TMLEResult, axis: bool) -> Refusal | None:
 #: resolved axis from :func:`truncation_axis`.  The names are the introspection contract,
 #: so a test pins the order without respelling a message.
 _TRUNCATION_RULES: tuple[tuple[str, Callable[[TMLEResult, bool], Refusal | None]], ...] = (
+    ("observed_law", _refuse_observed_law),
     ("direct_representer", _refuse_direct_representer),
     ("observation_axis", _refuse_observation_axis),
     ("incremental", _refuse_incremental),

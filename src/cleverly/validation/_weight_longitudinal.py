@@ -63,6 +63,7 @@ from ._weight_calibration import (
     _alpha,
     _wald,
     draw_plan,
+    fold_key,
     forced_seconds,
     iw_cannot_show,
     iw_stream,
@@ -203,6 +204,10 @@ class RatioRows:
         ``(r,)`` cluster codes, or ``None``.
     clipped : ndarray
         ``(r,)`` whether the estimator's bound moved the cumulative prefix at the row.
+    fold : ndarray or None
+        ``(r,)`` the cross-fitting fold of each row's unit, which the groups rank the
+        stratifier within (:func:`~cleverly.validation._weight_calibration.fold_key`); ``None``
+        for a declared or in-sample law.
     """
 
     label: IntArray
@@ -213,6 +218,7 @@ class RatioRows:
     unit: IntArray
     cluster: IntArray | None
     clipped: BoolArray
+    fold: IntArray | None = None
 
     def subset(self, keep: BoolArray | IntArray) -> RatioRows:
         """These rows at ``keep``."""
@@ -225,7 +231,15 @@ class RatioRows:
             unit=self.unit[keep],
             cluster=None if self.cluster is None else self.cluster[keep],
             clipped=self.clipped[keep],
+            fold=None if self.fold is None else self.fold[keep],
         )
+
+    def in_folds(self, fold: IntArray | None) -> RatioRows:
+        """These rows with each row's fold read from ``fold`` by unit (``None`` keeps them
+        unfolded)."""
+        if fold is None:
+            return self
+        return replace(self, fold=np.asarray(fold)[self.unit])
 
 
 def _ratio_parts(rows: RatioRows) -> tuple[FloatArray, FloatArray, FloatArray, BoolArray]:
@@ -248,7 +262,11 @@ def _ratio_parts(rows: RatioRows) -> tuple[FloatArray, FloatArray, FloatArray, B
 
 
 def ratio_groups(
-    stratifier: FloatArray, weights: FloatArray, count: FloatArray, floor: float = IW_FLOOR
+    stratifier: FloatArray,
+    weights: FloatArray,
+    count: FloatArray,
+    floor: float = IW_FLOOR,
+    fold: IntArray | None = None,
 ) -> IntArray:
     """Each row's group, ``-1`` when no group forms (X132 plan B sec. 2.3).
 
@@ -269,6 +287,9 @@ def ratio_groups(
         ``(r,)`` each row's smallest positive label probability.
     floor : float
         The expected-count floor.
+    fold : ndarray or None
+        ``(r,)`` each row's fold on a cross-fitted law, whose bins rank within the fold
+        (:func:`~cleverly.validation._weight_calibration.fold_key`), else ``None``.
 
     Returns
     -------
@@ -281,8 +302,9 @@ def ratio_groups(
     out = np.full(z.shape[0], -1, dtype=np.int64)
     if z.size == 0:
         return out
-    edges = np.unique(np.quantile(z, np.arange(1, _START_BINS) / _START_BINS))
-    bins = np.searchsorted(edges, z, side="left")
+    key = fold_key(z, fold)
+    edges = np.unique(np.quantile(key, np.arange(1, _START_BINS) / _START_BINS))
+    bins = np.searchsorted(edges, key, side="left")
     size = edges.size + 1
     first = np.bincount(bins, weights=w * c, minlength=size)
     second = np.bincount(bins, weights=w * w * c, minlength=size)
@@ -425,7 +447,8 @@ def ratio_member(
     )
     finite_weight = np.isfinite(rows.weights) & (rows.weights > 0.0)
     inside = ~degenerate & finite_weight
-    codes = ratio_groups(rows.stratifier[inside], rows.weights[inside], count[inside], floor)
+    folds = None if rows.fold is None else np.asarray(rows.fold)[inside]
+    codes = ratio_groups(rows.stratifier[inside], rows.weights[inside], count[inside], floor, folds)
     formed = codes >= 0
     keep = np.flatnonzero(inside)[formed]
     code = codes[formed]
@@ -775,6 +798,8 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     in_sample = int(result.folds.n_folds) <= 1
     learned = IW_SELECTED if collaborative else (IW_LONGITUDINAL_IN_SAMPLE if in_sample else None)
     learned_role: Role = "collaborative_working_model" if collaborative else "estimated"
+    # A learned score's groups rank within its unit's cross-fitting fold (fold_key).
+    unit_fold = None if in_sample else np.asarray(result.folds.assignment)
     scores = _Scores(result)
     plans = _plans(result)
     omissions: list[str] = []
@@ -812,6 +837,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     ) -> Callable[[str, dict[str, Any]], InverseWeightTest]:
         d, s, w, c = bernoulli(indicator, score, rows, weights)
         moved = np.asarray(clipped, dtype=bool)[rows]
+        f = None if unit_fold is None or role == "declared" else unit_fold[rows]
 
         def build(name: str, options: dict[str, Any]) -> InverseWeightTest:
             test = member(
@@ -827,6 +853,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                 clipped=moved,
                 omission=omission,
                 floor=floor,
+                fold=f,
                 **options,
             )
             return replace(test, node=node)
@@ -905,7 +932,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
                     unit=every[present],
                     cluster=None if cluster is None else cluster[present],
                     clipped=np.zeros(int(present.sum()), dtype=bool),
-                )
+                ).in_folds(None if role == "declared" else unit_fold)
 
                 def build_tilt(
                     name: str,
@@ -1311,6 +1338,7 @@ def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
     bounds = (lower, 1.0)
     in_sample = int(result.folds.n_folds) <= 1
     learned = IW_LONGITUDINAL_IN_SAMPLE if in_sample else None
+    unit_fold = None if in_sample else np.asarray(result.folds.assignment)
     factors = np.asarray(retention.factors, dtype=float)
     competing = None if retention.competing is None else np.asarray(retention.competing)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -1353,6 +1381,7 @@ def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
                 clipped=clipped[rows],
                 omission=omission,
                 floor=floor,
+                fold=None if unit_fold is None or role == "declared" else unit_fold[rows],
                 **options,
             )
             return replace(test, node=node)
@@ -1417,7 +1446,7 @@ def _retention_collect(result: Any, *, floor: float) -> _Collected | None:
     steps = len(named)
     if steps > 1:
         # One step's cumulative member is that step's member.
-        rows_ = pairs.rows()
+        rows_ = pairs.rows().in_folds(unit_fold if any_learned else None)
         role_c: Role = "estimated" if any_learned else "declared"
         reason = learned if any_learned else None
 
@@ -1740,7 +1769,9 @@ def _cumulative_builder(
                 omission=omission, floor=floor, **options,
             )  # fmt: skip
         if "rows" not in cache:
-            cache["rows"] = cumulative_rows(result, plan, scores, moved)
+            rows_, role, any_learned = cumulative_rows(result, plan, scores, moved)
+            folds = None if int(result.folds.n_folds) <= 1 else result.folds.assignment
+            cache["rows"] = (rows_.in_folds(folds if any_learned else None), role, any_learned)
         rows_, role, any_learned = cache["rows"]
         reason = omission
         if reason is None and any_learned and learned is not None:

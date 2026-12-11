@@ -478,12 +478,13 @@ class _SoftLogistic:
         return "logistic" if not np.isfinite(self.C) else f"lasso C={self.C:g}"
 
     def fit(self, X: FloatArray, y: FloatArray, sample_weight: FloatArray) -> _SoftLogistic:
-        from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import Pipeline
         from sklearn.preprocessing import StandardScaler
 
+        from ..learners._sklearn_logistic import logistic_regression
+
         if np.isfinite(self.C):
-            model = LogisticRegression(
+            model = logistic_regression(
                 C=self.C,
                 l1_ratio=1.0,
                 solver="saga",
@@ -491,7 +492,7 @@ class _SoftLogistic:
                 random_state=self.random_state,
             )
         else:
-            model = LogisticRegression(C=np.inf, max_iter=2000)
+            model = logistic_regression(C=np.inf, max_iter=2000)
         self.pipeline_ = Pipeline([("scale", StandardScaler()), ("model", model)])
         stacked = np.vstack([X, X])
         labels = np.r_[np.ones(len(y)), np.zeros(len(y))]

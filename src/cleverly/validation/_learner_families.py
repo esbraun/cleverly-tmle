@@ -1047,7 +1047,7 @@ _CS_REFUTER_STUDY: Final = "refuter-calibration-continuous-survival"
 #: The registered false-alarm rate of the continuous-survival subset verdict (plan sec. 1.2.2).
 CS_LADDER_LINE: Final = (
     "Inside the scope that refuter-calibration-continuous-survival measured, the scalar "
-    "subset's verdict rejected 0.080 to 0.095 of fits with nothing wrong (nominal 0.05), so "
+    "subset's verdict rejected 0.076 to 0.093 of fits with nothing wrong (nominal 0.05), so "
     "no rung here gives a verdict."
 )
 
