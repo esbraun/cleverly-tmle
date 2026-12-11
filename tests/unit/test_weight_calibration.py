@@ -2247,9 +2247,5 @@ def test_cross_fitted_mediation_and_atmle_members_cut_within_folds(
     assert {t.mechanism for t in reading.tests} >= {"propensity", "compatibility"}
     assert seen and all(seen)
     seen.clear()
-    trial = _trial_fit("pooled", False, True)
-    # The study returns the same result for the same fit, so another test may already have
-    # cached this reading; clear it so the folds are keyed here.
-    trial.assessment_cache.clear()
-    inverse_weight_calibration(trial)
+    inverse_weight_calibration(_trial_fit("pooled", False, True))
     assert seen and all(seen)
