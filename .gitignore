@@ -32,3 +32,7 @@ docs/api/generated/
 
 # CatBoost writes its training log here when train_dir is not set
 catboost_info/
+
+# The X132 designs pilot's run output (records, logs) when written at the repository root; its
+# registered summary is tests/studies/inverse_weight_calibration_designs_p0c.json.
+/p0c-designs/

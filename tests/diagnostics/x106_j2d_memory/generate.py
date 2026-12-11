@@ -34,6 +34,11 @@ them:
     ``fit-no-ceiling.out`` (the refit without the 3.5 ceiling), ``band_check.out`` (the refitted
     families' band cells) and ``liblinear-readings.jsonl``.
 
+``separable/`` (X137 part 3, from the part D grid rerun on the row-blocked separable walk)
+    ``cells.jsonl``, ``fit.out`` and ``constants.json``: the ``hazard_separable`` constants,
+    which replace that family's entry of ``constants.json`` (:func:`constants`), and the
+    readings :func:`separable_phrases` quotes.
+
 ``python -m tests.diagnostics.x106_j2d_memory.generate`` prints the literals to paste into the
 module and the Markdown tables of ``docs/technical-reference/longitudinal-tmle.md``.
 ``tests/unit/test_longitudinal_memory_guard.py`` checks that the module's literals and the
@@ -139,14 +144,60 @@ FAMILIES = (
 
 
 def constants() -> dict[str, dict[str, float]]:
-    """The per-family draw constants, as ``constants.json`` holds them."""
-    return dict(json.loads((HERE / "constants.json").read_text()))
+    """The per-family draw constants: ``constants.json``, with the retraced families of
+    ``separable/constants.json`` in place of theirs (:data:`SEPARABLE_DIR`)."""
+    table = dict(json.loads((HERE / "constants.json").read_text()))
+    table.update(separable_constants())
+    return table
+
+
+#: The separable records (X137 part 3), from the plans X106 part D grid (``grid.py`` and
+#: ``fit.py`` of ``rows/X106/D/evidence/2026-11-25-j2d-recal/``) rerun on the row-blocked
+#: separable walk: the same 98 fitted and 3 checked ``hazard_separable`` cells, ``cells.jsonl``
+#: (one row per cell), ``fit.out`` and ``constants.json``.  The cells and their counts are the
+#: part D ones, so the fitted bounds of ``extbox.out`` still hold.
+SEPARABLE_DIR = HERE / "separable"
+
+#: The families whose constants ``separable/`` refits, whose rows of ``part_d/fit.out`` read the
+#: constants before the refit and so leave :func:`accuracy_readings`.
+RETRACED = ("hazard_separable",)
+
+
+def separable_constants() -> dict[str, dict[str, float]]:
+    """The refitted constants of the :data:`RETRACED` families (``separable/constants.json``)."""
+    raw = json.loads((SEPARABLE_DIR / "constants.json").read_text())
+    assert set(raw) == set(RETRACED), sorted(raw)
+    return dict(raw)
+
+
+def separable_readings() -> dict[str, tuple[float, float]]:
+    """The fitted and checked ranges of ``separable/fit.out``, and the per-size fitted ranges."""
+    families, cells = _fit_summary(SEPARABLE_DIR / "fit.out")
+    fitted = [float(row[key]) for row in families for key in ("low", "high")]
+    checked = [float(cast(float, c["ratio"])) for c in cells]
+    return {
+        "fitted": (min(fitted), max(fitted)),
+        "checked": (min(checked), max(checked)),
+        "cells": (sum(int(row["cells"]) for row in families), len(checked)),
+    }
+
+
+def separable_phrases() -> tuple[str, ...]:
+    """The sentences of the reference that quote :func:`separable_readings`."""
+    r = separable_readings()
+    fitted, checked = r["cells"]
+    return (
+        f"refitted on the same {fitted:.0f} fitted and {checked:.0f} checked cells traced again on the row-blocked walk",
+        f"the prediction reads {_two(r['fitted'][0])} to {_two(r['fitted'][1])} times the traced peak on the fitted cells and {_two(r['checked'][0])} to {_two(r['checked'][1])} on the checked ones",
+    )
 
 
 #: The pooled-phase records (X168-F6, refitted by X137 part 1 on stacks built by index), from
 #: plans ``rows/X137/cal/grid_x137.py`` (X168-F6's grid with high-at-risk sets) and
 #: ``rows/X137/cal/fit5.py``: ``cells.jsonl``
-#: (one row per cell), ``fit.out`` and ``constants.json``.
+#: (one row per cell), ``fit.out`` and ``constants.json``.  The one ``hazard_separable`` cell
+#: (a held-out check, whose peak falls in the walk) was traced again on the row-blocked
+#: separable walk when ``separable/`` refitted that family (X137 part 3).
 POOLED_DIR = HERE / "pooled"
 
 
@@ -791,6 +842,8 @@ def accuracy_readings() -> dict[str, object]:
     the test to pin.
     """
     families, cells = _fit_summary(HERE / "part_d" / "fit.out")
+    families = [row for row in families if row["family"] not in RETRACED]
+    cells = [c for c in cells if c["family"] not in RETRACED]
     fitted = [float(row[key]) for row in families for key in ("low", "high")]
     refitted = [
         float(row[key]) for row in families if row["family"] in REFITTED for key in ("low", "high")
@@ -982,5 +1035,8 @@ __all__ = [
     "literal",
     "predicate",
     "ranges_table",
+    "separable_constants",
+    "separable_phrases",
+    "separable_readings",
     "workers",
 ]
