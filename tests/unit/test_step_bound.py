@@ -28,7 +28,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import SDRMethod, Targeting, TMLEMethod
+from cleverly import ATE, CausalStudy, PointTreatment, SDRMethod, Targeting, TMLEMethod
 from cleverly._refusal import RefusalReason
 from cleverly.datasets import (
     make_binary_outcome,
@@ -50,6 +50,7 @@ from cleverly.fluctuation._score import (
     LINEAR_RULE_REFUSAL,
     STEP_BOUND_ONE_STEP_REFUSAL,
     STEP_SEARCH_REFUSAL,
+    TARGETING_STEP_BOUND_ONE_STEP_REFUSAL,
     StopContext,
     check_step_bound,
 )
@@ -78,6 +79,11 @@ R_C1 = (
 R_C2 = (
     "algorithm='one_step' already walks the universal least-favorable submodel in steps of "
     "step_size. step_bound= bounds the steps of algorithm='iterative'."
+)
+#: R-c2 in the ``targeting=`` keyword of ``TMLE``, ``TargetingSpec`` and ``CausalStudy.estimate``.
+R_C2_TARGETING = (
+    "targeting='one_step' already walks the universal least-favorable submodel in steps of "
+    "step_size. step_bound= bounds the steps of targeting='iterative'."
 )
 R_C3 = "step_search= chooses how a bounded step is taken, so it needs step_bound="
 
@@ -930,15 +936,44 @@ class TestRefusals:
                 build()
 
     def test_r_c2_the_bound_beside_the_one_step_algorithm(self) -> None:
+        with pytest.raises(MethodConfigurationError) as raised:
+            Targeting(algorithm="one_step", step_bound=0.1)
+        assert str(raised.value) == R_C2 == STEP_BOUND_ONE_STEP_REFUSAL.message()
+        assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
+
+    def test_r_c2_names_the_targeting_keyword_where_the_user_typed_it(self) -> None:
+        """X168-F1: ``TMLE``, ``TargetingSpec`` and the study take ``targeting=``, not ``algorithm=``."""
         for build in (
-            lambda: Targeting(algorithm="one_step", step_bound=0.1),
             lambda: TargetingSpec(targeting="one_step", step_bound=0.1),
             lambda: TMLE(**linear_in_sample(targeting="one_step", step_bound=0.1)),
+            lambda: TMLEMethod().with_overrides(targeting="one_step", step_bound=0.1),
+            lambda: TMLEMethod().with_overrides(
+                survival_model="iterated_mean", targeting="one_step", step_bound=0.1
+            ),
         ):
             with pytest.raises(MethodConfigurationError) as raised:
                 build()
-            assert str(raised.value) == R_C2 == STEP_BOUND_ONE_STEP_REFUSAL.message()
+            assert str(raised.value) == R_C2_TARGETING
+            assert raised.value.refusal is TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
             assert raised.value.refusal.reason is RefusalReason.API_REDIRECTION
+
+    def test_r_c2_on_the_point_study_route(self) -> None:
+        """X168-F1: ``CausalStudy.estimate`` and ``planned_fits`` refuse in ``targeting=``."""
+        frame = pd.DataFrame({"W": [0.0, 1.0] * 10, "A": [0, 1] * 10, "Y": [0.0, 1.0] * 10})
+        study = CausalStudy(
+            frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
+        )
+        for call in (study.estimate, study.planned_fits):
+            with pytest.raises(MethodConfigurationError) as raised:
+                call(ATE(), targeting="one_step", step_bound=0.1)
+            assert str(raised.value) == R_C2_TARGETING
+
+    def test_r_c2_keeps_algorithm_where_the_user_declared_it_on_targeting(self) -> None:
+        """A flat ``step_bound=`` on a method whose ``Targeting`` declares the algorithm."""
+        method = TMLEMethod(targeting=Targeting(algorithm="one_step"))
+        with pytest.raises(MethodConfigurationError) as raised:
+            method.with_overrides(step_bound=0.1)
+        assert raised.value.refusal is STEP_BOUND_ONE_STEP_REFUSAL
 
     def test_r_c3_the_search_without_a_bound(self) -> None:
         for build in (
@@ -989,6 +1024,9 @@ class TestRefusals:
         assert raised.value.refusal is STEP_SEARCH_REFUSAL
         with pytest.raises(MethodConfigurationError) as raised:
             check_step_bound(0.1, True, "linear", "one_step")
+        assert raised.value.refusal is TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
+        with pytest.raises(MethodConfigurationError) as raised:
+            check_step_bound(0.1, True, "linear", "one_step", keyword="algorithm")
         assert raised.value.refusal is STEP_BOUND_ONE_STEP_REFUSAL
         check_step_bound(None, True, "linear", "one_step")
         check_step_bound(np.float64(0.1), np.True_, "logistic", "iterative")
@@ -1477,7 +1515,7 @@ class TestEveryPointGroupFitsUnderABound:
     def test_the_one_step_group_refuses_the_bound(self) -> None:
         with pytest.raises(MethodConfigurationError) as raised:
             TMLE(**linear_in_sample(targeting="one_step", step_bound=0.05))
-        assert str(raised.value) == R_C2
+        assert str(raised.value) == R_C2_TARGETING
 
     def test_a_truncation_curve_a_retarget_and_a_bootstrap_run_under_the_bound(self) -> None:
         frame = engines._clustered()
