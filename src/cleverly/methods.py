@@ -24,7 +24,13 @@ from ._typing import (
     TargetingScheme,
 )
 from .exceptions import MethodConfigurationError, Refusal, RefusalReason
-from .fluctuation._score import check_iterate, check_step_bound, check_stopping_rule
+from .fluctuation._score import (
+    STEP_BOUND_ONE_STEP_REFUSAL,
+    TARGETING_STEP_BOUND_ONE_STEP_REFUSAL,
+    check_iterate,
+    check_step_bound,
+    check_stopping_rule,
+)
 from .inference.bootstrap import Resampling
 from .inference.cluster_jackknife import (
     CLUSTER_VARIANCES,
@@ -55,6 +61,7 @@ from .learners._keeping import LATER_RELEASE_REFUSAL, check_keep_learners, refus
 from .learners._threads import check_threads_per_fit
 from .learners.crossfit import SplitPlan, _cross_fit_policy_refusal
 from .learners.library import _validate_learner
+from .longitudinal.hazard import HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 from .longitudinal.pooled_hazards import check_hazard_pooling
 from .longitudinal.ratio_trim import check_ratio_trim
 from .riesz._refusals import R_D1, R_O1, R_O2, R_O3, mechanism_learner_refusal
@@ -975,7 +982,9 @@ class Targeting:
             )
         check_iterate(self.iterate, self.fluctuation)
         check_stopping_rule(self.stopping, self.fluctuation)
-        check_step_bound(self.step_bound, self.step_search, self.fluctuation, self.algorithm)
+        check_step_bound(
+            self.step_bound, self.step_search, self.fluctuation, self.algorithm, keyword="algorithm"
+        )
         check_ratio_trim(self.ratio_trim)
         _check_targeting_bounds(self)
 
@@ -1179,10 +1188,11 @@ class Runtime:
         results are bitwise equal across ``n_jobs`` unless a learner sets its own thread count.
     max_memory_bytes : int or None, default=None
         The memory budget, in bytes, of the memory guard that a longitudinal TMLE, SDR, IPSI or
-        drift-corrected survival TMLE fit and the continuous-time TMLE run before any learner.
-        ``None`` reads the memory available when the fit starts. The budget sets how a fit
-        runs, never what it returns; see :class:`~cleverly.longitudinal.LTMLE` and
-        :class:`~cleverly.survival.ContinuousSurvivalTMLE`. Every other fit runs no memory
+        drift-corrected survival TMLE fit, the continuous-time TMLE and a continuous-dose MSM
+        run before any learner. ``None`` reads the memory available when the fit starts. The
+        budget sets how a fit runs, never what it returns; see
+        :class:`~cleverly.longitudinal.LTMLE`, :class:`~cleverly.survival.ContinuousSurvivalTMLE`
+        and :class:`~cleverly.MSM`. Every other fit runs no memory
         guard and refuses a value. The ``max_memory_bytes=`` keyword of
         :meth:`cleverly.IdentifiedEffect.targeting_curve` is a separate budget, for the curve.
     keep_learners : bool, default=False
@@ -1540,7 +1550,8 @@ def memory_budget_refusal(estimator: str, verb: str = "runs") -> Refusal:
     return Refusal(
         RefusalReason.INVALID_DECLARATION,
         "max_memory_bytes= is the budget of the memory guard of the LTMLE, SDR, IPSI and "
-        "SurvivalDRTMLE fits and of the continuous-time TMLE. "
+        "SurvivalDRTMLE fits, of the continuous-time TMLE and of a continuous-dose MSM "
+        "(TMLE(msm=...) with doses=). "
         f"{estimator} {verb} no memory guard, so the setting would change nothing. The "
         "max_memory_bytes= keyword of targeting_curve() is a separate budget for the curve.",
         alternative="Remove it.",
@@ -1693,6 +1704,18 @@ def _refuse_node_bounds(method: TMLEMethod, estimator: str) -> None:
     """Refuse ``node_bounds=`` on an estimator that fits no logistic node fluctuation."""
     if method.targeting.node_bounds is not None:
         raise MethodConfigurationError.from_refusal(node_bounds_refusal(estimator))
+
+
+def _step_bound_one_step_refusal(survival_model: str | None) -> Refusal:
+    """Return the step-bound refusal beside one-step targeting in the study's own keywords.
+
+    :class:`Targeting` names its ``algorithm=`` field.  A study user who typed ``targeting=``
+    meets the same refusal in that keyword, and in the hazard keywords (H13) under
+    ``survival_model="hazard"``.
+    """
+    if survival_model == "hazard":
+        return HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    return TARGETING_STEP_BOUND_ONE_STEP_REFUSAL
 
 
 def _refuse_curve_settings(method: TMLEMethod, name: str) -> None:
@@ -1848,10 +1871,15 @@ class TMLEMethod:
                 if shortcut in overrides
             }
             if changes:
-                method = replace(
-                    method,
-                    **{group_name: replace(getattr(method, group_name), **changes)},
-                )
+                try:
+                    group = replace(getattr(method, group_name), **changes)
+                except MethodConfigurationError as exc:
+                    if exc.refusal is STEP_BOUND_ONE_STEP_REFUSAL and "targeting" in overrides:
+                        raise MethodConfigurationError.from_refusal(
+                            _step_bound_one_step_refusal(method.models.survival_model)
+                        ) from None
+                    raise
+                method = replace(method, **{group_name: group})
         return method
 
     def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
@@ -1974,10 +2002,6 @@ class TMLEMethod:
             raise MethodConfigurationError.from_refusal(_POINT_VARIANCE)
         if inference.bootstrap_interval != "percentile":
             raise MethodConfigurationError.from_refusal(_POINT_BOOTSTRAP_INTERVAL)
-        if runtime.max_memory_bytes is not None:
-            raise MethodConfigurationError.from_refusal(
-                memory_budget_refusal("A point-treatment fit")
-            )
         if models.survival_model not in (None, "iterated_mean") or targeting.isotonic:
             raise MethodConfigurationError(
                 "survival_model= and isotonic= apply to a survival curve over time nodes, and "
@@ -1992,6 +2016,8 @@ class TMLEMethod:
                 "sampling_learner": models.sampling_learner,
                 "phase_one_learner": models.phase_one_learner,
                 "density_bins": models.density_bins,
+                # The continuous-dose MSM's guard reads it; TMLE refuses it on any other fit.
+                "max_memory_bytes": runtime.max_memory_bytes,
                 "ratio": models.ratio,
                 "screen_treatment": models.screen_treatment,
                 "min_retain": models.min_retain,
@@ -2175,6 +2201,22 @@ class EPMethod(TMLEMethod):
                     "nuisances from one split, and fits no fold-level update.",
                 )
             )
+
+    def estimator_kwargs(self, *, longitudinal: bool = False) -> dict[str, Any]:
+        """The point translation's keywords, refusing a memory budget the EP learner never reads.
+
+        Parameters
+        ----------
+        longitudinal : bool
+            Passed through to :meth:`TMLEMethod.estimator_kwargs`.
+
+        Returns
+        -------
+        dict
+            The keywords.
+        """
+        _refuse_unguarded_memory(self, "The EP learner")
+        return super().estimator_kwargs(longitudinal=longitudinal)
 
     def with_overrides(self, **overrides: Any) -> EPMethod:
         """Return a copy with flat shortcuts normalized by concern.
@@ -2681,10 +2723,12 @@ class AdaptiveIPTWMethod(TMLEMethod):
         Raises
         ------
         MethodConfigurationError
-            When ``longitudinal`` is true.
+            When ``longitudinal`` is true, or ``max_memory_bytes`` is set: adaptive IPTW runs
+            no memory guard.
         """
         if longitudinal:
             raise MethodConfigurationError.from_refusal(ADAPTIVE_IPTW_LONGITUDINAL_REFUSAL)
+        _refuse_unguarded_memory(self, "AdaptiveIPTW")
         return {
             **super().estimator_kwargs(),
             "form": self.form,

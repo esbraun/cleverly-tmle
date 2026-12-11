@@ -91,6 +91,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast, get_args
 
 import numpy as np
+from joblib import effective_n_jobs
 
 from .._cost_check import cost_checked, fit_threads, nested
 from .._inference_status import (
@@ -372,7 +373,16 @@ from ..learners.crossfit import (
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
 from ..learners.super_learner import SuperLearner, resolve_learner
-from ..msm import MSM, MSMSet, refuse_continuous_msm_mechanisms, refuse_msm_functions
+from ..msm import (
+    MSM,
+    QUADRATURE_SHIFT_LIMIT,
+    MSMSet,
+    check_density_breaks,
+    quadrature_shift,
+    refuse_continuous_msm_mechanisms,
+    refuse_continuous_msm_memory,
+    refuse_msm_functions,
+)
 from ..provenance import data_fingerprint
 from ..provenance import record as provenance_record
 from ..targets import (
@@ -397,7 +407,8 @@ from ..utils.bounds import (
     resolve_g_bounds,
 )
 from ..utils.frames import as_frame, is_dataframe
-from ..utils.parallel import map_parallel
+from ..utils.memory import check_max_memory_bytes
+from ..utils.parallel import map_parallel, resolve_n_jobs
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
@@ -524,6 +535,44 @@ def _is_natural_course(data: CausalData, estimands: tuple[str, ...]) -> bool:
         natural-course mean.
     """
     return data.has_missing_outcome and tuple(estimands) == (NATURAL_COURSE_TARGET,)
+
+
+def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bool:
+    """Whether every requested estimand is a functional of the observed law alone.
+
+    The complete-outcome natural-course mean :math:`E[Y]` is the weighted empirical mean
+    of ``Y``, and its influence curve :math:`w (Y - \\psi)` reads no nuisance
+    (:attr:`~cleverly.targets.TargetContext.observed_mean`). Such a fit runs no learner:
+    :meth:`TMLE._nuisances` skips the outcome regression and the treatment mechanism,
+    the targeting step solves no fluctuation, and the planned fits count none. The
+    missing-outcome natural course reads a response mechanism and keeps
+    :func:`_is_natural_course`; a missing treatment or an intermediate adds a factor; and
+    a sampling design rebuilds its curves from the nuisances, and baseline strata add
+    per-stratum estimates and a simultaneous band, so none of them is on this route.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data, read for its observation masks, intermediate and design.
+    estimands : tuple of str
+        The resolved estimand names.
+
+    Returns
+    -------
+    bool
+        True when the only target is the natural-course mean and the outcome and the
+        treatment are recorded on every row, with no intermediate, no sampling design and
+        no baseline strata.
+    """
+    return (
+        tuple(estimands) == (NATURAL_COURSE_TARGET,)
+        and not data.has_missing_outcome
+        and not data.has_missing_treatment
+        and not data.has_intermediate
+        and data.two_phase is None
+        and data.case_control is None
+        and not data.has_strata
+    )
 
 
 def _claim_names(
@@ -1521,6 +1570,12 @@ class TMLE:
         ``True`` keeps each fold's fitted learner of every nuisance, in every draw, on the
         result as ``result.fitted_learners`` (:class:`~cleverly.learners.kept.FittedLearners`).
         ``False`` (default) keeps none. Keeping changes no reported number.
+    max_memory_bytes:
+        The memory, in bytes, a continuous-dose MSM's quadrature arms may need
+        (:func:`~cleverly.msm.continuous_msm_memory`).  ``None`` (default) is the memory
+        available now.  A fit predicted above it is refused before any learner, and
+        :meth:`planned_fits` refuses it too.  Any other fit refuses a value, since it runs
+        no memory guard.
 
     Notes
     -----
@@ -1770,6 +1825,7 @@ class TMLE:
         phase_one_learner: Learner | None = None,
         sampling_bounds: float | None = None,
         keep_learners: bool = False,
+        max_memory_bytes: int | None = None,
     ) -> None:
         if not isinstance(outcome_by_arm, (bool, np.bool_)):
             raise MethodConfigurationError(
@@ -1868,6 +1924,7 @@ class TMLE:
         self.n_jobs = n_jobs
         self.threads_per_fit = check_threads_per_fit(threads_per_fit)
         self.keep_learners = check_keep_learners(keep_learners)
+        self.max_memory_bytes = check_max_memory_bytes(max_memory_bytes)
         self.cluster_variance = cluster_variance
         self.replicate_variance = replicate_variance
         self._validate_settings()
@@ -2783,12 +2840,33 @@ class TMLE:
         )
         self._plan_jackknife(data, draws, flags, builder, config=config, level=intermediate_value)
 
+    def _fits_no_learner(self, data: CausalData, estimands: Sequence[str]) -> bool:
+        """Whether this fit reads the observed law alone and its nuisances skip every learner.
+
+        :func:`_reads_observed_law_only` holds the composition; the plan flags say whether
+        this estimator's :meth:`_nuisances` skips both the outcome regression and the
+        treatment mechanism there. A variant that fits them anyway (an
+        :class:`~cleverly.estimators.iptw.AdaptiveIPTW` treatment mechanism, a
+        collaborative or doubly-robust fit) is not such a fit.
+        """
+        flags = self._plan_flags(data, estimands)
+        return (
+            _reads_observed_law_only(data, tuple(estimands))
+            and not flags.get("fit_outcome", True)
+            and not flags.get("fit_treatment", True)
+        )
+
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
 
         A variant that overrides :meth:`_nuisances` overrides this with the flags it passes.
         """
-        return {"fit_treatment": not _is_natural_course(data, tuple(estimands))}
+        estimands = tuple(estimands)
+        observed_law = _reads_observed_law_only(data, estimands)
+        return {
+            "fit_treatment": not (_is_natural_course(data, estimands) or observed_law),
+            "fit_outcome": not observed_law,
+        }
 
     def _plan_extras(
         self,
@@ -4551,6 +4629,16 @@ class TMLE:
             details.append(detail)
 
         estimates = self._combine_repeats(per_repeat)
+        estimates, quadrature, condition = self._msm_quadrature_check(data, repeats[0], estimates)
+        if quadrature is not None:
+            extra = {**extra, "msm_quadrature": quadrature}
+        if condition is not None and classification is not None:
+            # A condition of the fit, so that every later rebuild of a label (the replicate
+            # refit, the jackknife, the band, a retarget and the truncation curve, which read
+            # ``config.support_conditions``) carries it.
+            classification = replace(
+                classification, conditions=(*classification.conditions, condition)
+            )
         if data.replicates is not None and self.replicate_variance == "refit":
             estimates = self._replicate_refit(
                 data,
@@ -4698,6 +4786,95 @@ class TMLE:
             )
         record_fit(classification, result, source="TMLE._fit_single")
         return result
+
+    def _msm_quadrature_check(
+        self,
+        data: CausalData,
+        draw: RepeatFit,
+        estimates: dict[str, ParameterEstimate],
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, Any] | None, Refusal | None]:
+        """Compare a continuous MSM's coefficients on its rule and on the doubled rule.
+
+        The doubled rule's nodes are arms of the fit with no weight in the projection, so
+        they carry the targeted predictions of the same fluctuation
+        (:meth:`cleverly.msm.MSMSet.evaluate`).  The largest coefficient change over its
+        standard error, on the first draw, is the fit's ``quadrature_shift``.  Above
+        :data:`~cleverly.msm.QUADRATURE_SHIFT_LIMIT` the fit warns and every coefficient
+        reads ``experimental``: the influence curve does not cover quadrature error.
+
+        The record, ``result.extra["msm_quadrature"]``, holds the shift, the limit and the
+        doubled rule's coefficient for every coefficient checked; ``None`` without a doubled
+        rule.  Above the limit the check also returns a condition of the fit, which the
+        caller adds to the classification so that every later label carries it; the returned
+        estimates already carry its sentence.
+        """
+        msm = draw.nuisance.msm
+        fluctuation = draw.fluctuations.get("msm")
+        if msm is None or msm.fine_weights is None or fluctuation is None:
+            return estimates, None, None
+        targeted = fluctuation.targeted
+        predictions = draw.nuisance.scaler.unscale_levels(
+            np.column_stack([targeted.arms[arm] for arm in msm.arms])
+        )
+        row_sets: list[tuple[str, IntArray]] = [("", np.arange(data.n, dtype=np.int64))]
+        if data.has_strata:
+            assert data.strata is not None
+            for code in range(data.n_strata):
+                row_sets.append(
+                    (
+                        f"[{data.stratum_label(code)}]",
+                        np.flatnonzero(data.strata == code).astype(np.int64),
+                    )
+                )
+        coarse, fine = quadrature_shift(
+            msm, predictions, data.weights, [rows for _, rows in row_sets]
+        )
+        shift = 0.0
+        doubled: dict[str, float] = {}
+        for position, (suffix, _) in enumerate(row_sets):
+            for j, term in enumerate(msm.terms):
+                name = f"msm[{term}]{suffix}"
+                estimate = estimates.get(name)
+                if estimate is None:
+                    continue
+                doubled[name] = float(fine[position, j])
+                if not estimate.std_error > 0.0:
+                    continue
+                change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
+                shift = max(shift, float(change))
+        record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
+        if shift <= QUADRATURE_SHIFT_LIMIT:
+            return estimates, record, None
+        note = (
+            f"doubling the continuous MSM's quadrature nodes moves a coefficient by {shift:.3f} "
+            "standard errors, and the influence curve does not cover quadrature error; raise "
+            "nodes_per_piece"
+        )
+        _warn(note, DataWarning, stacklevel=4)
+        condition = Refusal(
+            RefusalReason.INFERENCE_GAP,
+            f"{note[0].upper()}{note[1:]}, so the interval is experimental.",
+            alternative="Raise nodes_per_piece on the MSM until the shift is below the limit.",
+        )
+
+        def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
+            # The sentence support_for adds for a condition; a supported label's own
+            # sentence ("Row ... covers this configuration.") no longer holds.
+            reason = (
+                condition.condition
+                if estimate.support.label == "supported"
+                else f"{estimate.support.reason} {condition.condition}"
+            )
+            return replace(
+                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+            )
+
+        # Every estimate of a continuous MSM fit is a coefficient of the projection.
+        return (
+            {name: relabelled(estimate) for name, estimate in estimates.items()},
+            record,
+            condition,
+        )
 
     def _with_simultaneous(
         self,
@@ -5212,7 +5389,36 @@ class TMLE:
                 raise CapabilityError.from_refusal(refusal)
         if self.msm is not None:
             refuse_continuous_msm_mechanisms(data, subject="An MSM (msm=)", missingness="delta=")
-        check_stratified_targets(data, incremental=bool(self.incremental), msm=self.msm)
+        continuous_msm = self.msm is not None and self.msm.doses and data.is_continuous_treatment
+        if self.max_memory_bytes is not None and not continuous_msm:
+            from ..methods import memory_budget_refusal
+
+            raise MethodConfigurationError.from_refusal(
+                memory_budget_refusal("A point-treatment fit without a continuous-dose MSM")
+            )
+        if continuous_msm:
+            assert self.msm is not None
+            n_bootstrap = int(self.n_bootstrap or 0)
+            refuse_continuous_msm_memory(
+                self.msm,
+                data,
+                self.density_bins,
+                budget=self.max_memory_bytes,
+                draws=int(self.repeats),
+                concurrent_replicates=(
+                    min(effective_n_jobs(resolve_n_jobs(self.n_jobs)), n_bootstrap)
+                    if n_bootstrap
+                    else 0
+                ),
+                fold=bool(self.cross_fit) and self.targeting_scheme == "fold",
+            )
+        # After the memory guard, which reads the rule's size without building its arms.
+        check_stratified_targets(
+            data,
+            incremental=bool(self.incremental),
+            msm=self.msm,
+            density_bins=self.density_bins,
+        )
         conditions: list[Refusal] = []
         estimands = self._resolve_natural_course_contract(data, conditions)
         self._resolve_arm_indexed_missing_contract(data, estimands, conditions)
@@ -6187,7 +6393,9 @@ class TMLE:
         chosen inside that fold. A single-fold draw is skipped because it trains on every
         row.
         """
-        if any(draw.is_single for draw in folds):
+        if any(draw.is_single for draw in folds) or self._fits_no_learner(data, estimands):
+            # A fit that reads the observed law alone fits no learner, so no training
+            # complement owes it anything.
             return
         # The arm-indexed stacked contract and the natural-course mean each run their own
         # preflight and name their own contract, so this general one does not follow them
@@ -6863,9 +7071,160 @@ class TMLE:
             # The fold-evaluated stratum estimate needs every stratum, and every arm inside
             # it, in every validation fold of every draw (X28).
             refuse_empty_stratum_folds(data, folds)
+        # The identification refusal comes before the fold preflights, whose shortfall
+        # messages name the in-sample fit as a remedy that this case does not have.
+        self._refuse_arm_without_respondent(data, estimands)
         self._preflight_missing_outcome_folds(data, estimands, folds)
         self._preflight_training_support(data, estimands, folds)
+        self._refuse_constant_binary_outcome(data, estimands)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_arm_without_respondent(self, data: CausalData, estimands: Sequence[str]) -> None:
+        """Refuse a missing-outcome fit that reads an arm with no observed outcome (X152-F4).
+
+        With missing outcomes every route reads ``E(Y | A = a, W, Delta = 1)`` or
+        ``1 / P(Delta = 1 | A = a, W)`` at each arm ``a`` it reports (the natural-course
+        mean reads every arm a row takes). An arm that holds positive-weight rows but no
+        positive-weight respondent leaves both unidentified: the outcome regression
+        extrapolates to it from the other arms and the response probability there is zero,
+        which ``nuisance_bound`` would only clip. The cross-fitted preflights refuse such a
+        sample for their own reason (a training complement without the arm); this check
+        states the identification failure for every draw, the in-sample fit included,
+        before any learner and before those preflights, whose remedy (fit in sample) this
+        sample does not have. The whole sample reads the arms of
+        :meth:`_intermediate_arms_read`, and so does each baseline stratum (``ey1`` reads arm
+        1 alone there too; a known regime reads the arms with positive density on that
+        stratum's rows). An arm with no positive-weight row in a scope is not read there (a
+        stratum without an arm meets ``absent_arm_error``).
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+
+        Raises
+        ------
+        DataError
+            If an arm the fit reads holds positive-weight rows but no positive-weight
+            respondent, in the sample or in a baseline stratum.
+        """
+        if (
+            not data.has_missing_outcome
+            or data.has_intermediate
+            or data.treatment_kind == "vector"
+            or data.is_continuous_treatment
+        ):
+            # The intermediate's cell refusal (`_refuse_absent_cells`) already counts
+            # respondents in each (arm, Z = z) cell; a treatment without arms has none.
+            return
+        rows = np.asarray(data.weights, dtype=float) > 0.0
+        if data.has_missing_treatment:
+            rows &= np.asarray(data.treatment_recorded, dtype=bool)
+        respondents = rows & np.asarray(data.observed, dtype=bool)
+        treatment = np.asarray(data.treatment, dtype=float)
+        arms_read = self._intermediate_arms_read(data, estimands)
+        scopes: list[tuple[BoolArray, Sequence[float], int | None]] = [
+            (np.ones(data.n, dtype=bool), arms_read, None)
+        ]
+        if data.has_strata:
+            assert data.strata is not None
+            stems = set(estimands)
+            density = (
+                np.asarray(RegimeSet.evaluate(self.interventions, data).values)
+                if stems and stems <= {"ey_regime", "ate_regime"} and self.interventions
+                else None
+            )
+            for code in range(data.n_strata):
+                in_stratum = np.asarray(data.strata == code, dtype=bool)
+                # A stratum reads the arms the whole fit reads; a known regime reads only the
+                # arms it gives positive density on that stratum's rows.
+                stratum_arms = (
+                    arms_read
+                    if density is None
+                    else tuple(
+                        float(arm)
+                        for index, arm in enumerate(data.arm_codes)
+                        if np.any(density[in_stratum, index, :] > 0.0)
+                    )
+                )
+                scopes.append((in_stratum, stratum_arms, code))
+        for scope, arms, scope_code in scopes:
+            for arm in arms:
+                in_arm = scope & rows & (treatment == float(arm))
+                if not np.any(in_arm) or np.any(in_arm & respondents):
+                    continue
+                label = data.arm_label(arm)
+                where = (
+                    "the sample"
+                    if scope_code is None
+                    else f"baseline stratum {data.stratum_label(scope_code)}"
+                )
+                raise DataError(
+                    f"the fit reads E({data.outcome_name} | {data.treatment_name} = {label}, W) "
+                    f"among respondents, and {where} holds "
+                    f"{int(np.count_nonzero(in_arm))} positive-weight row(s) with "
+                    f"{data.treatment_name} = {label}, none with an observed outcome. The "
+                    "outcome regression would extrapolate to that arm from the others and the "
+                    "response probability there is zero, so no estimate of this target is "
+                    "identified from the sample. Collect outcomes in that arm, or request a "
+                    "target that does not read it."
+                )
+
+    def _refuse_constant_binary_outcome(self, data: CausalData, estimands: Sequence[str]) -> None:
+        """Refuse a binary outcome with one value on every row the outcome learner fits.
+
+        Such a sample has no outcome regression to learn: a classifier needs two classes,
+        and a learner that accepts one class returns the constant without the fit having
+        estimated anything. The cross-fitted preflights refuse the same sample under their
+        own contracts, because every training complement would hold one value; this check
+        states it for every draw, the in-sample fit included, before any learner. A fit
+        that fits no outcome regression (the complete-outcome natural-course mean,
+        ``AdaptiveIPTW``) is not refused: the natural-course mean of a constant outcome is
+        that constant. When the constant is zero and the attributable fraction is requested,
+        the message first says that the fraction is undefined at zero observed risk, a
+        reason no learner could repair.
+
+        Parameters
+        ----------
+        data : CausalData
+            The prepared data.
+        estimands : sequence of str
+            The resolved targets.
+
+        Raises
+        ------
+        DataError
+            If the outcome is binary and takes one value on the rows its learner fits.
+        """
+        if data.family != "binomial" or not self._plan_flags(data, estimands).get(
+            "fit_outcome", True
+        ):
+            return
+        rows = np.asarray(data.observed, dtype=bool) & (np.asarray(data.weights) > 0.0)
+        if data.has_missing_treatment:
+            rows &= np.asarray(data.treatment_recorded, dtype=bool)
+        values = np.unique(np.asarray(data.outcome, dtype=float)[rows])
+        if values.size != 1:
+            return
+        # An outcome that is zero on every fitted row has zero observed risk, so the
+        # attributable fraction divides by zero whatever a regression would return. Name that
+        # first: it is the reason no learner or larger library could repair.
+        fraction = (
+            "paf is undefined: the observed outcome risk E[Y] is zero, and the attributable "
+            "fraction 1 - E[Y^a0]/E[Y] divides by it. Also, "
+            if values[0] == 0.0 and "paf" in estimands
+            else ""
+        )
+        raise DataError(
+            f"{fraction}the binary outcome {data.outcome_name!r} is {values[0]:g} on every row "
+            "the outcome regression is fitted on, so there is no outcome regression to learn: "
+            "a classifier needs both outcome values. Collect observations with outcome "
+            f"{1.0 - values[0]:g}. Requested alone, the natural-course mean "
+            "NaturalCourseMean() of a complete outcome needs no outcome regression and "
+            "reports the constant."
+        )
 
     def _preflight_cluster_validation_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
         """Refuse a fold-wise split with fewer than two positive-mass clusters in a fold.
@@ -7053,6 +7412,9 @@ class TMLE:
             regimes = regimes_by_level[primary]
         else:
             regimes = self._regimes(data, estimates, seed=seed)
+        if msm is not None and msm.continuous and estimates.density is not None:
+            # The rule was built before any learner from the bins the density reads.
+            check_density_breaks(msm, np.asarray(getattr(estimates.density, "edges", ())))
         return replace(
             estimates,
             regimes=regimes,
@@ -7105,7 +7467,9 @@ class TMLE:
 
     def _msm(self, data: CausalData) -> MSMSet | None:
         """The declared working model evaluated on ``data``, or ``None`` if none was."""
-        return None if self.msm is None else MSMSet.evaluate(self.msm, data)
+        if self.msm is None:
+            return None
+        return MSMSet.evaluate(self.msm, data, density_bins=self.density_bins)
 
     def _regimes(
         self, data: CausalData, estimates: NuisanceEstimates, *, seed: int | None = None
@@ -7286,6 +7650,7 @@ class TMLE:
         held fixed across draws that were supposed to be independent.
         """
         natural_course = _is_natural_course(data, config.estimands)
+        observed_law = _reads_observed_law_only(data, config.estimands)
         return (
             self._fit_nuisances(
                 data,
@@ -7293,7 +7658,8 @@ class TMLE:
                 scaler,
                 intermediate_value,
                 seed=seed,
-                fit_treatment=not natural_course,
+                fit_treatment=not (natural_course or observed_law),
+                fit_outcome=not observed_law,
             ),
             {},
         )
@@ -7343,10 +7709,16 @@ class TMLE:
                 )
                 if present
             ),
-            fits_treatment=not _is_natural_course(data, estimands),
+            fits_treatment=not (
+                _is_natural_course(data, estimands) or self._fits_no_learner(data, estimands)
+            ),
+            fits_outcome=self._plan_flags(data, estimands).get("fit_outcome", True),
+            fits_no_learner=self._fits_no_learner(data, estimands),
             treatment_mechanism=(
                 "known"
-                if divides_by_declaration(data) and not _is_natural_course(data, estimands)
+                if divides_by_declaration(data)
+                and not _is_natural_course(data, estimands)
+                and not self._fits_no_learner(data, estimands)
                 else "estimated"
             ),
             continuous_treatment=_has_no_arms(data),
@@ -7700,6 +8072,20 @@ class TMLE:
                 reason=RefusalReason.API_REDIRECTION,
                 alternative=f"{route}.",
             )
+        if (
+            not nuisance.fits_outcome
+            and not nuisance.fits_treatment
+            and not data.has_missing_outcome
+            and not _reads_observed_law_only(data, requested)
+        ):
+            raise CapabilityError(
+                f"retarget cannot report {list(requested)} from this fit's nuisances: the fit "
+                "reported the complete-outcome natural-course mean ey_obs alone, which reads "
+                "the observed law, so it fitted no outcome regression and no treatment "
+                "mechanism for another target to read.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=f"Fit the estimator with estimands={tuple(requested)!r}.",
+            )
         # A known-regime target of a learned-rule fit without ``interventions=`` would
         # report nothing; it refuses as the constructor refuses it (X11 (c)).
         contrast = learned_rule_retarget_refusal(self, requested)
@@ -7766,8 +8152,45 @@ class TMLE:
         )
 
         joint = _is_joint_natural_course(data, requested)
+        # The complete-outcome natural-course mean reads the observed law alone: no
+        # nuisance was fitted, so no fluctuation is solved and none is reported.
+        observed_law = _reads_observed_law_only(data, requested) and not nuisance.fits_outcome
+        if observed_law:
+            pooled = self._observed_law_estimates(data, nuisance, requested, level, reference)
+            pooled_report.update(pooled)
+            if self.cv_evaluation and validation_indices:
+                indices = validation_indices
+                per_fold = [
+                    self._observed_law_estimates(
+                        data, nuisance, requested, level, reference, index=index
+                    )
+                    for index in indices
+                ]
+                fold_evaluated = _carry_cell_status(
+                    _average_over_folds(
+                        per_fold,
+                        tuple(pooled),
+                        indices,
+                        n=data.n,
+                        cluster=data.cluster,
+                        alpha=level,
+                    ),
+                    pooled,
+                )
+                fold_evaluated_report.update(fold_evaluated)
+                fold_estimates.update(
+                    {
+                        name: tuple(values[name].psi for values in per_fold)
+                        for name in fold_evaluated
+                    }
+                )
+                estimates.update(fold_evaluated)
+            else:
+                estimates.update(pooled)
         groups: list[TargetGroup] = (
-            ["natural_course"]
+            []
+            if observed_law
+            else ["natural_course"]
             if _is_natural_course(data, requested)
             else ["natural_course", *self._groups(requested, data)]
             if joint
@@ -8099,6 +8522,55 @@ class TMLE:
             else None
         )
         return ordered, fluctuations, detail
+
+    def _observed_law_estimates(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        requested: Sequence[str],
+        alpha_sig: float,
+        reference: float,
+        index: IntArray | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """The estimates of a fit that reads the observed law alone, on ``index``'s rows.
+
+        :func:`_reads_observed_law_only` holds the composition: the complete-outcome
+        natural-course mean, whose estimate and influence curve
+        (:attr:`~cleverly.targets.TargetContext.observed_mean`) read the outcome and the
+        weights only. No nuisance was fitted, so the estimates are built through
+        :meth:`_estimates_for` from a submodel with no clever covariate and a fluctuation
+        that moved nothing; neither is reported, and every inference status, bound and
+        cell check is the one the ``mean`` group applies.
+        """
+        n = data.n
+        empty = np.zeros((n, 0), dtype=float)
+        submodel = Submodel(
+            empty,
+            {float(arm): empty for arm in data.arm_codes},
+            (),
+            "mean",
+        )
+        fluctuation = Fluctuation(
+            epsilon=np.zeros(0, dtype=float),
+            targeted=nuisance.outcome,
+            score=np.zeros(0, dtype=float),
+            converged=True,
+            n_iter=0,
+            trace=(),
+            method="linear",
+            names=(),
+        )
+        return self._estimates_for(
+            data,
+            nuisance,
+            "mean",
+            submodel,
+            fluctuation,
+            requested,
+            alpha_sig,
+            reference,
+            index=index,
+        )
 
     def _fold_estimates(
         self,
@@ -9022,8 +9494,9 @@ class TMLE:
             policy_rows=None if policies is None else policies.component_rows,
             policy_terms=None if policies is None else policies.curve_terms,
             incremental=incremental,
-            msm_design=None if msm is None else msm.design,
-            msm_weights=None if msm is None else msm.weights,
+            msm_design=None if msm is None else msm.coarse_design,
+            msm_weights=None if msm is None else msm.coarse_weights,
+            msm_arms=None if msm is None else msm.coarse_arms,
             msm_link="identity" if msm is None else str(msm.link),
             effect_modification=contrast,
             always_label=(
@@ -9068,7 +9541,9 @@ class TMLE:
                 codes,
                 np.asarray(treatment),
                 keep,
-                targeted.levels,
+                # An unfitted regression (the observed-law route) has no levels; its
+                # estimates read no arm, so the arm codes stand in.
+                targeted.levels if nuisance.fits_outcome else tuple(sorted(data.arm_codes)),
                 discrete=data.treatment_kind == "discrete",
                 regimes=regimes,
                 incremental=incremental,

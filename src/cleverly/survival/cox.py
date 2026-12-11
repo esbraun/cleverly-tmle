@@ -16,7 +16,7 @@ library of Cox models by the cross-validated partial likelihood of Verweij and v
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
@@ -96,6 +96,44 @@ def _column_names(terms: CoxTerms, p: int) -> list[str]:
     return names
 
 
+class _DesignRows:
+    """A design whose rows are built when they are read, for :func:`select_hazard` with
+    ``rows=``: no ``(n, p)`` array is held while the members fit (X171-F8).
+
+    ``X[rows]`` and ``X[rows, :1]`` for integer ``rows`` return new arrays equal to those of the
+    built design; a subclass sets ``shape`` and defines :meth:`_rows` and :meth:`_first`.
+    """
+
+    ndim = 2
+    shape: tuple[int, int]
+
+    def _rows(self, rows: IntArray) -> FloatArray:
+        raise NotImplementedError
+
+    def _first(self, rows: IntArray) -> FloatArray:
+        raise NotImplementedError
+
+    def __getitem__(self, key: Any) -> FloatArray:
+        if isinstance(key, tuple):
+            rows, columns = key
+            if columns != slice(None, 1):
+                raise TypeError("a design read by rows gives whole rows or the first column")
+            return self._first(self._integer_rows(rows))
+        return self._rows(self._integer_rows(key))
+
+    @staticmethod
+    def _integer_rows(key: Any) -> IntArray:
+        rows = np.asarray(key)
+        if rows.ndim != 1 or rows.dtype.kind not in "iu":
+            raise TypeError("a design read by rows is read with a 1-D array of integer rows")
+        return rows
+
+
+def _design_array(X: Any) -> Any:
+    """``X`` as a float array, or as it is when its rows are built on read."""
+    return X if isinstance(X, _DesignRows) else np.asarray(X, dtype=float)
+
+
 def _design(X: FloatArray, terms: CoxTerms) -> FloatArray:
     X = np.asarray(X, dtype=float)
     if X.ndim != 2 or X.shape[1] < 1:
@@ -105,6 +143,47 @@ def _design(X: FloatArray, terms: CoxTerms) -> FloatArray:
     if terms == "main":
         return X
     return np.hstack([X, X[:, :1] * X[:, 1:]])
+
+
+def _gathered_design(X: FloatArray, rows: IntArray, terms: CoxTerms) -> FloatArray:
+    """``_design(X[rows], terms)`` as a new C-ordered array, without a copy of ``X[rows]``
+    beside it: the interaction design is filled a block of rows at a time."""
+    if terms == "treatment":
+        return X[rows, :1]
+    if terms == "main":
+        return X[rows]
+    p = X.shape[1]
+    Z = np.empty((rows.size, 2 * p - 1))
+    step = _block_rows(2 * p - 1)
+    for lo in range(0, rows.size, step):
+        block = Z[lo : lo + step]
+        block[:, :p] = X[rows[lo : lo + step]]
+        np.multiply(block[:, :1], block[:, 1:p], out=block[:, p:])
+    return Z
+
+
+def _column_std(Z: FloatArray, center: FloatArray) -> FloatArray:
+    """``Z.std(axis=0)`` given ``center = Z.mean(axis=0)``, summed a block of rows at a time.
+
+    NumPy reduces a C-ordered ``(n, q)`` array over its rows in row order when ``q > 1``, so
+    carrying the running column sums from block to block adds the same numbers in the same
+    order: the result is bit-equal, without NumPy's ``(n, q)`` temporary ``Z - mean``.  Any
+    other layout falls back to NumPy.
+    """
+    n = Z.shape[0]
+    if Z.ndim != 2 or Z.shape[1] < 2 or n == 0 or not Z.flags.c_contiguous:
+        return Z.std(axis=0)
+    step = _block_rows(Z.shape[1])
+    total = None
+    for lo in range(0, n, step):
+        square = Z[lo : lo + step] - center
+        square *= square
+        total = (
+            square.sum(axis=0)
+            if total is None
+            else np.concatenate([total[None, :], square]).sum(axis=0)
+        )
+    return np.sqrt(total / n)
 
 
 @dataclass(frozen=True)
@@ -194,16 +273,26 @@ def _reverse_running_sums(block: FloatArray) -> None:
         np.cumsum(backward, out=backward)
 
 
-def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray) -> FloatArray:
+def _tail_rows(
+    weights: FloatArray,
+    Z: FloatArray,
+    rows: IntArray,
+    start: IntArray,
+    subtract_from: FloatArray | None = None,
+) -> FloatArray:
     """``sum_{k >= start_e} weights[k] * Z[rows[k]]`` for each start index, a block at a time.
 
     The rows are scanned from the last block to the first.  The running sum carried from the
     later blocks is added to a block's last row before the block's own running sum, so every
     addition is the one a single reversed running sum makes: the result is the same for any
     block size.  No ``(n, q)`` product exists; ``start`` at or past the end sums nothing.
+
+    With ``subtract_from``, each sum is subtracted from its row of that ``(starts, q)`` array in
+    place, which is returned: the numbers of ``subtract_from - _tail_rows(...)``, without the
+    second array.
     """
     n, q = rows.size, Z.shape[1]
-    out = np.zeros((start.size, q))
+    out = np.zeros((start.size, q)) if subtract_from is None else subtract_from
     carry = np.zeros(q)
     step = _block_rows(q)
     for hi in range(n, 0, -step):
@@ -216,10 +305,112 @@ def _tail_rows(weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArr
         product[:, -1] += carry
         _reverse_running_sums(product)
         picked = np.flatnonzero((start >= lo) & (start < hi))
-        out[picked] = product[:, start[picked] - lo].T
+        if subtract_from is None:
+            out[picked] = product[:, start[picked] - lo].T
+        else:
+            out[picked] -= product[:, start[picked] - lo].T
         carry = product[:, 0].copy()  # not a view, so the block is freed here
         del product
     return out
+
+
+def _tail_pieces(
+    weights: FloatArray, Z: FloatArray, rows: IntArray, start: IntArray
+) -> Iterator[FloatArray]:
+    """:func:`_tail_rows` in the order of ``start``, a piece of consecutive start indices at a
+    time, without the ``(starts, q)`` array.
+
+    ``start`` must be ascending.  A first pass runs the blocks from the last to the first as
+    :func:`_tail_rows` does and keeps only the running sum each block hands on; a second pass
+    remakes each block's product from its own rows and the kept running sum, in the same
+    operations, so every value is the one :func:`_tail_rows` computes.  The pieces together
+    cover ``start`` in order; a block that holds no start index yields nothing.
+    """
+    n, q = rows.size, Z.shape[1]
+    step = _block_rows(q)
+    blocks = [(max(0, hi - step), hi) for hi in range(n, 0, -step)]
+    carries = []
+    carry = np.zeros(q)
+    for lo, hi in blocks:
+        carries.append(carry)
+        product = np.multiply(Z[rows[lo:hi]].T, weights[lo:hi], order="C")
+        product[:, -1] += carry
+        _reverse_running_sums(product)
+        carry = product[:, 0].copy()
+        del product
+    # Start indices at or past the end sum nothing.
+    first = np.searchsorted(start, 0, side="left")
+    if first:
+        yield np.zeros((first, q))
+    for (lo, hi), carry in zip(reversed(blocks), reversed(carries), strict=True):
+        a, b = np.searchsorted(start, [lo, hi], side="left")
+        if a == b:
+            continue
+        product = np.multiply(Z[rows[lo:hi]].T, weights[lo:hi], order="C")
+        product[:, -1] += carry
+        _reverse_running_sums(product)
+        # C order is what keeps the readers' row sums those of the whole array; NumPy's fancy
+        # index already gives it, so this makes no copy unless a release changes that.
+        piece = np.ascontiguousarray(product[:, start[a:b] - lo].T)
+        # Freed before the reader holds the piece, so a suspended reader keeps one block.
+        del product
+        yield piece
+        del piece
+    beyond = start.size - np.searchsorted(start, n, side="left")
+    if beyond:
+        yield np.zeros((beyond, q))
+
+
+def _zbar_blocks(
+    risk: FloatArray, Z: FloatArray, sets: _RiskSets, s0: FloatArray, step: int
+) -> Iterator[FloatArray]:
+    """The event times' mean covariates ``s1 / s0`` of :func:`_loglik_parts`, ``step`` event
+    times at a time in time order, the same floats without the ``(events, q)`` array."""
+    q = Z.shape[1]
+    events = sets.start.size
+
+    def chunks(pieces: Iterator[FloatArray]) -> Iterator[FloatArray]:
+        size = min(step, events)
+        buffer: FloatArray | None = None
+        filled = 0
+        for piece in pieces:
+            rows, used = piece.shape[0], 0
+            while used < rows:
+                if not filled and rows - used >= size:
+                    # A whole chunk inside one piece is read in place, without a copy.
+                    yield piece[used : used + size]
+                    used += size
+                    continue
+                if buffer is None:
+                    buffer = np.empty((size, q))
+                take = min(rows - used, size - filled)
+                buffer[filled : filled + take] = piece[used : used + take]
+                filled, used = filled + take, used + take
+                if used == rows:
+                    del piece  # not held while the reader works
+                if filled == size:
+                    # The reader is done with a chunk before it asks for the next, so the
+                    # buffer is filled again in place.
+                    yield buffer
+                    filled = 0
+        if filled:
+            assert buffer is not None
+            yield buffer[:filled]
+
+    order = sets.order
+    main = chunks(_tail_pieces(risk[order], Z, order, sets.start))
+    if sets.entry_order is not None:
+        assert sets.entry_start is not None
+        entered = chunks(
+            _tail_pieces(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
+        )
+    lo = 0
+    for block in main:
+        if sets.entry_order is not None:
+            block -= next(entered)
+        block /= s0[lo : lo + block.shape[0], None]
+        lo += block.shape[0]
+        yield block
 
 
 def _prefix_rows(weights: FloatArray, start: IntArray, n: int) -> tuple[FloatArray, FloatArray]:
@@ -284,13 +475,18 @@ def _loglik_parts(
     loglik, risk, s0 = _loglik_terms(beta, Z, sets)
     n, q = Z.shape
     order = sets.order
-    s1 = _tail_rows(risk[order], Z, order, sets.start)
-    if sets.entry_order is not None:
-        assert sets.entry_start is not None
-        s1 -= _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start)
-    s1 /= s0[:, None]
-    zbar = s1
     step = _block_rows(q)
+    if q == 1:
+        s1 = _tail_rows(risk[order], Z, order, sets.start)
+        if sets.entry_order is not None:
+            assert sets.entry_start is not None
+            _tail_rows(risk[sets.entry_order], Z, sets.entry_order, sets.entry_start, s1)
+        s1 /= s0[:, None]
+        zbar_blocks: Iterator[FloatArray] = iter([s1])
+    else:
+        # The mean covariates are made ``step`` event times at a time and read once, by the
+        # weighted sum and the information below: no ``(events, q)`` array (X171-F8).
+        zbar_blocks = _zbar_blocks(risk, Z, sets, s0, step)
     # The events' design sum, with the carry folded into each block's first row so the
     # additions are those of one sum over every event row.  NumPy adds the rows of a wider
     # array one after another, but sums a single column pairwise, which no block split repeats;
@@ -303,7 +499,29 @@ def _loglik_parts(
             block = Z[sets.event_sum_rows[lo : lo + step]]
             block[0] += event_sum
             event_sum = block.sum(axis=0)
-    grad = event_sum - (sets.deaths[:, None] * zbar).sum(axis=0)
+            del block
+    # The weighted event-time sum, a block of event times at a time with the carry folded in
+    # as above, and the information's event-time term on the same blocks.
+    gain = np.zeros((q, q), order="F")
+    root_deaths = np.sqrt(sets.deaths)
+    if q == 1:
+        zbar = next(zbar_blocks)
+        weighted_sum = (sets.deaths[:, None] * zbar).sum(axis=0)
+        for lo in range(0, zbar.shape[0], step):
+            _syrk_into(gain, zbar[lo : lo + step] * root_deaths[lo : lo + step, None])
+    else:
+        weighted_sum = np.zeros(q)
+        lo = 0
+        for zbar in zbar_blocks:
+            hi = lo + zbar.shape[0]
+            block = sets.deaths[lo:hi, None] * zbar
+            block[0] += weighted_sum
+            weighted_sum = block.sum(axis=0)
+            del block
+            zbar *= root_deaths[lo:hi, None]
+            _syrk_into(gain, zbar)
+            lo = hi
+    grad = event_sum - weighted_sum
     # H in row order: the event times whose risk set holds the row, less (with delayed entry)
     # those at or before its entry; a sum of positive terms, so a rounding-negative value is 0.
     jump = sets.deaths / s0
@@ -323,10 +541,6 @@ def _loglik_parts(
     info = np.zeros((q, q), order="F")
     for lo in range(0, n, step):
         _syrk_into(info, Z[lo : lo + step] * root[lo : lo + step, None])
-    gain = np.zeros((q, q), order="F")
-    root_deaths = np.sqrt(sets.deaths)
-    for lo in range(0, zbar.shape[0], step):
-        _syrk_into(gain, zbar[lo : lo + step] * root_deaths[lo : lo + step, None])
     info -= gain
     upper = np.triu(info)
     info = upper + np.triu(upper, 1).T
@@ -399,16 +613,17 @@ class CoxHazard:
         out /= self.scale_
         return out
 
-    def _standardized_eta(self, X: FloatArray) -> FloatArray:
-        """``standardize(design(X)) @ beta`` a block of rows at a time, so no ``(n, q)`` design."""
-        X = np.asarray(X, dtype=float)
+    def _standardized_eta(self, X: FloatArray, rows: IntArray | None = None) -> FloatArray:
+        """``standardize(design(X[rows])) @ beta`` a block of rows at a time, so no ``(n, q)``
+        design and no copy of ``X[rows]``; ``rows=None`` reads every row."""
+        X = _design_array(X)
         q = int(self.center_.size)
-        out = np.empty(X.shape[0])
+        n = X.shape[0] if rows is None else rows.size
+        out = np.empty(n)
         step = _block_rows(q)
-        for lo in range(0, X.shape[0], step):
-            out[lo : lo + step] = self._standardize(_design(X[lo : lo + step], self.terms)) @ (
-                self._zs_beta
-            )
+        for lo in range(0, n, step):
+            block = X[lo : lo + step] if rows is None else X[rows[lo : lo + step]]
+            out[lo : lo + step] = self._standardize(_design(block, self.terms)) @ self._zs_beta
         return out
 
     def fit(self, X: Any, time: Any, event: Any, entry: Any = None) -> CoxHazard:
@@ -451,6 +666,38 @@ class CoxHazard:
             Zs -= self.center_
             Zs /= self.scale_
         del Z
+        return self._fit_standardized(Zs, time, event, entry, np.asarray(X).shape[1])
+
+    def _fit_rows(
+        self, X: FloatArray, rows: IntArray, time: Any, event: Any, entry: Any
+    ) -> CoxHazard:
+        """:meth:`fit` on ``X[rows]``, without the copy of ``X[rows]`` or a temporary the size of
+        the design.
+
+        The design is this fit's own array, gathered from ``rows`` a block at a time and
+        standardized in place; its column spreads are summed a block of rows at a time.  Every
+        number is the one :meth:`fit` on ``X[rows]`` computes (``tests/unit/test_cox_rows.py``).
+        ``time``, ``event`` and ``entry`` are those of the rows.
+        """
+        X = _design_array(X)
+        if X.ndim != 2 or X.shape[1] < 1:
+            raise ValueError("a hazard learner reads X as a 2-D array whose first column is A")
+        rows = np.asarray(rows)
+        time = np.asarray(time, dtype=float)
+        event = np.asarray(event, dtype=float)
+        entry = _entries(time, entry)
+        Zs = _gathered_design(X, rows, self.terms)
+        self.center_ = Zs.mean(axis=0)
+        scale = _column_std(Zs, self.center_)
+        self.scale_ = np.where(scale > 0, scale, 1.0)
+        Zs -= self.center_
+        Zs /= self.scale_
+        return self._fit_standardized(Zs, time, event, entry, X.shape[1])
+
+    def _fit_standardized(
+        self, Zs: FloatArray, time: FloatArray, event: FloatArray, entry: FloatArray, p: int
+    ) -> CoxHazard:
+        """The Newton fit and the Breslow baseline on the standardized design ``Zs``."""
         sets = _risk_sets(time, event, entry)
         beta = np.zeros(Zs.shape[1])
         converged = sets.times.size == 0
@@ -552,7 +799,7 @@ class CoxHazard:
                 else np.zeros(beta.size, bool)
             )
         if boundary:
-            names = _column_names(self.terms, np.asarray(X).shape[1])
+            names = _column_names(self.terms, p)
             diverging = ", ".join(n for n, r in zip(names, runaway, strict=True) if r)
             _warn(
                 f"{self!r} has a monotone partial likelihood: the coefficients of {diverging} may "
@@ -644,7 +891,7 @@ class CoxHazard:
 
 
 def partial_log_likelihood(
-    model: CoxHazard, X: Any, time: Any, event: Any, entry: Any = None
+    model: CoxHazard, X: Any, time: Any, event: Any, entry: Any = None, rows: Any = None
 ) -> float:
     """The Breslow log partial likelihood of fitted coefficients on a data set.
 
@@ -660,6 +907,9 @@ def partial_log_likelihood(
         ``(n,)`` 0/1 indicators.
     entry : array-like or None
         ``(n,)`` delayed-entry times, as :meth:`CoxHazard.fit` takes them.
+    rows : ndarray or None
+        Integer rows of ``X`` the data set is, read without copying them; ``time``, ``event``
+        and ``entry`` are then those of the rows.  ``None`` reads every row of ``X``.
 
     Returns
     -------
@@ -673,7 +923,7 @@ def partial_log_likelihood(
     )
     if sets.times.size == 0:
         return 0.0
-    eta = model._standardized_eta(X)
+    eta = model._standardized_eta(X) if rows is None else model._standardized_eta(X, rows)
     shift = float(np.max(eta)) if eta.size else 0.0
     risk = np.exp(eta - shift)
     s0 = _at_risk(risk, risk[sets.order], sets)
@@ -921,6 +1171,7 @@ def select_hazard(
     event: Any,
     folds: IntArray | None,
     entry: Any = None,
+    rows: IntArray | None = None,
 ) -> HazardSelection:
     """Select one hazard learner by cross-validated partial likelihood and refit it.
 
@@ -941,6 +1192,12 @@ def select_hazard(
         ``(n,)`` delayed-entry times, as :meth:`CoxHazard.fit` takes them; every member then
         reads them, so a user member's ``fit`` must accept ``entry=``.  ``None`` enters every
         row at zero and calls each member as before.
+    rows : ndarray or None
+        Integer rows of ``X`` to fit on; ``time``, ``event``, ``folds`` and ``entry`` are then
+        those of the rows.  A :class:`CoxHazard` member reads the rows without a copy of
+        ``X[rows]`` (:meth:`CoxHazard._fit_rows`), to the same numbers; any other member is
+        fitted on the copy.  ``None`` fits on every row of ``X``.  A design whose rows are
+        built on read (the longitudinal estimator's segment design) is fitted with ``rows``.
 
     Returns
     -------
@@ -957,20 +1214,32 @@ def select_hazard(
     """
     library = list(library)
     names = tuple(repr(member) for member in library)
-    X = np.asarray(X, dtype=float)
+    X = _design_array(X)
     time = np.asarray(time, dtype=float)
     event = np.asarray(event, dtype=float)
     start = None if entry is None else np.asarray(entry, dtype=float)
 
+    base = None if rows is None else np.asarray(rows)
+    if base is None and isinstance(X, _DesignRows):
+        raise ValueError("a design read by rows is fitted with rows=")
+
     def fitted(member: Any, rows: Any) -> Any:
+        if base is not None and type(member).fit is CoxHazard.fit:
+            # A subclass that overrides fit is called as it is, on the copy.
+            entries = None if start is None else start[rows]
+            return _clone(member)._fit_rows(X, base[rows], time[rows], event[rows], entries)
+        Xr = X[rows] if base is None else X[base[rows]]
         if start is None:
-            return _clone(member).fit(X[rows], time[rows], event[rows])
-        return _clone(member).fit(X[rows], time[rows], event[rows], entry=start[rows])
+            return _clone(member).fit(Xr, time[rows], event[rows])
+        return _clone(member).fit(Xr, time[rows], event[rows], entry=start[rows])
 
     def likelihood(model: Any, rows: Any) -> float:
-        return partial_log_likelihood(
-            model, X[rows], time[rows], event[rows], None if start is None else start[rows]
-        )
+        entries = None if start is None else start[rows]
+        if base is None:
+            return partial_log_likelihood(model, X[rows], time[rows], event[rows], entries)
+        if type(model)._standardized_eta is not CoxHazard._standardized_eta:
+            return partial_log_likelihood(model, X[base[rows]], time[rows], event[rows], entries)
+        return partial_log_likelihood(model, X, time[rows], event[rows], entries, base[rows])
 
     every = slice(None)
     if len(library) == 1:

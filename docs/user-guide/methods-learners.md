@@ -285,7 +285,9 @@ with a correct outcome model and `hazard_pooling="pooled"`; other settings are m
 Through `CausalStudy` the starting outcome model is cross-fitted with 10 folds, the `CrossFitting`
 default; `SurvivalCTMLE` called directly fits it on all rows (`n_folds=1`), as the source does.
 [Let the data choose the treatment and censoring models](survival-fitting.md#let-the-data-choose-the-treatment-and-censoring-models)
-says when it helps and what the study found.
+says when it helps, what the study found and what the search costs: it runs on one core, and its
+work grows with the square of the covariate count and linearly in the time points, to days per
+time point at 100,000 rows and 100 covariates. `planned_fits` counts that work before the fit.
 
 ### Sequentially doubly robust estimator
 
@@ -707,19 +709,11 @@ model was fitted in sample, with a standard error about 11% too small, was rejec
 $\rho > 1$ on 50.5% of data sets, against 5.5% for the cross-fitted pipeline. A cross-fitted
 Super Learner outcome model, whose standard error matched its spread (ratio 1.03), was rejected
 with $\rho > 1$ on 11%. On the survival law the ladder gives no pass or fail. A cross-fitted
-pipeline with five folds was rejected with $\rho > 1$ on 11% and with $\rho < 1$ on 9.5%, while
+pipeline with five folds was rejected with $\rho > 1$ on 13.5% and with $\rho < 1$ on 8.5%, while
 the [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
-measured 8.0% to 9.5% for the subset rule with ten folds and the default learners. Drift on a
+measured 7.6% to 9.3% for the subset rule with ten folds and the default learners. Drift on a
 survival fit reruns the hazard and treatment model selections on each smaller sample and takes
 minutes, so call `learners(plan_only=True)` first to count the refits.
-
-**Rerun pending.** The continuous-time survival numbers in this section come from the [families
-study](../technical-reference/method-evidence/learner-assessment-families.md) and the [refutation
-study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md), which ran
-before a fix to how the models of each event's rate and of leaving follow-up use the data: they are
-now fitted only up to the last time point you ask about. Each is being rerun on the fixed models
-([list of
-reruns](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)).
 
 Blip projections, effect curves, trials with external data, continuous-time longitudinal fits
 and two-phase, case-control and replicate-weight samples run the same tools, with their wiring
@@ -938,10 +932,11 @@ of about 0.15 to 0.22 of the estimate's standard deviation, from the network's p
 and the interval does not account for it. A joint fit without the stack stays `experimental`.
 
 The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
-treatment at each of five time points, cross-fitting, always or never treat, the Wald interval,
-and the stack. Any such fit carries `supported`, whatever its network, chain of regressions,
-sample size or data. The study measured one network, one chain, 2,000 people and one simulated
-population, so check your own learners' fit before you lean on the label.
+treatment at each of five time points, cross-fitting, any static plan or known rule (the study
+measured always and never treat), the Wald interval, and the stack. Any such fit carries
+`supported`, whatever its network, chain of regressions, sample size or data. The study measured
+one network, one chain, 2,000 people and one simulated population, so check your own learners'
+fit before you lean on the label.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps

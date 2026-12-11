@@ -73,7 +73,7 @@ def _glm(**overrides: Any) -> TMLE:
 
 def _flat() -> LogisticRegression:
     """An unpenalised logistic regression, whose fit does not move with the weight scale."""
-    return LogisticRegression(penalty=None, max_iter=5000)
+    return LogisticRegression(C=np.inf, max_iter=5000)
 
 
 def _design(**overrides: Any) -> dict[str, Any]:

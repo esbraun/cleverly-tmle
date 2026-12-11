@@ -33,7 +33,7 @@ from __future__ import annotations
 import inspect
 import warnings
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from .learners._fitting import Task
     from .learners.crossfit import Folds
 
-__all__ = ["PlannedFitRow", "PlannedFits"]
+__all__ = ["PlannedFitRow", "PlannedFits", "SearchWork"]
 
 Bound = Literal["exact", "upper"]
 
@@ -212,6 +212,45 @@ class SerialWork:
 
 
 @dataclass(frozen=True)
+class SearchWork:
+    """The work of a candidate search that fits no learner, counted before it runs.
+
+    A collaborative selection scores candidate pairs of mechanisms with its own targeting
+    solves and Newton fits, which no learner row counts.  ``pairs`` is exact; the solves and
+    the mechanism fits are ranges, because a restart rescores a step and fitted mechanisms
+    are shared by searches that reach the same term set.
+
+    Parameters
+    ----------
+    name : str
+        The search, in plain words.
+    pairs : int
+        The distinct candidate pairs the search targets, summed over its paths.  Exact.
+    solves : tuple of int
+        ``(fewest, most)`` targeting solves.
+    mechanism_fits : tuple of tuple
+        ``(mechanism, fewest, most)`` Newton fits of each mechanism, outer folds included.
+    """
+
+    name: str
+    pairs: int
+    solves: tuple[int, int]
+    mechanism_fits: tuple[tuple[str, int, int], ...] = ()
+
+    def __add__(self, other: SearchWork) -> SearchWork:
+        fits = {name: (low, high) for name, low, high in self.mechanism_fits}
+        for name, low, high in other.mechanism_fits:
+            old = fits.get(name, (0, 0))
+            fits[name] = (old[0] + low, old[1] + high)
+        return SearchWork(
+            self.name,
+            self.pairs + other.pairs,
+            (self.solves[0] + other.solves[0], self.solves[1] + other.solves[1]),
+            tuple((name, low, high) for name, (low, high) in fits.items()),
+        )
+
+
+@dataclass(frozen=True)
 class PlannedFits:
     """The learner fits an ``estimate`` call would make, counted before any learner runs.
 
@@ -232,6 +271,11 @@ class PlannedFits:
     searches : tuple of tuple
         ``(name, maximum, stops_early, learner_fits)`` per candidate search a method runs.
         Empty for a method that searches nothing.
+    search_work : tuple
+        The pairs, targeting solves and mechanism fits of each search that fits no learner,
+        such as the selection of :class:`~cleverly.longitudinal.SurvivalCTMLE`, one record per
+        search with ``name``, ``pairs``, ``solves`` as ``(low, high)`` and ``mechanism_fits``
+        as ``(mechanism, low, high)`` per mechanism.  Empty for most methods.
     folds : {"realized", "outer realized", "one draw"}
         ``"realized"`` when an integer ``random_state`` fixes every draw the counts read,
         so they are the folds ``estimate`` uses.  ``"outer realized"`` when a split plan
@@ -303,6 +347,7 @@ class PlannedFits:
     candidates: tuple[tuple[str, int, int | None], ...] = ()
     multipliers: tuple[tuple[str, int], ...] = ()
     searches: tuple[tuple[str, int, bool, int], ...] = ()
+    search_work: tuple[SearchWork, ...] = ()
     folds: FoldState = "realized"
     unpreviewed: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
@@ -470,6 +515,7 @@ class PlannedFits:
                 ("fits", fits if self.exact else f"at most {fits}"),
                 ("candidate fits", self.total_candidate_fits),
                 ("", "exact" if self.exact else "upper bound"),
+                *((work.name + " pairs", work.pairs) for work in self.search_work),
             ),
         )
 
@@ -1467,6 +1513,7 @@ class PlanBuilder:
         self._notes: list[str] = []
         self._unpreviewed: list[str] = []
         self._searches: dict[str, tuple[int, bool, int]] = {}
+        self._work: dict[str, SearchWork] = {}
 
     def add(
         self,
@@ -1528,7 +1575,15 @@ class PlanBuilder:
         if text not in self._notes:
             self._notes.append(text)
 
-    def search(self, name: str, maximum: int, stops_early: bool, learner_fits: int) -> None:
+    def search(
+        self,
+        name: str,
+        maximum: int,
+        stops_early: bool,
+        learner_fits: int,
+        *,
+        work: SearchWork | None = None,
+    ) -> None:
         """Record a candidate search, adding to an earlier entry under the same name.
 
         Parameters
@@ -1541,9 +1596,14 @@ class PlanBuilder:
             Whether it can stop before its maximum.
         learner_fits : int
             The learner fits its steps make, already counted in the rows.
+        work : SearchWork or None
+            The pairs, solves and mechanism fits of a search that fits no learner.
         """
         steps, early, fits = self._searches.get(name, (0, False, 0))
         self._searches[name] = (steps + int(maximum), early or stops_early, fits + learner_fits)
+        if work is not None:
+            known = self._work.get(name)
+            self._work[name] = replace(work, name=name) if known is None else known + work
 
     def absorb(
         self,
@@ -1586,8 +1646,9 @@ class PlanBuilder:
         for text in plan.notes:
             self.note(text)
         self.defer(*plan.unpreviewed)
+        work = {entry.name: entry for entry in plan.search_work}
         for name, maximum, early, fits in plan.searches:
-            self.search(name, maximum, early, fits)
+            self.search(name, maximum, early, fits, work=work.get(name))
 
     def defer(self, *names: str) -> None:
         """Name checks ``estimate`` runs after the point where the preview stops.
@@ -1706,6 +1767,7 @@ class PlanBuilder:
             searches=tuple(
                 (name, steps, early, fits) for name, (steps, early, fits) in self._searches.items()
             ),
+            search_work=tuple(self._work.values()),
             folds=folds,
             unpreviewed=tuple(self._unpreviewed),
             notes=tuple(notes),

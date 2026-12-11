@@ -768,9 +768,9 @@ def held_mixture(target: PointTarget, data: Any) -> dict[float, np.ndarray] | No
 
 def _frozen_logistic(features: np.ndarray, labels: np.ndarray) -> Any:
     """Fit an unpenalized logistic model once, for a frozen plasmode observation model."""
-    from sklearn.linear_model import LogisticRegression
+    from ..learners._sklearn_logistic import logistic_regression
 
-    model = LogisticRegression(C=np.inf, max_iter=5000)
+    model = logistic_regression(C=np.inf, max_iter=5000)
     model.fit(features, np.asarray(labels, dtype=int))
     return model
 
@@ -928,10 +928,10 @@ class PlasmodeLaw:
                 raise RuntimeError("the known mechanism does not hold one column per arm")
             probabilities = known
         else:
-            from sklearn.linear_model import LogisticRegression
+            from ..learners._sklearn_logistic import logistic_regression
 
             bounds = clip
-            model = LogisticRegression(C=np.inf, max_iter=5000)
+            model = logistic_regression(C=np.inf, max_iter=5000)
             if len(codes) == 2:
                 model.fit(covariates[rows], np.asarray(treatment[rows] == codes[1], dtype=int))
                 treated = np.clip(model.predict_proba(covariates)[:, 1], *bounds)

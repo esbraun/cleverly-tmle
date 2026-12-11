@@ -273,7 +273,7 @@ def _snm() -> StructuralNestedMean:
         {"always": 1, "never": 0},
         outcome_learner=GLM(family="binomial"),
         treatment_learner=GLM(family="binomial"),
-        n_folds=2,
+        n_folds=5,
         random_state=SEED,
         simultaneous=False,
     )

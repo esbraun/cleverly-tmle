@@ -70,12 +70,6 @@ BOUNDED: Final[tuple[str, ...]] = ("gaussian", "bounded")
 _WALD: Final[frozenset[Kind]] = frozenset({"point", "wald"})
 _WALD_T: Final[frozenset[Kind]] = frozenset({"point", "wald_t"})
 _POINT: Final[frozenset[Kind]] = frozenset({"point"})
-#: Why no row licenses a continuous-dose MSM interval (X158-F1): its registered cells measure
-#: bias only, and the measured slope intervals under-cover.
-DOSE_MSM_INTERVAL_LIMIT: Final[str] = (
-    "No study licenses the continuous-dose MSM interval: the registered dose cells measure bias "
-    "only, and their slope intervals covered 0.83 to 0.86 with an SE ratio of 0.69 to 0.75."
-)
 
 
 def default_options(engine: str) -> dict[str, Any]:
@@ -588,10 +582,15 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "treatment",
         {"logit_binary": ("binary",)},
     )
-    # X158-F1: the continuous-dose cells of this study are robustness cells that measure bias
-    # only, and their slope intervals covered 0.83 to 0.86 (SE ratio 0.69 to 0.75), so these
-    # rows license the point estimate and no interval. Roadmap: X158-F2 (cleverly-beta-plans fix
-    # table), whose calibration family is the only route back to a licensed interval.
+    # X158-F2: the interval-calibration family measures the dose MSM interval at n = 8,000 and
+    # 2,000 with a shrunken-SE and a noise control per cell, and the wrong-outcome cells measure
+    # the bias under a misspecified outcome model. Every n = 8,000 cell and control passes on
+    # both links, so each row licenses the Wald interval "calibrated at n = 8,000" (declared
+    # licensing rule: cleverly-beta-plans rows/X158/fixes/F2/study.md).
+    dose_learners = (
+        "The calibration cells fit the dose density with the interval-normal hazard; the "
+        "outcome-correct robustness cells use the pooled logistic() hazard with 6 bins."
+    )
     rows.append(
         point_row(
             "T16.dose_logit",
@@ -599,9 +598,24 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P10",),
             treatment=("continuous",),
             qualifiers=["strata"],
-            kinds=_POINT,
-            cells=["double_robustness/continuous_logit"],
-            limits=[DOSE_MSM_INTERVAL_LIMIT],
+            cells=[
+                "interval_calibration/dose_logit_n8000",
+                "double_robustness/continuous_logit",
+                "double_robustness/dose_logit",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.987 to 1.022, coverage "
+                "0.944 to 0.955 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
+                "0.958 to 1.02 and the coverage 0.936 to 0.958; the marginal and v2 slopes "
+                "read defect_suspect and the v1 slope and v2 intercept finite_sample. The key "
+                "holds no sample size, so a smaller fit also reads supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.006 to 0.044, coverage "
+                "0.933 to 0.944. The intercepts are readings, with standardized bias -0.054 to "
+                "0.092. The v1 slope has no gated control, because the wrong outcome model is "
+                "nearly right in that stratum.",
+            ],
         )
     )
     rows.append(
@@ -612,9 +626,23 @@ def _t_rows() -> tuple[SupportRow, ...]:
             outcome=CONTINUOUS,
             treatment=("continuous",),
             qualifiers=["strata"],
-            kinds=_POINT,
-            cells=["double_robustness/continuous_identity"],
-            limits=[DOSE_MSM_INTERVAL_LIMIT],
+            cells=[
+                "interval_calibration/dose_identity_n8000",
+                "double_robustness/continuous_identity",
+                "double_robustness/dose_identity",
+            ],
+            limits=[
+                "The interval is calibrated at n = 8,000: SE ratio 0.984 to 1.023, coverage "
+                "0.948 to 0.957 over the 8 MSM coefficients. At n = 2,000 the SE ratio is "
+                "0.959 to 1.02 and the coverage 0.941 to 0.959; the v2 slope reads "
+                "defect_suspect. The key holds no sample size, so a smaller fit also reads "
+                "supported.",
+                dose_learners,
+                "With the treatment model right and the outcome model wrong (n = 2,000) the "
+                "bias claim covers the MSM slopes: standardized bias -0.019 to -0.006, coverage "
+                "0.944 to 0.957. The intercepts are readings, with standardized bias -0.019 to "
+                "0.009.",
+            ],
         )
     )
     rows.append(
@@ -6612,6 +6640,8 @@ def _structural_rows() -> list[SupportRow]:
         "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
         "does not vanish at n = 512,000 in an earlier draft of the study.",
         "The EconML DynamicDML comparator runs are pending.",
+        "Single-split fits use five or more folds; two-fold single-split intervals "
+        "under-cover (measured).",
     )
 
     def row(

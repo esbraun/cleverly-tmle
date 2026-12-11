@@ -173,11 +173,10 @@ def test_the_att_default_is_not_the_ate() -> None:
     np.testing.assert_allclose(att.lower, fit.estimates["att"].psi, atol=0.02)
 
 
-@pytest.mark.parametrize("kind", ["par+missing", "natural_course_study"])
-def test_a_fit_reporting_no_parameter_the_bounds_take_defers(kind: str) -> None:
+def test_a_fit_reporting_no_parameter_the_bounds_take_defers() -> None:
     from tests.unit._capability_sweep_support import KINDS
 
-    fit = KINDS[kind].build()
+    fit = KINDS["par+missing"].build()
     row = fit.sensitivity._capability_for_arguments("marginal_bounds", {})
     assert row.status is AssessmentStatus.DEFERRED
     assert "estimand" in row.requires_arguments
@@ -185,6 +184,22 @@ def test_a_fit_reporting_no_parameter_the_bounds_take_defers(kind: str) -> None:
         marginal_sensitivity_bounds(fit, 1.0)
     assert error.value.refusal.reason is RefusalReason.INVALID_DECLARATION
     assert marginal_sensitivity_bounds(fit, 1.0, estimand="ate").estimand == "ate"
+
+
+def test_a_learner_free_natural_course_fit_refuses_the_bounds() -> None:
+    """The complete-outcome natural-course mean fits no treatment mechanism (X152-F1).
+
+    No ``estimand=`` repairs the fit: an arm mean's bound needs the outcome regression and the
+    propensity the fit never estimated, so the row is unavailable rather than deferred.
+    """
+    from tests.unit._capability_sweep_support import KINDS
+
+    fit = KINDS["natural_course_study"].build()
+    row = fit.sensitivity._capability_for_arguments("marginal_bounds", {})
+    assert row.status is AssessmentStatus.UNAVAILABLE
+    assert row.refusal.reason is RefusalReason.DIFFERENT_ESTIMAND
+    with pytest.raises(CapabilityError, match="fitted no treatment mechanism"):
+        marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
 
 
 def test_the_combined_report_bounds_the_reported_parameter() -> None:

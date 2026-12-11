@@ -254,7 +254,7 @@ def test_treatment_factor_at_every_visit(monkeypatch: Any) -> None:
 
 
 def test_default_treatment_model_holds_a_baseline_mechanism_of_its_own(monkeypatch: Any) -> None:
-    """The default treatment model's shape: a baseline indicator interacted with every column.
+    """The default treatment model's shape: the first-visit indicator interacted with W, L and s_k.
 
     PL treats at baseline with probability (1 + L + W) / 4 and at the visit with
     (1 + L + A(s^-)) / 4, each additive on the logit scale but in different columns, so the
@@ -375,8 +375,8 @@ def test_continuation_at_counterfactual_visit_times(monkeypatch: Any) -> None:
 
     def at_visit(node: int) -> Any:
         def hazards(self: Any, x: Any, u: Any) -> Any:
-            # The window's last two columns are k and s_k.
-            return original_hazards(self, x, np.where(x[:, -2] == node, x[:, -1], u))
+            # The window ends with k, s_k and the first-visit indicator.
+            return original_hazards(self, x, np.where(x[:, -3] == node, x[:, -2], u))
 
         return hazards
 

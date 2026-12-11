@@ -552,6 +552,7 @@ def _called(run: Callable[[], Any]) -> set[types.CodeType]:
 _SAME_GUARD: dict[str, str] = {
     "LongitudinalData.window_covariates": "LongitudinalData.history_width",
     "LongitudinalData.covariate_history": "LongitudinalData.history_width",
+    "LongitudinalData.history_rows": "LongitudinalData.history_width",
 }
 
 

@@ -6,15 +6,21 @@ every model through the window
 
 .. math::
 
-    x_k = \bigl(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k\bigr),
+    x_k = \bigl(A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1\{k = 0\}\bigr),
 
-with :math:`A(s_{-1})` read as zero, the treatment first (the hazard learners' contract).  Every
+the treatment first (the hazard learners' contract).  A unit's baseline visit has no previous
+treatment: :math:`A(s_{-1})` is filled with :data:`NO_PREVIOUS`, the midpoint of the codes, and
+the first-visit indicator :math:`1\{k = 0\}` gives those rows a level of their own.  Recoding
+the treatment (:math:`A \to 1 - A`) then maps every column to an affine function of the same
+columns, so the fit is the same whichever level sorts first; a filler at one code would pool "no
+previous visit" with "previously at that level" (X171-F7).  Every
 intensity is a calendar-time model on the segment rows with delayed entry at :math:`s_k` (the
 Andersen-Gill form), pooled over :math:`k`.  The window is a restriction of the observed-data
 model (:data:`HISTORY_RESTRICTION`).
 
-**The default treatment model** reads the treatment design :func:`treatment_design` with a
-baseline indicator interacted with every column (:func:`by_baseline`), so the baseline decision
+**The default treatment model** reads the treatment design :func:`treatment_design` with its
+first-visit indicator interacted with the columns that vary at baseline (:func:`by_baseline`),
+so the baseline decision
 and the visit decisions have their own coefficients.  A treatment mechanism at baseline need not
 be the one at a visit, and one fit pooled over both misweights every clever covariate when they
 differ: on law CT the pooled fit's influence curve ran 7 to 8% wider than the exact one at any
@@ -44,7 +50,7 @@ cross-fitting and in every library's inner cross-validation, so no unit's rows s
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -55,11 +61,12 @@ from ..exceptions import DataError
 from ..learners._fitting import seed_unset
 from ._chunked import _LEARNER_LOCK
 from ._memory import CONTINUATION_CELLS
-from .cox import HazardSelection, _clone, select_hazard
+from .cox import HazardSelection, _clone, _DesignRows, select_hazard
 from .engine import PropensitySelection, _fit_propensity, _stratified_folds
 
 __all__ = [
     "HISTORY_RESTRICTION",
+    "NO_PREVIOUS",
     "VISIT_CAP_MIN_FOLLOWERS",
     "ContinuationModel",
     "Segments",
@@ -71,12 +78,22 @@ __all__ = [
 #: to be modelled (the visit cap :math:`K^*`).
 VISIT_CAP_MIN_FOLLOWERS: Final = 5
 
+#: The previous treatment :math:`A(s_{-1})` the window holds at a unit's baseline visit: the
+#: midpoint of the codes 0 and 1, which recoding the treatment leaves in place.  The window's
+#: first-visit indicator gives the baseline rows their own level, so the value itself is not
+#: estimated on.
+NO_PREVIOUS: Final = 0.5
+
+#: Rows a design is built in at a time, so its pieces are never stacked at full size.
+_DESIGN_BLOCK: Final = 8192
+
 #: The model restriction the window states, recorded on every fit (X70's
 #: ``markov_restriction`` in continuous time).
 HISTORY_RESTRICTION: Final = (
     "Every intensity, the treatment model and the continuation read a unit's history only "
-    "through the window (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k) at its last visit s_k, the "
-    "treatment model without A(s_k): a statistical-model restriction, not a property of the "
+    "through the window (W, L(s_k), A(s_k), A(s_{k-1}), k, s_k, 1{k = 0}) at its last visit "
+    "s_k, the treatment model without A(s_k): a statistical-model restriction, not a property "
+    "of the "
     "estimator. Add summaries of a longer history (lags of L, cumulative treatment, the time "
     "since the last switch) as time_varying columns to widen it. Past the visit cap K*, "
     "censoring and the hazards read the window of visit K*, not of the unit's later visits, so "
@@ -217,10 +234,42 @@ def design(
     Returns
     -------
     ndarray
-        ``[A(s_k), W, L(s_k), A(s_{k-1}), k, s_k]``.
+        ``[A(s_k), W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}]``, with :math:`A(s_{-1})` at
+        :data:`NO_PREVIOUS`.
     """
+    visits = np.asarray(visits)
     current = coded[visits] if slot is None else np.asarray(slot)
-    return np.column_stack([current.astype(float), treatment_design(data, coded, visits)])
+    # Filled a block of rows at a time: no second (R, p) array beside the design.
+    first = treatment_design(data, coded, visits[:_DESIGN_BLOCK])
+    out = np.empty((visits.size, 1 + first.shape[1]))
+    out[:, 0] = current
+    out[: first.shape[0], 1:] = first
+    for lo in range(_DESIGN_BLOCK, visits.size, _DESIGN_BLOCK):
+        out[lo : lo + _DESIGN_BLOCK, 1:] = treatment_design(
+            data, coded, visits[lo : lo + _DESIGN_BLOCK]
+        )
+    return out
+
+
+class DesignRows(_DesignRows):
+    """:func:`design` at ``visits``, its rows built when the hazard fits read them.
+
+    The hazard selections read a few thousand rows at a time, so the ``(R, p)`` segment design
+    is never held beside the fits' own arrays (X171-F8).  Every row is a copy of the
+    container's values, so a row read here equals the row of the built design.
+    """
+
+    def __init__(self, data: Any, coded: IntArray, visits: IntArray) -> None:
+        self.data, self.coded, self.visits = data, coded, np.asarray(visits)
+        self.shape = (self.visits.size, 1 + treatment_design(data, coded, self.visits[:0]).shape[1])
+
+    def _rows(self, rows: IntArray) -> FloatArray:
+        return design(self.data, self.coded, self.visits[rows])
+
+    def _first(self, rows: IntArray) -> FloatArray:
+        out = np.empty((rows.size, 1))
+        out[:, 0] = self.coded[self.visits[rows]]
+        return out
 
 
 def treatment_design(data: Any, coded: IntArray, visits: IntArray) -> FloatArray:
@@ -238,44 +287,98 @@ def treatment_design(data: Any, coded: IntArray, visits: IntArray) -> FloatArray
     Returns
     -------
     ndarray
-        ``[W, L(s_k), A(s_{k-1}), k, s_k]``.
+        ``[W, L(s_k), A(s_{k-1}), k, s_k, 1{k = 0}]``, with :math:`A(s_{-1})` at
+        :data:`NO_PREVIOUS`.
     """
-    index = data.visit_index[visits]
-    previous = np.where(index > 0, coded[np.maximum(visits - 1, 0)], 0)
-    return np.column_stack(
-        [
-            data.baseline[data.unit[visits]],
-            data.covariates[visits],
-            previous.astype(float),
-            index.astype(float),
-            data.visit_time[visits],
-        ]
-    )
+    visits = np.asarray(visits)
+    p_w, p_l = data.baseline.shape[1], data.covariates.shape[1]
+    out = np.empty((visits.size, p_w + p_l + 4))
+    # The columns are copied in, a block of rows at a time, rather than stacked: column_stack
+    # would hold its inputs beside the (R, p) result.
+    for lo in range(0, visits.size, _DESIGN_BLOCK):
+        rows = visits[lo : lo + _DESIGN_BLOCK]
+        block = out[lo : lo + _DESIGN_BLOCK]
+        index = data.visit_index[rows]
+        block[:, :p_w] = data.baseline[data.unit[rows]]
+        block[:, p_w : p_w + p_l] = data.covariates[rows]
+        block[:, -4] = np.where(index > 0, coded[np.maximum(rows - 1, 0)], NO_PREVIOUS)
+        block[:, -3] = index
+        block[:, -2] = data.visit_time[rows]
+        block[:, -1] = index == 0
+    return out
 
 
-def by_baseline(X: FloatArray, baseline: np.ndarray) -> FloatArray:
-    """``[X, b, b X]``: the design with a baseline indicator ``b`` interacted with every column.
+def treatment_rows(data: Any, coded: IntArray, visits: IntArray, interacted: bool) -> FloatArray:
+    """The treatment model's design at the given visits: :func:`treatment_design`, and
+    :func:`by_baseline` of it when ``interacted``, built a block of rows at a time.
 
-    The default treatment library fits on it, so each of its members gives the baseline rows
-    and the visit rows their own intercept and slopes.  For the unpenalized member that is the
-    two separate fits; a lasso member penalizes the baseline's departure from the visit
-    coefficients, shrinking toward one pooled fit.  At baseline the previous treatment, the
-    visit count and the visit time are zero, so their interactions are zero columns.
+    The default treatment selection builds each fold's rows here when it fits them, so no design
+    of every visit is held through the fits.
 
     Parameters
     ----------
-    X : ndarray
-        ``(R, p)`` treatment designs.
-    baseline : ndarray
-        ``(R,)`` whether each row is a unit's baseline.
+    data : ContinuousLongitudinalData
+        The container.
+    coded : ndarray
+        ``(V,)`` the treatment coded 0/1.
+    visits : ndarray
+        ``(R,)`` visit positions.
+    interacted : bool
+        Whether to interact the first-visit indicator with the columns that vary at baseline.
 
     Returns
     -------
     ndarray
-        ``(R, 2 p + 1)``.
+        ``(R, p - 1)``, or ``(R, 2 p - 5)`` interacted.
+    """
+    visits = np.asarray(visits)
+
+    def build(rows: IntArray) -> FloatArray:
+        X = treatment_design(data, coded, rows)
+        return by_baseline(X, data.visit_index[rows] == 0) if interacted else X
+
+    first = build(visits[:_DESIGN_BLOCK])
+    if visits.size <= _DESIGN_BLOCK:
+        return first
+    out = np.empty((visits.size, first.shape[1]))
+    out[:_DESIGN_BLOCK] = first
+    for lo in range(_DESIGN_BLOCK, visits.size, _DESIGN_BLOCK):
+        out[lo : lo + _DESIGN_BLOCK] = build(visits[lo : lo + _DESIGN_BLOCK])
+    return out
+
+
+def by_baseline(X: FloatArray, baseline: np.ndarray) -> FloatArray:
+    """``[X, b W, b L, b s_k]``: the treatment design with its first-visit indicator ``b``
+    interacted with the columns that vary at baseline.
+
+    The default treatment library fits on it, so each of its members gives the baseline rows
+    and the visit rows their own intercept and slopes; the intercept of the baseline rows is the
+    design's own last column, :math:`1\\{k = 0\\}`.  For the unpenalized member that is the two
+    separate fits; a lasso member penalizes the baseline's departure from the visit
+    coefficients, shrinking toward one pooled fit.  At baseline the previous treatment is the
+    constant :data:`NO_PREVIOUS` and the visit count is zero, so their interactions would repeat
+    the indicator or be zero, and are left out.
+
+    Parameters
+    ----------
+    X : ndarray
+        ``(R, p)`` treatment designs, :func:`treatment_design`'s columns.
+    baseline : ndarray
+        ``(R,)`` whether each row is a unit's baseline, the design's last column.
+
+    Returns
+    -------
+    ndarray
+        ``(R, 2 p - 3)``.
     """
     b = np.asarray(baseline, dtype=float)[:, None]
-    return np.hstack([X, b, b * X])
+    # treatment_design: [W, L, A(s_{k-1}), k, s_k, 1{k = 0}].
+    p = X.shape[1]
+    out = np.empty((X.shape[0], 2 * p - 3))
+    out[:, :p] = X
+    np.multiply(b, X[:, : p - 4], out=out[:, p : 2 * p - 4])
+    np.multiply(b, X[:, p - 2 : p - 1], out=out[:, 2 * p - 4 :])
+    return out
 
 
 def unit_folds(event: IntArray, n_folds: int, rng: np.random.Generator) -> IntArray:
@@ -360,12 +463,13 @@ def visit_cap(
 
 def fit_hazard(
     library: Sequence[Any],
-    X: FloatArray,
+    X: FloatArray | _DesignRows,
     time: FloatArray,
     event: FloatArray,
     entry: FloatArray,
     folds: IntArray,
     weight: FloatArray | None,
+    rows: IntArray | None = None,
 ) -> HazardSelection:
     """Select and fit one hazard with delayed entry; under the weight seam, fit one member.
 
@@ -373,8 +477,8 @@ def fit_hazard(
     ----------
     library : sequence
         Hazard learners.
-    X : ndarray
-        ``(R, p)`` designs.
+    X : ndarray or DesignRows
+        ``(R, p)`` designs, or their rows built on read.
     time : ndarray
         ``(R,)`` stops.
     event : ndarray
@@ -385,6 +489,10 @@ def fit_hazard(
         ``(R,)`` inner fold labels, by unit.
     weight : ndarray or None
         ``(R,)`` the private row weights.
+    rows : ndarray or None
+        Integer rows of ``X`` to fit on, read without copying them
+        (:func:`~cleverly.survival.cox.select_hazard`); the other arrays are then those of the
+        rows.  ``None`` fits on every row of ``X``.
 
     Returns
     -------
@@ -392,16 +500,18 @@ def fit_hazard(
         The fitted model.
     """
     if weight is None:
-        return select_hazard(library, X, time, event, folds, entry=entry)
+        return select_hazard(library, X, time, event, folds, entry=entry, rows=rows)
     if len(library) != 1:
         raise ValueError("the private weight seam fits one-member libraries only")
+    if rows is not None:
+        X = X[rows]
     model = _clone(library[0]).fit(X, time, event, entry=entry, weight=weight)
     return HazardSelection((repr(library[0]),), (float("nan"),), 0, model)
 
 
 def fit_treatment(
     learner: Any,
-    X: FloatArray,
+    window: Callable[[IntArray, bool], FloatArray],
     A: IntArray,
     train: np.ndarray,
     predict: np.ndarray,
@@ -419,8 +529,9 @@ def fit_treatment(
     ----------
     learner : classifier or None
         The treatment learner, ``None`` for the default selection.
-    X : ndarray
-        ``(V, p)`` designs.
+    window : callable
+        ``window(visits, interacted)``: the design rows at the visit positions, as
+        :func:`treatment_rows` builds them; each fit builds only the rows it reads.
     A : ndarray
         ``(V,)`` coded treatment.
     train : ndarray
@@ -451,13 +562,16 @@ def fit_treatment(
     if weight is not None:
         from sklearn.base import clone
 
-        model = clone(seed_unset(learner, seed)).fit(X[train], At, sample_weight=weight[train])
-        return model.predict_proba(X[predict])[:, 1], None
+        model = clone(seed_unset(learner, seed)).fit(
+            window(np.flatnonzero(train), False), At, sample_weight=weight[train]
+        )
+        return model.predict_proba(window(np.flatnonzero(predict), False))[:, 1], None
     b = np.asarray(baseline, dtype=bool)
-    if learner is None and np.any(b[train]) and not np.all(b[train]):
-        # Without both baseline and later training rows the interaction only repeats columns.
-        return _fit_propensity(learner, by_baseline(X, b), A, train, predict, folds, seed)
-    return _fit_propensity(learner, X, A, train, predict, folds, seed)
+    # Without both baseline and later training rows the interaction only repeats columns.
+    interacted = bool(learner is None and np.any(b[train]) and not np.all(b[train]))
+    return _fit_propensity(
+        learner, lambda visits: window(visits, interacted), A, train, predict, folds, seed
+    )
 
 
 class _SoftLogistic:
@@ -478,12 +592,13 @@ class _SoftLogistic:
         return "logistic" if not np.isfinite(self.C) else f"lasso C={self.C:g}"
 
     def fit(self, X: FloatArray, y: FloatArray, sample_weight: FloatArray) -> _SoftLogistic:
-        from sklearn.linear_model import LogisticRegression
         from sklearn.pipeline import Pipeline
         from sklearn.preprocessing import StandardScaler
 
+        from ..learners._sklearn_logistic import logistic_regression
+
         if np.isfinite(self.C):
-            model = LogisticRegression(
+            model = logistic_regression(
                 C=self.C,
                 l1_ratio=1.0,
                 solver="saga",
@@ -491,7 +606,7 @@ class _SoftLogistic:
                 random_state=self.random_state,
             )
         else:
-            model = LogisticRegression(C=np.inf, max_iter=2000)
+            model = logistic_regression(C=np.inf, max_iter=2000)
         self.pipeline_ = Pipeline([("scale", StandardScaler()), ("model", model)])
         stacked = np.vstack([X, X])
         labels = np.r_[np.ones(len(y)), np.zeros(len(y))]

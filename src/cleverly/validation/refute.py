@@ -91,6 +91,7 @@ import copy
 import enum
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
@@ -106,7 +107,7 @@ from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
 from ..inference.bootstrap import Resampling, _bootstrap_design
-from ..inference.influence import spread_name
+from ..inference.influence import _INVERSION_GRID, spread_name
 from ..utils.frames import emit_frame
 from ..utils.random import generator_state, note_learner_fit, replay, resolve_assessment_seed
 from . import _interpretation
@@ -149,7 +150,9 @@ from ._refute_checkpoint import (
     CheckpointSession,
     RefutationCheckpoint,
     RefutationProgress,
+    SharedDraws,
     request_parts,
+    state_key,
 )
 from ._sampled_refute import (
     RefutationSample,
@@ -3704,7 +3707,9 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             alternative=f"Declare the working model with a link in {list(PROJECTION_LINKS)}.",
             roadmap="X82",
         )
-    evaluated = MSMSet.evaluate(model, result.data)
+    evaluated = MSMSet.evaluate(
+        model, result.data, density_bins=getattr(result.estimator, "density_bins", None)
+    )
     if key.term not in evaluated.terms:
         raise CapabilityError(
             f"{name} found a parameter key for the term {key.term!r}, which the working "
@@ -3712,8 +3717,8 @@ def _msm_projection(result: Any, functional: Any, key: Any, name: str) -> Projec
             reason=RefusalReason.INVALID_DECLARATION,
         )
     return Projection(
-        design=np.asarray(evaluated.design, dtype=float),
-        weights=np.asarray(evaluated.weights, dtype=float),
+        design=evaluated.coarse_design,
+        weights=evaluated.coarse_weights,
         link=str(model.link),
         term=evaluated.terms.index(key.term),
     )
@@ -4107,6 +4112,19 @@ def _validate_measurement_error_eligibility(
                 reason=RefusalReason.API_REDIRECTION,
                 alternative=f"Select the original variable {generated[indicator]!r}.",
             )
+        sources = data.covariate_sources
+        twin_of = {
+            sources.get(name, name): sources.get(twin, twin)
+            for name, twin in data.duplicate_covariates
+        }
+        copy = next((name for name in unknown if name in twin_of), None)
+        if copy is not None:
+            raise CapabilityError(
+                f"{copy!r} was dropped at ingestion as an exact copy of {twin_of[copy]!r}, so "
+                "the fit never read it.",
+                reason=RefusalReason.API_REDIRECTION,
+                alternative=f"Select the retained variable {twin_of[copy]!r}.",
+            )
         raise CapabilityError(
             f"unknown adjustment variables {unknown}; choose from {sorted(original)}",
             reason=RefusalReason.INVALID_DECLARATION,
@@ -4129,14 +4147,18 @@ def _validate_measurement_error_eligibility(
 
 
 def _perturbed_variables(data: Any, declaration: BootstrapMeasurementError) -> tuple[str, ...]:
-    """Return the declared variables a point draw perturbs: every one but the strata."""
-    held = set(getattr(data, "strata_names", ()))
+    """Return the declared variables a point draw perturbs: every one but the strata.
+
+    A stratum declared by a column dropped as an exact copy is held through its retained
+    twin, which carries the same values.
+    """
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name not in held)
 
 
 def _held_strata(data: Any, declaration: BootstrapMeasurementError) -> tuple[str, ...]:
     """Return the declared strata variables, which a point draw holds at recorded values."""
-    held = set(getattr(data, "strata_names", ()))
+    held = set(data.strata_covariates)
     return tuple(name for name in declaration.variables if name in held)
 
 
@@ -5634,6 +5656,35 @@ def _future_treatment_fit(
     return fitter, point, rows, names, bounds, folds, swapped
 
 
+def _z_clause(estimate: Any, test: Any, z: float, *, unit: str, reference: str) -> str:
+    """The z of a control's own test of ``reference``, as a detail prints it (X174-F2).
+
+    On a symmetric interval the z is the estimate's distance from the reference in standard
+    errors. On an asymmetric one (``"mover"``, ``"skew_t"``) the test inverts the interval, so
+    its z is the normal-equivalent z of that p-value, ``Phi^-1(1 - p/2)``, and it stops at the
+    inversion grid's p-value floor. The clause names it as such, says when it sits at that
+    floor, and prints the distance in standard errors on the inference scale beside it.
+    """
+    asymmetric = estimate._mover_arms() is not None or estimate._skew_reference() is not None
+    if not asymmetric or not np.isfinite(z):
+        return f"z = {z:+.3g} {unit} from {reference}"
+    std_error = float(estimate._plugin_std_error())
+    distance = (
+        (float(estimate.inference_value) - float(test.null_inference_value)) / std_error
+        if std_error > 0
+        else float("nan")
+    )
+    at_floor = float(test.pvalue) <= float(_INVERSION_GRID[0])
+    reading = (
+        f"z = {z:+.3g}, capped at the p-value floor of the test that inverts the asymmetric "
+        "interval"
+        if at_floor
+        else f"z = {z:+.3g}, the normal-equivalent z of the p-value that inverts the "
+        "asymmetric interval"
+    )
+    return f"{reading}; the estimate is {distance:+.3g} {unit} from {reference}"
+
+
 def _future_treatment_test(
     result: Any, *, estimand: str, original: float, control: Any, node: int, seed: int
 ) -> RefutationTest:
@@ -5665,8 +5716,9 @@ def _future_treatment_test(
         expectation="~ 0",
         passed=None,
         detail=(
-            f"the control moves by {value:+.5g} with the treatment at node {node} (z = "
-            f"{z:+.3g} standard errors from 0), adjusted for the {len(names)} column(s) of "
+            f"the control moves by {value:+.5g} with the treatment at node {node} ("
+            + _z_clause(estimate, test, z, unit="standard errors", reference="0")
+            + f"), adjusted for the {len(names)} column(s) of "
             f"that treatment's declared history on {int(rows.sum())} units at risk, "
             f"{'cross-fitted in ' + str(folds) + ' folds' if cross_fit else 'fitted in sample'}"
             + _learner_clause(fitter.outcome_learner, str(point.family), swapped=swapped)
@@ -5760,6 +5812,22 @@ def _on_draw(error: CleverlyError, label: str) -> CleverlyError:
     """``error`` with its condition prefixed by the placebo draw that raised it."""
     refusal = replace(error.refusal, condition=f"{label}: {error.refusal.condition}")
     return type(error)(refusal=refusal)
+
+
+def _named_refit(
+    call: Callable[[], tuple[float, float]], label: str, *, named: bool
+) -> tuple[float, float]:
+    """Run one refit; with ``named``, a refusal it raises names the refit by ``label``.
+
+    A structural fit refuses data its cells cannot identify, and a refit of a perturbed copy
+    can refuse where the original fit ran, so the refusal says which refit raised it.
+    """
+    try:
+        return call()
+    except CleverlyError as error:
+        if not named:
+            raise
+        raise _on_draw(error, label) from error
 
 
 def _band_placebo_draw(
@@ -5959,6 +6027,11 @@ def _noise_data(data: Any, rng: np.random.Generator, index: int, nodes: bool) ->
         rng.normal(size=(data.n, data.n_times)),
         [f"_noise_{index}_node_{time}" for time in range(1, data.n_times + 1)],
     )
+
+
+def _subset_rows(data: Any, rng: np.random.Generator, fraction: float) -> np.ndarray:
+    """The row positions of one subset draw (:func:`_subset_draw`)."""
+    return _subset_draw(data, rng, fraction)[0]
 
 
 def _subset_draw(
@@ -6515,16 +6588,18 @@ def refute(
         band-rank placebo the placebo sets are drawn first, so the draws of the other tests
         depend on whether ``tests`` holds ``"placebo"``.
     checkpoint : RefutationCheckpoint or None
-        Directory that keeps each finished draw of ``dummy_outcome``, ``simulated_outcome``,
-        ``plasmode``, ``reassignment``, ``bootstrap_stability`` and
-        ``bootstrap_measurement_error``. Run the
+        Directory that keeps each finished draw of ``placebo``, ``subset``,
+        ``random_common_cause``, ``dummy_outcome``, ``simulated_outcome``, ``plasmode``,
+        ``reassignment``, ``bootstrap_stability`` and ``bootstrap_measurement_error``. Run the
         same call again with it and the stored draws are loaded rather than refitted, so an
         interrupted call resumes and returns the report an uninterrupted call returns. The
-        other tests are not stored. :class:`RefutationCheckpoint` says what the directory
-        records and when it refuses. A sampled call records its sample, so its directory never
-        serves a call on the full data or on another sample.
+        draws of the first three come from the call's shared generator, so each stored draw
+        also records the generator's state before and after it. The other tests are not
+        stored. :class:`RefutationCheckpoint` says what the directory records and when it
+        refuses. A sampled call records its sample, so its directory never serves a call on the
+        full data or on another sample.
     progress : callable or None
-        Called after every draw of those six tests with a :class:`RefutationProgress`. An
+        Called after every draw of those nine tests with a :class:`RefutationProgress`. An
         exception it raises stops the call; the draws already stored stay.
 
     Returns
@@ -6854,6 +6929,7 @@ def _refute_fit(
             # The ladder is refused on this family (X130 Part D), so one fraction reaches it.
             subset_fraction=subset_fractions(subset_fraction)[0],
             seed_spread=seed_spread,
+            session=session,
         )
     estimand = request.estimand
     n_replicates = request.n_replicates
@@ -6985,6 +7061,8 @@ def _refute_fit(
     def on_scale(value: float) -> float:
         return float(np.log(value)) if is_ratio else float(value)
 
+    stored_fit = SharedDraws(session, rng)
+
     for name in requested:
         if n_replicates is not None:
             replicate_count = n_replicates
@@ -7025,15 +7103,39 @@ def _refute_fit(
                     )
                 )
                 continue
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "draw": placebo_draw, "bands": bands})
+
+            def placebo_fit(label: str, draw: Any) -> tuple[float, float]:
+                return _named_refit(partial(refit, draw), label, named=structural)
+
+            count = (
+                len(banded_states)
+                if banded_states is not None and bands is not None
+                else replicate_count
+            )
             fits = (
                 [
-                    refit(_band_placebo_draw(data, bands, replay(state), placebo_mode))
-                    for state in banded_states
+                    stored_fit(
+                        name,
+                        index,
+                        count,
+                        partial(placebo_fit, f"on placebo draw {index + 1} of {count}"),
+                        partial(_band_placebo_draw, data, bands, replay(state), placebo_mode),
+                        key=state_key(state),
+                    )
+                    for index, state in enumerate(banded_states)
                 ]
                 if banded_states is not None and bands is not None
                 else [
-                    refit(_placebo_data(data, rng, placebo_mode, kernel))
-                    for _ in range(replicate_count)
+                    stored_fit(
+                        name,
+                        index,
+                        count,
+                        partial(placebo_fit, f"on placebo draw {index + 1} of {count}"),
+                        partial(_placebo_data, data, rng, placebo_mode, kernel),
+                    )
+                    for index in range(count)
                 ]
             )
             values = tuple(psi for psi, _ in fits)
@@ -7159,20 +7261,30 @@ def _refute_fit(
 
         elif name == "random_common_cause":
             repeats = getattr(result, "repeats", None)
-            fit_seed = repeats[0].seed if repeats else seed
+            fit_seed = repeats[0].seed if repeats and not structural else seed
             repeat_seeds = [item.seed for item in repeats] if repeats else None
-            # A structural fit holds one split and one fit seed. Each noise refit reuses both,
-            # so the shift carries no fold or learner-seed noise on an unseeded fit.
+            # A structural fit records each split and its fit seed. Each noise refit reuses
+            # them through frozen_seeds alone, so the shift carries no fold or learner-seed
+            # noise on an unseeded fit.
             noise_folds = structural_frozen_folds(result) if structural else None
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
+            total = replicate_count * (2 if seed_spread else 1)
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "noise_nodes": noise_nodes})
             noise_fits = [
-                refit(
-                    _noise_data(data, rng, index, noise_nodes),
-                    seed=fit_seed,
-                    frozen_folds=noise_folds,
-                    frozen_seeds=repeat_seeds,
-                    hold_rule=True,
+                stored_fit(
+                    name,
+                    index,
+                    total,
+                    partial(
+                        refit,
+                        seed=fit_seed,
+                        frozen_folds=noise_folds,
+                        frozen_seeds=repeat_seeds,
+                        hold_rule=True,
+                    ),
+                    partial(_noise_data, data, rng, index, noise_nodes),
                 )
                 for index in range(replicate_count)
             ]
@@ -7184,8 +7296,15 @@ def _refute_fit(
             extras = [("spread of the paired differences (SE units)", shift_sd)]
             if seed_spread:
                 child = _generated_child_seeds(seed, name, replicate_count)
+                # The seed-only refits take no draw from ``rng``; each is keyed by its seed.
                 base_fits = [
-                    refit(data, seed=child[index], hold_rule=True)
+                    stored_fit(
+                        name,
+                        replicate_count + index,
+                        total,
+                        partial(refit, data, seed=child[index], hold_rule=True),
+                        key=f"seed {child[index]}",
+                    )
                     for index in range(replicate_count)
                 ]
                 _, _, seed_only = paired_shift(
@@ -7213,33 +7332,58 @@ def _refute_fit(
             # it keeps the generator state before each draw and regenerates the draw at its
             # refit; ``rng`` is consumed exactly as by drawing every subset up front.
             def subset_fit(index: np.ndarray) -> tuple[float, float]:
-                return refit(
-                    data.subset(index),
-                    frozen_folds=_sliced_folds(result, index),
-                    rule_rows=index,
-                    hold_rule=True,
+                return _named_refit(
+                    lambda: refit(
+                        data.subset(index),
+                        frozen_folds=_sliced_folds(result, index),
+                        rule_rows=index,
+                        hold_rule=True,
+                    ),
+                    f"on the refit of a {len(index)}-row subset",
+                    named=structural,
                 )
 
             rungs: list[tuple[float, list[tuple[float, float]], int, int]] = []
-            for fraction in subset_fractions(subset_fraction):
+            fractions = subset_fractions(subset_fraction)
+            total_draws = replicate_count * len(fractions)
+            if session is not None:
+                session.test(name, {"draws": replicate_count, "fractions": list(fractions)})
+            for rung, fraction in enumerate(fractions):
                 fits = []
                 subset_states: list[dict[str, Any]] = []
-                units = size = 0
-                for _ in range(replicate_count):
+                # The unit and draw counts depend on the data and the fraction, not the draw.
+                units, size = _subset_draw(data, np.random.default_rng(0), fraction)[1:]
+                for draw in range(replicate_count):
                     if structural:
                         subset_states.append(generator_state(rng))
-                    index, units, size = _subset_draw(data, rng, fraction)
-                    if structural:
+                        index = _subset_draw(data, rng, fraction)[0]
                         thin = structural_subset_refusal(result, [index])
                         if thin is not None:
                             # A draw that would stop at the Jacobian floor part way through
                             # the test refuses it before the first refit.
                             raise CapabilityError.from_refusal(thin)
+                        del index
                     else:
-                        fits.append(subset_fit(index))
-                    del index
-                for state in subset_states:
-                    fits.append(subset_fit(_subset_draw(data, replay(state), fraction)[0]))
+                        fits.append(
+                            stored_fit(
+                                name,
+                                rung * replicate_count + draw,
+                                total_draws,
+                                subset_fit,
+                                partial(_subset_rows, data, rng, fraction),
+                            )
+                        )
+                for draw, state in enumerate(subset_states):
+                    fits.append(
+                        stored_fit(
+                            name,
+                            rung * replicate_count + draw,
+                            total_draws,
+                            subset_fit,
+                            partial(_subset_rows, data, replay(state), fraction),
+                            key=state_key(state),
+                        )
+                    )
                 rungs.append((fraction, fits, units, size))
             # The record reads the largest fraction; a ladder gives no verdict (X130 plan 2.2).
             _, fits, units, size = rungs[0]
@@ -7343,8 +7487,15 @@ def _refute_fit(
                             "the adjustment set determines the control and the test reads "
                             "nothing"
                             if degenerate
-                            else f"(z = {z:+.3g} {unit} from the no-effect value "
-                            f"{no_effect_null:g})"
+                            else "("
+                            + _z_clause(
+                                refitted[estimand],
+                                test,
+                                z,
+                                unit=unit,
+                                reference=f"the no-effect value {no_effect_null:g}",
+                            )
+                            + ")"
                         )
                         + _control_learner_clause(
                             estimator, control_estimator, replacement, structural=structural

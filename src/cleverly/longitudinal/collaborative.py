@@ -59,10 +59,16 @@ import numpy as np
 from scipy.special import expit, xlogy
 
 from .._inference_status import InferenceStatus, precedent_status
+from .._planned_fits import PlanBuilder, SearchWork
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray, Learner
 from .._warnings import warn as _warn
-from ..exceptions import CapabilityError, ConvergenceWarning, LongitudinalError
+from ..exceptions import (
+    CapabilityError,
+    ConvergenceWarning,
+    LongitudinalError,
+    MethodConfigurationError,
+)
 from ..inference.multiplier import (
     DEFAULT_BAND_REFERENCE,
     DEFAULT_BAND_SCALE,
@@ -905,23 +911,13 @@ class _Mechanisms:
         self, branch: str, train: BoolArray | None, terms: tuple[str, ...]
     ) -> _RetentionFits:
         data = self.data
-        n_times = data.n_times
         parts: list[tuple[BoolArray, tuple[int, ...], _Logistic | None, tuple[int, ...]]] = []
         converged, dropped = True, 0
         held: list[tuple[int, int, str]] = []
         if data.censoring_names:
             for fold, fit_rows, predict in self._splits(branch, train):
-                fitted: list[int] = []
-                all_censored: list[int] = []
-                for k in range(n_times):
-                    rows = self.eligible[:, k] & fit_rows
-                    if not rows.any() or not self.censored[rows, k].any():
-                        held.append((fold, k + 1, NO_CENSORING))
-                    elif bool(np.all(self.censored[rows, k])):
-                        held.append((fold, k + 1, ALL_CENSORED))
-                        all_censored.append(k)
-                    else:
-                        fitted.append(k)
+                fitted, all_censored, fold_held = self.node_status(fold, fit_rows)
+                held.extend(fold_held)
                 if not fitted:
                     parts.append((predict, tuple(all_censored), None, ()))
                     continue
@@ -939,6 +935,40 @@ class _Mechanisms:
                 dropped = max(dropped, int(np.count_nonzero(~fit.active[1 + indicators :])))
                 parts.append((predict, tuple(all_censored), fit, tuple(fitted)))
         return _RetentionFits(tuple(parts), converged, dropped, tuple(held))
+
+    def node_status(
+        self, fold: int, fit_rows: BoolArray
+    ) -> tuple[list[int], list[int], list[tuple[int, int, str]]]:
+        """The fitted nodes, the all-censored nodes and the held nodes of one split.
+
+        A node is held when no eligible fit row is censored there, or when every one is;
+        the others are fitted.  A split with no fitted node makes no Newton fit.
+        """
+        fitted: list[int] = []
+        all_censored: list[int] = []
+        held: list[tuple[int, int, str]] = []
+        for k in range(self.data.n_times):
+            rows = self.eligible[:, k] & fit_rows
+            if not rows.any() or not self.censored[rows, k].any():
+                held.append((fold, k + 1, NO_CENSORING))
+            elif bool(np.all(self.censored[rows, k])):
+                held.append((fold, k + 1, ALL_CENSORED))
+                all_censored.append(k)
+            else:
+                fitted.append(k)
+        return fitted, all_censored, held
+
+    def fitting_splits(self, train: BoolArray | None) -> tuple[int, int]:
+        """``(g1, g2)``: the splits of a branch that make a Newton fit of each mechanism.
+
+        Every split fits ``g1`` at a non-empty term set; a split fits ``g2`` when the panel
+        is censored and the split has a fitted node.
+        """
+        splits = self._make_splits(train)
+        if not self.data.censoring_names:
+            return len(splits), 0
+        g2 = sum(bool(self.node_status(fold, rows)[0]) for fold, rows, _ in splits)
+        return len(splits), g2
 
     def _g2_design(
         self,
@@ -1693,6 +1723,17 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     a repeated split, a non-greedy strategy, a learner for the mechanisms, a projection and a
     targeting rule each have no source here.  ``loss="loglik"`` equals the default ``"auto"``.
 
+    The search is serial and its cost grows fast.  With :math:`w` baseline covariates the
+    pools hold :math:`M = 2w + 1` terms, and each path targets :math:`1 + M(M + 1)/2` distinct
+    candidate pairs with between that many and :math:`1 + M(M + 1)` targeting solves.  A fit
+    runs one path per arm, horizon and selection fold plus one, one after another, so the
+    work grows with the square of :math:`w` and linearly in the horizons and
+    ``selection_folds``; the mechanism Newton fits also grow with ``n_folds``.  At 100,000
+    rows, 100 covariates and 20 horizons that is 4,872,480 pairs, at least about 7.9 days per
+    horizon on one core.  ``CausalStudy(...).planned_fits(...)`` with
+    ``CollaborativeTMLEMethod()`` counts the pairs, solves and Newton fits before any model
+    is fitted.
+
     Examples
     --------
     >>> import numpy as np
@@ -1877,20 +1918,26 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         if isinstance(self.selection_folds, bool) or not (
             isinstance(self.selection_folds, (int, np.integer)) and self.selection_folds >= 2
         ):
-            raise ValueError(
-                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}"
+            raise MethodConfigurationError(
+                f"selection_folds must be an integer of at least 2; got {self.selection_folds!r}.",
+                alternative=(
+                    "Pass selection_folds=5 (the default) or another integer of at least 2."
+                ),
             )
         if not isinstance(self.penalty, bool):
-            raise ValueError(f"penalty must be True or False; got {self.penalty!r}")
+            raise MethodConfigurationError(
+                f"penalty must be True or False; got {self.penalty!r}.",
+                alternative="Pass penalty=True (the default) or penalty=False.",
+            )
         if self.selection_split is not None:
             from ..estimators.ctmle import _declared_fold_count
 
             declared = _declared_fold_count(self.selection_split)
             if declared is not None and declared != self.selection_folds:
-                raise ValueError(
+                raise MethodConfigurationError(
                     f"selection_split= declares {declared} folds, and selection_folds= is "
-                    f"{self.selection_folds}. The two must agree. Pass "
-                    f"selection_folds={declared} with this split"
+                    f"{self.selection_folds}. The two must agree.",
+                    alternative=f"Pass selection_folds={declared} with this split.",
                 )
         super()._validate_settings()
 
@@ -2092,11 +2139,14 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         learners: dict[str, Any],
         counter: Any,
         add: Callable[..., None],
+        builder: PlanBuilder,
     ) -> None:
-        """The fits of :meth:`_hazard_block`: the initial hazards alone.
+        """The fits of :meth:`_hazard_block`: the initial hazards, and the selection's work.
 
         The collaborative selection fits its mechanisms by its own Newton solver, which is no
-        learner, so only :func:`~cleverly.longitudinal.hazard.fit_hazards` is counted.
+        learner, so only :func:`~cleverly.longitudinal.hazard.fit_hazards` is counted as
+        learner fits.  The selection's candidate pairs, targeting solves and Newton fits go
+        to ``builder`` as a search (:func:`plan_selection`).
 
         Parameters
         ----------
@@ -2116,7 +2166,22 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             Counts each fit.
         add : callable
             Adds a count to the record.
+        builder : PlanBuilder
+            Takes the selection's work.
         """
+        prepared = state.prepared
+        work = plan_selection(
+            prepared,
+            plans,
+            state.horizons,
+            folds,
+            self._selection_partition(prepared),
+        )
+        # Every path takes all M = 2w + 1 moves: the rule never stops a path early.
+        moves = 2 * len(prepared.baseline_names) + 1
+        paths = work.pairs // (1 + moves * (moves + 1) // 2)
+        builder.search(SELECTION_SEARCH, paths * moves, False, 0, work=work)
+        builder.note(SELECTION_NOTE)
         add(
             "outcome",
             "initial hazard by node",
@@ -2198,6 +2263,95 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
         assert isinstance(template, SurvivalCTMLE)
         template._pending = None
         return template
+
+
+#: The search name :meth:`SurvivalCTMLE._plan_hazard_block` records.
+SELECTION_SEARCH: Final = "collaborative selection"
+
+SELECTION_NOTE: Final = (
+    "The collaborative selection fits no learner: it targets candidate pairs of a treatment "
+    "and a censoring logistic model, fitted by Newton's method. With w baseline covariates "
+    "each path scores 1 + M(M + 1)/2 pairs, M = 2w + 1, and a fit runs one path per arm, "
+    "horizon and selection fold plus one, one after another. The pairs grow with the "
+    "square of w and linearly in the horizons and selection_folds; the Newton fits also grow "
+    "with n_folds. Name fewer horizons= to shorten it."
+)
+
+
+def plan_selection(
+    data: LongitudinalData,
+    plans: Sequence[Plan],
+    horizons: Sequence[int],
+    outer: Folds,
+    selection: Folds,
+) -> SearchWork:
+    """The work of :func:`run_selection`, counted from the design before any fit.
+
+    A path over M = 2w + 1 moves (w treatment terms, w + 1 censoring terms) scores
+    1 + M(M + 1)/2 distinct candidate pairs: the start, then every remaining move at each
+    step.  A step restarts at most once, so the targeting solves lie between the pairs and
+    1 + M(M + 1).  There is one path per distinct arm level and horizon on the full branch
+    and on each selection fold (regimens on one arm share their path).
+
+    Along one path the treatment model reaches exactly 1 + w(w + 1)/2 term sets (the empty
+    one is a weighted share, no Newton fit) and the censoring model 1 + (w + 1)(w + 2)/2.
+    The fitted models are cached per branch and term set, so the paths of one branch share
+    the sets every path reaches (the empty set and the single terms) and may share more: one
+    path's sets is the fewest a branch fits, and every path's own sets, capped at every
+    subset, the most.  Each fitted set costs one Newton fit per split of its branch: the
+    outer folds on the full branch, the training rows on a selection fold, and none on a
+    censoring split with no fitted node.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plans : sequence of Plan
+        The static plans of the regimens.
+    horizons : sequence of int
+        The reported horizons.
+    outer : Folds
+        The realized outer split.
+    selection : Folds
+        The selection split.
+
+    Returns
+    -------
+    SearchWork
+        The exact pair count and the ranges of solves and Newton fits.
+    """
+    w = len(data.baseline_names)
+    v = w + 1
+    m = w + v
+    arms = len({int(np.asarray(plan.values)[0, 0]) for plan in plans})
+    per_branch = arms * len(tuple(horizons))
+    paths = per_branch * (selection.n_folds + 1)
+    pairs = paths * (1 + m * (m + 1) // 2)
+    solves = (pairs, paths * (1 + m * (m + 1)))
+    # Term sets of one path with a Newton fit, and those every path of a branch shares.
+    g1_path, g1_shared = w * (w + 1) // 2, w
+    g2_path, g2_shared = 1 + v * (v + 1) // 2, 1 + v
+    g1_sets = (g1_path, min(g1_shared + per_branch * (g1_path - g1_shared), 2**w - 1))
+    g2_sets = (g2_path, min(g2_shared + per_branch * (g2_path - g2_shared), 2**v))
+    # The splits only, so the cumulative bounds are never read.
+    mechanisms = _Mechanisms(data, outer, (0.0, 1.0))
+    g1_splits = g2_splits = 0
+    for fit_rows, _test in selection:
+        train = np.zeros(data.n, dtype=bool)
+        train[fit_rows] = True
+        one, two = mechanisms.fitting_splits(train)
+        g1_splits, g2_splits = g1_splits + one, g2_splits + two
+    one, two = mechanisms.fitting_splits(None)
+    g1_splits, g2_splits = g1_splits + one, g2_splits + two
+    return SearchWork(
+        SELECTION_SEARCH,
+        pairs,
+        solves,
+        (
+            ("treatment", g1_sets[0] * g1_splits, g1_sets[1] * g1_splits),
+            ("censoring", g2_sets[0] * g2_splits, g2_sets[1] * g2_splits),
+        ),
+    )
 
 
 def run_selection(

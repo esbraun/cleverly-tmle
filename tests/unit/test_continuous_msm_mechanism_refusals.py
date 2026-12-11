@@ -1,9 +1,9 @@
 """A continuous-dose MSM refuses a missing outcome and an intermediate variable, by name.
 
-The clever covariate that this package builds for a continuous-dose MSM divides by the treatment
-density at the observed dose and at each dose of the integration grid.  With a missing outcome or
-an intermediate variable, that construction must also divide by the second mechanism at each of
-those doses, and no targeting step for it is written.  Before RM32 in ``docs/roadmap.md`` at ``4ce96cda``, the in-sample fit raised
+The fluctuation that this package fits for a continuous-dose MSM is weighted by the inverse
+treatment density at the observed dose.  With a missing outcome or an intermediate variable, its
+weights and its influence curve also need the second mechanism at the observed dose, and no
+targeting step for it is written.  Before RM32 in ``docs/roadmap.md`` at ``4ce96cda``, the in-sample fit raised
 ``ValueError`` from the nuisance fit after two learner fits, and the cross-fitted fit met the
 X53 refusal, whose remedy is that in-sample fit.  X10 in ``docs/roadmap.md`` tracks the
 construction.  This module pins these things:
@@ -50,7 +50,7 @@ from tests.unit._natural_course_support import NeverFit, never_fit_learners
 COVARIATES = ["W1", "W2", "W3"]
 DOSES = (-1.0, 0.0, 0.5, 1.0, 2.0)
 X10 = "X10 in docs/roadmap.md"
-GRID = "at each dose of the integration grid"
+GRID = "at the observed dose. No targeting step"
 RESPONSE = "P(Delta = 1 | dose, W)"
 INTERMEDIATE = "P(Z = z | dose, W)"
 SUBJECT = "An MSM (msm=) on a continuous dose"

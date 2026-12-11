@@ -768,7 +768,6 @@ def _preflight_frame(case: str) -> pd.DataFrame:
 @pytest.mark.parametrize(
     ("case", "fragment"),
     [
-        ("sample-respondent", "the sample has 1 respondent(s)."),
         ("sample-nonrespondent", "the sample has 1 nonrespondent(s)."),
         ("sample-arm-respondent", "the sample has 1 respondent(s) in arm 1."),
     ],
@@ -810,6 +809,16 @@ def test_a_training_complement_below_the_minimum_refuses_before_any_learner(
         "fit in sample with cross_fit=False on the engine (CrossFitting(enabled=False)), "
         "or collect more observations at the rare level."
     )
+    assert NeverFit.calls == 0
+
+
+def test_one_respondent_in_the_sample_names_no_in_sample_remedy() -> None:
+    """One respondent leaves an arm without one, which no fit identifies (X152-F4)."""
+    with pytest.raises(DataError) as caught:
+        _preflight_fit(_preflight_frame("sample-respondent"))
+    message = str(caught.value)
+    assert "none with an observed outcome" in message
+    assert "cross_fit=False" not in message
     assert NeverFit.calls == 0
 
 

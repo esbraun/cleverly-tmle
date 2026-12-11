@@ -23,12 +23,14 @@ from typing import Any
 import numpy as np
 import pytest
 
+from cleverly import CausalStudy, RegimeMean, TimeToEvent
+from cleverly.datasets import make_point_survival
 from cleverly.exceptions import MethodConfigurationError, RefusalReason
 from cleverly.fluctuation._score import StopContext
 from cleverly.longitudinal import LTMLE
 from cleverly.longitudinal import hazard as hazard_module
 from cleverly.longitudinal.hazard import walk_curve
-from cleverly.methods import TMLEMethod
+from cleverly.methods import ModelSpec, TMLEMethod
 from tests.discrete_law_point_survival import CellMeans, CellProbabilities, PointLaw, static
 from tests.unit._source_mutation import mutate
 from tests.unit.test_hazard_survival_law import ArmOnly, _internals
@@ -99,6 +101,33 @@ def test_r_c4_a_step_bound_beside_the_one_step_walk_is_a_redirection() -> None:
     assert refusal.reason is RefusalReason.API_REDIRECTION
     assert refusal.roadmap is None
     assert refusal.alternative == "step_bound= bounds the steps of targeting='iterative'."
+
+
+def test_h13_the_study_route_names_the_hazard_keywords() -> None:
+    """X168-F1: the study's ``targeting=`` meets H13, not the ``Targeting(algorithm=)`` text."""
+    frame, _ = make_point_survival(n=60, seed=1, n_times=3)
+    study = CausalStudy(
+        frame,
+        design=TimeToEvent(
+            time="time", event="event", treatment="A", baseline=("W1", "W2"), grid=(1, 2, 3)
+        ),
+    )
+    estimand = RegimeMean({"arm1": 1, "arm0": 0}, horizons=(3,))
+    keywords = {"survival_model": "hazard", "targeting": "one_step", "step_bound": 0.1}
+    for call in (study.estimate, study.planned_fits):
+        with pytest.raises(MethodConfigurationError) as raised:
+            call(estimand, **keywords, **_refusing())
+        assert str(raised.value) == ONE_STEP_MESSAGE
+        assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    with pytest.raises(MethodConfigurationError) as raised:
+        TMLEMethod().with_overrides(**keywords)
+    assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
+    # The model group is applied first, so a hazard model declared on the method object counts.
+    with pytest.raises(MethodConfigurationError) as raised:
+        TMLEMethod(models=ModelSpec(survival_model="hazard")).with_overrides(
+            targeting="one_step", step_bound=0.1
+        )
+    assert raised.value.refusal is hazard_module.HAZARD_STEP_BOUND_ONE_STEP_REFUSAL
 
 
 def test_r_c4_the_refusal_precedes_the_data_and_every_learner() -> None:
