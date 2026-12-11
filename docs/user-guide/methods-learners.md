@@ -929,10 +929,11 @@ of about 0.15 to 0.22 of the estimate's standard deviation, from the network's p
 and the interval does not account for it. A joint fit without the stack stays `experimental`.
 
 The label reads only the structure of the fit: a survival outcome with censoring, one yes-or-no
-treatment at each of five time points, cross-fitting, always or never treat, the Wald interval,
-and the stack. Any such fit carries `supported`, whatever its network, chain of regressions,
-sample size or data. The study measured one network, one chain, 2,000 people and one simulated
-population, so check your own learners' fit before you lean on the label.
+treatment at each of five time points, cross-fitting, any static plan or known rule (the study
+measured always and never treat), the Wald interval, and the stack. Any such fit carries
+`supported`, whatever its network, chain of regressions, sample size or data. The study measured
+one network, one chain, 2,000 people and one simulated population, so check your own learners'
+fit before you lean on the label.
 
 For lower-level control, `module=` builds the network itself from a `JointSpec`, the shapes the
 fit needs, and the fit's random generator. `TDTransformerModule` with your own `encoder=` keeps
