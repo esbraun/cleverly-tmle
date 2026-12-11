@@ -4129,7 +4129,7 @@ The directory's `request.json` records, on first use:
 | --- | --- |
 | estimator | class and, for each constructor parameter, the attribute of that name, keyed by content: a learner by class and `get_params(deep=True)`, a dataclass by its fields, a function by module and qualname |
 | data | the provenance data fingerprint, plus the weights and cluster ids by content |
-| seeds | the resolved root seed and the fit's repeat seeds (a structural fit's fit seeds) |
+| seeds | the resolved root seed and the fit's repeat seeds |
 | estimates | every estimate and plug-in standard error, as `float.hex` |
 | request | the estimand |
 | per test | draw count; process and bands (generated tests); resolved resampling, and the declaration and rule (measurement error); the draw and bands (`placebo`), `noise_nodes` (`random_common_cause`) and the fractions (`subset`) |
@@ -5251,8 +5251,10 @@ control gives `|z| > 6`.
 #### Structural nested mean refutation
 
 A `StructuralNestedMean` result declares the `structural` assessment family. It keeps a copy of
-its settings, its one outer split, and its fit seed in `result.config.fit_seed`. An unseeded fit
-draws that seed once and uses it for the split and for every ensemble that inherits a seed.
+its settings and, in `result.repeats`, each outer split with the seed that drew it. An unseeded fit
+draws each seed once and uses it for its split and for every ensemble that inherits a seed. A fit
+with `repeats` above 1 reads `folds=k,repeats=R` as its cross-fitting, which no verdict scope
+covers.
 
 `refute()` runs the five tests below. The placebo and negative-control rules print a
 verdict on a fit inside the SN1 scope of the
@@ -5264,10 +5266,10 @@ condition, which no cell measured. Every other reading prints its numbers with `
 | test | structural draw | reference |
 | --- | --- | --- |
 | `placebo` | a Markov treatment trajectory per unit, as for a longitudinal fit, with no mask | 0 for a blip coefficient and for a regimen contrast. A level has no reference and refuses the placebo |
-| `random_common_cause` | one baseline noise column; with `noise_nodes=True`, also one per node. Each refit keeps the original split and the fit seed | the paired shift against the original fit |
+| `random_common_cause` | one baseline noise column; with `noise_nodes=True`, also one per node. Each refit keeps every original split and its seed | the paired shift against the original fit |
 | `subset` | units drawn without replacement, with their original fold labels | `SE * sqrt((n/m - 1) * n/(n - 1))`, with the plug-in SE of a fit that reports no interval |
 | `bootstrap_stability` | units drawn with replacement; each copy keeps the unit's fold | no reference |
-| `negative_control_outcome` | the control in place of the outcome. The refit keeps the original split and the fit seed | 0 for a blip coefficient and for a regimen contrast. A level refuses the control |
+| `negative_control_outcome` | the control in place of the outcome. The refit keeps every original split and its seed | 0 for a blip coefficient and for a regimen contrast. A level refuses the control |
 
 The placebo law factorizes as `P(O-) x K`. No covariate and not the outcome reads the drawn
 treatment, so `E[Y | H_t, A_t]` is free of `A_t`. Every true blip is then 0, and `psi = 0` solves

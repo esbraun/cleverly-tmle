@@ -214,7 +214,7 @@ result = StructuralNestedMean(
     blip_features={1: ["W1"], 2: ["W1", "A1"]},
     outcome_learner=GLM(family="binomial"),
     treatment_learner=GLM(family="binomial"),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 ).fit(
     frame,
@@ -248,6 +248,44 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
 covers known weights and 40 or more clusters. A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads `experimental`. The summary
 prints a `support` column and the reason.
+
+A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
+four folds, or one that the row count or the cluster count caps below five, raises
+`MethodConfigurationError`: one split with that few folds gives intervals that under-cover. Pass
+`n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
+([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
+
+`repeats=R` draws R independent splits into folds and fits the whole estimator on each, at its own
+seed. Each estimate is the median of the R draws, and its variance adds each draw's distance from
+that median to the draw's own variance, as `LTMLE` does. A regimen contrast and a `contrast()` are
+computed in every draw and then combined, so the reported contrast is the median of the draws'
+contrasts, not the difference of the median levels. `result.repeats[r]` holds draw r's folds, seed
+and estimates, and `result.repeat_spread()` shows how much the split moves each estimate.
+
+```python
+repeated = StructuralNestedMean(
+    {"always": 1, "never": 0},
+    outcome_learner=GLM(family="binomial"),
+    treatment_learner=GLM(family="binomial"),
+    n_folds=2,
+    repeats=11,
+    random_state=0,
+).fit(
+    frame,
+    outcome="Y",
+    treatment=["A1", "A2"],
+    baseline=["W1", "W2"],
+    time_varying=[[], ["L2"]],
+)
+print(repeated.repeat_spread())
+```
+
+A repeated fit reads `experimental`, since no registered study covers it. When a fold's training
+rows cannot identify a blip, the fit draws that split again with a new seed, at most three draws
+per requested split in all, and `result.repeats[r].redraws` records how many it replaced. A fit
+with `repeats` above 1 has no single split, so `result.folds` and `result.fitted_learners` refuse;
+read them from `result.repeats[r]`. `check_model()` reads the R recorded splits and refits no
+structural estimator.
 
 Check the model against `LTMLE`.
 

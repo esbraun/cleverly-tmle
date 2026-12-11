@@ -7244,10 +7244,11 @@ def _refute_fit(
 
         elif name == "random_common_cause":
             repeats = getattr(result, "repeats", None)
-            fit_seed = repeats[0].seed if repeats else seed
+            fit_seed = repeats[0].seed if repeats and not structural else seed
             repeat_seeds = [item.seed for item in repeats] if repeats else None
-            # A structural fit holds one split and one fit seed. Each noise refit reuses both,
-            # so the shift carries no fold or learner-seed noise on an unseeded fit.
+            # A structural fit records each split and its fit seed. Each noise refit reuses
+            # them through frozen_seeds alone, so the shift carries no fold or learner-seed
+            # noise on an unseeded fit.
             noise_folds = structural_frozen_folds(result) if structural else None
             if structural:
                 repeat_seeds = structural_fit_seeds(result)  # type: ignore[assignment]
