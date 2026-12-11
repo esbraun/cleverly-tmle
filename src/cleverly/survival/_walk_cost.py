@@ -1,0 +1,129 @@
+"""The priced cost of a continuous-time longitudinal fit's targeting walk (X171-F5).
+
+The walk visits every node row at every grid time, once per pass: its work is the walked
+cells, ``sum over nodes of rows x M`` per regime.  A cell costs :data:`KEPT_SECONDS` of one
+core over the whole fit (the initial pass, the targeted steps and the node bases, calibrated
+together per walked cell, since the targeted steps the walk takes vary little), plus
+:data:`STREAMED_SECONDS` when its block is rebuilt between passes rather than kept (the share
+the memory budget leaves streamed).  The walk runs on ``n_jobs`` threads at the measured
+speedup :data:`SPEEDUP`.  The range is the calibration's spread around the point,
+:data:`SPREAD`, and the price is marked extrapolated past :data:`CALIBRATED_CELLS`.
+
+Calibration: plans ``rows/X171/fixes/F5`` (probe ``p09_scale_cell.py`` on law CT, one BLAS
+thread, median of three warm runs per cell).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+#: Single-core seconds per walked cell of a kept block, over the whole fit.
+KEPT_SECONDS = 8.6e-6
+#: Extra single-core seconds per walked cell of a block rebuilt between passes.
+STREAMED_SECONDS = 6.6e-6
+#: ``(low, high)`` factors on the point price: the calibration cells' spread.
+SPREAD = (0.7, 1.5)
+#: The walked cells of the largest calibration cell, past which a price is extrapolated.
+CALIBRATED_CELLS = 70_000_000
+#: The measured walk speedup by ``n_jobs``; between the points it is interpolated, past the
+#: last it stays at the last one's.
+SPEEDUP: tuple[tuple[int, float], ...] = ((1, 1.0), (2, 1.1), (4, 1.2))
+#: The resolutions a warning offers, finest first.
+RESOLUTIONS = (0.25, 0.5, 1.0)
+#: The tolerance of the grid map ``ceil(t / h - TOLERANCE) * h``.
+TOLERANCE = 1e-9
+
+
+def speedup(jobs: int) -> float:
+    """The measured walk speedup on ``jobs`` threads.
+
+    Parameters
+    ----------
+    jobs : int
+        The fit's ``n_jobs``.
+
+    Returns
+    -------
+    float
+        Wall time on one thread over wall time on ``jobs``.
+    """
+    k = max(1, int(jobs))
+    points = SPEEDUP
+    if k >= points[-1][0]:
+        return points[-1][1]
+    for (lo, s_lo), (hi, s_hi) in zip(points, points[1:]):
+        if lo <= k <= hi:
+            return s_lo + (s_hi - s_lo) * (k - lo) / (hi - lo)
+    return 1.0
+
+
+def walk_core_seconds(cells: int, kept_share: float) -> tuple[float, float, float]:
+    """``(point, low, high)`` single-core seconds of a walk over ``cells`` walked cells.
+
+    Parameters
+    ----------
+    cells : int
+        Walked cells, ``rows x M`` summed over the nodes.
+    kept_share : float
+        The share of each node's blocks kept between passes, ``1`` for a whole walk.
+
+    Returns
+    -------
+    tuple of float
+        Seconds.
+    """
+    share = min(max(float(kept_share), 0.0), 1.0)
+    point = float(cells) * (KEPT_SECONDS + STREAMED_SECONDS * (1.0 - share))
+    return point, SPREAD[0] * point, SPREAD[1] * point
+
+
+def grid_on(times: Iterable[float], resolution: float) -> int:
+    """The grid size of ``times`` mapped to the grid of width ``resolution``.
+
+    Parameters
+    ----------
+    times : iterable of float
+        The fit's grid times.
+    resolution : float
+        The width ``h``.
+
+    Returns
+    -------
+    int
+        The unique ``ceil(t / h - TOLERANCE)`` count.
+    """
+    h = float(resolution)
+    return len({math.ceil(float(t) / h - TOLERANCE) for t in times})
+
+
+@dataclass(frozen=True)
+class WalkRow:
+    """The priced walk of one regime's node, a row of :attr:`PlannedFits.walk`.
+
+    Parameters
+    ----------
+    regime : str
+        The regime's label.
+    node : int
+        The visit count ``k`` of the node.
+    rows : int
+        The node's rows: the units with a ``k``-th visit.
+    times : int
+        The grid size ``M`` the node is walked on.
+    cells : int
+        ``rows x times``.
+    kept_share : float
+        The share of the node's blocks kept between passes, ``1`` for a whole walk.
+    core_seconds : tuple of float
+        ``(point, low, high)`` single-core seconds over the whole fit.
+    """
+
+    regime: str
+    node: int
+    rows: int
+    times: int
+    cells: int
+    kept_share: float
+    core_seconds: tuple[float, float, float]

@@ -204,11 +204,30 @@ class SerialWork:
         ``(point, low, high)`` single-thread CPU seconds.
     why : str
         One sentence on what the price counts.
+    speedup : float, default=1.0
+        How many times faster than one core the work runs on the fit's settings, such as
+        ``n_jobs`` workers that share part of it.  ``1.0`` for work that runs in turn.
+    options : str, default=""
+        One sentence on the settings that shorten the work, stated with its price; empty
+        when none does.
     """
 
     name: str
     core_seconds: tuple[float, float, float]
     why: str
+    speedup: float = 1.0
+    options: str = ""
+
+    @property
+    def wall_seconds(self) -> tuple[float, float, float]:
+        """``(point, low, high)`` wall seconds on the fit's settings: :attr:`core_seconds`
+        over :attr:`speedup`."""
+        speed = max(1.0, float(self.speedup))
+        return (
+            self.core_seconds[0] / speed,
+            self.core_seconds[1] / speed,
+            self.core_seconds[2] / speed,
+        )
 
 
 @dataclass(frozen=True)
@@ -254,6 +273,13 @@ class PlannedFits:
     serial_work : tuple of SerialWork
         Priced work of the method's own that runs on one core, such as a serial search.
         Empty for most methods.
+    walk : tuple of WalkRow
+        One row per regime and history node of a continuous-time targeting walk, with the
+        rows and grid times it crosses and its priced CPU seconds
+        (:class:`cleverly.survival._walk_cost.WalkRow`); empty for other methods.
+    predicted_peak_bytes : int or None
+        The memory guard's predicted peak of the fit, in bytes, for a method that has one;
+        ``None`` otherwise.
 
     Attributes
     ----------
@@ -270,6 +296,7 @@ class PlannedFits:
     member_hours : tuple of tuple
     member_core_hours : tuple of tuple
     serial_core_hours : tuple of float or None
+    serial_wall_hours : tuple of float or None
 
     See Also
     --------
@@ -309,6 +336,8 @@ class PlannedFits:
     backend: str | None = None
     threads: tuple[tuple[str, int], ...] = ()
     serial_work: tuple[SerialWork, ...] = ()
+    walk: tuple[Any, ...] = ()
+    predicted_peak_bytes: int | None = None
 
     @property
     def total_fits(self) -> int:
@@ -360,6 +389,55 @@ class PlannedFits:
             sum(item.core_seconds[0] for item in self.serial_work) / 3600.0,
             sum(item.core_seconds[1] for item in self.serial_work) / 3600.0,
             sum(item.core_seconds[2] for item in self.serial_work) / 3600.0,
+        )
+
+    @property
+    def serial_wall_hours(self) -> tuple[float, float, float] | None:
+        """``(point, low, high)`` wall hours of :attr:`serial_work` on the fit's settings, or
+        ``None`` when empty: each piece's CPU hours over its
+        :attr:`~SerialWork.speedup`, which is 1 for work that runs in turn."""
+        if not self.serial_work:
+            return None
+        return (
+            sum(item.wall_seconds[0] for item in self.serial_work) / 3600.0,
+            sum(item.wall_seconds[1] for item in self.serial_work) / 3600.0,
+            sum(item.wall_seconds[2] for item in self.serial_work) / 3600.0,
+        )
+
+    def walk_frame(self, backend: str | None = None) -> Any:
+        """Return one row per regime and history node of a continuous-time targeting walk.
+
+        Parameters
+        ----------
+        backend : {"pandas", "polars", "pyarrow"} or None, default=None
+            Dataframe backend to return. ``None`` uses the study's backend.
+
+        Returns
+        -------
+        dataframe
+            Columns ``regime``, ``node``, ``rows`` (the node's at-risk rows the walk
+            crosses), ``times`` (the grid times), ``cells`` (rows times grid times),
+            ``kept_share`` (the share of the node's blocks the memory budget keeps) and
+            ``core_seconds``, ``core_seconds_low`` and ``core_seconds_high``.  Empty for a
+            method with no such walk.
+        """
+        from .utils.frames import frame_from_dict
+
+        names = ("core_seconds", "core_seconds_low", "core_seconds_high")
+        return frame_from_dict(
+            {
+                "regime": [row.regime for row in self.walk],
+                "node": [row.node for row in self.walk],
+                "rows": [row.rows for row in self.walk],
+                "times": [row.times for row in self.walk],
+                "cells": [row.cells for row in self.walk],
+                "kept_share": [row.kept_share for row in self.walk],
+                **{
+                    name: [row.core_seconds[i] for row in self.walk]
+                    for i, name in enumerate(names)
+                },
+            },
+            backend=backend if backend is not None else self.backend,
         )
 
     @property

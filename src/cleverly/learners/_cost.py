@@ -580,24 +580,47 @@ def serial_lines(plan: Any) -> tuple[str, tuple[str, ...]]:
         ``(cpu, notes)``: the core-hours text of the whole and a sentence per piece of work.
     """
     cpu = core_hours_text(*plan.serial_core_hours)
-    notes = tuple(
-        f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
-        f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))} on one core: "
-        f"its steps run in turn, so more cores do not shorten it. {work.why}"
-        for work in plan.serial_work
-    )
+    notes = tuple(_serial_note(work) for work in plan.serial_work)
     return cpu, notes
 
 
-def _serial_sentences(plan: Any) -> str:
-    return " ".join(
+def _serial_note(work: Any) -> str:
+    head = (
+        f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
+        f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))}"
+    )
+    if work.speedup > 1.0:
+        text = (
+            f"{head}; the fit's settings run it about {work.speedup:.1f} times faster than "
+            f"one core, and more cores do not shorten it further. {work.why}"
+        )
+    else:
+        text = (
+            f"{head} on one core: its steps run in turn, so more cores do not shorten it. "
+            f"{work.why}"
+        )
+    return f"{text} {work.options}" if work.options else text
+
+
+def _serial_sentence(work: Any) -> str:
+    head = (
         f"{work.name[:1].upper()}{work.name[1:]} is estimated at "
         f"{core_hours_text(*(value / 3600.0 for value in work.core_seconds))}, a wall time of "
-        f"{duration_text(work.core_seconds[1] / 3600.0)} to "
-        f"{duration_text(work.core_seconds[2] / 3600.0)} on one core whatever the fit has, "
-        "since its steps run in turn."
-        for work in plan.serial_work
+        f"{duration_text(work.wall_seconds[1] / 3600.0)} to "
+        f"{duration_text(work.wall_seconds[2] / 3600.0)}"
     )
+    if work.speedup > 1.0:
+        text = (
+            f"{head} on this fit's settings, which run it about {work.speedup:.1f} times "
+            "faster than one core."
+        )
+    else:
+        text = f"{head} on one core whatever the fit has, since its steps run in turn."
+    return f"{text} {work.options}" if work.options else text
+
+
+def _serial_sentences(plan: Any) -> str:
+    return " ".join(_serial_sentence(work) for work in plan.serial_work)
 
 
 def warning_text(

@@ -413,6 +413,7 @@ def test_the_best_wall_follows_the_priced_threads(monkeypatch: pytest.MonkeyPatc
         ),
         threads=(("hist_gradient_boosting", 4), ("random_forest", 1)),
         serial_core_hours=None,
+        serial_wall_hours=None,
     )
     best = _cost_check.best_wall_hours
     # Boosting on 4 threads: 2 fits at once fill 8 cores; the forest: 2 fits (n_jobs).
@@ -468,6 +469,32 @@ def test_serial_work_is_priced_on_one_core() -> None:
     assert best(record, Engine(), 64) == pytest.approx(3.0)
     assert best(record, Engine(), 64, end="low") == pytest.approx(2.0)
     assert best(record, Engine(), 64, serial=False) == 0.0
+
+
+def test_serial_work_with_a_speedup_is_priced_at_its_wall_time() -> None:
+    """Work that the fit's workers share in part adds its CPU over its speedup (X171-F5)."""
+    from cleverly._planned_fits import SerialWork
+    from cleverly.learners._cost import serial_lines, warning_text
+
+    work = SerialWork(
+        name="the targeting walk",
+        core_seconds=(3 * 3600.0, 2 * 3600.0, 6 * 3600.0),
+        why="It counts the walk's cells.",
+        speedup=1.5,
+        options="A coarser grid shortens it.",
+    )
+    record = cleverly.PlannedFits(rows=(), serial_work=(work,))
+    assert record.serial_core_hours == pytest.approx((3.0, 2.0, 6.0))
+    assert record.serial_wall_hours == pytest.approx((2.0, 2.0 / 1.5, 4.0))
+
+    class Engine:
+        threads_per_fit = None
+        n_jobs = 4
+
+    assert _cost_check.best_wall_hours(record, Engine(), 8) == pytest.approx(2.0)
+    text = warning_text(record, 8)
+    assert "1.5 times faster" in text and "A coarser grid shortens it." in text
+    assert "A coarser grid shortens it." in serial_lines(record)[1][0]
 
 
 @pytest.mark.usefixtures("expensive")

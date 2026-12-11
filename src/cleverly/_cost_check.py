@@ -238,7 +238,8 @@ def best_wall_hours(
         Which end of the estimate: its point or, member by member, its low end.
     serial : bool, default=True
         Whether to add the record's :attr:`~cleverly._planned_fits.PlannedFits.serial_work`,
-        at the same end and undivided, since it runs on one core whatever the fit has.
+        at the same end, as its wall hours on the fit's settings
+        (:attr:`~cleverly._planned_fits.PlannedFits.serial_wall_hours`).
 
     Returns
     -------
@@ -252,7 +253,7 @@ def best_wall_hours(
         k = max(1, threads.get(member, 1))
         concurrency = max(1, min(jobs, cores // k))
         total += (price.wall if end == "point" else price.wall_low) / concurrency
-    hours = record.serial_core_hours
+    hours = record.serial_wall_hours
     if serial and hours is not None:
         total += hours[0] if end == "point" else hours[1]
     return total
