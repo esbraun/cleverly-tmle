@@ -25,7 +25,7 @@ def _fit(law: laws.Law) -> None:
         None,
         outcome_learner=GLM(family="gaussian"),
         treatment_learner=GLM(),
-        n_folds=5,
+        n_folds=1,
         random_state=0,
         simultaneous=False,
     ).fit(
