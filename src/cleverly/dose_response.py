@@ -619,8 +619,8 @@ def cap_score_weight(
     :math:`E[H^2]` is finite, :math:`\max_i H_i^2 / \sum_j H_j^2 \to 0`, so the cap binds
     with probability tending to zero and the estimator's expansion is the uncapped one.  It
     catches a single row whose fitted density is far too small (X158-F6): one such row sets
-    the weighted fluctuation's :math:`\varepsilon` to its own residual.  Nothing binds on an
-    ordinary fit, and then the weights come back unchanged.
+    the weighted fluctuation's :math:`\varepsilon` to its own residual.  Where nothing binds
+    the weights come back unchanged, the same array.
 
     Parameters
     ----------
